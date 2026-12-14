@@ -25,7 +25,8 @@ log = logging.getLogger("nora.music")
 
 
 class VoiceSession(Protocol):
-    """Expose awaitable controller operations because playback crosses an HTTP boundary."""
+    """Expose awaitable controller operations because playback crosses an HTTP boundary. `play`
+    replaces whatever is audible. Speech has no verb here; it streams through the voice hub."""
 
     async def play(
         self, stream_url: str, *,
@@ -223,7 +224,9 @@ class MusicPlayer:
         return None if track is None else track.url
 
     async def retry_current_prepare(self) -> _PendingPlay | None:
-        """Refresh the current stream address or return None when nothing is playing."""
+        """Refresh the current stream address or return None when nothing is playing. Refresh the
+        source session first, bypass the prewarm cache, and leave the queue, prewarm and played
+        history alone: the track continues, it did not finish."""
         track = self._now_playing
         if track is None:
             return None
@@ -268,7 +271,8 @@ class MusicPlayer:
         return True
 
     async def set_volume(self, volume: float) -> bool:
-        """Accept linear multipliers from silence at 0 through unchanged at 1 to double at 2."""
+        """Accept linear multipliers from silence at 0 through unchanged at 1 to double at 2.
+        Refuse, never clamp, out-of-range values. Nothing needs to be playing for it to apply."""
         if not 0.0 <= volume <= 2.0:
             return False
         teardown_count = self._teardown_count
@@ -475,6 +479,8 @@ class MusicPlayer:
         """Recheck under lock after HTTP because skip or stop can supersede the pending track. Stop
         orphaned audio only when no newer play supersedes it."""
         if not ok:
+            # An explicit stop or leave already cleaned up while the play was in flight; the guild's
+            # rows may now belong to a newer session, so skip rather than clear them.
             if (
                 teardown_count_before is not None
                 and self._teardown_count != teardown_count_before
@@ -507,6 +513,8 @@ class MusicPlayer:
             self._session_dead = True
             return
         if self._session_dead or self._now_playing is not pending.track:
+            # A stop keeps the voice session, which a new player may already drive, so stop only
+            # while this play is still the connection's current playback.
             current_playback_id = getattr(self._voice, "playback_id", None)
             if self._now_playing is None and (
                 playback_id is None or current_playback_id == playback_id
@@ -531,6 +539,7 @@ class MusicPlayer:
         delay = duration_seconds - self._autoplay_prewarm_seconds
         if delay <= 0:
             return
+        # Cancel first: the previous track's timer would otherwise spawn a second pick for this one.
         self._cancel_prewarm()
         # A stale pick from the previous track must not be consumed as if
         # it belonged to this one (a `related()` answer for the OLD seed

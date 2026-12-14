@@ -1,5 +1,6 @@
 """Resolve current voice membership from the live client because normalized messages lack it. Reuse
-slash command join and playback logic. Report failures as unavailable."""
+slash command join and playback logic. Report failures as unavailable. Never raises out of a public
+method."""
 
 from __future__ import annotations
 
@@ -79,6 +80,7 @@ class DiscordMusicToolBridge:
             return None  # conversation_id wasn't Discord-shaped at all
         if guild is None:
             return None
+        # Try every mapped account: only the platform knows which one is sitting in voice now.
         for sender_id in sender_ids:
             try:
                 member = guild.get_member(int(sender_id))

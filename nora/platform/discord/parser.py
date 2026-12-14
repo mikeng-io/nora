@@ -119,6 +119,7 @@ def _resolve_inbound_mentions(content: str, mentions: list[_DiscordUser]) -> str
 
     def _sub(m: re.Match[str]) -> str:
         name = names.get(m.group(1))
+        # An id missing from `mentions` keeps its raw token rather than a guessed name.
         return f"@{name}" if name is not None else m.group(0)
 
     return _MENTION_TOKEN.sub(_sub, content)
@@ -133,7 +134,8 @@ def _body_parts(message: _DiscordMessage, refs: tuple[MediaRef, ...]) -> list[st
     parts += [render_placeholder(label_for(ref)) for ref in refs]
     if parts:
         return parts
-    # Nothing rendered yet — so this is one of the content-less turns.
+    # Nothing rendered yet — so this is one of the content-less turns. Bare placeholders only: a
+    # poll's contents would be a claim about something Nora has not read.
     if getattr(message, "poll", None) is not None:
         parts.append("[poll]")
     elif getattr(message, "message_snapshots", None):
@@ -375,7 +377,8 @@ def parse_discord_poll_close(
     message: Any, *, account_key: str,
 ) -> tuple[Observation, ...]:
     """Detect finalization without an edit timestamp. Keep closure separate from final counts
-    because tallies do not identify voters. Zero votes is a valid result."""
+    because tallies do not identify voters. Zero votes is a valid result. A unique voter count is
+    attached only when multiple choice is known false."""
     poll = getattr(message, "poll", None)
     if (message is None or getattr(message, "guild", None) is None
             or poll is None):
@@ -458,7 +461,8 @@ def parse_discord_reaction_clear(
     payload: Any, *, account_key: str, emoji: str = "",
     room_channel_id: str | None = None,
 ) -> Observation | None:
-    """Clear only the named emoji or the entire set according to the event's explicit scope."""
+    """Clear only the named emoji or the entire set according to the event's explicit scope. The
+    moderator is never named and no per-user removals are invented."""
     try:
         guild_id = getattr(payload, "guild_id", None)
         message_id = str(getattr(payload, "message_id", "") or "")
@@ -505,7 +509,8 @@ def parse_discord_pin_message(
 def parse_discord_pins_update(
     channel: Any, last_pin: Any, *, account_key: str,
 ) -> Observation | None:
-    """Mark the pin set incomplete because an update names neither target nor actor."""
+    """Mark the pin set incomplete because an update names neither target nor actor. An empty set
+    never claims the pins emptied, and a thread's pins stay their own set."""
     guild = getattr(channel, "guild", None)
     if channel is None or guild is None:
         return None
@@ -528,7 +533,8 @@ def parse_discord_pins_update(
 def parse_discord_message_metadata(
     message: Any, *, account_key: str,
 ) -> Observation | None:
-    """Attach the forwarded message's origin to its own envelope."""
+    """Attach the forwarded message's origin to its own envelope. Without a resolvable reference
+    the message stays a forwarded marker; no origin is fabricated."""
     snapshots = getattr(message, "message_snapshots", None) or ()
     if (message is None or not snapshots
             or getattr(message, "guild", None) is None):

@@ -1,5 +1,6 @@
 """Resolve announcements from current policy so validated changes apply mid-session. Keep slash
-replies in the invoking channel because the requester is waiting there."""
+replies in the invoking channel because the requester is waiting there. Nothing here may raise:
+the manager awaits Notify unguarded inside its transitions."""
 
 from __future__ import annotations
 
@@ -29,7 +30,8 @@ def notice_event(identity: str):
 _SNOWFLAKE_MIN_DIGITS = 17
 _SNOWFLAKE_MAX_DIGITS = 20
 
-# None means no guild channel is configured.
+# None means no guild channel is configured. A callable, not the Policy, so the platform layer
+# never imports nora.policy.
 ResolveMusicChannel = Callable[[str], str | None]
 
 #: Answers "the live Discord client, right now" — `DiscordAdapter.
@@ -60,7 +62,9 @@ def make_notify(
     resolve_music_channel: ResolveMusicChannel = no_music_channel,
     command_acts: DiscordCommandActs | None = None,
 ):
-    """Look up the live client per announcement because sessions can span reconnects."""
+    """Look up the live client per announcement because sessions can span reconnects; pass the
+    adapter's getter, never a lambda over a captured client. The start channel stays the fallback
+    when no music channel is set or it stops resolving."""
 
     async def notify(text: str) -> None:
         try:

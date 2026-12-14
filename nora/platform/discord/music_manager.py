@@ -1,4 +1,6 @@
-"""Manage per-guild players, connection admission and distinct idle and empty-channel teardown."""
+"""Manage per-guild players, connection admission and distinct idle and empty-channel teardown.
+End-music (stop, idle expiry) keeps the controller's voice connection; leave-voice (exit, an
+emptied channel, voice death) also destroys it."""
 
 from __future__ import annotations
 
@@ -45,7 +47,7 @@ Notify = Callable[[str], Awaitable[None]]
 PlaybackProbe = Callable[[str], str | None]
 # Read the live generation to detect stale lifecycle callbacks.
 GenerationProbe = Callable[[str], str | None]
-# Drop dead cached sessions without attempting another controller exit.
+# Drop dead cached sessions without attempting another controller exit. Runs inside the guild lock.
 DropVoiceSession = Callable[[str], None]
 # Exits a guild's voice connection through the hub
 # (`VoiceControllerHub.exit` in production) — the channel-emptied policy
@@ -377,7 +379,8 @@ class MusicPlayerManager:
         generation: str | None = None, channel_id: str | None = None,
     ) -> None:
         """Leave immediately when the last human leaves. Verify channel and generation under lock
-        first so a delayed empty event cannot tear down a replacement session."""
+        first so a delayed empty event cannot tear down a replacement session. A voice-only join
+        with no player still leaves: the hub exits the connection directly."""
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         exit_only: ExitVoiceSession | None = None
         leaving: MusicPlayer | None = None
@@ -419,7 +422,8 @@ class MusicPlayerManager:
 
     async def on_voice_death(self, guild_id: str, *, generation: str | None = None) -> None:
         """Handle voice loss even if the SDK reports connected. Check generation and drop the cached
-        session under one guild lock so delayed events cannot remove a replacement."""
+        session under one guild lock so delayed events cannot remove a replacement. Announce the
+        teardown, since no command reply covers it."""
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         async with lock:
             if not self._generation_matches(guild_id, generation):
@@ -454,7 +458,8 @@ class MusicPlayerManager:
         return await self._session_store.all()
 
     async def discard_persisted_session(self, guild_id: str) -> None:
-        """Remove nonresumable rows without creating players for missing or empty channels."""
+        """Remove nonresumable rows without creating players for missing or empty channels. Clear
+        the queue too, or its orphaned rows would jump ahead of a later unrelated play."""
         await self._queue_store.clear(guild_id)
         await self._session_store.delete(guild_id)
 

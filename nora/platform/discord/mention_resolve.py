@@ -15,7 +15,8 @@ log = logging.getLogger("nora.discord.mention_resolve")
 
 DEFAULT_API_BASE = "https://discord.com/api/v10"
 
-# Match the roster's single-page ceiling for the same guild endpoint.
+# Match the roster's single-page ceiling for the same guild endpoint. A partial list is safe here,
+# unlike for disclosure: a missed member's name just stays unresolved.
 MAX_MEMBERS_PER_PAGE = 1000
 
 

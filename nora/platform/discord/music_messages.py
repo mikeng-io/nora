@@ -1,4 +1,5 @@
-"""Share user-facing music messages across commands, agent tools and lifecycle events."""
+"""Share user-facing music messages across commands, agent tools and lifecycle events.
+Announcements are fixed English; Nora's own tag-path reply is never rendered here."""
 
 from __future__ import annotations
 

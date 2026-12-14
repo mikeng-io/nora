@@ -61,7 +61,7 @@ def _notify_factory(
 
 
 def _connect_factory(hub: VoiceControllerHub | None, guild_id: str, channel_id: str) -> Connect:
-    """Leave connect unset for absent callers so the manager rejects joining."""
+    """Build only for a caller in voice; without a hub the join fails closed as unavailable."""
 
     async def connect() -> VoiceSession:
         if hub is None:
@@ -467,7 +467,7 @@ async def register(
     command_acts: DiscordCommandActs | None = None,
 ) -> None:
     """Sync commands per attempt because reconnects create fresh clients. None leaves discord.py's
-    default admission open to all."""
+    default admission open to all. No empty-channel handler: the controller reports it itself."""
     tree = app_commands.CommandTree(client)
     if admission is not None:
         # The tree's documented global-check seam — an instance assignment,
