@@ -468,8 +468,12 @@ def _make_graph_search(deps):
         if (kind is not None and kind not in SEARCH_KINDS) or (sender is not None and person):
             _record_room(metrics, "graph_search", "unavailable", reason="bad_filter")
             return {"status": "unavailable", "note": "Use a graph kind and one person filter."}
-        terms = tuple(dict.fromkeys(term.strip() for term in (*(exact_terms or ()), text or "")
-                                    if term.strip()))
+        # A place has no indexed text: its query words are exact terms over its kind and label.
+        words = query.split() if kind == "place" else ()
+        query = "" if words else query
+        terms = tuple(dict.fromkeys(
+            term.strip() for term in (*(exact_terms or ()), *words, text or "") if term.strip()
+        ))
         if text is not None or (
             kind is None and person is None and not query.strip() and not terms
             and (since is not None or until is not None)

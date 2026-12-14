@@ -182,6 +182,8 @@ async def _store_rollup_pair(engine, kind, *, starts=None):
                     "label": label, "source_kind": "home", "build_lineage": lineage,
                     "unit": "friends", "graph_id": place_id,
                     "first_seen_ts": start, "last_seen_ts": end,
+                    **({"occurred_at": _ts(start), "valid_from": _ts(start),
+                        "valid_to": _ts(end)} if kind == "place" else {}),
                 }
                 await conn.execute(PRESENCE_DERIVED_PLACES.insert().values(place))
                 if kind == "place":
@@ -437,6 +439,25 @@ async def test_exact_search_names_default_scope_and_reports_unmeasured_aggregate
     aggregate = await search(kind="aggregate", since=DAY0, until=DAY0, exact_terms=[term])
     assert aggregate["status"] == "partial" and aggregate["match_count_at_least"] == 0, aggregate
     assert "match_count" not in aggregate
+
+
+@pytest.mark.parametrize("query", ["", "home"], ids=["listed", "by-word"])
+async def test_graph_search_finds_a_persons_home_place(engine, tmp_path, query):
+    await _store_rollup_pair(engine, "place")
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(PRESENCE_DERIVED_PLACES).where(
+            PRESENCE_DERIVED_PLACES.c.graph_id == "generated-place-1",
+        ).values(source_kind="work"))
+    search = _tool(engine, tmp_path)._tool_func
+
+    found = await search(kind="place", person="Ada", query=query, since=DAY0, until=DAY0)
+
+    assert found["status"] == "ok", found
+    assert '"kind": "place"' in found["rows"] and '"place_kind": "home"' in found["rows"]
+    assert _FORGOTTEN_ROLLUP in found["rows"]
+    assert (_CONTROL_ROLLUP in found["rows"]) is (not query), found
+    if query:
+        assert found["match_count"] == 1 and found["coverage"] == "complete", found
 
 
 async def test_no_current_build_is_unavailable_not_nothing_found(engine, tmp_path):

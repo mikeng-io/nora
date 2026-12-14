@@ -18,8 +18,8 @@ RETRIEVAL_TIMEOUT_SECONDS = 12.0
 
 
 SearchKind = Literal[
-    "claim", "intention", "entity", "item", "message", "aggregate", "exchange", "stay", "trip",
-    "daybook", "colocation", "outing", "tie",
+    "claim", "intention", "entity", "item", "message", "aggregate", "exchange", "place", "stay",
+    "trip", "daybook", "colocation", "outing", "tie",
 ]
 SEARCH_KINDS: Mapping[SearchKind, tuple[str, ...]] = {
     "claim": ("claim",),
@@ -29,6 +29,7 @@ SEARCH_KINDS: Mapping[SearchKind, tuple[str, ...]] = {
     "message": ("messages",),
     "aggregate": tuple(AGGREGATE_FAMILIES),
     "exchange": ("graph_exchange",),
+    "place": ("presence_derived_places",),
     "stay": ("presence_stays",),
     "trip": ("presence_trips",),
     "daybook": ("rollup_daybook",),
