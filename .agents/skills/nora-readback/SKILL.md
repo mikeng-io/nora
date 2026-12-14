@@ -129,8 +129,8 @@ ssh nora-host bash -s > prom.log 2>&1 <<'EOF'
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 H=$(curl -sG 127.0.0.1:9190/api/v1/query_range -o "$D/q.json" -w '%{http_code}' \
   --data-urlencode 'query=<metric>' --data-urlencode "start=$(date -d '-14 days' +%s)" \
-  --data-urlencode "end=$(date +%s)" --data-urlencode step=300); echo "CURL_RC=$? HTTP=$H"
-[ "$H" = 200 ] && jq -e '.status == "success"' "$D/q.json" >/dev/null || { echo QUERY_FAILED; exit 1; }
+  --data-urlencode "end=$(date +%s)" --data-urlencode step=300); CURL_RC=$?; echo "CURL_RC=$CURL_RC HTTP=$H"
+[ "$CURL_RC" = 0 ] && [ "$H" = 200 ] && jq -e '.status == "success"' "$D/q.json" >/dev/null || { echo QUERY_FAILED; exit 1; }
 jq -r '.data.result[] | [(.metric|tostring), (.values|length)] | @tsv' "$D/q.json"
 EOF
 ```
