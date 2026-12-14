@@ -125,6 +125,16 @@ WRITE_SQL_OWNERS = {
     ("nora.infra.sql.graph_replay_prepare", "_own_sender"),
     ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),
     ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
+    # A retire's confirming trait id under the claim write; a miss refuses as stale_base.
+    ("nora.memory.adapters.admission_store",
+     "SqlAdmissionStore.persist_admitted_proposal.before_write"),
+} | {
+    # Support recount under the claim-unit lock: cited times and scope feed one tally row.
+    ("nora.memory.adapters.claim_support", name)
+    for name in (
+        "SqlClaimSupport.rebuild", "SqlClaimSupport.rebuild_revoked",
+        "_cited_evidence", "_derived_revoked",
+    )
 } | {
     # The presence fold's own commit: appends each event once, proves source health from
     # presence polls, and cites events from the visible episodes it wrote; never a read surface.

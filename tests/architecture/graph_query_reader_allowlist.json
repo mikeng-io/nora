@@ -589,6 +589,18 @@
   {
     "module": "nora.infra.sql.aggregate_writes",
     "symbol": "AggregateWrites.store_presence",
+    "fingerprint": "e90937020ddbee1d4077",
+    "count": 1,
+    "tables": "presence_stays",
+    "purpose": "The id of a stay copy already live for this build and unit",
+    "guard": "excused",
+    "excuse": "write-base",
+    "owner": "a9b17105f182a59f25bd",
+    "proof": "Reads one stay id by its exact identity, build and unit so the same transaction reuses that copy instead of inserting a duplicate."
+  },
+  {
+    "module": "nora.infra.sql.aggregate_writes",
+    "symbol": "AggregateWrites.store_presence",
     "fingerprint": "e8268b1b99ea26e4cb09",
     "count": 1,
     "census_omission": true,
@@ -2000,6 +2012,18 @@
       "owner": "8e9d749fde5dd18cb032"
     },
     "excuse": "operational-metadata"
+  },
+  {
+    "module": "nora.infra.sql.item_retention",
+    "symbol": "hide_message_in",
+    "fingerprint": "fb00ba826c04f677d5e6",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "The unit and graph key of the one message being withdrawn",
+    "guard": "excused",
+    "excuse": "write-base",
+    "owner": "73fcf8519f7a6f288787",
+    "proof": "Reads the exact message's unit and key only to take its claim-unit lock before the hide update and to revoke that key in the same transaction."
   },
   {
     "module": "nora.infra.sql.item_retention",
@@ -4288,33 +4312,6 @@
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
     "replaces": "a6834e469c3aba9076eb"
-  },
-  {
-    "module": "nora.memory.adapters.claim_support",
-    "symbol": "SqlClaimSupport.rebuild",
-    "fingerprint": "1fedf4b8846805a80b50",
-    "count": 1,
-    "tables": "claim, E and cited items via _cited_items",
-    "purpose": "Lock verifies parent; citation evidence read still engine-bound",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.claim_support",
-    "symbol": "_cited_items",
-    "fingerprint": "f1e39e8d561b8dc30f55",
-    "count": 1,
-    "tables": "E, dynamic I",
-    "purpose": "Group citations by source and respect deletion/forget",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.claim_support",
-    "symbol": "_cited_items",
-    "fingerprint": "fd2245e3af7c03f0653c",
-    "count": 1,
-    "tables": "E, dynamic I",
-    "purpose": "Group citations by source and respect deletion/forget",
-    "guard": "guarded"
   },
   {
     "module": "nora.memory.adapters.condition_matcher",

@@ -7,7 +7,6 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.graph_registration import EXPOSURE_ORDER, may_disclose
 from nora.domain.lineage import split_room
 from nora.infra.sql.audit import transcript_select
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, EDGE
@@ -15,8 +14,6 @@ from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
 from nora.memory.adapters.graph_row_render import render_graph_content
-
-_PORTAL_EXPOSURES = tuple(filter(may_disclose, EXPOSURE_ORDER))
 
 
 class SqlSubjectClaims:
@@ -37,7 +34,7 @@ class SqlSubjectClaims:
             ).where(
                 CLAIM.c.unit == unit, sa.any_(CLAIM.c.identities) == viewer,
                 viewer != sa.all_(CLAIM.c.excluded_identities),
-                CLAIM.c.exposure.in_(_PORTAL_EXPOSURES),
+                CLAIM.c.exposure == "external",
                 CLAIM.c.state != "superseded", visible_to_reads(CLAIM),
             ).order_by(CLAIM.c.asserted_at, CLAIM.c.id))).mappings().all()
             if not claims:
@@ -123,7 +120,7 @@ def _citations(
         msg.unit == unit, msg.graph_id.in_(sa.select(cites.c.target)),
         # design/cognition/boundaries.md:38-43 reserves raw evidence for its room.
         sa.tuple_(msg.platform, msg.conversation_id).in_(sorted(viewer_rooms)),
-        msg.exposure.in_(_PORTAL_EXPOSURES),
+        msg.exposure == "external",
         viewer != sa.all_(msg.excluded_identities),
         visible_to_reads(MESSAGES),
         ~sa.exists(sa.select(MESSAGE_DELETE.c.id).where(MESSAGE_DELETE.c.message_id == msg.id)),

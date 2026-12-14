@@ -296,11 +296,45 @@ def computed_registration_writes(
     return found
 
 
+# Keyed lookups that only steer one write: the exact projection and the write it feeds.
+_KEYED_WRITE_BASES = {
+    # A stay copy already live for this build and unit is reused, not inserted again.
+    Site("nora.infra.sql.aggregate_writes", "AggregateWrites.store_presence",
+         "e90937020ddbee1d4077"): ("sa.select(table.c.id)", "sa.insert(table)"),
+    # The withdrawn message's unit and key pick the claim-unit lock and the revocation.
+    Site("nora.infra.sql.item_retention", "hide_message_in",
+         "fb00ba826c04f677d5e6"): ("sa.select(c.unit, c.graph_id)", "sa.update(MESSAGES)"),
+}
+
+
+def keyed_write_bases(
+    rows: dict[Site, dict], old: dict[Site, dict], load: Callable[[str], str | None],
+) -> Counter[Site]:
+    found: Counter[Site] = Counter()
+    for site in _KEYED_WRITE_BASES.keys() & rows.keys() - old.keys():
+        entry = rows[site]
+        assert entry["guard"] == "excused" and entry.get("excuse") == "write-base", site
+        assert entry["count"] == 1 and entry.get("reachable_from") is None, site
+        assert node_fingerprint(site.module, site.symbol, load) == entry["owner"], site
+        require_write_base_statement(site, load)
+        found[site] = 1
+    return found
+
+
 def require_write_base_statement(site: Site, load: Callable[[str], str | None]) -> None:
     if site in _SEARCH_REFRESH:
         _search_refresh_returns_nothing(load)
     elif site in _RESTORE_INSERT:
         _restore_insert_returns_a_count(load)
+    elif site in _KEYED_WRITE_BASES:
+        projection, write = _KEYED_WRITE_BASES[site]
+        _, owner, _, _ = _owned(site.module, site.symbol, load)
+        calls = [node for node in _scoped_nodes(owner) if isinstance(node, ast.Call)]
+        read, = (node for node in calls if _fingerprint(node) == site.fingerprint)
+        selects = [ast.unparse(node) for node in ast.walk(read) if isinstance(node, ast.Call)
+                   and ast.unparse(node.func) == "sa.select"]
+        assert selects == [projection], (site, selects)
+        assert any(ast.unparse(node) == write for node in calls), site
 
 
 def require_bound_structural_statement(site: Site, load: Callable[[str], str | None]) -> None:

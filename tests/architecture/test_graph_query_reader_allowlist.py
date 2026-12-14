@@ -56,6 +56,7 @@ from tests.architecture.test_graph_reader_structural_proofs import (
     MOBILITY_COVERAGE,
     PORTAL_DELETE_SITES,
     computed_registration_writes,
+    keyed_write_bases,
     reader_classification,
     require_bound_structural_statement,
     require_held_build_key,
@@ -330,6 +331,7 @@ def _scanner_discoveries(current: str, prior: str, ref: str) -> Counter[Site]:
     scope = spike | snapshot_launch_discoveries(rows, old, load)
     scope |= trial_cut_discoveries(rows, old, _current_module)
     scope |= computed_registration_writes(rows, old, _current_module)
+    scope |= keyed_write_bases(rows, old, _current_module)
     if any(row.get("scanner_discovery") == _METADATA_REVIEW for row in old.values()):
         return scope
     discovered = {site: row["count"] for site, row in rows.items()
