@@ -105,15 +105,16 @@ for f in release-deploy.json release-attempt.json; do
 done'
 ```
 
-Every script below runs as `{ printf '%s\n' "$MODE_CHECK"; cat <<'EOF' … EOF
-} | ssh nora-host "$LOCK bash -s"`, so the check runs inside the lock.
+Every script below runs as `: "${MODE_CHECK:?…}" && { printf '%s\n' "$MODE_CHECK";
+cat <<'EOF' … EOF } | ssh nora-host "$LOCK bash -s"`, so the check runs inside the
+lock, and an unset or empty `MODE_CHECK` stops the command before `ssh` runs.
 `KOMODO_MODE` or `MODE_UNKNOWN` (exit 15): nothing changed; stop and return to
 SKILL step 0. Unreadable state is never checkout mode.
 
 ### 3. Build, recreate, verify (one locked script)
 
 ```bash
-{ printf '%s\n' "$MODE_CHECK"; cat <<'EOF'
+: "${MODE_CHECK:?set MODE_CHECK, step 2}" && { printf '%s\n' "$MODE_CHECK"; cat <<'EOF'
 set -u
 if pgrep -af 'docker( compose)? (build|up)'; then echo "UNLOCKED_DEPLOY_RUNNING"; exit 75; fi
 cd ~/workspace/nora || exit 1
@@ -126,11 +127,12 @@ git merge -q --ff-only origin/master || { echo "FF_FAILED"; exit 4; }
 git merge-base --is-ancestor "$SHA" HEAD || { echo "SHA_NOT_IN_HEAD"; exit 5; }
 git log --oneline -1
 V=; rm -f nora/version.json; python3 scripts/gen_version_manifest.py && V=$(python3 -c 'import json; print(json.load(open("nora/version.json"))["version"])'); echo "VERSION=${V:-unstamped}"  # DEC-314
-NORA_VERSION=$V NORA_GIT_SHA=$(git rev-parse HEAD) NORA_BUILT_AT=$(date -u +%FT%TZ) docker compose build nora > /tmp/nora-build.log 2>&1; BUILD_RC=$?
-echo "BUILD_RC=$BUILD_RC"; grep -E 'Built|ERROR' /tmp/nora-build.log | tail -n 3
+T=$(mktemp -d) || exit 6; trap 'rm -rf "$T"' EXIT
+NORA_VERSION=$V NORA_GIT_SHA=$(git rev-parse HEAD) NORA_BUILT_AT=$(date -u +%FT%TZ) docker compose build nora > "$T/build.log" 2>&1; BUILD_RC=$?
+echo "BUILD_RC=$BUILD_RC"; grep -E 'Built|ERROR' "$T/build.log" | tail -n 3
 [ "$BUILD_RC" = 0 ] || exit 6
-cp config.toml /tmp/config.live-check.toml || exit 14   # never bind-mount from the checkout
-docker run --rm -v /tmp/config.live-check.toml:/tmp/live.toml:ro --entrypoint /app/.venv/bin/nora nora:latest \
+cp config.toml "$T/live.toml" && chmod 0644 "$T/live.toml" || exit 14   # never bind-mount from the checkout
+docker run --rm -v "$T/live.toml":/tmp/live.toml:ro --entrypoint /app/.venv/bin/nora nora:latest \
   config validate --config /tmp/live.toml </dev/null; CFG_RC=$?
 echo "CFG_RC=$CFG_RC"; [ "$CFG_RC" = 0 ] || { echo "LIVE_CONFIG_REFUSED_BY_NEW_IMAGE"; exit 14; }
 docker compose up -d --force-recreate nora presence analytics; UP_RC=$?
@@ -188,7 +190,7 @@ and the backup comes back on any failure. The log carries line numbers and
 statuses, never values:
 
 ```bash
-{ printf '%s\n' "$MODE_CHECK"; cat <<'EOF'
+: "${MODE_CHECK:?set MODE_CHECK, step 2}" && { printf '%s\n' "$MODE_CHECK"; cat <<'EOF'
 set -u
 cd ~/workspace/nora || exit 1
 CFG_JSON=$(docker compose config --format json </dev/null) || { echo COMPOSE_CONFIG_FAILED; exit 1; }
@@ -196,25 +198,28 @@ RUNNING=$(docker compose ps --services --status running </dev/null) || { echo PS
 READERS=$(printf '%s\n' "$CFG_JSON" | jq -r '.services | to_entries[] | select(any(.value.volumes[]?; .type == "bind" and (.source | endswith("/config.toml")))) | .key' \
   | grep -Fx -f <(printf '%s\n' "$RUNNING") | tr '\n' ' ')
 [ -n "$READERS" ] || { echo NO_RUNNING_READERS; exit 1; }; echo "READERS=$READERS"
+T=$(mktemp -d) || exit 1; C="$T/config.toml"; IN=/tmp/config.candidate.toml   # IN: the container's copy
+trap 'rm -rf "$T"; docker compose exec -T --user root nora rm -f "$IN" </dev/null >/dev/null 2>&1' EXIT
 mkdir -p ~/nora-backups; B=~/nora-backups/config.toml.$(date +%Y%m%dT%H%M%S)
-cp config.toml "$B" && cp config.toml /tmp/config.candidate.toml || { echo BACKUP_FAILED; exit 1; }
-grep -n '^<key> *=' /tmp/config.candidate.toml | cut -d: -f1   # line numbers only; several: pick one
-sed -i '<line>s/^<key> = .*/<key> = <value>/' /tmp/config.candidate.toml || { echo EDIT_FAILED; exit 9; }
-D=$(diff "$B" /tmp/config.candidate.toml); DIFF_RC=$?
-[ "$DIFF_RC" = 1 ] && [ "$(printf '%s\n' "$D" | grep -c '^[<>]')" = 2 ] && printf '%s\n' "$D" | grep -qx '<line>c<line>' \
+cp config.toml "$B" && cp config.toml "$C" && chmod 0644 "$C" || { echo BACKUP_FAILED; exit 1; }
+grep -n '^<key> *=' "$C" | cut -d: -f1   # line numbers only; several: pick one
+sed -i '<line>s/^<key> = .*/<key> = <value>/' "$C" || { echo EDIT_FAILED; exit 9; }
+DF=$(diff "$B" "$C"); DIFF_RC=$?
+[ "$DIFF_RC" = 1 ] && [ "$(printf '%s\n' "$DF" | grep -c '^[<>]')" = 2 ] && printf '%s\n' "$DF" | grep -qx '<line>c<line>' \
   || { echo "NOT_ONE_LINE_CHANGE DIFF_RC=$DIFF_RC"; exit 9; }
 echo "CHANGED_LINE=<line>"
-docker compose cp /tmp/config.candidate.toml nora:/tmp/config.candidate.toml </dev/null || { echo CANDIDATE_COPY_FAILED; exit 1; }
-docker compose exec -T nora /app/.venv/bin/nora config validate --config /tmp/config.candidate.toml </dev/null; VAL_RC=$?
+docker compose cp "$C" nora:"$IN" </dev/null || { echo CANDIDATE_COPY_FAILED; exit 1; }
+docker compose exec -T nora /app/.venv/bin/nora config validate --config "$IN" </dev/null; VAL_RC=$?
+docker compose exec -T --user root nora rm -f "$IN" </dev/null || echo "CONTAINER_COPY_NOT_REMOVED"
 echo "VAL_RC=$VAL_RC"; [ "$VAL_RC" = 0 ] || { echo "INVALID, live file untouched"; exit 9; }
-T=$(date -u +%s)
-if cp /tmp/config.candidate.toml config.toml && cmp -s /tmp/config.candidate.toml config.toml; then   # cp writes in place: same inode as the mount
+COPIED_AT=$(date -u +%s)
+if cp "$C" config.toml && cmp -s "$C" config.toml; then   # cp writes in place: same inode as the mount
   docker compose up -d --force-recreate $READERS </dev/null; UP_RC=$?
   python3 scripts/verify-deploy.py; VD_RC=$?
   LOADED_RC=0
   for s in $READERS; do
     ID=$(docker compose ps -q "$s" </dev/null); STARTED=$(docker inspect -f '{{.State.StartedAt}}' "$ID" 2>/dev/null)
-    [ -n "$STARTED" ] && [ "$(date -d "$STARTED" +%s)" -ge "$T" ] || { echo "NOT_RESTARTED_AFTER_COPY $s"; LOADED_RC=1; }
+    [ -n "$STARTED" ] && [ "$(date -d "$STARTED" +%s)" -ge "$COPIED_AT" ] || { echo "NOT_RESTARTED_AFTER_COPY $s"; LOADED_RC=1; }
   done
 else
   echo COPY_FAILED; UP_RC=-; VD_RC=-; LOADED_RC=1
@@ -230,6 +235,8 @@ EOF
 } | ssh nora-host "${LOCK:?set LOCK, step 2} bash -s" > cfg.log 2>&1
 ```
 
+The candidate lives in a private temporary directory removed on exit, and the
+container's copy is removed after validation and again on exit.
 Check: `CHANGED_LINE`, `VAL_RC=0`, `UP_RC=0 VD_RC=0 LOADED_RC=0`, `LOADED_OK`, no
 `RESTORED`. Every reader started after the copy, so the new file is the loaded one.
 After a `RESTORED`, production is healthy only if `RESTORE_UP_RC=0` and
@@ -240,7 +247,7 @@ Backups go to `~/nora-backups/`, never into the repo.
 - Never `sed -i` the live file: it writes a new inode, a running container
   keeps reading the old one, and `/health`'s `stale` flag cannot see it.
 - `policy.toml` / `identity.toml`: validate the candidate, then copy it in place
-  with the same backup, `cp` and `cmp` checks. Valid edits hot-reload within three
+  with the same private candidate, backup, `cp` and `cmp` checks. Valid edits hot-reload within three
   seconds; a restart-only edit, or a reader without the reload counter, needs the
   recreate above with that file in the readers query. Read each consumer's
   `nora_config_reloads_total{file,outcome}` and `/health` config: `stale` false with
@@ -263,7 +270,7 @@ revert PR (nora-land, then step 3). A rollback is logged only after its retag,
 recreate and verification all succeed.
 
 ```bash
-{ printf '%s\n' "$MODE_CHECK"; cat <<'EOF'
+: "${MODE_CHECK:?set MODE_CHECK, step 2}" && { printf '%s\n' "$MODE_CHECK"; cat <<'EOF'
 set -u
 cd ~/workspace/nora || exit 1
 CUR=$(docker inspect -f '{{.Image}}' nora) || exit 1; echo "CUR=$CUR"
