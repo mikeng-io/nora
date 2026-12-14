@@ -79,9 +79,9 @@ selecting commit there. It does not roll back database schema or host config.
 There is no `develop` branch. Use **`<type>/<kebab-slug>`** for maintainers, agents
 and fork contributors alike, with a type from the commit table below, for example
 `docs/public-readiness` or `fix/message-delivery`. Describe the change in the slug.
-Use one working branch for each effort. The `PR content` check rejects names
-outside this convention, and the `master` ruleset
-makes that check blocking (`docs/operations/github.md`, Merge rules).
+Use one working branch for each effort. The PR content check rejects names
+outside this convention; it runs in the `pr-metadata` job, which the `master`
+ruleset requires ([Merge rules](docs/operations/github.md#merge-rules)).
 
 ## Commit messages
 
@@ -115,10 +115,13 @@ The subject is a full, specific clause. The body carries the why: what was
 broken, what was measured, what shipped, and what it does not cover. A `feat`,
 `fix`, `security`, `perf`, `change` or `doctrine` commit must have one of at least
 20 characters; other types and merges need none. Hooks reject missing or undeclared
-types, `wip:`, default merge subjects and a missing body, and the `pr-metadata`
-check judges every commit of a PR by the same rules, so `--no-verify` does not
-get past review. If you bypass
-hooks with `--no-verify`, name the reason in the commit body.
+types, `wip:`, default merge subjects and a missing body. The `pr-metadata`
+check judges the subject and body of every commit of a PR by the same rules, so
+`--no-verify` does not get past review; it skips only the merge commits GitHub's
+Update branch button writes. The provenance trailers
+([Provenance](docs/engineering/documents.md#provenance)) are checked by the local
+`commit-msg` hook only. If you bypass hooks with `--no-verify`, name the reason
+in the commit body.
 
 There is no release fragment: commit subjects are the release notes.
 release-please builds the changelog from `feat`, `fix`, `security`, `perf`,
@@ -127,24 +130,16 @@ release-please builds the changelog from `feat`, `fix`, `security`, `perf`,
 ## Pull requests
 
 Follow the [workflow](docs/engineering/orchestration.md) for the active draft PR.
-Target `master`. Use the [PR template](.github/pull_request_template.md), with a
-Conventional Commit title, appending `(#N, DEC-M)` when it closes an issue or
-lands an indexed decision, and these headings in order:
-
-- **What**: concrete changes and supporting artifacts, one block per piece.
-- **Architecture**: the design bundle the change edits, or `none` and why.
-- **Also**: findings left outside the change; omit when empty.
-- **Gate on the merged tree**: the actual outcome and exit code.
-- **Produced by**: a row per builder and reviewer: ADE or IDE, agent, exact model.
-- **Closes**: `Closes #N` only when the PR fully resolves it; otherwise reference
-  `issue #N` in the prose. Omit when there is no issue.
+Target `master` with a Conventional Commit title, appending `(#N, DEC-M)` when
+it closes an issue or lands an indexed decision. The
+[PR template](.github/pull_request_template.md) owns the body's headings and
+their order.
 
 During iteration run only the tests for what changed with
-`uv run python -m scripts.pytest_gate <file-or-node>`. Automatic PR checks
-run the fast baseline. Dispatch **CI** on the candidate branch for the full
-suite. Reserve full local runs for the end of a phase. Both `make test` and
-`make gate` can select the whole suite. See [test selection](docs/engineering/test-selection.md).
-Name unrelated failures and distinguish any reused results from fresh runs.
+`uv run python -m scripts.pytest_gate <file-or-node>`; both `make test` and
+`make gate` can select the whole suite. [Test selection](docs/engineering/test-selection.md)
+owns what the automatic and dispatched CI runs cover. Name unrelated failures
+and distinguish any reused results from fresh runs.
 
 The contribution-content workflow checks populated headings and their order;
 it does not verify the truth of a claimed result. Its advisory triage step sets

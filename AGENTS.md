@@ -110,14 +110,10 @@ A reviewer's finding names the rule it breaks.
 
 ## Settings and secrets
 
-| file | answers | changes when |
-|---|---|---|
-| `config.toml` | ports, models, timeouts | the deployment changes |
-| `identity.toml` | who people are | a human joins |
-| `policy.toml` | who may talk to her, and where | trust changes |
-| `secret.toml` | credential values | credentials change |
-
-All are gitignored, their shapes in `*.example.toml`; no config change reaches a
+Four files: `config.toml` (deployment settings), `identity.toml` (people),
+`policy.toml` (trust) and `secret.toml` (credential values); the
+[configuration guide](docs/operations/configuration.md) owns them. All are
+gitignored, their shapes in `*.example.toml`; no config change reaches a
 process unvalidated (`nora-deploy`). Policy is deny-by-default (Nora refuses to start if it allows nothing); the host's file is authoritative.
 
 ## Deployment and releases
@@ -125,7 +121,9 @@ process unvalidated (`nora-deploy`). Policy is deny-by-default (Nora refuses to 
 `nora-host` is a deploy target, not a dev checkout: Komodo's `nora-releases`
 deploys from `deployments`; the host's `~/workspace/nora` holds live config,
 data and state and is never deleted or reset. Key auth only, never a password.
-Master pushes release automatically (`nora-release`); `nora-deploy` deploys.
+Every master push plans a release; only a releasable range prepares one, under
+the conditions in [GitHub maintenance](docs/operations/github.md#automatic-releases)
+(`nora-release`). `nora-deploy` deploys.
 
 ## Skills: the procedures
 
