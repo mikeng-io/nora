@@ -125,9 +125,8 @@ the PR content check verifies instead.
 root Markdown files it adds; a modified root file is judged by
 `test_root_docs_are_instructions` instead. An untouched file is not judged, and an exact move is
 not new content. The installed pre-commit hook runs it on the staged files when `uv` is present.
-In CI it runs on a PR's changed files only in the `python` job, which a docs-only PR does not
-select, so run `uv run python -m scripts.check_documents --base origin/master` yourself for such a
-change; a passing architecture test is no proof that this checker passed. It fails on:
+In CI it runs on every PR's changed files in the `contracts` job, which every PR selects; a
+passing architecture test is no proof that this checker passed. It fails on:
 - a missing or invalid frontmatter field;
 - a `subject` or `owns` entry claimed twice;
 - a frontmatter `links` entry to a path that does not exist (backticked paths in the body are

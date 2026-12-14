@@ -632,7 +632,7 @@
       "to": "excused",
       "reason": "Edit intake binds the exact parent ID, room, sender and owner before inserting the new edit.",
       "proof_kind": "structural-columns",
-      "owner": "f5bac43f8e3154ad7f1c"
+      "owner": "a6df15037a1e1aedaa9f"
     },
     "excuse": "operational-metadata"
   },
@@ -651,7 +651,7 @@
       "to": "excused",
       "reason": "The reaction write checks an exact target key and a fixed tuple of native placement keys before invalidating its own head.",
       "proof_kind": "structural-statement",
-      "owner": "3cb2e3b162d11058a985"
+      "owner": "1190bdf1a75de2b9a67a"
     },
     "excuse": "operational-metadata"
   },
@@ -708,7 +708,7 @@
       "to": "excused",
       "reason": "The edit timestamp array is used only to reject duplicate or stale incoming edits; a hidden parent is rejected before the stale check.",
       "proof_kind": "structural-columns",
-      "owner": "3cd32fc3ca22df329d26"
+      "owner": "432c1c0899c7319f133b"
     },
     "excuse": "operational-metadata"
   },
@@ -727,7 +727,7 @@
       "to": "excused",
       "reason": "A request-supplied edit timestamp and exact parent key resolve write-side edit or deletion identity.",
       "proof_kind": "structural-columns",
-      "owner": "3cd32fc3ca22df329d26"
+      "owner": "432c1c0899c7319f133b"
     },
     "excuse": "operational-metadata"
   },
@@ -1099,7 +1099,7 @@
       "to": "excused",
       "reason": "The revocation initializer projects unit and claim ID for keys already hidden or in forget requests.",
       "proof_kind": "structural-statement",
-      "owner": "d39e01ee818778b716ea"
+      "owner": "f0157488acb7c11ee031"
     }
   },
   {
@@ -1753,7 +1753,7 @@
       "to": "excused",
       "reason": "The embedding scheduler discovers unit identities only. Its eligible text selection guards the source.",
       "proof_kind": "structural-statement",
-      "owner": "9a3e69f139ca8b8e916a"
+      "owner": "85ccd1db3a08e099bf61"
     }
   },
   {
@@ -2022,7 +2022,7 @@
     "purpose": "The unit and graph key of the one message being withdrawn",
     "guard": "excused",
     "excuse": "write-base",
-    "owner": "73fcf8519f7a6f288787",
+    "owner": "cfae20602de40b90f832",
     "proof": "Reads the exact message's unit and key only to take its claim-unit lock before the hide update and to revoke that key in the same transaction."
   },
   {
@@ -2294,7 +2294,7 @@
       "to": "excused",
       "reason": "The duplicate poll witness compares source identity, state transition and timestamps only.",
       "proof_kind": "structural-statement",
-      "owner": "45efab6b77ed934a061b"
+      "owner": "2b255699d6553455f711"
     }
   },
   {
@@ -2692,7 +2692,7 @@
       "to": "excused",
       "reason": "Touch intake resolves one native message ID from placement and platform handle fields.",
       "proof_kind": "structural-columns",
-      "owner": "2433a5f92ab5c3c44dc2"
+      "owner": "9f2ef6df2fc9e1a65815"
     },
     "excuse": "operational-metadata"
   },
@@ -2711,7 +2711,7 @@
       "to": "excused",
       "reason": "Touch intake tests a supplied revision timestamp against its exact native parent key.",
       "proof_kind": "structural-columns",
-      "owner": "2433a5f92ab5c3c44dc2"
+      "owner": "9f2ef6df2fc9e1a65815"
     },
     "excuse": "operational-metadata"
   },
@@ -2758,7 +2758,7 @@
       "to": "excused",
       "reason": "The typed reaction union contributes only a count of matching exact recording anchors.",
       "proof_kind": "structural-statement",
-      "owner": "f53574391578bb770c19"
+      "owner": "9b2ed70a360eb43e5b01"
     }
   },
   {
@@ -2786,7 +2786,7 @@
       "to": "excused",
       "reason": "The exact as-of recording clock constrains visible legacy reactions without returning the anchor row.",
       "proof_kind": "structural-statement",
-      "owner": "f53574391578bb770c19"
+      "owner": "9b2ed70a360eb43e5b01"
     }
   },
   {
@@ -2869,7 +2869,7 @@
       "to": "excused",
       "reason": "The exact observation ID and scope supply only its as-of recording timestamp.",
       "proof_kind": "structural-columns",
-      "owner": "f53574391578bb770c19"
+      "owner": "9b2ed70a360eb43e5b01"
     }
   },
   {
@@ -2923,7 +2923,7 @@
       "to": "excused",
       "reason": "A newly arrived native target checks only which exact account and object keys still need linking.",
       "proof_kind": "structural-columns",
-      "owner": "af85f14ab6742620017c"
+      "owner": "ba67516b7bd0746ca184"
     },
     "excuse": "operational-metadata"
   },
@@ -2942,7 +2942,7 @@
       "to": "excused",
       "reason": "The relink decision receives only a pending bit for the exact observed target.",
       "proof_kind": "structural-columns",
-      "owner": "af85f14ab6742620017c"
+      "owner": "ba67516b7bd0746ca184"
     },
     "excuse": "operational-metadata"
   },
@@ -2982,7 +2982,7 @@
       "to": "excused",
       "reason": "A placed copy still blocks legacy fallback when revoked. Only unit, circle and native place key are compared.",
       "proof_kind": "structural-statement",
-      "owner": "d9f4c029ddb47cf06fad"
+      "owner": "f07f7aa0d6d6e16e8aab"
     }
   },
   {
@@ -3268,7 +3268,7 @@
       "consumer": {
         "module": "nora.app.revisions",
         "symbol": "RevisionRecorder.measure_history",
-        "fingerprint": "c200f893c0584fcaed16",
+        "fingerprint": "e21acb7f5660cb69b613",
         "gauges": [
           "nora_row_history_rows",
           "nora_row_history_bytes"
@@ -3525,7 +3525,7 @@
       "to": "excused",
       "reason": "The restore planner counts live versions at its requested cut from the history lifecycle envelope.",
       "proof_kind": "structural-columns",
-      "owner": "3c0d6426c3d7b3e9aab6"
+      "owner": "16972a212904dca2ca5b"
     },
     "excuse": "operational-metadata"
   },
@@ -3574,7 +3574,7 @@
       "to": "excused",
       "reason": "Restore inserts rows from trusted-copy images; graph tables are probed only for a foreign-key parent, and the statement returns only a row count.",
       "proof_kind": "write-base",
-      "owner": "33c081028f27a7181841"
+      "owner": "4d4bf58a255a5b443db1"
     },
     "excuse": "write-base"
   },
@@ -3594,7 +3594,7 @@
       "to": "excused",
       "reason": "Restore inserts rows from trusted-copy images; graph tables are probed only for a foreign-key parent, and the statement returns only a row count.",
       "proof_kind": "write-base",
-      "owner": "33c081028f27a7181841"
+      "owner": "4d4bf58a255a5b443db1"
     },
     "excuse": "write-base"
   },
@@ -3633,7 +3633,7 @@
       "to": "excused",
       "reason": "The exact native social item key resolves only unit and person for recording counts.",
       "proof_kind": "structural-columns",
-      "owner": "ba43c8a80c9d5070f454"
+      "owner": "c9db5a8342c18fec2c5a"
     }
   },
   {
@@ -3682,7 +3682,7 @@
       "to": "excused",
       "reason": "Social duplicate admission compares native object keys and recording order before the separate visible payload read.",
       "proof_kind": "structural-columns",
-      "owner": "c4e802fb9f72a446b20c"
+      "owner": "24ce0cc4b230f8a38f34"
     },
     "excuse": "operational-metadata"
   },
@@ -3700,7 +3700,7 @@
       "to": "excused",
       "reason": "Social duplicate admission checks source lifecycle state by exact object key.",
       "proof_kind": "structural-columns",
-      "owner": "c4e802fb9f72a446b20c"
+      "owner": "24ce0cc4b230f8a38f34"
     },
     "excuse": "operational-metadata"
   },
@@ -5108,7 +5108,7 @@
       "to": "excused",
       "reason": "The scheduler reads publication keys and occurrence identities for the named unit.",
       "proof_kind": "structural-columns",
-      "owner": "d1829cd8613313f9de5a"
+      "owner": "d3dd66a7090226c779f7"
     },
     "excuse": "operational-metadata"
   },
@@ -5163,7 +5163,7 @@
       "to": "excused",
       "reason": "The search rebuild passes unit keys to the refresh, which deletes revoked search text; the statement returns nothing.",
       "proof_kind": "write-base",
-      "owner": "251928bc1ca4b2df99da"
+      "owner": "13b9dd3637efc810de8d"
     },
     "excuse": "write-base"
   },
@@ -5183,7 +5183,7 @@
       "to": "excused",
       "reason": "The search rebuild passes unit keys to the refresh, which deletes revoked search text; the statement returns nothing.",
       "proof_kind": "write-base",
-      "owner": "251928bc1ca4b2df99da"
+      "owner": "13b9dd3637efc810de8d"
     },
     "excuse": "write-base"
   },
@@ -5235,7 +5235,7 @@
       "to": "excused",
       "reason": "The exact intention lineage projects successor/predecessor identity and assertion lifecycle.",
       "proof_kind": "structural-columns",
-      "owner": "56b64878a796937613e6"
+      "owner": "61231de1c81fb4337100"
     },
     "excuse": "operational-metadata"
   },
@@ -5462,7 +5462,7 @@
       "to": "excused",
       "reason": "The exact unit and claim key resolve subject authorization for the forget write.",
       "proof_kind": "structural-columns",
-      "owner": "a6926dc115b4f6e2af3a"
+      "owner": "93531df112176be50161"
     }
   },
   {
@@ -5965,7 +5965,7 @@
     "guard": "excused",
     "excuse": "write-base",
     "proof": "The declared stored-row registration rebuild enumerates registry units only to bound the graph_search rows this same job rewrites; no turn or model-facing read consumes it.",
-    "owner": "e48edf1c6da748bebf94",
+    "owner": "605aaf37e0a3085e92c4",
     "reachable_from": null
   },
   {
@@ -6060,7 +6060,7 @@
       "to": "excused",
       "reason": "The composed App serves /app/v1/memory. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
       "proof_kind": "structural-statement",
-      "owner": "0dd3e9b5c7cf214a8b93"
+      "owner": "f7aa04715d9466f53ad0"
     },
     "excuse": "operational-metadata"
   },
@@ -6087,7 +6087,7 @@
       "to": "excused",
       "reason": "The composed App serves /app/v1/memory. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
       "proof_kind": "structural-statement",
-      "owner": "0dd3e9b5c7cf214a8b93"
+      "owner": "f7aa04715d9466f53ad0"
     },
     "excuse": "operational-metadata"
   },
@@ -6200,7 +6200,7 @@
       "to": "excused",
       "reason": "The exact unit and target project only original room and owner state for wake arbitration.",
       "proof_kind": "structural-statement",
-      "owner": "ddca28a9f5b17af6adf4"
+      "owner": "b963c7a0c5b7e37f384c"
     }
   },
   {
@@ -6366,7 +6366,7 @@
       "to": "excused",
       "reason": "Only the exact own-send ID is projected for mechanical delivery confirmation.",
       "proof_kind": "structural-columns",
-      "owner": "e4f5c8cce770742c11ed"
+      "owner": "48fb828d8d7b1bd6cbf6"
     }
   },
   {
@@ -6439,7 +6439,7 @@
       "to": "excused",
       "reason": "The opening effect boundary reads the maximum numeric primary key of each enumerated effect family, without fetching a source row.",
       "proof_kind": "structural-statement",
-      "owner": "bc99c1ab202a04c31bb6"
+      "owner": "e156ab8cdcd2ad483404"
     },
     "excuse": "operational-metadata"
   },
@@ -6458,7 +6458,7 @@
       "to": "excused",
       "reason": "The journey ledger reconciles opaque pass identity with its recorded claim and settlement lifecycle.",
       "proof_kind": "structural-columns",
-      "owner": "bf62dd004eaa887510e8"
+      "owner": "0b518f1ebba4efef474e"
     },
     "excuse": "operational-metadata"
   },
@@ -6902,7 +6902,7 @@
     "symbol": "_keep_registration",
     "fingerprint": "bf9a21b2f973d37e55d3",
     "count": 1,
-    "owner": "f5020461fbeadd361112",
+    "owner": "6e5b412d0f535546ebdc",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -6913,7 +6913,7 @@
     "symbol": "_prune",
     "fingerprint": "d01242a7cb12f9ff36fc",
     "count": 1,
-    "owner": "53a94c2c878b921e5556",
+    "owner": "e166800e70aace0abc94",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -6924,7 +6924,7 @@
     "symbol": "_prune_clock_rows",
     "fingerprint": "0d5dcbf128fe999f8c69",
     "count": 1,
-    "owner": "3bb329295bf588b1d47a",
+    "owner": "044717ca8d0af7c4c222",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -6935,7 +6935,7 @@
     "symbol": "_prune_clock_rows",
     "fingerprint": "a03965302d0ce537b708",
     "count": 1,
-    "owner": "3bb329295bf588b1d47a",
+    "owner": "044717ca8d0af7c4c222",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -6946,7 +6946,7 @@
     "symbol": "_prune_graph",
     "fingerprint": "2085cc0a570d788cd1fb",
     "count": 1,
-    "owner": "25e58d7c02cf3f1661e8",
+    "owner": "d48dcc0105241d204371",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -6957,7 +6957,7 @@
     "symbol": "_prune_graph",
     "fingerprint": "b7d0ff21dcf54c3beda9",
     "count": 1,
-    "owner": "25e58d7c02cf3f1661e8",
+    "owner": "d48dcc0105241d204371",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -6968,7 +6968,7 @@
     "symbol": "_prune_graph",
     "fingerprint": "9f092f65f67ae02dd438",
     "count": 1,
-    "owner": "25e58d7c02cf3f1661e8",
+    "owner": "d48dcc0105241d204371",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -6990,7 +6990,7 @@
     "symbol": "_prune_mobility",
     "fingerprint": "7996ec0d848511899f52",
     "count": 1,
-    "owner": "79705cfabfc49c7e0970",
+    "owner": "5e8f07a44c85a9afd279",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7001,7 +7001,7 @@
     "symbol": "_prune_mobility",
     "fingerprint": "d4a7c88a1521a6d1c521",
     "count": 1,
-    "owner": "79705cfabfc49c7e0970",
+    "owner": "5e8f07a44c85a9afd279",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7012,7 +7012,7 @@
     "symbol": "_remember_graph_keys",
     "fingerprint": "2809ca4e127bd435796b",
     "count": 1,
-    "owner": "c133bc2a40ea68ddd6d9",
+    "owner": "fb37a01caaddc1ce130e",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7023,7 +7023,7 @@
     "symbol": "_remember_search_updates",
     "fingerprint": "51df177fe0aac0530754",
     "count": 1,
-    "owner": "8011084d124d022021e0",
+    "owner": "86a7bf1667f9511c1994",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7034,7 +7034,7 @@
     "symbol": "_restore",
     "fingerprint": "a5a9494fdf6f7007cd6b",
     "count": 1,
-    "owner": "5cfe6f50d60000db747d",
+    "owner": "49bd6e752c7d6dc36139",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7045,7 +7045,7 @@
     "symbol": "_stage",
     "fingerprint": "09ab5e954cf664281bf5",
     "count": 1,
-    "owner": "872053c78317458fac22",
+    "owner": "1bc7d562fdc526c4d980",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7056,7 +7056,7 @@
     "symbol": "_stage",
     "fingerprint": "66b514f573f5b7cbba5a",
     "count": 1,
-    "owner": "872053c78317458fac22",
+    "owner": "1bc7d562fdc526c4d980",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7067,7 +7067,7 @@
     "symbol": "_stage",
     "fingerprint": "a01cc84d77cc93a72ae0",
     "count": 1,
-    "owner": "872053c78317458fac22",
+    "owner": "1bc7d562fdc526c4d980",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7078,7 +7078,7 @@
     "symbol": "_stage_clock_updates",
     "fingerprint": "36e8ace36c48f2de40db",
     "count": 1,
-    "owner": "267ea56846aa052c6ed9",
+    "owner": "6fcc4574966101840ad7",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7089,7 +7089,7 @@
     "symbol": "_stage_clock_updates",
     "fingerprint": "c361287e0ae1b9410250",
     "count": 1,
-    "owner": "267ea56846aa052c6ed9",
+    "owner": "6fcc4574966101840ad7",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7100,7 +7100,7 @@
     "symbol": "_stage_clock_updates",
     "fingerprint": "c433e5ff13d981304be7",
     "count": 1,
-    "owner": "267ea56846aa052c6ed9",
+    "owner": "6fcc4574966101840ad7",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7111,7 +7111,7 @@
     "symbol": "_stage_clock_updates",
     "fingerprint": "e932074220c9e0ecedfe",
     "count": 2,
-    "owner": "267ea56846aa052c6ed9",
+    "owner": "6fcc4574966101840ad7",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7133,7 +7133,7 @@
     "symbol": "apply_delete_actions",
     "fingerprint": "0df0ccd2ad99c7012719",
     "count": 1,
-    "owner": "0da19b3110e73e1894df",
+    "owner": "c3ab86736b04b2f0903a",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7144,7 +7144,7 @@
     "symbol": "apply_delete_actions",
     "fingerprint": "43d11fa0f89f771fd8b0",
     "count": 1,
-    "owner": "0da19b3110e73e1894df",
+    "owner": "c3ab86736b04b2f0903a",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7155,7 +7155,7 @@
     "symbol": "apply_delete_actions",
     "fingerprint": "b8f21305ffbfe08c99d2",
     "count": 1,
-    "owner": "0da19b3110e73e1894df",
+    "owner": "c3ab86736b04b2f0903a",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7166,7 +7166,7 @@
     "symbol": "foreign_key_orphans",
     "fingerprint": "9044006e1b1548a06725",
     "count": 1,
-    "owner": "b49f2874d0cd0e95d5a8",
+    "owner": "d1c455f342f800deeecf",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7188,7 +7188,7 @@
     "symbol": "future_rows",
     "fingerprint": "f1aa8fe196997ec8a33d",
     "count": 1,
-    "owner": "9f4fdf7d57f230478235",
+    "owner": "8ef900e7f109f3ba6ba0",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7199,7 +7199,7 @@
     "symbol": "prepare_rewind_indexes",
     "fingerprint": "1a7abdbe3f056066f2af",
     "count": 1,
-    "owner": "941cafacadaeb947aacb",
+    "owner": "f99f43248495bd6acbe0",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",

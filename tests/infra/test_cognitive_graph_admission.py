@@ -347,7 +347,8 @@ async def test_batch_commits_valid_sibling_and_returns_typed_refusal(engine) -> 
     assert set(await _rows(engine, CLAIM)) == {"claim-1"}
     registry = await _rows(engine, REGISTRY)
     edges = await _rows(engine, EDGE)
-    assert set(registry) == {"item-1", "claim-1", *edges}
+    support = graph_registration.aggregate_graph_id("claim_support", ("claim-1",), None)
+    assert set(registry) == {"item-1", "claim-1", support, *edges}
     assert [(row["type"], row["src_id"], row["dst_id"]) for row in edges.values()] == [
         ("cites", "claim-1", "item-1"),
     ]

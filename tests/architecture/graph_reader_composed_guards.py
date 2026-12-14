@@ -15,6 +15,7 @@ from tests.architecture.graph_reader_scan import (
     _scoped_nodes,
     _summaries,
     _symbols,
+    owner_fingerprint,
 )
 from tests.architecture.test_graph_restore_copy_boundary import production_modules
 
@@ -36,7 +37,6 @@ _INDEX = "nora.subject.sandbox_index"
 _DEBRIEF = "nora.memory.adapters.debrief_store"
 _WAKE = "nora.subject.wake_census"
 _AUDIT = "nora.infra.sql.audit"
-_PARTICIPATION = "nora.infra.sql.participation_state"
 _SOURCE_CUT = "nora.subject.source_cut"
 SOURCE_WATERMARK = Site(_SOURCE_CUT, "source_snapshot", "7b37c2a1b745035135a9")
 WAKE_CENSUS = Site(_WAKE, "wake_census_read", "14e3124c0d575b4ee154")
@@ -49,25 +49,25 @@ _PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")
 _COMPOSITIONS = (
     (
         {SOURCE_WATERMARK},
-        _nodes(_SOURCE_CUT, source_snapshot="57a223e80fcdb5e7db04",
+        _nodes(_SOURCE_CUT, source_snapshot="d120786a8dba8c2a3237",
                _VISIBLE="d3e9c00acef47f2c5c61", _BEFORE_OVERLAY="c8b3a4e001d3add9a199",
                _BEFORE_GRAPH_FORGET="423466ec52c3cff351b8"),
     ),
     (
         _sites(_REPLAY, ("_quote_author", "ba677422012adbc6e84f"),
                ("read_replay", "a21126f2876137e2297d")),
-        _nodes(_REPLAY, read_replay="9169ef14beec1b9bb515",
+        _nodes(_REPLAY, read_replay="374d22339c48a93e6bb1",
                _quote_author="03b9019570d65d5ecde3", _require_visible="9b8a2d2afd09b986af66",
                _stored_message="ae06329edf88319bd69b")
-        | _nodes("nora.subject.sandbox_restore", acquire_replay_revocations="e5ecdc8056873fe41c68")
-        | {f"{_REVOCATIONS}:RestoreRevocations.revokes_native": "c6a3efe63a3afae20183"},
+        | _nodes("nora.subject.sandbox_restore", acquire_replay_revocations="7950adb41a7f0efceaa2")
+        | {f"{_REVOCATIONS}:RestoreRevocations.revokes_native": "71a82df92d4ff41b15d0"},
     ),
     (
         _sites(_REACTIONS, ("SqlObservationStore._union_reactions", "112f697138059154831a"),
                ("SqlObservationStore.as_of", "82e746d3f07c89a86513")),
-        _nodes(_REACTIONS, _rx_union_stmt="f53574391578bb770c19")
-        | _nodes(_REVOCATIONS, graph_visible="928e959c484654e4b244",
-                 visible_message_parent="86853a31fc059ed9c5d1"),
+        _nodes(_REACTIONS, _rx_union_stmt="9b2ed70a360eb43e5b01")
+        | _nodes(_REVOCATIONS, graph_visible="e6f382340a39542751ab",
+                 visible_message_parent="2d963ded769efa9dac03"),
     ),
     (
         _sites(_SEARCH, ("projected_graph_search_rows", "12759efaa3653604d486"),
@@ -76,8 +76,8 @@ _COMPOSITIONS = (
         # the join is part of the routing this proof pins.
         _nodes(_SEARCH, _projection="663f9454f319845de1ac", _projection_sql="2e4ac2629f643170d1e9",
                _media_projection="a3afd6a24cd592fa955c",
-               projected_graph_search_rows="1f56612bcdd1bee14b17")
-        | _nodes("nora.memory.adapters.query_engine_rows", media_reading="9a01f2d0dae2cf41fcf4",
+               projected_graph_search_rows="e0e9025e9cf5ffc49093")
+        | _nodes("nora.memory.adapters.query_engine_rows", media_reading="ed810a3fdb5d400e33b5",
                  _held_media="836295e15c7e8e527840")
         | _nodes("nora.infra.sql.migrations.versions.0188_graph_search_scope",
                  _projection="a56819cb25a8b64c8317"),
@@ -88,7 +88,7 @@ _COMPOSITIONS = (
                ("read_effects.read", "7dfe53f02b4e229099a2")),
         _nodes(_EFFECTS, _history_scope="f1db468eb85d1668fffc",
                _visible_effect_source="cede1a4b4e66d6201adb",
-               journey_receipts="8c3de4faab59b44d1b06", _JOURNEY_RECEIPTS="3282d70b27f22719f972",
+               journey_receipts="b0d5b154c569015425d8", _JOURNEY_RECEIPTS="3282d70b27f22719f972",
                HISTORY_KINDS="b4ddda5750dba9879d9a", SOURCES="1cf1d86fd30283aa7e9a")
         | {f"{_EFFECTS}:read_effects.read": "1ae8fa0983b42c7b0ade"},
     ),
@@ -96,28 +96,23 @@ _COMPOSITIONS = (
         _sites(_INDEX, ("_adoptable_state", "b570268cbd6d2fca8504"),
                ("_adoptable_state", "9c80e760abac53da05f0"), ("_coverage", "e8a5a4c6ca373f68d349")),
         _nodes(_INDEX, _source_visibility="87123d96dff4ce267134",
-               _adoptable_state="7a974858d16ebce3f15c", _source_adoption="e8b2aad5675263a9e01e",
-               _media_keys="0d8fdca0689ec727002c", _input_key="391d926d66521af3a7cb",
-               _coverage="247dcfa798fc56febbfa", _counts="13d6b651af85ee1e5db9")
+               _adoptable_state="6cf123e87fc882e46fe9", _source_adoption="e8b2aad5675263a9e01e",
+               _media_keys="ff52143e714f7234b355", _input_key="391d926d66521af3a7cb",
+               _coverage="3de625f011e84410245c", _counts="13d6b651af85ee1e5db9")
         | _nodes("nora.infra.sql.graph_search_embed", not_revoked="1338b2fd138c41c3c732"),
     ),
     (
         {WAKE_CENSUS},
-        _nodes(_WAKE, wake_census_read="646fd1684a643b3c588f",
+        _nodes(_WAKE, wake_census_read="e7fcd13fdd184b91907c",
                _wait_diagnostic="716e5a5a4d78185c4f7b")
-        | _nodes(_REVOCATIONS, graph_visible="928e959c484654e4b244",
-                 visible_message_parent="86853a31fc059ed9c5d1"),
+        | _nodes(_REVOCATIONS, graph_visible="e6f382340a39542751ab",
+                 visible_message_parent="2d963ded769efa9dac03"),
     ),
     (
         _sites(_AUDIT, ("SqlRecordStore.quoted_ts_of", "325272930469fbbfcb1e")),
         {f"{_AUDIT}:SqlRecordStore.quoted_ts_of": "76db7725cf78e140625a"}
-        | _nodes(_REVOCATIONS, graph_visible="928e959c484654e4b244",
-                 visible_message_parent="86853a31fc059ed9c5d1"),
-    ),
-    (
-        _sites(_PARTICIPATION, ("SqlParticipationStateStore.read_cursors", "38bce52c0f696f1d8b40")),
-        {f"{_PARTICIPATION}:SqlParticipationStateStore.read_cursors": "5c9b4a409e9a7a977e98"}
-        | _nodes(_REVOCATIONS, graph_visible="928e959c484654e4b244"),
+        | _nodes(_REVOCATIONS, graph_visible="e6f382340a39542751ab",
+                 visible_message_parent="2d963ded769efa9dac03"),
     ),
 )
 
@@ -139,7 +134,7 @@ def debrief_media_is_guarded(load: Callable[[str], str | None]) -> bool:
         return False
     return all(node_fingerprint(module, name, load) == digest for module, name, digest in (
         (_DEBRIEF, "SqlDebriefStore.room_messages", "2e17e4a31d68b0de1990"),
-        (_REVOCATIONS, "revoked_media_in", "d6a3914edb10b3d38601"),
+        (_REVOCATIONS, "revoked_media_in", "f635232f4579f3f3597b"),
         (_REVOCATIONS, "_media_revoked", "f00ed5f8e4eff35cbe28"),
         ("nora.domain.media", "without_media_markers", "cc64f3d2ffa7cb7c9222"),
     ))
@@ -171,7 +166,7 @@ def _symbols_at(module: str, load: Callable[[str], str | None]) -> dict[str, ast
 
 def node_fingerprint(module: str, symbol: str, load: Callable[[str], str | None]) -> str:
     node = _symbols_at(module, load).get(symbol)
-    return _fingerprint(node) if node is not None else ""
+    return owner_fingerprint(node) if node is not None else ""
 
 
 def composed_guard_sites(load: Callable[[str], str | None]) -> set[Site]:

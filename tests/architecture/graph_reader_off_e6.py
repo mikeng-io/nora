@@ -21,13 +21,13 @@ _LEGACY_HELPERS = {
 _STATE = "scripts.cognition_loop.state"
 _SNAPSHOT_READS = {
     "nora.infra.sql.notes": {
-        "SqlNoteStore.standing": "7c0b57ccab34e0f9bbae",
+        "SqlNoteStore.standing": "f8f1952f03682596f1c3",
         "_row_to_note": "a667a916dbf6f353ef30",
     },
     "nora.infra.sql.standing": {
-        "SqlStandingStore.read_head": "78977b4056768ceff628",
+        "SqlStandingStore.read_head": "cffa6b6da1cf6f6d7447",
         "SqlStandingStore.read": "5c17020f04ee3aebd677",
-        "_standing": "bd6179798e670ed8a496",
+        "_standing": "643a472d87ec604189e8",
     },
 }
 _SPIKE = "scripts.memory_graph_spike"
@@ -91,7 +91,7 @@ def off_path_trace(site: Site) -> str:
 @cache
 def _snapshot_reads_only(module: str, load: Callable[[str], str | None]) -> bool:
     return (
-        node_fingerprint(_STATE, "snapshot", load) == "974db7d6245bfa28446c"
+        node_fingerprint(_STATE, "snapshot", load) == "ab397a8ff00c1ca05988"
         and all(node_fingerprint(module, owner, load) == fingerprint
                 for owner, fingerprint in _SNAPSHOT_READS.get(module, {}).items())
         and module in _SNAPSHOT_READS
@@ -146,9 +146,9 @@ def _assess_cli_only(load: Callable[[str], str | None]) -> bool:
     targets = frozenset(target for target, _ in _ASSESS_CLI)
     return _reference_counts(targets) == Counter(dict.fromkeys(_ASSESS_CLI, 1)) and all(
         node_fingerprint(module, symbol, load) == proof for module, symbol, proof in (
-            ("nora.app.cli", "cmd_assess_run_nightly", "edb806ecebd522242b0f"),
-            ("nora.app.cli", "add_subcommands", "467059ab23cbc36a0a43"),
-            ("nora.__main__", "build_parser", "4a3ee618ac4e8c24bbbe"),
+            ("nora.app.cli", "cmd_assess_run_nightly", "c4a3fc4ea3d5c5ae8e68"),
+            ("nora.app.cli", "add_subcommands", "d9dfc7873d4331ae487d"),
+            ("nora.__main__", "build_parser", "69cf8853b3577060d0b1"),
             ("nora.__main__", "main", "c1d51ef6b7963f2e171b"),
         )
     )
@@ -191,7 +191,7 @@ def _analytics_cli_only(load: Callable[[str], str | None]) -> bool:
     if references != Counter(dict.fromkeys(links, 1)):
         return False
     return all(node_fingerprint(_ANALYTICS, name, load) == digest for name, digest in (
-        ("_tick", "784cc18a46fd2b57cba3"),
+        ("_tick", "42d3db975ab00683faba"),
         ("_run_built", "b032be5c944ba2b47ccf"),
         ("_run", "524ab99efd9f3ed0cc62"),
         ("main", "3aa746f9ce007951e3ef"),
@@ -209,9 +209,9 @@ def _snapshot_cli_only(load: Callable[[str], str | None]) -> bool:
     return _reference_counts(frozenset(target for target, _ in links)) == Counter(
         dict.fromkeys(links, 1),
     ) and all(node_fingerprint(module, symbol, load) == proof for module, symbol, proof in (
-        ("nora.app.cli", "cmd_snapshot", "0e7343f16006b0027d28"),
-        ("nora.app.cli", "add_subcommands", "467059ab23cbc36a0a43"),
-        ("nora.__main__", "build_parser", "4a3ee618ac4e8c24bbbe"),
+        ("nora.app.cli", "cmd_snapshot", "319e52a559599e2fde2e"),
+        ("nora.app.cli", "add_subcommands", "d9dfc7873d4331ae487d"),
+        ("nora.__main__", "build_parser", "69cf8853b3577060d0b1"),
         ("nora.__main__", "main", "c1d51ef6b7963f2e171b"),
     ))
 
@@ -226,7 +226,7 @@ def _legacy_standing_read_only(load: Callable[[str], str | None]) -> bool:
         (target, f"{_STATE}.snapshot"): 1,
         (helper, "nora.infra.sql.standing.SqlStandingStore.write"): 2,
     } and (
-        node_fingerprint("nora.infra.sql.snapshot", "snapshot", load) == "9233b961eca6b1901ce4"
+        node_fingerprint("nora.infra.sql.snapshot", "snapshot", load) == "575dda5b79968ee2b5a7"
         and _snapshot_reads_only("nora.infra.sql.standing", load)
     )
 
@@ -263,7 +263,7 @@ def _tool_log_has_no_recent_caller(load: Callable[[str], str | None]) -> bool:
     if node_fingerprint(module, "SqlToolCallLogStore.recent", load) != "dea87150c2a4ce03d969":
         return False
     transcript = "nora.agent.toolkit.transcript"
-    if node_fingerprint(transcript, "_read_window", load) != "b0f7289de4bd58690f64":
+    if node_fingerprint(transcript, "_read_window", load) != "1ae277da89b4a6da293e":
         return False
     for caller, _, tree in production_modules(("recent",)):
         calls = {node.func: node for node in ast.walk(tree) if isinstance(node, ast.Call)}

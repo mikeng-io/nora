@@ -9,17 +9,13 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.time_text import ZONE
-from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import CLAIM, CLAIM_SUPPORT, EDGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph, visible_to_reads
-from nora.infra.sql.graph_revocations import lock_claim_unit, visible_media, visible_message_parent
-from nora.infra.sql.schema import MESSAGES, METADATA
+from nora.infra.sql.graph_revocations import lock_claim_unit
+from nora.infra.sql.schema import METADATA
+from nora.memory.adapters.support_revocation import claims_citing_revoked, derived_revoked
 from nora.memory.domain.graph import tally_claim_support
-from nora.memory.domain.registration import (
-    AGGREGATE_SUPPORT_SOURCES,
-    CLAIM_SUPPORT_SOURCES,
-    DERIVED_SUPPORT_SOURCES,
-)
+from nora.memory.domain.registration import CLAIM_SUPPORT_SOURCES, DERIVED_SUPPORT_SOURCES
 
 _SCOPE = ("excluded_identities", "exposure", "lineage")
 
@@ -70,37 +66,8 @@ class SqlClaimSupport:
         self, conn: AsyncConnection, unit: str, targets: Sequence[str], at: datetime,
     ) -> None:
         """Recount direct and derived citations affected by an evidence revocation."""
-        edge = EDGE.c
-        affected: list[sa.ColumnElement[bool]] = [edge.dst_id.in_(targets), edge.id.in_(targets)]
-        for source in DERIVED_SUPPORT_SOURCES:
-            table = METADATA.tables[source]
-            c = table.c
-            affected.append(sa.exists(sa.select(c.graph_id).where(
-                c.unit == unit, c.graph_id == edge.dst_id,
-                sa.or_(c.state != "live", _derived_revoked(source)),
-            )))
-        claim = CLAIM.c
-        claims = await conn.scalars(sa.select(edge.src_id).join(
-            CLAIM, (claim.unit == edge.unit) & (claim.id == edge.src_id),
-        ).distinct().where(
-            edge.unit == unit, edge.type == "cites", edge.state == "live", sa.or_(*affected),
-            claim.state.in_(("live", "awaiting_weighing")),
-        ).order_by(edge.src_id))
-        for claim_id in claims:
+        for claim_id in await claims_citing_revoked(conn, unit, targets):
             await self.rebuild(unit=unit, claim_id=claim_id, at=at, conn=conn)
-
-
-def _derived_revoked(source: str) -> sa.ColumnElement[bool]:
-    table = METADATA.tables[source]
-    c = table.c
-    if source == "graph_exchange":
-        return sa.func.nora_exchange_revoked(c.unit, sa.func.to_jsonb(c.members))
-    if source in AGGREGATE_SUPPORT_SOURCES:
-        return aggregate_unavailable(table)
-    parent = sa.exists().where(
-        MESSAGES.c.id == c.message_id, MESSAGES.c.unit == c.unit, visible_message_parent(),
-    )
-    return ~visible_media(c.sha256, unit=c.unit) | ~parent
 
 
 async def _cited_evidence(conn: AsyncConnection, unit: str, claim_id: str) -> list[RowData]:
@@ -122,7 +89,7 @@ async def _cited_evidence(conn: AsyncConnection, unit: str, claim_id: str) -> li
         at = sa.func.coalesce(c.occurred_at, c.asserted_at)
         rows = await conn.execute(sa.select(at.label("at"), *(c[key] for key in _SCOPE)).where(
             c.unit == unit, c.graph_id.in_(keys), c.state == "live", visible_to_reads(table),
-            *((~_derived_revoked(source),) if source in DERIVED_SUPPORT_SOURCES else ()),
+            *((~derived_revoked(source),) if source in DERIVED_SUPPORT_SOURCES else ()),
         ).order_by(c.graph_id))
         evidence.extend(rows.mappings())
     return evidence

@@ -358,7 +358,7 @@ def require_bound_structural_statement(site: Site, load: Callable[[str], str | N
         return
     if site == _EMPTY_RESTORE:
         require_trusted_restore_copy_boundary()
-        assert node_fingerprint(site.module, "copied_tables", load) == "70f19126f661e74de541"
+        assert node_fingerprint(site.module, "copied_tables", load) == "411af0c46ab8a52fc857"
         return
     if site in _JOURNAL_READS:
         assert set(DEBRIEF_OBLIGATION.c.keys()) == _JOURNAL_FIELDS, site
@@ -482,7 +482,7 @@ def require_mobility_overlap_proof(load: Callable[[str], str | None]) -> None:
         ("nora.infra.sql.aggregate_revocations", "held_mobility_overlap", "78164d12341301dced9e"),
         ("nora.infra.sql.mobility", "SqlMobilityStore._build_scope", "bc22a4514f9fddb5d987"),
         ("nora.location.adapters.tools.been", "_location_query__been_through._been_through",
-         "03320707057c2b01bf33"),
+         "670cc52e25c8ef362054"),
         ("nora.location.adapters.tools.routine_read", "_routine_read__withhold_unavailable",
          "97e47e5cdb27d6353514"),
     ):
