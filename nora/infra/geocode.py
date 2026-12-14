@@ -1,4 +1,4 @@
-"""Resolve a coordinate to a bilingual place name for `location_read` and the place backfill.
+"""Resolve a coordinate to a bilingual place name for `place_read` and the place backfill.
 None means no usable address; a provider failure also returns None.
 """
 
@@ -82,7 +82,7 @@ class CachingBilingualGeocoder:
         # not pin a coordinate to "no address" for the life of the process.
         self._cache: dict[tuple[float, float], str] = {}
         # The durable half: survives a restart, where the dict above does not.
-        # Optional — `location_read` wires it; without it the cache is in-memory only.
+        # Optional: Nora's wiring passes it; the place backfill does not and caches in memory.
         self._store = cache_store
         self._area_screen = area_screen
 
@@ -158,7 +158,7 @@ class GoogleGeocoder(CachingBilingualGeocoder):
         self._timeout_seconds = timeout_seconds
 
     async def _fetch(self, lat: float, lng: float, language: str) -> Geocoded | None:
-        """Request zh-HK for Chinese and return None on failure so collection continues."""
+        """Request zh-HK for Chinese and return None on failure so the caller's read continues."""
         # Screen embedded Plus Codes locally because provider result filters can miss them
         # inside premises.
         payload = await self._get({
