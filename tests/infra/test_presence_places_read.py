@@ -11,7 +11,7 @@ from nora.agent.lineage import LineagePolicy
 from nora.agent.whereis import circles_from_persons
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, RoomFacts
-from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.cognitive_graph_schema import CLAIM_SUPPORT, REGISTRY
 from nora.infra.sql.schema import (
     PRESENCE_DERIVED_PLACES,
     PRESENCE_STAYS,
@@ -342,3 +342,14 @@ async def test_a_wake_at_a_past_clock_prefetches_the_places_held_then(scenario):
     }
     assert placed == {"generated-revised-home"}
 
+
+async def test_a_fact_citing_a_home_place_is_admitted_with_its_support(scenario):
+    await place(scenario, await build(scenario), "generated-cited-home")
+
+    await scenario.inferred_claim("generated-lives-here", "generated-cited-home")
+
+    async with scenario.engine.connect() as conn:
+        support = (await conn.execute(sa.select(
+            CLAIM_SUPPORT.c.support_count, CLAIM_SUPPORT.c.last_evidenced_at,
+        ).where(CLAIM_SUPPORT.c.claim_id == "generated-lives-here"))).one()
+    assert support == (1, AT)

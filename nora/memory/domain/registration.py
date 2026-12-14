@@ -74,7 +74,9 @@ AGGREGATE_FAMILIES: MappingProxyType[str, AggregateFamily] = MappingProxyType({
     "lesson_tally": "head",
 })
 
-AGGREGATE_SUPPORT_SOURCES = ("presence_stays", "presence_trips", "graph_exchange")
+AGGREGATE_SUPPORT_SOURCES = (
+    "presence_stays", "presence_trips", "presence_derived_places", "graph_exchange",
+)
 DERIVED_SUPPORT_SOURCES = (*AGGREGATE_SUPPORT_SOURCES, "media_item")
 CLAIM_SUPPORT_SOURCES = (*ITEM_SOURCES, *AGGREGATE_SUPPORT_SOURCES)
 
