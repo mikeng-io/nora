@@ -61,7 +61,7 @@
   "functions": {
    "_drive_draw": 298
   },
-  "internal_docstrings": 20
+  "internal_docstrings": 19
  },
  "evals/pseudonyms.py": {
   "internal_docstrings": 2
@@ -90,13 +90,13 @@
  },
  "nora/__main__.py": {
   "functions": {
-   "App.run": 148
+   "App.run": 149
   }
  },
  "nora/agent/guards.py": {
   "file_lines": 996,
   "functions": {
-   "Deliverer.deliver": 231
+   "Deliverer.deliver": 230
   }
  },
  "nora/agent/registry.py": {
@@ -139,9 +139,9 @@
   }
  },
  "nora/app/cli.py": {
-  "file_lines": 821,
+  "file_lines": 801,
   "functions": {
-   "add_subcommands": 192
+   "add_subcommands": 191
   }
  },
  "nora/app/composition.py": {
@@ -169,7 +169,7 @@
   "file_lines": 1009
  },
  "nora/config.py": {
-  "file_lines": 2291
+  "file_lines": 2298
  },
  "nora/domain/memory_admission.py": {
   "functions": {
@@ -250,11 +250,11 @@
  "nora/infra/sql/notes.py": {
   "file_lines": 960,
   "functions": {
-   "SqlNoteStore.merge_into": 123
+   "SqlNoteStore.merge_into": 122
   }
  },
  "nora/infra/sql/schema.py": {
-  "file_lines": 4581
+  "file_lines": 4574
  },
  "nora/infra/sql/stimuli.py": {
   "functions": {
@@ -270,7 +270,7 @@
   "file_lines": 1565
  },
  "nora/platform/discord/bridge_app.py": {
-  "file_lines": 1799,
+  "file_lines": 1765,
   "functions": {
    "DiscordBridge._observation_events": 206
   }
@@ -298,7 +298,7 @@
  },
  "nora/web/api.py": {
   "functions": {
-   "register_web_routes": 380
+   "register_web_routes": 382
   }
  },
  "scripts/affected_tests.py": {
@@ -563,7 +563,7 @@
   "internal_docstrings": 1
  },
  "tests/contract/test_memory_graph_contract.py": {
-  "file_lines": 1155
+  "file_lines": 1152
  },
  "tests/contract/test_memory_index_contract.py": {
   "comment_blocks": 1
@@ -581,7 +581,7 @@
  },
  "tests/contract/test_reminder_store_contract.py": {
   "comment_blocks": 3,
-  "file_lines": 1101,
+  "file_lines": 1054,
   "internal_docstrings": 1
  },
  "tests/contract/test_roster_source_contract.py": {
@@ -726,11 +726,11 @@
  },
  "tests/integration/test_discord_bridge_control.py": {
   "comment_blocks": 3,
-  "file_lines": 1147,
+  "file_lines": 1019,
   "functions": {
    "test_the_bridge_owns_the_whole_graph_while_the_app_proxies": 160
   },
-  "internal_docstrings": 4
+  "internal_docstrings": 3
  },
  "tests/integration/test_eval_official_entry_scoped.py": {
   "internal_docstrings": 1
@@ -790,7 +790,7 @@
   "internal_docstrings": 1
  },
  "tests/integration/test_shared_eval_database_survives_a_branch_ahead_run.py": {
-  "comment_blocks": 3
+  "comment_blocks": 2
  },
  "tests/integration/test_signal_bridge_routes.py": {
   "file_lines": 1485,
@@ -1053,7 +1053,7 @@
   "internal_docstrings": 1
  },
  "tests/test_tool_contract_metadata.py": {
-  "comment_blocks": 2,
+  "comment_blocks": 1,
   "internal_docstrings": 1
  },
  "tests/test_tool_logging.py": {
@@ -1061,7 +1061,7 @@
  },
  "tests/test_tool_surface_policy.py": {
   "comment_blocks": 16,
-  "file_lines": 1343,
+  "file_lines": 1335,
   "functions": {
    "_classify_value": 143
   },
@@ -1069,7 +1069,7 @@
  },
  "tests/test_tools.py": {
   "comment_blocks": 10,
-  "file_lines": 1814,
+  "file_lines": 1813,
   "internal_docstrings": 1
  },
  "tests/test_tracing.py": {
@@ -1192,7 +1192,7 @@
  },
  "tests/unit/test_engagement_pipeline.py": {
   "comment_blocks": 16,
-  "file_lines": 3016,
+  "file_lines": 3011,
   "internal_docstrings": 5
  },
  "tests/unit/test_eval_backbone.py": {
@@ -1443,10 +1443,10 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_tool_registry.py": {
-  "comment_blocks": 16,
-  "file_lines": 1022,
+  "comment_blocks": 14,
+  "file_lines": 1003,
   "functions": {
-   "test_budgets_match_todays_table": 166
+   "test_budgets_match_todays_table": 152
   },
   "internal_docstrings": 1
  },

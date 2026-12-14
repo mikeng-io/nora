@@ -39,6 +39,14 @@ class DiscordListener:
         self._on_resumed_extra = on_resumed_extra
         self.connected = False
         self.last_event_at: float | None = None
+        self.outage_guilds: set[str] = set()
+
+    async def on_guild_unavailable(self, guild: Any) -> None:
+        """Mark the guild's held members stale: discord.py keeps it cached and
+        `chunked`, and on recovery merges members without clearing departures.
+        Only a full `on_ready` reloads members and clears `outage_guilds`."""
+        self.outage_guilds.add(str(guild.id))
+        log.warning("discord guild %s unavailable; its member list is stale", guild.id)
 
     async def listen(
         self,
@@ -50,7 +58,7 @@ class DiscordListener:
         """Use raw edits because cached callbacks miss older messages and reconnects. discord.py 2.4
         and later include the full message in the raw payload."""
         async def on_ready() -> None:
-            self.connected = True
+            self.connected, self.outage_guilds = True, set()   # a full READY reloads members
             # Count connection edges because after restart quiet channels may have no message to
             # start the liveness series.
             self.last_event_at = self._clock()
@@ -186,7 +194,7 @@ class DiscordListener:
             on_guild_channel_update, on_guild_role_update,
             on_scheduled_event_create, on_scheduled_event_update,
             on_scheduled_event_delete, on_scheduled_event_user_add,
-            on_scheduled_event_user_remove, on_disconnect,
+            on_scheduled_event_user_remove, on_disconnect, self.on_guild_unavailable,
         ):
             self._client.event(coro)
         await self._client.start(self._token)

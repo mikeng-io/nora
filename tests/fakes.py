@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
+
+import discord
 
 from nora.domain.managed import (
     ManagedAccount,
@@ -319,3 +324,110 @@ class FakeAdmissionKratos:
         if record is None:
             return denied("absent"), None
         return complete(), self._view(external_id, record)
+
+
+# ---- Discord gateway: a client-shaped object driven through the real listener
+
+
+class FakeDiscordChannel(discord.abc.Messageable):
+    """A guild channel shaped for the cache reads — including
+    `discord.abc.Messageable`, which `music_notify._messageable` requires
+    of the announce destination (the isinstance is the real code's own
+    cross-guild/DM guard)."""
+
+    def __init__(self, channel_id: int, name: str, guild: FakeDiscordGuild,
+                 type_value: int) -> None:
+        self.id = channel_id
+        self.name = name
+        self.guild = guild
+        self.type = SimpleNamespace(value=type_value)
+        self.parent_id = None
+        self.members: list = []
+        self.send = AsyncMock(return_value=SimpleNamespace(
+            id=4242, created_at=datetime.now(UTC)))
+        self.typing = AsyncMock()
+        self.fetch_message = AsyncMock()
+
+
+class FakeDiscordMember:
+    def __init__(self, member_id: int, *, voice=None) -> None:
+        self.id = member_id
+        self.name = f"m{member_id}"
+        self.display_name = self.name
+        self.nick: str | None = None
+        self.global_name: str | None = None
+        self.bot = False
+        self.system = False
+        self.voice = voice
+        self.status = "online"
+        self.activities: list = []
+
+
+class FakeDiscordGuild:
+    def __init__(self, guild_id: int) -> None:
+        self.id = guild_id
+        self.channels: list[FakeDiscordChannel] = []
+        self.threads: list = []
+        self._members: dict[int, FakeDiscordMember] = {}
+        self.unavailable = False
+        self.chunked = True
+
+    @property
+    def text_channels(self) -> list[FakeDiscordChannel]:
+        return [c for c in self.channels if c.type.value == 0]
+
+    @property
+    def members(self) -> list[FakeDiscordMember]:
+        return list(self._members.values())
+
+    def get_member(self, member_id: int):
+        return self._members.get(member_id)
+
+    def add_member(self, member: FakeDiscordMember) -> FakeDiscordMember:
+        self._members[member.id] = member
+        return member
+
+
+class FakeDiscordClient:
+    """`discord.Client`'s surface for `DiscordListener`, `CommandTree` and
+    the cache reads — `event`/`start`/`is_closed`/`is_ready`/`close`, the
+    guild/channel cache and `_connection`/`http` for `CommandTree`."""
+
+    def __init__(self, guilds: list[FakeDiscordGuild]) -> None:
+        self.guilds = guilds
+        self.user = SimpleNamespace(id=999999999, name="nora-it")
+        self._handlers: dict = {}
+        self._closed = False
+        self._connection = SimpleNamespace(_command_tree=None)
+        self.http = None
+        self.started_with: str | None = None
+
+    def event(self, fn):
+        self._handlers[fn.__name__] = fn
+        return fn
+
+    async def start(self, token: str) -> None:
+        self.started_with = token
+        await self._handlers["on_ready"]()
+
+    def is_closed(self) -> bool:
+        return self._closed
+
+    def is_ready(self) -> bool:
+        return not self._closed
+
+    async def close(self) -> None:
+        self._closed = True
+
+    def get_guild(self, guild_id: int):
+        return {g.id: g for g in self.guilds}.get(guild_id)
+
+    def get_channel(self, channel_id: int):
+        for g in self.guilds:
+            for ch in (*g.channels, *g.threads):
+                if ch.id == channel_id:
+                    return ch
+        return None
+
+    async def fetch_channel(self, channel_id: int):
+        return self.get_channel(channel_id)

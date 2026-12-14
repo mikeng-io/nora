@@ -24,6 +24,11 @@ from pydantic import (
     model_validator,
 )
 
+from nora.config_google_cloud import (
+    GoogleCloudConfig,
+    VertexImageGenConfig,
+    VertexTtsConfig,
+)
 from nora.config_identity import IdentityBackendConfig
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
 from nora.domain.ports import (
@@ -970,6 +975,8 @@ class SpeechTtsConfig(BaseModel):
     pronunciation: list[str] = Field(default_factory=list)
     # The speech formatter: see SpeechTtsFormatConfig.
     format: SpeechTtsFormatConfig = SpeechTtsFormatConfig()
+    # Vertex AI Gemini-TTS settings when provider = "vertex".
+    vertex: VertexTtsConfig = VertexTtsConfig()
     # Accepted and validated, but nothing reads them: the controller hard-cuts speech over music.
     duck_gain: float = Field(default=0.25, gt=0, lt=1)
     duck_ramp_ms: int = Field(default=150, gt=0)
@@ -1324,8 +1331,8 @@ class OpenAIImageGenConfig(_GptImageLaneConfig):
 
 
 class ImageGenConfig(BaseModel):
-    """Require explicit enablement and held reference images. A missing provider
-    leaves generation unavailable."""
+    """Require explicit enablement and held reference images. A missing provider leaves
+    generation unavailable. `provider` selects `xai`, `openai_codex`, `openai` or `vertex`."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -1339,6 +1346,7 @@ class ImageGenConfig(BaseModel):
     xai: XaiImageGenConfig = XaiImageGenConfig()
     openai_codex: OpenAICodexImageGenConfig = OpenAICodexImageGenConfig()
     openai: OpenAIImageGenConfig = OpenAIImageGenConfig()
+    vertex: VertexImageGenConfig = VertexImageGenConfig()
 
 
 class MiniMaxCnVideoGenConfig(BaseModel):
@@ -1696,7 +1704,8 @@ class DocumentsConfig(BaseModel):
 
 
 class GoogleConfig(BaseModel):
-    """Share one Google account and OAuth grant across integrations."""
+    """Share one Google account and OAuth grant across integrations; GCP APIs use
+    `[google_cloud]`."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -2086,8 +2095,8 @@ class Config(BaseModel):
     documents: DocumentsConfig = DocumentsConfig()
     # Optional and defaulted — see `ExternalFilesConfig`. Ships OFF.
     external_files: ExternalFilesConfig = ExternalFilesConfig()
-    # Nora's one Google identity, by env-var NAME — see `GoogleConfig`.
     google: GoogleConfig = GoogleConfig()
+    google_cloud: GoogleCloudConfig = GoogleCloudConfig()
     identity_file: Path
     policy_file: Path
     # `[identity]` — backend selection: `file` (default, unchanged

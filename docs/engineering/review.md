@@ -27,6 +27,13 @@ A finding names the violated requirement, [standard](code-standards.md) or
 boundary, the failed C, file and line, reachable trigger, harm, evidence
 and smallest correction. Distinguish introduced and pre-existing problems.
 Keep severity (P1 material, P2 bounded) separate from what to do next.
+Report at most eight findings, one per class. Each states its certainty:
+**proven** (a check run, its output or a quoted line shows it), **plausible**
+(traced, not run; name the check that would prove it), **open** (the files
+cannot settle it; name the check) or **taste** (a preference, never a
+defect). Run that check before calling a finding proven when the review may
+run it. Severity is harm to the agreed outcome, never confidence; a plausible
+or open finding blocks only once its named check proves it.
 
 - **BLOCKER** prevents the agreed outcome or introduces a material regression
   such as data loss, disclosure, a crash or a weakened required check.

@@ -5,16 +5,20 @@ refusal cannot sink the endpoint. Only strict checks block such files before shi
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from nora.skills.loader import SkillStore
 
 
-def _scan(skills_dir: Path) -> list[dict[str, Any]]:
+def _scan(
+    skills_dir: Path,
+    variants: Mapping[str, str] | None = None,
+) -> list[dict[str, Any]]:
     if not skills_dir.is_dir():
         return []
-    store = SkillStore(skills_dir, strict=False)
+    store = SkillStore(skills_dir, strict=False, variants=variants)
     return [
         {
             "name": skill.name,
@@ -25,7 +29,9 @@ def _scan(skills_dir: Path) -> list[dict[str, Any]]:
     ]
 
 
-async def build_skills_payload(*, skills_dir: Path) -> list[dict[str, Any]]:
+async def build_skills_payload(
+    *, skills_dir: Path, variants: Mapping[str, str] | None = None,
+) -> list[dict[str, Any]]:
     """Include instructions for the private portal. A missing directory means no configured skills.
     Offload synchronous scans so slow disks cannot stall other requests."""
-    return await asyncio.to_thread(_scan, skills_dir)
+    return await asyncio.to_thread(_scan, skills_dir, variants)

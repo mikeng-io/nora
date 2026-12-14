@@ -1,28 +1,8 @@
-"""The smallest meaningful synthetic split for the Discord bridge.
-
-One `discord-bridge` (real `DiscordBridge` over the REAL
-`MusicPlayerManager`, `VoiceControllerHub`, `VoiceEventConsumer`, disposable
-PostgreSQL queue/session stores, the real slash-tree registration and the
-real `DiscordSender`/`DiscordReactor`/`DiscordRoster` REST implementations)
-talks to two fakes that speak the REAL wire protocols:
-
-- a fake audio-controller answering the actual `/voice/*`, `/music/*` and
-  `/stream` endpoints `VoiceControllerClient` calls — including the
-  wrong-call shapes the real server makes (`connected_elsewhere`,
-  `generation_conflict`, `unknown_guild`); and
-- a fake Discord REST base answering the actual `DiscordSender`/
-  `DiscordReactor`/`DiscordRoster` endpoints.
-
-The "Gateway" is a client-shaped object driven through the real
-`DiscordListener`: `client.event(...)` records the same handler names
-discord.py registers and `client.start()` fires `on_ready`, so the whole
-ready-path (tree registration, persisted-session resume, liveness watch,
-boot adoption) runs unmodified. `CommandTree.sync` is the only seam
-replaced — it IS the Discord HTTP call, and there is no Discord.
-
-"The app" is the real `bridge_control` forwarding layer — constructed,
-stopped, and constructed AGAIN mid-test: app recreation must not touch the
-bridge's client, manager, session or controller generation.
+"""The smallest synthetic split for the Discord bridge: the real `DiscordBridge` graph over
+disposable Postgres stores, a fake audio-controller and a fake Discord REST base that answer
+the real wire protocols (wrong-call shapes included), and a client run through the real
+`DiscordListener`. REST `/members` is a tripwire: member reads must never reach it. The app
+side is the real `bridge_control`, recreated mid-test without touching the bridge's state.
 """
 
 from __future__ import annotations
@@ -31,7 +11,6 @@ import asyncio
 import base64
 import json
 import time
-from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -70,7 +49,12 @@ from nora.platform.discord.bridge_control import (
     BridgeMusicTool,
 )
 from nora.platform.discord.music_manager import MusicPlayerManager
-from nora.platform.discord.roster import DiscordRoster
+from tests.fakes import (
+    FakeDiscordChannel,
+    FakeDiscordClient,
+    FakeDiscordGuild,
+    FakeDiscordMember,
+)
 
 TOKEN = "it-bearer"  # noqa: S105 — a synthetic fixture token, not a secret
 ACCOUNT = "it-account"
@@ -91,115 +75,6 @@ TRACK_B = ResolvedTrack(
     title="Track B", stream_url="https://cdn.example/b.opus",
     duration_seconds=120, source="youtube", source_id="b",
     locator="yt:b")
-
-
-# ---- the fake Gateway: a client-shaped object through the real listener -----
-
-
-class _Channel(discord.abc.Messageable):
-    """A guild channel shaped for the cache reads — including
-    `discord.abc.Messageable`, which `music_notify._messageable` requires
-    of the announce destination (the isinstance is the real code's own
-    cross-guild/DM guard)."""
-
-    def __init__(self, channel_id: int, name: str, guild: _Guild,
-                 type_value: int) -> None:
-        self.id = channel_id
-        self.name = name
-        self.guild = guild
-        self.type = SimpleNamespace(value=type_value)
-        self.parent_id = None
-        self.members: list = []
-        self.send = AsyncMock(return_value=SimpleNamespace(
-            id=4242, created_at=datetime.now(UTC)))
-        self.typing = AsyncMock()
-        self.fetch_message = AsyncMock()
-
-
-class _Member:
-    def __init__(self, member_id: int, *, voice=None) -> None:
-        self.id = member_id
-        self.name = f"m{member_id}"
-        self.display_name = self.name
-        self.bot = False
-        self.voice = voice
-        self.status = "online"
-        self.activities: list = []
-
-
-class _Guild:
-    def __init__(self, guild_id: int) -> None:
-        self.id = guild_id
-        self.channels: list[_Channel] = []
-        self.threads: list = []
-        self._members: dict[int, _Member] = {}
-
-    @property
-    def text_channels(self) -> list[_Channel]:
-        return [c for c in self.channels if c.type.value == 0]
-
-    @property
-    def members(self) -> list[_Member]:
-        return list(self._members.values())
-
-    def get_member(self, member_id: int):
-        return self._members.get(member_id)
-
-    def add_member(self, member: _Member) -> _Member:
-        self._members[member.id] = member
-        return member
-
-    async def fetch_member(self, member_id: int):
-        return None
-
-    async def fetch_members(self, limit=None):
-        for m in self._members.values():
-            yield m
-
-
-class FakeDiscordClient:
-    """`discord.Client`'s surface for `DiscordListener`, `CommandTree` and
-    the cache reads — `event`/`start`/`is_closed`/`is_ready`/`close`, the
-    guild/channel cache and `_connection`/`http` for `CommandTree`."""
-
-    def __init__(self, guilds: list[_Guild]) -> None:
-        self.guilds = guilds
-        self.user = SimpleNamespace(id=999999999, name="nora-it")
-        self._handlers: dict = {}
-        self._closed = False
-        self._connection = SimpleNamespace(_command_tree=None)
-        self.http = None
-        self.started_with: str | None = None
-
-    def event(self, fn):
-        self._handlers[fn.__name__] = fn
-        return fn
-
-    async def start(self, token: str) -> None:
-        self.started_with = token
-        await self._handlers["on_ready"]()
-
-    def is_closed(self) -> bool:
-        return self._closed
-
-    def is_ready(self) -> bool:
-        return not self._closed
-
-    async def close(self) -> None:
-        self._closed = True
-
-    def get_guild(self, guild_id: int):
-        return {g.id: g for g in self.guilds}.get(guild_id)
-
-    def get_channel(self, channel_id: int):
-        for g in self.guilds:
-            for ch in (*g.channels, *g.threads):
-                if ch.id == channel_id:
-                    return ch
-        return None
-
-    async def fetch_channel(self, channel_id: int):
-        return self.get_channel(channel_id)
 
 
 # ---- the fake audio-controller: the real /voice, /music, /stream protocol ---
@@ -284,9 +159,7 @@ def _controller_app(state: dict) -> web.Application:
 
 
 def _discord_rest_app(state: dict) -> web.Application:
-    """`DiscordSender`/`DiscordReactor`/`DiscordRoster`'s REST endpoints:
-    member list, message post, reaction PUT/DELETE — 204/200 shapes as
-    documented, wrong calls answered the way Discord answers them."""
+    """Discord REST as Discord answers it; the members list is a tripwire nothing may read."""
 
     async def members(req: web.Request) -> web.Response:
         state["member_reads"].append(req.match_info["guild_id"])
@@ -383,14 +256,14 @@ def world(tmp_path, monkeypatch):
     }
     rest_state = {"member_reads": [], "posts": [], "reacts": []}
 
-    guild = _Guild(int(GUILD))
-    text = _Channel(int(TEXT_CHANNEL), "general", guild, 0)
-    voice = _Channel(int(VOICE_CHANNEL), "voice", guild, 2)
-    announce = _Channel(int(ANNOUNCE), "announce", guild, 0)
-    announce_2 = _Channel(int(ANNOUNCE_2), "announce-2", guild, 0)
+    guild = FakeDiscordGuild(int(GUILD))
+    text = FakeDiscordChannel(int(TEXT_CHANNEL), "general", guild, 0)
+    voice = FakeDiscordChannel(int(VOICE_CHANNEL), "voice", guild, 2)
+    announce = FakeDiscordChannel(int(ANNOUNCE), "announce", guild, 0)
+    announce_2 = FakeDiscordChannel(int(ANNOUNCE_2), "announce-2", guild, 0)
     guild.channels.extend([text, voice, announce, announce_2])
     member = guild.add_member(
-        _Member(int(MEMBER), voice=SimpleNamespace(channel=voice)))
+        FakeDiscordMember(int(MEMBER), voice=SimpleNamespace(channel=voice)))
     voice.members.append(member)
     client = FakeDiscordClient([guild])
 
@@ -455,7 +328,6 @@ async def bridge(world, clean_pg_url):
         journal=journal,
         manager=manager, hub=hub,
         voice_guild_ids=frozenset({GUILD}),
-        roster=DiscordRoster("it-bot-token", base_url=rest_url),
         voice_event_sink=consumer,
         max_speech_bytes=64,
     )
@@ -556,7 +428,7 @@ async def test_the_bridge_owns_the_whole_graph_while_the_app_proxies(bridge):
     body = await resp.json()
     assert body["available"] is True
     assert {MEMBER} in {frozenset(m) for m in body["value"]["members"]}
-    assert world["rest_state"]["member_reads"] == [GUILD]
+    assert world["rest_state"]["member_reads"] == []
 
     # --- the app's forwarded music call, app process "absent" by fiat ----
     # The bridge alone executes it: requester-in-voice check against the
@@ -888,14 +760,14 @@ async def test_slash_commands_answer_to_the_projection_not_the_allowlist(bridge)
     assert denied.response.send_message.called
 
     # A thread resolves to its PARENT room — admitted.
-    thread = _Channel(100000000000000020, "t", world["guild"], 11)
+    thread = FakeDiscordChannel(100000000000000020, "t", world["guild"], 11)
     thread.parent_id = int(TEXT_CHANNEL)
     world["guild"].threads.append(thread)
     assert await b._slash_admission(_interaction(world, channel=thread)) is True
 
     # A channel the projection does not name → denied even though the
     # guild is on the voice allow-list.
-    other = _Channel(100000000000000021, "other", world["guild"], 0)
+    other = FakeDiscordChannel(100000000000000021, "other", world["guild"], 0)
     world["guild"].channels.append(other)
     assert await b._slash_admission(
         _interaction(world, channel=other)) is False

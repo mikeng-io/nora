@@ -28,6 +28,7 @@ from .obs.errors import setup_errors
 from .obs.health import build_health_app, serve
 from .obs.logging import heartbeat, setup_logging
 from .obs.tracing import build_sampler
+from .skills.loader import skill_variants_for
 from .web.api import register_web_routes
 from .web.bridge import register_bridge_routes
 from .web.otp import register_otp_routes
@@ -169,6 +170,7 @@ class App:
             presence=deps.presence, presence_circles=tuple(deps.presence_circles),
             mobility=deps.mobility,
             skills_dir=deps.skills_dir,
+            skill_variants=skill_variants_for(image_gen_provider=self.cfg.image_gen.provider),
             doctrine_store=deps.doctrine_store,
             workspaces_of=deps.workspaces_of,
             profile=deps.profile_portal, profile_screen=deps.profile_screen,
