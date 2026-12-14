@@ -1,5 +1,6 @@
 """Share a turn deadline across tool calls because individual timeouts cannot bound cumulative
-work across model rounds.
+work across model rounds. Set around the turn's wait_for: its task copies the context it is
+created in, so every tool Strands runs in the turn inherits the deadline.
 """
 
 from __future__ import annotations

@@ -91,6 +91,8 @@ def _parse_player(entry: Any) -> SteamPlayerState | None:
         return None
     if not isinstance(personastate, int) or isinstance(personastate, bool):
         return None
+    # A game is trusted only on a public profile: a private one is «cannot see», never «not
+    # playing». personastate rides unflattened, since away and snooze are answers too.
     visibility = entry.get("communityvisibilitystate")
     game = entry.get("gameextrainfo")
     game_id = entry.get("gameid")

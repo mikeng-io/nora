@@ -379,8 +379,8 @@ class SqlMemoryIndex:
             .where(n.c.kind == "place", n.c.text != "")
             .order_by(n.c.source_id)
         )
-        # Match locally because the question must contain the place name, the reverse of a seed
-        # lookup.
+        # ponytail: every named place hub is matched here, not in SQL (the question must hold the
+        # name, the reverse of a seed); hundreds of them. A name index past many thousands.
         async with self._engine.connect() as conn:
             rows = (await conn.execute(stmt)).all()
         return [_node(r) for r in rows if place_named(r.text, query)][:limit]
@@ -408,8 +408,12 @@ class SqlMemoryIndex:
                               e.c.rel, *_columns(n))
                     .select_from(
                         f.join(e, sa.and_(near_kind == f.c.kind, near_id == f.c.sid))
+                        # Kind and id both: an edge into a hidden or switched-out node reaches
+                        # nothing.
                         .join(n, sa.and_(n.c.kind == far_kind, n.c.source_id == far_id))
                     )
+                    # A hub carries no scope: it comes back only as a direct neighbour, and
+                    # keeping it off the next frontier is the walk's rule.
                     .where(sa.or_(n.c.kind.in_(HUB_KINDS), _in_scope(n, scope)))
                     .order_by(f.c.kind, f.c.sid, e.c.rel, n.c.kind, n.c.source_id)
                 )

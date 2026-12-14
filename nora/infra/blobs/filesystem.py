@@ -1,6 +1,7 @@
 """Store encrypted blobs under sharded plaintext hashes so local ingestion does not depend on a
 separate object service. The cipher is required: there is no plaintext-on-disk mode. Writes are
 atomic: a temp file in the same directory, then os.replace, atomic only within a filesystem.
+Every file call runs in a worker thread: a 100 MiB video write would otherwise stall the loop.
 """
 
 from __future__ import annotations
@@ -68,6 +69,7 @@ class FilesystemBlobStore:
         # Never rewrite: a reader never sees a truncated file and the nonce is never reused.
         if path.exists():
             try:
+                # mtime is the last put delete reads: fresh bytes outlive the write of their row.
                 os.utime(path)
                 return
             except FileNotFoundError:

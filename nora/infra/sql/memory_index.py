@@ -210,6 +210,7 @@ async def _queue(
 ) -> ProjectionOutcome:
     """Queue by source, using a digest to retry all attachments sharing the bytes."""
     ids = list(dict.fromkeys(source_ids))
+    # One array over unnest: a VALUES row per id passes asyncpg's 32,767 at ~10,900 ids.
     stmt = pg_insert(MEMORY_PROJECTION_QUEUE).from_select(
         ["kind", "source_id", "last_error"],
         sa.select(
@@ -519,9 +520,8 @@ async def _project_social(conn: AsyncConnection, source_id: str) -> None:
 async def story_frame_embedded(
     conn: AsyncConnection, frames: Iterable[tuple[str, str]], *, model: str,
 ) -> set[tuple[str, str]]:
-    """Require at least one projected medium and a current vector or terminal
-    outcome for each. Without nodes, retain story bytes until the hard expiry
-    limit."""
+    """Require at least one projected medium and a current vector or terminal outcome for each.
+    Without nodes, retain story bytes until the hard expiry limit."""
     by_id = {social_source_id(n, i): (n, i) for n, i in frames}
     if not by_id:
         return set()
@@ -743,7 +743,8 @@ async def _project_event(conn: AsyncConnection, source_id: str) -> None:
     # Events without a unit remain discoverable only in their originating room.
     unit = row.unit_id or None
     origin_room = None if unit else (room or row.conversation_id)
-    # Prefer a resolved venue name, retaining the room's wording when resolution fails.
+    # Prefer a resolved venue name, retaining the room's wording when resolution fails. Never
+    # the resolved address, map link or coordinates.
     venue = row.venue_name or row.venue_text
     await _upsert_node(
         conn, kind="event", source_id=source_id, unit=unit, origin_room=origin_room,
@@ -894,6 +895,7 @@ async def _area_hub(conn: AsyncConnection, area_id: str, name: str) -> None:
 
 async def _is_a_unit(conn: AsyncConnection, owner: str) -> bool:
     """Require stored evidence of unit ownership without consulting live policy."""
+    # Positive proof only: an account missing from search is a miss, one shown unit-wide a leak.
     found = await conn.execute(sa.select(sa.or_(
         sa.exists().where(CULTURE.c.key.in_([f"{owner}#unit", f"{owner}#nora"])),
         sa.exists().where(NOTE.c.unit == owner),
@@ -1141,7 +1143,8 @@ async def _current_build(conn: AsyncConnection) -> int:
         .with_for_update(read=True)
     )
     # Twice: under READ COMMITTED a read that waited on a committing switch re-checks only the
-    # superseded row; the second read sees the build switched in.
+    # superseded row; the second read sees the build switched in. Still none raises, never
+    # «nothing», which would drop a node the switch had just written.
     for _ in range(2):
         build = (await conn.execute(stmt)).scalar_one_or_none()
         if build is not None:
@@ -1271,7 +1274,8 @@ async def _write_episodes(conn: AsyncConnection, build: int, found: list[_Episod
 
 async def _during(conn: AsyncConnection, build: int, e: _Episode) -> list[Edge]:
     """Link participants' messages within the outing interval and unit rooms only."""
-    # Match recorded person IDs exactly. Messages under an earlier identity may lack an edge.
+    # ponytail: matched by the roster's person id, so messages under an earlier id get no edge
+    # (a miss, never a leak); days are padded each side for a tz_name not Hong Kong's.
     days = [local_date(e.start_ms - 86_400_000), *days_touched(e.start_ms, e.end_ms),
             local_date(e.end_ms + 86_400_000)]
     rooms: set[str] = set()
@@ -1321,8 +1325,7 @@ _PRESENCE: dict[str, sa.Table] = {"stay": PRESENCE_STAYS, "trip": PRESENCE_TRIPS
 
 #: A kind whose media go with it, and their kind: a message's attachments, a social item's media.
 _CARRIES: dict[str, str] = {"message": "media", "social": "social_media"}
-#: A kind whose node of another kind shares its key and goes with it: a
-#: social item's tagged place.
+#: A kind whose node of another kind shares its key and goes with it: a social item's tagged place.
 _KEYED_WITH: dict[str, str] = {"social": "social_location"}
 
 
@@ -1600,9 +1603,8 @@ async def _drop_orphan_hubs(
         ).returning(MEMORY_NODE.c.source_id)
     )).scalars())
     if kind == "place" and gone:
-        # Its `located_in` edges go with it, and the place they reached may
-        # now be reached by nothing: a district whose last venue went, then
-        # its city.
+        # Its `located_in` edges go with it, and the place they reached may now be reached by
+        # nothing: a district whose last venue went, then its city.
         ends = await _delete_edges(conn, sa.and_(
             MEMORY_EDGE.c.src_kind == "place", _among(MEMORY_EDGE.c.src_id, gone),
         ))
@@ -1660,9 +1662,8 @@ class RebuildReport:
     #: declines, such as a room-keyed person account, is counted here and has
     #: no node). An episode kind counts the current build's episodes.
     projected: dict[str, int]
-    #: Nodes the final pass removed because their source is hidden or gone,
-    #: or, for an episode, not in the current build; for a hub kind, hubs no
-    #: edge reaches.
+    #: Nodes the final pass removed because their source is hidden or gone, or, for an episode, not
+    #: in the current build; for a hub kind, hubs no edge reaches.
     dropped: dict[str, int]
     #: The queue's length at the end: what could not be projected.
     unprojected: int
@@ -1780,8 +1781,7 @@ async def rebuild(
             await lock.execute(sa.select(sa.func.pg_advisory_unlock(REBUILD_LOCK_KEY)))
             await lock.commit()
     except BaseException:
-        # A pooled connection keeps a session lock: never hand one back that
-        # might still hold it.
+        # A pooled connection keeps a session lock: never hand one back that might still hold it.
         await lock.invalidate()
         raise
     finally:

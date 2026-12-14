@@ -179,6 +179,7 @@ def _failure(status: int, body: bytes) -> ExternalFileError:
             "client); every open answers unavailable until it is",
         )
         return ExternalFileError("unavailable", "api_disabled")
+    # Drive does not say whether a 404 file exists; the common case is a link nobody shared.
     if status == 404:
         return ExternalFileError("refused", NOT_SHARED)
     if status == 403 and reason in _TOO_LARGE_REASONS:

@@ -307,8 +307,8 @@ _EMBEDDED_SCHEME = re.compile(r"https?(?::|%3A)(?://|%2F%2F)", re.IGNORECASE)
 
 def _inner_urls(url: str) -> list[str]:
     """Inspect decoded query values and paths because wrapper parameter names vary."""
-    # Bound candidates per level to cap parsing work on crafted URLs. A link beyond that many
-    # decoys stays hidden.
+    # Bound candidates per level to cap parsing work on crafted URLs. ponytail: a link hidden
+    # behind more decoys than that is not unwrapped; the poster chose to hide it.
     out: list[str] = []
     text = url if "://" in url else f"https://{url}"
     try:

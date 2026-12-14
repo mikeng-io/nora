@@ -1,6 +1,7 @@
 """Validate LinkedIn hosts exactly, including supported country subdomains, because substring
 matches admit unrelated hosts. Reject credentials and ports. The query and the fragment are
-dropped: only the validated id or slug leaves.
+dropped: only the validated id or slug leaves. Each path segment is checked whole against an
+ASCII charset; a percent-encoded id is refused, not decoded.
 """
 
 from __future__ import annotations

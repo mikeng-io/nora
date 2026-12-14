@@ -1,5 +1,6 @@
 """Workspace scopes and sandbox results. Distinguish a rejected operation from an unavailable
-computer and supply an actionable reason for either.
+computer and supply an actionable reason for either. A command that exited non-zero is still
+`ok`, with its exit code; never an empty success.
 """
 
 from __future__ import annotations

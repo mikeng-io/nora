@@ -1,5 +1,6 @@
 """Validate new bodies at write time because older stored bodies must remain readable. Refuse
-malformed writes rather than silently changing their claims.
+malformed writes rather than silently changing their claims. A cited message is checked as shown,
+its author and not Nora's; that it supports its line is not checked.
 """
 
 from __future__ import annotations

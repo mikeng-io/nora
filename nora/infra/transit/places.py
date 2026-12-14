@@ -1,5 +1,7 @@
 """Resolve spoken place names against Hong Kong stop data so callers need neither coordinates
-nor operator ids.
+nor operator ids. Places only: nothing here consults identity, memory, the roster or any store
+that knows a human, so a person never resolves to a place. An unread dataset is unavailable,
+never empty.
 """
 
 from __future__ import annotations

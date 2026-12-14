@@ -256,7 +256,8 @@ class VoiceControllerHub:
                 await self.join(guild_id, channel_id)
             except VoiceControllerNoConnection:
                 # Treat a missing guild connection as ordinary cold startup because one
-                # controller serves multiple guilds.
+                # controller serves multiple guilds. INFO, not WARNING: a warning on every
+                # boot is one people learn to scroll past.
                 log.info(
                     "boot voice adoption for guild %s: the controller holds no "
                     "connection for it — nothing to adopt", guild_id,

@@ -86,7 +86,7 @@ class TavilySearchProvider:
             if not url:
                 continue
             # Reject missing and nonfinite scores explicitly because NaN compares below no
-            # threshold.
+            # threshold. A below-floor result is dropped: junk is worse than an honest miss.
             score = item.get("score")
             if self._min_score > 0.0:
                 if not isinstance(score, (int, float)) or math.isnan(score):

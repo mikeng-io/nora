@@ -165,6 +165,7 @@ def _migration_lock(url: str) -> Iterator[None]:
             try:
                 yield
             finally:
+                # Guarded: an unlock that raises must never replace the wrapped call's exception.
                 try:
                     conn.execute(
                         text("SELECT pg_advisory_unlock(:key)"), {"key": MIGRATION_LOCK_KEY}

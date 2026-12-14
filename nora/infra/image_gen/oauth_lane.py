@@ -1,7 +1,8 @@
 """Both image providers rotate single-use refresh tokens. Serialize refreshes across tasks and
 processes, verify writable state before spending a token and persist the successor durably
 before returning because losing it breaks the chain. Bind state to the bootstrap fingerprint so
-a fresh login supersedes old credentials.
+a fresh login supersedes old credentials. A failure is logged with its lane and reason, never
+the token.
 """
 
 from __future__ import annotations

@@ -131,7 +131,8 @@ PARTICIPATION_AUDIENCE = audience_names.PARTICIPATION
 # Chosen silence is a healthy outcome: counted as participation silence, never a silent failure.
 SILENT = "silent"
 
-# Check pending and firing actions alongside recorded decisions before acting.
+# Check pending and firing actions alongside recorded decisions before acting. Any of them
+# unread withholds the act; the rest of the view only degrades the prompt.
 _REQUIRED_ACTION_SOURCES = ("acts", "turns", "sends")
 
 # Keep proactive decisions separate because a due intention can be declined.
@@ -167,7 +168,8 @@ def compute_occasion(
     *, checkpoint: str = "", kept_files: tuple[str, ...] = (), kept: MediaBlob | None = None,
 ) -> Event:
     """Supply the task and result summary for composition. Only verified document
-    readbacks grant links. Treat unread documents as missing."""
+    readbacks grant links. Treat unread documents as missing. A clip result is attached,
+    never sent as its provider link, which expires."""
     if readback is None:
         readback = DocumentReadBack(missing=tuple(result.document_ids))
     attachments: tuple[OutboundAttachment, ...] = ()
@@ -372,16 +374,14 @@ class FirePath:
         self._tool_call_log_store = tool_call_log_store
         # Without a store, reasoning removal has no durable record.
         self._reasoning_strip_store = reasoning_strip_store
-        # Participation needs automatic tool choice so declining the floor remains
-        # possible.
+        # Participation needs automatic tool choice so declining the floor remains possible.
         self._participation_runner = participation_runner
         # Proactive acts may also decline a stale intention.
         self._proactive_runner = proactive_runner
         # A configured mirror holds participation sends out of the live room.
         self._shadow_channel = shadow_channel
         self._shadow_platform = shadow_platform
-        # Gate decisions and participation drafts can require different operator
-        # channels.
+        # Gate decisions and participation drafts can require different operator channels.
         self._decisions = decisions
         # Apply the same presence disclosure policy to every occasion.
         self._presence = presence
@@ -593,9 +593,8 @@ class FirePath:
                    "nora.platform": occasion.platform,
                    "nora.conversation_id": occasion.conversation_id,
                    "nora.occasion": occasion.kind,
-                   # Meaningful only for participation, and False elsewhere
-                   # rather than absent — an attribute that appears on some
-                   # roots and not others cannot be filtered on.
+                   # Meaningful only for participation, and False elsewhere rather than absent — an
+                   # attribute that appears on some roots and not others cannot be filtered on.
                    "nora.shadow": (
                        occasion.kind == "participation"
                        and self._shadow_channel is not None
@@ -939,9 +938,8 @@ class FirePath:
                 )
             runner = self._participation_runner
         if proactive:
-            # Same shape, same reason, its own parameter: a
-            # proactive act turn must be able to end in silence, and the tag
-            # runner's `required` pin would demand a send.
+            # Same shape, same reason, its own parameter: a proactive act turn must be able to end
+            # in silence, and the tag runner's `required` pin would demand a send.
             if self._proactive_runner is None:
                 raise RuntimeError(
                     "a proactive occasion arrived but no proactive_runner is "
@@ -996,7 +994,8 @@ class FirePath:
             self._metrics.inc(
                 "nora_llm_stop_reason_total", reason=stop_reason, audience=audience,
             )
-        # Recover eligible completed prose before counting a missing send.
+        # Recover eligible completed prose before counting a missing send. Never on
+        # participation: prose under auto tool choice is the model declining the floor.
         if (
             not participation
             # NEVER on the proactive occasion either, for the same reason:
@@ -1105,6 +1104,7 @@ class FirePath:
         )
         if writer is None:
             return
+        # The disposition label, never her words, so the row can reach a gate call without egress.
         await self._decisions.record(
             writer=writer, platform=occasion.platform,
             conversation_id=occasion.conversation_id,

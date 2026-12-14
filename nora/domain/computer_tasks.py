@@ -1,6 +1,7 @@
 """Record intent before publishing because an unannounced queued row can be republished. A
 stream entry only points to the task. Maintenance and callers share the same elected owner.
-Close interrupted work without replay because its effects are uncertain.
+Close interrupted work without replay because its effects are uncertain. A row that never
+reached running may requeue: nothing ran.
 """
 
 from __future__ import annotations

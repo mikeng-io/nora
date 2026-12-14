@@ -658,7 +658,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "here — that stays a silent_failure; see the pipeline's `if not ok`.)",
         ("reason",),
     ),
-    # Outbound mention resolution can fail even when the inbound speaker was known.
+    # The failures look identical in the group (an untagged message) but need different fixes.
     _CounterSpec(
         "nora_outbound_mentions_total",
         "@-mentions Nora wrote in a reply, by outcome: sent; unresolved (no "
@@ -668,8 +668,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "handle).",
         ("outcome",),
     ),
-    # Separate provider unavailability from a successful read that yielded no preview
-    # card.
+    # unavailable is the designed plain-message degradation; blocked is an egress-screen drop
+    # and should stay near 0. A message with no link counts nothing.
     _CounterSpec(
         "nora_link_previews_total",
         "Outbound link-preview cards, by outcome: attached; unavailable (the "
@@ -689,13 +689,13 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "the room carrying media code attached for the turn: a finished video clip).",
         ("outcome",),
     ),
-    # Distinguish destination policy refusals from transport failures when relaying
-    # between rooms.
+    # `sent` is the only outcome where the person told «I'm working on it» heard back.
     _CounterSpec(
         "nora_compute_lost_told_total",
         "Lost-compute-job notices by outcome: sent / busy / failed_* .",
         ("outcome",),
     ),
+    # other_unit and not_allowed_there are attempts past a trust boundary; unknown_room is a guess.
     _CounterSpec(
         "nora_relay_total",
         "Cross-room relays by outcome: ok / empty / unmapped / unknown_room / "
@@ -1343,8 +1343,8 @@ _GAUGES: tuple[_GaugeSpec, ...] = (
         "enrichment produced nothing beyond the configured primary.",
         ("platform",),
     ),
-    # Track success age per circle so a stalled source remains visible independently of
-    # the collector process.
+    # Set after each successful collection, so a collector that is up but not collecting
+    # shows a climbing age. A collector that is gone is not detected here.
     _GaugeSpec(
         "nora_presence_last_collection_age_seconds",
         "Seconds since this circle's last SUCCESSFUL collection. Climbing means "
@@ -1532,7 +1532,7 @@ _HISTOGRAMS: tuple[_HistogramSpec, ...] = (
         ("path",),
     ),
     # Time interpretation alone, including all chunks of one video, so queue delays
-    # cannot inflate read latency.
+    # cannot inflate read latency. Buckets reach 300 s: a chunked video is ten model calls.
     _HistogramSpec(
         "nora_media_comprehension_seconds",
         "One media comprehension read's latency — the model call alone for an "

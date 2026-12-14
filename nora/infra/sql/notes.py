@@ -253,8 +253,8 @@ class SqlNoteStore:
         # Cognition session binds its idempotency receipt to the row's commit.
         receipt: Any = None,
     ) -> Note:
-        """Commit the note and initial revision atomically so a visible head always
-        resolves."""
+        """Commit the note and initial revision atomically so a visible head always resolves. The
+        domain objects are built first, so both implementations refuse bad input identically."""
         note_id = str(uuid4())
         revision_id = str(uuid4())
         note = Note(
@@ -315,7 +315,8 @@ class SqlNoteStore:
         ))
 
     async def standing(self, *, unit: str) -> tuple[Note, ...]:
-        """List unretired notes for the unit's prompt index."""
+        """List unretired notes for the unit's prompt index. Uncapped: a note missing from the
+        index is invisible to her. Oldest first, ties on id, so the rendered prefix stays put."""
         stmt = (
             sa.select(NOTE)
             .where(
@@ -399,8 +400,7 @@ class SqlNoteStore:
         instruction_sha256: str | None = None,
         model: str | None = None,
         evidence_room: str | None = None,
-        # None preserves links. A tuple replaces the whole set under the same head
-        # guard.
+        # None preserves links. A tuple replaces the whole set under the same head guard.
         object_refs: tuple[SourceRef, ...] | None = None,
         receipt: Any = None,
     ) -> NoteRevision:
@@ -600,7 +600,8 @@ class SqlNoteStore:
         expected_head: str | None = None,
     ) -> int:
         """Retire without deleting history. An expected head prevents retiring a
-        note revised since the caller read it."""
+        note revised since the caller read it. No standing target answers 0 rather than
+        raising; a malformed replaced_by raises, because that is a caller bug."""
         if source is not None:
             # Reject citations because retirement has nowhere to preserve them.
             raise ValueError(
@@ -697,9 +698,8 @@ class SqlNoteStore:
                      for r in ref_rows}
             refs = merged_source_refs(by_id.get(survivor_id, ()), by_id.get(duplicate_id, ()))
             survivor_values["object_refs"] = [r.to_json() for r in refs]
-            # LINEAGE (migration `0073_lineage`): the survivor now rests on
-            # everything either note rested on, and on what the folded body
-            # cites.
+            # LINEAGE (migration `0073_lineage`): the survivor now rests on everything either note
+            # rested on, and on what the folded body cites.
             derived: dict[str, Any] = {}
             survivor = await _head_lineage(conn, unit=unit, note_id=survivor_id)
             duplicate = await _head_lineage(conn, unit=unit, note_id=duplicate_id)

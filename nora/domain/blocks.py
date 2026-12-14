@@ -83,8 +83,8 @@ class ContextBlock:
     #: `<standing written="…">`. Values are escaped and collapsed here, so a
     #: caller passes raw text.
     attrs: tuple[tuple[str, str], ...] = ()
-    # Default to per-turn variation. A narrower cache key can cost reuse, but a broader
-    # one risks sharing stale content.
+    # Default to turn, the safe end: a wrong turn costs a cache line, a wrong global silently
+    # fragments a cached prefix that measures 95-99% hit.
     key: BlockKey = "turn"
     #: What `assemble` does with this block when its body is empty — see
     #: `EmptyBody`. `drop` unless a caller says otherwise.

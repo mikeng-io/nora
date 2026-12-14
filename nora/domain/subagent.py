@@ -1,5 +1,6 @@
 """Separate Nora's instructions from code-supplied facts because the worker must distinguish
-authored requests from verified state.
+authored requests from verified state. The worker starts blank, with no transcript, peer card
+or room block, and never re-reads the chat: what it needs is in the brief.
 """
 
 from __future__ import annotations

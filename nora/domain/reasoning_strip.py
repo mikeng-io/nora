@@ -60,7 +60,9 @@ class ReasoningStripObservation:
 
     id: UUID
     path: str
+    # The OmniRoute alias: a combo repointed upstream reads the same on both sides.
     model: str
+    # At "none" nothing can be stripped, so strip_calls 0 there means impossible, not fine.
     reasoning_effort: str
     tag_id: str | None
     model_calls: int

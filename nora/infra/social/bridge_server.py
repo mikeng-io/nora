@@ -205,6 +205,7 @@ class SocialBridge:
         *,
         opencli_bin: str = "opencli",
         opencli_profile: str = "nora",
+        # OpenCLI's own browser-command timeout is 60 s; 75 leaves it room to answer.
         timeout_seconds: float = 75.0,
         runner: Runner | None = None,
     ) -> None:

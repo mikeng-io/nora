@@ -1,5 +1,6 @@
 """Claim due work and create its recurrence successor atomically because a crash after claiming
-must not break the series.
+must not break the series. cancel matches the conversation too: a uuid carries no scope of its
+own, so the store enforces it.
 """
 
 from __future__ import annotations
@@ -474,7 +475,7 @@ class SqlReminderStore:
 
     async def sweep_firing(self, *, now: datetime) -> int:
         """Stamp recovery time because the interrupted process left no other record of when the
-        row became terminal.
+        row became terminal. FAILED, never PENDING: a re-queue double-sends past egress.
         """
         stmt = (
             sa.update(REMINDERS)

@@ -1,5 +1,7 @@
 """Compare Chrome session state without exposing cookie values. Open only a private copy
 writable so SQLite can recover an interrupted transaction without altering the live database.
+Chrome on Linux with no keyring: a v10 blob is AES-128-CBC under the fixed key; a v11 blob is
+refused, not guessed at. No cookie value is ever logged or printed.
 """
 
 from __future__ import annotations

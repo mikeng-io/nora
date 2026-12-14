@@ -1,5 +1,5 @@
 """Validate Cognition reminder requests against live scheduling limits, room policy, cited
-evidence and pending acts before writing.
+evidence and pending acts before writing. Disclosure is re-run when the reminder fires.
 """
 
 from __future__ import annotations

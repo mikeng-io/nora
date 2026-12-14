@@ -51,7 +51,7 @@ def tick_start_ms(tick: int) -> int:
 
 def seconds_to_boundary(interval_seconds: float, *, at: float | None = None) -> float:
     """Sleep to the next epoch-aligned boundary so processing time cannot accumulate as
-    scheduling drift.
+    scheduling drift. An overrun lands on the next one: it may skip a pass, never lose due work.
     """
     now = time.time() if at is None else at
     delay = math.ceil(now / interval_seconds) * interval_seconds - now

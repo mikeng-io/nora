@@ -46,7 +46,8 @@ __all__ = [
 ]
 
 # Life360 can report a resting device only every 1800 s. Allow slack before closing an
-# open stay, since polling more often cannot produce new fixes.
+# open stay, since polling more often cannot produce new fixes. Within-stay gaps run p90
+# 1,805 s and p99 1,828 s: re-measure before moving it.
 DWELL_CAP_MS = 1_900_000
 
 # Split visits at 12 h gaps. The shorter dwell cap limits credit per fix but would
@@ -185,7 +186,8 @@ class Stay:
     fix_count: int
     # Preserve the most frequent address before the watermark moves past the source fixes.
     address: str | None = None
-    # Link to the derived place only once its geometry is known.
+    # Link to the derived place only once its geometry is known. None is both «not yet
+    # checked» and «outside every place»: a later place may still contain this stay.
     place_id: int | None = None
 
 
@@ -409,6 +411,7 @@ def _close(
         return None
     wander = wander or []
     ended_ts = max([group[-1].ts, *(f.ts for f in wander)])
+    # Measured within the group's own fixes, never into the next: a lone fix would clear it.
     total_dwell = ended_ts - group[0].ts
     if total_dwell < min_dwell_ms:
         return None
@@ -588,9 +591,8 @@ def segment_stays(
         wander = []
         i += 1
 
-    # Whatever remains in `group` never saw a breaking fix within this
-    # window — it is the open stay, not a closed one (the rollup's fold
-    # decides closeability on its logical clock).
+    # Whatever remains in `group` never saw a breaking fix within this window — it is the open stay,
+    # not a closed one (the rollup's fold decides closeability on its logical clock).
     members = group.members
     open_lat, open_lng = _dwell_weighted_centroid(members, [*group.weights, 0])
     open_stay = Stay(
@@ -600,8 +602,7 @@ def segment_stays(
         lat=open_lat, lng=open_lng,
         radius_m=_max_radius_m(members, open_lat, open_lng),
         fix_count=len(members) + len(wander),
-        # Preserve the same address choice whether the next fix or the clock closes
-        # this stay.
+        # Preserve the same address choice whether the next fix or the clock closes this stay.
         address=mode_address(f.address for f in members),
     )
     return SegmentationResult(closed=tuple(closed), open_stay=open_stay)
@@ -657,18 +658,17 @@ _NIGHT_START_HOUR = 1
 _NIGHT_END_HOUR = 5
 _WORK_START_HOUR = 9
 _WORK_END_HOUR = 18
+# A flat day step is safe only because Asia/Hong_Kong has no DST; a DST zone needs calendar steps.
 _DAY_MS = 86_400_000
 
-# A four-hour night window cannot cover half a long overnight stay with daytime
-# presence.
+# A four-hour night window cannot cover half a long overnight stay with daytime presence.
 _HOME_NIGHT_SHARE_MIN = 0.3
 
 # All-day presence limits the night share to one sixth. Eight distinct nights allow
 # sustained residence without accepting a short visit.
 _HOME_MIN_NIGHTS_ABS = 8
 
-# Require a workday of cumulative dwell because incidental daytime visits can have a
-# high share.
+# Require a workday of cumulative dwell because incidental daytime visits can have a high share.
 _MIN_WORK_DWELL_MS = 8 * 3_600_000
 
 

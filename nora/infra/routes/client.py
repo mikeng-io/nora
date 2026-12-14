@@ -1,6 +1,6 @@
 """Resolve place names to internal waypoints for Google Routes, including future arrivals.
 Screen people upstream because only the tool layer has the roster. Keep coordinates out of
-answers.
+answers. Nothing here raises: every failure lands as ok, no_route or unavailable.
 """
 
 from __future__ import annotations

@@ -66,6 +66,8 @@ _BINARY_SIGNATURES: tuple[tuple[bytes, str], ...] = (
 )
 
 #: SVG can execute scripts, so allow attachments and private storage but refuse public links.
+#: ponytail: made when Drop served links inline; the portal attaches every SVG, so this could
+#: lift, and it stays until someone asks for an SVG link.
 NOT_AS_LINK: frozenset[str] = frozenset({"image/svg+xml"})
 
 

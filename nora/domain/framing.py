@@ -74,6 +74,7 @@ class ProactiveHeader:
         return ""
 
     def _decided(self) -> str:
+        # stamp() writes the reader's own zone, never UTC.
         return "".join(
             f"- decided {stamp(row.created_at)}, for {stamp(row.due_at)}"
             f"{self._about(row)}\n"

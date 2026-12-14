@@ -1,5 +1,6 @@
 """Read release details from the packaged manifest because repository state can advance beyond
-the running deployment.
+the running deployment. A missing manifest is unavailable, never nothing_found, which would be a
+false claim about herself from a wiring gap; a dev checkout has none, so that is ordinary there.
 """
 
 from __future__ import annotations

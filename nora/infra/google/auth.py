@@ -1,6 +1,7 @@
 """Refresh scoped access tokens from one Google grant. Keep short-lived tokens in memory only
 until expiry. Each refresh carries an explicit scope= subset, so a consumer's token holds only
-its scopes. Neither the secret, the refresh token nor an access token is ever logged.
+its scopes. Neither the secret, the refresh token nor an access token is ever logged. A grant
+holding a write scope no consumer declared is refused for every consumer.
 """
 
 from __future__ import annotations

@@ -220,6 +220,7 @@ def read_mtr(
             )
             if seconds is None:
                 continue
+            # isScheduled "1" is a timetable entry, "0" a bus the system sees: different claims.
             departure = _departure(
                 now + timedelta(seconds=seconds), now,
                 scheduled=_text(bus.get("isScheduled")) != "0",

@@ -1,4 +1,6 @@
-"""Search for parking around a resolved place or live position within a bounded radius."""
+"""Search for parking around a resolved place or live position within a bounded radius.
+Nothing here raises: a failure is None (unavailable), never a fabricated list.
+"""
 
 from __future__ import annotations
 

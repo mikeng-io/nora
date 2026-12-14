@@ -71,8 +71,8 @@ class PersonsSubjectIndex:
 
     def _listed(self) -> frozenset[str] | None:
         """Return None when policy cannot establish who is listed."""
-        # Read configured guild entries because a directory outage can prevent room enumeration
-        # and hide listed members.
+        # ponytail: the listing is a file fact, so configured entries are the source; rooms()
+        # would drop listed members whenever the directory cannot enumerate the guild.
         try:
             return frozenset(
                 person

@@ -354,6 +354,7 @@ class SqlMobilityStore(MobilityWrites):
         stmt = (
             sa.select(
                 PRESENCE_STAYS.c.started_ts, PRESENCE_STAYS.c.ended_ts,
+                # For the model's maps lookups; a coordinate never enters a reply.
                 PRESENCE_STAYS.c.lat, PRESENCE_STAYS.c.lng,
                 PRESENCE_DERIVED_PLACES.c.source_kind.label("place_kind"),
                 PRESENCE_DERIVED_PLACES.c.label.label("place_label"),

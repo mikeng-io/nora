@@ -30,7 +30,7 @@ WakeReason = Literal[
 WAKE_REASONS: tuple[str, ...] = get_args(WakeReason)
 
 #: Claim passive stimuli on every wake so they can be processed without triggering extra
-#: sessions.
+#: sessions. Daily time floors bound the wait; with time_floors = [] a silent unit has none.
 RIDES_ALONG: frozenset[str] = frozenset({"rollup"})
 
 #: Why a unit with pending stimuli did NOT wake this tick.
@@ -260,7 +260,7 @@ def _chain(exc: BaseException) -> list[BaseException]:
 
 def transport_evidence(exc: BaseException) -> bool:
     """Favor retaining input when a provider or network failure appears anywhere in the
-    exception chain.
+    exception chain: a false positive keeps a message, a false negative retracts one.
     """
     for e in _chain(exc):
         for attr in ("status_code", "status", "http_status"):
@@ -410,6 +410,7 @@ class UnitView:
     pending: tuple[Stimulus, ...]
     last_activity_ms: int | None
     last_wake: WakeRow | None
+    # None: derive the watermark from last_wake.
     mark: Watermark | None = None
     last_session: LastSession | None = None
     tracked: bool = False

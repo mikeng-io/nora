@@ -160,6 +160,7 @@ class DecisionLogRecorder:
     def _next_id(self, ts: int) -> str:
         """Use a sequence because random ids can reverse decisions with equal timestamps."""
         # Zero-padded because this sorts as text; 14 digits hold an epoch-ms past year 5000.
+        # The insertion order holds within one process: the counter resets on restart.
         return f"{ts:014d}-{next(self._seq):09d}-{uuid.uuid4().hex[:12]}"
 
     async def record(

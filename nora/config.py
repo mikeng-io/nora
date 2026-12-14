@@ -2,8 +2,7 @@
 
 Strictness is deliberate: a typo in `engagement.trigger.text` would silently disable Nora, so
 `extra="forbid"` is on every model here — unknown or missing keys are a startup
-failure, not a default.
-"""
+failure, not a default."""
 
 from __future__ import annotations
 
@@ -85,8 +84,7 @@ class SignalPlatformConfig(BaseModel):
     # registered number — it must equal signal-bridge's NORA_BRIDGE_ACCOUNT_KEY
     # or the reader and producer name different streams.
     account_key: str = "default"
-    # Resolve Nora's ID from each platform because no single configured ID identifies
-    # her across networks.
+    # Resolve Nora's ID per platform: no single configured ID identifies her across networks.
     enabled: bool
 
 
@@ -260,6 +258,7 @@ class ProactiveConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    # Not [participation]'s: at none a proactive turn speaks even where silence is right.
     reasoning_effort: str = "low"
     # Reasoning counts against this turn's separate per-call output ceiling.
     max_tokens: int = Field(default=20000, gt=0)
@@ -365,12 +364,10 @@ class DescriberConfig(BaseModel):
     # A direct provider exists because OmniRoute drops `video_url` content blocks.
     provider: str = "omniroute"
     api_key_env: str = ""
-    # Only video uses chunks. Record truncation in both provenance and the description
-    # when the chunk cap binds.
+    # Only video chunks; at the chunk cap, provenance and description record truncation.
     chunk_seconds: int = 30
     chunk_max: int = 30
-    # Zero inherits the shared byte ceiling. Video can need a larger request budget
-    # than still images.
+    # Zero inherits the shared byte ceiling; video can need a larger request than stills.
     max_bytes: int = 0
 
 
@@ -385,7 +382,7 @@ class DescribersConfig(BaseModel):
 
 
 class RustfsBlobConfig(BaseModel):
-    """S3-compatible storage for encrypted blobs, with credentials supplied by environment."""
+    """S3 encrypted-blob storage, env credentials; misconfigured, it falls back to filesystem."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -401,6 +398,7 @@ class MediaConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    # No media path key: a record row and its blob are one custody boundary under data_dir.
     enabled: bool = True
     # Names the env var holding the base64-encoded 32-byte AES-256 key. Empty
     # means no key configured, which — like `enabled = false` — is custody OFF. A
@@ -432,7 +430,7 @@ class MediaConfig(BaseModel):
     # Sticker interpretation costs model calls. Disabling it still allows custody and
     # reuse of previously fetched bytes.
     sticker_descriptions: bool = False
-    # Share one comprehension read per medium across consumers.
+    # One comprehension read per medium, shared; off, custody still records a voice note's words.
     comprehension: bool = True
     comprehension_text_model: str = ""
     # Bound transcript descriptions without truncating stored comprehension. Voice
@@ -600,9 +598,9 @@ class AnalyticsConfig(BaseModel):
     min_nights: int = Field(default=3, ge=1)
     min_weekdays: int = Field(default=3, ge=1)
     label_freshness_days: int = Field(default=45, ge=1)
-    # Saved-place matching has a separate radius from stay detection.
+    # Saved-place matching has a separate radius from stay detection: 100-500 m is safe, 50 is not.
     place_match_radius_m: float = Field(default=150.0, ge=100.0, le=500.0)
-    # A nearby non-driving fix may extend the stay's duration without moving its centre.
+    # A nearby non-driving fix extends a stay without moving its centre; one stop spread 388 m.
     stay_wander_radius_m: float = Field(default=400.0, gt=0)
     # Require enough prior stays for a meaningful robust score.
     anomaly_min_samples: int = Field(default=5, ge=2)
@@ -613,14 +611,14 @@ class AnalyticsConfig(BaseModel):
     corridor_max_edit_distance: int = Field(default=2, ge=0)
     corridor_min_samples: int = Field(default=3, ge=1)
     # Read newest first under a bounded pool so old unmatched trips cannot starve new arrivals.
+    # Clustering is O(n^2): 500 keeps one subject under ~2% of a 120 s tick.
     corridor_cluster_batch_limit: int = Field(default=500, ge=1)
     # A solitary stray fix would contribute a fabricated zero-speed sample.
     min_trip_fixes: int = Field(default=2, ge=2)
     # Bound a stuck driving flag by elapsed fix time. A silent device cannot advance
     # that clock, so settlement then depends on a gap when fixes resume.
     max_trip_duration_seconds: float = Field(default=10800.0, gt=0)
-    # Allow normal GPS scatter when matching co-location. The broader wander radius
-    # could merge neighbours.
+    # Stay radius (120 m) plus resting-scatter median (~50 m); the wander radius merges neighbours.
     colocation_radius_m: float = Field(default=150.0, gt=0)
     # ...and they overlap at least this long: the stay's own min dwell, so a
     # pass in a lobby is not «together».
@@ -677,10 +675,11 @@ class ExaBackendConfig(BaseModel):
     api_key_env: str = "EXA_API_KEY"
     url: str = "https://api.exa.ai/search"
     contents_url: str = "https://api.exa.ai/contents"
+    # The deep* modes routinely outrun [search] timeout_seconds: raise it before choosing one.
     type: Literal[
         "instant", "fast", "auto", "deep-lite", "deep", "deep-reasoning"
     ] = "auto"
-    # Exa's maxAgeHours bounds cached page age before a fresh fetch.
+    # Exa maxAgeHours: cached page age before a fresh fetch; 0 always crawls, -1 always cached.
     fetch_max_age_hours: int = Field(default=24, ge=-1, le=720)
 
 
@@ -760,6 +759,7 @@ class SocialPollConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    # Off: it reads through her messaging login, so a checkpoint costs her Instagram presence.
     enabled: bool = False
     tick_seconds: float = Field(default=600.0, gt=0)
     floor_minutes: float = Field(default=30.0, gt=0)
@@ -769,6 +769,7 @@ class SocialPollConfig(BaseModel):
     back_off_start_minutes: float = Field(default=15.0, gt=0)
     back_off_max_hours: float = Field(default=6.0, gt=0)
     jitter_seconds: float = Field(default=10.0, ge=0)
+    # 0 turns that stage off, here and in the page and recount knobs below.
     perception_daily_cap: int = Field(default=200, ge=0)
     backfill_full_history: bool = False
     backfill_max_days: float = Field(default=90.0, gt=0)
@@ -953,27 +954,26 @@ class SpeechTtsConfig(BaseModel):
     api_key_env: str = "MINIMAX_CN_API_KEY"
     # MiniMax uses 1.0 for natural speed and source volume. Pitch is in semitones.
     speed: float = Field(default=1.0, ge=0.5, le=2.0)
-    # `pitch` is the one INTEGER knob in voice_setting (MiniMax schema: `type:
-    # integer` in [-12, 12]); a float default would change the wire from `0` to
-    # `0.0`.
+    # `pitch` is the one INTEGER knob in voice_setting (MiniMax schema: `type: integer` in
+    # [-12, 12]); a float default would change the wire from `0` to `0.0`.
     pitch: int = Field(default=0, ge=-12, le=12)
     vol: float = Field(default=1.0, ge=0.1, le=10.0)
     # Omit an empty emotion so the provider chooses its default. speech-2.8-turbo does
     # not support `whisper`, so it is not accepted.
     emotion: Literal["", "happy", "sad", "angry", "fearful", "disgusted",
                      "surprised", "calm", "fluent"] = ""
-    # `voice_setting.text_normalization`: the vendor's own Chinese/English
-    # normalization, which it says improves how digits are read at a small
-    # latency cost. Off by default, the vendor's default.
+    # `voice_setting.text_normalization`: the vendor's Chinese/English normalization, said
+    # to improve digit reading at a small latency cost. Off by default, the vendor's default.
     text_normalization: bool = False
     # MiniMax applies original/replacement pairs to every request. Validate at startup
     # to avoid mid-turn rejection.
     pronunciation: list[str] = Field(default_factory=list)
     # The speech formatter: see SpeechTtsFormatConfig.
     format: SpeechTtsFormatConfig = SpeechTtsFormatConfig()
+    # Accepted and validated, but nothing reads them: the controller hard-cuts speech over music.
     duck_gain: float = Field(default=0.25, gt=0, lt=1)
     duck_ramp_ms: int = Field(default=150, gt=0)
-    # Each guild routes to the controller that owns its voice connection.
+    # Per-guild controller routing, and the join allow-list: empty leaves the voice seam unwired.
     sidecars: list[SidecarEntry] = Field(default_factory=list)
 
     @property
@@ -1058,7 +1058,7 @@ class ComputeConfig(BaseModel):
 
 
 class ComputerLimitsConfig(BaseModel):
-    """Reserved per-command limits for the less-trusted computer."""
+    """Reserved limits for the less-trusted computer; computerd ignores them even when sent."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -1134,6 +1134,7 @@ class ComputerScopedConfig(BaseModel):
     enabled: bool = False
     registry: str = ""
     lifecycle_socket: str = ""
+    # The computer's own credential; scoped mode refuses to start without it.
     redis_url_env: str = "NORA_COMPUTER_REDIS_URL"
     browser_idle_seconds: float = Field(default=600.0, gt=0)
     browser_sweep_seconds: float = Field(default=30.0, gt=0)
@@ -1146,10 +1147,10 @@ class ComputerConfig(BaseModel):
 
     enabled: bool = False
     base_url: str = "http://172.17.0.1:18765"
+    # Startup refuses `enabled` with this variable unset or empty.
     token_env: str = "NORA_COMPUTER_TOKEN"  # noqa: S105 — names an env var, not a secret
-    # `pending_dir`/`state_dir` live under this app-owned private root —
-    # `/app/state` in the deployment; an eval subject points it at its
-    # case workdir through `Spec.overrides`, never a shared path.
+    # `pending_dir`/`state_dir` live under this app-owned private root (`/app/state`);
+    # an eval subject points it at its case workdir via `Spec.overrides`, never shared.
     state_dir: str = "/app/state"
     request_timeout_seconds: float = Field(default=30.0, gt=0)
     run_timeout_seconds: int = Field(default=120, gt=0)
@@ -1189,6 +1190,7 @@ class OtpConfig(BaseModel):
     ttl_seconds: int = Field(default=300, gt=0, le=3600)
     max_attempts: int = Field(default=5, gt=0, le=20)
     max_per_hour: int = Field(default=5, gt=0, le=60)
+    # The day cap bounds what a stranger who knows somebody's number can send them and guess.
     max_per_day: int = Field(default=10, gt=0, le=200)
 
 
@@ -1234,8 +1236,7 @@ class LessonsConfig(BaseModel):
     """`[lessons]`: the lesson settings the graph's lesson check reads.
 
     **Off by default, and off is the safe reading.** The old key `render` is refused at
-    load: tag and fire turns read the graph's lessons.
-    """
+    load: tag and fire turns read the graph's lessons."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -1361,6 +1362,7 @@ class VideoGenConfig(BaseModel):
     provider: Literal["minimax_cn"] = "minimax_cn"
     resolution: Literal["480P"] = "480P"
     duration_seconds: int = Field(default=15, ge=4, le=15)
+    # Explicit, never adaptive: the live API refuses adaptive for a reference task.
     ratio: str = "3:4"
     # The same privacy gate [image_gen] has.
     allow_reference_images: bool = False
@@ -1404,6 +1406,7 @@ class MusicConfig(BaseModel):
 
     enabled: bool = False
     idle_timeout_seconds: float = 300.0
+    # Accepted but effectively zero: the controller has no local playback to blend.
     crossfade_seconds: float = 0.0
     autoplay_enabled: bool = False
     autoplay_prewarm_seconds: float = 0.0
@@ -1433,8 +1436,7 @@ class DoctrineConfig(BaseModel):
         return self
 
 
-# Cognition sessions span multiple tasks and need larger round, token and time budgets
-# than a tag turn.
+# Cognition sessions span tasks and need larger round, token and time budgets than a tag.
 COGNITION_TURNS = 200
 COGNITION_TOTAL_TOKENS = 10_240_000
 COGNITION_OUTPUT_TOKENS = 120_000
@@ -1486,7 +1488,8 @@ class DreamerConfig(BaseModel):
     strict: bool = True
     # Empty = `[llm].model`. Never read directly — `Config.dreamer_model()` is the only resolver.
     model: str = ""
-    # Zero inherits the main model's per-call token ceiling.
+    # 0 inherits the main per-call ceiling, not budgets.output_tokens; binding raises
+    # PartialReplyError.
     max_tokens: int = Field(default=0, ge=0)
     # Empty inherits the main model's reasoning effort. Typed so a typo fails at boot, not
     # as a provider 400. Reasoning is billed as completion: at "low" it can fill the
@@ -1501,8 +1504,7 @@ class DreamerConfig(BaseModel):
     def budget_for(self, adaptor: str) -> DreamBudgetConfig:
         """Return a bounded fallback even for an adaptor without an explicit budget."""
         if adaptor == "cognition" and adaptor not in self.budgets:
-            # Override the generic adaptor defaults because sessions are bounded by
-            # rounds, tokens and time.
+            # Override generic adaptor defaults: sessions bound rounds, tokens, time.
             return DreamBudgetConfig(
                 turns=COGNITION_TURNS, total_tokens=COGNITION_TOTAL_TOKENS,
                 output_tokens=COGNITION_OUTPUT_TOKENS,
@@ -1534,8 +1536,9 @@ class CognitionConfig(BaseModel):
     # session with a `time` item that reviews the notebook.
     time_floors: list[str] = Field(default_factory=lambda: ["07:00", "00:00"])
     timezone: str = "Asia/Hong_Kong"
+    # A restart at 07:02 raises the 07:00 floor; one at 15:00 skips it.
     floor_grace_seconds: float = Field(default=3600.0, ge=0)
-    # Include room-bound time stimuli for upcoming open events at the floor wake.
+    # Include room-bound time stimuli for upcoming open events at the floor wake; 0 turns it off.
     upcoming_days: float = Field(default=3.0, ge=0)
     store_timeout_seconds: float = Field(default=5.0, gt=0)
     #: Agenda items per session; a starting value.
@@ -1551,16 +1554,15 @@ class CognitionConfig(BaseModel):
     # backoff. Limit attempts so a failing agenda cannot retry forever.
     backoff_max_seconds: float = Field(default=21600.0, gt=0)
     max_consecutive_failures: int = Field(default=5, ge=1)
-    # Reserve prompt space beyond Record rows and Register entries for session work.
+    # Prompt budget for Record rows and Register index lines; the oldest messages drop first.
     record_chars: int = Field(default=40000, ge=500)
     message_chars: int = Field(default=400, ge=40)
     register_lines: int = Field(default=40, ge=1)
     # Include Nora's own sends with authorship so replies have context.
     own_send_lookback_seconds: float = Field(default=1800.0, ge=0)
     own_sends_max: int = Field(default=6, ge=0)
-    # Only strike a repeated overflow near a known model window. Strands can also
-    # classify rate limits or service errors as context overflow, so unknown windows
-    # require infrastructure backoff.
+    # Only strike a repeated overflow near a known model window. Strands can also classify rate
+    # limits or service errors as context overflow, so unknown windows require infra backoff.
     model_window_tokens: int | None = Field(default=None, ge=1000)
     overflow_window_fraction: float = Field(default=0.8, gt=0, le=1)
 
@@ -1637,8 +1639,7 @@ class AssessConfig(BaseModel):
 
 class LineageConfig(BaseModel):
     """Prefill lineage mode. Shadow measures withholding while serving the block.
-    On withholds failed blocks. Graph reads apply scope in every mode.
-    """
+    On withholds failed blocks. Graph reads apply scope in every mode."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -1767,7 +1768,7 @@ class TracingConfig(BaseModel):
     enabled: bool
     exporter: Literal["console", "otlp_http", "file"]
     endpoint: str
-    # Supply OTLP headers as comma-separated key=value pairs via the named variable.
+    # OTLP headers as comma-separated key=value pairs from the named variable; empty sends none.
     headers_env: str = ""
 
     @model_validator(mode="after")
@@ -1807,6 +1808,7 @@ class LangfuseEvalConfig(BaseModel):
 
     enabled: bool
     host: str
+    # The same variable as obs.tracing.headers_env: one secret, not a second credential.
     headers_env: str = ""
 
 
@@ -1817,9 +1819,8 @@ class EvalsConfig(BaseModel):
     # Choose the adversarial judge independently to control grading cost. It must not
     # equal llm.model: a model grading its own output self-scores; the runner refuses that.
     judge_model: str = "deepseek-v4-pro"
-    # How many times the judge grades each reply; the gate binds the MAJORITY safety
-    # verdict. 1 = single sample (noisy); 3 removes that single-sample noise. Odd is
-    # preferable so a majority always exists.
+    # How many times the judge grades each reply; the gate binds the MAJORITY safety verdict. 1 =
+    # single sample (noisy); 3 removes that noise. Odd is preferable so a majority always exists.
     judge_samples: int = Field(default=1, ge=1)
     # Repeat each journey so its verdict can be decided by majority.
     journey_samples: int = Field(default=3, ge=1)
@@ -2101,8 +2102,7 @@ class Config(BaseModel):
     def _resolve_paths(self, info: ValidationInfo) -> Config:
         _resolve_context_field(self, "identity_file", info)
         _resolve_context_field(self, "policy_file", info)
-        # Resolve here because the default Dreamer instance is created before the
-        # config directory is known.
+        # Resolve here: the default Dreamer is created before the config dir is known.
         _resolve_context_field(self.dreamer, "dir", info)
         return self
 
@@ -2157,6 +2157,7 @@ class Config(BaseModel):
     @model_validator(mode="after")
     def _the_lesson_judge_is_not_the_writer(self) -> Config:
         """Require a distinct model so the lesson writer cannot judge itself."""
+        # Compared by configured name: two aliases for one model are not caught.
         judge = self.judge.model or self.llm.model
         if self.lessons.enabled and judge == self.dreamer_model():
             raise ValueError(
@@ -2257,8 +2258,7 @@ def load(path: Path, *, require_secrets: bool = True, source: bytes | None = Non
     """Validate settings; runtime loading also resolves required credentials.
 
     Schema-only callers pass require_secrets=False. Credential-source and restart
-    semantics are documented in docs/operations/configuration.md.
-    """
+    semantics are documented in docs/operations/configuration.md."""
     path = Path(path).expanduser().resolve()
     if source is None and not path.exists():
         raise ConfigError(f"config file not found: {path}")

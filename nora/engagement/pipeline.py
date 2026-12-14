@@ -90,6 +90,7 @@ def _outcome_label(trace: TagTrace | None) -> str:
 
 def _nothing_answered(handle: Any) -> bool:
     """A heads-up leaves the answer outstanding even after a successful send."""
+    # An unresolved send vetoes: a send killed mid-wire may already be in the room.
     return (bool(handle.guard.answer_still_owed)
             and not getattr(handle.deliverer, "send_unresolved", False))
 
@@ -426,18 +427,15 @@ class EngagementPipeline:
                     preview_source=self._preview_source,
                     content_checks=self._tool_registry.content_checks,
                 ),
-                # Abstain outside narrow matches rather than steering an unrelated
-                # request.
+                # Abstain outside narrow matches rather than steering an unrelated request.
                 forced_first_tool=route_intent(msg.body),
-                # Settle progress on delivery because the final model call may finish
-                # much later.
+                # Settle progress on delivery because the final model call may finish much later.
                 on_delivered=indicate.DeliverySettler(
                     indicator=indicator, spawn=self._spawn,
                 ),
                 content_checks=self._tool_registry.content_checks,
             )
-            # Share a lazy roster across tools so unused membership reads cost no
-            # platform call.
+            # Share a lazy roster across tools so unused membership reads cost no platform call.
             room = Room(
                 platform=msg.platform, conversation_id=msg.conversation_id,
                 roster_source=self._rosters.get(msg.platform), access=self._access,
@@ -500,7 +498,8 @@ class EngagementPipeline:
                 annotate(**{"nora.invoke_ok": ok, "nora.stop_reason": stop_reason or ""})
             if not ok:
                 # A failed invocation may already have delivered replies. Preserve
-                # partial delivery and avoid duplicate sends.
+                # partial delivery and avoid duplicate sends. No canned fallback: it would
+                # forge a partial reply. A max_tokens salvage delivers her own words.
                 salvable = (
                     # Participation requires a grounded send. A draft alone cannot
                     # authorize speech.
@@ -545,7 +544,8 @@ class EngagementPipeline:
             # cannot identify recovered text.
             recovered_delivered = False
             if cut_off_before_reply:
-                # Prefer usable model prose to the generic cutoff acknowledgement.
+                # Prefer usable model prose to the generic cutoff acknowledgement. A draft is
+                # her own sentence; source="fallback" stays out of sent_texts: nobody wrote it.
                 drafted = final_text.strip()
                 if drafted and await handle.deliverer.deliver(
                     drafted, source="drafted"
@@ -683,6 +683,7 @@ class EngagementPipeline:
                         )
                         self._metrics.inc(
                             "nora_tagtrace_writes_total", outcome=_outcome_label(trace))
+                        # Bounded so a slow or down store cannot strand the queue.
                         try:
                             await asyncio.wait_for(
                                 self._tag_trace_store.save(trace), timeout=10,

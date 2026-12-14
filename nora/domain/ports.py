@@ -369,8 +369,7 @@ class RecordStore(Protocol):
         self, *, platform: str, conversation_id: str, ids: Sequence[int],
         as_of_ms: int | None = None,
     ) -> tuple[dict[int, TranscriptRow], frozenset[int]]:
-        """Batch resolve known IDs into visible rows and deleted IDs. Empty input
-        needs no query."""
+        """Batch resolve known IDs into visible rows and deleted IDs. Empty input needs no query."""
         ...
 
     async def set_delivery_outcome(
@@ -392,9 +391,8 @@ class RecordStore(Protocol):
         ...
 
     async def append_edit(self, *, message_id: int, message: NormalizedMessage) -> None:
-        """Record one edit of the `messages` row `message_id`. Append-only:
-        the row it edits is never updated (A9); the transcript reads fold the
-        newest edit onto it instead."""
+        """Record one edit of the `messages` row `message_id`. Append-only: the row it edits is
+        never updated (A9); the transcript reads fold the newest edit onto it instead."""
         ...
 
     async def append_reaction(
@@ -481,9 +479,8 @@ class StimulusStore(Protocol):
     async def retract(
         self, *, unit: str, stimulus_id: int, reason: str, recorded_at_ms: int,
     ) -> bool:
-        """Mark one stimulus retracted so no read ever counts it (pending,
-        carried or a pending self-wake). Append-only: the stimulus row stays.
-        False when it was already retracted."""
+        """Mark one stimulus retracted so no read ever counts it (pending, carried or a pending
+        self-wake). Append-only: the stimulus row stays. False when it was already retracted."""
         ...
 
     async def retract_self(
@@ -556,9 +553,8 @@ class ObservationStore(Protocol):
         delivered_message_id: int | None = None,
         tx_hook: Any = None,
     ) -> int | None:
-        """Atomically record, fold and await the transaction hook. Replayed source
-        digests return None. Only the affected target can be relinked,
-        independently of the delivered utterance."""
+        """Atomically record, fold and await the transaction hook. Replayed source digests return
+        None. Only the affected target can be relinked, independently of the delivered utterance."""
         ...
 
     async def current(
@@ -617,9 +613,8 @@ class ObservationStore(Protocol):
     async def resolve_targets(
         self, *, scope: SourceScope, target_key: str, message_id: int,
     ) -> int:
-        """Re-link retained observations whose `target` is `target_key` to
-        the `messages.id` that just arrived — idempotent, returns how many
-        rows gained a link this call."""
+        """Re-link retained observations whose `target` is `target_key` to the `messages.id` that
+        just arrived — idempotent, returns how many rows gained a link this call."""
         ...
 
     async def unresolved_targets(
@@ -678,6 +673,7 @@ class BlobStore(Protocol):
     """Content-addressed storage. Check other references before deletion because
     several rows can share a key."""
 
+    # No key argument: a store where the caller chooses the key is not content-addressed.
     async def put(self, *, data: bytes) -> str: ...
 
     async def get(self, *, key: str) -> bytes | None: ...
@@ -729,8 +725,7 @@ class MediaObjectStore(Protocol):
     async def by_prefix(self, *, handle: str, limit: int = 20) -> tuple[MediaObject, ...]: ...
 
     async def lookup_prefix(self, *, handle: str, limit: int = 100) -> MediaLookup:
-        """Find all matching SHA-256 prefixes or report unavailable if the read
-        fails."""
+        """Find all matching SHA-256 prefixes or report unavailable if the read fails."""
         ...
 
 
@@ -787,7 +782,8 @@ _UUID_RUN = re.compile(
 
 
 def speakable(text: str) -> bool:
-    """Reject opaque token-like text before reading it aloud."""
+    """Reject opaque token-like text before reading it aloud. A false negative costs one reply
+    its voice; a false positive reads a token aloud in a shared channel."""
 
     return not (
         _URL_RUN.search(text)
@@ -938,7 +934,8 @@ class BrowserRunner(Protocol):
 @runtime_checkable
 class SandboxRuntime(Protocol):
     """Persistent, less-trusted computer scoped to the owning unit. The scope is derived by
-    Nora's code from the turn, never chosen by the model. Never raises."""
+    Nora's code from the turn, never chosen by the model. Never raises. No method ends a tmux
+    session or deletes a file: nothing on Nora's side destroys work."""
 
     async def run(
         self, *, scope: str, command: str, timeout_s: float,
@@ -1029,8 +1026,9 @@ class WeatherProvider(Protocol):
 
 @runtime_checkable
 class ParkingProvider(Protocol):
-    """Live vacancy at a named Hong Kong car park. None means unavailable, distinct
-    from zero spaces. Exact name match only, never a substring fallback."""
+    """Live vacancy at a named Hong Kong car park. None means unavailable, distinct from zero
+    spaces. strict=True matches the exact name only; otherwise a substring fallback applies.
+    Opening status rides opening_status, never status: the tool spreads this under its own ok."""
 
     async def vacancy(
         self, *, name: str, strict: bool = False,
@@ -1284,7 +1282,8 @@ class VoiceChannelRef:
 
 @runtime_checkable
 class VoicePresenceSource(Protocol):
-    """Read live Discord voice membership independently of playback controls."""
+    """Read live Discord voice membership independently of playback controls. None is a failed
+    read, never «nobody is in voice»; an absent key is that member's nothing_found."""
 
     async def in_voice(
         self, *, member_ids: frozenset[str],
@@ -1303,7 +1302,8 @@ class DiscordPresenceState:
 
 @runtime_checkable
 class DiscordPresenceSource(Protocol):
-    """Read per-member Discord presence independently of voice channel membership."""
+    """Read per-member Discord presence independently of voice channel membership. None is a
+    failed read, never «everyone is offline»."""
 
     async def presence(
         self, *, member_ids: frozenset[str],
@@ -1395,8 +1395,8 @@ class DecisionLogStore(Protocol):
     async def recent(
         self, *, conversation_id: str, since_ms: int, limit: int = ...,
     ) -> Sequence[DecisionRow]:
-        """Return the newest matching decisions since the cutoff in chronological
-        order."""
+        """Return the newest matching decisions since the cutoff in chronological order. Ties on
+        ts break on id, so both stores answer the same rows in the same order."""
         ...
 
     async def recent_for_unit(
