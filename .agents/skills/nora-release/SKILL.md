@@ -9,13 +9,16 @@ Check [authority](../../../docs/engineering/orchestration.md#escalation) before 
 
 Every ordinary master push starts `release-please.yml`. The workflow publishes
 merged pending metadata first through release-please, then plans the complete
-remaining git-reachable range. Automatic preparation waits for the Complete
-verdict on the newest executed run at or before the release source. The workflow
-maintains one generated release PR and enables GitHub auto-merge on its exact
-head, with an authored merge subject. Required
-checks govern the merge; the App has no bypass. This standing authority covers generated metadata only, never application
-or implementation PRs. There is no daily wait, paid agent or release evaluator.
-There is no AI release evaluator: never invoke or enable Devin release automation.
+remaining git-reachable range. Automatic preparation waits for the release
+verdict: on the newest executed Complete run at or before the release source,
+both the CI and the Complete push runs at that commit succeeded and Complete
+executed its shards. The workflow maintains one generated release PR and enables
+GitHub auto-merge on its exact head, with an authored merge subject. Required
+checks govern the merge; the App has no bypass. This standing authority covers
+generated metadata only, never application or implementation PRs. There is no
+daily wait, paid agent or AI release evaluator: never invoke or enable Devin
+release automation. App and repository setup:
+[automatic releases](../../../docs/operations/github.md#automatic-releases).
 
 ## 1. The version convention
 
@@ -24,7 +27,7 @@ build counter with named milestones:
 
 | part | means | moved by |
 |---|---|---|
-| patch | every releasable master push | automatic preparation after a green Complete verdict |
+| patch | every releasable master push | automatic preparation after a passing release verdict |
 | minor | a milestone Mike names (a cutover, a capability landing) | Mike, by owner dispatch at an exact SHA |
 | major | a product generation | Mike only, by owner dispatch |
 
@@ -47,13 +50,16 @@ config validation, `nora-deploy`), so an unready host blocks only its own deploy
 ```bash
 gh run list --workflow release-please.yml -L 5 --json databaseId,status,conclusion,headSha
 gh pr list --label 'autorelease: pending' --json number,title,headRefName,headRefOid
-gh pr view <N> --json headRefOid,mergeable,files,statusCheckRollup,autoMergeRequest
+gh pr view <N> --json headRefOid,baseRefOid,body,commits,mergeable,files,statusCheckRollup,autoMergeRequest
 ```
 
-The generated PR has `chore(master): release X.Y.Z`, its recorded
-`Release-Candidate` in the body, and exactly `CHANGELOG.md`,
-`.release-please-manifest.json`, `pyproject.toml`, `nora/__init__.py`, `uv.lock`.
-It must be one metadata commit directly on that source. The required contribution
+Report the CI and Complete run IDs from the preparing run's
+`release verdict on <sha>: CI=<id> Complete=<id>` log line. The generated PR has
+`chore(master): release X.Y.Z`, one `Release-Candidate: <full sha>` line in the
+body, and exactly `CHANGELOG.md`, `.release-please-manifest.json`,
+`pyproject.toml`, `nora/__init__.py`, `uv.lock`. It must be one metadata commit
+(`commits` has length 1) whose parent (`git rev-parse <headRefOid>^` after a fetch)
+is that candidate, on the selected base. The required contribution
 check refuses a changed base, a changed head or added Update branch commit.
 Never edit the generated branch or use Update branch. When master advances,
 its push run re-prepares the whole range; strict branch checks prevent stale
@@ -63,9 +69,7 @@ pending release. If master advances during the Complete wait, the newer push
 checks its own source and enables auto-merge.
 
 Missing release App setup fails closed. Release writes use its repository-scoped
-installation token. The verdict command reads Actions with the job token.
-See [App setup](../../../docs/operations/github.md#automatic-releases).
-A metadata merge triggers publication and no next bump by itself. If publication
+installation token; the verdict reads Actions with the job token. A metadata merge triggers publication and no next bump by itself. If publication
 fails, rerun that workflow: publication comes first, and manifest/tag mismatch
 blocks planning a duplicate version until the existing release is published.
 
@@ -100,14 +104,9 @@ git rev-list -n 1 vX.Y.Z
 ```
 
 Require a successful publisher run, a non-draft Release and a tag resolving to
-the generated metadata merge. A stable published Release automatically feeds
-`release-images.yml`, then the complete `deployments` bundle and installed Komodo
-poller under the existing release-image control. The operator's standing release
-and deployment authority includes this normal patch path and owner-dispatched
-milestones. Follow `nora-deploy` for image/source/receipt/live-stamp
-readback; a tag or build alone proves no deployment.
-
-The separate owner-only Deploy master image entry stays default-off behind
-`MASTER_DEPLOY_ENABLED` until its installed-wrapper readiness is verified. This
-release policy enables no flag, adds no RC/nightly channel and changes no deploy
-mechanism or selective build policy.
+the generated metadata merge. The operator's standing release and deployment
+authority includes this normal patch path and owner-dispatched milestones. A
+published Release feeds deployment; follow `nora-deploy` for the bundle, the
+master-snapshot entry and live readback. A tag or build alone proves no
+deployment. This release policy enables no flag, adds no RC/nightly channel and
+changes no deploy mechanism or selective build policy.
