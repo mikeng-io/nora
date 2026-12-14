@@ -96,14 +96,14 @@ _COPY_BODIES = {
     "evals.runner.Runner.prepare_moments": "f166bbb905aeffa19017",
     "evals.runner.Runner._moment_templates": "156dc93a135a873dc56d",
     "evals.runner.Runner._restore": "c1dcb2248637acd9e640",
-    _AS_OF: "73fa7cf884c36325b090",
+    _AS_OF: "79fd6a42864556fd6386",
     _APPEND_ONLY: "c491b7fea926622bdea4",
     _BUILDER: "8a5d69022e8bec68cd83",
-    _COPY_HISTORY: "51c89ec949640bfd957b",
-    _SEED: "a0b30e8811c60ded6c93",
+    _COPY_HISTORY: "146a1fce88e758127bd3",
+    _SEED: "33c081028f27a7181841",
     f"{_COPY}._refuse_a_target_that_holds_rows": "e8b7e3055090459c9345",
     "nora.app.cli.cmd_snapshot": "0e7343f16006b0027d28",
-    "nora.subject.sandbox_restore.sandbox_as_of": "37a60913b0d0bcda331b",
+    "nora.subject.sandbox_restore.sandbox_as_of": "9f5e81c58e1b68900de9",
 }
 
 

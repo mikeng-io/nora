@@ -21,13 +21,13 @@ _LEGACY_HELPERS = {
 _STATE = "scripts.cognition_loop.state"
 _SNAPSHOT_READS = {
     "nora.infra.sql.notes": {
-        "SqlNoteStore.standing": "963a00c29c2a4fc371f4",
+        "SqlNoteStore.standing": "7c0b57ccab34e0f9bbae",
         "_row_to_note": "a667a916dbf6f353ef30",
     },
     "nora.infra.sql.standing": {
-        "SqlStandingStore.read_head": "25519e0d17d9d23667ac",
+        "SqlStandingStore.read_head": "78977b4056768ceff628",
         "SqlStandingStore.read": "5c17020f04ee3aebd677",
-        "_standing": "9e6c9d80b2f0e0674dd9",
+        "_standing": "bd6179798e670ed8a496",
     },
 }
 _SPIKE = "scripts.memory_graph_spike"
@@ -146,9 +146,9 @@ def _assess_cli_only(load: Callable[[str], str | None]) -> bool:
     targets = frozenset(target for target, _ in _ASSESS_CLI)
     return _reference_counts(targets) == Counter(dict.fromkeys(_ASSESS_CLI, 1)) and all(
         node_fingerprint(module, symbol, load) == proof for module, symbol, proof in (
-            ("nora.app.cli", "cmd_assess_run_nightly", "530eb7fb32820127b2ba"),
-            ("nora.app.cli", "add_subcommands", "fbfb19f559f54b1faf66"),
-            ("nora.__main__", "build_parser", "a7d09872b1798a5a1b96"),
+            ("nora.app.cli", "cmd_assess_run_nightly", "edb806ecebd522242b0f"),
+            ("nora.app.cli", "add_subcommands", "467059ab23cbc36a0a43"),
+            ("nora.__main__", "build_parser", "4a3ee618ac4e8c24bbbe"),
             ("nora.__main__", "main", "c1d51ef6b7963f2e171b"),
         )
     )
@@ -191,7 +191,7 @@ def _analytics_cli_only(load: Callable[[str], str | None]) -> bool:
     if references != Counter(dict.fromkeys(links, 1)):
         return False
     return all(node_fingerprint(_ANALYTICS, name, load) == digest for name, digest in (
-        ("_tick", "4ea8569cc6ea2ec31dd6"),
+        ("_tick", "784cc18a46fd2b57cba3"),
         ("_run_built", "b032be5c944ba2b47ccf"),
         ("_run", "524ab99efd9f3ed0cc62"),
         ("main", "3aa746f9ce007951e3ef"),
@@ -210,8 +210,8 @@ def _snapshot_cli_only(load: Callable[[str], str | None]) -> bool:
         dict.fromkeys(links, 1),
     ) and all(node_fingerprint(module, symbol, load) == proof for module, symbol, proof in (
         ("nora.app.cli", "cmd_snapshot", "0e7343f16006b0027d28"),
-        ("nora.app.cli", "add_subcommands", "fbfb19f559f54b1faf66"),
-        ("nora.__main__", "build_parser", "a7d09872b1798a5a1b96"),
+        ("nora.app.cli", "add_subcommands", "467059ab23cbc36a0a43"),
+        ("nora.__main__", "build_parser", "4a3ee618ac4e8c24bbbe"),
         ("nora.__main__", "main", "c1d51ef6b7963f2e171b"),
     ))
 
@@ -226,7 +226,7 @@ def _legacy_standing_read_only(load: Callable[[str], str | None]) -> bool:
         (target, f"{_STATE}.snapshot"): 1,
         (helper, "nora.infra.sql.standing.SqlStandingStore.write"): 2,
     } and (
-        node_fingerprint("nora.infra.sql.snapshot", "snapshot", load) == "be66ab04f2fc1f105219"
+        node_fingerprint("nora.infra.sql.snapshot", "snapshot", load) == "9233b961eca6b1901ce4"
         and _snapshot_reads_only("nora.infra.sql.standing", load)
     )
 
@@ -263,7 +263,7 @@ def _tool_log_has_no_recent_caller(load: Callable[[str], str | None]) -> bool:
     if node_fingerprint(module, "SqlToolCallLogStore.recent", load) != "dea87150c2a4ce03d969":
         return False
     transcript = "nora.agent.toolkit.transcript"
-    if node_fingerprint(transcript, "_read_window", load) != "d833f786e480dd870d31":
+    if node_fingerprint(transcript, "_read_window", load) != "b0f7289de4bd58690f64":
         return False
     for caller, _, tree in production_modules(("recent",)):
         calls = {node.func: node for node in ast.walk(tree) if isinstance(node, ast.Call)}
@@ -271,7 +271,7 @@ def _tool_log_has_no_recent_caller(load: Callable[[str], str | None]) -> bool:
         if caller == "nora.infra.sql.audit":
             for owner, name in _symbols(tree):
                 if (name == "SqlRecordStore.room_activity"
-                        and _fingerprint(owner) == "a82795cf39cfd3019970"):
+                        and _fingerprint(owner) == "f8b67126da6544ee3a01"):
                     activity_fields.update(_scoped_nodes(owner))
         for node in ast.walk(tree):
             if isinstance(node, ast.Attribute) and node.attr == "recent":

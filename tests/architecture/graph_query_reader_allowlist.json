@@ -632,7 +632,7 @@
       "to": "excused",
       "reason": "Edit intake binds the exact parent ID, room, sender and owner before inserting the new edit.",
       "proof_kind": "structural-columns",
-      "owner": "2430a03ff50efab5209e"
+      "owner": "f5bac43f8e3154ad7f1c"
     },
     "excuse": "operational-metadata"
   },
@@ -708,7 +708,7 @@
       "to": "excused",
       "reason": "The edit timestamp array is used only to reject duplicate or stale incoming edits; a hidden parent is rejected before the stale check.",
       "proof_kind": "structural-columns",
-      "owner": "145518e893aa7e3cd01b"
+      "owner": "3cd32fc3ca22df329d26"
     },
     "excuse": "operational-metadata"
   },
@@ -727,7 +727,7 @@
       "to": "excused",
       "reason": "A request-supplied edit timestamp and exact parent key resolve write-side edit or deletion identity.",
       "proof_kind": "structural-columns",
-      "owner": "145518e893aa7e3cd01b"
+      "owner": "3cd32fc3ca22df329d26"
     },
     "excuse": "operational-metadata"
   },
@@ -2294,7 +2294,7 @@
       "to": "excused",
       "reason": "The duplicate poll witness compares source identity, state transition and timestamps only.",
       "proof_kind": "structural-statement",
-      "owner": "58e0c0a4f71c53e8678f"
+      "owner": "45efab6b77ed934a061b"
     }
   },
   {
@@ -2692,7 +2692,7 @@
       "to": "excused",
       "reason": "Touch intake resolves one native message ID from placement and platform handle fields.",
       "proof_kind": "structural-columns",
-      "owner": "3bacb5d4c095c32a7e11"
+      "owner": "2433a5f92ab5c3c44dc2"
     },
     "excuse": "operational-metadata"
   },
@@ -2711,7 +2711,7 @@
       "to": "excused",
       "reason": "Touch intake tests a supplied revision timestamp against its exact native parent key.",
       "proof_kind": "structural-columns",
-      "owner": "3bacb5d4c095c32a7e11"
+      "owner": "2433a5f92ab5c3c44dc2"
     },
     "excuse": "operational-metadata"
   },
@@ -2758,7 +2758,7 @@
       "to": "excused",
       "reason": "The typed reaction union contributes only a count of matching exact recording anchors.",
       "proof_kind": "structural-statement",
-      "owner": "58b8d24e6d78e9d2d361"
+      "owner": "f53574391578bb770c19"
     }
   },
   {
@@ -2786,7 +2786,7 @@
       "to": "excused",
       "reason": "The exact as-of recording clock constrains visible legacy reactions without returning the anchor row.",
       "proof_kind": "structural-statement",
-      "owner": "58b8d24e6d78e9d2d361"
+      "owner": "f53574391578bb770c19"
     }
   },
   {
@@ -2869,7 +2869,7 @@
       "to": "excused",
       "reason": "The exact observation ID and scope supply only its as-of recording timestamp.",
       "proof_kind": "structural-columns",
-      "owner": "58b8d24e6d78e9d2d361"
+      "owner": "f53574391578bb770c19"
     }
   },
   {
@@ -2923,7 +2923,7 @@
       "to": "excused",
       "reason": "A newly arrived native target checks only which exact account and object keys still need linking.",
       "proof_kind": "structural-columns",
-      "owner": "e094dd0a26b6e871879b"
+      "owner": "af85f14ab6742620017c"
     },
     "excuse": "operational-metadata"
   },
@@ -2942,7 +2942,7 @@
       "to": "excused",
       "reason": "The relink decision receives only a pending bit for the exact observed target.",
       "proof_kind": "structural-columns",
-      "owner": "e094dd0a26b6e871879b"
+      "owner": "af85f14ab6742620017c"
     },
     "excuse": "operational-metadata"
   },
@@ -3268,7 +3268,7 @@
       "consumer": {
         "module": "nora.app.revisions",
         "symbol": "RevisionRecorder.measure_history",
-        "fingerprint": "41603d309600fbb26529",
+        "fingerprint": "c200f893c0584fcaed16",
         "gauges": [
           "nora_row_history_rows",
           "nora_row_history_bytes"
@@ -3574,7 +3574,7 @@
       "to": "excused",
       "reason": "Restore inserts rows from trusted-copy images; graph tables are probed only for a foreign-key parent, and the statement returns only a row count.",
       "proof_kind": "write-base",
-      "owner": "a0b30e8811c60ded6c93"
+      "owner": "33c081028f27a7181841"
     },
     "excuse": "write-base"
   },
@@ -3594,7 +3594,7 @@
       "to": "excused",
       "reason": "Restore inserts rows from trusted-copy images; graph tables are probed only for a foreign-key parent, and the statement returns only a row count.",
       "proof_kind": "write-base",
-      "owner": "a0b30e8811c60ded6c93"
+      "owner": "33c081028f27a7181841"
     },
     "excuse": "write-base"
   },
@@ -3633,7 +3633,7 @@
       "to": "excused",
       "reason": "The exact native social item key resolves only unit and person for recording counts.",
       "proof_kind": "structural-columns",
-      "owner": "c97e7e859c7b24cac27e"
+      "owner": "ba43c8a80c9d5070f454"
     }
   },
   {
@@ -6366,7 +6366,7 @@
       "to": "excused",
       "reason": "Only the exact own-send ID is projected for mechanical delivery confirmation.",
       "proof_kind": "structural-columns",
-      "owner": "99697d5f3d2e6439f88b"
+      "owner": "e4f5c8cce770742c11ed"
     }
   },
   {

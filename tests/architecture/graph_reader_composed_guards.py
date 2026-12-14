@@ -65,7 +65,7 @@ _COMPOSITIONS = (
     (
         _sites(_REACTIONS, ("SqlObservationStore._union_reactions", "112f697138059154831a"),
                ("SqlObservationStore.as_of", "82e746d3f07c89a86513")),
-        _nodes(_REACTIONS, _rx_union_stmt="58b8d24e6d78e9d2d361")
+        _nodes(_REACTIONS, _rx_union_stmt="f53574391578bb770c19")
         | _nodes(_REVOCATIONS, graph_visible="928e959c484654e4b244",
                  visible_message_parent="86853a31fc059ed9c5d1"),
     ),

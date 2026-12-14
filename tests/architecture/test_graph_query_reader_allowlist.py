@@ -574,10 +574,19 @@ def _require_same_classifications(
                 "nora.infra.sql.mobility", "SqlMobilityStore.events_since",
                 "4e70ea999bf9d785dc2c",
             ),
+            # The comment trims changed only these owners' and consumer's docstrings.
+            Site("nora.infra.sql.observations", "_rx_union_stmt", "636ed50d3aeec66905a0"),
+            Site("nora.infra.sql.observations", "_rx_union_stmt", "66b876c46e42aa7f3a1b"),
+            Site("nora.infra.sql.snapshot_at", "seed", "db89bb79a4db1da9f0bc"),
+            Site("nora.infra.sql.snapshot_at", "seed", "df74ea054ba4b3ebdd16"),
+            Site("nora.infra.sql.revisions", "SqlRevisionStore.history_sizes",
+                 "60ef0716c3b7416b7be6"),
         }:
-            proof = previous["reclassification"]
-            unchanged = {**entry, "reclassification": {**entry["reclassification"],
-                                                       "owner": proof["owner"]}}
+            proof, held = previous["reclassification"], entry["reclassification"]
+            kept = {"owner": proof["owner"]} if "owner" in proof else {"consumer": {
+                **held["consumer"], "fingerprint": proof["consumer"]["fingerprint"],
+            }}
+            unchanged = {**entry, "reclassification": {**held, **kept}}
             assert reader_classification(unchanged) == reader_classification(previous), site
             continue
         if change := entry.get("reclassification"):
