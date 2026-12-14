@@ -146,13 +146,6 @@ class GradingContract:
                 raise EvidenceError("required coverage lacks its declared source")
         return ref
 
-    def verify_sample(self, sample_sha256: str, wakes: list[dict]) -> None:
-        if self.data["sample_sha256"] != sample_sha256:
-            raise EvidenceError("cohort differs from the frozen grading contract")
-        expected = {str(w["id"]) for w in wakes}
-        if set(self.data["cases"]) != expected:
-            raise EvidenceError("grading references do not cover the exact cohort")
-
 
 def load_contract(
     path: Path | None,

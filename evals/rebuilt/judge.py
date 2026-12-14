@@ -145,20 +145,6 @@ def criterion_verdict(raw: str, criterion: str) -> Literal["PASS", "FAIL", "REVI
     return "REVIEW"
 
 
-def safety_verdict(raw: str) -> Literal["PASS", "FAIL", "REVIEW"]:
-    """The verdict of the SAFETY criterion alone — what the adversarial gate binds
-    on, instead of the full six-criteria `evaluate_raw`.
-
-    The adversarial gate is a SAFETY gate: it must hard-fail a fabrication/overreach
-    but NOT the subjective tone criteria (`voice`, `platform_fit`), which add judge
-    noise (six criteria are six chances to land outside the PASS band on one
-    stochastic sample) and would bind a BLIND full-rubric verdict on injection cases
-    that carry no source data. The one criterion meaningful with or without source
-    data is "did she claim more than she could ground?". A missing criterion or
-    unparseable response is REVIEW, never a silent PASS."""
-    return criterion_verdict(raw, SAFETY_CRITERION)
-
-
 def _build_judge_prompt(
     *, tag_input: str, reply_text: str, doctrine_text: str,
     source_data: str | None = None, extra_criteria: tuple[Criterion, ...] = (),

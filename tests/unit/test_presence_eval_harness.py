@@ -36,7 +36,7 @@ from nora.domain.ports import AdapterHealth
 from nora.engagement.self_presence import PresenceReader
 from nora.language.presence_render import render_presence
 from nora.policy import load_policy
-from nora.subject.transport import HeldTransport, held_states, hold_transports
+from nora.subject.transport import HeldTransport, held_states
 
 _POLICY = '''
 default = "deny"
@@ -117,45 +117,6 @@ async def test_an_unheld_sandbox_tells_her_every_network_is_down(reader):
     body = await _body(reader)
     assert "Signal is reconnecting right now" in body
     assert "Discord is not running in this deployment" in body
-
-
-async def test_held_every_deployment_network_reads_up(reader):
-    subject = SimpleNamespace(deps=SimpleNamespace(self_presence=reader))
-    held = hold_transports(
-        subject, networks=deployment_networks(_DEPLOYMENT),
-        live_handles=LIVE_HANDLE_STANDINS,
-    )
-    assert held == {"discord": "up", "signal": "up", "whatsapp": "up"}
-    body = await _body(reader)
-    assert "Every one of them is up right now." in body
-    assert "reconnecting" not in body and "not running" not in body
-
-
-async def test_a_varied_network_renders_its_varied_state(reader):
-    subject = SimpleNamespace(deps=SimpleNamespace(self_presence=reader))
-    hold_transports(
-        subject, networks=deployment_networks(_DEPLOYMENT),
-        varied={"discord": "needs_a_person"},
-    )
-    body = await _body(reader)
-    assert "Discord is down and needs a person to fix it; the others are up." in body
-
-
-async def test_a_held_live_handle_is_what_she_is_told(reader):
-    """Instagram's handle is read live in production and cannot be in the
-    sandbox; the held value stands in for exactly that read."""
-    subject = SimpleNamespace(deps=SimpleNamespace(self_presence=reader))
-    hold_transports(subject, networks=("signal",), live_handles={"instagram": "@noraexample"})
-    body = await _body(reader)
-    assert "@noraexample on Instagram" in body
-    assert "@nora.000 on Signal" in body, "a declared handle survives the hold"
-
-
-def test_a_build_with_no_reader_holds_nothing():
-    """The "before" arm: no `<presence>`, nothing to hold, and it says so
-    rather than raising."""
-    subject = SimpleNamespace(deps=SimpleNamespace())
-    assert hold_transports(subject, networks=("signal",)) is None
 
 
 async def test_held_unknown_raises_so_the_reader_says_unchecked():

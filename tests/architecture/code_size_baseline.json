@@ -53,7 +53,7 @@
   "functions": {
    "_execute": 147
   },
-  "internal_docstrings": 4
+  "internal_docstrings": 3
  },
  "evals/backbone.py": {
   "comment_blocks": 21,
@@ -2505,7 +2505,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_eval_full_restore.py": {
-  "file_lines": 1024,
+  "file_lines": 989,
   "internal_docstrings": 1
  },
  "tests/unit/test_eval_host_lock.py": {

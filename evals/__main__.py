@@ -11,7 +11,6 @@ import argparse
 import asyncio
 import signal
 import sys
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -45,17 +44,12 @@ from evals.services import load_services
 from evals.subject_config import materialise
 from evals.terminal import safe_print as print
 from nora.subject import (
-    EMBEDDER_FROM_HOST,
-    UNRESOLVED,
     SharedDatabaseMutatedError,
     SourceRevisionMismatchError,
     assert_shared_databases_unchanged,
-    check_served_model,
     close_private_blank_templates,
-    config_default,
     refuse_if_source_diverges_from_head,
     shared_database_versions,
-    source_coverage,
     sweep_stale_private_blank_templates,
 )
 from nora.subject.eval_evidence import (
@@ -344,28 +338,6 @@ def _run_one(
                 if getattr(out, "label", None) != PASS or measurement.behavioral:
                     print(f"  {case_row['name']:40} {out.label:6} {out.reason}")
     return reading.accepted and accepted(coverage, outcome)
-
-
-def embedder_model_of(config_toml: str) -> str:
-    """The stated `[memory.index] embedder_model`, else the code default."""
-    stated = tomllib.loads(config_toml).get("memory", {}).get("index", {}).get("embedder_model")
-    default = config_default("memory.index.embedder_model")
-    if stated is None and default is UNRESOLVED:
-        raise ValueError("the embedder model's schema default is unresolvable")
-    return str(stated if stated is not None else default)
-
-
-def graph_surface_lines(source_url: str, model_id: str) -> list[str]:
-    """The graph surface's two preconditions, read before the first draw:
-    the embedder the subject queries serves `model_id`'s file, and the
-    source holds that model's vectors at `COVERAGE_FLOOR`. Raises
-    `GraphIndexRefusedError` (the run is refused, never run lexical)."""
-    served = asyncio.run(check_served_model(EMBEDDER_FROM_HOST, model_id))
-    coverage = asyncio.run(source_coverage(source_url, model_id))
-    return [
-        f"embedder: {EMBEDDER_FROM_HOST} serves {served}",
-        f"source vectors: {coverage.line()}",
-    ]
 
 
 def main() -> int:

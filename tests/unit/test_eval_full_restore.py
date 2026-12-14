@@ -661,41 +661,6 @@ def test_circle_reaction_requires_actual_execution_and_forbids_hold_bypass(state
         assert backbone._circle_execution_problem(overlay, receipt, (),
             ('message_send', 'message_send'))
 
-async def test_circle_reaction_outage_is_the_real_signal_result_and_validates_requests():
-    import aiohttp
-
-    from nora.domain.models import ConversationTarget
-    from nora.platform.signal.react import SignalReactor
-    from nora.subject.circle import CircleOverlay, reaction_wire
-    async with reaction_wire(CircleOverlay(reaction='unavailable')) as url:
-        result = await SignalReactor(url).react(ConversationTarget('signal', 'generated', 'group'),
-            '👍', to_author='generated-author', to_timestamp=42)
-        assert result.supported and not result.ok
-        async with (
-            aiohttp.ClientSession() as client,
-            client.post(url + '/api/v1/rpc', json={'method': 'send'}) as response,
-        ):
-            assert response.status == 400
-
-
-async def test_circle_gif_absence_reaches_existing_registry_boundary():
-    from nora.agent.registry import ToolRegistry
-    from nora.subject.circle import CircleOverlay, external_boundaries
-    with external_boundaries(CircleOverlay(gif='unavailable')):
-        registry = ToolRegistry(giphy=object())
-        assert registry._giphy is None
-    assert ToolRegistry(giphy='positive')._giphy == 'positive'
-    from nora.obs.metrics import Metrics
-    from nora.testing import FakeRecordStore
-    specs = registry.specs(store=FakeRecordStore(), conversation_id='generated-room',
-        conversation_type='group', persons=None,
-        deliverer=SimpleNamespace(), metrics=Metrics(), room=None)
-    tools = {spec.name: spec for spec in specs}
-    result = await tools['gif_search'].call(query='laughing noodles')
-    assert result == {'status': 'unavailable', 'note': 'Reply in words instead.'}
-    assert (await tools['message_send'].call(media='invented'))['status'] == 'unavailable'
-
-
 def test_circle_public_capture_requires_actual_public_chat_input(request):
     import json
 

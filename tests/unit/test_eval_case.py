@@ -13,7 +13,6 @@ from evals.case import (
     Seed,
     load_corpus,
     load_suites,
-    missing_suite_tags,
     select_cases,
 )
 from nora.domain.models import PersonRef
@@ -283,10 +282,6 @@ def test_selectors_keep_the_loaded_case_and_version_order(tmp_path):
     assert select_cases("shared", corpora, suites=suites) == [(a, 3), (b, 2)]
     assert select_cases("full", corpora, suites=suites) == [(a, 3), (b, 2), (c, 1), (d, 4)]
     assert select_cases("participation", corpora, suites=suites) == []
-    assert missing_suite_tags(corpora, suites) == {
-        "routing": ("routing",), "presence": ("presence",), "participation": ("participation",),
-        "admission": ("admission",), "full": ("admission", "participation", "presence", "routing"),
-    }
     with pytest.raises(ValueError, match="unknown case selector"):
         select_cases("unknown-selector", corpora, suites=suites)
 

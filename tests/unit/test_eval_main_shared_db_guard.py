@@ -352,10 +352,6 @@ def test_graph_preflight_cannot_dispatch_outside_the_case(monkeypatch, tmp_path)
 
     monkeypatch.setattr(m, "close_private_blank_templates", _close)
 
-    def _refuse(url: str, model: str) -> list[str]:
-        raise AssertionError("unbound external preflight")
-
-    monkeypatch.setattr(m, "graph_surface_lines", _refuse)
     ran: list[bool] = []
     monkeypatch.setattr(m, "_run_one", lambda *a, **k: ran.append(True) or True)
     _set_argv(monkeypatch, "tool_selection", "--allow-long")

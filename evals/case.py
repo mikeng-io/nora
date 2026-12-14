@@ -472,14 +472,6 @@ def load_suites(path: Path = _SUITES) -> dict[str, frozenset[str]]:
     return {name: frozenset(_names(tags, "suite tags")) for name, tags in document.items()}
 
 
-def missing_suite_tags(
-    corpora: Sequence[Corpus], suites: Mapping[str, frozenset[str]],
-) -> dict[str, tuple[str, ...]]:
-    """Report suite tags absent from this loaded case set."""
-    loaded = {tag for corpus in corpora for case in corpus.cases for tag in case.tags}
-    return {name: tuple(sorted(tags - loaded)) for name, tags in suites.items() if tags - loaded}
-
-
 def refuse_ambiguous_selector(
     name: str, corpus_names: Set[str], suites: Mapping[str, Any],
 ) -> None:

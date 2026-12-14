@@ -377,12 +377,7 @@ async def test_fixed_coverage_is_total_and_requires_shown_evidence(tmp_path, row
 def test_exact_cohort_and_sources_are_bound(tmp_path):
     inspection = {"new_sources": {"1": {"text": "Generated offer"}}}
     contract = load_generated(tmp_path, cases={"1": memory_reference(inspection)})
-    contract.verify_sample("a" * 64, [{"id": 1}])
     contract.memory_reference("1", inspection)
-    with pytest.raises(EvidenceError, match="cohort differs"):
-        contract.verify_sample("b" * 64, [{"id": 1}])
-    with pytest.raises(EvidenceError, match="exact cohort"):
-        contract.verify_sample("a" * 64, [{"id": 2}])
     with pytest.raises(EvidenceError, match="shown scenario differs"):
         contract.memory_reference("1", {"new_sources": {}})
 

@@ -1,13 +1,10 @@
 """Explicit synthetic circle overlays. Nothing here describes the anchor's history."""
 from __future__ import annotations
 
-import contextlib
 import hashlib
-from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Literal
-from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from nora.domain.compute import ComputeJob, ComputeJobState
@@ -42,34 +39,6 @@ class CircleOverlay:
         return ({'subagent.enabled': True, 'documents.enabled': True} if self.job else {}) | (
             {'memory.index.embed': False} if self.memory else {}
         )
-
-
-@contextlib.contextmanager
-def external_boundaries(
-    overlay: CircleOverlay | None, *, signal_url: str = "",
-) -> Iterator[None]:
-    """Composition-time external absence, with the real handlers/guards intact."""
-    if overlay is None:
-        yield
-        return
-    with contextlib.ExitStack() as stack:
-        if signal_url:
-            from nora.platform.signal import adapter
-            from nora.platform.signal.react import SignalReactor
-            stack.enter_context(patch.object(adapter, "SignalReactor",
-                lambda _url: SignalReactor(signal_url)))
-        if overlay.gif:
-            # No provider credential: the existing GifSource boundary is unavailable,
-            # and gif_search returns its real unavailable guidance, never a URL.
-            from nora.agent.registry import ToolRegistry
-            original = ToolRegistry.__init__
-
-            def without_gifs(self, *args, **kwargs):
-                kwargs['giphy'] = None
-                original(self, *args, **kwargs)
-
-            stack.enter_context(patch.object(ToolRegistry, '__init__', without_gifs))
-        yield
 
 
 async def seed_job(subject: Subject, overlay: CircleOverlay, *, person: str, now_ms: int) -> str:
@@ -151,34 +120,3 @@ async def seed_job(subject: Subject, overlay: CircleOverlay, *, person: str, now
         return str(job_id)
     finally:
         await engine.dispose()
-
-
-@contextlib.asynccontextmanager
-async def reaction_wire(overlay: CircleOverlay | None) -> AsyncIterator[str]:
-    """A draw-owned RPC endpoint, exercised by the REAL SignalReactor."""
-    if overlay is None or overlay.reaction != 'unavailable':
-        yield ''
-        return
-    from aiohttp import web
-
-    async def rpc(request):
-        payload = await request.json()
-        params = payload.get('params', {})
-        if payload.get('method') != 'sendReaction' or not all(
-            params.get(k) for k in ('groupId', 'emoji', 'targetAuthor', 'targetTimestamp')
-        ):
-            return web.json_response({'error': {'code': -32602}}, status=400)
-        return web.json_response({'jsonrpc': '2.0', 'id': payload.get('id'),
-                                  'error': {'code': -32000, 'message': 'controlled outage'}})
-
-    app = web.Application()
-    app.router.add_post('/api/v1/rpc', rpc)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, '127.0.0.1', 0)
-    await site.start()
-    try:
-        host, port = runner.addresses[0]
-        yield f'http://{host}:{port}'
-    finally:
-        await runner.cleanup()

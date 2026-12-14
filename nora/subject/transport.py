@@ -34,7 +34,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
 
 from nora.domain.ports import AdapterHealth
 
@@ -86,44 +85,3 @@ def held_states(
             )
         states[network] = state
     return states
-
-
-def hold_transports(
-    subject: Any,
-    *,
-    networks: Iterable[str],
-    varied: Mapping[str, str] | None = None,
-    live_handles: Mapping[str, str] | None = None,
-) -> dict[str, str] | None:
-    """Hold the transport tier on `subject`'s one `<presence>` reader.
-
-    Returns the states held, or `None` when the graph has no reader — a build
-    from before `<presence>` existed, where there is nothing to hold and the
-    prompt carries no transport state at all. `None` is reported rather than
-    raised so one harness can drive both arms of a before/after measurement.
-
-    `live_handles` stands in for the handle an adapter would report live; a
-    network absent from it keeps the reader's DECLARED value (`[agent.handles]`)
-    exactly as a failed live read does in production.
-    """
-    reader = getattr(subject.deps, "self_presence", None)
-    if reader is None:
-        return None
-    states = held_states(networks, varied)
-    # The reader's map, not the registry's: a held network answers `health()`
-    # and is never something a send can be routed to.
-    reader._adapters = {
-        network: HeldTransport(network, state)
-        for network, state in states.items() if state != "not_running"
-    }
-    reader._live = {
-        network: _answering(handle) for network, handle in (live_handles or {}).items()
-    }
-    return states
-
-
-def _answering(handle: str) -> Any:
-    async def read() -> str:
-        return handle
-
-    return read
