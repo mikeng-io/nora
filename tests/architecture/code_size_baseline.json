@@ -621,9 +621,6 @@
   "comment_blocks": 13,
   "internal_docstrings": 1
  },
- "nora/domain/standing_revise.py": {
-  "comment_blocks": 1
- },
  "nora/domain/stimuli.py": {
   "comment_blocks": 12,
   "file_lines": 874,
@@ -2160,7 +2157,7 @@
  "tests/offline_pipeline.py": {
   "comment_blocks": 13,
   "functions": {
-   "build_offline_pipeline": 248
+   "build_offline_pipeline": 247
   }
  },
  "tests/test_acceptance_rules.py": {

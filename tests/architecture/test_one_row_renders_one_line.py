@@ -83,10 +83,6 @@ _NOT_A_LINE = {
         "The joined job bodies, whole, inside one occasion body: collapsing them "
         "would destroy the paragraph breaks that separate the jobs."
     ),
-    ("nora/domain/standing_revise.py", "check_ledger_op", "sections[name]"): (
-        "The validator serializes a whole Markdown body for storage; this is not a prompt row. "
-        "The ledger renderer parses its sections and joins the individual cited lines."
-    ),
     (
         "nora/agent/prefill.py", "_tag_block",
         'escape(render_file_links(ctx.message.body))',

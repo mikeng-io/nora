@@ -36,7 +36,6 @@ from nora.domain.ports import (
     StandingStore,
 )
 from nora.domain.quote_window import QuoteWindow
-from nora.domain.standing_ledger import StandingLedger
 from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.pipeline import EngagementPipeline
 from nora.engagement.self_presence import PresenceReader
@@ -66,7 +65,6 @@ def build_offline_pipeline(
     # caller keeps working unchanged.
     notes: object | None = None,
     standing: StandingStore | None = None,
-    ledger: StandingLedger | None = None,
     observations: Any = None,
     media_join: MediaJoin | None = None,
     quote_window: QuoteWindow | None = None,
