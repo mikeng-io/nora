@@ -132,7 +132,7 @@ WRITE_SQL_OWNERS = {
     # Support recount under the claim-unit lock: cited times and scope feed one tally row.
     ("nora.memory.adapters.claim_support", name)
     for name in (
-        "SqlClaimSupport.rebuild", "SqlClaimSupport.rebuild_revoked", "_cited_evidence",
+        "SqlClaimSupport.rebuild", "_cited_evidence",
     )
 } | {
     # Finds claims citing revoked evidence under the claim-unit lock; returns claim keys only.
