@@ -1590,9 +1590,6 @@
   "comment_blocks": 1,
   "internal_docstrings": 4
  },
- "scripts/backtest_presence_forecast.py": {
-  "comment_blocks": 1
- },
  "scripts/check_commit_subject.py": {
   "comment_blocks": 2
  },
@@ -1633,9 +1630,6 @@
  },
  "scripts/release_bundle.py": {
   "comment_blocks": 1,
-  "internal_docstrings": 2
- },
- "scripts/revalidate_stay_params.py": {
   "internal_docstrings": 2
  },
  "scripts/secret_delivery.py": {
