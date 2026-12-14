@@ -5,6 +5,7 @@ construction; a history that missed one write site would be silently incomplete.
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Any
@@ -23,6 +24,7 @@ __all__ = [
     "NOT_RESTORED",
     "append_only_as_of",
     "as_of",
+    "copy_versions",
     "message_ids_as_of",
 ]
 
@@ -365,3 +367,36 @@ async def append_only_as_of(
     result = await conn.stream(stmt)
     async for part in result.partitions(batch):
         yield [row.image for row in part]
+
+
+async def copy_versions(
+    conn: AsyncConnection, table: str, copies: list[tuple[dict, dict, dict]],
+) -> None:
+    """Give each copy (source key, copy key, overlay) its source's versions with the overlay
+    applied, so a past clock holds it when it held the source. The copy's own insert closes the
+    chain; a key with versions of its own keeps them."""
+    if not copies:
+        return
+    await conn.execute(sa.text("""
+        WITH pairs AS (
+            SELECT * FROM jsonb_to_recordset(CAST(:pairs AS jsonb))
+                AS p(source_key jsonb, copy_key jsonb, overlay jsonb)
+        ), versions AS MATERIALIZED (
+            SELECT h.id AS source_id, h.superseded_by AS source_next, p.copy_key, h.op,
+                   h.image || p.overlay AS image, h.recorded_at, h.superseded_at,
+                   nextval('row_history_id_seq') AS id
+              FROM row_history h JOIN pairs p ON h.row_key = p.source_key
+             WHERE h.table_name = :table AND NOT EXISTS (
+                   SELECT FROM row_history own
+                    WHERE own.table_name = :table AND own.row_key = p.copy_key)
+        )
+        INSERT INTO row_history
+            (id, table_name, row_key, op, image, recorded_at, superseded_at, superseded_by)
+        SELECT v.id, :table, v.copy_key, v.op, v.image, v.recorded_at,
+               CASE WHEN n.id IS NOT NULL THEN v.superseded_at END, n.id
+          FROM versions v
+          LEFT JOIN versions n ON n.source_id = v.source_next AND n.copy_key = v.copy_key
+    """), {"table": table, "pairs": json.dumps([
+        {"source_key": source, "copy_key": copy, "overlay": overlay}
+        for source, copy, overlay in copies
+    ], default=str)})

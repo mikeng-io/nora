@@ -15,6 +15,7 @@ from nora.infra.sql.aggregate_writes import AggregateWrites
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
 from nora.infra.sql.graph_revocations import visible_message_parent, visible_unregistered_row
+from nora.infra.sql.history import HISTORY_TABLES, copy_versions
 from nora.infra.sql.item_registration import RegistrationScope
 from nora.infra.sql.schema import MESSAGES, METADATA, PRESENCE_FIXES, PRESENCE_PLACES
 from nora.memory.adapters.stored_aggregate_planes import AggregatePlanes
@@ -93,6 +94,27 @@ async def _insert_copies(conn: AsyncConnection, table: sa.Table, rows: list[dict
             for row in rows
         ],
     })
+
+
+async def _hold_copies_as_sources(
+    conn: AsyncConnection, table: sa.Table, sources: list[RowData], copies: list[dict],
+) -> None:
+    """Number each copy and give it its source's versions, under its own key and links."""
+    keys = HISTORY_TABLES.get(table.name)
+    if not isinstance(keys, tuple):
+        return
+    if "id" in keys:
+        serial = sa.func.nextval(sa.func.pg_get_serial_sequence(table.name, "id"))
+        ids = await conn.scalars(sa.select(serial).select_from(
+            sa.func.generate_series(1, len(copies))))
+        for copy, native in zip(copies, ids.all(), strict=True):
+            copy["id"] = native
+    shown = (*keys, *({"place_id", "corridor_id"} & set(table.c.keys())))
+    await copy_versions(conn, table.name, [
+        ({key: source[key] for key in keys}, {key: copy[key] for key in keys},
+         {name: copy[name] for name in shown})
+        for source, copy in zip(sources, copies, strict=True)
+    ])
 
 
 async def _place_fixes(
@@ -217,7 +239,7 @@ class SqlStoredRows:
         if not rows:
             return 0, unscoped
         inputs = await self._aggregates.prepare(conn, table, rows)
-        updated, copies = [], []
+        updated, copies, sources = [], [], []
         for index, (row, unit, first) in enumerate(rows):
             planes = await self._aggregates.values(conn, table, row, unit, batch=inputs, slot=index)
             if first and table is not PRESENCE_PLACES:
@@ -226,7 +248,10 @@ class SqlStoredRows:
                 copy = {**row, **planes}
                 copy.pop("id", None)
                 copies.append(copy)
+                sources.append(row)
         await _register_keys(conn, table, (*updated, *copies))
+        if copies:
+            await _hold_copies_as_sources(conn, table, sources, copies)
         if table is PRESENCE_PLACES:
             await conn.execute(PRESENCE_PLACES.delete().where(
                 PRESENCE_PLACES.c.unit.is_(None),
