@@ -1,22 +1,5 @@
-"""`ComputerdRuntime`: Nora's side of the computerd protocol
-(`deploy/computer/computerd.py`).
-
-It is a plain HTTP client with a bearer token. It knows nothing about sbx: the
-same client works against computerd in any VM or container, which is what
-keeps the runtime replaceable (the lifecycle unit changes, this does not).
-
-**Never raises.** Every public method is a thin guard around its body: a
-refused connection, a timeout, a malformed body or any unexpected exception
-becomes `SandboxStatus.UNAVAILABLE` with a reason. So a tool maps the result to
-R-27 without a try/except, and the computer being down is an ordinary answer
-("I couldn't reach my computer"), never a crash in a turn. **Any non-200 reply
-is `unavailable`**: a bad token (401) is a configuration fault, not a refusal
-the model should read as "refused as asked".
-
-Transfers are checked end to end. `fetch` reads until EOF under a byte cap and
-hashes what it RECEIVED, which must equal the digest computerd sent. `put`
-and `write_text` compare the digest computerd reports against the bytes they
-sent. A mismatch is `unavailable`, never a success.
+"""Convert computerd failures into typed outcomes so connection errors and timeouts cannot
+escape into a turn.
 """
 
 from __future__ import annotations
@@ -63,11 +46,9 @@ class _UnavailableError(Exception):
 
 
 class _NoAnswerError(_UnavailableError):
-    """Internal: computerd gave no answer at all: an HTTP status other than 200
-    (a 401 after a token rotation, a 5xx, a 404 from something that is not
-    computerd). Distinct from `_UnavailableError`, which includes a reply that
-    DID arrive and could not be trusted (a digest mismatch): that one is
-    computerd answering badly, this is computerd not answering."""
+    """Distinguish a missing successful HTTP response from a reply whose content fails
+    verification.
+    """
 
 
 def _status(raw: Any) -> SandboxStatus:
@@ -103,11 +84,8 @@ class ComputerdRuntime:
     ) -> None:
         self._base = base_url.rstrip("/") + "/v1"
         self._headers = {"Authorization": f"Bearer {token}"}
-        # `instance` pins every request and every reply to the VM boot the
-        # scope was admitted on (`X-Computerd-Instance`): a replaced VM —
-        # same URL, a different computerd — refuses the request and, even
-        # when it answers, fails the check below, so it reads `unavailable`,
-        # never silently served by a successor.
+        # Pin both directions to the boot id because a replacement VM can answer at the same
+        # address.
         self._instance = instance or None
         if self._instance:
             self._headers["X-Computerd-Instance"] = self._instance
@@ -120,9 +98,7 @@ class ComputerdRuntime:
         self._effects = effects
 
     def _check_instance(self, response: aiohttp.ClientResponse) -> None:
-        """The reply must be stamped by the admitted instance: a computerd
-        that is not it (a replacement, or one that never learned to stamp)
-        cannot be trusted to carry this scope's requests."""
+        """Reject missing or mismatched stamps because only the admitted boot owns this request."""
         if self._instance is None:
             return
         if response.headers.get("X-Computerd-Instance") != self._instance:
@@ -349,14 +325,7 @@ class ComputerdRuntime:
     async def _guarded(
         self, op: str, body: Callable[[], Awaitable[R]], unavailable: Callable[[str], R],
     ) -> R:
-        """The never-raise barrier every public method goes through, and the one
-        place a call is counted: `op`, the status it answered (the result's own
-        `status`) and whether computerd answered at all.
-
-        `answered` is False only for a refused or timed-out connection and for
-        a non-200 reply. Any other failure happened AFTER a reply arrived
-        (parsing it, a digest that did not match), so computerd is up and the
-        status says what was wrong."""
+        """Preserve answered status because an invalid payload still proves transport liveness."""
         answered = True
         try:
             if self._effects is not None and op in _WRITES:

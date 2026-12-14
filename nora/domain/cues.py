@@ -1,34 +1,5 @@
-"""Cues: the deterministic features of a Record item that make it matter.
-
-**Code, never a model.** A cue is computed once, at ingest, from the item's
-own text, and stored on its stimulus. Nothing downstream re-reads the text to
-decide whether it mattered; the wake evaluator and Cognition's agenda
-compute on the cue names (comprehend once).
-
-**A cue is a reason to look, not a conclusion.** «聽日» in a message does not
-mean a plan exists; it means the item carries a date expression, which is why
-it wakes the loop sooner (a strong cue). A false positive costs
-one earlier session; a false negative costs nothing but lateness, because every
-pending stimulus is still consumed by the next wake (settled, batch, max age).
-So the vocabularies below lean towards recall on the phrases people in these
-rooms actually type, in English and in Cantonese, and are deliberately NOT a
-parser: they never extract WHICH date.
-
-What is implemented, and what is not:
-
-- a date or time expression: `datetime`, English and Cantonese/Chinese;
-- an amount or a split: `amount`;
-- a keep instruction («記低», "keep that", "write that down"): `keep`;
-- an RSVP word: `rsvp`;
-- a place name or a place link: `place_link` only, a maps or venue URL. A
-  bare place NAME needs a gazetteer the Record does not hold;
-- a surprise cue ("don't tell her", «唔好話俾佢知»): `surprise`;
-- a reply to, edit of, reaction to or delete of a message a Register row
-  cites: NOT computed. Nothing records which message a Register row cites, and
-  faking it from «any reply» would make every reply strong.
-
-`STRONG_CUES` are the ones the strong-cue trigger names: a date or time, a
-place change (here: a place link), a keep instruction, an RSVP.
+"""Derive wake cues deterministically from Record items. Favor recall because missed cues delay
+work until another wake consumes the pending stimuli.
 """
 
 from __future__ import annotations
@@ -45,20 +16,11 @@ Cue = Literal[
 ]
 CUES: tuple[str, ...] = get_args(Cue)
 
-#: The cues that trip the `strong cue` trigger. `amount` and `surprise`
-#: matter to a session (a split to record; a surprise makes `exclude_persons`
-#: mandatory on the write that cites it) but do not by themselves say a plan is
-#: moving, so they wait for a settled room like any other stimulus.
+#: Amount and surprise matter to a session but do not alone indicate a moving plan.
 STRONG_CUES: frozenset[str] = frozenset({"datetime", "keep", "rsvp", "place_link"})
 
-#: After a wake whose reason was `strong_cue`, only these cues trip the trigger
-#: again. A `datetime` mention in a conversation that just woke a session is
-#: usually the same plan being talked on, and re-waking on each one slices one
-#: conversation into many sessions. An RSVP (a
-#: decision), a place link (a place) and a keep instruction («記低», DEC-306:
-#: the tag turn tells the person it WILL be kept, and only a session keeps it)
-#: are new information worth catching fast. The restriction lifts when a wake
-#: of any other reason is the unit's newest.
+#: Repeated times usually describe the same plan. After a strong wake only an RSVP, place link
+#: or keep request warrants another until the wake reason changes.
 REARMING_CUES: frozenset[str] = frozenset({"rsvp", "place_link", "keep"})
 
 _WEEKDAYS_EN = (
@@ -124,8 +86,7 @@ _AMOUNT = re.compile(
 _KEEP = re.compile(
     "|".join((
         r"記低|記錄低|记低",
-        # 記住 as an ask (記住呢個, 記住: …, Nora記住), never «記住啦你» banter,
-        # «唔記住» or «記住咗» (DEC-306).
+        # Match 記住 as a request, excluding banter, negation and completed actions.
         r"(?<!唔)記住(?!啦你|囉你|呀你|咗|嚟)",
         r"\bkeep\s+(?:that|this)\b",
         # «remember this», or «remember that» closing a clause; never «remember

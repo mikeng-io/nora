@@ -199,9 +199,9 @@ class SocialItemWrites:
             )
 
     async def record_place(self, *, network: str, item_id: str, place: str | None) -> None:
-        """Append that an item's tagged place is now `place` (None: the tag
-        was removed), and re-project it, so the index searches the current
-        place and nothing else."""
+        """Append the new place and refresh the projection together so searches lose stale tags.
+        None records removal.
+        """
         async with self._engine.begin() as conn:
             await self._append_item_state(
                 conn, network, item_id, {"source_state": PLACE_STATE, "place": place},
@@ -254,10 +254,9 @@ class SocialItemWrites:
     async def record_counts(
         self, *, network: str, items: Sequence[SocialItem], read_id: str | None,
     ) -> int:
-        """Append the counts `items` carry, one read's, for each recorded item
-        among them whose counts differ from its latest row (`counts_changed`)
-        → how many rows were written. An item not recorded, or whose read
-        carried nothing, writes none."""
+        """Append changed known counts for recorded items only. An empty observation cannot
+        establish a change.
+        """
         carried = {i.item_id: i.counts for i in items if i.counts.known}
         if not carried:
             return 0

@@ -1,11 +1,5 @@
-"""Every Google service Nora uses, and the ONE scope each declares
-(one OAuth client and one refresh token for all of them).
-
-The sign-in script (`scripts/google_auth.py`) asks for the union of these, so
-adding a service is a row here, one re-run of the script, the same client.
-Each consumer imports its own constant; `tests/unit/test_google_credentials.py`
-keeps the script and this table in step. Standard library only, so the script
-needs nothing but this module.
+"""Declare one scope per Google service. Authorize the union once and give each consumer only
+its required scope.
 """
 
 from __future__ import annotations

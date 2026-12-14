@@ -1,13 +1,5 @@
-"""Parsing Life360's `/circles/{id}/places` body into `SavedPlace`s.
-
-The wire shape:
-
-    {"places": [{"id": …, "ownerId": …, "circleId": …, "name": "Home",
-                 "latitude": "22.4…", "longitude": "114.0…", "radius": "80",
-                 "type": null, "typeLabel": null}, …]}
-
-Coordinates and radius arrive as strings. An unparseable entry leaves
-coverage partial even when the other entries parse.
+"""Parse saved places from string-valued coordinates and radii. Flag partial coverage even when
+only one entry is unreadable.
 """
 
 from __future__ import annotations
@@ -63,9 +55,7 @@ def parse_places(
 
 
 def _address(place: dict[str, object]) -> str | None:
-    """Life360's /places wire address, assembled the same way the member-fix
-    `_address` does (nora/infra/life360/members.py) — address1 then address2,
-    joined with ", " when both are present, None when neither resolves."""
+    """Join available address lines in provider order or return None when both are missing."""
     parts = [str(place[k]).strip() for k in ("address1", "address2")
              if str(place.get(k) or "").strip()]
     if not parts:
@@ -74,10 +64,7 @@ def _address(place: dict[str, object]) -> str | None:
 
 
 def _to_float(value: object) -> float | None:
-    """Parse a stringly-typed wire number, rejecting non-finite values: a wire
-    `radius: "Infinity"` would otherwise store `inf`, and `_within_place`'s
-    `d <= radius_m` then reports EVERY fix on Earth as inside that place.
-    `nan`/`inf`/`-inf` all become None."""
+    """Reject nonfinite radii because infinity would place every fix inside the landmark."""
     try:
         parsed = float(str(value))
     except (TypeError, ValueError):

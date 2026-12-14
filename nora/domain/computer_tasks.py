@@ -1,29 +1,6 @@
-"""Computer execution tasks: the durable intent behind the scope FIFO.
-
-`computer_tasks` (migration `0147`) is ONE execution segment on one scope's
-VM: a native mutation (`computer_run`/`write`/`edit`/`put`), a browser
-objective, a direct capture, a worker's job, or a `maintenance` segment —
-the background cleanup (the browser lifecycle sweep) holding the SAME
-transactionally-elected scope owner, never a second admission path. It is
-written BEFORE the stream entry that announces it (`XADD
-nq:computer:<scope>`), so a publish gap
-is reconcilable — an unannounced `queued` row is re-published, never lost —
-and it is the segment's ONLY state: a stream entry is a pointer, never the
-record (`Redis stream delivery is not execution exclusion`).
-
-States: `queued` → `running` → `done`/`failed`/`unavailable`; `cancelled`
-from queued or running. `interrupted` is the recovery state: the owner died
-mid-segment, the side effect is UNCERTAIN, and the segment is closed, never
-replayed (`interrupted`, not `queued` again — an uncertain command, click or
-export must not run twice). A row that never reached `running` may requeue:
-nothing ran, so nothing is uncertain.
-
-`origin` is the delivery provenance: the platform, room, person and turn the
-result belongs to, plus the computer session and the audit `operation_id` it
-was admitted under. A worker's nested calls carry `parent`: the segment that
-spawned them, so they inherit its ownership and never enqueue behind it.
-
-Every datetime is UTC-aware.
+"""Record intent before publishing because an unannounced queued row can be republished. A
+stream entry only points to the task. Maintenance and callers share the same elected owner.
+Close interrupted work without replay because its effects are uncertain.
 """
 
 from __future__ import annotations
@@ -134,11 +111,7 @@ def normalise_task(task: ComputerTask) -> ComputerTask:
 
 @runtime_checkable
 class ComputerTaskStore(Protocol):
-    """`computer_tasks`. Implementations:
-    `nora.infra.sql.computer_tasks.SqlComputerTaskStore` and
-    `nora.testing.FakeComputerTaskStore`. MAY raise on storage failure; the
-    caller decides what that costs (an enqueue that cannot persist means the
-    segment does NOT enter the queue)."""
+    """Storage may raise. A segment cannot enter the queue unless its intent was persisted."""
 
     async def enqueue(self, task: ComputerTask) -> ComputerTask: ...
 
@@ -151,10 +124,9 @@ class ComputerTaskStore(Protocol):
         ...
 
     async def try_claim_head(self, task_id: UUID, *, now: datetime) -> ComputerTask | None:
-        """Claim ONLY if this row is the scope's head: still `queued`, and no
-        other row of its scope is `running` or ahead of it in `queued`.
-        The one-slot FIFO's atomic half — the submitter's fast path and the
-        runner's grant share it. None when it is not head or moved."""
+        """The runner and fast path share one atomic FIFO grant. Return None if the task moved,
+        another is running or this task is not first in its scope.
+        """
         ...
 
     async def finish(self, task_id: UUID, *, status: str,
@@ -198,14 +170,9 @@ class ComputerTaskStore(Protocol):
 
     async def elect_delivery(self, task_id: UUID, *, now: datetime,
                              job: Any = None) -> ComputerTask | None:
-        """The ONE durable delivery disposition, as a compare-and-set:
-        `delivered_at` is written only while it is still NULL, and only on a
-        terminal row — the returned row says THIS call won; `None` says
-        another disposition (live handoff or deferred outbox) already
-        landed, and the caller must not deliver again. When `job` is a
-        `ComputeJob`, it is filed in the SAME transaction as the stamp, so
-        a crash cannot leave a stamped row with no outbox entry, nor an
-        outbox entry an election never granted."""
+        """Stamp a terminal task and file any outbox job in one transaction so a crash cannot
+        separate them. None means another disposition won and the caller must not deliver again.
+        """
         ...
 
     async def undelivered(self, *, limit: int) -> list[ComputerTask]:

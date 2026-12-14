@@ -1,22 +1,5 @@
-"""Street (metered) parking — the TD on-street feed behind `parking_search`.
-
-Two small-to-medium CSVs from the Transport Department (hk-td-msd_1):
-- `parkingspaces.csv` (~4.8MB, ~20.7k rows): every metered space with its
-  ParkingSpaceId, street, district/subdistrict and **Latitude/Longitude**.
-- `occupancystatus.csv` (~716KB, ~20.7k rows): per-space
-  ParkingMeterStatus (N = new meter) and OccupancyStatus (O/OCCUPIED or
-  V/VACANT) — the live on-street occupancy.
-
-The MODEL never sees these files: exactly like `ParkingClient`'s index, this
-module caches the space table in-process and answers one question: «how many
-metered spaces and how many VACANT are within R metres of this point, on
-what streets». That is the street-parking row `parking_search` appends — on-
-street availability is a FIND-layer answer, no extra tool.
-
-Nothing here raises; a failure collapses to `None` (the parent tool reports
-`unavailable`). The occupancy file is tiny and re-fetched per call; the
-space table is ~5MB and cached for the process lifetime (it changes only
-when TD installs/pulls meters).
+"""Join cached metered-space locations with current street occupancy locally to keep the feed
+out of model input.
 """
 
 from __future__ import annotations
@@ -44,11 +27,8 @@ STREET_RADIUS_M = 300.0
 
 
 class StreetParkingClient:
-    """Cached metered-space table + fresh occupancy, one question at a time.
-
-    Constructed once per process (like `ParkingClient`); the 4.8MB space
-    table is fetched on first use and cached, the small occupancy file is
-    always fresh.
+    """Cache the large space table on first use but refresh occupancy for every question because
+    availability changes independently.
     """
 
     def __init__(
@@ -105,10 +85,8 @@ class StreetParkingClient:
             text = await resp.text(encoding="utf-8-sig")
         out: list[tuple[float, float, str, str]] = []
         lines = text.splitlines()
-        # The TD file opens with a date line, an empty line, THEN the real
-        # header (row 0 = a date, row 1 = empty,
-        # row 2 = ParkingSpaceId,...). DictReader would take the date line as
-        # its fieldnames and every data row would read None.
+        # Skip the date and blank line before parsing because DictReader would otherwise use the
+        # date as field names.
         for _idx, line in enumerate(lines):
             if "ParkingSpaceId" in line and "Latitude" in line:
                 break
@@ -125,10 +103,8 @@ class StreetParkingClient:
                 (row.get("Street_tc") or row.get("Street") or "").strip(),
                 (row.get("ParkingSpaceId") or "").strip(),
             ))
-        # An empty parse after a real header is a FAILURE (renamed column,
-        # coordinates moved), not «no metered bays anywhere» — leave the
-        # cache unset so the next call retries and the tool reports
-        # unavailable rather than a confident zero.
+        # Leave the cache unset after an empty parse because a schema change can look like zero
+        # spaces. Retry on the next request.
         if not out:
             log.warning("street spaces parse yielded zero rows from a real header")
             return None

@@ -1,35 +1,5 @@
-"""System time: which table keeps its history how, and the as-of-T read.
-
-Every store Nora writes is append-only in system time, so she can be restored
-as of any T. This module is the one place that says, for every table in the
-schema, which of four things it
-is — `tests/infra/test_row_history.py` fails when a table is in none of them
-or when the migrated database's triggers disagree with `HISTORY_TABLES`:
-
-- **`HISTORY_TABLES`** — changes in place (UPDATE, upsert, DELETE). The live
-  table stays exactly as it was, so every reader and writer is unchanged; the
-  trigger `nora_row_history()` (migration `0068_system_time_history`) appends
-  each version to `row_history` in the same transaction and closes the one it
-  replaced. A DELETE appends a `delete` version holding the removed row: it
-  is hidden (gone from the head, so from every read) and kept. A trigger
-  rather than versioned rows with a head view: the latter means changing
-  every write statement and every read's WHERE, and a history that misses one
-  write site is silently incomplete; the trigger records every path by
-  construction. The heads that stay tables are a compare-and-swap cache
-  derivable from the chain, and no as-of read uses it.
-- **`APPEND_ONLY`** — never changed after insert, so the row IS its own
-  history; each names the column holding its system time (`recorded_at`,
-  added by `0068`, or a pre-existing insert-time column).
-- **`DEFERRED`** — changes in place but is not yet migrated, named: a
-  restore cannot hold them as of T until then, and says so.
-- **`NOT_RESTORED`** — not state a restore needs: operator and trace logs no
-  turn reads, deprecated tiers (tables kept, code gone), and the history
-  and revision tables themselves (the snapshot copies those on their own
-  terms), and the memory index, which is rebuilt from the restored stores.
-  A table nothing restores serves no as-of read, so it may change in place
-  without a history.
-
-`as_of` is the read: the version of each row held at T.
+"""Declare how each table preserves system-time history so an as-of read can reconstruct state
+from retained versions and append-only records.
 """
 
 from __future__ import annotations
@@ -55,10 +25,8 @@ __all__ = [
     "message_ids_as_of",
 ]
 
-#: The session setting the trigger reads; `off` makes it record nothing. Set
-#: ONLY by `nora.infra.sql.snapshot_at.seed`, with `SET LOCAL`, while it copies
-#: a source's heads and history into a sandbox — recording that copy as new
-#: writes would date every restored row at the moment of the copy.
+#: Disable recording during restore because copying history must not assign fresh timestamps to
+#: restored versions.
 CAPTURE_SETTING = "nora.row_history"
 
 #: Tables that change in place, and the columns that identify a row (the
@@ -107,11 +75,8 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "extraction_claim": ("id",),
     "extraction_attempt": ("id",),
     "messages": ("id",),
-    # Written append-only, but `message_edit.message_id` is ON DELETE CASCADE:
-    # a prune deletes a message's edits with no store asking, and only a row
-    # trigger (which fires on a cascaded delete) keeps them. Dropping the
-    # cascade would make every prune of an edited message fail on the foreign
-    # key instead.
+    # Capture cascaded edit deletion because pruning the parent would otherwise erase edit
+    # history. Removing the cascade would block pruning.
     "message_edit": ("id",),
     "note_candidate": ("id",),
     "note": ("id",),
@@ -151,12 +116,8 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     # by the same cascade. A restore copies the versions held at T and
     # `snapshot_at.seed` derives the rest from the messages it restored.
     "media_item": ("message_id", "sha256"),
-    # 0071: the Rollup as versioned builds. A build's rows are
-    # written by its fold and changed in place by later runs of the same
-    # build (a relink, a place's label, an occupancy bin, a unit rollup
-    # recomputed and diffed); a superseded build is never touched again. The
-    # trigger keeps each version, so the Rollup as of T is the build
-    # `rollup_build` says was current at T, with its rows as they were at T.
+    # Keep build versions because a historical read needs the Rollup that was current at that
+    # instant.
     "presence_places": ("circle_id", "place_id", "unit"),
     "presence_stays": ("id",),
     "presence_event": ("id",),
@@ -203,8 +164,7 @@ APPEND_ONLY: dict[str, str] = {
     "comprehend_result": "recorded_at",
     "notebook_entry_revision": "recorded_at",
     "note_revision": "recorded_at",
-    # ADR 0020 (0084_documents): a document's identity and one snapshot per revision,
-    # neither ever updated; the current document is the highest revision.
+    # Immutable document revisions make the highest revision the current one.
     "documents": "recorded_at",
     "document_revision": "recorded_at",
     # 0087_document_state: a document's lifecycle, one row per change; the current
@@ -252,8 +212,7 @@ APPEND_ONLY: dict[str, str] = {
     # 0220_room_roster: a room's membership as seen, one row per change; the
     # roster at T is the room's newest row observed at or before T.
     "room_roster": "recorded_at",
-    # 0069 (DEC-234): the cognition loop's stimuli,
-    # its wake log (a unit's watermark is its newest row).
+    # The newest wake identifies the unit's watermark.
     "stimulus": "recorded_at",
     "graph_replay_receipt": "recorded_at",
     "graph_stimulus": "recorded_at",
@@ -331,23 +290,14 @@ NOT_RESTORED: dict[str, str] = {
     "memory_edge": "derived; nora memory rebuild",
     "memory_projection_queue": "derived; nora memory rebuild",
     "memory_index_state": "derived; nora memory rebuild",
-    # The platform-bridge queue: live handoff state shared with bridge
-    # processes, bound to the Redis stream ids and leases of the RUNNING
-    # deployment. A restore does not replay in-flight obligations, and the
-    # durable dispositions (done, failed_retained, uncertain) live in the
-    # rows themselves; copying them as of T would fabricate claims and
-    # reservations no live bridge owns.
+    # Exclude live bridge handoff state because replay would fabricate claims without a live
+    # owner.
     "bridge_event": "live queue journal; restored with the deployment, not as of T",
     "bridge_event_alias": "dedupe legs of the live queue journal",
     "bridge_work": "live queue obligations; leasing rows no restore replays",
     "bridge_action": "live action ledger; reservations belong to the running deployment",
-    # 0147_computer_tasks: the scoped-computer durable queue and its browser
-    # tab bindings. A `computer_tasks` row is one obligation against the
-    # RUNNING deployment's `nq:computer:*` Redis entries and live scope VMs;
-    # a `browser_tasks` row names a CDP target on one of them. A restore as
-    # of T replays no in-flight execution and fabricates no claims over VMs
-    # or tabs it does not have — the audit a restored turn reads is
-    # `computer_events` (APPEND_ONLY).
+    # Restore computer audit records only because the sandbox owns neither the live VMs nor
+    # their tab leases.
     "computer_tasks": (
         "live scope-FIFO ledger; obligations of the running deployment, not replayed as of T"
     ),
@@ -378,11 +328,8 @@ def _history_as_of(table: str, at: datetime) -> sa.Select[Any]:
 async def as_of(
     conn: AsyncConnection, table: str, at: datetime, *, batch: int = 1000,
 ) -> AsyncIterator[list[dict[str, Any]]]:
-    """Every row `table` held at `at`, as the dicts `to_jsonb` rendered, in
-    batches. Streamed: `messages` and `presence_fixes` are the deployment's
-    two largest tables and a restore holds all of either.
-
-    Inclusive at `at`: a version recorded exactly then was held then.
+    """Stream snapshots in batches to bound memory. Include versions recorded exactly at the
+    requested instant.
     """
     if table not in HISTORY_TABLES:
         raise ValueError(f"{table!r} keeps no row_history; see nora.infra.sql.history")

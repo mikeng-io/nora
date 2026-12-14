@@ -49,10 +49,9 @@ class RecordHit:
 
 @dataclass(frozen=True, slots=True)
 class RecordRefHit:
-    """The message a stimulus's `ref` names, for the Cognition session's
-    grounding (`nora.domain.cognition_ground`): the hit, and for a reaction the
-    emoji it left. A reaction and a delete are rows of their own tables; the hit
-    is the MESSAGE they touch."""
+    """Resolve reaction and deletion references to the affected message because those
+    transitions occupy separate records.
+    """
 
     table: str
     row_id: int

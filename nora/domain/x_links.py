@@ -1,23 +1,5 @@
-"""One X link parser, for `x_read`.
-
-The rules follow `nora.domain.instagram_links`:
-
-* **The host is an exact match** on the parsed hostname: `x.com`,
-  `twitter.com`, and each with `www.` or `mobile.`. Never a suffix or a
-  substring, so `x.com.evil.example` is refused. A port, credentials in the
-  netloc, or a scheme other than http(s) refuse the link.
-* **Each path segment is checked whole against its own charset**: a username
-  is X's own rule (letters, digits and `_`, at most 15), a post id is digits.
-  Both are ASCII by construction, so a lookalike character is refused.
-* **The query and the fragment are dropped.** Only the validated username or
-  post id leaves, so `?s=20&t=...` share junk never reaches the bridge.
-
-A link names one of two things: a post (`/<user>/status/<id>`, also X's
-id-only `/i/status/<id>` and `/i/web/status/<id>`, with anything after the id
-such as `/photo/1` ignored) or an account (`/<user>`, the user not one of X's
-own pages). Everything else is `None`.
-
-Framework-free and standard library only, as everything in `nora.domain` is.
+"""Match X and Twitter hosts exactly, including supported mobile and www variants. Reject ports
+and credentials because a familiar substring cannot establish ownership.
 """
 
 from __future__ import annotations
@@ -43,10 +25,7 @@ X_HOSTS = frozenset({
 USERNAME_RE = re.compile(r"[A-Za-z0-9_]{1,15}")
 POST_ID_RE = re.compile(r"[0-9]{1,25}")
 
-#: First path segments X uses for its own pages. A one-segment path is an
-#: account only when its segment is not one of these. Not exhaustive, and it
-#: need not be: a word missed here is sent as a username, and X answers that
-#: no such account exists or names the account that really holds it.
+#: Exclude service routes because a single segment can name a page instead of an account.
 _RESERVED_FIRST_SEGMENTS = frozenset({
     "account", "communities", "compose", "explore", "hashtag", "home", "i",
     "intent", "jobs", "lists", "login", "logout", "messages", "notifications",

@@ -8,12 +8,9 @@ LID_SERVER = "lid"
 
 @dataclass(frozen=True)
 class JidParts:
-    """One JID decomposed: `<user>[:<device>]@<server>`.
-
-    `device` is Baileys' multi-device suffix (`85290000100:12@…`). It is
-    parsed out and then deliberately UNUSED everywhere: two devices of one
-    account must resolve to one identity, and matching on a device suffix
-    would make a phone upgrade silently unmap a person."""
+    """Ignore the device suffix for identity because replacing a phone must not change the
+    account.
+    """
 
     user: str
     server: str
@@ -37,11 +34,9 @@ def parse_jid(jid: str) -> JidParts | None:
 
 
 def phone_form(digits: str) -> str:
-    """`"+85290000100"` — the one shape a phone number takes anywhere Nora
-    matches on it: `sender_id`, mention values, quote authors, self aliases.
-
-    The SAME shape Signal's E.164 values take, on purpose: an
-    `identity.toml` entry reads identically whichever platform it came from."""
+    """Canonicalize phone numbers to the same international form as Signal so identity entries
+    compare across platforms.
+    """
     return f"+{digits.strip().lstrip('+')}"
 
 

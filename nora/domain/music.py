@@ -1,10 +1,6 @@
-"""The Discord music bot's persisted state. Two stores, two different shapes:
-
-- `MusicQueueStore` — an append/pop LOG, one row per upcoming track.
-- `MusicSessionStore` — a snapshot, one row per GUILD, holding what
-  `MusicPlayer` currently has in memory (now-playing, paused, volume,
-  which channels) so a process restart can rejoin and pick back up
-  instead of losing the session outright."""
+"""Persist guild queues separately from player state so a restarted process can rejoin and
+resume playback.
+"""
 
 from __future__ import annotations
 
@@ -21,11 +17,8 @@ __all__ = [
     "QueuedTrack", "ensure_utc",
 ]
 
-# `QueuedTrack.added_by_person_id` sentinel for a track `MusicPlayer._advance`
-# enqueued itself rather than a real
-# person asking for it -- reuses the existing free-text field instead of a
-# schema change, and lets `MusicPlayerManager._notify_now_playing` tell the
-# two cases apart without threading a separate flag through `QueuedTrack`.
+# Reserve a synthetic requester for autoplay so notifications can distinguish it from a person's
+# request.
 AUTOPLAY_PERSON_ID = "nora-autoplay"
 
 
@@ -53,23 +46,15 @@ class MusicQueueStore(Protocol):
         added_by_person_id: str,
         added_at: datetime,
     ) -> QueuedTrack:
-        """Appends to the end of `guild_id`'s queue. `position` is assigned
-        by the store as one past the current max for that guild (0 for an
-        empty queue) — but NOT racily: two `/music play` calls landing for
-        the same guild at once must never both take the same position, and
-        a same-statement subquery is not sufficient to guarantee that (it
-        collides under READ COMMITTED once two transactions genuinely
-        overlap). Whatever mechanism an implementation uses
-        (`SqlMusicQueueStore`: a UNIQUE constraint plus a bounded retry) is
-        this method's problem to solve, not its caller's."""
+        """Append at the next unique position, starting at zero. Concurrent READ COMMITTED
+        requests can see the same maximum, so the store must resolve collisions.
+        """
         ...
 
     async def pop_next(self, guild_id: str) -> QueuedTrack | None:
-        """Removes and returns the lowest-`position` row for `guild_id`, or
-        `None` if the queue is empty. Atomic: the row a caller receives is
-        guaranteed already gone from the store, so two concurrent callers
-        (a `/music skip` racing a track finishing naturally) can never both
-        receive the same track."""
+        """Atomically remove the head before returning it so a skip racing track completion
+        cannot replay it. None means empty.
+        """
         ...
 
     async def queue_for(self, guild_id: str) -> Sequence[QueuedTrack]:
@@ -84,19 +69,10 @@ class MusicQueueStore(Protocol):
         ...
 
     async def move_to_front(self, guild_id: str, *, position: int) -> QueuedTrack | None:
-        """`/music top` / the `music_update` agent tool: moves the `position`-th
-        queued track (1-based, matching what `/music queue` displays — 1 is
-        the track that plays next) to the front of `guild_id`'s queue, ahead
-        of everything else. `None` if `position` is out of range (including
-        an empty queue); the already-at-the-front track for `position == 1`
-        is a no-op that still returns it.
-
-        An implementation must reassign every OTHER track's position too
-        (not just the target's), atomically, so `uq_music_queue_guild_position`
-        is never transiently violated by a caller landing between two
-        separate updates — `queue_for` immediately after this call must
-        reflect the target as the new lowest-`position` row and every other
-        track's relative order otherwise unchanged."""
+        """Move a one-based position to the front or return None if out of range. Reassign all
+        positions atomically so concurrent callers never see a partial reorder or duplicate
+        positions.
+        """
         ...
 
     async def aclose(self) -> None: ...
@@ -104,17 +80,10 @@ class MusicQueueStore(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class MusicSession:
-    """One row per guild -- a snapshot of what `MusicPlayer` holds right
-    now, not an append log (contrast `QueuedTrack`). `voice_channel_id`/
-    `notify_channel_id` are captured once, at session start, and never
-    change for this row's lifetime — `notify_channel_id` is "the channel
-    where it started" and is the FALLBACK destination for announcements,
-    not necessarily where they go: a guild one of whose `policy.toml` rooms
-    names a `music_channel` routes there instead, resolved per-post rather
-    than persisted. Everything else is overwritten on every transition. `now_playing_*` are
-    all `None` together exactly when nothing is currently playing (queue
-    empty, waiting on the idle timer) -- the row still exists (the voice
-    connection is still live), it's just idle."""
+    """All now_playing fields become None together when idle because the voice session can
+    outlive its track. Keep the original notification channel as a fallback when policy names no
+    music channel.
+    """
 
     guild_id: str
     voice_channel_id: str
@@ -125,10 +94,8 @@ class MusicSession:
     paused: bool
     volume: float
     updated_at: datetime
-    # The most recent track that ACTUALLY started -- the autoplay re-seed
-    # seed for boot-time resume (R-67). All three None together means "never
-    # played a track in this session" -- no seed to re-seed from, and none
-    # must be fabricated.
+    # Update all three seed fields together when playback starts. Three None values mean no
+    # track started, so resume cannot seed autoplay.
     last_played_source: str | None = None
     last_played_locator: str | None = None
     last_played_title: str | None = None

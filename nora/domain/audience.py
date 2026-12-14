@@ -1,22 +1,6 @@
-"""WHICH LOOP IS SPEAKING — one declaration, read by everything that labels a
-series or a row with it.
-
-`audience` is a label on `nora_silent_failures_total`,
-`nora_llm_latency_seconds` and `nora_llm_stop_reason_total`, and it is a
-REQUIRED keyword on `deliver.build` with no default: an omitted one records
-`audience=""` (`Metrics._full_labels`), which runbook filters then exclude in
-silence.
-
-The set of names is declared once here; the code passes these constants and
-the `reasoning_strip_log` `path` help text reads from them, so a filter such
-as `WHERE path IN (...)` is written against the real vocabulary.
-
-**`SPEAKING` vs `SHADOW` is the distinction that matters to a reader of
-`reasoning_strip_log`.** The four speaking audiences run a model loop and can
-therefore produce a row. The two shadow ones go through `deliver.build` — they
-ARE sends, through every guard — but they never invoke an agent, so their watch
-is built and stays inert. A `path` value from that pair appearing in the table
-would mean the mirror had grown a model call.
+"""Audience labels identify the loop behind each send and metric. An omitted audience falls
+outside runbook filters. Shadow sends pass delivery guards without invoking a model, so only
+speaking audiences should produce reasoning-strip rows.
 """
 
 from __future__ import annotations
@@ -30,12 +14,10 @@ TAG = "tag"
 HEARTBEAT = "heartbeat"
 #: The ambient participation occasion.
 PARTICIPATION = "participation"
-#: A `kind="proactive"` reminder Nora wrote herself (DEC-162).
+#: A proactive reminder Nora wrote herself.
 PROACTIVE = "proactive"
-#: A public summons: tagged under an Instagram post, answered in the comments
-#: (`nora.app.summons`). It runs a model loop, so
-#: it is SPEAKING, but its deliverer never reaches a room adapter: the reply is
-#: held and published once by the summons' own flush.
+#: Public summons run a model loop but hold the reply because the summons flush publishes it
+#: once.
 SUMMONS = "summons"
 
 SpeakingAudience = Literal["tag", "heartbeat", "participation", "proactive", "summons"]
@@ -49,10 +31,7 @@ SPEAKING_AUDIENCES: tuple[str, ...] = get_args(SpeakingAudience)
 #: speech, so its failures must not read as the tag path's.
 SHADOW = "participation-shadow"
 
-#: Audiences that pass through `deliver.build` but never invoke an agent. Their
-#: `ReasoningStripWatch` is constructed and never fires — named here so that a
-#: row carrying one is legible as «the mirror grew a model call» rather than as
-#: an unknown string.
+#: Shadow sends build an inert watch. A strip row here would imply a model call.
 SHADOW_AUDIENCES: tuple[str, ...] = (SHADOW,)
 
 #: A one-time code sent to one person (`nora.app.otp`): a fixed template, no

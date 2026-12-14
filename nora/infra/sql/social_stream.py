@@ -1,53 +1,5 @@
-"""The social stream's Record: `social_item`, `social_poll`, `social_item_state`
-(`0107_social_stream`), `social_perception` (`0108_social_perception`) and the
-`blob_tombstone` a story frame's deleted bytes leave (`0109_blob_tombstone`),
-docs/design/cognition/loop.md
-
-Shaped like `nora.infra.sql.otp`: the engine comes through `__init__` and each
-verb is one transaction. Every table is APPEND-ONLY, so there is no UPDATE and
-no DELETE here: an item is written once, and what changes about it is a row in
-`social_item_state`, or a tombstone once its bytes are gone.
-
-**An item's tagged place can change** (§5): the author adds, edits or removes
-the tag after the item was recorded. `social_item.location` is the place as
-first recorded; each later change is a `place` state row carrying the new
-place (`place`, NULL when the tag was removed). The current place is the
-latest `place` row's, else the recorded one (`current_places`). A `place` row
-never hides an item: only `gone` and `hidden` do (`HIDING_STATES`).
-
-**A post's or reel's counts move** (§5, `social_item_count`): every list
-read carries each item's likes, comments and reposts, and `record_counts`
-appends a row only for a recorded item whose counts differ from its latest
-row (`counts_changed`). A read that carries nothing writes nothing, and a
-count it does not carry is never compared, so a shape change upstream cannot
-write unknowns over real counts.
-
-**The dedupe is Postgres's.** `insert_item` is `ON CONFLICT (network, item_id)
-DO NOTHING` and answers whether the row was new, so two pollers recording the
-same frame cannot both think it is theirs, and only a new item goes on to
-perception.
-
-**The marker is read, not stored.** A person's read marker is the probe value
-of their last completed story read: the latest `story` row of `social_poll`
-that advanced it. The last counts follow the same rule: the latest row that
-advanced them, which is a probe that made no list read due or a completed
-list read carrying its probe's counts. A probe that made a list read due does
-not advance them, so a list read that fails leaves the rise still due.
-
-**What is read is filtered here, once** (§2). Every read of items for
-perception, for a stimulus, for the Rollup's daybook or for
-`social_read` (`items_of`) leaves out an item
-whose person has `social = false` (`opted_out`, given at construction) and an
-item with a `gone` or `hidden` state row. The poller's own dedupe
-and marker reads are the writer's state and are not filtered.
-
-**The retained memory-index projector reads these rows explicitly.** A write
-here appends only the stream's own rows; replay and recovery substrate can
-project them afterwards. An opt-out still never enters the index's read.
-
-There is ONE implementation and therefore no port and no fake, for the reason
-`nora.infra.sql.otp` gives: every test points this class at a real throwaway
-Postgres.
+"""Record social items and subsequent changes separately so edits, poll results and retention
+effects remain reconstructible.
 """
 
 from __future__ import annotations
@@ -164,8 +116,7 @@ def _ms(moment: datetime) -> int:
 
 
 def _gone(deleted: Mapping[str, datetime], sha: str, recorded_at: datetime) -> bool:
-    """Whether `sha`'s bytes were deleted after a row recorded at
-    `recorded_at`: a row written after the deletion stored them again."""
+    """Compare deletion time with recording time because identical bytes can be stored again."""
     at = deleted.get(sha)
     return at is not None and at > recorded_at
 
@@ -194,13 +145,9 @@ class ProbeTimes:
 
 @dataclass(frozen=True)
 class Backfill:
-    """Where one person's back-fill stands. `cursor` is where the next page
-    starts (None: the first page); `items` how many items of theirs are
-    recorded `origin = backfill`; `failures` the pages that failed since the
-    last page read, `rejected` those of them refused upstream; `last_at` when
-    a page was last tried (None: never). `probe_at` is the answered probe preceding
-    the last completed first-page read: a conservative publication boundary
-    before its fetch, retained across older pages and failed attempts."""
+    """None starts the first page. Keep its preceding answered probe across failures and older
+    pages as a conservative publication boundary.
+    """
 
     items: int
     cursor: str | None = None
@@ -214,12 +161,7 @@ class Backfill:
 
 @dataclass(frozen=True)
 class Relist:
-    """Where one person's re-walk of their recorded items stands (§5): the
-    once-only walk that re-lists what the back-fill recorded, so each item's
-    tagged place is compared. `cursor` is where the next page starts (None:
-    the first page); `pages` how many were read; `oldest` the taken time of
-    their oldest recorded item, which a page reaching past ends the walk;
-    `failures` and `rejected` as `Backfill`'s."""
+    """Revisit recorded items to detect changed place tags. None selects the first page."""
 
     oldest: datetime | None
     cursor: str | None = None
@@ -328,11 +270,8 @@ class SqlSocialStreamStore(SocialItemWrites):
         self, *, person: str, units: Sequence[str], rooms: Sequence[tuple[str, str]],
         now: datetime, timezone: str,
     ) -> bool:
-        """A current activity signal only, never its content or coordinates.
-
-        Unit rows read the current Rollup build. Messages are human-authored,
-        visible, in a unit room and in the past hour; events name the person
-        and today's local date and remain open. Missing sources add no boost.
+        """Return only recent activity signals from visible human messages and the current
+        build, excluding content and coordinates.
         """
         if person in self._opted_out:
             return False
@@ -437,26 +376,9 @@ class SqlSocialStreamStore(SocialItemWrites):
             return [(r.recorded_at, r.stage) for r in (await conn.execute(stmt)).all()]
 
     async def backfills(self, *, network: str, full_history: bool = False) -> dict[str, Backfill]:
-        """Where each person's back-fill stands (§7), for every person with a
-        completed list read: read off their `backfill` rows, so a restart
-        resumes at the cursor the last page left and reads no page twice.
-
-        The latest row that read a page (`read_ok`) or ended the walk
-        (`abandoned`) decides: abandoned, or a page with no next cursor, is
-        done; otherwise the walk goes on at that page's cursor. A person with
-        a list read and no such row (their first list read was recorded
-        before the back-fill existed) starts at the first page. `failures`
-        counts the pages that failed since then (`error`, `backed_off`) and
-        `rejected` those refused upstream; once they make the cursor bad
-        (`cursor_is_bad`) it is done too, read off the failure rows
-        themselves, so it stops even when no `abandoned` row was written. A
-        halt (`halted`) is the login's or the query's, and an `unavailable`
-        page the bridge's while it answered nothing: neither is the
-        cursor's. In full-history mode, a recorded `grid_end`, `private_not_followed`
-        or an abandoned/bad cursor is done: bounded or legacy terminal pages reopen
-        from the first page, whose known items the poller deduplicates.
-        An `unreadable` empty walk reopens in either mode; a private grid Nora
-        does not follow stays done until the poller records confirmed access."""
+        """Resume each person's backfill at the last successful cursor. An exhausted cursor
+        closes the walk.
+        """
         p, i = SOCIAL_POLL, SOCIAL_ITEM
         # ponytail: every probe, list read and back-fill row of the network, folded
         # here; a list read is rare and a back-fill a handful of pages a
@@ -525,10 +447,7 @@ class SqlSocialStreamStore(SocialItemWrites):
         }
 
     async def last_list_reads(self, *, network: str) -> dict[str, datetime]:
-        """Per person, when a list page of theirs was last read, at any stage
-        (a list read, a back-fill, a re-walk or a recount page): what the
-        recount waits `recount_interval_hours` after (§5). A person whose list
-        was never read is absent."""
+        """Use the last list read across all stages for recount spacing. Omit people never read."""
         p = SOCIAL_POLL
         stmt = (
             sa.select(p.c.person, sa.func.max(p.c.recorded_at))
@@ -542,11 +461,9 @@ class SqlSocialStreamStore(SocialItemWrites):
             return dict((await conn.execute(stmt)).tuples().all())
 
     async def relists(self, *, network: str) -> dict[str, Relist]:
-        """Where each person with a recorded item stands in the re-walk of
-        their items (§5), read off their `relist` rows as `backfills` reads
-        the back-fill's: a page read (`read_ok`) moves the cursor and ends the
-        walk when it carries none; `abandoned` ends it; failures since the
-        last page read count toward `cursor_is_bad`, which ends it too."""
+        """Resume the item rewalk by cursor. Stop on completion, abandonment or repeated
+        failures at the same cursor.
+        """
         p, i = SOCIAL_POLL, SOCIAL_ITEM
         rows_stmt = (
             sa.select(p.c.person, p.c.outcome, p.c.cursor, p.c.recorded_at)
@@ -585,11 +502,9 @@ class SqlSocialStreamStore(SocialItemWrites):
     # -- the readers: perception and the stimulus -----------------------------
 
     async def unperceived(self, *, since: datetime, limit: int) -> list[Unperceived]:
-        """Readable items with media that no attempt has settled (perceived,
-        nothing to read, or failed for good) and none has tried since `since`
-        (the start of the pass's day): polled items first, then back-filled,
-        each newest first, with how many earlier reads of theirs failed. An
-        item that failed or was capped today waits for a later day."""
+        """Prioritize new items over backfill, newest first. Skip settled media and attempts
+        already made this day.
+        """
         i, p = SOCIAL_ITEM, SOCIAL_PERCEPTION
         tried = sa.exists().where(
             p.c.network == i.c.network, p.c.item_id == i.c.item_id,
@@ -647,18 +562,9 @@ class SqlSocialStreamStore(SocialItemWrites):
         self, *, require_perceived: bool, units: Mapping[str, tuple[str, ...]],
         since: datetime,
     ) -> list[SettledRead]:
-        """Every COMPLETED read that recorded readable polled items and has
-        not yet raised its `social` stimulus in every unit `units` lists for
-        its person, with the units it already has. A read is completed when
-        its own `social_poll` row (id = `read_id`) is on record: the poller
-        writes that row after the read's last item, so a pass that runs
-        mid-read never announces part of it. With `require_perceived`, only a
-        read each of whose readable items with media has an attempt on record
-        (perceived, failed or capped): its stimulus waits for them.
-        Only a read completed after `since` is found: a unit a person joins
-        later is owed their next reads, not a wake for each one they had
-        before. Back-filled items belong to no stimulus; a person in no unit's
-        room has nothing to raise."""
+        """Wait for the poll row because it follows the last item and prevents partial
+        announcements. When required, wait for media attempts too. Skip units already notified.
+        """
         wanted = {p: u for p, u in units.items() if u}
         if not wanted:
             return []
@@ -801,11 +707,9 @@ class SqlSocialStreamStore(SocialItemWrites):
         return dict(rows.tuples().all())
 
     async def frames_past_bound(self, *, before: datetime) -> list[ExpiringFrame]:
-        """Every story frame that expired at or before `before` and still has
-        bytes held: of every person and in every state, since a frame's bound
-        is on its bytes, not on who may read it. Its media lists only the
-        addresses not deleted since it was recorded; `perceived` is whether
-        an attempt read it (`ok`). Oldest first."""
+        """Include every expired frame with retained bytes regardless of visibility because
+        expiry applies even after access changes.
+        """
         i, p = SOCIAL_ITEM, SOCIAL_PERCEPTION
         perceived = sa.exists().where(
             p.c.network == i.c.network, p.c.item_id == i.c.item_id, p.c.outcome == "ok",
@@ -873,12 +777,9 @@ def readable_social_store(
     engine: AsyncEngine, persons: Any, *, metrics: Any = None,
     registration: SqlItemRegistration | None = None,
 ) -> SqlSocialStreamStore:
-    """The social stream's store for every reader: the poller's,
-    `social_read`'s and the Rollup's. It
-    leaves out each item of a person whose `identity.toml` block sets
-    `social = false`, under their current id and every retired one
-    (`Persons.social_off_ids`). The one store built without it is the story
-    expiry's, which deletes every person's frames' bytes at their bound."""
+    """Apply social opt-outs on ordinary reads. Exempt the expiry store because retention
+    deadlines still bind hidden frames.
+    """
     return SqlSocialStreamStore(
         engine, opted_out=LiveSet(persons.social_off_ids), metrics=metrics,
         registration=registration,

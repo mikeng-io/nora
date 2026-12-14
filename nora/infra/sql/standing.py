@@ -1,32 +1,6 @@
-"""`SqlStandingStore` — the debrief's per-conversation position, read before
-every fold and revised in place after it.
-
-`__init__(self, engine: AsyncEngine)` and nothing else, matching
-`SqlTagTraceStore`/`SqlNoteStore`'s own contract-suite
-affordance: no config, no clock, no metrics. `updated_at` arrives on the
-`Standing` itself, so a fixture in another session can build this class from a
-bare `AsyncEngine` and never has to guess what else it needs.
-
-**The write is an UPSERT, not an insert-or-update pair.** R-10 makes two tags
-for one conversation impossible to run concurrently, but the fire path reaches
-the same conversation through the same slot, and a read-then-insert would race
-into a duplicate-key error on exactly the turn that was already slow enough for
-the window to matter. `ON CONFLICT` makes the race unrepresentable rather than
-unlikely.
-
-**`fold_count` is written, never incremented in SQL.** The caller holds the
-prior it just read and computes `prior.fold_count + 1` there. It is a plain
-count nothing resets, computed in the caller rather than in SQL. Arithmetic in
-the sink, not in the statement.
-
-**The upsert carries an APPEND beside it, in the same transaction.**
-`standing_revision` records what the head was set to each time it moved. Both statements are inside
-the one
-`engine.begin()` block, so «the head moved and nothing recorded it» and «a
-revision exists for a position the head never took» are both states this class
-cannot produce, rather than states it merely does not intend. That matters
-because a refused write must advance NEITHER: the body ceiling is checked on
-both tables, so a body over it rolls the pair back together.
+"""Upsert the position because concurrent turns could race a read then insert. The caller
+advances fold_count. Append history in the same transaction so a body over the limit rolls back
+both writes.
 """
 
 from __future__ import annotations
@@ -54,20 +28,12 @@ from nora.domain.standing import (
 )
 from nora.infra.sql.schema import MESSAGES, STANDING, STANDING_REVISION
 
-#: A Standing row's sections (`nora.domain.lineage`): `Where it stands` (`BODY`),
-#: `I hold open`, `I owe` and `Found, not yet given` (`WORKING_SET`), from
-#: `0076_standing_sections`. `HOLD_OPEN`/`I_OWE` carry the SAME lineage as
-#: `BODY`/`WORKING_SET`: the fold that writes them reads the same room, so
-#: `own_room_lineage` applies to every section a room-Standing row has.
+#: Apply room lineage to every section because they share the same source conversation.
 SECTIONS: tuple[str, ...] = (BODY, HOLD_OPEN, I_OWE, WORKING_SET)
 
 
 def _derived(standing: Standing) -> dict[str, Any]:
-    """The columns every derived row carries (migration `0073_lineage`), computed by code from the
-    row:
-    the fold reads its own room, and is shown a prompt it does not cite
-    (`own_room_lineage`); `as_of` is the time of the newest message it read
-    (`last_folded_row_id`), else the fold's own instant."""
+    """Prefer the newest folded message time, falling back to the fold instant."""
     as_of: Any = standing.updated_at
     if standing.last_folded_row_id is not None:
         as_of = sa.func.coalesce(
@@ -79,13 +45,8 @@ def _derived(standing: Standing) -> dict[str, Any]:
             .scalar_subquery(),
             standing.updated_at,
         )
-    # The room's own defaults UNION the lineage the write actually carried:
-    # `standing.lineage` is where consumed Record requirements (and the
-    # prior's inherited gates) live — stamping only `own_room_lineage` would
-    # launder them away (docs/design/cognition/graph.md §4, sources derived by
-    # code and
-    # carried
-    # to the write).
+    # Union supplied lineage with room defaults because replacement could erase inherited
+    # restrictions.
     own = own_room_lineage(
         room_key(standing.platform, standing.conversation_id), SECTIONS,
     )
@@ -101,13 +62,7 @@ def _derived(standing: Standing) -> dict[str, Any]:
 
 
 def _standing(row: sa.Row[*tuple[Any, ...]]) -> Standing:
-    """The shared row -> `Standing` mapping for `read` and `read_as_of`.
-
-    One mapping rather than two, because the two tables carry the same six
-    values by construction — `write` copies them across in one transaction — and
-    a second mapping is a second place for a column to be dropped. `audit.py`'s
-    `_row` is the same argument for the same reason.
-    """
+    """Decode heads and revisions identically because the writer copies the same fields to both."""
     return Standing(
         platform=row.platform,
         conversation_id=row.conversation_id,
@@ -146,16 +101,9 @@ class SqlStandingStore:
     async def read_head(
         self, *, platform: str, conversation_id: str
     ) -> StandingHead | None:
-        """The head and the id of the `standing_revision` row that IS it, or
-        `None` when the room has no head.
-
-        The head and its revision are written in ONE transaction (`write`), so
-        the head's revision is the chain's newest by the same order
-        `read_as_of` uses. It is returned only when that row matches the head
-        on `updated_at`, `fold_count` and `body`; a chain that does not end at
-        the head (a room that predates the chain, a head edited outside
-        `write`) gives `revision_id=None` rather than another position's id.
-        SELECT only: reading a head must not fold, revise or migrate it."""
+        """Return a token only when the newest revision matches time, count and body. None for a
+        missing token prevents a broken chain from authorizing a stale write.
+        """
         head = await self.read(platform=platform, conversation_id=conversation_id)
         if head is None:
             return None
@@ -190,47 +138,8 @@ class SqlStandingStore:
     async def read_as_of(
         self, *, platform: str, conversation_id: str, before_ms: int
     ) -> Standing | None:
-        """The position this room held at `before_ms` — the newest revision
-        whose own `updated_at` is at or before it, or `None`.
-
-        **`None` is the room's cold start, and it is the SAME meaning
-        `last_folded_row_id is null` already carries on the head**: at that
-        instant no fold had happened here yet, so there was no position. It is
-        never «the history is missing» — this table is append-only and written
-        in the fold's own transaction, so an absent revision at time T means a
-        fold had not run by T. (The one case where those two come apart is a
-        room whose chain predates this table, which `0059_standing_revision`
-        deliberately did not backfill and says why.)
-
-        **At or before, not strictly before.** A fold that landed exactly at
-        `before_ms` is part of what she knew at `before_ms`: the timestamp is
-        the instant the position was TAKEN, so excluding it would return the
-        position it replaced and call that the state at a moment it was no
-        longer the state. The boundary is worth stating because both readings
-        look reasonable and only one of them reconstructs anything.
-
-        **`fold_count DESC` is the tie-break, NOT `id DESC`.** `id` is
-        `gen_random_uuid()`: it carries no relationship to which fold was
-        written first, so two folds of one room sharing a millisecond would
-        resolve to whichever uuid sorts higher, uncorrelated with the question
-        being asked. `fold_count` is the fold path's own counter (`prior.fold_count + 1`), so
-        ordering on it picks the later fold rather than the luckier uuid.
-
-        **Where `fold_count` is not enough.** It is not guaranteed strictly
-        increasing: a writer may carry the prior's value forward unchanged
-        (DEC-277). So two revisions that share BOTH a millisecond and a
-        `fold_count` are still a tie. `id DESC` stays on as the final key purely to make the
-        ordering
-        TOTAL — with two keys the planner would be free to return either row
-        of such a tie, and a total order at least answers one way.
-        Sub-millisecond ties are not reachable on the fold path in practice
-        (one fold per turn, per room); the ordering is written for the case
-        that is, and says what it does not cover.
-
-        The `(platform, conversation_id, updated_at DESC)` prefix of
-        `idx_standing_revision_room_updated` still serves the filter and the
-        descending scan; only the tie-break now sorts, over the handful of rows
-        that share the bound millisecond.
+        """Include revisions at the cutoff because they were already effective. None signals a
+        cold start when no fold is recorded yet.
         """
         stmt = (
             sa.select(STANDING_REVISION)
@@ -241,6 +150,7 @@ class SqlStandingStore:
             )
             .order_by(
                 STANDING_REVISION.c.updated_at.desc(),
+                # Break ms ties by fold_count. Random UUIDs only make the order total.
                 STANDING_REVISION.c.fold_count.desc(),
                 STANDING_REVISION.c.id.desc(),
             )
@@ -253,13 +163,8 @@ class SqlStandingStore:
         return _standing(row)
 
     async def write(self, *, standing: Standing, source: str = "fold") -> None:
-        """The fold's write — an unconditional upsert. `source` is recorded on
-        the `standing_revision` append ONLY: the head carries no writer-provenance column, because
-        the
-        property worth recording is who wrote each POSITION the room held,
-        which is what the chain behind the head is for. Fold callers stay on the
-        default `'fold'`.
-
+        """Upsert the current position and record the writer on the revision because provenance
+        belongs to each historical position.
         """
         stmt = pg_insert(STANDING).values(
             platform=standing.platform,
@@ -279,27 +184,15 @@ class SqlStandingStore:
                 "body": stmt.excluded.body,
                 "fold_count": stmt.excluded.fold_count,
                 "updated_at": stmt.excluded.updated_at,
-                # `hold_open` / `i_owe` (`0076_standing_sections`): written on
-                # every upsert, the same "never by accident" argument
-                # `working_set` makes below — an omitted key would keep the
-                # row's old value instead of the caller's decision.
+                # Write both optional sections even when None because omitted keys would
+                # preserve stale text.
                 "hold_open": stmt.excluded.hold_open,
                 "i_owe": stmt.excluded.i_owe,
-                # `consumed_verdict_tag` is NOT written: a vestigial column
-                # nothing reads.
-                #
-                # The row-id watermark: written on every upsert, never
-                # omitted — an omitted key would keep its old value by
-                # accident rather than by decision — so a revise
-                # that carries the prior's watermark forward does so by
-                # decision and a fold that advanced it writes the advance in
-                # the SAME statement as the position it belongs to, so a
-                # position and its watermark cannot drift apart.
+                # Write the watermark with the position every time. Omitting it would silently
+                # retain the old watermark even when the fold advanced.
                 "last_folded_row_id": stmt.excluded.last_folded_row_id,
-                # Written on every upsert, same reasoning as the watermark
-                # above: the caller decided the value, and an
-                # omitted key here would silently keep whatever the row held
-                # instead of the decision the caller made.
+                # Write even an empty working set because omission silently retains undelivered
+                # items the caller cleared.
                 "working_set": stmt.excluded.working_set,
                 # The derived-row columns (`0073_lineage`), recomputed by
                 # `_derived` on every write and never kept from the old row.
@@ -308,18 +201,9 @@ class SqlStandingStore:
                 "as_of": stmt.excluded.as_of,
             },
         )
-        # The APPEND, beside the upsert and inside the same transaction. Same
-        # values, no derivation: whatever the head was set to is what history
-        # records, so there is no arithmetic here that could disagree with the
-        # statement above. It is a plain `INSERT` with no `ON CONFLICT` for
-        # an append-only log's reason — there is no update path to take,
-        # and `id` defaults to a fresh uuid, so two folds that agree in every
-        # other column are two rows rather than one silently replaced.
-        #
-        # NOT a trigger on `standing`. A trigger would be invisible from this
-        # module and from the store contract, and the property worth holding is
-        # that the reader and the writer of this chain are one class somebody
-        # can read end to end.
+        # Append identical values in the same transaction so history cannot diverge from the
+        # head. Allocate a new id even for identical folds because each write needs its own
+        # revision.
         revision = sa.insert(STANDING_REVISION).values(
             platform=standing.platform,
             conversation_id=standing.conversation_id,

@@ -1,30 +1,5 @@
-"""`SteamPresenceClient` — the `SteamPresenceProvider` port's real
-implementation. One batched `GetPlayerSummaries`
-call against the Steam Web API answers "who is online / playing what" for
-the whole room: Steam accepts up to 100 comma-separated SteamID64s per
-request, so `activity_read`'s one question costs one network round trip, never
-one per person (that is why the port's method takes the whole frozenset).
-
-Keyed (the key comes from `STEAM_WEB_API_KEY` by default — `[online]
-api_key_env` names the variable, never holds the value), so unlike
-`HkoWeatherProvider` the composition root builds this only when the key is
-actually set; a missing key is a wiring gap the tool reports as
-`unavailable`, not a request Steam would 403.
-
-Like every outbound helper here it NEVER raises: a non-200, a non-JSON
-body, a body that is not Steam's envelope (`response.players` missing or
-the wrong shape), or a transport error is `None` — the WHOLE READ
-unavailable (R-5), never an exception into the agent loop and never a
-confident "everyone is offline". Within a good envelope, a malformed
-player entry is skipped rather than sinking the batch; an id Steam did
-not return is simply absent from the dict, which is that account's
-`nothing_found` — the two never share a shape.
-
-The raw `personastate` integer is carried through unflattened: "away" and
-"snooze" are answers the model must be able to give, and `game` is only
-trusted when the profile is public (`communityvisibilitystate == 3`) — a
-private profile with no `gameextrainfo` is "cannot see", never "not
-playing".
+"""Read Steam presence with configured credentials. Missing credentials or invalid responses
+mean unavailable because neither establishes a player's state.
 """
 
 from __future__ import annotations
@@ -66,7 +41,7 @@ class SteamPresenceClient:
             return {}
         try:
             return await self._summaries(steam_ids=steam_ids)
-        except Exception:  # the never-raises backstop (R-5)
+        except Exception:  # keep transport failures out of the caller
             log.exception("steam summaries failed")
             return None
 
@@ -107,9 +82,7 @@ class SteamPresenceClient:
 
 
 def _parse_player(entry: Any) -> SteamPlayerState | None:
-    """One `players[]` entry, or None when it is not Steam's shape — a
-    malformed entry is skipped, never sinks the batch, and never invents a
-    state for an id Steam answered garbage about."""
+    """Skip malformed players without inventing state or discarding other entries."""
     if not isinstance(entry, dict):
         return None
     steam_id = entry.get("steamid")

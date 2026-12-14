@@ -1,32 +1,6 @@
-"""`MiniMaxTtsSpeaker` — reply text to Cantonese speech, via MiniMax's CN
-TTS endpoint.
-
-One POST against a CLOUD vendor (`api.minimaxi.com`, CN plan; `api.minimax.chat`
-as the documented fallback host, the same backend answering the same key). The
-deliberate asymmetry with `SenseVoiceTranscriber`: STT is inbound
-audio and stays on the box, TTS is outbound text Nora has already decided is
-fit to say aloud in a shared channel.
-
-NEVER load-bearing and NEVER raises into a caller's turn, the same posture as
-its transcription sibling: every failure — transport, timeout, non-200, a
-refused voice, empty audio — returns an unavailable `SpeakResult`, and the
-turn proceeds text-only. A reply that fails to sound is still a reply; a turn
-is never dropped over TTS.
-
-Facts that shape the defaults: the model is `speech-2.8-turbo` (hd costs 1.75x and
-buys nothing measurable at reply lengths); `language_boost = "Chinese,Yue"` is
-HARD-SET, never `auto` — `auto` mis-renders Cantonese function words (係→是,
-唔該→嗯該); the voice is a native Cantonese one (`Cantonese_CuteGirl` as
-configured), because the voice is the lever, not the model tier. Cost, for
-the operator: MiniMax bills ~2 characters per CJK input char; turbo is
-¥2.00 per 10k billed characters, so a typical short reply costs a fraction
-of a fen. Not load-bearing — quoted so a surprise on the bill can be checked
-against it.
-
-An optional `formatter` rewrites only the text
-this request carries, adding MiniMax pause and interjection markup; the
-reply that was recorded is never touched. Absent, the body carries the reply
-as written.
+"""Send only text cleared for a shared channel to MiniMax. Use a Cantonese voice and force
+Chinese,Yue because automatic selection misreads Cantonese function words. On synthesis failure
+the reply still goes as text.
 """
 
 from __future__ import annotations
@@ -58,10 +32,9 @@ class TextFormatter(Protocol):
 
 
 class _TransportError(Exception):
-    """One host could not be reached at all — the signal to try the fallback
-    host. Distinct from a host that ANSWERED with an error: a refused request
-    (bad voice, over quota) fails identically on both hosts, so retrying it
-    would only double the bill."""
+    """Try another host only when unreachable because a rejected request would fail on both and
+    can incur another charge.
+    """
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
@@ -69,16 +42,7 @@ class _TransportError(Exception):
 
 
 class MiniMaxTtsSpeaker:
-    """One synthesis endpoint, constructed once by the composition root.
-
-    Satisfies `nora.domain.ports.Speaker`. The wire contract is MiniMax's
-    `POST /v1/t2a_v2` (non-streaming): the answer JSON carries the clip
-    hex-encoded under `data.audio`, with the request's own status under
-    `base_resp.status_code` — an HTTP 200 is NOT yet a success, and an
-    `available` result requires both. `audio_setting` pins MP3 out, so
-    `SpeakResult.media_type` is a fact about the request, not a guess at the
-    bytes.
-    """
+    """Request MP3 explicitly so the returned media type describes the requested encoding."""
 
     def __init__(
         self, *, api_key: str, voice: str, model: str = _DEFAULT_MODEL,
@@ -108,18 +72,13 @@ class MiniMaxTtsSpeaker:
         self._formatter = formatter
         self._hosts = (host.rstrip("/"), fallback_host.rstrip("/"))
         self._timeout = httpx.Timeout(timeout_seconds)
-        # The seam a test drives: with no transport injected, httpx's own
-        # `AsyncHTTPTransport` does real HTTPS. Everything ABOVE the transport
-        # — request body, auth header, status/hex decoding, failure mapping —
-        # is the real code path either way.
+        # Inject only transport so request serialization and response validation stay
+        # consistent.
         self._transport = transport
 
     async def speak(self, *, text: str, voice: str = "") -> SpeakResult:
-        """One synthesis attempt, or an unavailable result — never raises.
-
-        Empty text short-circuits WITHOUT a call: it is the `SttResult`
-        `empty` distinction again — nothing to say is not an outage, and a
-        caller handing us whitespace must not reach the vendor's bill.
+        """Skip empty text because silence requires no synthesis. Report failed attempts as
+        unavailable.
         """
         if not text.strip():
             return SpeakResult(available=False, reason="empty")
@@ -169,9 +128,7 @@ class MiniMaxTtsSpeaker:
 
     @staticmethod
     async def _formatted(formatter: TextFormatter, text: str) -> str:
-        """The formatter's text, or the reply as written if it broke its
-        never-raises contract: a reply that fails to be paced is still
-        spoken."""
+        """Fall back to original text because pacing failures must not suppress speech."""
         try:
             return await formatter.format(text=text)
         except asyncio.CancelledError:

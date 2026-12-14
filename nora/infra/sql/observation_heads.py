@@ -35,10 +35,9 @@ def scope_columns(scope: SourceScope) -> dict[str, Any]:
 
 
 def room_where(t: Any, scope: SourceScope) -> Any:
-    """`platform` + `conversation_id` + `thread` — the room's boundary, no
-    account. A read with an EMPTY `account_key` holds the room's boundary
-    (the unit the grounder reads for): `platform` and `conversation_id`
-    still name the room, so a scope cannot widen past it."""
+    """Require platform, conversation and thread even for a cross-account view because the
+    reader may not cross rooms.
+    """
     return sa.and_(
         t.c.platform == scope.platform,
         t.c.conversation_id == scope.conversation_id,

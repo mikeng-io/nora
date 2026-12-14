@@ -1,31 +1,5 @@
-"""`InstagramSummonsClient` — the public summons' own client on the
-instagram-bridge: the post and comments reads
-the summons needs, and the ONE public write, a reply under a summons comment.
-
-It has NO mentions read: the notification feed never carries a comment
-mention of her. A summons arrives as an SSE `summons` event (`nora.platform.instagram.summons`).
-
-**Not a method on `InstagramSocialClient`, on purpose.** That client is the
-model's read side and R-86's test pins it to GET-only; the Threads design
-keeps the read port and the posting port apart,
-because a posting capability that rides on a read client is one refactor away
-from being reachable by a read tool. This client is held by the summons
-occasion alone and by nothing a model can call.
-
-**Every failure is read by the envelope's `code`, never by the status alone.**
-The bridge answers 409 for two different things (`needs_human`, the session is
-checkpointed, and `already_replied`, this summons had its one attempt), 403
-for three and 429 for two (`deploy/instagram-bridge/internal/transport/http/
-errors.go`'s refusal table). A status-only reading would retry a checkpoint or
-drop a duplicate on the floor. When there is no envelope, the code says so:
-`timeout`, `unreachable`, `bad_body` or `http_<status>`.
-
-NEVER raises. Every answer is a `BridgeResult`: a value with `code == "ok"`,
-or no value and a code saying why.
-
-**Nothing identifying is logged**: not a shortcode, a comment id, an igid, a
-username, a caption or a comment's text. Log lines carry the route's shape,
-the status and the code.
+"""Keep public comment posting separate from social reading because read-only clients must never
+acquire publishing authority.
 """
 
 from __future__ import annotations
@@ -126,13 +100,9 @@ class InstagramSummonsClient:
     async def post_comment(
         self, shortcode: str, *, text: str, reply_to_comment_id: str,
     ) -> BridgeResult[str | None]:
-        """`POST /posts/{shortcode}/comments` → 201 and the new comment's id
-        (`value`, or `None` if the bridge answered 201 without a readable one:
-        it is still published), or the refusal's `code`.
-
-        No retry here, ever: the bridge claims the reply before its upstream
-        call, and a second POST is either `already_replied` or, worse, a
-        second public comment."""
+        """HTTP 201 means published even if the id is None. Never retry because an uncertain
+        response can hide a successful public post.
+        """
         if not SHORTCODE_RE.fullmatch(shortcode) or not _DECIMAL_RE.fullmatch(
             reply_to_comment_id,
         ):
@@ -157,8 +127,7 @@ class InstagramSummonsClient:
         self, method: str, path: str, *, payload: dict[str, Any] | None = None,
         success: int = 200,
     ) -> BridgeResult[Any]:
-        """One request → the parsed body on `success`, or a code. The route's
-        SHAPE is logged, never its path: the path carries a shortcode."""
+        """Log route shapes only because concrete paths contain post shortcodes."""
         route = _route_shape(method, path)
         timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)
         try:
@@ -221,8 +190,7 @@ def _at(value: Any) -> datetime | None:
 
 
 def _obj(value: Any) -> dict[str, Any]:
-    """A JSON object, or `{}` for anything else: a nested field that is not an
-    object reads as empty, never as a crash."""
+    """Treat malformed nested objects as empty to isolate response errors."""
     return value if isinstance(value, dict) else {}
 
 

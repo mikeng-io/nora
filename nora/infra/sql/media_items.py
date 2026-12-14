@@ -1,8 +1,5 @@
-"""Derive media items from their messages: one per distinct visual attachment.
-
-The live append, migration 0215, an as-of restore and stored-row registration
-all run `derivation`, so each gives a message the same items and edges. A
-newly derived item is a new item: `derive_media_items` raises its stimulus.
+"""Derive one item per distinct visual attachment consistently across live writes, replay and
+registration so item edges agree.
 """
 
 from __future__ import annotations

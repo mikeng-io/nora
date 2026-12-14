@@ -408,216 +408,40 @@
   "comment_blocks": 1,
   "internal_docstrings": 10
  },
- "nora/domain/actions.py": {
-  "comment_blocks": 1
- },
- "nora/domain/assess.py": {
-  "comment_blocks": 2
- },
- "nora/domain/audience.py": {
-  "comment_blocks": 2
- },
- "nora/domain/block_types.py": {
-  "comment_blocks": 14,
-  "internal_docstrings": 1
- },
- "nora/domain/bounds.py": {
-  "comment_blocks": 3
- },
- "nora/domain/comprehend.py": {
-  "comment_blocks": 1
- },
- "nora/domain/computer.py": {
-  "comment_blocks": 4
- },
- "nora/domain/computer_events.py": {
-  "comment_blocks": 3
- },
- "nora/domain/computer_exports.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 2
- },
- "nora/domain/computer_sessions.py": {
-  "comment_blocks": 1
- },
- "nora/domain/cues.py": {
-  "comment_blocks": 2
- },
- "nora/domain/culture.py": {
-  "comment_blocks": 11
- },
- "nora/domain/decision_log.py": {
-  "comment_blocks": 10,
-  "internal_docstrings": 1
- },
- "nora/domain/doctrine_check.py": {
-  "comment_blocks": 1
- },
- "nora/domain/documents.py": {
-  "comment_blocks": 1
- },
- "nora/domain/embedder_input.py": {
-  "comment_blocks": 1
- },
- "nora/domain/external_files.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 4
- },
- "nora/domain/facts.py": {
-  "comment_blocks": 1
- },
- "nora/domain/framing.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 3
- },
- "nora/domain/gatherings.py": {
-  "comment_blocks": 5
- },
- "nora/domain/identity.py": {
-  "comment_blocks": 8
- },
- "nora/domain/instagram_links.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 1
- },
- "nora/domain/lessons.py": {
-  "comment_blocks": 6
- },
- "nora/domain/lineage.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
- },
- "nora/domain/live.py": {
-  "internal_docstrings": 1
- },
- "nora/domain/media.py": {
-  "comment_blocks": 14,
-  "file_lines": 1036
- },
- "nora/domain/media_join.py": {
-  "comment_blocks": 4,
-  "internal_docstrings": 1
- },
  "nora/domain/memory_admission.py": {
   "functions": {
    "AdmissionState._admit": 171,
    "AdmissionState._walk": 162
-  },
-  "internal_docstrings": 1
- },
- "nora/domain/memory_index.py": {
-  "comment_blocks": 11
+  }
  },
  "nora/domain/mobility.py": {
   "file_lines": 1020
  },
  "nora/domain/mobility_forecast.py": {
-  "comment_blocks": 1,
-  "file_lines": 1021,
-  "functions": {
-   "time_forecast": 127
-  },
-  "internal_docstrings": 5
+  "file_lines": 908
  },
  "nora/domain/models.py": {
-  "comment_blocks": 31,
-  "file_lines": 810
- },
- "nora/domain/music.py": {
-  "comment_blocks": 2
- },
- "nora/domain/note_body.py": {
-  "comment_blocks": 3,
-  "functions": {
-   "_line": 121
-  },
-  "internal_docstrings": 3
- },
- "nora/domain/notes.py": {
-  "comment_blocks": 18,
-  "internal_docstrings": 1
+  "comment_blocks": 1
  },
  "nora/domain/observations.py": {
-  "comment_blocks": 12,
-  "file_lines": 2499,
+  "file_lines": 2216,
   "functions": {
-   "fold_target_reactions": 211,
-   "head_detail": 202
-  },
-  "internal_docstrings": 18
- },
- "nora/domain/participation_measures.py": {
-  "comment_blocks": 2
- },
- "nora/domain/playback_liveness.py": {
-  "comment_blocks": 1
+   "fold_target_reactions": 186,
+   "head_detail": 196
+  }
  },
  "nora/domain/ports.py": {
   "file_lines": 1409
  },
  "nora/domain/profile.py": {
-  "comment_blocks": 4,
-  "file_lines": 1628,
+  "file_lines": 1543,
   "functions": {
    "_check_line": 136,
-   "plan_write": 474
-  },
-  "internal_docstrings": 1
- },
- "nora/domain/prompt.py": {
-  "comment_blocks": 1
- },
- "nora/domain/provenance.py": {
-  "comment_blocks": 1
- },
- "nora/domain/quote_window.py": {
-  "internal_docstrings": 1
- },
- "nora/domain/reasoning_strip.py": {
-  "comment_blocks": 3
- },
- "nora/domain/reminders.py": {
-  "comment_blocks": 17,
-  "file_lines": 905,
-  "internal_docstrings": 2
+   "plan_write": 464
+  }
  },
  "nora/domain/rollup.py": {
-  "file_lines": 1136
- },
- "nora/domain/run_budget.py": {
-  "comment_blocks": 2
- },
- "nora/domain/self_presence.py": {
-  "comment_blocks": 2
- },
- "nora/domain/shared_state.py": {
-  "comment_blocks": 1
- },
- "nora/domain/social_stream.py": {
-  "comment_blocks": 7
- },
- "nora/domain/speech_markup.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 1
- },
- "nora/domain/standing.py": {
-  "comment_blocks": 13,
-  "internal_docstrings": 1
- },
- "nora/domain/stimuli.py": {
-  "comment_blocks": 12,
-  "file_lines": 874,
-  "internal_docstrings": 2
- },
- "nora/domain/summons.py": {
-  "comment_blocks": 9,
-  "internal_docstrings": 5
- },
- "nora/domain/video.py": {
-  "comment_blocks": 1
- },
- "nora/domain/x_links.py": {
-  "comment_blocks": 1
+  "file_lines": 1056
  },
  "nora/engagement/computer_context.py": {
   "comment_blocks": 2,
@@ -662,215 +486,16 @@
  "nora/engagement/subagents_context.py": {
   "internal_docstrings": 2
  },
- "nora/infra/blobs/cipher.py": {
-  "comment_blocks": 1
- },
- "nora/infra/blobs/filesystem.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
- },
- "nora/infra/blobs/rustfs.py": {
-  "internal_docstrings": 1
- },
- "nora/infra/computer/browser.py": {
-  "internal_docstrings": 4
- },
- "nora/infra/computer/client.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
- },
- "nora/infra/computer/manager.py": {
-  "comment_blocks": 4,
-  "file_lines": 842,
-  "internal_docstrings": 10
- },
- "nora/infra/computer/scoped.py": {
-  "comment_blocks": 1
- },
- "nora/infra/embedder.py": {
-  "comment_blocks": 4,
-  "internal_docstrings": 3
- },
- "nora/infra/external_files/google_drive.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 7
- },
- "nora/infra/external_files/parse.py": {
-  "internal_docstrings": 1
- },
- "nora/infra/external_files/text.py": {
-  "comment_blocks": 1
- },
- "nora/infra/geocode.py": {
-  "comment_blocks": 5,
-  "internal_docstrings": 6
- },
- "nora/infra/geocode_hkgov.py": {
-  "internal_docstrings": 3
- },
- "nora/infra/google/auth.py": {
-  "internal_docstrings": 2
- },
- "nora/infra/image_gen/__init__.py": {
-  "comment_blocks": 1
- },
- "nora/infra/image_gen/oauth_lane.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 6
- },
  "nora/infra/image_gen/xai_adapter.py": {
-  "comment_blocks": 2,
   "functions": {
-   "XaiImageGenerator.generate": 151
-  },
-  "internal_docstrings": 3
- },
- "nora/infra/image_gen/xai_oauth.py": {
-  "comment_blocks": 5,
-  "internal_docstrings": 1
- },
- "nora/infra/life360/client.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 6
- },
- "nora/infra/life360/http.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 1
- },
- "nora/infra/life360/members.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
- },
- "nora/infra/life360/places.py": {
-  "internal_docstrings": 2
- },
- "nora/infra/music/ytdlp_source.py": {
-  "comment_blocks": 10,
-  "internal_docstrings": 6
- },
- "nora/infra/parking/client.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 2
- },
- "nora/infra/parking/nearby.py": {
-  "internal_docstrings": 2
- },
- "nora/infra/parking/street.py": {
-  "comment_blocks": 2
- },
- "nora/infra/preview.py": {
-  "comment_blocks": 6,
-  "internal_docstrings": 3
- },
- "nora/infra/routes/client.py": {
-  "comment_blocks": 7,
-  "internal_docstrings": 4
- },
- "nora/infra/routes/directions.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
- },
- "nora/infra/routes/http.py": {
-  "comment_blocks": 1
- },
- "nora/infra/routes/places.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 3
- },
- "nora/infra/search/_shared.py": {
-  "comment_blocks": 2
- },
- "nora/infra/search/exa.py": {
-  "comment_blocks": 5,
-  "internal_docstrings": 4
- },
- "nora/infra/search/tavily.py": {
-  "comment_blocks": 3
- },
- "nora/infra/social/bridge_client.py": {
-  "comment_blocks": 5,
-  "internal_docstrings": 3
- },
- "nora/infra/social/bridge_server.py": {
-  "comment_blocks": 9,
-  "internal_docstrings": 4
- },
- "nora/infra/social/instagram_client.py": {
-  "comment_blocks": 15,
-  "file_lines": 966,
-  "internal_docstrings": 16
- },
- "nora/infra/social/instagram_source.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 8
- },
- "nora/infra/social/readings.py": {
-  "comment_blocks": 4,
-  "internal_docstrings": 1
- },
- "nora/infra/social/render.py": {
-  "comment_blocks": 7,
-  "internal_docstrings": 14
- },
- "nora/infra/social/results.py": {
-  "comment_blocks": 5
- },
- "nora/infra/social/router.py": {
-  "comment_blocks": 14,
-  "internal_docstrings": 3
- },
- "nora/infra/social/session_probe/cookies.py": {
-  "comment_blocks": 1
- },
- "nora/infra/social/session_probe/decide.py": {
-  "comment_blocks": 1
- },
- "nora/infra/social/session_probe/probe.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 3
- },
- "nora/infra/social/subjects.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
- },
- "nora/infra/social/summons_client.py": {
-  "internal_docstrings": 2
- },
- "nora/infra/social/views.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/__init__.py": {
-  "comment_blocks": 1
+   "XaiImageGenerator.generate": 145
+  }
  },
  "nora/infra/sql/audit.py": {
-  "comment_blocks": 6,
-  "file_lines": 1114,
+  "file_lines": 964,
   "functions": {
-   "reaction_states": 183
-  },
-  "internal_docstrings": 4
- },
- "nora/infra/sql/blob_refs.py": {
-  "comment_blocks": 2
- },
- "nora/infra/sql/bridge_store.py": {
-  "comment_blocks": 2
- },
- "nora/infra/sql/compute_jobs.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
- },
- "nora/infra/sql/computer_exports.py": {
-  "internal_docstrings": 1
- },
- "nora/infra/sql/documents.py": {
-  "internal_docstrings": 2
- },
- "nora/infra/sql/event_evidence.py": {
-  "internal_docstrings": 1
- },
- "nora/infra/sql/geocode_cache.py": {
-  "comment_blocks": 1
+   "reaction_states": 154
+  }
  },
  "nora/infra/sql/graph_projection.py": {
   "file_lines": 820,
@@ -878,22 +503,6 @@
    "project_rollups": 131,
    "project_source": 235
   }
- },
- "nora/infra/sql/graph_read.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 5
- },
- "nora/infra/sql/history.py": {
-  "comment_blocks": 5
- },
- "nora/infra/sql/lessons.py": {
-  "internal_docstrings": 1
- },
- "nora/infra/sql/media_descriptions.py": {
-  "comment_blocks": 4
- },
- "nora/infra/sql/media_objects.py": {
-  "comment_blocks": 7
  },
  "nora/infra/sql/memory_graph.py": {
   "file_lines": 871,
@@ -908,128 +517,19 @@
   "comment_blocks": 2,
   "internal_docstrings": 1
  },
- "nora/infra/sql/migrations_runner.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 1
- },
- "nora/infra/sql/mobility.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 7
- },
- "nora/infra/sql/music_queue.py": {
-  "comment_blocks": 4
- },
  "nora/infra/sql/notes.py": {
   "file_lines": 960,
   "functions": {
    "SqlNoteStore.merge_into": 123
   }
  },
- "nora/infra/sql/observations.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 5
- },
- "nora/infra/sql/reminders.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 5
- },
- "nora/infra/sql/rollups.py": {
-  "functions": {
-   "SqlRollupStore.message_facts": 124
-  },
-  "internal_docstrings": 1
- },
  "nora/infra/sql/schema.py": {
   "file_lines": 4581
  },
- "nora/infra/sql/snapshot.py": {
-  "comment_blocks": 7,
-  "internal_docstrings": 7
- },
- "nora/infra/sql/snapshot_at.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 6
- },
- "nora/infra/sql/social_stream.py": {
-  "file_lines": 885,
-  "internal_docstrings": 1
- },
- "nora/infra/sql/standing.py": {
-  "comment_blocks": 6,
-  "internal_docstrings": 2
- },
  "nora/infra/sql/stimuli.py": {
-  "comment_blocks": 10,
-  "file_lines": 843,
   "functions": {
-   "SqlStimulusStore.view": 136
-  },
-  "internal_docstrings": 10
- },
- "nora/infra/sql/tag_traces.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/transcript_history.py": {
-  "comment_blocks": 2
- },
- "nora/infra/steam.py": {
-  "internal_docstrings": 1
- },
- "nora/infra/trace_propagation.py": {
-  "comment_blocks": 1
- },
- "nora/infra/transit/arrivals.py": {
-  "comment_blocks": 5,
-  "internal_docstrings": 7
- },
- "nora/infra/transit/catalogue.py": {
-  "comment_blocks": 4
- },
- "nora/infra/transit/client.py": {
-  "comment_blocks": 4,
-  "internal_docstrings": 4
- },
- "nora/infra/transit/places.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 1
- },
- "nora/infra/tts.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
- },
- "nora/infra/version.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 3
- },
- "nora/infra/video_gen.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 1
- },
- "nora/infra/video_refs.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
- },
- "nora/infra/vision/client.py": {
-  "comment_blocks": 11,
-  "internal_docstrings": 6
- },
- "nora/infra/vision/comprehend.py": {
-  "comment_blocks": 16,
-  "internal_docstrings": 3
- },
- "nora/infra/vision/preprocess.py": {
-  "comment_blocks": 8,
-  "internal_docstrings": 6
- },
- "nora/infra/voice/http_controller.py": {
-  "internal_docstrings": 3
- },
- "nora/infra/voice/hub.py": {
-  "comment_blocks": 6,
-  "internal_docstrings": 2
- },
- "nora/infra/weather/hko.py": {
-  "internal_docstrings": 1
+   "SqlStimulusStore.view": 124
+  }
  },
  "nora/ingest/comprehension.py": {
   "comment_blocks": 13,

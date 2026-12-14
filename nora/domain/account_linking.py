@@ -59,11 +59,8 @@ def _digest(nonce: str) -> str:
 
 @dataclass(frozen=True)
 class ConsentProof:
-    """Server-derived proof from the named account's private consent surface.
-
-    OTP redemption and an ordinary portal session are deliberately absent.
-    The transport/provider adapter validates provenance before constructing
-    this value; accepting its fields from browser/model JSON is forbidden.
+    """Only a provider adapter can attest to private account consent. Neither OTP redemption nor
+    a portal session proves it, so never accept these fields from browser or model JSON.
     """
 
     account: Identifier

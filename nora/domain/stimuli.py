@@ -1,61 +1,5 @@
-"""Stimuli and the wake policy.
-
-A **stimulus** is what ingestion, the Rollup or the clock raises to wake
-cognition: `(unit, kind, ref, cues, at)`, one durable row per unit in the
-`stimulus` table. A **wake** is the moment a unit's pending stimuli start a
-session. This module holds the types and the one pure function that decides a
-wake, so the rule is testable without a database or a clock.
-
-`decide` starts a Cognition session, every brake included, and its answer is
-recorded as a wake (`cognition_wake`) with its reason and the stimulus range it
-consumes.
-
-**The watermark is the wake log, and consumption is a per-row fact.** Each
-unit's durable watermark is the `(through_stimulus_id, at_ms)` of its newest
-wake row in that mode, not a row updated in place (loop state is transition
-rows, the current value is the newest). A stimulus is PENDING when it is
-eligible by the read's cutoff and no wake that did not fail CLAIMED it —
-`stimulus_claim` holds one row per claimed stimulus, so what a wake's range
-passed over stays pending without ever being enumerated. `through_stimulus_id`
-only grows — `decide` never sets it below the one it read — and a wake's
-claims sit at or under its own `through`, so «claimed by some earlier wake»
-and «claimed by the newest» are the same probe. `stimulus_pending` holds the
-«not permanently consumed» set per `(unit, mode)` — appended rows minus
-`closed` claims and retractions — so the read walks the backlog itself,
-never the history behind it.
-
-**Single-flight and cooldown are derived from durable rows.** With NO session
-hook (only a test builds such an evaluator) no session runs, so a wake is
-treated as a session that lasts `session_seconds` (a stated assumption): the
-unit is in flight until `at + session_seconds`, then cools down for
-`cooldown_seconds`. With a hook (production, `UnitView.tracked`) the assumption
-is gone, and a wake's fate is ONE durable fact (DEC-242).
-
-**The wake state machine (tracked wakes).** A wake written with a hook wired
-carries `tracked = true` on its own row; its outcome is at most one
-`cognition_wake_outcome` row keyed by the wake's id (first write stands):
-
-- OPEN: no outcome row, recorded less than `session_timeout_seconds` ago. The
-  unit is in flight (single-flight, the concurrency bound) and the wake's range
-  is claimed: it is the watermark, so no later wake can take its stimuli.
-- CLOSED: outcome `closed`. The watermark; its carry rows count. Written in
-  ONE transaction with those carry rows, so a session is either closed with
-  its carries or not closed at all.
-- FAILED: outcome `failed`, `timeout` or `cancelled`. Skipped by the
-  watermark, so its stimuli are pending again; carries none.
-- EXPIRED: no outcome row, recorded `session_timeout_seconds` ago or more (a
-  crash, a kill, an exit before anything was written, an outcome write that
-  failed). Read exactly as FAILED.
-
-A later wake is recorded only when the newest is not OPEN (`decide`'s
-single-flight), and `record_wake` re-checks that under a per-unit lock
-(`WakeGuard`), so a wake never swallows the range of one still unresolved;
-a `closed` outcome is refused (written `timeout`, no carries) for a wake a
-later wake already superseded, so an expired session that finishes late
-cannot close over stimuli another session took. An UNTRACKED wake (no hook)
-has no outcome and is a plain watermark. A restart recomputes all of
-it from the rows; nothing lives only in memory. `UnitView.carry` holds the
-stimuli a CLOSED wake returned to the next agenda with a strike.
+"""Decide when pending stimuli warrant a Cognition session from a supplied unit view and clock.
+Preserve trigger priority across readers.
 """
 
 from __future__ import annotations
@@ -77,23 +21,15 @@ StimulusKind = Literal[
 STIMULUS_KINDS: tuple[str, ...] = get_args(StimulusKind)
 
 
-#: The wake reasons, in the table's order — the order `decide` tries them
-#: in and the label vocabulary of `nora_cognition_wake_total{reason}`. No
-#: `rollup` since DEC-279: a Rollup stimulus never starts a wake, it rides the
-#: next one (`RIDES_ALONG`). `cognition_wake.reason`'s CHECK still admits
-#: `rollup` for the rows recorded before.
+#: Keep trigger priority aligned with metric reasons. Rollups ride another wake without
+#: triggering one.
 WakeReason = Literal[
     "settled", "strong_cue", "batch", "max_age", "time", "self",
 ]
 WAKE_REASONS: tuple[str, ...] = get_args(WakeReason)
 
-#: Kinds that never start a wake and are claimed by EVERY wake (DEC-279):
-#: a Rollup stimulus (a co-location, an arrival, a deviation) is
-#: context for a session another reason started, never a reason of its own.
-#: The bound on how long one waits is the daily `time` floors (07:00 and 00:00
-#: by default): a `time` wake claims these too, so a unit nobody talks in still
-#: sees them within a day. With `[cognition] time_floors = []` and a silent
-#: unit nothing bounds it; that is the operator's configuration to choose.
+#: Claim passive stimuli on every wake so they can be processed without triggering extra
+#: sessions.
 RIDES_ALONG: frozenset[str] = frozenset({"rollup"})
 
 #: Why a unit with pending stimuli did NOT wake this tick.
@@ -157,13 +93,9 @@ class Stimulus:
 
     @property
     def pending_tick(self) -> int:
-        """The tick this stimulus is first eligible in (`nora.domain.ticks`):
-        the due tick of its `due_ms` — the first minute boundary at or after
-        the due instant — or the tick it was recorded in (an undated stimulus
-        is pending at once). NOTE the distinction this names: for an undated
-        stimulus the tick is the tick its eligibility LANDS IN, not when it
-        starts — `eligible_ms` holds the exact instant eligibility begins,
-        and eligibility reads use it."""
+        """Report the containing tick only. Exact eligibility comes from eligible_ms because a
+        tick can start before the stimulus.
+        """
         return (
             due_tick_of_ms(self.due_ms) if self.due_ms is not None
             else tick_of_ms(self.recorded_at_ms)
@@ -171,16 +103,9 @@ class Stimulus:
 
     @property
     def eligible_ms(self) -> int:
-        """The first instant this stimulus may be read pending — the exact
-        eligibility rule the SQL `base` predicate and the in-memory store
-        share (node 18: tick arithmetic applies to timed deadlines; commit-
-        order provenance stays exact).
-
-        - dated: the START of its due tick — `tick_start(due_tick) <= now`
-          is `due_tick <= tick(now)`, so a deadline is pending from the
-          minute boundary it rounds up to, never before.
-        - undated: its real `recorded_at` — a stimulus recorded at 90000 is
-          not pending to a read at 88000, though both floor to tick 1."""
+        """Round deadlines up to their eligible minute boundary so a wake cannot consume them
+        early.
+        """
         return (
             tick_start_ms(due_tick_of_ms(self.due_ms))
             if self.due_ms is not None else self.recorded_at_ms
@@ -240,43 +165,25 @@ class NewWake:
 
 @dataclass(frozen=True)
 class WakeGuard:
-    """What `record_wake` re-checks under the unit's lock before it writes: the
-    unit's newest wake in the mode is still `last_wake_id` (None: none), and
-    that wake's outcome is still `last_outcome` (None: no row). The view the
-    decision was computed from is then still true, so the new wake's range is
-    the one `decide` meant (a wake the view read as EXPIRED cannot close in
-    between and have its stimuli processed twice)."""
+    """Revalidate the decision under the unit lock because another wake can change the claim
+    range before persistence.
+    """
 
     last_wake_id: int | None
     last_outcome: str | None
 
 
-#: Why a wake FAILED (`cognition_wake_outcome.cause`, DEC-244's
-#: classification). `infra`: the world failed
-#: (provider, network, database, a kill, a timeout, a shutdown, a reply cut at
-#: max_tokens, an overflow message nobody proved the agenda caused, or anything
-#: unclassified): the unit BACKS OFF and its stimuli are NEVER struck, because a
-#: real human message must not be dropped for an outage. `agenda`: PROVEN to be
-#: this agenda's own doing, deterministically (an `AgendaError`: a grounding
-#: fault for that input, or a context overflow the size and the repetition
-#: below both prove): only these count toward a strike. Unknown is `infra`:
-#: fail-closed on the side that keeps the message.
+#: Strike only proven agenda failures because an outage must never discard a human message.
 FAILURE_CAUSES: tuple[str, ...] = ("infra", "agenda")
 DEFAULT_FAILURE_CAUSE = "infra"
-#: The cause a wake that did NOT fail records: a `closed` session, or one a
-#: shutdown `cancelled` (DEC-245). Recording `infra` there would read «the
-#: world failed» on a session that succeeded.
+#: Successful and cancelled sessions carry no failure cause so they cannot inflate
+#: infrastructure failures.
 NO_CAUSE = "none"
 OUTCOME_CAUSES: tuple[str, ...] = (*FAILURE_CAUSES, NO_CAUSE)
 
 
-#: What a `cancelled` outcome's `detail` starts with when a PROCESS RESTART ended
-#: the wake: the pass was cancelled as the process stopped, or the next process found
-#: the wake open with no process left to own it. A restart is not a
-#: failure of the session, the agenda or the world, so it takes no cause of its
-#: own: `cancelled` already neither counts toward the failure backoff nor strikes
-#: (`failure_streak`), and the detail is what tells an operator why
-#: (the session's `cancelled` outcome carries it).
+#: Classify restart interruptions as cancellation because they say nothing about agenda quality
+#: or service health.
 RESTART_DETAIL = "restart"
 
 
@@ -290,35 +197,22 @@ def stored_cause(outcome: str, cause: str) -> str:
     return NO_CAUSE if outcome in ("closed", "cancelled") else cause
 
 
-#: Strands' own `stop_reason`s for a loop cut off by its bounds (DEC-247):
-#: rounds, total tokens, output tokens. The loop RETURNS normally on each (no
-#: exception), so a caller that reads only «it returned» takes a session that
-#: never got to finish for one that did. Duplicated nowhere: the metric's label
-#: vocabulary and the wake pass both read this.
+#: Check stop reasons because Strands can return normally after a bound interrupts the loop.
 LIMIT_STOP_REASONS: tuple[str, ...] = (
     "limit_turns", "limit_total_tokens", "limit_output_tokens",
 )
 
 
 class AgendaError(Exception):
-    """A failure caused by the agenda itself, raised by code that has PROVED it
-    deterministic for the input (`classify_failure` reads only this). Today
-    that is one thing: a context overflow `prove_overflow_is_the_agenda`
-    accepted. A grounder read that fails is a store failure, so `infra`."""
+    """Reserve agenda failure for proven input faults. A context overflow alone cannot establish
+    the cause.
+    """
 
 
 def classify_failure(exc: BaseException) -> str:
-    """`infra` or `agenda` for the exception that ended a session (DEC-244).
-
-    `agenda` ONLY for an `AgendaError`: the exception's own class or a base, so
-    a subclass counts. Every SDK class is `infra`, however alarming its name:
-    Strands raises `ContextWindowOverflowException` for ANY provider error whose
-    message contains «context length» or «too many tokens» (a 503, a 413 tokens
-    per minute, a fallback model with a smaller window), and a reply cut at
-    max_tokens (`MaxTokensReachedException`, `PartialReplyError`) is a provider
-    capping output or a model looping, the world failing and not the agenda.
-    The one SDK failure that can be the agenda's is an overflow, and only
-    `prove_overflow_is_the_agenda` may turn it into an `AgendaError`."""
+    """Default SDK exceptions to infrastructure because even apparent context errors may
+    originate upstream.
+    """
     if isinstance(exc, AgendaError):
         return "agenda"
     return "infra"
@@ -364,10 +258,9 @@ def _chain(exc: BaseException) -> list[BaseException]:
 
 
 def transport_evidence(exc: BaseException) -> bool:
-    """Something on the exception chain says the provider or the network failed:
-    a status other than 400, or a message naming a rate, a quota, an outage or a
-    timeout. Deterministic, and biased to `True`: a false positive keeps a
-    message, a false negative retracts one."""
+    """Favor retaining input when a provider or network failure appears anywhere in the
+    exception chain.
+    """
     for e in _chain(exc):
         for attr in ("status_code", "status", "http_status"):
             code = getattr(e, attr, None)
@@ -401,13 +294,9 @@ def prove_overflow_is_the_agenda(
     exc: BaseException, *, estimated_tokens: int, window_tokens: int | None,
     window_fraction: float, previously_overflowed: bool,
 ) -> bool:
-    """True only when a context overflow is PROVEN to come from the agenda's size:
-    (1) it IS an overflow; (2) nothing on its chain says the provider or the
-    transport failed; (3) the prompt's token estimate (a lower bound) is at
-    least `window_fraction` of the configured model's window, which must be
-    KNOWN (`window_tokens` None proves nothing); and (4) the same agenda, or a
-    smaller one it contains, overflowed on an earlier attempt
-    (`previously_overflowed`). A single overflow, however loud, is `infra`."""
+    """Require repeated overflow on this agenda or a subset, a known window near capacity and no
+    provider failure. None for window size proves nothing.
+    """
     return (
         is_context_overflow(exc)
         and not transport_evidence(exc)
@@ -425,14 +314,7 @@ WAKE_OUTCOMES: tuple[str, ...] = ("closed", "failed", "timeout", "cancelled")
 
 @dataclass(frozen=True)
 class Watermark:
-    """The unit's newest wake that did not fail, as the read's bound.
-
-    `(through_stimulus_id, through_ms)` is the wake's record of how far it
-    got; `claimed` is what it took (the `stimulus_claim` rows) and `unclaimed`
-    the stimuli inside its range it left pending (DEC-245) — the early-door
-    list a reader re-offers before they are due.
-
-    `ZERO` is a unit that has never woken."""
+    """Bound reads by the latest nonfailed wake. Zero marks a unit that has never woken."""
 
     through_stimulus_id: int = 0
     through_ms: int = 0
@@ -467,11 +349,8 @@ class WakePolicy:
     #: EXPIRED, read as failed: it stops holding its unit and its stimuli
     #: return. A session's own wall clock ends a margin before it.
     session_timeout_seconds: float = 900.0
-    #: A unit whose sessions FAIL is not woken again at the cooldown, forever.
-    #: After `n` consecutive failed or timed-out wakes the
-    #: next one waits `cooldown_seconds * 2 ** (n - 1)`, capped at this; a
-    #: `closed` wake resets it (`failure_streak`): per-unit backoff
-    #: after a failed session.
+    #: Back off repeated failures per unit because retrying at ordinary cooldown can sustain an
+    #: outage. Closure resets the streak.
     backoff_max_seconds: float = 21600.0
     #: After this many consecutive failures the stimuli the failing wakes
     #: claimed are parked (retracted, reason `failed`): an always-failing agenda
@@ -484,12 +363,9 @@ SessionState = Literal["running", "closed", "failed"]
 
 @dataclass(frozen=True)
 class LastSession:
-    """A unit's NEWEST wake's state, as its rows say (the module docstring's
-    state machine): `running` (OPEN), `closed`, or `failed` (FAILED or
-    EXPIRED). `started_at_ms` is the wake row's own `recorded_at` (the clock
-    the timeout runs on, whether or not a session row was ever written);
-    `outcome` is the outcome row's value, None when there is none. None as a
-    whole: the newest wake is untracked."""
+    """Time out from the wake's own timestamp even without a session row. A missing outcome can
+    mean expiry. A missing state means the wake was untracked.
+    """
 
     state: SessionState
     started_at_ms: int
@@ -504,11 +380,9 @@ def wake_state(
     *, tracked: bool, recorded_at_ms: int, outcome: str | None,
     outcome_at_ms: int | None, stale_before_ms: int | None, cause: str | None = None,
 ) -> LastSession | None:
-    """ONE wake's state from its rows: the rule both `StimulusStore`
-    implementations apply (the SQL store spells it as a predicate in
-    `nora.infra.sql.stimuli._failed_wake`, bound to this by the contract
-    suite). `stale_before_ms` None: the reader tracks no sessions, so a wake
-    with no outcome row is a plain watermark."""
+    """Derive one wake state across stores. A None timeout cutoff disables tracking and leaves
+    an outcome-free wake as a watermark.
+    """
     if outcome is not None:
         return LastSession(
             state="closed" if outcome == "closed" else "failed",
@@ -527,15 +401,9 @@ def wake_state(
 
 @dataclass(frozen=True)
 class UnitView:
-    """What one tick reads for one unit: its pending stimuli (due, not
-    consumed, ascending id), when its rooms last saw a person's item, and its
-    newest wake in this mode.
-
-    `mark` is the watermark: the newest wake that did not fail or expire
-    (None: derive it from `last_wake`, the pre-session behaviour).
-    `last_session` is the newest wake's state, `tracked` and `live` the
-    reader's (see the module docstring); `carry` maps a stimulus id a closed
-    wake returned to the next agenda onto its strike."""
+    """Unit snapshot for a single decision, including pending work and strikes on items returned
+    to the next agenda.
+    """
 
     unit: str
     pending: tuple[Stimulus, ...]
@@ -550,21 +418,14 @@ class UnitView:
     #: a `closed` one (`failure_streak`); a `cancelled` or still-open wake
     #: neither counts nor ends it. 0 for an untracked reader.
     failures: int = 0
-    #: How many of that streak's failures were `agenda` failures (an `infra`
-    #: one, a `cancelled` or an open wake neither counts nor ends this run; a
-    #: `closed` wake ends it). ONLY this feeds the strike (DEC-244).
+    #: Only proven agenda failures contribute strikes because outages cannot establish bad
+    #: input.
     agenda_failures: int = 0
-    #: The watermark the newest AGENDA-failed wake of the run would have set:
-    #: what those wakes claimed, so what is struck at `max_consecutive_failures`
-    #: is exactly what they read and never a stimulus that arrived since, nor
-    #: one only an infrastructure-failed wake claimed.
+    #: Keep the failed claim range with its watermark so later arrivals cannot inherit strikes
+    #: for unseen work.
     failed_mark: Watermark | None = None
-    #: Stimulus kinds that stay pending but neither wake the unit nor are
-    #: claimed by any wake (DEC-245): a `time` stimulus, while no skill
-    #: ships for the `time` agenda kind, is a floor the session would be handed
-    #: and could do nothing with. Pending ones (raised before the gate, or by an
-    #: earlier deploy) are listed as unclaimed by every wake, so they are never
-    #: consumed unseen and act again the moment the kind is ready.
+    #: Leave unsupported kinds pending and unclaimed because a session without the skill cannot
+    #: consume them.
     inert_kinds: frozenset[str] = frozenset()
 
     @property
@@ -592,13 +453,9 @@ class Verdict:
 
 
 def failure_streak(newest_first: Iterable[LastSession | None]) -> int:
-    """Consecutive FAILED wakes, from the newest back: the ONE rule both
-    `StimulusStore` implementations apply to their wake states (the contract
-    suite holds them together). A `failed` state (outcome `failed`/`timeout`,
-    or expired with none) counts; a `cancelled` outcome is a shutdown, not a
-    session that went wrong, and a `running` wake has not ended: neither counts
-    and neither ends the run. A `closed` wake, or a wake with no state (an
-    untracked one), ends it."""
+    """Count failures newest first. Skip open or cancelled wakes and stop at closed or untracked
+    ones.
+    """
     n = 0
     for state in newest_first:
         if state is None or state.state == "closed":
@@ -610,9 +467,9 @@ def failure_streak(newest_first: Iterable[LastSession | None]) -> int:
 
 
 def agenda_failure_streak(newest_first: Iterable[LastSession | None]) -> int:
-    """Consecutive `agenda`-caused failures, from the newest back: `failure_streak`
-    with one more transparency, an `infra` failure (an outage says nothing about
-    the agenda). Only this run strikes (DEC-244)."""
+    """Skip infrastructure failures when counting agenda strikes because outages neither prove
+    nor clear a bad agenda.
+    """
     n = 0
     for state in newest_first:
         if state is None or state.state == "closed":
@@ -626,10 +483,9 @@ def agenda_failure_streak(newest_first: Iterable[LastSession | None]) -> int:
 def failure_run(
     newest_first: Iterable[tuple[WakeRow, LastSession | None]],
 ) -> tuple[int, int, Watermark | None]:
-    """`(failure_streak, agenda_failure_streak, the watermark of the newest
-    AGENDA-failed wake in that run)` from a unit's wakes with their states,
-    newest first: what both stores put on `UnitView.failures`,
-    `.agenda_failures` and `.failed_mark`."""
+    """Derive both failure streaks and the failed watermark together from the same newest-first
+    snapshot.
+    """
     pairs = list(newest_first)
     n = failure_streak(state for _, state in pairs)
     agenda = agenda_failure_streak(state for _, state in pairs)
@@ -672,20 +528,15 @@ def in_flight(last_wake: WakeRow | None, policy: WakePolicy, now_ms: int) -> boo
 
 
 def unit_in_flight(view: UnitView, policy: WakePolicy, now_ms: int) -> bool:
-    """Single-flight's question. Untracked (no hook, a test's evaluator): the
-    `session_seconds` assumption.
-    Tracked: the newest wake is OPEN (no outcome row, younger than
-    `session_timeout_seconds`), or (`live`) its task is alive in this
-    process."""
+    """Suppress overlapping sessions while the recorded wake is open or its task remains alive
+    locally.
+    """
     if not view.tracked:
         return in_flight(view.last_wake, policy, now_ms)
     if view.live:
         return True
-    # The view's state already applied the timeout (`wake_state`, with the
-    # reader's `stale_before_ms`). A second clock comparison here would open
-    # a gap at its boundary: a wake the view still claims (its range under
-    # the watermark) read as not in flight, so a new wake could be decided
-    # over a range that expires a moment later.
+    # Trust the view's timeout decision because recomputing at a boundary can disagree with its
+    # watermark.
     session = view.last_session
     return session is not None and session.state == "running"
 
@@ -720,14 +571,7 @@ def _backing_off(view: UnitView, policy: WakePolicy, now_ms: int) -> bool:
 
 
 def _strong_pending(view: UnitView, stimuli: list[Stimulus]) -> bool:
-    """Whether any of `stimuli` carries a cue that trips `strong cue` NOW.
-
-    Right after a `strong_cue` wake whose session ran (the unit's newest wake, a
-    durable row, so this survives a restart; a failed one re-pended its
-    stimuli and does not count) only `REARMING_CUES` count: a date or time said
-    again in the conversation that just woke a session waits for `settled`,
-    `max age` or `batch`, and never cuts a cooldown. Any other newest reason
-    lifts it."""
+    """Restrict immediate repeats to rearming cues using the last nonfailed wake across restarts."""
     last = view.last_wake
     session = view.last_session
     # A strong-cue wake whose session FAILED, timed out or was cancelled (a
@@ -740,12 +584,7 @@ def _strong_pending(view: UnitView, stimuli: list[Stimulus]) -> bool:
 
 
 def _trigger(view: UnitView, policy: WakePolicy, now_ms: int) -> WakeReason | None:
-    """The FIRST of the triggers that holds, in the table's order.
-
-    Only stimuli that may wake count (`waits` False): a reply to Nora inside
-    `reply_quiet_seconds` rides the next wake and never starts one. Quiet is
-    measured from the unit's newest person-authored item, `waits` ones
-    included: a room still replying to her is not a quiet room."""
+    """Waiting replies reset quiet but cannot trigger a wake. Take the first eligible trigger."""
     eligible = [s for s in view.pending if can_wake(s, view)]
     if not eligible:
         return None
@@ -756,11 +595,8 @@ def _trigger(view: UnitView, policy: WakePolicy, now_ms: int) -> WakeReason | No
     def quiet_for(seconds: float) -> bool:
         return quiet_ms is None or quiet_ms >= seconds * 1000
 
-    # `settled` and `strong cue` are about a ROOM going quiet after people
-    # said something, so they count observed items only. A pending `time` or
-    # `self` stimulus has its own row in the table; letting it read as
-    # `settled` in a quiet unit would record every 07:00 floor under the
-    # wrong reason. A `rollup` stimulus is not `eligible` at all (DEC-279).
+    # Require human activity for room quiet because scheduled floors otherwise look like settled
+    # conversations.
     observed = [s for s in eligible if s.kind in _OBSERVED]
     if observed and quiet_for(policy.quiet_seconds):
         return "settled"
@@ -779,14 +615,9 @@ def _trigger(view: UnitView, policy: WakePolicy, now_ms: int) -> WakeReason | No
 
 
 def decide(view: UnitView, policy: WakePolicy, now_ms: int) -> Verdict:
-    """Whether `view`'s unit wakes at `now_ms`, and why, before the
-    cross-unit concurrency bound (the evaluator applies that one).
-
-    The brakes, in code: single-flight per unit; a cooldown after
-    each session that ONE strong cue may cut — «once» read as: a wake that
-    cut a cooldown leaves a cooldown nothing can cut, so two strong cues in a
-    row cannot chain past it. After a `strong_cue` wake a bare date or time
-    is no strong cue at all (`_strong_pending`), so it cuts nothing."""
+    """Apply cooldown before trigger selection so consecutive strong cues cannot bypass it.
+    Restrict repeated strong wakes until rearmed.
+    """
     reason = _trigger(view, policy, now_ms)
     if reason is None:
         return Verdict()
@@ -814,39 +645,29 @@ def decide(view: UnitView, policy: WakePolicy, now_ms: int) -> Verdict:
     return Verdict(
         reason=reason,
         cut_cooldown=cut,
-        # NEVER BELOW the watermark it read. A `self`/`time` stimulus can be
-        # pending with an id older than stimuli an earlier wake consumed
-        # (appended at 15:00, due at 19:40); a wake that consumed only it and
-        # set the watermark to its id would re-open every stimulus between,
-        # resurrecting them as pending.
+        # Never lower the watermark because claiming an older timed item would reopen
+        # intervening work.
         through_stimulus_id=through,
         stimulus_count=len(claimed),
         eligible_count=len(eligible),
         oldest_pending_ms=min(s.pending_since_ms for s in eligible),
         claimed_ids=frozenset(taken),
-        # What the wake showed and did NOT take, under its `through`: the
-        # early-door list (`stimulus_claim` keeps them pending regardless —
-        # this names what a reader may re-offer before they are due). Bounded
-        # like the view: prior `unclaimed` ids the side door re-offered are in
-        # `view.pending` already; ones it did not show simply wait in their
-        # claim-free state, and carrying them forward by name is exactly the
-        # enumeration the claims table exists to remove.
+        # Name only visible unclaimed items for early reconsideration because unseen items
+        # remain pending without a claim.
         unclaimed_ids=tuple(sorted(
             {s.id for s in view.pending if s.id not in taken and s.id <= through}
         )),
     )
 
 
-#: The wake reasons that are about ONE kind of stimulus (DEC-245):
-#: a `time` or `self` wake claims only stimuli of that kind, and the kinds that
-#: ride along (DEC-279).
+#: Time and self wakes claim only their own kind and passive companions.
 _OWN_KIND_REASONS: frozenset[str] = frozenset({"time", "self"})
 
 
 def can_wake(stimulus: Stimulus, view: UnitView) -> bool:
-    """Whether `stimulus` may start a wake: not a reply that `waits`, not of an
-    inert kind and not of a kind that only rides along (DEC-279). Every
-    reader of «what could wake this unit» (`decide`, the age gauge) asks this."""
+    """Exclude waiting replies, disabled kinds and passive items so age metrics track only work
+    capable of triggering a wake.
+    """
     return (
         not stimulus.waits
         and stimulus.kind not in view.inert_kinds
@@ -855,16 +676,9 @@ def can_wake(stimulus: Stimulus, view: UnitView) -> bool:
 
 
 def claim(view: UnitView, reason: WakeReason) -> list[Stimulus]:
-    """The pending stimuli a wake for `reason` takes (DEC-245, DEC-279).
-
-    `settled`, `strong_cue`, `batch` and `max_age` are about the pile or the
-    room, so they take every pending stimulus. `time` and `self` are about one
-    kind of stimulus: they take THAT kind, and a room's messages stay pending
-    until they satisfy `settled` or `strong_cue` themselves. Every wake also
-    takes the pending stimuli that ride along (`RIDES_ALONG`, a Rollup's), so
-    a `time` floor is what bounds how long one waits. The stimuli left over are
-    recorded on the wake (`NewWake.unclaimed_ids`) so the watermark never passes
-    them: the claim is a SET, and no stimulus is lost or processed twice."""
+    """Claim all pending work for room-wide triggers. Targeted wakes take their kind plus
+    passive items so unrelated work remains pending.
+    """
     live = [s for s in view.pending if s.kind not in view.inert_kinds]
     if reason in _OWN_KIND_REASONS:
         return [

@@ -1,40 +1,5 @@
-"""The authored framing text around the blocks: ONE place, typed builders.
-
-A context block says what it is in its own opening tag (`nora.domain.blocks`).
-Around the blocks Nora's own code also says things in plain sentences: why a
-fire turn is happening and what is asked of her, who tagged her under an
-Instagram post, what time it is, how the turn opens and ends. They are not
-blocks, because a `ContextBlock` cannot render without an opening tag and giving
-these one would change what the model reads; they are typed, not XML. One place
-stops each call site escaping its own values its own way, and stops another
-being written inline.
-
-**One builder per piece of text, one function for every value that enters it.**
-A builder is a frozen dataclass whose fields are the inputs, typed, and whose
-`render()` returns the text. Every person- or store-controlled value enters the
-text through `_put`, and `_put` is the only function here that calls `escape`.
-How a value enters is NAMED at the call, one of four, so a reviewer reads the
-policy off the line and the architecture test pins every non-default one
-(`tests/architecture/test_framing_is_one_typed_place.py`):
-
-* `"escaped"`: R-13's escape (`nora.domain.prompt.escape`), the default;
-* `"carried"`: the text is the BODY of a block that escapes it once itself
-  (the floor escapes `<tag_message>`), so escaping it here would
-  escape it twice. Formatted as an f-string formats it, so any object goes in;
-* `"joined"`: `"carried"` for a text that master joined with `str.join`, which
-  REFUSES a non-str with a `TypeError`. A reminder's text is one: a turn whose
-  row held a `None` failed closed, and must still;
-* `"system"`: computed by code from the clock, the zone database or a number,
-  or the output of another builder; no person authored it.
-
-There is no fifth way. Nothing reaches the model unescaped except what a
-block escapes for itself or what code, not a person, computed.
-
-**Byte-exact.** `tests/unit/test_headers_goldens.py` holds the rendered bytes.
-Changing a word is a model-visible change and needs the eval suite.
-
-`FIRE_HEADERS` is the table: every kind of fire `Event` has exactly one header
-builder in it, and `FRAMING` lists every builder this module declares.
+"""Typed builders frame the context blocks. Keep framing outside tagged blocks because adding an
+opening tag changes the model input.
 """
 
 from __future__ import annotations
@@ -54,12 +19,7 @@ Entry = Literal["escaped", "carried", "joined", "system"]
 
 
 def _put(value: object, how: Entry = "escaped") -> str:
-    """The ONE function a value passes through to enter authored text.
-
-    `"escaped"` is `nora.domain.prompt.escape`: `& < >` and the control
-    characters XML cannot carry. The other three leave the bytes as they are and
-    differ in what they say about why (see the module docstring); `"joined"`
-    also refuses a non-str, as `str.join` did where this text used to be built."""
+    """Escape XML-unsafe input unless its provenance explicitly permits verbatim rendering."""
     if how == "escaped":
         return escape(value)
     if how == "joined" and not isinstance(value, str):
@@ -68,12 +28,7 @@ def _put(value: object, how: Entry = "escaped") -> str:
 
 
 def _figure(value: float, spec: str = "") -> str:
-    """A number as text. A number carries no markup and no person's words; this
-    is the one way one enters authored text, so it is a call like any other, and
-    a string cannot be smuggled in past the placeholder check through it: with no
-    format spec anything but a number is refused, and with `".2f"` (the only spec
-    used) `format` itself refuses a string, with the `ValueError` the f-string it
-    replaced raised."""
+    """Refuse nonnumbers without a format spec. With .2f, format itself rejects strings."""
     if not spec and not isinstance(value, (int, float)):
         raise TypeError(f"a number is expected, not {type(value).__name__}")
     return format(value, spec)
@@ -96,9 +51,7 @@ def stamp(moment: datetime) -> str:
 
 
 def _name(person: PersonRef | None) -> str:
-    """The name a header says, escaped. A header's `tagger` is typed optional
-    because `Event.header` is one callable type for every occasion; an occasion
-    nobody asked for renders an empty name, as it always did."""
+    """Escape the tagger's name or leave it blank for occasions without a requester."""
     return _put(person.name if person is not None else "")
 
 
@@ -107,21 +60,8 @@ def _name(person: PersonRef | None) -> str:
 
 @dataclass(frozen=True)
 class ProactiveHeader:
-    """The situation paragraph for a proactive act turn (DEC-162).
-
-    Same opening shape as every fire header — nobody called her, and that is not
-    why this turn is happening — with the reason clause that is true here and
-    nowhere else: SHE decided, earlier, that this was worth raising at about this
-    time. The right to decline is stated here, and only here: what a turn is
-    belongs with the turn. The base rate («most turns like this one end that
-    way») is stated here too.
-
-    Times are stamped with `stamp` — the reader's own zone, never UTC. The
-    note title is escaped like every other value a prompt carries (R-13); it
-    was model-chosen and code-resolved.
-
-    The note title and the earlier intention explain why the turn opened.
-    The transcript and graph context inform whether it is still worth speaking.
+    """Introduce a proactive turn and its usual silent outcome. Permission to decline belongs to
+    the occasion.
     """
 
     rows: tuple[Reminder, ...]
@@ -186,9 +126,9 @@ class ComputeHeader:
 
 @dataclass(frozen=True)
 class RelayHeader:
-    """The situation paragraph for a message somebody asked to be passed into
-    this room (DEC-105). It names the REQUESTER and the platform the request came
-    from, both of the factory's own arguments, and ignores the turn's tagger."""
+    """Attribute relayed requests to the original requester and platform because the current
+    tagger may differ.
+    """
 
     requester: PersonRef
     from_platform: str
@@ -228,12 +168,8 @@ class LostJobHeader:
 
 @dataclass(frozen=True)
 class ParticipationHeader:
-    """The situation paragraph for a participation turn.
-
-    A closed conversation window offers the floor without a new direct call.
-    It may close on quiet or volume; earlier calls in the transcript remain real.
-    The right to decline it is stated HERE, and only here: what a turn
-    is belongs with the turn, and the header is the sentence she reads first.
+    """Offer a speaking opportunity when quiet or volume closes a window. Earlier calls still
+    count, but the opportunity itself can be declined.
     """
 
     def render(self) -> str:
@@ -248,10 +184,7 @@ class ParticipationHeader:
         )
 
 
-#: kind of fire `Event` -> the ONE builder of its header. A kind absent from here
-#: has no header, and `tests/architecture/test_framing_is_one_typed_place.py`
-#: refuses an `Event` of a kind that is not in it, a kind built twice, and a
-#: header written inline at the construction site.
+#: Each fire event kind needs exactly one header builder. An unlisted kind has no header.
 FIRE_HEADERS: Mapping[str, type[Header]] = {
     "proactive": ProactiveHeader,
     "compute": ComputeHeader,
@@ -266,12 +199,9 @@ FIRE_HEADERS: Mapping[str, type[Header]] = {
 
 @dataclass(frozen=True)
 class RequestBody:
-    """The due rows' OWN sentence(s), joined, as the words put to her: what was
-    asked, in the asker's words, so the decided-at and due-at facts belong in the
-    header, never here.
-    Carried: the floor escapes the body once, in its block. Joined: a
-    text that is not a str raises `TypeError`, as `"\n".join` did, so a row that
-    somehow holds none fails the turn closed instead of putting «None» to her."""
+    """Preserve the asker's words and leave scheduling facts to the header. The enclosing block
+    owns escaping.
+    """
 
     texts: tuple[str, ...]
 
@@ -281,10 +211,9 @@ class RequestBody:
 
 @dataclass(frozen=True)
 class ComputeBody:
-    """What a finished job puts to her, whatever worker ran it: what was asked, then what
-    came back (the worker's report, falling back to its summary, and the documents code read
-    back) or why it failed. A document id that did not read back is named missing and carries
-    no link (R-100). Carried: every value is escaped once, by the `<tag_message>` block."""
+    """Present the request and job result together. Mark unreadable documents missing and omit
+    their links. The enclosing block escapes values once.
+    """
 
     task: str
     result: JobResult
@@ -348,14 +277,8 @@ class LostJobBody:
 
 # ---- the tag prefill: header message, clock, closing line --------------------
 
-#: The opening paragraph of `<context_header>` for a TAG: the situation, in the
-#: model's own terms. Every clause of it is FALSE on a heartbeat fire turn (nobody
-#: called her, and that is not why the turn is happening), so it is a named
-#: default rather than a literal inside `ContextHeader`: the fire path passes its
-#: own (`FIRE_HEADERS`), and the blocks and every escaping rule in
-#: `nora.agent.prefill` are shared rather than copied. R-13/R-13b escaping is
-#: pinned to the engagement floor by two named acceptance tests, and a second prefill
-#: rendering the same transcript would sit outside both.
+#: Only tag turns use this opening because nobody called Nora on a fire turn. Share prefill so
+#: the same escaping checks cover both paths.
 TAG_HEADER = (
     "You are in a group chat you have been reading all along. You do not "
     "speak unless somebody calls you, and somebody just did — that is why "
@@ -366,11 +289,7 @@ TAG_HEADER = (
 #: reading calls for a reply.
 CLOSING_LINE = "Understood. I'll read the conversation as myself."
 
-#: The body of `<spoken_turn>`: rendered only
-#: when the message she is answering was spoken in a voice channel. The SITUATION,
-#: not a rule list: what she is reading and where the reply goes. What follows
-#: from it (no link read aloud, no list, no GIF, short) is hers to infer; telling
-#: a model what it is reading works better than telling it what to do.
+#: Describe the spoken message and where the reply goes so Nora can infer how to respond.
 SPOKEN_TURN = (
     "This message was spoken aloud in the voice channel and reached you as a "
     "transcript. Your reply will be said aloud there by a voice: heard once, "
@@ -380,16 +299,8 @@ SPOKEN_TURN = (
 
 @dataclass(frozen=True)
 class ContextHeader:
-    """The body of `<context_header>`: how this turn works, told to the model in
-    its own terms. `situation` is the paragraph a header builder rendered (or
-    `TAG_HEADER`) and is the only part that differs between audiences; everything
-    after it describes the blocks in front of her.
-
-    **Deliberately free of anything that changes between tags**: this block is the
-    head of the prompt and the provider's prefix cache matches on exact bytes, so
-    the first byte that differs from the last request ends the hit for everything
-    after it. The clock is `ClockLine`, which leads the volatile message instead
-    (`nora.agent.prefill._context_header` carries the cache measurements).
+    """Only the opening varies by audience. Put the clock in the volatile message because the
+    first changed byte ends the provider's prefix cache hit.
     """
 
     situation: str
@@ -407,10 +318,9 @@ class ContextHeader:
 
 @dataclass(frozen=True)
 class ClockLine:
-    """The current local time, stated plainly, as the first line of the volatile
-    message. `stated` is `nora.agent.clock.state_time` of the instant, the same
-    formatter the `clock_read` tool answers with, so a mid-turn `clock_read()` states exactly
-    this line's facts."""
+    """State local time using the clock tool's formatter so the volatile message and a mid-turn
+    read agree.
+    """
 
     stated: str
 
@@ -427,23 +337,8 @@ def _utc_minute(moment: datetime) -> str:
 
 @dataclass(frozen=True)
 class SummonsHead:
-    """What she is reading, in our own sentences: the first line of the summons'
-    prompt, outside every block (a block cannot render without an opening tag).
-
-    `now` prints its own digits under a literal `UTC`, whatever zone it carries:
-    the summons' context is built from a UTC clock, and a zone-aware non-UTC `now`
-    would be mislabelled (pinned by the goldens, not changed here).
-
-    `summoned_by` is `@username` or `someone`. It is escaped, and escaping it
-    changes no byte for any value that can reach it: a summoner handle is
-    `[A-Za-z0-9._]{1,30}` (`nora.domain.instagram_links.is_handle`, both
-    construction sites filter), and `escape` is the identity on every one of
-    those characters. Escaping it means a path that sets the summoner without
-    that filter cannot inject into the first line.
-
-    `max_chars` is the reply's hard limit (`PUBLIC_REPLY_MAX_CHARS`), stated as
-    a fact about this turn: a reply over it is refused whole as `too_long`, and
-    the doctrine names no number.
+    """Frame the summons outside the blocks. Supply UTC because the header labels the instant as
+    UTC. Escape the attributed username.
     """
 
     now: datetime

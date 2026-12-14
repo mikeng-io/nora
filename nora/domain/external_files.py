@@ -1,50 +1,5 @@
-"""External files: a shared file link becomes a handle.
-
-A link somebody posts to a file Nora could open (a Google Doc, Sheet, Slides
-deck or Drive file) is RECOGNISED, never fetched: this module turns the URL
-into an `ExternalFileRef` (the provider, the provider's file id, the URL as
-posted and, for an older "anyone with the link" file, its resource key) with
-no network call. Ingest stores the refs beside the message
-(`messages.external_files_json`); the body stays verbatim, because Postgres is
-the record.
-
-**What a model reads is rendered, in place.** `render_file_links` replaces
-each recognised URL with a LINK handle, `[Google Doc link c41d09]`: words
-naming what the URL says it points to, then six hex characters of
-`sha256("<provider>:<file_id>")`. It says «link», never «file», because Nora
-holds no file, only the link. The words come from the URL alone (`/document/` is a
-Doc), from one table per provider (`_GOOGLE_LABELS`), so a second provider
-brings its own. So the provider's file id (a key-shaped string R-18 keeps out
-of replies) never reaches a prompt and the link cannot be echoed. The same
-file posted twice is the same code. Unlike an attachment's placeholder, which
-is appended after the text, the handle stands where the link was. The render
-works from the TEXT, not from the stored refs, so a row
-written before refs were stored renders the same way (migration
-`0104_external_files` backfills those rows' refs too, so the code resolves).
-
-**Never cached.** A linked file is live and changes
-over time, unlike an attachment, so nothing fetched through a link is kept:
-not content, text, bytes or metadata. Ingest keeps the parsed ref only, every
-open fetches fresh, and the code hashes `provider:file_id`, never content.
-`tests/architecture/test_external_files_are_never_cached.py` enforces it.
-
-**Why the recognisers live in the domain, vendor names and all.** The render
-has to run inside `nora.domain.blocks.render_rows`/`render_elements`, the
-bottom layer every transcript goes through, so whatever it calls must sit at
-that layer; `nora.infra` cannot be imported from here. `instagram_links` and
-`linkedin_links` are the precedent: a pure URL parser shared by every reader
-of the URL, in the domain, standard library only. The provider ADAPTERS
-(describe, read, fetch_bytes) stay in `nora/infra/external_files/` and
-call `recognise` from here; nothing above them names a vendor except the
-`provider` string a ref carries.
-
-**The host is an exact match**, never a suffix (`docs.google.com.evil.x` and
-`evil-google.com` are refused); a port, credentials in the netloc or a scheme
-other than http(s) refuse the link. A file id is Google's own alphabet
-(letters, digits, `-`, `_`) and at least `_MIN_ID_CHARS` long, which also
-refuses a published-to-web `/d/e/<id>/pub` link (its id is not a Drive id).
-A folder link is not a file and is not recognised: it stays an ordinary
-link.
+"""Keep posted URLs verbatim in storage. Replace recognized links with handles wherever a model
+reads them so file ids remain private.
 """
 
 from __future__ import annotations
@@ -123,22 +78,18 @@ class FilePart:
 
 @dataclass(frozen=True)
 class FileBytes:
-    """A file's bytes, fetched afresh for a copy to her computer, and
-    `media_type`, the IANA type of THOSE bytes: a native document,
-    spreadsheet or presentation is exported to its office format (docx, xlsx,
-    pptx), so its type is the export's, never the provider's own."""
+    """Fresh file bytes for a workspace copy. Native documents use their export MIME type
+    because conversion changes the format.
+    """
 
     data: bytes
     media_type: str
 
 
 class ExternalFileError(Exception):
-    """The one exception an `ExternalFilesSource` raises. `status` is the
-    house vocabulary the open tool answers with: `refused` (not shared
-    with her, or too large to read as text), `nothing_found` (deleted, or no
-    such file) or `unavailable` (the provider could not be asked: no
-    account, a revoked token, a transport failure). Never `ok`. `kind` is the
-    file's kind when the refusal knows it (`NOT_ACCEPTED`), else None."""
+    """Report refusal, absence and provider failure separately. Include the file kind only when
+    known.
+    """
 
     def __init__(
         self, status: Literal["refused", "nothing_found", "unavailable"], reason: str,
@@ -209,8 +160,7 @@ def _id_in(raw: str) -> str | None:
 
 
 def _strip_prefixes(segments: list[str], at: int) -> list[str]:
-    """Drop a multi-account `u/<n>` pair, or a legacy Workspace `a/<domain>`
-    pair, at `at` (`/document/u/1/d/<id>`, `/a/example.com/document/d/<id>`)."""
+    """Strip account or Workspace routing segments before matching the file path."""
     if len(segments) > at + 1 and (
         (segments[at] == "u" and _ACCOUNT_RE.fullmatch(segments[at + 1]))
         or segments[at] == "a"
@@ -227,8 +177,7 @@ def _query_id(query: dict[str, list[str]]) -> str | None:
 def _google_file_id(
     host: str, path: str, query: dict[str, list[str]],
 ) -> tuple[str, str] | None:
-    """`(label key, file id)`, or None. Path words compare case-blind; the id
-    keeps its case."""
+    """Match path words case-insensitively but preserve the case-sensitive file id."""
     raw = [s for s in path.split("/") if s]
     low = [s.lower() for s in raw]
     if host == "drive.usercontent.google.com":
@@ -300,10 +249,7 @@ _LINK_HANDLE_RE = re.compile(
 
 
 def link_handles_in(text: str) -> tuple[tuple[str, str], ...]:
-    """`(label, handle)` for every link handle in rendered text, in order: the
-    reader's half of `render_handle`, `nora.domain.media.placeholders_in`'s
-    shape over the multi-word link labels. `handle_hex` reads any one of them
-    (`[Google Doc link c41d09]` -> `c41d09`) without a change."""
+    """Read rendered file labels and handles in order, including multi-word labels."""
     return tuple((m.group(1), m.group(2)) for m in _LINK_HANDLE_RE.finditer(text))
 
 
@@ -315,11 +261,9 @@ _QUOTED_HANDLE_RE = re.compile(
 
 
 def quoted_handle_code(text: str) -> str | None:
-    """The code of a link handle a model passed back as a tool argument, with
-    or without its brackets (`[Google Doc link c41d09]`, `Google Doc link
-    c41d09`), or `None`. A handle is never a URL, so a fetcher that gets one
-    points at `file_fetch` instead of asking for "the actual URL" the model
-    was never shown."""
+    """Accept bare or bracketed handle codes so callers can route them to file_fetch without
+    requesting a URL the model never saw.
+    """
     m = _QUOTED_HANDLE_RE.fullmatch(text.strip())
     if m:
         return m.group(1).lower()
@@ -330,12 +274,7 @@ _CODE_SEGMENT = re.compile(r"[0-9a-fA-F]{" + str(HANDLE_CHARS) + r"}")
 
 
 def _code_in_made_up_link(text: str) -> str | None:
-    """The code in a provider link the MODEL built around a handle's code
-    (`https://drive.google.com/file/d/491db6`), or `None`. Shown
-    `[Google Drive link 491db6]`, a model may read the code as the file id,
-    build the URL and send it to `web_fetch` or `file_fetch(link=...)`. A real file id is at
-    least `_MIN_ID_CHARS` long, so a link `recognise` accepts is never read
-    here, and exactly one six-hex segment is required."""
+    """Recover one six-hex placeholder without matching a real file id."""
     try:
         parts = urlsplit(text if "://" in text else f"https://{text}")
         host = (parts.hostname or "").lower()
@@ -366,15 +305,9 @@ _EMBEDDED_SCHEME = re.compile(r"https?(?::|%3A)(?://|%2F%2F)", re.IGNORECASE)
 
 
 def _inner_urls(url: str) -> list[str]:
-    """The URLs a wrapper carries: every query value (percent-decoded by
-    `parse_qs`) and every tail that starts at an embedded scheme, raw or
-    percent-encoded. Google's `/url?q=`, Outlook SafeLinks' `?url=`,
-    Facebook's `l.php?u=`, a `?next=` and a path-embedded link all reduce to
-    one of these, so no wrapper is named."""
-    # Bounded: at most `_NEST_FANOUT` candidates per level, taken lazily, so a
-    # crafted URL with thousands of embedded schemes costs a fixed number of
-    # parses. # ponytail: a link hidden behind more than that many decoys is
-    # not unwrapped; the poster chose to hide it.
+    """Inspect decoded query values and paths because wrapper parameter names vary."""
+    # Bound candidates per level to cap parsing work on crafted URLs. A link beyond that many
+    # decoys stays hidden.
     out: list[str] = []
     text = url if "://" in url else f"https://{url}"
     try:
@@ -408,33 +341,16 @@ def _recognise(url: str, depth: int) -> ExternalFileRef | None:
 
 
 def recognise(url: str) -> ExternalFileRef | None:
-    """The ref one URL names, or None. Pure: no network, never raises.
-
-    A URL that is not itself a file link is looked INSIDE: a file link carried
-    in its query or its tail (a redirect, a SafeLinks wrapper, `?next=`) is
-    the ref, and the WHOLE outer URL is what the render replaces, since the
-    record keeps the body verbatim and a wrapper left standing would carry the
-    file id through to the model."""
+    """Recognize file links without network access. Replace the entire wrapper because its query
+    can expose the embedded file id.
+    """
     return _recognise(url.strip(), 0)
 
 
 # --- Finding links in text --------------------------------------------------
 
-# An ASCII URL run. Two alternatives, because they need different starts:
-#
-# * WITH a scheme it may start anywhere, glued to whatever came before
-#   («link:https://…», «see...https://…», «@https://…», «2https://…»): the
-#   scheme is where it starts, and only an `http` can begin one, so the scan
-#   stays linear.
-# * WITHOUT one it may not start inside a host-like run (`[A-Za-z0-9.-]`), or
-#   `evil-docs.google.com` would match from `docs`. ASCII on purpose: `\w`
-#   would match a CJK character, and in a Cantonese room a link is often
-#   written straight after one («睇下docs.google.com/…»).
-#
-# The run stops at whitespace, at anything outside the URL alphabet (so a CJK
-# character right after the link ends it), and at `<>()[]"'*~` and backtick,
-# so Discord's `<url>`, Markdown's `(url)`, `**url**`, `~~url~~` and «url's»
-# keep their punctuation outside the link.
+# Use ASCII boundaries because Cantonese often touches a URL. Reject bare matches within longer
+# hostnames.
 _URL_RUN = re.compile(
     r"(?:https?://|(?<![A-Za-z0-9.\-]))"
     r"(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::[0-9]+)?/"
@@ -493,9 +409,9 @@ def file_refs_in(text: str | None) -> tuple[ExternalFileRef, ...]:
 
 
 def render_file_links(text: str) -> str:
-    """`text` with every recognised file link replaced, in place, by its
-    handle: what a MODEL reads. Everything else is left byte for byte. The
-    one function every model-facing renderer calls (R-18)."""
+    """Replace recognized links with handles for model readers, preserving all other text byte
+    for byte.
+    """
     if not text or "google." not in text.lower():
         return text
     out: list[str] = []
@@ -563,11 +479,9 @@ FileCodeStatus = Literal["ok", "nothing_found", "ambiguous", "unavailable"]
 
 @dataclass(frozen=True)
 class FileCodeLookup:
-    """What a code names among ONE room's recorded file links. `ok` is one
-    file, `ambiguous` more than one (refuse with the candidates, never pick),
-    `nothing_found` none, and `unavailable` the record could not be read
-    («I couldn't check», R-27). `truncated` says the row cap cut the read
-    short, so a `nothing_found` then means «not that far back»."""
+    """Resolve a room-local code without guessing among collisions. Distinguish an unreadable
+    record from no match and flag a capped search.
+    """
 
     status: FileCodeStatus
     refs: tuple[ExternalFileRef, ...] = ()
@@ -578,11 +492,9 @@ async def resolve_file_code(
     store: RecordStore, *, code: str, conversation_id: str, now_ms: int,
     days: int = ROOM_MEDIA_DAYS,
 ) -> FileCodeLookup:
-    """The files whose code is `code` among this room's own message rows from
-    the last `days`, newest posting first. Mirrors the media resolver
-    (`room_sightings` + `code_matches`): the conversation is the caller's
-    own, never a model argument, so a code from another room resolves to
-    nothing here. Never raises."""
+    """Search recent messages only in the caller's room because a model-supplied room could
+    resolve another conversation's files.
+    """
     hex_code = handle_hex(code)
     if len(hex_code) < HANDLE_CHARS:
         return FileCodeLookup("nothing_found")
@@ -595,7 +507,7 @@ async def resolve_file_code(
             since_ts=now_ms - days * 86_400_000, limit=ROOM_MEDIA_ROWS + 1,
             as_of_ms=now_ms,
         )
-    except Exception:  # noqa: BLE001 — an unreadable record is `unavailable` (R-27)
+    except Exception:  # noqa: BLE001 — an unreadable record is unavailable
         return FileCodeLookup("unavailable")
     truncated = len(rows) > ROOM_MEDIA_ROWS
     found: dict[tuple[str, str], ExternalFileRef] = {}

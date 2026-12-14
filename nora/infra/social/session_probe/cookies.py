@@ -1,22 +1,5 @@
-"""Read Chrome's cookie jar for the session probe. Values never leave here.
-
-Chrome's `Cookies` SQLite file is copied to a temp path and the COPY is
-opened: Chrome holds it open and writes it live, and opening it in place
-risks a lock or a torn read (and, on a writable open, corruption). The COPY is
-opened read-write so a copied hot journal can roll back; only the copy is ever
-written. If the copy is still torn, the query fails and that is a
-`CookieError`, never a partial jar. The copy is deleted before this module returns.
-
-Decryption is Chrome-on-Linux with no keyring (the norty case, headed Chrome
-under a plain VNC session): a `v10` blob is AES-128-CBC, key =
-PBKDF2-HMAC-SHA1("peanuts", "saltysalt", 1 iteration, 16 bytes), IV = 16
-spaces, PKCS7 padded. Since Chrome 130 the plaintext is prefixed with
-sha256(host_key); it is stripped when present. A `v11` blob (keyring-backed
-key) is refused, not guessed at.
-
-**No cookie value is ever logged or printed** — `ChromeCookie.value` is
-excluded from `repr`, and the only things this module exposes for logging are
-names, lengths, a sha256 prefix and times.
+"""Compare Chrome session state without exposing cookie values. Open only a private copy
+writable so SQLite can recover an interrupted transaction without altering the live database.
 """
 
 from __future__ import annotations
@@ -130,11 +113,8 @@ def read_cookies(db_path: Path, networks: Sequence[Network]) -> list[ChromeCooki
             shutil.copy2(db_path, copy)
             copy.chmod(0o600)
             journal = db_path.with_name(db_path.name + "-journal")
-            # A hot journal copied beside the db lets SQLite roll back a
-            # mid-write copy to its last commit, but only on a READ-WRITE open
-            # (a read-only open cannot roll back: "attempt to write a readonly
-            # database"). The copy is a throwaway in a private 0700 dir, so it
-            # is opened read-write; the original is never opened.
+            # Copy the journal alongside the database before opening because SQLite needs both a
+            # writable copy and the hot journal to roll back.
             if journal.is_file():
                 shutil.copy2(journal, tmpdir / "Cookies-journal")
                 (tmpdir / "Cookies-journal").chmod(0o600)

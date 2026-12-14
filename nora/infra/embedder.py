@@ -1,39 +1,6 @@
-"""The one client for the memory index's embedder: Qwen3-VL-Embedding-2B
-served by llama-server with `--embedding --pooling last` and its projector,
-the `embedder` compose service, run with `-c 2048 -b 2048 -ub 2048 -t 4
--ngl 0 --parallel 1`.
-
-Every prompt comes from `nora.domain.embedder_input`, the formatter the
-bake-off adapter shares, so production embeds exactly what the bake-off
-measured. A vector comes back as `DIMENSIONS` floats, L2-normalised, so a
-cosine and an inner product rank the same.
-
-**Two failures, kept apart** (an ERROR is never a PASS):
-
-- `EmbedderUnavailableError`: the embedder did not answer usefully (refused,
-  timed out, not healthy, an answer that is not one vector of the expected
-  width, or a server that is not serving the configured model). Nothing is
-  known about the input; the caller stops for this tick.
-- `EmbedderRejectedError`: THIS input is at fault. A 4xx; or a 5xx while the
-  server's /health still answers 200, which is how llama-server reports an
-  input it cannot embed ("input is too large", "failed to load image", a
-  media marker it does not know); or image bytes that do not decode. The
-  caller backs that node off and moves on.
-
-Neither ever carries the input: an exception message here names a status
-or a class, never a text, because a message body is room content.
-
-**A text fits the server's batch.** A pooled embedding is one batch, so a
-prompt longer than `-ub` tokens is refused. A text up to `SAFE_TEXT_CHARS`
-characters is sent as it is; a longer one is counted with the server's own
-/tokenize and cut until its prompt fits `TOKEN_BUDGET`.
-
-**An image is decoded here, every time**, by Pillow in a thread, and sent as
-the PNG of its first frame: llama-server's decoder reads no WebP (most
-stickers), and a crafted file must fail HERE, as this node's rejection,
-never inside the shared server. A file claiming more than
-`MAX_DECODE_PIXELS` is refused before it is decoded, and one larger than
-`MAX_SEND_PIXELS` is downscaled first (module constants say why).
+"""Use last-token pooling and normalized vectors so cosine and inner product rank alike. Stop
+the tick on an outage because it says nothing about the input. Back off individual rejections
+and continue. Limit exception text to a status or class because inputs contain room content.
 """
 
 from __future__ import annotations
@@ -77,37 +44,21 @@ DIMENSIONS = 2048
 UBATCH = 2048
 TOKEN_BUDGET = UBATCH - 48
 
-#: A text this long or shorter cannot overflow the budget, so it is sent
-#: without a /tokenize call: the worst measured rate on this tokenizer is
-#: 2.11 tokens a character (3500 rare Hong Kong characters, 7389 tokens;
-#: ordinary Cantonese 1.22, emoji 1.10), and 880 x 2.11 plus the ~40 tokens
-#: of the prompt's own turns is under `TOKEN_BUDGET`.
+#: Skip tokenization below this threshold because 880 characters at 2.11 tokens each plus prompt
+#: overhead fit the budget.
 SAFE_TEXT_CHARS = 880
 
-#: Qwen3-VL merges 2x2 patches of 16 px, so one image token is 32 x 32 px.
-#: 256 tokens' worth (512 x 512 px) is the largest image the bake-off measured
-#: (its 224 photos: 0.18 Mpx median, 0.26 Mpx max), where text -> image recall
-#: was 1.000 at 3.4 s an image. Live, 1920 tokens' worth took about 60 s an
-#: image on 4 threads and peaked the server at 6.5 GiB, past its 4 GiB cap,
-#: so the cap is what was measured, not what the micro-batch could hold.
+#: Each merged token covers 32 by 32 pixels. Cap images at 256 tokens because larger batches can
+#: exceed the server's 4 GiB limit.
 MAX_SEND_PIXELS = 256 * 32 * 32
 #: A file claiming more pixels than this is refused before decoding: a
 #: decompression bomb is a few KB that inflates to gigabytes.
 MAX_DECODE_PIXELS = 64_000_000
 
-#: A search's whole query embedding, inside a turn: every call it
-#: makes (/props, /tokenize, /embedding, /health) shares this one deadline.
-#: A text query takes about 0.4 s on norty's CPU, but the server runs
-#: one request at a time (`--parallel 1`), so a query can wait behind an
-#: image the worker is embedding (about 3.4 s). Ten seconds covers both
-#: twice; past it the search falls back to the lexical seed, never waits the
-#: worker's 120. A per-call timeout would let the three calls take 25 s.
+#: Bound the entire query because tokenization and embedding timeouts can accumulate. Fall back
+#: to lexical search when time runs out.
 QUERY_TIMEOUT_SECONDS = 10.0
-#: How long a query trusts the last /props that named the configured model,
-#: so a search makes one call, not two. A model swap is an operator's
-#: restart of the `embedder` service; for at most this long after it, a
-#: question may be embedded by the new model and compared with the old one's
-#: vectors, until the worker clears them.
+#: Cache the model check briefly to save a round trip while bounding exposure to model swaps.
 SERVED_MODEL_TTL_SECONDS = 60.0
 
 #: llama.cpp's default multimodal marker, for a server whose /props names none.
@@ -204,16 +155,9 @@ def _as_sendable(data: bytes) -> bytes:
 
 
 class LlamaEmbedder:
-    """llama-server's `/embedding`, one input per call (the bake-off's
-    shape). `base_url` is the compose service (`http://embedder:8080`).
-
-    `query_model_file`, when given, is the GGUF file a QUERY must be embedded
-    by: `embed_query` reads /props first and is unavailable while the server
-    serves any other file, the worker's own rule (`nora.infra.sql.
-    memory_embed`), so a search never compares a question from one model
-    with vectors from another; a match is trusted for
-    `SERVED_MODEL_TTL_SECONDS`. `timeout_seconds` bounds each call, and
-    `query_timeout_seconds` a whole `embed_query`."""
+    """Request one vector at a time. Verify the configured query model before embedding because
+    vectors from different models cannot be compared.
+    """
 
     def __init__(
         self, base_url: str, *, timeout_seconds: float = 120.0,
@@ -289,8 +233,7 @@ class LlamaEmbedder:
         return TextVector(await self._embed({"prompt_string": prompt}), truncated)
 
     async def _fitted(self, text: str, role: str) -> tuple[str, bool]:
-        """`text`'s prompt, cut until it fits `TOKEN_BUDGET` tokens by the
-        server's own count, and whether it was cut."""
+        """Shorten prompts by the server's own token count and report clipping."""
         if len(text) <= SAFE_TEXT_CHARS:
             return text_prompt(text, role), False
         whole = len(text)
@@ -310,9 +253,7 @@ class LlamaEmbedder:
         return text_prompt(text[:SAFE_TEXT_CHARS], role), True
 
     async def _media_marker(self) -> str:
-        """The server's multimodal marker (/props `media_marker`). A server
-        not pinned by LLAMA_MEDIA_MARKER picks one per start; it is read once
-        and read again after any failed image call."""
+        """Refresh after failed image calls because unpinned servers pick a marker per start."""
         if self._marker is None:
             props = await self._call("GET", "/props", None)
             named = props.get("media_marker") if isinstance(props, dict) else None

@@ -1,30 +1,6 @@
-"""A run-scoped bound on model dispatch, fail-closed by construction.
-
-Admission lives at the transport: `_BoundedTransport` wraps the
-`httpx` transport of every client a bounded run can reach — factory
-clients, the judge's direct client, and SDK-owned provider clients
-(`structured.build_structured_model` injects `bounded_http_client`
-into the provider's `client_args`, so the `AsyncOpenAI` the SDK
-builds internally dispatches through it too). Measuring at the wire
-is the point: the transport sees the FINAL request body after every
-SDK transformation — `response_format` schema expansion, `extra_body`
-merges, default params — so the input bound and the output ceiling
-apply to what actually leaves, not to Python-level arguments.
-
-Per attempt, before the inner transport is called: the request count,
-the campaign deadline, the serialized body's byte size against the
-input bound, and the body's declared `max_tokens`/`max_completion_tokens`
-(after every merge) against what the output cap still affords — an
-`extra_body` override cannot enlarge the ceiling because the bound is
-read from the merged body itself. Non-text message shapes and
-non-JSON bodies refuse: the byte bound cannot speak for them.
-
-Reconcile rides the response: non-stream JSON bodies yield `usage`;
-streams are consumed through a wrapped iterator that bounds each
-chunk by the remaining deadline and reconciles the terminal usage
-chunk. Malformed usage remains terminal. An interrupted attempt with a
-known output ceiling is charged its reservation when usage is unavailable.
-Each call's reservation is released exactly once at settlement.
+"""Enforce run limits against the final serialized request because overrides can enlarge it.
+Refuse shapes whose costs cannot be established. HTTP adapters belong outside the domain because
+it cannot import httpx.
 """
 
 from __future__ import annotations
@@ -47,18 +23,8 @@ active_run_budget: ContextVar[RunBudget | None] = ContextVar(
 
 @dataclass
 class RunBudget:
-    """Counts and bounds dispatched model calls for one run.
-
-    `admit` is the ONLY admission, one per HTTP attempt: request count,
-    the final wire bytes against the input bound (the wire's own serialized
-    size — a hard bound on what leaves, NOT a provider-token count;
-    measured tokens reconcile separately and a measured overrun is
-    terminal either way),
-    the post-merge declared output ceiling, and the campaign deadline
-    are all checked before the call reaches the inner transport.
-    `reconcile` lands measured usage with strict nonnegative-int
-    validation. Interrupted attempts can settle at their output ceiling.
-    `finished` reports a terminal refusal or an outstanding reservation.
+    """Admit each HTTP attempt separately using its final bytes so retries and merged request
+    options cannot escape the run budget.
     """
 
     max_requests: int
@@ -85,14 +51,8 @@ class RunBudget:
                 type(self.stop_after_total_tokens) is not int
                 or self.stop_after_total_tokens <= 0):
             raise ValueError("measured token cutoff must be a positive integer")
-        # A strict input-TOKEN bound is a real request — and there is no
-        # authoritative pre-dispatch bound for it: provider-side
-        # template/framing expansion is not measurable without a
-        # tokenizer (none may be invented), so the bounded path refuses
-        # every dispatch rather than pretend a byte count is the token
-        # bound. `max_input_bytes` remains the supported serialized-size
-        # cap; measured tokens still reconcile and a measured overrun
-        # is terminal either way.
+        # Refuse a strict token-bound dispatch without an authoritative tokenizer because byte
+        # size cannot establish token expansion.
         if self.max_input_tokens is not None:
             self._spent_reason = (
                 "run budget: strict input-token bound unsupported — "
@@ -234,11 +194,7 @@ class RunBudget:
             "spent_reason": self._spent_reason,
         }
 
+
 #: The transport/client adapters live in `nora.subject.run_budget_transport`
 #: — `gate_client`, `bounded_http_client` and the httpx layer are not
 #: domain code (the standard-library boundary).
-
-#: The dispatch layer — `gated_create`, `gate_client`,
-#: `bounded_http_client`, `_BoundedTransport`, `_BoundedStream` — lives in
-#: `nora.agent.run_budget_transport` (httpx is not domain; evals reach it
-#: through `nora.subject.run_budget_transport`, a re-export).

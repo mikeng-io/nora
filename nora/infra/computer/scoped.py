@@ -1,16 +1,5 @@
-"""`ScopedComputerdRuntime` — `SandboxRuntime` over per-scope microVMs.
-
-One scope, one VM: `ScopeEndpoints` resolves the scope to its provisioned
-endpoint, a lazily-built `ComputerdRuntime` talks to it, and `/v1/identity`
-verifies the VM that answered is bound to THAT scope before any call runs
-(and again when a connection breaks a cached binding). An unresolvable
-scope, an unreachable endpoint and a scope/instance mismatch all read the
-same way: `unavailable` — there is no shared-VM or other-scope fallback.
-
-`binding(scope)` is the one place client, probe, browser and manager agree
-on an endpoint+instance; every handle the browser manager issues carries the
-instance it was verified against, so a recreated VM (a new instance) makes
-old handles stale instead of silently routing to a replacement.
+"""Route each scope to its own microVM. Pin verified boot identities because old handles must
+expire when a VM is recreated.
 """
 
 from __future__ import annotations
@@ -69,17 +58,9 @@ def _unavailable(reason: str, cls: Callable[..., _R]) -> _R:
 
 
 class ScopedComputerdRuntime:
-    """Satisfies `nora.domain.ports.SandboxRuntime` (duck-typed: the verbs
-    and results match; construction needs the registry).
-
-    Binding is exact: a scope resolves only to its own registry record, the
-    record must carry the host-published `instance`, and `/v1/identity` must
-    answer the SAME scope and the SAME non-empty instance. A VM answering
-    for another scope, an empty or mismatched instance, an unresolvable
-    scope and an unreachable endpoint all read the same way: `unavailable` —
-    there is no shared-VM or other-scope fallback, and an empty registry
-    instance never silently authorizes. A failed verb or a stale identity
-    invalidates the cached binding, so the next call re-verifies."""
+    """Require both the registry's published instance and the guest's identity to agree with the
+    requested scope.
+    """
 
     def __init__(
         self, *, endpoints: ScopeEndpoints, token: str,
@@ -117,11 +98,9 @@ class ScopedComputerdRuntime:
         return body if isinstance(body, dict) else None
 
     async def binding(self, scope: str) -> ScopeBinding | None:
-        """The verified binding for `scope`, or None.
-
-        Re-verifies whenever the cache is cold or the registry's record
-        moved; an endpoint whose identity no longer matches — another
-        scope's answer, a changed or empty instance — is never bound."""
+        """Return None on missing or mismatched identity. Reverify changed bindings before use
+        because a replacement VM can reuse an endpoint.
+        """
         if not isinstance(scope, str) or not scope:
             return None
         try:
@@ -191,11 +170,6 @@ class ScopedComputerdRuntime:
         binding = await self.binding(scope)
         return binding.runtime if binding is not None else None
 
-    # -- the port ---------------------------------------------------------
-    #
-    # Every verb goes through `_call`: a raised error or an `unavailable`
-    # result drops the cached binding, so the next call re-verifies the VM's
-    # identity before it is trusted again.
 
     async def _call(self, scope: str, cls: Callable[..., _R],
                     verb: Callable[[ComputerdRuntime], Awaitable[_R]]) -> _R:
@@ -207,6 +181,7 @@ class ScopedComputerdRuntime:
         except Exception:
             self.invalidate(scope)
             raise
+        # Invalidate failed bindings so the next call verifies VM identity again.
         if getattr(got, "status", None) is SandboxStatus.UNAVAILABLE:
             self.invalidate(scope)
         return got

@@ -173,11 +173,9 @@ class MobilityWrites:
         first_seen_ts: int,
         last_seen_ts: int,
     ) -> int:
-        """UPDATE in place when `place_id` is given — the id is what
-        `presence_stays.place_id`, `presence_occupancy` and
-        `presence_place_rhythm` key off, so it is never churned — else INSERT
-        into the bound build. `kind='unlabeled'` is a stored value, never a
-        deletion under the keep-where-they-go rule: the place is still where the person goes."""
+        """Preserve supplied place ids on update because stays and rhythms reference them. An
+        unlabeled place is a real stored classification.
+        """
         build = self._bound()
         values = {
             "lat": lat,

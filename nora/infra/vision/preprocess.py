@@ -1,35 +1,6 @@
-"""Preprocess media bytes before they reach a vision model (DEC-56 READ half).
-
-A blob's bytes are custody: the encrypted original is what the store holds and
-what an audit reads, and it is NEVER rewritten. This module sits between the
-decrypt and the vision call — the transport layer — producing a smaller,
-model-ready view of the SAME media so the vision request carries fewer bytes
-(and fewer tokens) without touching the stored original.
-
-Why this exists: Signal/Discord routinely deliver 2K/4K stills and large
-clips. Sending those straight to a vision model is waste — the model cannot
-"see" more of a picture than the pixels it is given, and a 4K still costs
-many times the tokens of a 1600px one for the same answer. FFmpeg is not an
-extra dependency: the container and host already ship `/usr/bin/ffmpeg`, so this is a
-subprocess wrapper, not a pip install.
-
-The layer is a pure view-function: bytes in, bytes out. It does not decide
-policy (the per-modality `max_bytes` gates in `[media.describe.*]` still run
-afterwards on the RESULT), it never raises into the loop, and on any failure
-it returns the input unchanged — a preprocess miss degrades to sending the
-original bytes, never to `unavailable`.
-That is deliberate: preprocess is a token-saving optimisation, and R-5 says a
-quiet "couldn't optimise" beats a fabricated failure. An
-unshrinkable input still hits `too_large`.
-
-The failsafe asymmetry is load-bearing: we FORGIVE a failed image/video call
-(the original bytes are valid media), but we never let a "successful" call
-emit something that is no longer the media the user asked about. If ffmpeg
-says it succeeded but the output is empty, that IS a failure signal and we
-fall back — an empty JPEG is not "compressed media", it is a lie.
-
-CLAUDE.md test-seam policy: the subprocess runner is injectable (`runner`
-parameter), like `bridge_server._spawn_opencli`.
+"""Shrink a transient copy for inference so audit bytes remain intact. Fall back to the original
+on failure, including empty output despite ffmpeg success. Apply byte caps afterwards so an
+unshrinkable input still meets the same limit.
 """
 
 from __future__ import annotations
@@ -52,20 +23,12 @@ IMAGE_MAX_DIMENSION = 1600          # longest edge, px
 IMAGE_JPEG_QUALITY = 85             # q85 vs q100: ~4x smaller, no visible diff
 VIDEO_MAX_DIMENSION = 720           # longest edge, px
 VIDEO_FPS_CAP = 24                  # ~1.3x token cut vs 30fps, no motion lost
-# NOT the video read policy; the single-view size for `preprocess_media`, which
-# a non-chunking caller (and every image caller) uses. A single view cuts a
-# clip to its first 120 seconds, so a partial read must never be served as a
-# complete answer (R-5).
-#
-# `cut_video` is the read policy: transient chunks, in order, each through the
-# describer, and a `VideoCut` that SAYS what it did — how long the clip was,
-# how much was read, and whether the chunk ceiling bound.
+# Use the single-view cap only for preprocessing because a clipped preview cannot establish full
+# video coverage.
 VIDEO_MAX_SECONDS = 120             # one view's worth; see `cut_video`
 VIDEO_CRF = 26                      # x264 CRF 26 ≈ visually lossless for sampling
-# The audio track's own encode (DEC-197). Named rather than inherited from
-# ffmpeg's per-container default, so a clip's token cost does not depend on
-# which container it arrived in. AAC 64 kb/s adds ~3.5 % prompt tokens on a
-# 35 s clip.
+# Fix the audio codec and bitrate because container defaults would make input costs depend on
+# the source format.
 VIDEO_AUDIO_CODEC = "aac"
 VIDEO_AUDIO_BITRATE = "64k"
 # Stereo at most. Without it a 7.1 source encodes as eight channels sharing the
@@ -73,10 +36,7 @@ VIDEO_AUDIO_BITRATE = "64k"
 # channel count, like the codec above, would come from the container.
 VIDEO_AUDIO_CHANNELS = "2"
 
-# Chunk geometry. 30 seconds per chunk keeps each model request small, and
-# the ceiling is what turns an unbounded clip into a bounded number of model
-# calls. Both are overridable from `[media.describe.video]`; these are the
-# defaults a config without the keys gets.
+# Keep windows short to bound request size and cap their count to limit total calls.
 VIDEO_CHUNK_SECONDS = 30
 VIDEO_MAX_CHUNKS = 30               # 30 x 30 s = 15 minutes of a clip read in full
 FFPROBE_TIMEOUT_SECONDS = 10.0
@@ -91,13 +51,7 @@ Runner = Callable[[list[str], float, bytes], Awaitable[tuple[int | None, bytes, 
 async def _run(
     args: list[str], timeout_seconds: float, data: bytes
 ) -> tuple[int | None, bytes, bytes]:
-    """One ffmpeg invocation as an argv vector. NEVER a shell. Never raises:
-    a missing binary or a timeout is `(None, b"", b"")`. The media bytes are
-    piped to ffmpeg's stdin (`-i pipe:0`), never written to a temp file.
-    Image inputs take this path; video inputs can not (a container whose moov
-    atom sits at EOF needs a seekable input, which a pipe is not), so video
-    goes through `_run_video` with a scratch file instead.
-    """
+    """Pipe image data to ffmpeg without a shell or scratch file."""
     try:
         proc = await asyncio.create_subprocess_exec(
             *args,
@@ -124,9 +78,7 @@ async def _run(
 
 
 async def _reap(proc: asyncio.subprocess.Process) -> None:
-    """Kill `proc` if it is still running, and wait for it. Safe to call on
-    one that already exited, and shielded, so a second cancellation arriving
-    while it waits cannot leave the process behind."""
+    """Shield reaping because repeated cancellation must not leave a child running."""
     if proc.returncode is None:
         with contextlib.suppress(ProcessLookupError):
             proc.kill()
@@ -136,17 +88,11 @@ async def _reap(proc: asyncio.subprocess.Process) -> None:
 async def _run_video(
     args: list[str], timeout_seconds: float, data: bytes
 ) -> tuple[int | None, bytes, bytes]:
-    """Video variant of `_run`: the input bytes land in a scratch file because
-    a video container is not seekable over a pipe. The scratch file is removed
-    in all paths. The OUTPUT still rides the pipe (fragmented mp4 is written
-    sequentially), so only the input needed the file."""
+    """Use a scratch file because video containers need seekable input. Always remove it."""
     import tempfile
 
-    # ONE outer try owns the scratch file, so it is removed on every path
-    # out: a spawn that fails, a cancellation WHILE spawning, a timeout, a
-    # cancellation during the read, and a second cancellation during the
-    # (shielded) reap, which raises out of `_reap` before anything after it
-    # in the inner `finally` would run.
+    # Own scratch cleanup outside the reap because cancellation can interrupt the inner finally
+    # even when waiting is shielded.
     scratch: str | None = None
     try:
         with tempfile.NamedTemporaryFile(suffix=".input", delete=False) as f:
@@ -198,23 +144,7 @@ def _image_args(media_type: str) -> list[str]:
 def _video_args(
     *, start: float = 0.0, seconds: float = VIDEO_MAX_SECONDS, audio: bool = True,
 ) -> list[str]:
-    """Scale + re-encode one window of a clip to ≤720p, ≤24fps, H.264 CRF 26.
-
-    `-ss` BEFORE `-i` is deliberate: it makes ffmpeg seek the input rather than
-    decode-and-discard everything ahead of the window, which is the difference
-    between a chunk of a ten-minute clip costing a second and costing ten. It
-    is also why `_run_video`'s scratch file matters more here than for a single
-    view — an input seek needs a seekable input, and a pipe is not one.
-
-    The audio track is KEPT (DEC-197), so she can hear a clip as well as see
-    it. A clip with no audio stream still encodes, simply without one — `-c:a`
-    names the codec for a stream that exists and asks for none that does not.
-
-    `audio=False` is the silent encode (`-an`), the FALLBACK
-    (`_encode_window`): a clip whose selected audio track ffmpeg cannot decode
-    fails the audible encode outright, and reads fine with its sound thrown
-    away.
-    """
+    """Put -ss before -i so ffmpeg seeks instead of decoding every preceding frame."""
     return [
         "ffmpeg", "-hide_banner", "-loglevel", "error",
         "-ss", f"{start:.3f}",
@@ -237,13 +167,8 @@ def _video_args(
 
 
 def video_encode_signature() -> str:
-    """Every encode setting a video window is cut with, as one stable string.
-
-    A cached reading is a function of the view the model saw, not only of the
-    bytes: change the resolution, frame cap, CRF or audio encode and the same
-    clip reads differently. This string goes into the reading cache's key
-    (DEC-198), so such a change MISSES instead of serving a reading of a view
-    that no longer exists.
+    """Include every view-changing encode parameter in the cache signature because identical
+    source bytes can yield different model inputs.
     """
     return " ".join(_video_args(start=0.0, seconds=float(VIDEO_CHUNK_SECONDS)))
 
@@ -251,14 +176,7 @@ def video_encode_signature() -> str:
 async def _encode_window(
     run: Runner, *, start: float, seconds: float, budget_seconds: float, data: bytes,
 ) -> tuple[int | None, bytes, bool]:
-    """One window, WITH its audio — and silent if the audible encode fails.
-
-    Keeping the audio track must never cost a clip that is readable
-    without it (DEC-197): a selected audio stream ffmpeg has no decoder for exits
-    non-zero ("Decoding requested, but no decoder found") where `-an` succeeds.
-    So a refused audible encode is retried ONCE without audio — the picture is
-    still worth reading — and only a clip that fails both ways is refused.
-    """
+    """Retry once without audio because a missing decoder need not cost the video."""
     returncode, out, _err = await run(
         _video_args(start=start, seconds=seconds), budget_seconds, data)
     if returncode == 0 and out:
@@ -269,11 +187,8 @@ async def _encode_window(
     )
     returncode, out, _err = await run(
         _video_args(start=start, seconds=seconds, audio=False), budget_seconds, data)
-    # The third value says whether the window kept its SOUND. A silent retry
-    # can succeed after an audible encode that merely timed out, and the
-    # reading of that window is then a reading of the picture alone —
-    # `VideoCut.degraded` carries that forward so it is never cached as the
-    # audible reading its key promises.
+    # Flag silent fallback as degraded because caching it under an audible key would hide
+    # missing speech.
     return returncode, out, False
 
 
@@ -304,12 +219,8 @@ def probe_args() -> list[str]:
 async def probe_duration(
     data: bytes, *, runner: Runner | None = None, timeout_seconds: float | None = None,
 ) -> float | None:
-    """How long this clip is, in seconds, or `None` if that cannot be read.
-
-    `None` is a real answer and not a zero: «I could not measure it» is what
-    makes `cut_video` fall back to a single view and SAY it could not tell
-    whether it read the whole thing, rather than asserting a duration it does
-    not have (R-27 — a wiring gap is `unavailable`, never `nothing_found`).
+    """Return duration in seconds or None because an unreadable duration cannot establish
+    completeness.
     """
     if not data:
         return None
@@ -377,15 +288,8 @@ def frame_args(at_seconds: float) -> list[str]:
 
 @dataclass(frozen=True)
 class VideoWindow:
-    """One transient chunk, WITH the instant it was cut from.
-
-    The start time rides with the bytes rather than being re-derived from a
-    list index: a refused window is DROPPED from the run, so `windows[k]` is
-    not the k-th window of the clip once anything has failed. Deriving the
-    timecode from the position would label everything after a skip with a time
-    it did not come from — a 6-minute clip losing its 1:30 window would render
-    the 3:00 content as `[1:30]`, and Nora would say «at 1:30 he does X» about
-    something at 3:00.
+    """Keep each chunk's actual start because numbering survivors after a failed cut would shift
+    later timecodes.
     """
 
     start_seconds: float
@@ -395,22 +299,9 @@ class VideoWindow:
 
 @dataclass(frozen=True)
 class VideoCut:
-    """What one chunked read of a clip actually covered.
-
-    **Every field exists so the answer can say what it did.** A bounded read is
-    a legitimate policy, but one that records nothing would let a two-minute
-    read of a ten-minute video come back phrased as a description OF the video.
-
-    `duration_seconds` is `None` when ffprobe could not measure the clip. That
-    is NOT the same as a short clip, and `capped` stays False for it: an
-    unmeasurable duration means the read cannot claim completeness either way,
-    and `note()` says exactly that instead of inventing a number.
-
-    `capped` is True only when the CHUNK CEILING bound. **It is not the only
-    way a read comes back short**: ffmpeg refusing a
-    window drops that window from `windows` and shortens `covered_seconds`
-    while `capped` stays False. `note()` therefore keys on `complete`, not on
-    `capped` — `capped` only chooses which sentence.
+    """Record actual coverage because a partial read cannot describe the whole clip. With
+    duration_seconds=None, capped stays False because an unknown duration proves neither
+    completeness nor truncation.
     """
 
     windows: tuple[VideoWindow, ...]
@@ -418,12 +309,8 @@ class VideoCut:
     covered_seconds: float
     capped: bool
     reason: str = ""
-    # True when this cut is not the one the same bytes would ALWAYS produce:
-    # the duration could not be measured, a window was dropped, or a window
-    # fell back to a silent encode. Any of those can be a transient ffmpeg
-    # failure (a timeout, a killed process) as easily as a fact about the
-    # clip, and nothing here can tell them apart — so a reading of a degraded
-    # cut is served, but never cached (DEC-198).
+    # Serve degraded cuts without caching because an unknown duration, dropped window or silent
+    # fallback can reflect a transient failure.
     degraded: bool = False
 
     @property
@@ -444,16 +331,8 @@ class VideoCut:
         )
 
     def note(self) -> str:
-        """One sentence for the description, or `""` when the read was whole.
-
-        Written in the register the transcript and Nora's own reply read in —
-        plain words, no metric names — because this sentence is what stops a
-        partial read being served as a complete answer.
-
-        **Keyed on `complete`, never on `capped`.** Returning `""` whenever the
-        ceiling had not bound would let a read shortened by a refused window go
-        out with a confident description and no caveat — the shape DEC-161
-        exists to end.
+        """Return an empty string only for a whole read. Describe missing coverage in plain
+        language so readers can qualify partial results.
         """
         if self.complete:
             return ""
@@ -485,19 +364,8 @@ async def cut_video(
     runner: Runner | None = None,
     timeout_seconds: float | None = None,
 ) -> VideoCut:
-    """The clip as an ORDERED run of transient, model-ready chunks.
-
-    Storage is untouched: the encrypted original
-    is one blob and is never rewritten, as with `preprocess_media`'s single
-    view. These chunks are produced by ffmpeg at read time and
-    are discarded by the caller when the read is over.
-
-    Failure is degraded, never raised, and never silently: a clip whose
-    duration cannot be probed falls back to ONE `preprocess_media`-shaped view
-    and reports `duration_seconds=None`, which `complete` reads as "not known
-    to be whole" and `note()` says out loud. A chunk that ffmpeg refuses is
-    skipped and shortens `covered_seconds` — the read stays honest about how
-    much of the clip actually reached a model.
+    """Cut ordered temporary views without rewriting the original. A failed duration probe gives
+    one view of unknown completeness. Skipped chunks reduce the reported coverage.
     """
     if not data:
         return VideoCut(windows=(), duration_seconds=None, covered_seconds=0.0,
@@ -544,12 +412,8 @@ async def cut_video(
             run, start=start, seconds=length, budget_seconds=timeout, data=data)
         if returncode != 0 or not out:
             degraded = True
-            # One refused window is not a refused read. Skipping it keeps the
-            # windows that DID reach a model and shortens what the caller may
-            # claim to have seen; failing the whole read would throw away
-            # fourteen good minutes over one bad one. The GAP is visible
-            # because each surviving window carries its own start time — a
-            # dropped one does not shift its neighbours' timecodes.
+            # Skip failed windows individually because other segments remain useful. Actual
+            # start times preserve the gap.
             log.warning("ffmpeg refused video chunk %d (rc=%s)", index, returncode)
             continue
         windows.append(VideoWindow(start_seconds=start, seconds=length, data=out))
@@ -575,12 +439,8 @@ async def preprocess_media(
     runner: Runner | None = None,
     timeout_seconds: float | None = None,
 ) -> bytes:
-    """Return a model-ready view of `data`, or `data` unchanged on any failure.
-
-    Image inputs are scaled to IMAGE_MAX_DIMENSION and re-encoded as JPEG;
-    video inputs are scaled to VIDEO_MAX_DIMENSION at VIDEO_FPS_CAP and capped
-    at VIDEO_MAX_SECONDS. Anything else (or any ffmpeg failure, timeout, or
-    empty-output) returns the original bytes — never raises (R-5).
+    """Fall back to the original bytes for unsupported media or failed conversion so
+    preprocessing alone cannot prevent a read.
     """
     if not data:
         return data
@@ -604,12 +464,8 @@ async def preprocess_media(
     return out
 
 
-# The generic URL surface of `media_fetch` (DEC-56 extension):
-# any tool that surfaces an image/video URL — x_read media rows,
-# web_fetch page images — funnels into the same read path.
-# This downloader is the bound on the FIRST byte hop, so a hostile or
-# enormous remote cannot silently blow the turn: a hard byte ceiling and a
-# hard timeout, both far below the loop's own budgets, and a redirect cap.
+# Bound bytes and elapsed time at download because remote media can exhaust the turn before
+# decoding starts.
 URL_DOWNLOAD_MAX_BYTES = 64 * 1024 * 1024      # 64 MiB — a real clip's worth
 URL_DOWNLOAD_TIMEOUT_SECONDS = 25.0            # < loop budget; a hang is a wedge
 URL_DOWNLOAD_MAX_REDIRECTS = 5
@@ -625,20 +481,7 @@ async def _download(
     *,
     safe: SafeUrl | None = None,
 ) -> tuple[bytes, str]:
-    """GET `url` with a byte ceiling and timeout. NEVER raises: any failure is
-    `(b"", "")`. Returns `(data, content_type)`. Follows at most
-    URL_DOWNLOAD_MAX_REDIRECTS, EACH HOP RE-VALIDATED.
-
-    The hop-by-hop SSRF screen is the same one `web_fetch`'s link previews
-    run (`nora.infra.preview.next_hop` + `_safe`): a downloader that checked
-    only the FIRST url and then followed `Location` blindly would let a
-    public page 302 to `http://169.254.169.254/…` or a `file://` target —
-    the exact escape the redirect re-validation exists to close. `next_hop`
-    also resolves a RELATIVE `Location` against the url it came from, which
-    a bare `current = loc` would turn every
-    CDN that redirects that way into `unavailable`. `safe` is injectable for local-server
-    tests (CLAUDE.md test-seam policy); the default is the preview screen.
-    """
+    """Revalidate every redirect because a public URL can point to a private destination."""
     import aiohttp
 
     from ..preview import _safe as _preview_safe
@@ -691,10 +534,9 @@ async def download_media(
     downloader: Downloader | None = None,
     safe: SafeUrl | None = None,
 ) -> tuple[bytes, str]:
-    """Fetch `url` under the byte/time ceilings. NEVER raises (R-5). Returns
-    `(data, content_type)`; `(b"", "")` on any failure or over-ceiling body.
-    Injection seams mirror the preprocess runner (CLAUDE.md test-seam
-    policy); the downloader default is the SSRF-safe hop-validated `_download`."""
+    """Fetch within byte and time limits. Empty bytes and content type signal a failed or
+    over-budget download.
+    """
     run: Downloader = downloader if downloader is not None else _download
     # `safe` is a concern of the DEFAULT hop-validating downloader only;
     # an injected `downloader` owns its own screen (or is a test fake).

@@ -36,8 +36,7 @@ def _grounded_identity(
     sources: Mapping[Key, Source],
     shown_identities: frozenset[str],
 ) -> Entity | None:
-    """The unit's pointer for an identity endpoint, when a cited source is in that identity's
-    scope or the session showed a row they authored (`shown_identities`)."""
+    """Resolve an identity pointer only from scoped citations or an author shown to this session."""
     prefix = f"{relation.unit}:person:"
     if key[0] != "person" or not key[1].startswith(prefix):
         return None

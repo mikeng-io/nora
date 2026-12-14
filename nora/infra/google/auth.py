@@ -1,37 +1,5 @@
-"""`GoogleCredentials`: the ONE Google OAuth client and refresh token every
-Google service of Nora's shares.
-
-It owns the refresh-token grant against `oauth2.googleapis.com/token` and the
-access tokens it returns, held in memory until their own expiry and never
-written anywhere. A consumer (the Drive adapter today) is handed this object
-and calls `access_token(scope=...)` with the scope it declares
-(`nora.infra.google.scopes`); it never sees the client secret or the refresh
-token.
-
-**Read-only holds in the credential, not only in the code.** Each consumer's
-access token is minted for ITS scope set alone: the refresh request carries an
-explicit `scope=` (a subset of the grant), so the Drive adapter's token
-carries `drive.readonly` and nothing else, whatever else the one refresh
-token was granted. Tokens are kept per scope set; two
-consumers with the same set share one.
-
-**Fail closed.**
-
-- *The grant.* Once per process the full grant is read (a refresh with no
-  `scope=`, whose access token is dropped unused). A grant holding a scope
-  that could WRITE and that no consumer declared
-  (`scopes.undeclared_write_scopes`) is refused for every consumer:
-  `GoogleAuthError("undeclared_write_scope")` and an error log naming it.
-- *The consumer.* A consumer whose scope is not in the grant gets
-  `GoogleAuthError("scope_not_granted")`, logged once naming the scope and
-  the fix (re-run `scripts/google_auth.py`); other consumers keep working. A
-  minted token whose `scope` is not exactly what was asked is refused too.
-
-`invalid_grant` (revoked, expired, or a Testing-mode consent screen's 7-day
-expiry) is `GoogleAuthError("invalid_grant")`, an error log naming the fix,
-and `nora_google_invalid_grant_total`, so a dead sign-in is one alert rather
-than a week of `unavailable`. Neither the secret, the refresh token nor an
-access token is ever logged.
+"""Refresh scoped access tokens from one Google grant. Keep short-lived tokens in memory only
+until expiry.
 """
 
 from __future__ import annotations
@@ -66,9 +34,7 @@ class Counter(Protocol):
 
 
 async def _capped_body(resp: httpx.Response, max_bytes: int) -> bytes:
-    """`resp`'s body, read raw and capped at `max_bytes` of DECODED bytes. A
-    body the server compressed anyway (gzip or deflate) is inflated here with
-    each step's output capped; any other encoding is refused."""
+    """Cap decoded output during inflation because a small compressed reply can expand greatly."""
     encoding = resp.headers.get("Content-Encoding", "identity").strip().lower()
     if encoding not in ("identity", "", "gzip", "deflate"):
         raise GoogleAuthError("refresh_failed")
@@ -183,8 +149,7 @@ class GoogleCredentials:
         raise GoogleAuthError("scope_not_granted")
 
     async def _refresh(self, scopes: frozenset[str] | None) -> dict[str, object]:
-        """One refresh-token grant. `scopes`: the subset the access token is
-        minted for; None reads the full grant (its token is never kept)."""
+        """None inspects the full grant without caching its token."""
         form = {
             "grant_type": "refresh_token", "refresh_token": self.__refresh_token,
             "client_id": self.__client_id, "client_secret": self.__client_secret,

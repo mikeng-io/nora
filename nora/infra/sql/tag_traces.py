@@ -1,17 +1,5 @@
-"""`SqlTagTraceStore` — write-once archival retention for `TagTrace`.
-
-`__init__(self, engine: AsyncEngine)` and nothing else, matching
-`SqlNoteStore`'s contract-suite affordance: no config, no
-clock, no metrics. `created_at` arrives on the `TagTrace` itself, not on this
-constructor.
-
-**`transcript` needs its own (de)serialisation, not a bare `row.__dict__`.**
-`TranscriptRow.delivery_status` is a `DeliveryStatus` Enum member, not a JSON
-primitive — writing it verbatim into a JSONB column either fails the encode
-outright or hands back a bare string on
-read where `TagTrace.transcript` promises `TranscriptRow`s with a real Enum.
-`_row_to_json`/`_json_to_row` are the one place that conversion happens, so
-`save` and `recent` cannot drift into disagreeing about the shape.
+"""Archive tag traces once. Share row conversions between writes and reads so historical replay
+preserves the captured shape.
 """
 
 from __future__ import annotations
@@ -151,10 +139,8 @@ async def body_turn_lineage(
 def _row_to_json(row: TranscriptRow) -> dict[str, Any]:
     d = dict(row.__dict__)
     d["delivery_status"] = row.delivery_status.value
-    # An EDITED row carries a `RowEdit` — a dataclass, not a JSON primitive,
-    # like `delivery_status`'s Enum. Left in, it would fail the JSONB encode
-    # for every tag whose window held an edited message, and the save is
-    # spawned, so the trace would vanish with only a log line.
+    # Convert nested edit records before JSONB encoding because dataclasses cannot be serialized
+    # directly and would lose the entire trace.
     d["edit"] = dataclasses.asdict(row.edit) if row.edit is not None else None
     # `RowReactions` is a dataclass too — same JSONB reason as `edit`.
     d["reactions"] = (
@@ -208,11 +194,9 @@ class SqlTagTraceStore:
     async def recent(
         self, *, conversation_id: str, limit: int,
     ) -> tuple[TagTrace, ...]:
-        """Newest-first within `conversation_id`, matching
-        `idx_tag_trace_conversation_created`'s own column order — the same
-        never-negative-`LIMIT` clamp every capped read in this package
-        applies, since a negative `LIMIT` errors outright in Postgres rather
-        than answering `()`."""
+        """Return recent traces newest first. Return an empty tuple for nonpositive limits
+        because PostgreSQL rejects negative limits.
+        """
         if limit <= 0:
             return ()
         stmt = (
@@ -280,12 +264,8 @@ class SqlTagTraceStore:
         return self._trace(row) if row is not None else None
 
     async def by_tag(self, *, tag_id: str) -> TagTrace | None:
-        """The newest saved Record carrying `tag_id`, or `None`.
-
-        `save` is fire-and-forget (`None`, and the frozen trace never learns
-        its `turn_id`); anything that must cite the saved Record's identity —
-        `turn(t<turn_id>)` — reads it back here rather than trusting the
-        in-memory object it just handed `save`.
+        """Read back the newest matching record to obtain its durable turn id because the frozen
+        trace cannot receive it from save. None means no saved record.
         """
         async with self._engine.connect() as conn:
             row = (await conn.execute(

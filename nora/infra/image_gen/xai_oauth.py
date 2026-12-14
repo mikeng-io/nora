@@ -1,32 +1,5 @@
-"""xAI OAuth device flow + refresh, for Nora's OWN X Premium subscription lane.
-
-Nora holds her own xAI OAuth tokens (DEC-137) so image
-generation runs on the subscription entitlement (quota-bounded, not metered
-per-call billing) without borrowing Hermes' auth store or a host credential
-proxy.
-
-Credential split (operator's `.env` rule; DEC-308):
-
-- `.env` (host, immutable, DEC-8) holds ONLY the BOOTSTRAP refresh token
-  `nora xai-login` wrote (`XAI_OAUTH_REFRESH_TOKEN`). xAI rotates the refresh
-  token on use, so the first refresh spends it.
-- `./state/xai-oauth.json` (container-writable) holds the chain from there:
-  the access token, its expiry, the CURRENT refresh token, when it was
-  refreshed, and the sha256 of the `.env` token it grew from. `oauth_lane`
-  owns it, the same way it owns the Codex lane's: a state file from an older
-  login is ignored, so a new `xai-login` takes over without anyone deleting a
-  file. A state file with no fingerprint (written before DEC-308) has its
-  token tried once, and the `.env` login is spent only if it is refused.
-  Otherwise a dead state-file token would mask a fresh login.
-- The daemon refreshes it on a schedule (`nora.app.oauth_keepalive`), so an
-  idle token is not found refused (`invalid_grant`) on the first call.
-
-Endpoint + scope + skew constants mirror Hermes' `hermes_cli/auth.py`
-(`XAI_OAUTH_CLIENT_ID`, `XAI_OAUTH_SCOPE`, `XAI_ACCESS_TOKEN_REFRESH_SKEW_SECONDS`).
-`grok-cli:access` is a scope xAI accepts with this exact set.
-
-NEVER raises into the caller: every failure is an `OAuthState` with
-`ok=False` and a `reason` the adapter can map (fail-closed, R-27).
+"""Use device authorization and a shared refresh chain. Distinguish a changed bootstrap from
+spent credentials so stale state cannot mask a fresh login.
 """
 
 from __future__ import annotations
@@ -51,11 +24,8 @@ XAI_OAUTH_ISSUER = "https://auth.x.ai"
 XAI_OAUTH_CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828"
 XAI_OAUTH_SCOPE = "openid profile email offline_access grok-cli:access api:access"
 XAI_OAUTH_DEVICE_CODE_URL = f"{XAI_OAUTH_ISSUER}/oauth2/device/code"
-# The device-flow poll hits the OIDC *token* endpoint, not a bespoke
-# /device/token path (RFC 8629 §3.5). Resolve it from discovery instead of
-# hardcoding: xAI's token_endpoint is currently /oauth2/token, and the
-# constants below mirror Hermes' discovery-driven flow so a provider
-# endpoint move is absorbed once at boot, not across three call sites.
+# Discover the token endpoint because device polling uses the issuer's token URL and has no
+# fixed device-specific path.
 XAI_OAUTH_DISCOVERY_URL = f"{XAI_OAUTH_ISSUER}/.well-known/openid-configuration"
 XAI_OAUTH_TOKEN_URL = f"{XAI_OAUTH_ISSUER}/oauth2/token"
 # xAI access tokens are short-lived (~6h); refresh up to an hour early so an
@@ -74,8 +44,7 @@ async def _discover_token_endpoint(
     session: aiohttp.ClientSession,
     discovery_url: str,
 ) -> str:
-    """Resolve xAI's OIDC token endpoint (RFC 8629 §3.5: the device-flow poll
-    targets the token endpoint, which is NOT a fixed /device/token path)."""
+    """Resolve the issuer's token endpoint because device polling has no fixed path."""
     async with session.get(discovery_url) as resp:
         if resp.status != 200:
             raise XaiOAuthFlowError(
@@ -113,12 +82,8 @@ async def device_flow_login(
     timeout_seconds: float = 30.0,
     base_url: str | None = None,
 ) -> str:
-    """Run the xAI OAuth device flow and return the long-lived REFRESH token.
-
-    The one interactive command in the operator plane (`nora xai-login`):
-    prints the verification URL + code, polls until the operator approves in
-    the browser, and returns the refresh token to be written to the host
-    `.env`. Fails with `XaiOAuthFlowError` — never a bare raise.
+    """Complete device authorization and return the refresh token for host provisioning.
+    Normalize failures to XaiOAuthFlowError.
     """
     issuer = (base_url or XAI_OAUTH_ISSUER).rstrip("/")
     discovery_url = f"{issuer}/.well-known/openid-configuration"
@@ -172,10 +137,8 @@ async def device_flow_login(
                         "client_id": client_id,
                     },
                 ) as resp:
-                    # xAI's token endpoint can answer an empty body mid-poll
-                    # (aiohttp returns None, not a raise). Treat it as
-                    # "not approved yet" — same as authorization_pending —
-                    # and keep waiting, but NEVER crash the flow on it.
+                    # Treat an empty poll body as pending because the token endpoint can omit
+                    # the response before approval.
                     try:
                         body = await resp.json(content_type=None)
                     except (aiohttp.ClientError, ValueError):
@@ -217,8 +180,9 @@ async def device_flow_login(
 
 @dataclass(frozen=True)
 class OAuthState:
-    """The adapter's view of the xAI OAuth lane. Fail-closed: a wiring gap is
-    `status="unavailable"` with a `reason`, never a raise (R-27)."""
+    """Report missing wiring as unavailable with a reason so callers never infer authorization
+    from absent state.
+    """
 
     status: Literal["ok", "unavailable"]
     access_token: str = ""
@@ -227,13 +191,7 @@ class OAuthState:
 
 
 class XaiOAuth(RotatingOAuthLane):
-    """Refresh lane for the xAI subscription (see the module docstring; the
-    chain, the locks and the state file are `oauth_lane`'s).
-
-    Constructed by the composition root, which resolves the bootstrap refresh
-    token by NAME from config/env (DEC-8) and hands the SAME object to the
-    adapter and to the keepalive.
-    """
+    """Share this lane between adapter and keepalive so both serialize refreshes under one lock."""
 
     lane = "xai"
     skew_seconds = XAI_ACCESS_TOKEN_REFRESH_SKEW_SECONDS
@@ -261,10 +219,7 @@ class XaiOAuth(RotatingOAuthLane):
         )
         self._client_id = client_id
         self._scope = scope
-        # M5: resolve the token endpoint from OIDC discovery ONCE per process
-        # (cached lazily on first refresh; `XAI_OAUTH_TOKEN_URL` is the
-        # fallback when discovery is unreachable). Test seam: `issuer` lets
-        # contract tests point at a local TestServer.
+        # Cache discovery per process and retain the issuer fallback for discovery outages.
         self._issuer = issuer.rstrip("/")
         self._token_endpoint: str | None = None
 
@@ -274,12 +229,8 @@ class XaiOAuth(RotatingOAuthLane):
     # -- access -------------------------------------------------------------
 
     async def access_token(self) -> OAuthState:
-        """Return a valid access token, refreshing proactively when needed.
-
-        Single-flight in and across processes (`RotatingOAuthLane._acquire`).
-        Fail-closed: a dead refresh token / Cloudflare challenge / network
-        failure returns `OAuthState("unavailable", reason=...)`, never a
-        raise and never a stale token.
+        """Serialize early refreshes across processes. Return unavailable on failure without
+        handing out a stale token.
         """
         outcome = await self._acquire()
         if isinstance(outcome, str):
@@ -294,10 +245,8 @@ class XaiOAuth(RotatingOAuthLane):
         try:
             timeout = aiohttp.ClientTimeout(total=self._timeout)
             async with aiohttp.ClientSession(timeout=timeout) as session:
-                # M5: resolve the token endpoint from discovery once per
-                # process (cached); hardcoded `XAI_OAUTH_TOKEN_URL` is the
-                # fallback when discovery is unreachable, so an xAI endpoint
-                # move is absorbed here exactly as it is in the device flow.
+                # Use discovery for refresh as well as login so issuer endpoint changes reach
+                # both.
                 if self._token_endpoint is None:
                     try:
                         self._token_endpoint = await _discover_token_endpoint(
@@ -331,10 +280,8 @@ class XaiOAuth(RotatingOAuthLane):
             # xAI rotates the refresh token on use (offline_access): the
             # rotated one is the chain from here on; the spent one is dead.
             rotated = body.get("refresh_token")
-            # M9: `expires_in` may be missing on a 200; a 0-expiry would
-            # re-refresh on every call (endpoint hammering). Conservative
-            # default: 2h, which MUST exceed the refresh skew (3600s) or the
-            # fresh-check never passes and every call re-refreshes.
+            # Default missing expiry to two hours because a lifetime at or below the one-hour
+            # skew would refresh on every call.
             expires_in = body.get("expires_in")
             try:
                 expires = float(expires_in) if expires_in not in (None, 0) else 7200.0

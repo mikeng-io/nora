@@ -1,31 +1,6 @@
-"""`HkoWeatherProvider` — HK weather from the Hong Kong Observatory Open Data API.
-
-The `WeatherProvider` port's only implementation, and the reason weather needs
-no key at all: HKO's Open Data API is fully public — no key, no registration,
-no email gate. That
-is why it is the DEFAULT and why `[weather]` ships ENABLED, unlike `route_search` (paid,
-keyed) or `search` (keyed): there is nothing to turn on and nothing to leak. A
-coordinate never enters here — the request carries no location; HKO returns the
-whole territory and the model picks the station nearest the asked place.
-
-One `weather_read` call reads several HKO `dataType`s CONCURRENTLY and combines them,
-so a comprehensive answer costs one tool round, not three:
-* `rhrread` — current report: per-station `temperature`, one-station `humidity`,
-  and `warningMessage` (Very Hot Weather / Rainstorm / Typhoon lines, verbatim).
-* `flw` — local forecast: `generalSituation`, today's `forecastDesc`, `outlook`,
-  and `tcInfo` (the tropical-cyclone track note when one is active).
-* `fnd` — the 9-day forecast, fetched ONLY when `forecast=True` (keeps the default
-  payload lean; most 「今日天氣」 asks don't need nine days).
-
-`lang=tc` because the group is Cantonese — names come back as 「元朗公園」「屯門」
-and warnings/forecasts in Chinese, which is what Nora relays.
-
-Like every outbound helper here (`geocode`, `routes`, `search`) it NEVER raises: a
-non-200, non-JSON body, or transport error degrades to a missing reading, never an
-exception into the agent loop (R-5). The current reading is load-bearing — no
-`rhrread` means the whole call is `None` («I couldn't get the weather»); the
-forecast pieces are best-effort — a `flw`/`fnd` failure just leaves those fields
-empty rather than sinking an otherwise-good current answer.
+"""Read territory-wide Hong Kong Observatory data in Traditional Chinese for local station names
+and warnings without disclosing coordinates. Return None if current conditions are unavailable.
+Forecasts are optional and the nine-day report is fetched only on request.
 """
 
 from __future__ import annotations
@@ -63,13 +38,12 @@ class HkoWeatherProvider:
     async def current(
         self, *, place: str | None = None, forecast: bool = False,
     ) -> WeatherObservation | None:
-        """The current HK weather picture, plus the 9-day forecast when
-        `forecast=True`. `place` is accepted for the port's sake but HKO reports
-        the whole territory, so it is not sent upstream — the model picks the
-        station nearest what it asked about. None on a current-reading failure."""
+        """Keep the place local because the feed covers the territory. None signals a failed
+        current reading. Include the nine-day forecast on request.
+        """
         try:
             return await self._current(forecast=forecast)
-        except Exception:  # the never-raises backstop (R-5)
+        except Exception:  # keep provider errors out of the turn
             log.exception("weather lookup failed")
             return None
 
@@ -130,9 +104,7 @@ class HkoWeatherProvider:
 def _parse_current(
     payload: dict[str, Any],
 ) -> tuple[tuple[tuple[str, float], ...], int | None, tuple[str, ...], str]:
-    """`rhrread` → (temperatures, humidity, warnings, as_of). Tolerant of the two
-    live quirks: `warningMessage` is a LIST when warnings are up but a bare `""`
-    when none are, and a temperature `value` may be int or float."""
+    """Accept empty warning strings as well as lists because HKO varies the field by state."""
     temps: list[tuple[str, float]] = []
     for item in _data_list(payload.get("temperature")):
         place = str(item.get("place") or "").strip()

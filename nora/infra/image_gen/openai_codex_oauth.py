@@ -1,40 +1,5 @@
-"""OpenAI (ChatGPT subscription) OAuth for the Codex lane: device login + refresh.
-
-DEC-304: the second `ImageGenerator` provider runs on
-Nora's OWN ChatGPT login, the way the `codex` CLI does, never on a shared
-`~/.codex/auth.json`.
-
-**Why the refresh token lives in the state file, not only in `.env`.**
-OpenAI's refresh grant ROTATES the refresh token on every use, and a used one
-is dead; xAI's does the same (DEC-308), so both lanes keep the chain
-through `oauth_lane.RotatingOAuthLane`:
-
-- `.env` (host, immutable, DEC-8) holds ONLY the bootstrap refresh token the
-  login wrote (`OPENAI_CODEX_REFRESH_TOKEN`, named in config). It is spent by
-  the first refresh and never sent again.
-- `./state/openai-codex-oauth.json` (container-writable) holds the current
-  access token, the CURRENT refresh token, and the sha256 of the bootstrap
-  token that chain grew from. A state file whose fingerprint does not match
-  `.env` belongs to an older login and is ignored: a fresh `nora
-  openai-codex-login` takes over without anyone deleting a file.
-- A refresh is REFUSED when the state file cannot be written: the rotated
-  token would be lost with the process, and the chain with it.
-- Refreshes serialise across processes on one host (an `flock` beside the
-  state file), and a process re-reads the file under the lock before it
-  refreshes: two processes holding one rotating token is how one logs the
-  other out.
-- The daemon refreshes it on a schedule (`nora.app.oauth_keepalive`),
-  through the same locks as a call, so a use never meets an expired login.
-
-Endpoints and the client id are the `codex` CLI's own (`/api/accounts/deviceauth/usercode`,
-`/deviceauth/token`, `/codex/device`, `/deviceauth/callback`, `/oauth/token`, form-encoded
-`grant_type=refresh_token`). Step 1 of the device flow answers
-`{device_auth_id, user_code, interval: "5", expires_at}`; a pending poll
-answers 403 `deviceauth_authorization_pending`.
-
-NEVER raises into the caller: every failure is a `CodexAuth` with
-`status="unavailable"` and a `reason` (R-27). Only `device_flow_login` raises,
-and only `CodexLoginError`, which the CLI turns into a sentence.
+"""Use a dedicated Codex device login. Share serialized, durable refresh state because losing a
+rotated token or spending it twice invalidates the login.
 """
 
 from __future__ import annotations
@@ -236,12 +201,8 @@ async def device_flow_login(
     max_wait_seconds: float = 900.0,
     poll_floor_seconds: float = 1.0,
 ) -> CodexTokens:
-    """The `codex login --device-auth` flow, for Nora's own login.
-
-    Prints a URL and a one-time code, polls until the operator approves in a
-    browser signed in to Nora's ChatGPT account, then exchanges the
-    authorization code (PKCE, the verifier comes back from the poll) for
-    tokens. Raises `CodexLoginError` only.
+    """Complete device authorization using the returned verifier for the token exchange. Surface
+    failures as CodexLoginError.
     """
     base = issuer.rstrip("/")
     accounts = f"{base}/api/accounts"
@@ -329,14 +290,8 @@ def _codex_refresh_token(path: Path) -> str:
 
 
 def refresh_token_from_codex_auth(path: Path) -> str:
-    """The refresh token in a `codex` `auth.json` made by a DEDICATED login
-    (`CODEX_HOME=<new dir> codex login --device-auth`, the prefix form, not
-    an exported `CODEX_HOME`).
-
-    Refuses the operator's own codex login, `~/.codex/auth.json` and
-    `$CODEX_HOME/auth.json`, by path AND by value (a copy of the file is the
-    same login): sharing one rotating refresh token means whichever side
-    refreshes first logs the other out. Values are compared, never logged.
+    """Require a dedicated login because sharing rotating credentials lets either client
+    invalidate the other. Compare values without logging them.
     """
     resolved = path.expanduser().resolve()
     own = [Path.home() / ".codex" / "auth.json"]

@@ -1,34 +1,5 @@
-"""Computer sessions: one task in progress on Nora's computer, across turns.
-
-**A session is DERIVED BY CODE; no model writes one.** An optional update
-tool would be skipped, because a model rarely performs an optional act. So:
-
-- **Open.** A computer tool call in a room with no open session opens one,
-  in the same tool path, before its `started` audit row. At most one newly opened session
-  is open per unit (scope), which a partial unique index enforces
-  (migration `0082`).
-- **Continue.** Any computer call in that room while it is open continues
-  it: `last_activity_at` and `updated_at` move, and the call's audit rows
-  carry its `session_id`.
-- **Objective.** The text of the message that started the turn, cut to
-  `OBJECTIVE_CHARS`, plus the turn's tag id (`created_by_tag`) always.
-- **Progress is never stored.** It is derived when read, from the session's
-  own `computer_events` rows (`derive_progress`), so there is no summary to
-  go stale and nothing the rows already hold is copied.
-- **Status.** Stored: `open` or `expired`. Shown (`shown_status`): `active`
-  while there was activity within the idle window or a tmux job in the room
-  is running, `idle` otherwise, `lapsed` for a while after the sweeper
-  expires it, then `expired`. A non-zero exit is shown in the progress,
-  never as a status: nothing deterministic knows a task failed.
-- **Expiry** is the sweeper's (`nora.app.runtime.computer_sweep_loop`), a
-  compare-and-set on `last_activity_at`, so a call that lands between the
-  sweeper's read and its write keeps the session open. The next call after
-  an expiry opens a NEW session; there is no resume verb, and a lapsed
-  session is only shown.
-- **Nothing is ever deleted**: not a session row, not a file, not an audit
-  row.
-
-Every datetime crossing this port is UTC-aware.
+"""Track a task across turns from computer activity because a model may skip optional
+bookkeeping. Tool calls open or continue a session and the sweeper expires abandoned work.
 """
 
 from __future__ import annotations
@@ -66,12 +37,7 @@ OPEN = "open"
 EXPIRED = "expired"
 STORED_STATUSES: frozenset[str] = frozenset({OPEN, EXPIRED})
 
-#: Why the sweeper expired a session (`ComputerSession.expired_reason`).
-#: `idle`: no computer call for the idle expiry and no tmux job running.
-#: `jobs_ended`: every tmux session it was seen holding is gone and the
-#: room is idle. `running_past_limit`: a tmux job still runs, but nothing
-#: has called the computer for `max_running_days`; the job is flagged in
-#: the audit row and NOT killed.
+#: A job past the running limit expires the session for audit without killing the job.
 EXPIRY_REASONS: frozenset[str] = frozenset({"idle", "jobs_ended", "running_past_limit"})
 
 #: What a reader is shown (`shown_status`).
@@ -97,13 +63,9 @@ def cut(text: str, limit: int) -> str:
 
 @dataclass(frozen=True, slots=True)
 class ComputerSession:
-    """One task on the computer, with its creation room as provenance.
-
-    `stopped_at_detail` holds what the session was seen holding, written by
-    the sweeper: `{"tmux": [names]}` today (a path and a browser URL are
-    reserved for S3 and S4). `actor` is who opened it (the `computer_events`
-    vocabulary); `created_by_tag` the tag id of the turn that opened it,
-    empty outside a tag."""
+    """A task with its opening room and actor. An empty creating tag id identifies calls outside
+    a tag.
+    """
 
     id: UUID
     platform: str
@@ -161,10 +123,7 @@ def shown_status(
     session: ComputerSession, *, now: datetime, idle_after: timedelta,
     lapsed_visible: timedelta, tmux_running: bool | None,
 ) -> ShownStatus:
-    """What a reader is told the session is. `tmux_running` is whether a
-    tmux job in the session's room is running now, None when the machine
-    could not be read: an open session with no recent call is then
-    `running unknown`, never `idle`."""
+    """None means the machine could not be read, so even a quiet session cannot be declared idle."""
     if session.status == EXPIRED:
         expired_at = session.expired_at or session.updated_at
         return "lapsed" if now - expired_at <= lapsed_visible else "expired"
@@ -175,12 +134,9 @@ def shown_status(
 
 @dataclass(frozen=True)
 class SessionProgress:
-    """Where a session has got to, derived from its own audit rows.
-
-    `runs` counts `computer_run` calls (`runs_capped`: the rows read were at
-    their cap, so there may be more). `last_exit_code` is the newest run's,
-    None when it did not finish. `files` are the paths written or edited,
-    newest first. `last_activity_at` is the newest row's time."""
+    """Audit-derived progress. A capped read supplies a lower bound and None for the latest exit
+    code means the run did not finish.
+    """
 
     runs: int = 0
     runs_capped: bool = False
@@ -260,24 +216,15 @@ def progress_text(progress: SessionProgress, *, now: datetime) -> str:
 
 @runtime_checkable
 class ComputerSessionStore(Protocol):
-    """`computer_sessions` (migration `0082`). Implementations:
-    `nora.infra.sql.computer_sessions.SqlComputerSessionStore` and
-    `nora.testing.FakeComputerSessionStore`, both held to
-    `tests/contract/test_computer_session_store_contract.py`. MAY raise on a
-    storage failure; the caller decides what that costs."""
+    """Durable computer sessions. Let callers decide how to handle storage errors."""
 
     async def continue_or_open(
         self, *, platform: str, conversation_id: str, scope: str, objective: str,
         actor: str, tag_id: str, now: datetime, open_new: bool = True,
     ) -> tuple[ComputerSession, bool] | None:
-        """The room's open session, its `last_activity_at` and `updated_at`
-        moved to `now`; or, when there is none and `open_new`, a new one
-        opened with `objective`. True when it was opened by this call. None
-        when there is none and `open_new` is false: a background actor only
-        continues a session a live turn opened (docs/design/computer/sandbox.md). Atomic:
-        two
-        concurrent calls in one unit get ONE session between them. Migrated
-        room tasks remain separate; reuse the most recently active open task."""
+        """Open or continue atomically so concurrent callers share a session. With open_new
+        false, return None if none exists because background actors can only continue work.
+        """
         ...
 
     async def open_sessions(self, *, limit: int) -> list[ComputerSession]:
@@ -303,8 +250,7 @@ class ComputerSessionStore(Protocol):
         self, session_id: UUID, *, seen_last_activity_at: datetime, reason: str,
         now: datetime,
     ) -> ComputerSession | None:
-        """Compare-and-set to `expired`: only when the session is still open
-        AND its `last_activity_at` is still `seen_last_activity_at`. The
-        expired row, or None when anything moved first (a call continued it,
-        or another sweep expired it). Never deletes."""
+        """Return None if a continuation or another sweep won since the last activity check.
+        Expiry preserves history.
+        """
         ...

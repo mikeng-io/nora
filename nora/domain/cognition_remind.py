@@ -1,11 +1,5 @@
-"""`remind`'s pure checks: the
-code-side act guards a Cognition session's reminder is held to before it is
-written to the live reminder store. Each is a refusal with a named reason:
-non-empty citations, the dedupe rule ("one pending act per (subject rows,
-room)"), the room's `proactive` flag, "a value that is only abduced goes out as
-a question", and the tag `remind` tool's own lead, horizon and pending ceiling
-(`RemindContext`). The caller reads the state and hands it in; nothing here
-reads. Disclosure is re-run when the reminder fires, by the fire path.
+"""Validate Cognition reminder requests against live scheduling limits, room policy, cited
+evidence and pending acts before writing.
 """
 
 from __future__ import annotations
@@ -44,15 +38,9 @@ class RemindRefusal:
 
 @dataclass(frozen=True, slots=True)
 class RemindContext:
-    """What the caller read for one `remind`, beyond the pending rows: the checks
-    the LIVE `remind` tool makes (`nora.agent.tools`: the moment must be ahead, no
-    nearer than `min_lead_seconds`, no further than `max_horizon_days`; Nora's own
-    pending rows under `max_pending_per_requester`), from the same constants, plus
-    two of the act guards (the room's `proactive` flag, an abduced value goes
-    out as a question). Every field's default is the permissive reading, so a
-    caller that reads none of it is unchanged; the composition reads all of it.
-    No number here is ever shown to the model, and no cap is invented: the live
-    path has no daily act cap, so none is checked."""
+    """Live scheduling limits and room facts supplied by the caller so Cognition and interactive
+    reminders apply the same rules.
+    """
 
     #: The room's `proactive` flag (`Policy.proactive_allowed`): may Nora reach
     #: this room unasked at all.
@@ -105,22 +93,10 @@ def check_remind(
     action: str = "",
     extra_destinations: Sequence[tuple[str, str]] = (),
 ) -> RemindRefusal | None:
-    """`remind(at, room, brief)`. `brief` is `(intent, subject_rows)` — never
-    prose. The refusal reasons are `no_citations`,
-    `bad_intent`, `room_not_proactive`, `abduced_must_ask`, `past`, `too_soon`,
-    `too_far`, `duplicate_pending`, `conflict_other_room` and
-    `pending_ceiling`; none of the details states a number (a model told of a
-    cap declines the work).
-
-    The dedupe rule when `subject` resolves is **same subject and same
-    action**, independent of room and of the citation set — a pending row for
-    this act at a destination the call does not cover is
-    `conflict_other_room`, never silently a second row; a call that names it
-    in `extra_destinations` has declared the multi-destination intent. A call
-    whose every covered destination is already pending this act is
-    `duplicate_pending`. An unresolved `subject` falls back to the older
-    same-room citation-set rule (the only key such rows have); the caller is
-    expected to have surfaced `unresolved` first."""
+    """Deduplicate by subject and action across rooms unless multiple destinations are explicit.
+    Unresolved subjects use citations within a room. Omit numeric caps because they discourage
+    the model from acting.
+    """
     if not subject_rows:
         return RemindRefusal("no_citations", "a reminder must cite at least one row")
     if intent not in INTENTS:

@@ -1,12 +1,5 @@
-"""`SourceHealthLog` over SQLAlchemy Core: the append-only `source_health`
-table.
-
-`record` never raises: it runs beside a presence poll or an adapter health
-sample, and a health row that cannot be written must never stop the work it
-describes. A failure is logged and answered False; the caller counts it.
-
-`metrics` is injected, never imported (`nora.infra` sits below `nora.obs`,
-`SqlRecordStore.__init__` has the argument).
+"""Return False on a failed diagnostic write so callers can count it without interrupting the
+poll.
 """
 
 from __future__ import annotations

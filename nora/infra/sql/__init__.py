@@ -1,14 +1,5 @@
-"""PostgreSQL persistence: schema, engine, record store, migrations.
-
-Public surface is `__all__` below — `METADATA`, `MESSAGES`, `SqlRecordStore`,
-`create_sql_engine`, `create_readonly_sql_engine`, `current_revision`,
-`head_revision`, `revision_is_known`, `run_migrations`, `stamp_head` (see that
-name's own note for why it is exported with no in-repo caller), and
-`SourceRevisionMismatchError`. Production code (`nora/__main__.py`,
-`nora/app/composition.py`) imports from this package root. The test suite and
-`tests/integration/harness.py` import `nora.infra.sql.audit`,
-`nora.infra.sql.engine`, and `nora.infra.sql.migrations_runner` directly, and
-`audit.py` imports its sibling `migrations_runner` directly too.
+"""Expose the PostgreSQL schema, engine, audit store and migration operations through the
+package root.
 """
 
 # Registers the Cognitive Graph's and the room roster's tables on METADATA;
@@ -30,10 +21,7 @@ from nora.infra.sql.migrations_runner import (
 )
 from nora.infra.sql.schema import MESSAGES, METADATA
 
-# `stamp_head` has no in-repo caller: it exists for the operator to run once, by
-# hand, against an already-correct database at cutover. Kept on
-# the public surface deliberately rather than dropped, so an operator doing that
-# finds it here instead of reaching into the submodule.
+# Export stamp_head for operator use even without an application caller.
 __all__ = [
     "MESSAGES",
     "METADATA",

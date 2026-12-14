@@ -1,11 +1,5 @@
-"""`ComputerExportStore` over SQLAlchemy Core: insert-only, like
-`nora.infra.sql.computer_events`. The database enforces it too (migration
-`0083_computer_exports`'s trigger refuses UPDATE and DELETE).
-
-The three Artifacts reads (ADR 0023) put the viewer's rooms in the WHERE of the
-statement that reads the row (`_shared`), the way `nora.infra.sql.documents`'s
-`_visible` does: a row outside them is never fetched, so nothing above the store
-can leak it by forgetting a check.
+"""Append exports and restrict reads in SQL to authorized rooms so callers cannot accidentally
+disclose other rooms' files.
 """
 
 from __future__ import annotations
@@ -43,8 +37,7 @@ def _row_to_export(r: Row[*tuple[Any, ...]]) -> ComputerExport:
 
 
 def _shared(rooms: frozenset[RoomKey]) -> sa.ColumnElement[bool]:
-    """A row sent to one of `rooms` (`chat` or `link`, never `keep`). The rooms are a
-    literal list, so no rooms matches nothing."""
+    """Exclude private keeps and match no rows for an empty room list."""
     return sa.and_(
         _E.c.destination.in_(SHARED_DESTINATIONS),
         sa.tuple_(_E.c.platform, _E.c.conversation_id).in_(sorted(rooms)),

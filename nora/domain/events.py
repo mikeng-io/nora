@@ -19,23 +19,8 @@ from nora.domain.reminders import Reminder
 
 @dataclass(frozen=True)
 class Event:
-    """WHY an unprompted turn is happening, and everything that differs because
-    of it. Everything else about the turn is the same turn.
-
-    `platform`/`conversation_id`/`conversation_type` carry the conversation
-    — every conversation key in this codebase is a TUPLE, and a value
-    carrying the id alone can build neither a `ConversationTarget` nor a
-    `Policy.is_allowed` call. `body` is the words put to her.
-
-    `person_id` is WHOSE AUTHORITY the turn runs under — `None` means "this
-    turn is not held on anyone's behalf" (a version announcement).
-
-    `header` is the situation paragraph, as a callable rather than a
-    string, because it is the one part that has to be rendered against
-    values only the turn knows: the resolved `PersonRef` (or `None`) and
-    the instant the turn ran.
-
-    `kind` names the event in log lines and identifies its occasion.
+    """A person_id of None means the turn runs on nobody's behalf. Defer the header until the
+    turn knows the resolved person and instant.
     """
 
     kind: str
@@ -46,8 +31,7 @@ class Event:
     body: str
     header: Callable[[PersonRef | None, datetime], str]
     speaker: str = ""
-    # URLs of documents code read back for this occasion (R-100). The fire turn seeds its link
-    # carrier with them so a link the body names survives delivery; nothing else may mint one.
+    # Seed delivery only with verified document URLs so a model cannot mint links.
     document_urls: tuple[str, ...] = ()
     # Links code attaches to the turn's message itself (`LinkCarry.attach`): a finished job's
     # result URL (a video clip whose bytes could not be fetched), which the model is told about

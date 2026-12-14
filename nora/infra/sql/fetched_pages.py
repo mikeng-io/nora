@@ -1,10 +1,5 @@
-"""`FetchedPageStore` over SQLAlchemy Core.
-
-**Never raises** (the `SqlMediaObjectStore` discipline): the index is a
-dedup and a read-back, not the fetch itself — a failed `get` costs the
-served-from-store path, a failed `put` costs only the next call's cache.
-`web_fetch` already holds the text it is about to serve, so a store error
-degrades to no persistence, never to a lost answer.
+"""Cache fetched pages without interrupting delivery because the current caller already holds
+the text even if persistence fails.
 """
 
 from __future__ import annotations

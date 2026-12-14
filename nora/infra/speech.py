@@ -1,24 +1,6 @@
-"""`SenseVoiceTranscriber` — voice notes to Traditional-Chinese text, via the
-local `stt` service (`deploy/stt/`).
-
-The class name is historical: the service's DEFAULT model is the JackyHoCL
-`whisper-large-v3-turbo-cantonese-noise-detection` whisper, with SenseVoice as
-the config-selectable backup — `model` picks which. The client
-itself is engine-agnostic: it speaks the OpenAI `/v1/audio/transcriptions`
-contract either way.
-
-One POST against Nora's OWN local service (private `nora` network, no host
-port — audio never leaves the box). NEVER load-bearing and NEVER raises into
-the ingest loop, the same posture as the link preview: every failure —
-transport, timeout, non-200, an empty transcript — returns an unavailable
-`SttResult`, and the caller records the voice note with a bare handle. A voice note that fails to
-transcribe is still a voice note; a message is never dropped over STT.
-
-The endpoint delivers Traditional text using backend-aware cleanup, so the
-text this returns is yue-Hant-HK-ready. `language` is one of the engines'
-own short LID codes (`auto`/`zh`/`en`/`yue`/`ja`/`ko`/`nospeech`) — NOT a
-BCP-47 tag; the model silently treats anything it does not recognize as
-`auto`, so a tag like `yue-HK` would pin nothing.
+"""Transcribe voice notes locally so audio stays private. Use engine-specific language codes
+because unsupported regional tags silently select autodetection. Failed reads retain the bare
+handle.
 """
 
 from __future__ import annotations
@@ -37,14 +19,8 @@ __all__ = ["SenseVoiceTranscriber"]
 
 
 class SenseVoiceTranscriber:
-    """One transcription endpoint, constructed once by the composition root.
-
-    The multipart body is built by hand (not `aiohttp.FormData`) for two
-    reasons: the OpenAI contract wants the audio under a `file` part with the
-    filename, and the STT service reads the uploaded bytes as-is — a boundary
-    string is just framing. `model` names which engine the service runs the
-    audio through (see `deploy/stt/server.py`'s `MODEL_CONFIGS`) and defaults
-    to `noise-detection`, the primary the service itself pre-loads at boot.
+    """Share the local transcription endpoint and default to the noise-detection model already
+    loaded by the service.
     """
 
     def __init__(
@@ -59,16 +35,8 @@ class SenseVoiceTranscriber:
     async def transcribe(
         self, *, data: bytes, media_type: str, language: str = "",
     ) -> SttResult:
-        """One transcription attempt, or an unavailable result — never raises.
-
-        A `media_type` that is KNOWN and is not `audio/*` is refused here (a
-        song is not a voice note and a voice note is not a song — the caller
-        is expected to gate on `ref.voice_note`, but this is the port's own
-        belt). An UNRESOLVED type (`""` — the platform declared none and the
-        filename didn't resolve via `resolve_media_type`) is let through: the
-        caller already gated on `ref.voice_note`, and refusing here would
-        silently drop a real voice note over a missing content-type header
-        rather than over anything about the bytes themselves.
+        """Reject known non-audio types. Allow an empty type because the caller already checked
+        the voice-note flag and a missing header must not lose a recording.
         """
         if media_type and not media_type.startswith("audio/"):
             return SttResult(available=False, reason="unsupported")

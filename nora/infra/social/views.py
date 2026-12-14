@@ -1,22 +1,5 @@
-"""The typed views an Instagram read is built into, and nothing else.
-
-A view is the ONLY thing that crosses from what the bridge said to what the
-model reads. `InstagramSocialClient` builds each one field by field from the
-bridge's JSON, with a value check per field (a handle is shape checked, a url
-must be on an Instagram CDN host, a count is a non-negative `int` and
-never a `bool`, free text is a `str` or nothing), and `render.render` is the
-only code that turns one into the dict the model is handed. Nothing from the
-bridge is ever passed through raw, so a body that grows a field grows nothing
-here until somebody writes the field AND its check.
-
-**No field can hold an identifier (R-18).** There is no `id`, `igid`, `fbid`,
-`pk` or shortcode on any view, and `tests/unit/test_instagram_views.py` reads
-every view's fields to keep it that way: a frame id of the form `<pk>_<owner igid>`
-has nowhere to go.
-
-Frozen, because a view is a fact about one read: a reading is added by
-building a new `ItemView` (`dataclasses.replace`), never by editing the one
-the client built.
+"""Freeze validated Instagram fields before rendering so unknown identifiers cannot enter
+results. Add readings by constructing new views.
 """
 
 from __future__ import annotations
@@ -50,22 +33,15 @@ ResultStatus = Literal["ok", "nothing_found", "unavailable", "refused"]
 
 @dataclass(frozen=True)
 class Reading:
-    """What one item showed, or why that is not known. `text` is present
-    only when `state` is `seen`: it is a vision model's words about bytes a
-    stranger posted, so it is untrusted, and the renderer wraps it.
-
-    `coverage` is a video reading's own admission that it did not see all of
-    the clip («...I have not seen the rest»), split
-    off `text` so the renderer can clamp the description and never the
-    admission: a partial read that loses its caveat reads as whole."""
+    """Wrap successful readings because descriptions reflect untrusted media. Keep video
+    coverage separate so omissions remain explicit.
+    """
 
     state: ReadingState
     text: str | None = None
     coverage: str | None = None
-    #: The custody handle `media_fetch(code=...)` resolves when the look held
-    #: the item's media — a content hash, never an identifier, so it is not
-    #: a private account identifier. A re-look by code never re-types the
-    #: signed url, which is what makes it stable where the link expires.
+    #: Use the content hash for repeat reads because it identifies held bytes without exposing a
+    #: private account id.
     code: str | None = None
 
     def __post_init__(self) -> None:
@@ -77,15 +53,7 @@ class Reading:
 
 @dataclass(frozen=True)
 class ItemView:
-    """One item of a post, or one frame of a story.
-
-    `url` is the item's own CDN url, host checked by the client: it is how a
-    reading is taken and the handoff for a follow-up
-    `media_fetch(url=..., question=...)`. `taken_at`, `caption` and `alt_text`
-    are a story FRAME's own (a post's caption is the post's, on `PostView`).
-    `reading` is `None` when nobody looked: past the cap, or a read with no
-    media reading at all.
-    """
+    """One post item or story frame. A None reading means no inspection was attempted."""
 
     kind: ItemKind
     url: str
@@ -184,11 +152,8 @@ View = PostsView | PostView | StoryView | ProfileView | SearchView
 
 @dataclass(frozen=True)
 class Result:
-    """One read's answer, before it is rendered.
-
-    Total by construction: `ok` carries a view and no note of its own (the
-    renderer frames a view, because what the note says depends on what the
-    view holds); every other status carries Nora's sentence and no view.
+    """Only success carries a view because its content determines the framing. Other statuses
+    carry locally authored notes.
     """
 
     status: ResultStatus

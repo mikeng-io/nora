@@ -1,45 +1,7 @@
-"""What each item of a post or story SHOWS, read through `media_fetch` itself.
-
-**The same path, not a copy.** The caller hands in its own `media_fetch`
-(`TurnLook.fetch`), and each item is read as `media_fetch(url=item.url)`: the
-same url egress screen, the same download ceilings, the same image vision call
-and chunked video read, and the same content caches (the vision cache by
-sha256, the `video_readings` cache) that a manual
-`media_fetch(url=...)` goes through. So a second open of the same post costs
-no vision call, and an item she then asks about by its link is a cache hit.
-A STORY frame is the exception the caller makes: its `fetch` reads without
-writing either cache, because a story expires in 24h.
-
-**The caption never reaches a vision prompt.** Vision prompts are authored
-(`nora/infra/vision/comprehend.py`): what a poster or a room wrote must not
-steer a model whose words go back to the room. `media_fetch` has exactly one
-way to put caller text into a prompt, its `question` (layer 2, a question
-NORA composed), and it is never passed here: the url, and nothing else. With
-no question `media_fetch` sends no prompt of its own and the vision client
-uses its authored one. Nora crosses the caption with the readings herself,
-with both in front of her. `tests/unit/test_instagram_read_readings.py` holds
-it on the prompts a recording vision client receives.
-
-**Bounded, and a failure is one item's.** At most `MAX_READ_ITEMS` items, in
-the view's order, of which at most `MAX_READ_VIDEOS` videos, each no longer
-than `MAX_READ_VIDEO_SECONDS`; at most `READ_CONCURRENCY` looks in flight across
-the WHOLE TURN (`TurnLook.slots` is one semaphore per turn, so two batched
-calls cannot run eight at once). Each look is held to `ITEM_TIMEOUT_SECONDS`
-— a video's to `VIDEO_ITEM_TIMEOUT_SECONDS` — from the moment it gets a slot
-and the whole set to `TOTAL_TIMEOUT_SECONDS`, which inside a turn is also held
-under the share of the turn's remaining time the vision client already leaves
-(`seconds_left() x VISION_LOOP_SHARE`), so this can never outlast the turn's
-own `wait_for`. The look's allowance is handed DOWN with it
-(`look_deadline`): the video read's one recovery pass spends a timed-out
-window's second attempt from the SAME budget that kills the look, never
-beside it. An item whose look fails, is withheld, or runs out of time says so
-on its own `Reading`; every other item still returns.
-
-**Cancelled means stopped.** If the read itself is cancelled (the turn's
-`wait_for` fired), every look still running is cancelled AND awaited before
-the cancellation propagates, so nothing keeps downloading, reading or writing
-a cache after the tool has returned; `preprocess._run` and `_run_video` kill
-ffmpeg and remove their scratch file on the same path.
+"""Use the turn's media tool without a question so outside captions cannot steer vision. Skip
+persistent caches for expiring stories. Bound all looks by the turn's remaining vision allowance
+and charge recovery to the same deadline. Cancel and await outstanding looks so none can write
+after the read returns.
 """
 
 from __future__ import annotations
@@ -70,10 +32,8 @@ READS_WITH_READINGS: frozenset[tuple[str, str]] = frozenset({
 #: waves at most. The rest are listed with their links.
 MAX_READ_ITEMS = 8
 
-#: Of those, at most this many VIDEOS are read per open. A video window is
-#: the expensive read (thousands of completion tokens, DEC-197); an image is
-#: a single short call. Videos past it are listed as not read, saying
-#: why.
+#: Limit video reads separately because each can consume multiple model windows. Mark skipped
+#: videos explicitly.
 MAX_READ_VIDEOS = 3
 
 #: Admission per open is independent of model window geometry. Longer clips
@@ -121,14 +81,8 @@ class TurnLook:
     max_video_seconds: float = MAX_READ_VIDEO_SECONDS
 
 
-#: The coverage sentences a video reading can END with, and nothing else:
-#: `VideoCut.note()` (three forms), `describe_coverage` (two more) and
-#: `media_fetch`'s own fallback when ffmpeg could not cut the clip. Matched
-#: by their fixed openings, so an ordinary last line in parentheses («(No
-#: speech is audible.)») stays part of the description and is shortened with
-#: it. `tests/unit/test_instagram_read_readings.py` builds every one of them
-#: from the real code, so a reworded sentence fails there rather than
-#: silently losing its protection.
+#: Recognize coverage by fixed openings because ordinary parenthesized sentences belong to the
+#: description.
 _COVERAGE = re.compile(
     r"\((?:I could not tell how long this clip is"
     r"|I could not watch \d+:\d{2}-\d+:\d{2}"
@@ -157,13 +111,9 @@ def split_coverage(text: str) -> tuple[str, str | None]:
 
 
 def reading_of(served: Mapping[str, Any], *, video: bool = False) -> Reading:
-    """`media_fetch`'s answer → a `Reading`. Only an `ok` with a description
-    is `seen` (a video's coverage sentence split off); an `ok` that withheld
-    its words (the identifier screen) is `withheld`; every other answer,
-    whatever its status, is `failed`: it could not look, and that is all
-    this item may say. The verified custody `code` rides the Reading in
-    EVERY state it came back in — custody survives a failed look, so the
-    item's reference can offer the handle that re-opens the held bytes."""
+    """Require a successful description for a reading. Preserve any custody handle on failure
+    because the held bytes can still be reopened.
+    """
     code = served.get("code")
     if not isinstance(code, str) or not code:
         code = None
@@ -182,9 +132,7 @@ def reading_of(served: Mapping[str, Any], *, video: bool = False) -> Reading:
 def _not_read(
     chosen: tuple[ItemView, ...], *, max_seconds: float, story: bool,
 ) -> dict[int, Reading]:
-    """The chosen items that are NOT looked at, by position: a video longer
-    than the admission limit, a post video of unknown length, and every video past
-    the per-open cap."""
+    """Identify skipped positions before reading to enforce duration and video limits."""
     skipped: dict[int, Reading] = {}
     videos = 0
     for n, item in enumerate(chosen):
@@ -211,11 +159,9 @@ async def read_view(
     video_item_timeout: float | None = None,
     total_timeout: float = TOTAL_TIMEOUT_SECONDS,
 ) -> V:
-    """`view` with a `Reading` on each of its first `max_items` items; the
-    rest keep `reading=None` (not looked at). Never raises for one item's
-    sake: a look that raises is `failed`, one that runs out of time is
-    `timed_out`, a video past the cap or the length is marked so, and the
-    others are unaffected. Cancelled, it stops every look before it goes."""
+    """Keep uninspected readings None beyond the cap. Isolate failures by item so successful
+    siblings remain available.
+    """
     if video_item_timeout is None:
         video_item_timeout = VIDEO_ITEM_TIMEOUT_SECONDS
     chosen = view.items[:max_items]
@@ -267,17 +213,13 @@ async def read_view(
             if tasks else (set(), set())
         )
     finally:
-        # Deadline or cancellation alike: nothing is left running. A look
-        # still going is cancelled and AWAITED, so its own cleanup (ffmpeg
-        # killed, scratch file gone) has happened before this returns or
-        # re-raises, and it can write no cache afterwards.
+        # Cancel and await outstanding reads before returning because subprocesses and scratch
+        # files need cleanup even on timeout.
         for task in tasks.values():
             task.cancel()
         await asyncio.gather(*tasks.values(), return_exceptions=True)
-    # `one` answers every look it finished, failed or not, so a finished
-    # task holds a `Reading`; one still running at the deadline is
-    # `timed_out`, one still waiting for a slot `not_started`, and both were
-    # cancelled above.
+    # Distinguish jobs waiting for a slot from timed-out reads because only the latter actually
+    # started.
     readings = [
         skipped[n] if n in skipped
         else tasks[n].result() if tasks[n] in done

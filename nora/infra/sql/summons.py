@@ -1,12 +1,5 @@
-"""`SqlSummonsLedger` — the public summons ledger over SQLAlchemy Core
-(`nora.domain.summons.SummonsLedger`).
-
-The one property the table exists for is that a summons is claimed ONCE:
-`claim` is `INSERT ... ON CONFLICT (message_id) DO NOTHING RETURNING id`, keyed
-on the summons card's DM message id, so of any number of concurrent claims on
-one card exactly one gets an id. The comment the card resolves to is bound
-later (`bind_comment`), and `comment_id` stays UNIQUE, so two cards that
-resolve to one comment cannot both be answered.
+"""Claim each summons card once and bind its resolved public comment separately so concurrent
+workers cannot both answer it.
 """
 
 from __future__ import annotations
@@ -70,11 +63,9 @@ class SqlSummonsLedger:
     async def bind_comment(
         self, summons_id: UUID, comment_id: str, *, now: datetime,
     ) -> bool:
-        """Record the comment a `claimed` row resolved to, once. `False` when
-        the row is not an unbound `claimed` row, or when ANOTHER row already
-        holds that comment: the UNIQUE constraint decides, in the one
-        statement that writes, so two concurrent binds of one comment cannot
-        both succeed."""
+        """Bind a resolved comment only once. False signals a lost claim or conflict because the
+        database arbitrates competing binds.
+        """
         stmt = (
             sa.update(INSTAGRAM_SUMMONS)
             .where(

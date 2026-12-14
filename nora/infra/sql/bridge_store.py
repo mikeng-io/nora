@@ -1,19 +1,5 @@
-"""`SqlBridgeStore` — Postgres truth for the platform-bridge handoff.
-
-`bridge_event` is the canonical source mapping: uniqueness on
-(platform, account_key, source_digest) is deliberately independent of the
-HMAC key version that produced any `event_id` alias, so a key rotation or a
-producer replay resolves to the original row instead of duplicating it.
-
-`bridge_work` rows are the obligations a deployment must not lose. Claiming
-bumps `generation`, which is also the fence every `owner_kind='work'`
-bridge_action is validated against: a stale owner that wakes up after a reclaim
-can no longer complete or send on behalf of work it no longer owns.
-
-`bridge_action` is written by bridge processes (they own reservation/result);
-the app reads it for recovery decisions. Writes here use the same
-`engine.begin()` transaction seam as the rest of `nora.infra.sql` so callers
-can join the audit transaction by passing an open connection.
+"""Persist bridge work with stable source identity and event aliases so key rotation and replay
+cannot duplicate an event.
 """
 
 from __future__ import annotations
@@ -47,10 +33,7 @@ WORK_KINDS = frozenset({
     "participation", "participation_fire", "receipt", "trace_debrief",
 })
 
-#: The advisory-lock namespace `DbSpeakingLocks`
-#: (`nora.app.bridge_queue`) holds per (platform, conversation) for the
-#: whole turn. `expire_leases` probes `pg_locks` under the same key — one
-#: value, defined beside the SQL that probes it.
+#: Share the speaking lock key with expiry probes because a mismatch could reclaim a live turn.
 SPEAK_LOCK_NS = "nora-bridge-speak"
 WORK_TERMINAL = frozenset({"done", "intentional_skip", "failed_retained",
                            "uncertain", "cancelled"})
@@ -106,12 +89,8 @@ class SqlBridgeStore:
         queued_ms: int, time_quality: str, payload: dict[str, Any],
         admission_rev: int | None,
     ) -> tuple[str, bool]:
-        """Idempotent registration inside the caller's transaction.
-
-        Returns `(event_row_id, is_new)`. A replayed alias resolves to the
-        original row via the alias table, then via canonical source_digest —
-        the second case is a new HMAC version of an old source, which records
-        the alias instead of a duplicate event.
+        """Check the alias first, then the source digest because key rotation can give an
+        existing event a new alias. Register both within the caller's transaction.
         """
         alias = await conn.execute(sa.select(BRIDGE_EVENT_ALIAS.c.event_ref).where(
             BRIDGE_EVENT_ALIAS.c.event_id == event_id))
@@ -207,14 +186,9 @@ class SqlBridgeStore:
         ordinal: int, platform: str, account_key: str, conversation_id: str,
         payload: dict[str, Any], result: dict[str, Any] | None = None,
     ) -> None:
-        """Persist an obligation already TERMINAL as `failed_retained` — the
-        durable owner of a deterministic refusal found while a sibling
-        obligation completed (a malformed observation sidecar under a
-        delivered utterance). The same artifact a claim leaves when its
-        attempts exhaust, written directly because there is nothing to
-        retry: the row is inspectable, the event is dischargable, and the
-        refusal never rides a `done` marker alone. Conflict-safe on the
-        obligation key so a replayed finish cannot double it."""
+        """Record terminal failures directly as retained work because no retry remains but
+        operators still need the evidence.
+        """
         if kind not in WORK_KINDS:
             raise ValueError(f"unknown work kind {kind!r}")
         await conn.execute(pg_insert(BRIDGE_WORK).values(
@@ -231,12 +205,8 @@ class SqlBridgeStore:
                          kinds: frozenset[str] | tuple[str, ...] | None = None,
                          platforms: frozenset[str] | None = None,
                          ) -> BridgeWork | None:
-        """Claim the earliest due non-terminal work row, skipping locked rows.
-
-        The claim bumps `generation` — every later completion write must carry
-        it, and every bridge_action the work sends is fenced by it. `kinds`
-        scopes the claim to one lane's kinds — the WorkRunner's comprehend/
-        speak lanes claim independently so no lane can take another's row.
+        """Claim the earliest unlocked due work. Carry its generation through completions and
+        actions because a reclaimed lease invalidates its prior owner.
         """
         cond = [BRIDGE_WORK.c.state.in_(("pending", "retryable_failure")),
                 BRIDGE_WORK.c.due_at <= sa.func.now()]
@@ -313,13 +283,9 @@ class SqlBridgeStore:
             return [_work(r) for r in rows.mappings()]
 
     async def expire_leases(self) -> int:
-        """Re-park `running` rows whose lease is dead AND whose holder is
-        gone. An expired `leased_until` alone does NOT prove the owner is
-        dead — a long turn's heartbeat may simply lag — so a row whose
-        speaking-session advisory lock (`nora-bridge-speak`, the same key
-        `DbSpeakingLocks` takes) is still GRANTED in `pg_locks` keeps its
-        claim. `pg_locks` is the server-side liveness truth: a dead backend
-        cannot hold one."""
+        """Require both lease expiry and absence of the speaking lock because delayed heartbeats
+        can make an active turn look dead.
+        """
         async with self._engine.begin() as conn:
             res = await conn.execute(sa.text(
                 "UPDATE bridge_work SET state='pending',"
@@ -340,11 +306,9 @@ class SqlBridgeStore:
 
     async def renew_lease(self, work_id: int, *, generation: int,
                           owner: str, lease_seconds: int) -> bool:
-        """Fenced heartbeat — the RUNNING owner extends `leased_until` so a
-        legitimately long turn keeps signing actions. Every predicate is the
-        same fence `claim_next` established: wrong generation, wrong holder,
-        re-parked state, or an already-dead lease writes nothing and answers
-        False so the caller knows ownership is gone, not briefly delayed."""
+        """Extend a live lease for its current owner only. False means ownership is lost and
+        must not be revived by a late heartbeat.
+        """
         async with self._engine.begin() as conn:
             res = await conn.execute(sa.update(BRIDGE_WORK).where(
                 BRIDGE_WORK.c.id == work_id,
@@ -366,16 +330,10 @@ class SqlBridgeStore:
         message_id: int | None = None,
         request_stored: dict[str, Any] | None = None,
     ) -> tuple[str, dict[str, Any] | None]:
-        """`("execute", None)` ONLY to the caller that atomically transitions
-        prepared→started in this statement — a read-then-decide under a second
-        transaction would let two callers both execute. `("replay", row)` for
-        an identical already-spent request; `("conflict", row)` when the id
-        was spent on a different request or a different owner/generation.
-
-        `request_stored` is what the JSONB keeps when it must differ from the
-        hashed request — the OTP send, whose `text` is a live code that never
-        rests. `request_hash` is ALWAYS over the full `request`, so two
-        requests that differ only in the code still fence each other."""
+        """Grant execution only on the atomic prepared-to-started transition because separate
+        reads can admit two executors. Hash the full request even when storing redacted OTP text
+        so different codes conflict.
+        """
         digest = request_hash(request)
         await conn.execute(pg_insert(BRIDGE_ACTION).values(
             action_id=action_id, platform=platform, account_key=account_key,
@@ -472,10 +430,8 @@ class SqlBridgeStore:
             try:
                 yield bool(acquired)
             finally:
-                # Session-scoped locks survive the connection's return to the
-                # pool: an exception inside the yield must still unlock, or
-                # the pooled backend holds the lock forever and every later
-                # `pg_try_advisory_lock` reparks permanently.
+                # Unlock even on exceptions because session locks survive pool return and would
+                # block every later claim.
                 if acquired:
                     await conn.execute(sa.text(
                         "SELECT pg_advisory_unlock("
