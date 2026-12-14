@@ -252,7 +252,7 @@ class SqlPassAnchors:
         bounds: RetrievalBounds, reading: ReadingRoom, concerns: frozenset[str],
         people: Mapping[str, str], *, wake: bool,
     ) -> tuple[tuple[str, ...], dict[str, str]]:
-        """A trigger's gathering, and a wake's people's home and workplaces, as seeds."""
+        """A wake's people's home and workplaces, then a trigger's gathering, as seeds."""
         read, scope = queries._read, queries._scope
         time = replace(read._time, seed_window=SeedWindow(bounds.since, bounds.until))
         rows = await queries.gathering(triggers, time) if triggers else ()
@@ -266,7 +266,7 @@ class SqlPassAnchors:
             person for row in rows if row.source == "rollup_colocation"
             for person in _identities(row.image or {}, row.source) if person not in people
         )), scope) if rows else {}
-        return tuple(row.graph_id for row in (*rows, *places)), companions
+        return tuple(row.graph_id for row in (*places, *rows)), companions
 
     async def _identity_people(
         self,

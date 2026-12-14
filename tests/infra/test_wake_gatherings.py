@@ -34,6 +34,7 @@ from nora.testing.scripted_agent import ScriptedTurn
 from tests.infra.test_graph_propose import claim_payload
 from tests.infra.test_media_items import blob, visual_message
 from tests.infra.test_pass_anchors import NOW, pointers, reader
+from tests.infra.test_presence_places_read import place
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
@@ -324,3 +325,24 @@ async def test_a_gathering_is_whole_in_any_order(scenario, order, write_claim):
             EDGE.c.type == "cites", EDGE.c.dst_id == gathering,
         )))
     assert citations == ((gathering,) if write_claim else ())
+
+
+async def test_a_wake_past_its_row_bound_still_carries_its_peoples_home(scenario):
+    await pointers(scenario)
+    build = await _gathering_build(scenario)
+    await place(scenario, build, "generated-crowded-home", label="Generated crowded home",
+                located=True)
+    posts = []
+    for i in range(14):
+        at = AT - timedelta(days=10 + i)
+        posts.append(await _gathering_post(scenario, f"generated-crowded-post-{i:02}", at))
+        for j in range(3):
+            start = at - timedelta(hours=j + 1)
+            await _gathering_spans(scenario, build, f"crowd-{i}-{j}", (PERSON, OTHER), start)
+    model = WakeModel([])
+
+    assert await runner(scenario, model).run(claim(*posts)) == WakeClosed()
+
+    related = _prompt_blocks(model).find("related")
+    assert "rows" in related.get("limit", ""), "the gatherings fill the row bound"
+    assert "aggregate: generated-crowded-home |" in (related.text or "")
