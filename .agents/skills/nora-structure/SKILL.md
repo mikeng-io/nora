@@ -19,12 +19,8 @@ area and stays in its package.
 
 ## 2. Find the layer
 
-| the code | layer |
-|---|---|
-| a model, a rule, an invariant, a port | `domain/` |
-| a use case that coordinates domain objects through ports | `app/` |
-| SQL, HTTP, a Strands tool, a context block, a renderer | `adapters/` |
-| building the adapters from shared dependencies | `wire.py` |
+Place each piece by [the layer rules](../../../nora/AGENTS.md): `domain/`,
+`app/`, `adapters/` (a renderer is an adapter too) or `wire.py`.
 
 Check: `grep -rn "<the idea>" nora/<area>` finds no existing helper doing it.
 
@@ -41,14 +37,18 @@ Check: `grep -rn "<the idea>" nora/<area>` finds no existing helper doing it.
    - a `protected` contract: `protected_modules` the area's three layers and
      `wire`, `allowed_importers = ["nora.<area>"]`;
    - `nora.<area>.domain` to the source modules of `domain is framework-free`.
-
-   The first area to move creates the layers contract.
-5. Check:
+5. Check, reading the size comparison BEFORE rewriting the baseline:
    ```bash
    uv run lint-imports > "$LOG/imports.log" 2>&1; echo "RC=$?"
-   uv run python -m scripts.code_size --write && git diff --stat tests/architecture/code_size_baseline.json
+   uv run python -m scripts.pytest_gate tests/architecture/test_code_stays_within_size_limits.py; echo "SIZE_RC=$?"
+   uv run python -m scripts.code_size --write && git diff -U0 tests/architecture/code_size_baseline.json
    ```
-   PASS is `RC=0` with every contract kept, and a baseline that only lost entries.
+   PASS is `RC=0` with every contract kept; a size test that passes or fails only
+   with `violations removed`, never `code grew`; and a per-key diff in which every
+   changed value is lower or removed, none added or raised: `--write` accepts
+   whatever the census finds, so the diff is the proof.
+   For a merge, bound the baseline by the merge rule in the
+   [size row](../../../docs/engineering/code-standards.md#documents-and-comments).
    A tool move also dumps the tool specs before and after: they are identical.
 
 ## 4. Splitting a file or a function
@@ -56,7 +56,7 @@ Check: `grep -rn "<the idea>" nora/<area>` finds no existing helper doing it.
 Split by area, then by layer, then by step, never by line count. A function
 over 120 lines becomes named steps in the same layer; a builder of many things
 becomes one builder per area. Check: `code_size --write` drops the entry and
-nothing new appears in the baseline.
+nothing new or larger appears in the baseline diff (step 3.5).
 
 ## 5. Finish
 
