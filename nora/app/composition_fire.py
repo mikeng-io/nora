@@ -193,8 +193,8 @@ def _fire_grounding_args(
     return {
         # Bind reminder event factories here to keep composition out of domain types.
         "event_registry": {
-            # Always register proactive events because previously queued rows would fail without a
-            # matching factory. None marks the absent person ID.
+            # Always register proactive events because queued rows survive changes to writer
+            # configuration. None marks the absent person ID.
             "proactive": proactive_occasion,
         },
         "standing_store_timeout_seconds": cfg.standing.store_timeout_seconds,

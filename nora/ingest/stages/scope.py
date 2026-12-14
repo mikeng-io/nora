@@ -1,4 +1,5 @@
-"""Check room admission before audit to exclude out-of-scope conversations from the record."""
+"""Check room admission before audit because storing denied messages would defeat the policy. Check
+senders afterward because unknown senders in allowed rooms must remain visible for adoption."""
 
 from __future__ import annotations
 

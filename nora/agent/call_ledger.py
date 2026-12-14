@@ -9,8 +9,7 @@ __all__ = ["CallLedger"]
 
 
 class CallLedger:
-    """Track completed and admitted calls for one invocation. Create a fresh ledger for each
-    loop."""
+    """Track calls per invocation and ignore mutations for tools outside the ledger."""
 
     def __init__(self, budgets: Mapping[str, int]) -> None:
         self._budgets = dict(budgets)

@@ -1,6 +1,6 @@
-"""Normalize Discord guild messages and ignore direct messages. Bridge observations without source
-time carry occurred_ms=None and unknown time quality. Only the bridge can attach a position from the
-dispatch session."""
+"""Normalize Discord guild messages and ignore direct messages. Bridge-only observations never
+invent messages. Without source time use occurred_ms=None and unknown time quality. Only the bridge
+can attach a position from the dispatch session."""
 
 from __future__ import annotations
 
@@ -722,7 +722,8 @@ def parse_discord_role_update(
 def parse_discord_member_add(
     member: Any, *, account_key: str,
 ) -> Observation | None:
-    """Scope new members to the guild's member collection."""
+    """Scope joins to the guild's member collection because guild membership cannot establish
+    channel audience."""
     guild = getattr(member, "guild", None)
     if member is None or guild is None:
         return None

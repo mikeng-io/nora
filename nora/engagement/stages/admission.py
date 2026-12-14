@@ -1,6 +1,6 @@
-"""Admit tags before constructing a model. Only RUN_NOW acquires the slot. The pipeline releases it
-in finally and hands it to the next turn so queued tags see the preceding reply. Check every self
-alias because one account can arrive under several identifiers."""
+"""Admit before model construction. Only RUN_NOW acquires the slot. The pipeline enqueues after
+creating the reaction and releases in finally so the next turn sees the preceding reply. Check every
+self alias because an account can arrive under several identifiers."""
 
 from __future__ import annotations
 

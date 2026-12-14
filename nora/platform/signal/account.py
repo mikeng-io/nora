@@ -1,4 +1,5 @@
-"""Require a known Signal account at startup because self-message filtering depends on it."""
+"""Require the configured Signal account for self filtering because single-account signal-cli 0.14.7
+has no accounts endpoint and listAccounts works only in multi-account mode."""
 
 from __future__ import annotations
 

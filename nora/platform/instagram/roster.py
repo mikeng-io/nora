@@ -1,4 +1,6 @@
-"""Read Instagram group membership through the bridge's thread endpoint."""
+"""Resolve accounts only by messaging fbid. Never turn an unreadable roster into an empty room. Room
+trust can waive an unnamed account because it was observed, but it cannot authorize an audience that
+was never read."""
 
 from __future__ import annotations
 

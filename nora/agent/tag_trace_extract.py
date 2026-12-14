@@ -1,4 +1,5 @@
-"""Extract a framework-independent trace from a completed Strands turn."""
+"""Extract a framework-independent trace. Degrade missing SDK fields to empty values because
+background continuity must not cost a successful reply."""
 
 from __future__ import annotations
 

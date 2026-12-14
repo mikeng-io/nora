@@ -1,4 +1,6 @@
-"""Fit finalized spoken text to the TTS voice immediately before synthesis."""
+"""Add pauses and interjections only at synthesis so they stay out of stored replies. Compare
+letters and digits after removing markup. On altered words, malformed output, failure or timeout,
+speak the normalized original."""
 
 from __future__ import annotations
 

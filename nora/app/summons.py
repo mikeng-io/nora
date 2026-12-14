@@ -1,4 +1,7 @@
-"""Handle public Instagram mentions from known people through a restricted, staged response."""
+"""Claim the card before reading and bind the comment uniquely. Stage only guarded text without
+writing a room audit. Publish the first held send through the bridge, never raw follow-up prose. Use
+only the ledger UUID to identify the occasion in telemetry so comment text and account IDs stay
+private."""
 
 from __future__ import annotations
 
@@ -45,7 +48,8 @@ from nora.persons import Persons
 
 log = logging.getLogger("nora.app.summons")
 
-# Restrict public tools to the public grant without image creation because comments carry no image.
+# Exclude instagram_read because this session can read roster-scoped stories.
+# Omit image_create because public comments cannot carry images.
 PUBLIC_GRANT: frozenset[str] = frozenset({
     "message_send",
     "web_search", "web_fetch",

@@ -1,5 +1,5 @@
-"""Render recorded social items for one person with origin and context. Omit absent counts because
-missing evidence cannot establish zero."""
+"""Omit absent social counts because missing evidence cannot establish zero. Count clipped carousel
+readings in more_seen so a bounded answer never implies full coverage."""
 
 from __future__ import annotations
 

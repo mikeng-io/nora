@@ -1,4 +1,7 @@
-"""Check typed action authority inside the reservation transaction before upstream effects."""
+"""Verify authority in the reservation transaction. Require matching target, generation and a live
+database-clock lease for work because expired owners cannot authorize actions. Only a journaled
+receipt intent authorizes internal receipts. Redact stored codes but hash the full request so
+distinct codes stay fenced."""
 
 from __future__ import annotations
 

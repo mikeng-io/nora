@@ -118,7 +118,8 @@ async def run(
                 subjects.append(Subject(
                     blob=blob, label=label_for(ref), transcript=raw,
                 ))
-            # Index each held attachment as inbound so it joins the unified media library.
+            # Index inbound custody without overwriting existing provenance on conflict. A failed
+            # index write costs the entry, never the message.
             if not (ref.sticker and stickers is not None):
                 try:
                     if media_store is not None:

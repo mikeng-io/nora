@@ -138,7 +138,7 @@ class Policy:
         return self.registry.voice_room(platform, guild_id)
 
     def music_channel_for(self, platform: str, guild_id: str) -> str | None:
-        """Return the announcement channel ID or None when no destination is declared."""
+        """None uses the session's starting channel for music. For voice_room it refuses speech."""
         convo = self.registry.music_room(platform, guild_id)
         return convo.music_channel if convo is not None else None
 
@@ -202,8 +202,8 @@ class _PermissivePolicy(Policy):
         return True
 
     def voice_room(self, platform: str, guild_id: str) -> Conversation:
-        """Use a synthetic guild voice room because None would refuse speech. Inherit the absent
-        music destination because None there falls back to the starting channel."""
+        """Use a synthetic voice room because None refuses speech and a fabricated channel ID could
+        look real. Inherit the music default because None falls back to the starting channel."""
         return self.conversation(platform, f"{guild_id}/voice")
 
 

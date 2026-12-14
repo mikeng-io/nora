@@ -1,4 +1,6 @@
-"""Read Signal group membership through the read-only directory interface."""
+"""Reuse read-only directory RPC to keep member pairing consistent. Report outages as unavailable
+because an empty list would assert nobody is present. Use less than the directory's 10 s timeout so
+a wedged daemon cannot consume most of a turn."""
 
 from __future__ import annotations
 

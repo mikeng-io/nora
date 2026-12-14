@@ -44,7 +44,7 @@ def _message(role: str, text: str) -> dict:
 
 
 def _now_line(now: datetime | None) -> str:
-    """Anchor relative dates to local time."""
+    """Supply local time every turn so relative dates need no optional tool call."""
     if now is None:
         now = local_now()
     return ClockLine(state_time(now)).render()
@@ -68,7 +68,7 @@ _ROW: dict[str, tuple[int, BlockKey]] = {
 def _block(
     name: str, *, body: Composed, attrs: tuple[tuple[str, str], ...] = (),
 ) -> ContextBlock:
-    """Combine the declared block policy with this render's body and attributes."""
+    """Read block descriptions by name so renderers cannot supply their own definitions."""
     order, key = _ROW[name]
     return ContextBlock(
         name=name, order=order, key=key,
@@ -118,9 +118,9 @@ def render_transcript(
 def _transcript_block(
     ctx: TagContext, display_name: str, now: datetime, context_window: int,
 ) -> ContextBlock:
-    """Use per-render reply handles so storage IDs stay private."""
+    """Use per-render indices so replies cannot name unseen rows or expose storage IDs."""
     rows = render_transcript(ctx.transcript, display_name=display_name, now=now)
-    # Interleave source events with messages so the reader sees their order.
+    # Interleave events by time. Give them no reply handles because they are not messages.
     index_of = {row.id: i for i, row in enumerate(ctx.transcript, 1)}
 
     def _event(e: Any) -> str:
@@ -196,7 +196,7 @@ def _transcript_block(
 
 
 def _room_members_block(ctx: TagContext) -> ContextBlock | None:
-    """Include room aliases so references to other members resolve."""
+    """Use only room aliases, never platform IDs, to resolve references to other members."""
     from nora.domain.context_data import MembersView
     from nora.language.context_render import render_members
 
@@ -243,7 +243,7 @@ def _tag_block(ctx: TagContext, tagger_name: str, quote: str = "") -> ContextBlo
         attrs += (("also_known_as", ", ".join(tagger.aliases)),)
     return ContextBlock(
         name="tag_message", attrs=attrs,
-        # Reuse the canonical warning because readers recognize its exact wording.
+        # Use the canonical warning because the framing gate cannot recognize paraphrases.
         body=compose_body(f"{quote}{escape(render_file_links(ctx.message.body))}"),
         when_empty="render",
     )

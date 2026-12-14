@@ -18,6 +18,7 @@ def relax(model: Any) -> bool:
     """Relax only this tag's model because the mutation would affect other turns on a shared
     instance."""
     if model is None:
+        # Without an agent there is no model to relax and logging would add a traceback per turn.
         return False
     return _set(model, AFTER_SPEAKING, "relax")
 
@@ -42,7 +43,7 @@ def require(model: Any) -> bool:
 
 
 def _set(model: Any, value: Any, what: str) -> bool:
-    """Preserve other model parameters when replacing tool choice."""
+    """Copy all params back because Strands 1.50.2's shallow update_config drops siblings."""
     try:
         config = model.get_config() or {}
         params = dict(config.get("params") or {})

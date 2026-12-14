@@ -103,7 +103,8 @@ class _StructuredCompletionClient:
 
 
 class _DebriefModelClient:
-    """Carry finish_reason with graph debrief text because truncated JSON may still parse."""
+    """Require JSON on the wire and preserve finish_reason because truncated JSON can still parse.
+    Set an explicit timeout because provider retries hold the conversation slot."""
 
     def __init__(
         self,

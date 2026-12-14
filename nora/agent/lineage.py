@@ -1,5 +1,6 @@
-"""Check lineage at prompt assembly because disclosure has already occurred once a section reaches
-another room's context."""
+"""Check lineage at assembly because disclosure occurs once another room sees a section. Enabled
+location checks require a readable roster and approval for every member. Admission, unit scope,
+opt-in, availability, credentials and leak checks remain independent of content checks."""
 
 from __future__ import annotations
 
@@ -284,7 +285,8 @@ class LineagePolicy:
 
 @dataclass(frozen=True)
 class DerivedView:
-    """Describe which notes and Standing sections may appear in the reading room."""
+    """Select notes and Standing sections for the reading room. Count withheld items per block and
+    omit zeros."""
 
     notes: tuple[Note, ...]
     standing: bool

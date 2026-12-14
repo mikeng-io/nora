@@ -1,5 +1,7 @@
-"""Record reactions and withdrawals against existing messages without creating new transcript
-rows."""
+"""Attach reactions and withdrawals to existing messages without starting a turn. For Signal
+timestamp ties prefer the target author over the reactor. Reject mismatched authors on author-only
+deletes to prevent forgery. Leave unknown actors empty. Withdrawal hides the target from future
+transcripts and memory feeds without revisiting derived data."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
-"""Evaluate only allowlisted arithmetic so new Python constructs default to refusal. Return the
-expression so callers can check the operands. Round bills half up explicitly because Decimal
-defaults to half even."""
+"""Evaluate allowlisted arithmetic without eval so unknown syntax fails closed. Return the
+expression so callers can check operands. Use half-up rounding at each quantize to override ambient
+half-even rounding. Reconcile leftover cents so rounded shares still cover the bill."""
 
 from __future__ import annotations
 
@@ -47,6 +47,7 @@ class _RefusalError(Exception):
 def _constant(node: ast.Constant, source: str) -> Decimal:
     """Parse source digits because AST float constants already lose decimal precision."""
     value = node.value
+    # An isinstance check would admit booleans because bool subclasses int.
     if type(value) is int:
         return Decimal(value)
     if type(value) is float:
@@ -168,8 +169,8 @@ def _render(value: Decimal) -> str:
 # ---- the one public entry point ---------------------------------------------
 
 def evaluate(expression: str) -> dict:
-    """Return an answer or actionable refusal for every expression. An escaping exception would
-    abort the entire reply."""
+    """Return an answer or actionable refusal because exceptions cost the entire reply. Never show
+    both a rounded share and a split because they can imply different totals."""
     if not isinstance(expression, str):
         # The model supplies this and a schema is a request, not a guarantee.
         return {"status": "refused", "expression": str(expression),

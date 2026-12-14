@@ -1,5 +1,5 @@
-"""Compare the original and edited engagement decisions so only a newly addressed edit can open a
-turn."""
+"""Compare original and edited decisions so only newly addressed edits can open a turn. Abstain on
+unknown prior mentions because guessing could double-answer an existing reply."""
 
 from __future__ import annotations
 

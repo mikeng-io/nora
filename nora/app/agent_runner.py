@@ -138,7 +138,8 @@ class LiveAgentRunner:
         # `TagTrace` extraction — cap and metrics sink for
         # `nora.agent.tag_trace_extract.extract_tag_trace`.
         self._max_trace_chars = max_trace_chars
-        # Use a private registry only when no shared one is supplied.
+        # Use the shared production registry so truncation counters reach the metrics endpoint. Fall
+        # back to a private registry only when none is supplied.
         self._metrics = metrics if metrics is not None else Metrics()
         # See DEFAULT_DRAFT_TIMEOUT_SECONDS. Injected through __init__ like
         # every other collaborator (no `*_fn` hooks, no `_for_test` params), so

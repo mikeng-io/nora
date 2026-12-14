@@ -20,7 +20,8 @@ async def derive_identity(
     *,
     timeout: float = 5.0,  # noqa: ASYNC109 -- caller budget; asyncio.timeout is Phase 6
 ) -> tuple[str, frozenset[Identifier]]:
-    """Use the phone form as primary and retain the LID alias when reported."""
+    """Keep the phone as primary and include the LID because Baileys can use it for group senders
+    and replies to Nora."""
     async with (
         aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session,
         session.get(

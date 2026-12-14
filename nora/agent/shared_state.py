@@ -1,5 +1,6 @@
-"""Project Standing from canonical stores and preserve each source's availability. A room of None
-selects a unit-wide read."""
+"""Project Standing with source coverage. A missing store means unrequested, distinct from an
+unavailable read. No room selects the whole unit. Check other rooms' entries against the permit and
+reveal only existence when withheld."""
 
 from __future__ import annotations
 

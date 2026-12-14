@@ -1,4 +1,5 @@
-"""Represent one decision to speak or stay silent for both mirror and log rendering."""
+"""Share one determination between mirror and log. Keep only its shape at INFO because the draft and
+transcript tail belong at DEBUG."""
 
 from __future__ import annotations
 

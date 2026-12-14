@@ -1,5 +1,6 @@
-"""Restore links earned by the reply and remove unsupported document links before delivery. Keep
-carried links and media local to a single turn."""
+"""Restore screened links only for places the reply names, once each. Strip unsupported document
+links. Keep links and media turn-local and apply before outbound checks so guards see the bytes that
+leave. Decoration failures must not suppress a reply."""
 
 from __future__ import annotations
 
@@ -21,7 +22,8 @@ UNSAVED_DOCUMENT_NOTE = "(No document was saved.)"
 
 
 def own_document_link_pattern(public_url: str) -> re.Pattern[str]:
-    """Recognize links to this portal's documents with optional scheme and locale, ignoring case."""
+    """Match whole document handles with ASCII boundaries because Unicode word boundaries would miss
+    links adjacent to Cantonese."""
     host = public_url.split("://", 1)[-1].strip("/")
     return re.compile(
         rf"(?<![A-Za-z0-9.-])(?:https?://)?(?:www\.)?{re.escape(host)}(?::\d+)?/"
@@ -31,7 +33,7 @@ def own_document_link_pattern(public_url: str) -> re.Pattern[str]:
 
 
 class LinkCarry:
-    """Keep links and media local to the turn whose tools produced them."""
+    """Keep each turn's links and media separate because reuse could disclose them elsewhere."""
 
     def __init__(self) -> None:
         # url -> the anchors that would justify appending it, in offer order.
@@ -143,7 +145,8 @@ class LinkCarry:
         return self._stripped
 
     def offer(self, *, anchor: str, url: str) -> None:
-        """Associate a tool-issued URL with each name the reply may use for the place."""
+        """Associate a URL with each offered name. Ignore unusable input because decoration must not
+        cost a reply."""
         anchor = (anchor or "").strip()
         url = (url or "").strip()
         if not url or len(anchor) < _MIN_ANCHOR:

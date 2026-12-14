@@ -148,7 +148,7 @@ def _shared_processors(secrets: list[str]) -> list[_Processor]:
         structlog.processors.StackInfoRenderer(),
         structlog.processors.format_exc_info,
         # Split after format_exc_info creates the exception text or the derived fields will be
-        # missing.
+        # missing. Redaction can run on either side because it visits every key.
         _exception_fields,
         _severity_number,
         _make_redactor(secrets),

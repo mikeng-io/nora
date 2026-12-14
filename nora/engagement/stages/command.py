@@ -1,4 +1,6 @@
-"""Handle the member command within the engagement stage boundary."""
+"""Release the conversation slot exactly once on every exit. This stage owns direct release and the
+worker owns durable release. A second release could discard a newly acquired slot and dispatch
+overlapping turns."""
 
 from __future__ import annotations
 

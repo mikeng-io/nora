@@ -20,7 +20,8 @@ HOT_TOOLS: frozenset[str] = frozenset(
 
 
 def hot_tools(occasion: str | None = None) -> frozenset[str]:
-    """Add occasion-specific residents to the common set. Text turns have no occasion."""
+    """Add occasion-specific tools to the common set. None means text. Reject unknown occasions so a
+    typo cannot silently give a voice turn the text set."""
     if occasion is None:
         return HOT_TOOLS
     if occasion not in TOOL_OCCASIONS:

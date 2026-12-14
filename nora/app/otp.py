@@ -1,4 +1,6 @@
-"""Issue and verify one-time codes through Signal or WhatsApp direct messages."""
+"""Send only to the selected account. Revalidate managed bindings at redemption and exchange. Blank
+the audited code and store only its HMAC. Return a challenge ID even for unknown and rate-limited
+accounts to prevent enumeration through the response. A real send can still take longer."""
 
 from __future__ import annotations
 

@@ -1,4 +1,5 @@
-"""Normalize WhatsApp bridge events before ambient processing."""
+"""Preserve the edit's own stanza ID and name the original in edit_of. Record reactions and deletes
+beside their target. Skip malformed events because a bad message must not stop the stream."""
 
 from __future__ import annotations
 
@@ -72,7 +73,7 @@ def _quoted(quoted: object) -> Quote | None:
 
 
 def _parse_touch(event: dict) -> NormalizedMessage | None:
-    """Ignore self-generated or untargeted changes when building touches."""
+    """Skip self, feeds and missing targets. DM touches still require ingest admission."""
     if event.get("from_me"):
         return None
     chat_jid = event.get("chat_jid")

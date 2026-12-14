@@ -1,5 +1,7 @@
-"""Process one summons card at a time because the Instagram session also serves group chats. Comment
-mentions arrive as direct-message cards outside the notification feed."""
+"""Serialize cards because Instagram also serves group chats. Back off up to 30 minutes on
+challenges to avoid a ban. Leave young claims alone because another container may still own them.
+Never retry abandoned posts with unknown outcomes because a duplicate public comment is worse than
+silence."""
 
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ from nora.obs.metrics import Metrics
 
 log = logging.getLogger("nora.app.summons_consumer")
 
-# Bound idle waits and retry delays so staged replies receive another sweep.
+# Wait longer than the bridge's 30-second floor so a too_soon retry cannot fail for the same reason.
 RETRY_SECONDS = 60.0
 
 #: The longest the consumer pauses while backing off.

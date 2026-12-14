@@ -1,4 +1,5 @@
-"""Detect reasoning lost in Chat Completions by inspecting the actual formatted request."""
+"""Inspect the formatted Chat Completions request for lost reasoning. Observe without retrying
+because a retry would disguise deterministic loss as intermittent."""
 
 from __future__ import annotations
 
@@ -42,7 +43,8 @@ CARRIED_REASONING_FIELD = "reasoning"
 
 
 def reasoning_blocks(messages: Iterable[Any] | None) -> int:
-    """Count transport-sensitive blocks defensively across heterogeneous SDK messages."""
+    """Count blocks the transport drops. Treat unexpected SDK shapes as zero so counting cannot
+    break the turn."""
     total = 0
     for message in messages or ():
         content = message.get("content") if isinstance(message, dict) else None
@@ -80,8 +82,8 @@ def _carried_field(format_request: Callable[..., Any], message: Any) -> str:
 
 
 def dropped_reasoning_blocks(model: Any, messages: Iterable[Any] | None) -> int:
-    """Compare input blocks with the provider's formatted request so supported reasoning is never
-    counted as dropped."""
+    """Compare input blocks against each formatted message. Count all as dropped on formatter
+    failure because undercounting would look like a successful repair."""
     messages = list(messages or ())
     blocks = reasoning_blocks(messages)
     if not blocks:

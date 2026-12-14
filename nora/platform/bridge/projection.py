@@ -1,4 +1,6 @@
-"""Publish one admission projection per platform independently of the main process."""
+"""Publish bridge grants using the app's validated policy and live directory. Use wildcard receipt
+grants only for explicit wildcard rooms. Deny invalid boot state and report stale on failed reloads
+instead of guessing room membership."""
 
 from __future__ import annotations
 
@@ -222,8 +224,8 @@ def _write_atomic(path: Path, data: bytes) -> None:
 
 
 class BridgeChannelDirectory:
-    """Resolve Discord guild channels through authenticated bridge reads. Return None on stale
-    snapshots and drop a guild from the cache on a failed read."""
+    """A local monotonic stamp proves read time only, so refresh within the TTL. Drop failed guild
+    reads and return None for stale snapshots to deny access without inventing a roster."""
 
     def __init__(
         self, *, reads_url: str | None, token: str | None = None,
@@ -311,7 +313,8 @@ class BridgeChannelDirectory:
 
 
 class ProjectionPublisher:
-    """Load and validate sources before atomically publishing a platform projection."""
+    """Validate current sources and refresh directory and aliases before atomic publication. Publish
+    only changed semantic content."""
 
     def __init__(
         self, *, platform: str, config_path: Path, out_dir: Path,
@@ -610,7 +613,7 @@ class ProjectionPublisher:
 
 
 async def _live(_request: Any) -> Any:
-    """Keep process liveness distinct from readiness while grants may be stale."""
+    """Probe liveness for restarts because stale grants can fail readiness."""
     from aiohttp import web
 
     return web.json_response({"live": True})

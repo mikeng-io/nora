@@ -1,5 +1,6 @@
-"""Trace bridge queue work as short linked operations with bounded lifecycle labels. Derive the
-allowed vocabulary from closed types."""
+"""Trace each bounded queue operation as a fresh root linked by validated W3C context so no span
+stays open across a wait. Persist attempt links for reclamation. Allow only closed lifecycle fields
+to exclude raw identities, message bodies and secrets. Instrumentation failure cannot stop work."""
 
 from __future__ import annotations
 
@@ -97,7 +98,8 @@ _EVENT_LEVELS: dict[str, int] = {
 
 def remote_context(traceparent: str | None,
                    tracestate: str | None = None) -> SpanContext | None:
-    """Return None for missing, malformed or zero W3C IDs."""
+    """Omit links for missing, malformed or zero W3C IDs. Trace identity affects diagnostics only
+    and cannot determine event identity."""
     if not traceparent or not isinstance(traceparent, str):
         return None
     parts = traceparent.split("-")

@@ -1,5 +1,6 @@
-"""Copy bytes before audit because a handle promises custody. An undescribed row makes no claim
-about content, so model comprehension can finish later without holding up ingest."""
+"""Copy bytes before audit because a handle promises custody. Model comprehension can finish later
+because an unread row claims nothing about content. Transcribe voice inline because its words are
+conversation content. Detach long reads so they do not hold the ingest trace open."""
 
 from __future__ import annotations
 
@@ -52,7 +53,8 @@ class Subject:
 
 
 class MediaComprehension:
-    """Share comprehension jobs within the process."""
+    """Build one instance per process so separate compositions never share in-flight jobs. Use the
+    ingest scheduler for shared background error logging."""
 
     def __init__(
         self,
@@ -224,10 +226,11 @@ class MediaComprehension:
                 )
             return status
 
-        # Record the model that wrote the stored text from the result itself.
+        # Use the result because media type cannot tell us which model wrote a voice note's text.
         model = result.model
         provenance = dict(result.provenance or {})
-        # Stamp the span with the same answering model as the stored description.
+        # Trace the same model as the row. Omit private descriptions because the handle locates the
+        # row.
         annotate(**{"nora.media_describe_model": model})
         stored = await self._store.comprehend(
             sha256=blob.sha256, title=result.title, description=result.text,

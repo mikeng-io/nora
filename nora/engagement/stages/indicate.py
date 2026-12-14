@@ -182,7 +182,8 @@ class DeliverySettler:
             self._indicator.authored_reaction = False
 
     def settle(self) -> None:
-        """Allow repeated delivery notifications because the first settlement wins."""
+        """Mark only the first successful delivery. Contain indicator failures because the platform
+        has already sent the message and an exception would misreport it."""
         try:
             resolve(indicator=self._indicator, delivered=True, spawn=self._spawn)
         except Exception:

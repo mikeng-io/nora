@@ -1,5 +1,5 @@
-"""Share the clock and formatter between turn context and clock_read so both state time
-consistently."""
+"""Share one formatter between context and clock_read. Name the clock's city only when the zone
+supplies one. UTC and unknown zones imply no location."""
 
 from __future__ import annotations
 

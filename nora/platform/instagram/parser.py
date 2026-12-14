@@ -1,4 +1,6 @@
-"""Normalize Instagram bridge events into conversation messages and updates."""
+"""Normalize Instagram messages and updates. Edits lack sender identity, so leave the sender empty
+for ingest to resolve from the recorded target and check self authorship. Skip malformed events so
+one bad message cannot stop the stream."""
 
 from __future__ import annotations
 
@@ -24,10 +26,11 @@ _MEDIA_TYPE_BY_KIND = {
 
 
 def _media_ref(media: dict) -> MediaRef | None:
-    """Represent the single media object selected by the bridge."""
+    """Leave voice_note false because shared songs look identical to spoken audio."""
     kind = media.get("kind")
     if not isinstance(kind, str) or not kind:
         return None
+    # View-once has no URL and must stay unfetchable because fetching marks it seen.
     url = media.get("url")
     fbid = media.get("attachment_fbid")
     return MediaRef(
@@ -155,7 +158,7 @@ def _caption_excerpt(caption: str) -> str:
 
 
 def _shared_line(shared: object) -> tuple[str, str, str]:
-    """Return the shared item line with its kind and validated link, empty if absent."""
+    """Quote third-party captions so they cannot appear to be member speech or instructions."""
     # An empty mapping cannot establish a share. Present keys with empty values still establish a
     # shared item.
     if not isinstance(shared, dict) or not shared:
@@ -242,7 +245,7 @@ def _parse_edit(event: dict) -> NormalizedMessage | None:
 
 
 def _parse_touch(event: dict) -> NormalizedMessage | None:
-    """An empty withdrawal sender lets ingest attribute the unsend to the original author."""
+    """Leave unsend actors empty because the bridge names no sender. Require a target."""
     if event.get("from_me"):
         return None
     room_id = conversation_id_for(event.get("room_id"))
@@ -302,8 +305,9 @@ def parse_event(event: dict) -> NormalizedMessage | None:
         media = event.get("media")
         ref = _media_ref(media) if isinstance(media, dict) else None
         if ref is not None and shared:
-            # Use the same share predicate as the rendered line because its media is a preview
-            # thumbnail.
+            # Match the rendered share predicate. Drop linked post and reel covers because a single
+            # frame can substitute for reading the item. Keep story and unlinked covers on demand
+            # because the current story may no longer include the shared frame.
             ref = None if link and kind != "story" else replace(ref, on_demand=True)
         refs = (ref,) if ref is not None else ()
 

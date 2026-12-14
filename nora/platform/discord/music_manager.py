@@ -129,8 +129,9 @@ class MusicPlayerManager:
         voice_channel_id: str | None = None,
         notify_channel_id: str | None = None,
     ) -> PlayOutcome | None:
-        """Reuse an existing player. None means a new session was needed but the caller supplied no
-        connection."""
+        """Lock the entire decision through enqueue so concurrent plays cannot allocate the same
+        queue position. Release for outbound playback so controls stay responsive. None means a new
+        session lacked a connection."""
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         async with lock:
             is_new_session = guild_id not in self._players
@@ -236,8 +237,9 @@ class MusicPlayerManager:
     async def on_stream_failed(
         self, guild_id: str, *, playback_id: str | None = None, reason: str | None = None,
     ) -> bool:
-        """Refresh the failed track's stream before advancing. Skip it only after exhausting the
-        per-track retries."""
+        """Check playback under the guild lock so a superseded failure cannot advance twice. Refresh
+        before advancing until the locator budget runs out. Avoid duplicate announcements during
+        retries."""
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         async with lock:
             if (
@@ -288,7 +290,7 @@ class MusicPlayerManager:
     async def _commit_and_finish(
         self, guild_id: str, player: MusicPlayer, pending: _PendingPlay | None,
     ) -> PlayerStatus:
-        """Release the guild lock during play requests so stalled HTTP cannot block controls."""
+        """Unlock for HTTP so controls stay responsive. Relock to check for skips before saving."""
         ok = True
         playback_id: str | None = None
         teardown_count: int | None = None
@@ -374,7 +376,8 @@ class MusicPlayerManager:
         self, guild_id: str, *,
         generation: str | None = None, channel_id: str | None = None,
     ) -> None:
-        """Leave immediately when the last human leaves, without the idle grace period."""
+        """Leave immediately when the last human leaves. Verify channel and generation under lock
+        first so a delayed empty event cannot tear down a replacement session."""
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         exit_only: ExitVoiceSession | None = None
         leaving: MusicPlayer | None = None
@@ -415,7 +418,8 @@ class MusicPlayerManager:
             await leaving.leave()
 
     async def on_voice_death(self, guild_id: str, *, generation: str | None = None) -> None:
-        """Handle silent voice connection loss even when the SDK still reports connected."""
+        """Handle voice loss even if the SDK reports connected. Check generation and drop the cached
+        session under one guild lock so delayed events cannot remove a replacement."""
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         async with lock:
             if not self._generation_matches(guild_id, generation):
@@ -457,7 +461,8 @@ class MusicPlayerManager:
     async def resume_persisted_session(
         self, session: MusicSession, *, connect: Connect, notify: Notify,
     ) -> None:
-        """Rebuild directly from persisted state at boot without enqueuing another play request."""
+        """Reconcile live playback under the guild lock before restoring persisted tracks. Adopt
+        surviving playback without a new play call because replay would cut live audio."""
         lock = self._guild_locks.setdefault(session.guild_id, asyncio.Lock())
         async with lock:
             if session.guild_id in self._players:
@@ -503,8 +508,8 @@ class MusicPlayerManager:
                         volume=session.volume,
                     )
                 if not resumed:
-                    # Fall through to the actual queue when the saved track is missing or no longer
-                    # resolves.
+                    # Restore the last track before advancing so autoplay can restart on an empty
+                    # queue.
                     if (
                         session.last_played_source is not None
                         and session.last_played_locator is not None

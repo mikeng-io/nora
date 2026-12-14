@@ -48,7 +48,8 @@ class ReplyToNoraPolicy:
 
 
 class VoiceNotePolicy:
-    """Treat transcribed voice notes as conversation content."""
+    """Engage on the voice note itself so failed transcription or an absent wake word cannot
+    silently discard it."""
 
     async def should_engage(self, *, message: NormalizedMessage) -> EngageDecision:
         if any(ref.voice_note for ref in message.media):

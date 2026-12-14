@@ -1,6 +1,6 @@
-"""Index names only within the visible roster so an outsider cannot be distinguished from an unknown
-person. Filtering after lookup would disclose membership. Aliases can select a lookup target within
-that scope but cannot authenticate senders because anyone can set a display name."""
+"""Index only visible names so outsiders look unknown and membership stays private. Aliases may name
+lookup targets but cannot authenticate senders because anyone can set a display name. Exclude self
+to avoid counting Nora as an unnamed stranger."""
 
 from __future__ import annotations
 
@@ -17,7 +17,8 @@ from ..persons import Persons
 
 log = logging.getLogger("nora.agent.room")
 
-# Strip quotation marks commonly wrapped around names in Cantonese messages.
+# Keep the literal quote variants because replacing ambiguous characters would change which
+# Cantonese names match.
 _WRAPPERS = "「」『』《》〈〉“”‘’\"'()（）[]【】 \t　"  # noqa: RUF001
 
 
@@ -28,8 +29,8 @@ def _key(name: str) -> str:
 
 @dataclass(frozen=True)
 class RoomView:
-    """Distinguish an unavailable roster from an empty room. Count unnamed accounts without exposing
-    their phone numbers or ACIs."""
+    """A degraded roster narrows scope to the tagger, distinct from an empty room. Count unnamed
+    accounts without exposing phone numbers or ACIs."""
 
     available: bool
     people: tuple[PersonRef, ...] = ()
@@ -37,7 +38,8 @@ class RoomView:
     degraded: bool = False
 
     def find(self, name: str) -> tuple[PersonRef, ...]:
-        """Return all room matches so ambiguity remains distinct from absence."""
+        """Return all exact matches because guessing a shared nickname could attach memory to the
+        wrong person."""
         return find_by_name(self.people, name)
 
 
@@ -128,7 +130,8 @@ class Room:
 
     @property
     def trigger_message_ids(self) -> tuple[int, ...]:
-        """Supply event provenance from the messages that triggered this turn."""
+        """Cite triggering messages so withdrawals can follow their edges. Keep room-only lineage
+        when no triggering row is visible."""
         return self._trigger_message_ids
 
     @property
@@ -155,7 +158,8 @@ class Room:
         return self._view
 
     async def find(self, view: RoomView, name: str) -> tuple[PersonRef, ...]:
-        """Resolve typed mentions and names within the supplied view."""
+        """Resolve names and handles only within the room view. Count a person matched several ways
+        once."""
         bare = _key(name).removeprefix("@")
         owners: frozenset[str]
         if not bare:

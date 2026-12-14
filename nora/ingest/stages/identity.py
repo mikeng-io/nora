@@ -1,4 +1,6 @@
-"""Allow an unresolved sender because identity mapping may be incomplete."""
+"""Resolve in memory before audit to avoid a second write per message. Continue on missing mappings
+but count them because the display-name fallback can conceal a failure. The row preserves the person
+ID across counter resets on restart. A rejected reload keeps the old mapping."""
 
 from __future__ import annotations
 

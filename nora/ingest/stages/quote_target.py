@@ -1,4 +1,5 @@
-"""Map Signal revision timestamps back to the original message held by the transcript."""
+"""Rewrite Signal revision timestamps before resolving quotes because the transcript keeps edits
+under the original timestamp. A lookup failure can lose threading but must not lose the reply."""
 
 from __future__ import annotations
 

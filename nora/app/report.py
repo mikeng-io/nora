@@ -121,7 +121,8 @@ def render_discord_guilds(
     policy: Policy,
     error: str = "",
 ) -> list[str]:
-    """Show guild membership with channel modes from current server expansion."""
+    """Use the admission policy loaded with the same REST directory so reported channel modes match
+    the room gate. Explicit channel entries take precedence."""
     entries = {
         convo.guild: convo for convo in policy.conversations if convo.guild
     }

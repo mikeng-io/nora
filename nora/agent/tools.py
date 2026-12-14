@@ -209,7 +209,7 @@ def build_tool_specs(
     releases=None,
     giphy_source: GifSource | None = None,
     reaction_picker: ReactionPicker | None = None,
-    # None marks a disabled computer, including offline and eval compositions.
+    # Refuse a missing computer runtime or audit store so no call runs unaudited.
     computer: SandboxRuntime | None = None,
     computer_events: ComputerEventStore | None = None,
     computer_settings: ComputerToolSettings | None = None,

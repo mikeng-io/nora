@@ -57,7 +57,8 @@ class VideoDesk:
         # A create this turn that may have reached the provider without a delivery (`uncertain`,
         # `row_not_written`): repeated, never re-sent, so the tool's second call cannot pay twice.
         self._turn_spent: dict[tuple[str, str, str], str] = {}
-        # Count accepted or uncertain jobs even if persistence fails to prevent overspending.
+        # Count accepted or uncertain clips even if persistence fails to avoid overspending. A
+        # restart during the outage loses these in-memory rows.
         self._unrecorded: list[ComputeJob] = []
         # One reconcile at a time: the fast path reconciles without the create lock, so two of
         # them could both see a held row missing from the table and both insert it.

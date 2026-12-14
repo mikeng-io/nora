@@ -1,6 +1,7 @@
 """Refuse direct messages outside the identity list before HTTP, including when the list is absent.
-Caption only the first attachment and skip the separate text send to avoid duplicate replies. The
-bridge expects a media kind, not a MIME type."""
+Unsupported decoration falls back to plain text. Caption only the first attachment and skip the
+separate text send to avoid duplicate replies. The bridge expects a media kind instead of a MIME
+type."""
 
 from __future__ import annotations
 

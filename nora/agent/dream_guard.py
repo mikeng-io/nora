@@ -1,5 +1,5 @@
-"""Guard a Dreamer loop without a terminal send. Unknown tools are denied even when call counts are
-unlimited."""
+"""Guard Dreamer without a terminal send or model-call cancellation. Required tool choice would
+prevent this loop stopping. Unknown tools remain denied even with unlimited counts."""
 
 from __future__ import annotations
 
@@ -106,7 +106,7 @@ class DreamGuard(HookProvider):
             log.exception("DreamGuard._before_tool raised; allowing the call")
 
     def _after_tool(self, event: Any) -> None:
-        """Release before charging so failed or vetoed calls leave room for retry."""
+        """Release by call ID before charging so a veto cannot free a sibling's reservation."""
         try:
             tool_use = getattr(event, "tool_use", None) or {}
             name = tool_use.get("name", "")
@@ -114,6 +114,7 @@ class DreamGuard(HookProvider):
             self._ledger.release(name, ref=ref)
             if getattr(event, "exception", None) is not None:
                 return                       # a failed call does not consume budget
+            # Strands 1.50.2 reports vetoes without an exception, so check cancellation too.
             if getattr(event, "cancel_message", None) is not None:
                 return                       # a vetoed call never ran
             self._ledger.record(name)
@@ -124,7 +125,7 @@ class DreamGuard(HookProvider):
             log.exception("DreamGuard._after_tool raised; ignoring")
 
     def _clamp_result(self, event: Any, name: str, cap: int) -> None:
-        """Mark clipped text explicitly so a partial page cannot pass for a complete answer."""
+        """Mark text clipping to avoid implying completeness. Leave other blocks intact."""
         result = getattr(event, "result", None)
         if not isinstance(result, dict):
             return

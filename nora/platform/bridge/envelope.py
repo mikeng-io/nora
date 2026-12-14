@@ -1,4 +1,5 @@
-"""Keep one canonical source identity per upstream transition across envelope versions."""
+"""Keep the raw source tuple private and stable across envelope versions. Use an opaque HMAC event
+ID publicly so rotation changes aliases without changing canonical identity."""
 
 from __future__ import annotations
 

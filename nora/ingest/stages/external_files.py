@@ -1,4 +1,5 @@
-"""Record recognized shared file links as handles."""
+"""Record shared file handles with the message on every platform. Recognition needs only the text,
+so it runs without fetching files even when the opening tool is disabled."""
 
 from __future__ import annotations
 

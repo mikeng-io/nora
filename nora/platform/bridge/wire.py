@@ -1,4 +1,5 @@
-"""Share authenticated wire contracts across bridge reads and actions."""
+"""Require bearer authentication on every bridge route. Confirm only platform success. If a call may
+have reached the platform but its result is unknown, preserve uncertainty."""
 
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
-"""Use signal-cli 0.14.7 reaction addressing. Require the target author and preserve the PNI prefix
-because a bare PNI cannot route. Contain transport errors."""
+"""Require the target author. Accept a phone or bare ACI because number privacy can hide the phone.
+Preserve the PNI prefix because a bare PNI cannot route. Contain reaction failures."""
 
 from __future__ import annotations
 

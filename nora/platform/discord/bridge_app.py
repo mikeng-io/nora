@@ -1,4 +1,6 @@
-"""Own the Discord Gateway and its bridge-side services."""
+"""Keep Gateway, music and voice services in the bridge so app releases cannot interrupt them. Route
+music changes through the same guild locks. Report unreadable caches as unavailable because empty or
+offline would assert facts. Forward speech to the same controller generation."""
 
 from __future__ import annotations
 
@@ -426,7 +428,7 @@ class DiscordBridge:
     def _admit_requester(
         self, conversation_id: str, sender_ids: Iterable[str],
     ) -> bool:
-        """Check requester identifiers against room grants or the configured wildcard."""
+        """Require a room grant or wildcard. Neither DM grants nor voice membership authorize it."""
         m = self._projection().get("room_receipt_senders")
         senders = m.get(conversation_id) if isinstance(m, Mapping) else None
         if not isinstance(senders, (list, tuple, set, frozenset)):
@@ -874,7 +876,7 @@ class DiscordBridge:
         trace: Mapping[str, Any] | None = None,
         proj: Mapping[str, Any] | None = None,
     ) -> bool:
-        """Send v2 observation envelopes through the same admitted journal path as messages."""
+        """Use message admission and journaling for observations, preserving guild scope."""
         if proj is None:
             proj = self._projection()
         if not proj.get("enabled") or self._capture_sink is None:
@@ -1205,7 +1207,7 @@ class DiscordBridge:
                         trace=dict(carrier), proj=proj)
 
     async def _capture_attachments(self, msg: Any, raw: Any) -> None:
-        """Store attachments by platform ID for later bridge media reads."""
+        """Keep bounded, host-checked attachments by ID. Custody failure must not drop the event."""
         if self._custody_dir is None:
             return
         for att in getattr(raw, "attachments", ()):
@@ -1535,7 +1537,8 @@ class DiscordBridge:
             return web.json_response({"error": "body must be JSON"}, status=400)
         op = req.match_info["op"]
         conversation_id = str(body.get("conversation_id") or "")
-        # Verify current room admission before any music effect.
+        # Verify room admission before any effect. Play also needs a requester grant because live
+        # voice membership alone cannot authorize it.
         if not self._admit_room(conversation_id):
             return web.json_response({"error": "room_not_admitted"}, status=403)
         try:

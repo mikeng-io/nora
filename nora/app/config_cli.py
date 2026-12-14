@@ -1,4 +1,5 @@
-"""Validate configuration changes before replacing the file."""
+"""Validate changes before atomic replacement so a crash leaves a valid file. Preserve comments for
+operators. Keep secrets in environment variables and leave restarts to the operator."""
 
 from __future__ import annotations
 
@@ -102,10 +103,12 @@ def _read_doc(path: Path) -> tuple[str, tomlkit.container.Container]:
 def _atomic_write(path: Path, text: str) -> None:
     """Replace atomically with the original mode so a crash preserves the old file."""
     mode = path.stat().st_mode & 0o777
+    # An exclusive random name prevents a planted symlink from capturing the write.
     fd, tmp_name = tempfile.mkstemp(
         dir=path.parent, prefix=path.name + ".", suffix=".tmp"
     )
     try:
+        # Set permissions before writing so private configuration is never briefly readable.
         os.fchmod(fd, mode)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
@@ -127,7 +130,7 @@ def _cmd_get(args: argparse.Namespace) -> int:
 
 
 def _validate_candidate(path: Path, doc: tomlkit.container.Container) -> None:
-    """Validate the candidate against the daemon schema before writing."""
+    """Validate a temporary sibling first so a crash cannot leave an invalid live file."""
     mode = path.stat().st_mode & 0o777
     fd, tmp_name = tempfile.mkstemp(
         dir=path.parent, prefix=path.name + ".", suffix=".candidate"
@@ -157,7 +160,7 @@ def _is_secret_env_key(dotted: str) -> bool:
 
 
 def _render_display(value: object, secret: bool = False) -> str:
-    """Redact environment references in operator output."""
+    """Redact environment references, which must name a variable rather than hold a secret."""
     if secret:
         return "<redacted — set in .env, not via config CLI>"
     return _render_value(value)

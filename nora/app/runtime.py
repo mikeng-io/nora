@@ -36,8 +36,8 @@ class BackgroundTasks:
         return len(self._tasks)
 
     async def cancel_all(self) -> None:
-        """Cancel and drain tasks, removing them directly without waiting for completion
-        callbacks."""
+        """Cancel and drain tasks. Discard directly because completion callbacks can race
+        cleanup."""
         tasks = list(self._tasks)
         for task in tasks:
             task.cancel()

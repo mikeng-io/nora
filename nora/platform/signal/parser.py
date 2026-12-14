@@ -40,8 +40,8 @@ log = logging.getLogger("nora.signal.parser")
 PLACEHOLDER = MENTION_PLACEHOLDER
 
 
-# signal-cli 0.14.7 drops the internal voice-note flag from JSON-RPC attachments. Check the field
-# when available and fall back to Signal's filename convention.
+# signal-cli 0.14.7 omits the voice-note flag from JSON-RPC, so fall back to recorder filenames.
+# Require audio/* so a forged filename cannot route arbitrary files to speech-to-text.
 _SIGNAL_APP_VOICE_NOTE_FILENAME = re.compile(
     r"^signal-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}-\d{3}\.\w+$"
 )
@@ -99,7 +99,7 @@ class MentionSpan:
 
 
 def _data_message(env: dict) -> dict | None:
-    """Handle both direct data messages and payloads nested inside edit envelopes."""
+    """Read nested dataMessage too because signal-cli wraps edits inside editMessage."""
     data = env.get("dataMessage")
     if isinstance(data, dict):
         return data
@@ -334,7 +334,9 @@ def _target_author(fields: dict, *keys: str) -> str:
 def parse_observations(
     event: dict, *, own_account: str, account_key: str,
 ) -> ParsedObservations | None:
-    """Parse signal-cli 0.14.7 observations alongside any utterance in the same envelope."""
+    """Treat signal-cli 0.14.7 votes as complete selections, with empty meaning withdrawal. Separate
+    voter from poll author. Admin deletion is moderation, never an author withdrawal. A group rename
+    and revision imply no membership or avatar change."""
     try:
         env = extract_envelope(event or {})
         if env is None:
@@ -498,7 +500,7 @@ def parse_observations(
                     ("display_name", display or None),
                     ("organization", contact.get("organization")))
                 if isinstance(v, str) and v}
-            # Keep shared phone and email values as structured card content.
+            # Keep shared phone and email fields on the card and exclude internal platform IDs.
             phones = [str(p.get("value")) for p in
                       contact.get("phone") or ()
                       if isinstance(p, dict) and p.get("value")][:8]

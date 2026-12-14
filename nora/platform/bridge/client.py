@@ -112,7 +112,8 @@ class BridgeAdapter(DegradeLatch):
             await self._session.close()
 
     async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        # Propagate W3C context so bridge delivery links back to the caller.
+        # Propagate W3C context only in headers so linking delivery spans cannot change the request
+        # hash or idempotence.
         carrier: dict[str, str] = {}
         try:
             TraceContextTextMapPropagator().inject(carrier)

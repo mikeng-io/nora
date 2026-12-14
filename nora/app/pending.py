@@ -72,7 +72,8 @@ class _Seen:
 
 
 def envelope_ids(row: UnattributedRow) -> tuple[frozenset[str], str]:
-    """Always include the audited sender ID alongside envelope IDs and the sender's profile name."""
+    """Always include the audited sender ID so a missing or malformed envelope cannot hide the
+    sender."""
     ids = {row.sender_id} if row.sender_id else set()
     profile_name = ""
     try:

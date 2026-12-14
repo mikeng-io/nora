@@ -1,4 +1,6 @@
-"""Track progress per worker after the guard so cancellations are visible to the observer."""
+"""Observe after the guard to see cancellations. Take document IDs only from successful tool results
+because report prose can name unstored documents. Preserve first occurrence order and restore
+progress after history trims."""
 
 from __future__ import annotations
 

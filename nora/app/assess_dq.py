@@ -70,7 +70,7 @@ async def rollup_rebuild_divergence(
     conn: AsyncConnection, *, build_a: int | None, build_b: int | None,
     since_ms: int, through_ms: int,
 ) -> DqCheckResult:
-    """Compare incremental and rebuilt stays over the same window."""
+    """Compare stays at the same watermark because even one differing row fails equivalence."""
     if build_a is None or build_b is None:
         return DqCheckResult(
             check="rollup_rebuild_divergence", status="not_applicable",

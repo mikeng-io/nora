@@ -1,4 +1,6 @@
-"""Coordinate delivery and reply guards while keeping Strands hooks in the agent layer."""
+"""Build the guard before invocation because the agent needs its hook. Check delivery afterwards,
+distinguishing capped turns from missing sends. Keep hooks in the agent layer to avoid importing
+Strands into engagement."""
 
 from __future__ import annotations
 
@@ -21,7 +23,8 @@ log = logging.getLogger("nora.engagement.deliver")
 
 @dataclass
 class DeliveryHandle:
-    """Share one guard and deliverer across invocation and outcome checks."""
+    """Share one link carrier between tools and delivery and expose it here to make that wiring
+    visible."""
 
     deliverer: Deliverer
     guard: ReplyGuard
@@ -102,14 +105,16 @@ def build(
     )
 
 
-# Keep cap stop reasons aligned with the SDK to distinguish truncation from voluntary completion.
+# Copy cap reasons because engagement cannot import Strands. Keep them aligned with the SDK to
+# distinguish truncation from voluntary completion.
 BUDGET_STOP_REASONS = frozenset({
     "limit_turns", "limit_total_tokens", "limit_output_tokens",
 })
 
 
 def truncation_reason(*, stop_reason: str | None, completed: bool) -> str | None:
-    """Report why a turn stopped after delivery or None when it finished normally."""
+    """Report interruptions after delivery because a cutoff between messages otherwise looks
+    successful. None means normal completion."""
     if stop_reason in BUDGET_STOP_REASONS:
         return stop_reason
     if completed:

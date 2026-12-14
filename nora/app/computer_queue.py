@@ -1,4 +1,7 @@
-"""Admit one durable computer segment per scope at a time in FIFO order."""
+"""Admit one segment per scope in FIFO order. Never replay uncertain effects after owner loss.
+Verify guest quiet before freeing the scope because an idle timeout proves nothing about running
+commands. Persist terminal state before acknowledging and leave failed deliveries pending for
+retry."""
 
 from __future__ import annotations
 
@@ -112,7 +115,8 @@ class _PendingResult:
 
 
 class SegmentRegistry:
-    """Share executor ownership by task ID across admission and queue processing."""
+    """Track executors by task ID so cancellation reaches actual work. A running row without an
+    executor means ownership was lost and requires reconciliation before a successor can run."""
 
     def __init__(self, *, pending_dir: Path | None = None) -> None:
         self._tasks: dict[UUID, asyncio.Task[Any]] = {}
@@ -268,7 +272,8 @@ class SegmentRegistry:
 
     def retain(self, task_id: UUID, status: str, result: Mapping[str, Any],
                *, consumed: bool = False) -> bool:
-        """Retain the outcome in memory and return whether its durable checkpoint succeeded."""
+        """Retain the outcome in memory. False means the checkpoint failed, so callers cannot claim
+        durable retention."""
         old = self._pending.get(task_id)
         self._pending[task_id] = _PendingResult(
             status=status, result=dict(result),
@@ -431,8 +436,9 @@ class ComputerAdmission:
     async def run_segment(
         self, task: ComputerTask, work: Awaitable[Mapping[str, Any]],
     ) -> Mapping[str, Any]:
-        """Execute in a registered child that owns finalization and shares its segment with nested
-        calls."""
+        """Let the child finalize the grant even if its caller dies. Nested calls inherit the
+        segment. If the caller is cancelled before receiving the reply, on_terminal handles
+        delivery."""
         outcome: dict[str, Mapping[str, Any]] = {}
 
         async def _run() -> None:
@@ -451,8 +457,8 @@ class ComputerAdmission:
                 await self._finish_guarded(task, "unavailable", reply)
                 raise
             else:
-                # Journal the original outcome before waiting for guest quiet or SQL persistence on
-                # all exit paths.
+                # Journal the outcome before waiting for guest quiet or SQL. Retain it after
+                # completion until live or deferred delivery settles its disposition.
                 await self._finish_guarded(task, row_status(reply), reply)
                 outcome["reply"] = reply
             finally:
@@ -690,7 +696,8 @@ async def _guest_quiet(
 
 
 class ComputerQueueRunner:
-    """Reconcile and grant queued work while monitoring executor liveness."""
+    """Reconcile executors and grant queued work. Only the submitter may claim a worker row because
+    the runner has no dispatcher for it."""
 
     def __init__(
         self, *, tasks: ComputerTaskStore, redis: Any,
@@ -1054,7 +1061,8 @@ def _task_id(fields: Mapping[Any, Any]) -> UUID | None:
 
 
 class ComputerTaskBackend:
-    """Expose task results to deferred delivery. Queue admission already owns launch."""
+    """Admission owns launch. File a compute job only for deferred delivery of a terminal task and
+    return the actual segment report on success."""
 
     def __init__(self, *, tasks: ComputerTaskStore) -> None:
         self._tasks = tasks
@@ -1115,7 +1123,8 @@ async def deliver_computer_task(
     row: ComputerTask, *, jobs: Any, tasks: ComputerTaskStore,
     clock: Callable[[], datetime],
 ) -> None:
-    """File terminal results in the outbox with retry-safe delivery election."""
+    """Deduplicate outbox entries across retries until delivery is recorded. Workers have their own
+    job rows already. Mark roomless results delivered without sending."""
     import hashlib
     import json as _json
     from uuid import uuid4

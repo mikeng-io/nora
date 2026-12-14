@@ -1,5 +1,6 @@
-"""Convert Markdown emphasis into Signal styles. Share the grammar with leak checks so they see the
-same text as recipients."""
+"""Share the Markdown grammar with leak checks so they see the same text as recipients. Render
+before composing mentions because edits shift ranges. On failure keep the plain draft because a
+visible delimiter is safer than an incorrect style range."""
 
 from __future__ import annotations
 

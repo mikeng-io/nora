@@ -558,7 +558,7 @@ class WorkRunner:
                                {"reason": f"unhandled kind {work.kind}"})
 
     async def _lease_heartbeat(self, work: Any, key: tuple[str, str]) -> None:
-        """Renew throughout execution because running state alone cannot prove liveness."""
+        """Renew every quarter lease for three chances before expiry even on a one-second lease."""
         interval = max(0.25, self._lease / 4)
         while True:
             await asyncio.sleep(interval)
@@ -1112,7 +1112,7 @@ class WorkRunner:
     # ---- deferred kinds -----------------------------------------------------
 
     def _current_room(self, work: Any, absorbed: bool) -> tuple[Any, str | None]:
-        """Return the authorized room with no reason or None with a refusal reason."""
+        """Require current admission in the original unit so old data cannot follow a move."""
         if not absorbed or self._allowlist is None:
             return None, "room not absorbed"
         room = self._allowlist.conversation(work.platform, work.conversation_id)

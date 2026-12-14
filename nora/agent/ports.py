@@ -1,4 +1,5 @@
-"""Describe native tools independently of Strands and adapt them at the SDK boundary."""
+"""Keep native specifications framework-free until adaptation so domain callers need no Strands
+import."""
 
 from __future__ import annotations
 
@@ -130,7 +131,7 @@ def contract_violation(contract: str, result: Any) -> str | None:
 
 
 def _validated(spec: ToolSpec) -> Callable[..., Awaitable[Any]]:
-    """Preserve SDK metadata with wraps and validate only returns so exceptions propagate."""
+    """Validate native returns before MCP tools join. Preserve metadata and let errors escape."""
     contract = spec.output_contract
     if contract is None:
         return spec.call

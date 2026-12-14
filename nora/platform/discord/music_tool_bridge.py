@@ -1,4 +1,5 @@
-"""Supply live guild voice state that the music tools cannot get from normalized messages."""
+"""Resolve current voice membership from the live client because normalized messages lack it. Reuse
+slash command join and playback logic. Report failures as unavailable."""
 
 from __future__ import annotations
 

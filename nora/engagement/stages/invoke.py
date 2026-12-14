@@ -1,4 +1,6 @@
-"""Run a bounded invocation and distinguish timeout and exception paths."""
+"""Reuse a single elapsed reading so overhead calculations agree. Preserve stop reasons because a
+limit can return normally. Keep the real transcript on failure even without a completed model
+trace."""
 
 from __future__ import annotations
 

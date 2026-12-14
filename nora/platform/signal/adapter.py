@@ -34,7 +34,9 @@ class SignalAdapter(DegradeLatch):
         on_consent: Callable[[dict], Awaitable[bool]] | None = None,
         dm_gate: Callable[[str], Awaitable[bool]] | None = None,
     ) -> None:
-        """Require metrics so degraded identity enrichment remains observable."""
+        """Require metrics to expose degraded enrichment. Offer consent events before parsing
+        because the room parser drops private decisions. Consume refusals and unavailable decisions
+        too so a consent attempt cannot fall through to a room."""
         self._base_url = base_url
         self._account = account
         self._metrics = metrics

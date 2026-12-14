@@ -1,4 +1,5 @@
-"""Discover managed onboarding members through Discord guild rosters."""
+"""Discover members through the guild roster. Guild membership alone cannot establish who may read
+an individual channel."""
 
 from __future__ import annotations
 

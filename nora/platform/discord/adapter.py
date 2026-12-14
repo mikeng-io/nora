@@ -113,7 +113,8 @@ class DiscordAdapter(DegradeLatch):
         return self._identity
 
     async def own_handle(self) -> str | None:
-        """Use the same account read and omit the discriminator for unique usernames."""
+        """Reuse the identity response for display and omit the discriminator for unique usernames.
+        Never treat a mutable handle as an identity."""
         if self._identity is None:
             await self.resolve_identity()
         return self._own_handle
@@ -157,7 +158,8 @@ class DiscordAdapter(DegradeLatch):
                     client_getter=self.current_client,
                     command_acts=self._command_acts,
                 )
-                # Start the idempotent watch on every ready event to verify actual audio progress.
+                # Check audio progress on every ready event because a wedged controller may never
+                # report a stop.
                 self._music_manager.start_liveness_watch()
             # Adopt boot sessions even without persisted music because wake-only speech still needs
             # the controller connection.

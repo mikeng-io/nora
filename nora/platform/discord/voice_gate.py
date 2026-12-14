@@ -1,4 +1,6 @@
-"""Share voice admission across explicit joins, music auto-join and agent tools."""
+"""Share admission across joins, music and tools. Require the caller in voice in an allowed guild
+because individual channel lists cannot stay current. Room policy still determines who can trigger a
+turn."""
 
 from __future__ import annotations
 

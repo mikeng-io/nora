@@ -163,7 +163,8 @@ class Dependencies:
     profile_portal: SubjectClaims | None
     profile_screen: Callable[[str], str | None]
     profile_scopes_of: Callable[[str], tuple[tuple[str, str], ...]] | None
-    # Share the portal's document store with the publishing service.
+    # Share the publishing store and resolve current membership here because the portal cannot see
+    # policy.
     documents: DocumentStore
     document_service: DocumentService
     rooms_of: Callable[[str], frozenset[RoomKey]]
@@ -1055,7 +1056,7 @@ async def _compose_dependencies(
 
 
 def _voice_room_of(policy: Policy) -> Callable[[str], str | None]:
-    """Return the guild's speech recording room or None."""
+    """Return None without a voice room because guessing would create rooms per channel."""
 
     def _resolve(guild_id: str) -> str | None:
         convo = policy.voice_room("discord", guild_id)

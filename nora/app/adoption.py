@@ -15,7 +15,8 @@ from nora.persons import Persons
 
 log = logging.getLogger("nora.app.adoption")
 
-# Bound backfill work independently of per-conversation audit retention.
+# Bound memory at startup. Only marked rows leave the scan, so the next restart can resume the
+# backlog.
 DEFAULT_SCAN_LIMIT = 1000
 
 # Let the listener settle before the backfill contends for the store (a habit

@@ -1,5 +1,5 @@
-"""Build per-turn Strands agents and models over pooled endpoint clients. Keep mutable model and
-retry state local to one invocation."""
+"""Pool clients per endpoint but isolate model state so relaxing one tag cannot alter another's
+first call. Accept scalars from composition to keep configuration outside this layer."""
 
 from __future__ import annotations
 
@@ -50,7 +50,8 @@ RETRY_BACKOFF_FRACTION = 0.25
 def create_client(
     *, base_url: str, api_key: str, http_client: DefaultAsyncHttpxClient | None = None,
 ) -> AsyncOpenAI:
-    """Allow endpoint transports to add mandatory headers that the SDK omits."""
+    """Allow transports to add headers the SDK omits. Reserve eval budget before each request so
+    refusal prevents dispatch, then reconcile actual usage."""
     if not api_key:
         raise RuntimeError("api_key is empty — refusing to start")
     client = AsyncOpenAI(api_key=api_key, base_url=base_url, http_client=http_client)
@@ -212,8 +213,9 @@ class ToolSlots:
 
 
 class BoundedToolExecutor(ConcurrentToolExecutor):
-    """Take a slot before each call and release even on cancellation so later turns retain capacity.
-    Strands collects by task to preserve model order despite concurrent completion."""
+    """Release slots even on cancellation. Strands collects by task to preserve model order. Tools
+    own timeouts and must never await an agent sharing this executor because each could hold the
+    other's slot."""
 
     def __init__(self, slots: ToolSlots, *, background: bool = False) -> None:
         super().__init__()
@@ -286,8 +288,8 @@ def create_agent(
     agent_name: str = DEFAULT_AGENT_NAME,
     tool_executor: ToolExecutor | None = None,
 ) -> Agent:
-    """Build a fresh turn agent with ordered guard hooks. Without a skills directory, omit the
-    plugin and its discovery and activation surfaces."""
+    """Build a fresh agent and skill plugin per turn so activation state cannot cross tags. Omit the
+    plugin and discovery when no directory is configured."""
     plugins: list[Plugin] = (
         [AgentSkills(str(skills_dir), strict=False)] if skills_dir is not None else []
     )
@@ -393,7 +395,8 @@ def create_subagent(
     agent_name: str = "subagent",
     tool_executor: ToolExecutor | None = None,
 ) -> Agent:
-    """Build a background worker for one objective and a final report."""
+    """Build a worker with one objective. Register progress after the guard and restore the
+    checkpoint after each window trim. Let the model stop without a tool call."""
     return Agent(
         model=model,
         plugins=[AgentSkills(str(skills_dir), strict=False)],
@@ -469,7 +472,9 @@ _DRAFT_INSTRUCTION = (
 async def draft_from_exhausted_loop(
     agent: Agent, *, timeout_seconds: float, limits: dict,
 ) -> str:
-    """Request one tool-free answer over accumulated context when a loop hits its cap."""
+    """Use the agent because the trace truncates context. Restore tool choice in finally because the
+    agent is borrowed. Bound this tool-free call separately so failure can fall back to the canned
+    reply without hanging."""
     model = getattr(agent, "model", None)
     previous: object = None
     restore = False
@@ -506,8 +511,8 @@ async def draft_from_exhausted_loop(
 
 
 def remaining_limits(agent: Agent, limits: dict) -> dict | None:
-    """Subtract the latest invocation's spend before another call because Strands resets limits per
-    invocation. Return None if any cap is exhausted."""
+    """Subtract the latest spend because Strands resets limits per invocation. Missing metrics or an
+    exhausted cap return None so callers cannot grant another full budget."""
     invocation = getattr(
         getattr(agent, "event_loop_metrics", None), "latest_agent_invocation", None,
     )
@@ -538,7 +543,8 @@ def remaining_limits(agent: Agent, limits: dict) -> dict | None:
 
 
 def final_text(result: Any) -> str:
-    """Extract final prose for recovery. A normal tool-delivered turn has no prose to resend."""
+    """Extract final prose for recovery. Return empty text for tool delivery or unreadable SDK
+    fields so recovery cannot abort the turn."""
     message = getattr(result, "message", None)
     if not isinstance(message, dict):
         return ""

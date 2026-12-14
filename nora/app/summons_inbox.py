@@ -1,4 +1,5 @@
-"""Bound the handoff from the Instagram SSE listener to the summons worker."""
+"""Keep intake nonblocking because the SSE loop also carries group chats. Drop the oldest waiting
+card first because it is closest to expiry. Count dropped cards because they leave no ledger row."""
 
 from __future__ import annotations
 

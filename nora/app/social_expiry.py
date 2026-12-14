@@ -1,5 +1,7 @@
-"""Expire story bytes after perception and embedding or at the hard retention bound. Preserve shared
-bytes, rows, descriptions and vectors."""
+"""Expire story bytes after perception and embedding or at the hard bound, preserving shared bytes
+and derived records. Check recent puts atomically with removal to protect writers whose rows have
+yet to land. Tombstone only confirmed deletion or absence so a restart between removal and recording
+can recover."""
 
 from __future__ import annotations
 

@@ -1,4 +1,6 @@
-"""Apply WhatsApp reactions by message ID and contain bridge failures."""
+"""Apply WhatsApp reactions by message ID. A 404 means the target aged out of the bridge cache, so
+warn and report a failed attempt on a supported platform. Contain failures because optional
+reactions must not cost the reply."""
 
 from __future__ import annotations
 

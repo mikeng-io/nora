@@ -70,8 +70,7 @@ def _message_budget_key(tool_input: Mapping[str, Any]) -> str:
 
 
 class DeliveredObserver(Protocol):
-    """Notify engagement only after the reply reaches the group without importing the reaction
-    stage."""
+    """Notify engagement only after delivery. Indicator failures must never interrupt the turn."""
 
     async def prepare_reaction(self) -> None: ...
 
@@ -144,7 +143,8 @@ class Deliverer:
         self._composer = composer
         # A fresh carrier prevents links crossing turns.
         self._links = links if links is not None else LinkCarry()
-        # A cooldown suppresses delivery while still allowing the participation decision.
+        # Hold cooldown replies after guards and before audit so a deliberate hold still counts as a
+        # send call.
         self._send_permitted = send_permitted
         # Retain only guarded text so the shadow can show what a held send would have delivered.
         self._held_texts: list[str] = []
@@ -363,7 +363,8 @@ class Deliverer:
             # Reject document links absent from this turn's tool results.
             self._metrics.inc("nora_reply_links_carried_total", outcome="stripped")
             if not text.strip() and not attachments:
-                # Removing a fabricated link can leave a blank reply.
+                # Recheck for a blank reply because stripping the only link may leave nothing to
+                # send.
                 log.warning("delivery refused: empty after removing a made-up link (tag=%s)",
                             self._tag_id)
                 self._metrics.inc(
@@ -455,8 +456,8 @@ class Deliverer:
             self._last_outcome = "audit_write_failed"
             return False
 
-        # Bind bridge sends to the committed pending audit row because it authorizes the live
-        # invocation.
+        # Bind bridge sends only after the pending audit row exists because it authorizes live
+        # invocation. Never replace an existing work or challenge owner.
         adapter = self._adapter
         bind_owner = getattr(adapter, "bind_owner", None)
         if bind_owner is not None and getattr(adapter, "action_owner", None) is None:
@@ -496,8 +497,8 @@ class Deliverer:
                         if getattr(result, "uncertain", False)
                         else DeliveryStatus.FAILED),
                 ts=result.timestamp,          # the platform's stamp, not ours
-                # Preserve the platform handle so later edits, reactions and quotes can identify
-                # this message.
+                # Save a handle for edits, reactions and quotes only on confirmed sends because
+                # failures and uncertain sends cannot establish an ID.
                 platform_message_id=(
                     result.platform_message_id if result.ok else None),
                 platform_message_ids=(
@@ -785,8 +786,8 @@ class ReplyGuard(HookProvider):
         # exhaust the text budget of the calling room.
         if self._ledger.at_ceiling(message_mode):
             if message_mode == "message_send":
-                # Use the delivery label because both ceilings produce the same user-visible
-                # refusal.
+                # Keep both ceilings under the delivery label because the refusal looks identical.
+                # Review both when changing the cap.
                 return self._veto(
                     "R-2", "You already sent your reply. Do not call message_send "
                            "again. If you still need something, use one of the "
@@ -893,7 +894,7 @@ class ReplyGuard(HookProvider):
         return ReplyGuard._landed(result)
 
     def _before_model(self, event: BeforeModelCallEvent) -> None:
-        """Relax tool choice after speaking before cancelling at the cap to avoid a forced loop."""
+        """Cancel at the cap before relaxing tool choice so skipped calls never mutate the model."""
         if self._turn_is_over:
             event.cancel = "Reply already sent — the turn is finished."
             # Mark cancellation so recovery cannot deliver the SDK's synthetic assistant text.
@@ -912,7 +913,8 @@ class ReplyGuard(HookProvider):
         if self._spoke:
             tool_choice.relax(model)
             return
-        # Release the routing pin after the first call so the model can reach delivery.
+        # Release the first-call pin only before speech. Keep tools required because prose alone
+        # cannot deliver. After speech, leave the relaxed choice alone.
         if self._forced_first_tool is not None:
             if call_index == 1:
                 tool_choice.force(model, self._forced_first_tool)
@@ -920,7 +922,7 @@ class ReplyGuard(HookProvider):
                 tool_choice.require(model)
 
     def _after_model(self, event: AfterModelCallEvent) -> None:
-        """Advance routing only on completion because retries repeat the before hook."""
+        """Count answers since retries repeat before hooks and later hooks may set retry."""
         try:
             if not self._model_call_in_flight:
                 return                      # a call this guard cancelled
@@ -961,7 +963,8 @@ class ReplyGuard(HookProvider):
             self.release(key, ref=str(tool_use.get("toolUseId") or ""))
             if getattr(event, "exception", None) is not None:
                 return                       # a failed call does not consume budget
-            # Cancelled calls reach this hook despite never running or ending the turn.
+            # Only cancel_message distinguishes a veto with no exception. Do not spend the terminal
+            # budget or the model could lose its only chance to correct the reply.
             if getattr(event, "cancel_message", None) is not None:
                 return
             self.record(key)

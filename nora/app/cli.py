@@ -633,7 +633,7 @@ async def cmd_measure_participation(args: argparse.Namespace) -> int:
 
 
 def _load_refusals(path: Path, *, since: int) -> tuple[tuple[Refusal, ...], str]:
-    """Read refusal and coverage times in epoch milliseconds to match report bounds."""
+    """Refuse short coverage in epoch milliseconds because missing refusals look clean."""
     try:
         payload = json.loads(path.read_text())
         rows = tuple(

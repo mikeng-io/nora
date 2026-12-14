@@ -51,7 +51,7 @@ class InstagramAdapter(DegradeLatch):
     @property
     def degraded(self) -> bool:
         """Combine listener liveness with session health because a connected bridge can still be
-        unable to act."""
+        unable to act. Both recover without a restart."""
         return bool(self._latch.reason) or self._listener.session_degraded
 
     @property
@@ -65,7 +65,8 @@ class InstagramAdapter(DegradeLatch):
     # --- the port ---------------------------------------------------------
 
     async def resolve_identity(self) -> PlatformIdentity:
-        """Cache the first successful identity for stable health reads."""
+        """Cache only a successful identity because a checkpointed bridge can return cached self
+        data with HTTP 200 while rejecting every send."""
         self._identity = await resolve_cached_identity(
             self._identity, platform=self.platform, base_url=self._base_url,
             derive=derive_identity,
@@ -75,7 +76,8 @@ class InstagramAdapter(DegradeLatch):
     async def listen(
         self, *, on_message: Callable[[NormalizedMessage], Awaitable[None]]
     ) -> None:
-        """Dispatch only successfully normalized bridge messages."""
+        """Dispatch only normalized messages. While degraded, block without opening SSE because
+        returning would cause the supervisor to restart the listener."""
         if self.degraded:
             log.error(
                 "instagram listener not started: adapter is degraded (%s). No Instagram "
@@ -156,8 +158,7 @@ class InstagramAdapter(DegradeLatch):
         )
 
     async def own_handle(self) -> str | None:
-        """Read the handle live because usernames can change independently of identity. Return None
-        when unavailable."""
+        """Read the mutable display handle live. Never use it as an identity or mention target."""
         return await read_username(self._base_url)
 
     async def health(self) -> AdapterHealth:

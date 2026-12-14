@@ -1,4 +1,7 @@
-"""Record adapter transitions and periodic healthy probes so interval coverage can be checked."""
+"""Record the first sample so restarts are visible, then changes and periodic healthy probes. A
+quiet socket may lack a heartbeat, so stale means unproven health. Failed reads are unknown,
+distinct from disconnection. Remember transitions only after a successful write so the next sample
+can retry."""
 
 from __future__ import annotations
 

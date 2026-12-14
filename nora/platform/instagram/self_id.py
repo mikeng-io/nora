@@ -1,5 +1,5 @@
-"""Use the bridge health endpoint for Instagram identity because it has no separate self
-endpoint."""
+"""Read identity through bridge health because no separate self endpoint exists. Require a usable
+session because HTTP 200 can include a cached identity even during a checkpoint."""
 
 from __future__ import annotations
 

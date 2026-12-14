@@ -1,4 +1,6 @@
-"""Fsync accepted transitions before enqueue so the spool survives interrupted delivery."""
+"""Fsync accepted transitions before enqueue so a restart replays the journal tail. Length framing
+permits recovery from a torn last record. Require a successful append and fsync probe before
+launching signal-cli on every restart."""
 
 from __future__ import annotations
 
@@ -74,8 +76,9 @@ class Journal:
                 f"journal append failed: {type(exc).__name__}") from exc
 
     def transition_ledger(self) -> dict[str, tuple[str, int, str | None]]:
-        """Recover clockless state, sequence and upstream identity from the same journal on first
-        read."""
+        """Rebuild clockless state and identity from the same journal bytes used for replay so
+        restarts agree with live capture. Reject interior corruption because the ledger cannot be
+        verified."""
         if self._transitions is None:
             states: dict[str, tuple[str, int, str | None]] = {}
             for record in self.recover():

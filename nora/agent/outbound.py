@@ -1,5 +1,6 @@
-"""Decorate the final text without rewriting it because disclosure guards must see the exact
-outgoing bytes before composition."""
+"""Decorate only the screened final text because later changes would invalidate mention offsets and
+bypass disclosure checks. Keep unresolved names plain because an unroutable mention can cost the
+whole send. Read the roster only for a resolvable handle."""
 
 from __future__ import annotations
 
@@ -60,12 +61,12 @@ def _is_word(ch: str) -> bool:
     return ch.isascii() and (ch.isalnum() or ch == "_")
 
 
-# Instagram messaging IDs resemble Discord snowflakes but belong to a separate namespace.
+# Keep separate rules so a change to Discord snowflakes cannot alter Instagram ID matching.
 _INSTAGRAM_FBID_RE = re.compile(r"[0-9]{5,25}")
 
 
 def _preferred_recipient(ids: frozenset[str], *, platform: str) -> str | None:
-    """Return None unless a roster-confirmed ID also fits the platform's wire format."""
+    """Require a roster-confirmed wire ID. Signal prefers ACI over E.164."""
     if platform == "discord":
         snowflakes = sorted(v for v in ids if _SNOWFLAKE_RE.fullmatch(v))
         return snowflakes[0] if snowflakes else None

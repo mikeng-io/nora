@@ -1,4 +1,6 @@
-"""Retrieve Discord attachments and stickers directly from their own CDN."""
+"""Derive sticker URLs from IDs but retain attachment URLs because IDs cannot reconstruct them.
+Allowlist attachment hosts before connecting because the event supplies the URL. Contain failures so
+media retrieval cannot cost a message."""
 
 from __future__ import annotations
 

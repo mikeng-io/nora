@@ -1,5 +1,6 @@
-"""Read guild members through REST. Report API failure as an unavailable roster because an empty
-list would claim the room has nobody in it."""
+"""Read guild members through REST. Report API failure as unavailable because an empty list would
+claim nobody is present. The guild can be larger than the channel. For a circle subset check that
+can cause an extra refusal but cannot authorize disclosure to a wider audience."""
 
 from __future__ import annotations
 

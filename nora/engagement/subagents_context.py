@@ -1,4 +1,6 @@
-"""Expose the room's running and finished worker jobs to the prompt."""
+"""Show only this room's jobs. Check documents as the tagger because a requester's access cannot
+authorize another viewer. Omit unreadable titles and IDs. Expose controlled failure reasons only
+because backend errors are free text. Drop the block on timeout or failure."""
 
 from __future__ import annotations
 

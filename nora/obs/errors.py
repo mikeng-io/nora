@@ -1,5 +1,6 @@
-"""Group exceptions in Sentry without capturing local variables. Leave tracing to Langfuse because a
-second tracing pipeline would assign incompatible IDs to the same turn."""
+"""Group exceptions without capturing locals. Leave tracing to Langfuse because a second pipeline
+would assign incompatible IDs. Sentry needs a release to identify new errors since deployment.
+Failures returned as unavailable remain visible through counters."""
 
 from __future__ import annotations
 
@@ -16,8 +17,8 @@ log = logging.getLogger("nora.errors")
 
 
 def otel_span_processor() -> SpanProcessor | None:
-    """Install the SDK processor because selecting OTel instrumentation alone does not correlate
-    errors."""
+    """Attach the span processor to our provider because OTel instrumentation alone lets sentry-sdk
+    2.44.0 assign an unrelated trace ID."""
     try:
         import sentry_sdk
         from sentry_sdk.integrations.opentelemetry import SentrySpanProcessor
@@ -41,7 +42,8 @@ def setup_errors(
     release: str = "",
     credentials: dict[str, str] | None = None,
 ) -> bool:
-    """Report enablement and its reason on every exit so configuration can be verified."""
+    """Report enablement and its reason on every exit. Name the DSN environment variable in config
+    so the credential stays outside it. An empty or missing value disables capture."""
     if not enabled:
         return False
     values = resolve(Path("secret.toml")) if credentials is None else credentials

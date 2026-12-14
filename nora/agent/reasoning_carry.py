@@ -1,5 +1,6 @@
-"""Carry assistant reasoning across requests because the Strands OpenAI formatter drops reasoning
-blocks."""
+"""Strands drops reasoning blocks from Chat Completions. Carry assistant reasoning under reasoning
+because the upstream discards reasoning_content. A reasoning-only message still disappears because
+the SDK drops messages without content or tool calls."""
 
 from __future__ import annotations
 

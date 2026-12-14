@@ -204,7 +204,9 @@ class Persons:
     def name_transcript(
         self, transcript: Sequence[TranscriptRow], *, platform: str
     ) -> tuple[TranscriptRow, ...]:
-        """Apply directory display names to the transcript."""
+        """Label transcripts by platform and sender ID so tags and reminders use the same canonical
+        names. Self-set profile names cannot establish identity. Leave Nora's own rows to the
+        configured display name."""
         return tuple(
             row if row.is_nora or (ref := self.resolve(platform, row.sender_id)) is None
             else replace(row, person_name=ref.name, person_id=ref.person_id)

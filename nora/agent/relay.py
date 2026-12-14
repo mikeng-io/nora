@@ -1,5 +1,6 @@
-"""Relay across rooms under the requester's name. Check the destination separately because its
-audience can have different trust rules from the tagging room."""
+"""Relay under the requester's name only within a shared unit. Verify authority independently in the
+destination because its audience can differ. Use guarded delivery because direct sends bypass
+disclosure checks and leave no audit row in the destination."""
 
 from __future__ import annotations
 

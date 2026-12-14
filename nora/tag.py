@@ -70,13 +70,15 @@ def _room(key: Hashable) -> tuple[str, str] | None:
 
 
 class Debounce:
-    """Blocked tags leave the window unchanged so bursts cannot starve a room. Optional persistence
-    survives recreation without awaiting on the synchronous admission path."""
+    """Blocked tags leave the window unchanged so bursts cannot starve a room. Spawn writes because
+    awaiting between admission and enqueue could reorder concurrent tags. Without a store the window
+    resets on restart."""
 
     def __init__(
         self,
         min_interval_seconds: float,
         *,
+        # Persist wall time because monotonic timestamps are meaningless across restarts.
         clock: Callable[[], float] = time.time,
         store: DebounceStore | None = None,
         spawn: Callable[[Coroutine[Any, Any, None]], Any] | None = None,

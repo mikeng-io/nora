@@ -1,4 +1,6 @@
-"""Apply or retract a reaction through the Instagram bridge while containing failures."""
+"""Use short thread IDs because reactions to long IDs can succeed without appearing. Quote the
+message ID as one path segment because it may contain slashes. A 200 succeeds even when confirmation
+lags. A checkpoint needs a human. Contain failures so optional reactions cannot interrupt a turn."""
 
 from __future__ import annotations
 

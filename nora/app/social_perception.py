@@ -1,7 +1,7 @@
-"""Process recorded items separately so vision failures and daily limits cannot delay polling. Every
-applicable unit must afford the estimate, with days defined by the cognition timezone. Poll results
-take priority and backfill may use at most half the remainder. Count durable usage so restarts
-preserve the cap."""
+"""Run perception separately so vision failures cannot delay polling. Give the describer system
+facts only, excluding captions. Require budget in every applicable unit using the cognition
+timezone. Backfill may use half the remainder after poll results. Durable usage survives restarts.
+Never retry terminal failures."""
 
 from __future__ import annotations
 
@@ -147,7 +147,7 @@ class SocialPerception:
     async def _spent(
         self, reads: list[Perceived], objs: list[MediaObject | None], shas: tuple[str, ...],
     ) -> int:
-        """Count actual model windows, excluding reads that stop before a model call."""
+        """Count video windows plus text when recorded, otherwise estimate. No call costs zero."""
         spent = 0
         landed = await self._media_objects.lookup(sha256s=shas)
         for read, obj, sha in zip(reads, objs, shas, strict=True):

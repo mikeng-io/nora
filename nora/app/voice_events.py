@@ -103,7 +103,8 @@ class VoiceEventConsumer:
             )
             return 200, {"status": "ok"}
 
-        # Match expected playback before advancing to ignore late events from skipped tracks.
+        # Check playback inside the manager's guild lock because a concurrent skip can make an
+        # earlier match advance the queue twice.
         playback_id = body.get("playback_id")
         if not isinstance(playback_id, str):
             return 200, {"status": "stale"}

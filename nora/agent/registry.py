@@ -88,7 +88,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("nora.agent.registry")
 
-# Mirror Strands' injected parameters so argument checks cover only model-supplied names.
+# Exclude Strands-injected names from model argument checks. tool_context is fixed because the
+# adapter always passes context=True for that parameter.
 _SPECIAL_TOOL_PARAMS: frozenset[str] = frozenset({"self", "cls", "agent", "tool_context"})
 
 
@@ -322,7 +323,8 @@ class ToolRegistry:
         # modality names one (0/None = inherit the VisionClient's shared
         # ceiling). Same VALUE-not-object split as the two maps above.
         self._describe_max_bytes = dict(describe_max_bytes or {})
-        # Keep video chunk settings consistent across per-turn fetchers.
+        # Share video chunk settings with ingest so deliberate and automatic reads cover the same
+        # portion of a clip.
         self._video_chunk_seconds = video_chunk_seconds
         self._video_max_chunks = video_max_chunks
         # The SHARED media join: `transcript_read` is a transcript builder
@@ -347,7 +349,7 @@ class ToolRegistry:
         self._linkedin = linkedin
         # Require explicit weather wiring so disabled deployments cannot issue requests.
         self._weather = weather
-        # Resolve stored fixes against the configured circle rosters.
+        # Leave missing readers unavailable because there is no default source of presence fixes.
         self._presence = presence
         self._circles = circles
         self._relay = relay
@@ -384,7 +386,7 @@ class ToolRegistry:
         self._giphy = giphy
         # `nora.agent.reaction`: None keeps every reply exactly as written.
         self._reaction = reaction
-        # No bridge means music control is unavailable.
+        # Check Discord scope before accessing the music bridge. No bridge means unavailable.
         self._music = music
         # Live activity needs injected readers because no client is implicit.
         self._online = online
@@ -401,7 +403,7 @@ class ToolRegistry:
         self._param_names: dict[str, frozenset[str]] | None = None
 
     def budgets(self, *, allowed_mcp: frozenset[str] = frozenset()) -> Mapping[str, int]:
-        """Include MCP budgets only for servers admitted to this turn."""
+        """Admit only allowed MCP budgets because guard vetoes show the model every key."""
         budgets = dict(NATIVE_TOOL_BUDGETS)
         # Overlay explicit overrides so unspecified tools retain their catalog budgets.
         budgets.update(self._budget_overrides)
@@ -447,7 +449,8 @@ class ToolRegistry:
         return self._withheld
 
     def read_only_tools(self) -> frozenset[str]:
-        """Limit background research to tools without external effects."""
+        """Derive the read-only ceiling from tool effects because configuration must never let
+        unattended research act."""
         return frozenset(name for name, spec in NATIVE_TOOLS.items() if spec.read_only)
 
     def tool_names(self) -> tuple[str, ...]:

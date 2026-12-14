@@ -1,5 +1,5 @@
-"""Normalize Instagram wire identifiers while preserving the distinction between public and
-messaging IDs."""
+"""Keep messaging fbid, public igid and short thread ID distinct because all three look numeric.
+Only messaging IDs resolve tags and only the short thread ID identifies the room."""
 
 from __future__ import annotations
 
@@ -13,16 +13,16 @@ PROFILE_RANGE_TYPE = "PROFILE"
 
 
 def fbid_form(value: object) -> str:
-    """Normalize messaging IDs consistently across senders, quotes, mentions and self aliases.
-    Invalid IDs become an empty string that matches nobody."""
+    """Use bare digits so messaging IDs cannot collide with plus-prefixed phone aliases across
+    platforms. Invalid IDs become an empty string that matches nobody."""
     if not isinstance(value, str):
         return ""
     return value.strip()
 
 
 def igid_form(value: object) -> str:
-    """Keep public Instagram identity separate even where its numeric normalization matches
-    messaging IDs."""
+    """Keep public IDs separate because using one as a messaging address silently misses
+    mentions."""
     if not isinstance(value, str):
         return ""
     return value.strip()
@@ -36,7 +36,7 @@ def conversation_id_for(room_id: object) -> str:
 
 
 def is_person_mention(range_type: object) -> bool:
-    """Exclude THREAD ranges because their fbid belongs to the chat rather than a person."""
+    """Reject THREAD chat IDs but accept missing range_type because profiles may omit it."""
     if range_type is None or range_type == "":
         return True
     return range_type == PROFILE_RANGE_TYPE

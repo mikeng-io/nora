@@ -19,7 +19,8 @@ _COORD_RE = re.compile(r"-?\d{1,3}\.\d+(?:\s*,\s*|\s+)-?\d{1,3}\.\d+")
 
 
 def looks_like_coordinate(text: str) -> bool:
-    """Detect raw coordinates before a route request can disclose a stored position."""
+    """Detect coordinate pairs even outside valid ranges because forwarding them in a route argument
+    could still disclose a location."""
     return _COORD_RE.search(text) is not None
 
 
@@ -83,8 +84,8 @@ async def screen_and_locate_place(
     person_names: frozenset[str] | None = None,
     content_checks: bool = True,
 ) -> PlaceScreenResult:
-    """Apply the same outbound checks for services that require coordinates and contain provider
-    errors."""
+    """Screen the outbound query and returned name and contain provider errors. Only storage callers
+    may receive coordinates, which must never appear in a tool result."""
     reason = _refused_before_the_call(query, person_names, content_checks=content_checks)
     if reason is not None:
         return PlaceScreenResult(status="refused", reason=reason)

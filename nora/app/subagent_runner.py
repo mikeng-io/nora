@@ -1,4 +1,6 @@
-"""Run one guarded background objective to a report."""
+"""Use a fresh guard per job because the ledger holds spent budget. Accept document IDs only from
+successful tool results because reports may invent them. Treat timeouts and limit stops as failures
+because Strands can return normally at a cap. Propagate cancellation."""
 
 from __future__ import annotations
 

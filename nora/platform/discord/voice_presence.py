@@ -1,5 +1,6 @@
-"""Read voice membership across cached guilds because activity is room-scoped. A voice state
-supplies channel membership but cannot establish general online status."""
+"""Read every visible guild because activity is room-scoped. Default voice_states supplies
+membership, which cannot establish online status. Return None on any read error and omit keys for
+members outside voice channels."""
 
 from __future__ import annotations
 

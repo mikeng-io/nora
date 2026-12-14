@@ -1,4 +1,6 @@
-"""Refresh media logins proactively because an idle refresh token can expire before first use."""
+"""Refresh media logins proactively because idle refresh tokens can expire. Share locks with live
+calls so only one caller spends a rotating token. Jitter schedules so restarts do not synchronize
+refreshes. Retry failed runs without killing the daemon."""
 
 from __future__ import annotations
 

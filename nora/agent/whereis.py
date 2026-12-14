@@ -1,6 +1,6 @@
 """Check room disclosure separately from locating a subject. Refuse explicitly because omission
-would imply an unknown position. A stored fix may inform a local route but its raw coordinates must
-never enter an outbound route query."""
+would imply an unknown position. Request a refresh by member ID only and fall back to the stored
+fix. A fix may inform a local route but raw coordinates must never enter an outbound route query."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ class LocationRefresher(Protocol):
 
 @dataclass(frozen=True)
 class Circle:
-    """Use circle membership as the disclosure roster."""
+    """Require the conversation roster to be a subset of the circle before disclosure."""
 
     circle_id: str
     person_ids: frozenset[str]
@@ -125,8 +125,8 @@ async def resolvable_places(
     location_trusted: bool = False,
     content_checks: bool = True,
 ) -> tuple[SavedPlace, ...] | None:
-    """Allow saved names only from circles verified to contain the room. An uncertain audience gets
-    no places."""
+    """Return () on audience doubt so guarded names look unsaved. None means the read failed. Apply
+    the same trust switch as location reads without waiving degraded roster checks."""
     try:
         view = await room.scope()
         unnamed_blocks = content_checks and view.unnamed > 0 and not location_trusted
@@ -144,7 +144,8 @@ async def resolvable_places(
 
 
 def circles_from_persons(persons: Any) -> tuple[Circle, ...]:
-    """Group identity records by Life360 circle using the collector's membership mapping."""
+    """Group records using the collector's membership mapping. Sort by circle ID for stable order
+    across restarts. An empty roster makes the tool unavailable without blocking startup."""
     by_circle: dict[str, set[str]] = {}
     for membership in persons.life360:
         if membership.circle_id is None:
@@ -207,7 +208,8 @@ def check_disclosure_invariant(
     platform: str = "",
     conversation: str = "",
 ) -> bool:
-    """Publish whether the Signal group fits the circle at startup and log failed verification."""
+    """Publish the startup subset check for untrusted groups. Keep the per-call guard authoritative
+    because a person-ID subset misses unmapped accounts."""
     ok = bool(group_person_ids) and group_person_ids <= circle.person_ids
     if metrics is not None:
         metrics.gauge(
@@ -365,7 +367,8 @@ class Whereis:
                 "note": "More than one person here goes by that. Ask which one.",
             }
         ref = matches[0]
-        # Refresh before reading so the latest fix can include the collector's response.
+        # Refresh only after disclosure and subject checks so an unauthorized query cannot trigger a
+        # ping. Read the store afterward to include any new fix.
         refreshed = False
         if self._refresher is not None:
             refreshed = await self._refresher.refresh(person_id=ref.person_id)

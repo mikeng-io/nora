@@ -1,5 +1,6 @@
-"""Restrict background workers to an explicit tool list independent of wider research and reply
-surfaces."""
+"""Use an explicit worker allowlist because research excludes computer writes while tag turns
+include sends. A worker may use documents, computers and room lookups but cannot speak, remember or
+schedule."""
 
 from __future__ import annotations
 

@@ -73,9 +73,10 @@ async def stream_mounted(
 def build_mcp_tools(
     mounts: dict[str, McpMount], *, credentials: Mapping[str, str] | None = None,
 ) -> dict[str, McpToolGroup]:
-    """Return successful mounts only. An absent server may be unconfigured or unreachable."""
+    """Isolate mount failures so one unreachable server cannot prevent startup."""
     groups: dict[str, McpToolGroup] = {}
-    # Track names across mounts because servers choose their own tool names.
+    # Reserve native names first because remote servers choose names and must never displace
+    # built-ins.
     claimed: set[str] = set(NATIVE_TOOL_BUDGETS)
     for mount in mounts.values():
         server_config = {
@@ -87,6 +88,7 @@ def build_mcp_tools(
             }
         }
         try:
+            # mcp 1.29.0 / Strands 1.50.2 silently drop failed batch mounts, breaking pairing.
             (client,) = MCPClient.load_servers(server_config)
         except Exception:
             log.warning(

@@ -72,7 +72,7 @@ _OUTCOMES: frozenset[str] = frozenset(get_args(IngestOutcome))
 
 
 def _outcome(metrics: Any, message: NormalizedMessage, value: IngestOutcome) -> None:
-    """Record the same outcome on the live counter and root span."""
+    """Count outcomes even when sampling drops ingest spans because they lack model calls."""
     if value not in _OUTCOMES:
         log.warning(
             "ingest outcome %r is not in the declared vocabulary %s — recording it "
@@ -95,7 +95,8 @@ def _outcome(metrics: Any, message: NormalizedMessage, value: IngestOutcome) -> 
 class IngestResult:
     message: NormalizedMessage | None
     decision: EngageDecision | None
-    # Distinguish intentional silence from audit failure for durable callers.
+    # An audit failure must never retire as an intentional skip. Older callers leave the stage
+    # empty.
     outcome: str = ""
     # Set when durable=True so the caller can persist follow-on obligations
     # (the stimulus runs as durable work instead of an inline await).
@@ -144,8 +145,9 @@ class IngestPipeline:
     async def run(self, *, message: NormalizedMessage,
                   tx_hook: Any = None, durable: bool = False) -> IngestResult:
         """Accept normalized input so downstream stages never reparse the transport envelope."""
-        # Record attachment counts before custody so failures remain visible. Keep sender IDs,
-        # names, message bodies and coordinates out of external traces.
+        # Count attachments before custody so failures remain visible. Set sampling attributes at
+        # span start because later changes cannot affect selection. Keep identifiers, names, bodies
+        # and coordinates out of external traces.
         with span(
             "ingest",
             **{TRACE_KIND: "plumbing",

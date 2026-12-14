@@ -1,4 +1,6 @@
-"""Share durable capture and action handling across Signal and Discord bridges."""
+"""Drain the fsynced journal in FIFO order so new events cannot pass recovered work during outages.
+Execute only after reservation. A failed terminal write cannot establish success. Keep receipt
+grants separate for direct and group messages."""
 
 from __future__ import annotations
 
@@ -76,8 +78,8 @@ class _Executor(Protocol):
 
 
 def action_http_status(reply: ActionReply) -> int:
-    """Use the same HTTP status mapping for malformed requests, denied owners, spent IDs and ledger
-    failures across bridges."""
+    """Return 503 for ledger failure before execution. Once attempted, return 200 even on a failed
+    terminal write so the client sees an uncertain effect instead of a transport failure."""
     if reply.state == "unavailable":
         return 503
     if reply.state == "conflict":
@@ -276,7 +278,8 @@ class JournalPublisher:
 
 
 class JournalCaptureSink:
-    """Freeze receipt intent at capture and append it before waking the publisher."""
+    """Freeze intent before journal append and wake the publisher afterward. Never derive intent
+    from current flags on replay because that could grant a new reaction to an old event."""
 
     def __init__(
         self, *, journal: Journal, publisher: JournalPublisher,
@@ -362,7 +365,8 @@ class DurableActionService:
 
     async def run(self, action: Mapping[str, Any], *,
                   links: list[Any] | None = None) -> ActionReply:
-        """Link the delivery span to the caller's W3C trace context."""
+        """Link delivery only to valid caller context because missing headers cannot establish
+        lineage."""
         aid = str(action.get("action_id") or "")
         op = str(action.get("op") or "")
         r = action.get("request")
@@ -455,8 +459,9 @@ class DurableActionService:
         request: dict[str, Any],
         links: list[Any] | None = None,
     ) -> str:
-        """Reserve before execution and persist the terminal outcome for journal-authorized
-        actions."""
+        """Use journaled intent for internal actions because HTTP callers cannot grant that
+        authority. Reserve before execution and return only persisted outcomes. Retry an unreachable
+        ledger."""
         try:
             async with self._store._engine.begin() as conn:
                 verdict, prior = await self._store.reserve_action(

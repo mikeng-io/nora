@@ -94,15 +94,15 @@
   }
  },
  "nora/agent/guards.py": {
-  "file_lines": 993,
+  "file_lines": 996,
   "functions": {
-   "Deliverer.deliver": 231
+   "Deliverer.deliver": 232
   }
  },
  "nora/agent/registry.py": {
-  "file_lines": 808,
+  "file_lines": 811,
   "functions": {
-   "ToolRegistry.__init__": 236
+   "ToolRegistry.__init__": 237
   },
   "internal_docstrings": 1
  },
@@ -123,7 +123,7 @@
  },
  "nora/agent/whereis.py": {
   "functions": {
-   "Whereis.locate": 182
+   "Whereis.locate": 183
   }
  },
  "nora/analytics/__main__.py": {
@@ -159,13 +159,13 @@
   }
  },
  "nora/app/composition.py": {
-  "file_lines": 1064,
+  "file_lines": 1065,
   "functions": {
    "_compose_dependencies": 756
   }
  },
  "nora/app/computer_queue.py": {
-  "file_lines": 1166
+  "file_lines": 1175
  },
  "nora/app/documents_service.py": {
   "functions": {
@@ -180,7 +180,7 @@
   }
  },
  "nora/app/social_poller.py": {
-  "file_lines": 1008
+  "file_lines": 1009
  },
  "nora/config.py": {
   "file_lines": 2291
@@ -412,7 +412,7 @@
  },
  "nora/ingest/stages/media.py": {
   "functions": {
-   "run": 136
+   "run": 137
   }
  },
  "nora/instructions/dreamer.py": {
@@ -441,11 +441,6 @@
  "nora/language/presence_render.py": {
   "internal_docstrings": 2
  },
- "nora/obs/health.py": {
-  "functions": {
-   "build_health_app": 121
-  }
- },
  "nora/obs/metric_specs.py": {
   "file_lines": 1565
  },
@@ -453,22 +448,22 @@
   "internal_docstrings": 1
  },
  "nora/platform/discord/bridge_app.py": {
-  "file_lines": 1799,
+  "file_lines": 1802,
   "functions": {
    "DiscordBridge._observation_events": 206
   }
  },
  "nora/platform/discord/listener.py": {
   "functions": {
-   "DiscordListener.listen": 148
+   "DiscordListener.listen": 150
   }
  },
  "nora/platform/discord/parser.py": {
-  "file_lines": 953
+  "file_lines": 954
  },
  "nora/platform/signal/parser.py": {
   "functions": {
-   "parse_observations": 222
+   "parse_observations": 224
   }
  },
  "nora/presence/__main__.py": {

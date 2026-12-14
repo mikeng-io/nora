@@ -1,4 +1,5 @@
-"""Remove SDK-generated messages before applying the trace token budget."""
+"""Remove Strands 1.50.2 synthetic messages before applying the character budget. Trim assistant
+narration only because later work cannot reconstruct the human's intent."""
 
 from __future__ import annotations
 

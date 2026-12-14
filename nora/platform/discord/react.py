@@ -1,4 +1,6 @@
-"""Apply Discord reactions through the current user's REST endpoint and contain errors."""
+"""Contain reaction failures so decoration cannot interrupt a turn. Use the message ID because a
+timestamp loses the snowflake's low bits. Percent-encode emoji because they form a URL path
+segment."""
 
 from __future__ import annotations
 

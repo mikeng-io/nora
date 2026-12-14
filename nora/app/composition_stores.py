@@ -350,8 +350,8 @@ async def identity_backend(
 async def managed_identity(
     cfg: Any, persons: Any, policy: Any, engine: Any, owner: Any = None,
 ) -> ManagedIdentityWiring:
-    """Choose one identity backend at boot. Changing it requires a restart so the two graphs cannot
-    mix."""
+    """Choose one backend at boot so file and managed grants cannot mix. Require both managed
+    listeners before startup because file fallback could silently serve stale permissions."""
     _people_wire = importlib.import_module("nora.people").wire
     if cfg.identity.backend == "file":
         return ManagedIdentityWiring(

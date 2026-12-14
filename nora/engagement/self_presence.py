@@ -1,4 +1,6 @@
-"""Share current platform and room presence across tagged and scheduled turns."""
+"""Share room presence across tagged and scheduled turns. Policy stays fixed until restart, but
+health can change at any time, so read it on every call. Treat unreadable health as unknown and omit
+failed context rather than losing the turn."""
 
 from __future__ import annotations
 

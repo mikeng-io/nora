@@ -15,7 +15,7 @@ from ..domain.x_links import parse_link as _parse_x_link
 
 
 def _with_scheme(link: str) -> str:
-    """Supply HTTPS for schemeless pasted links before network parsing."""
+    """Add HTTPS locally because importing the tools helper would create a cycle."""
     text = link.strip()
     return text if "://" in text else "https://" + text
 
@@ -197,8 +197,8 @@ LINK_OWNERS: tuple[LinkOwner, ...] = (
 def owner_of(
     text: str, *, unwired: frozenset[str] = frozenset(),
 ) -> tuple[LinkOwner, LinkClaim] | None:
-    """Return the first matching owner or None. Pass the original argument through so each
-    recognizer controls normalization."""
+    """Return the first matching owner or None. Keep input intact for each parser and skip unwired
+    owners because they cannot read a link this turn."""
     for owner in LINK_OWNERS:
         if owner.tool in unwired:
             continue
@@ -210,8 +210,8 @@ def owner_of(
 
 @dataclass(frozen=True)
 class LinkInput:
-    """Identify link-bearing parameters so catalog construction can wrap their calls
-    consistently."""
+    """Declare link inputs for wrapping. A truthy alternate parameter skips the check because a tool
+    such as media_fetch can select a code instead of the URL."""
 
     param: str
     unless: str = ""

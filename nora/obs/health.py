@@ -165,8 +165,7 @@ def build_health_app(
             "strands_version": _strands_version(),
         }
         body.update(_computer_block(a["computer_health"]))
-        # Atomic edits replace the inode, so startup reads of mounted identity and policy may become
-        # stale.
+        # Atomic edits replace the mounted inode, so recreate the container to pick up the new file.
         if a["config_files"]:
             body["config"] = config_staleness(a["config_files"], a["started_at"])
             if a["config_reload"] is not None:

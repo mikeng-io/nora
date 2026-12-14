@@ -499,7 +499,8 @@ async def resume_persisted_sessions(
     client_getter: ClientGetter | None = None,
     command_acts: DiscordCommandActs | None = None,
 ) -> None:
-    """Resume only while a human remains in the channel, consistent with empty-channel teardown."""
+    """Resume only with a human present to avoid playing into an empty room. Adopt a surviving
+    controller connection. Repeated ready events are safe because the manager skips live players."""
     for session in await manager.persisted_sessions():
         channel = client.get_channel(int(session.voice_channel_id))
         if channel is None:

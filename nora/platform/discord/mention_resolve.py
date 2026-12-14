@@ -1,5 +1,6 @@
-"""Splice composer-resolved UTF-16 ranges first because Discord needs inline IDs. Resolve remaining
-display names against guild membership."""
+"""Splice composer-resolved UTF-16 ranges first because Discord needs inline IDs. Use guild names
+only for mentions, never for disclosure decisions. Leave ambiguous names and failed reads as plain
+text because a wrong ping is worse than no ping."""
 
 from __future__ import annotations
 
@@ -90,7 +91,8 @@ async def fetch_named_members(
 def resolve_outbound_mentions(
     text: str, named_members: dict[str, str],
 ) -> tuple[str, tuple[str, ...]]:
-    """Resolve longest names first so shorter prefixes cannot steal a mention."""
+    """Resolve longest names first so shorter prefixes cannot steal a mention. Permit pings only for
+    IDs actually spliced."""
     if not named_members or "@" not in text:
         return text, ()
     spliced: list[str] = []

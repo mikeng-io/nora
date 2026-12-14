@@ -14,7 +14,8 @@ from .runtime import BackgroundTasks
 
 
 class Dispatcher:
-    """Coordinate both pipelines for already parsed messages."""
+    """Await deterministic ingest inline. Spawn eligible turns because a model call can stall the
+    listener."""
 
     def __init__(
         self,

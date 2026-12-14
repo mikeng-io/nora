@@ -127,7 +127,8 @@ TraceCarrier = Context
 
 
 class _EveryRootIsRecorded(Sampler):
-    """Record and export every root because the collector owns retention decisions."""
+    """Export all roots because the collector decides retention. Children inherit the sampling
+    decision so queued turns can rejoin a trace after the root ends."""
 
     def should_sample(
         self,
@@ -161,7 +162,9 @@ def build_sampler() -> Sampler:
 
 @contextmanager
 def span(name: str, **attributes: object) -> Iterator[None]:
-    """Open a named span without making caller success depend on tracing."""
+    """Set attributes at start because sampling runs then. Record BaseException to include
+    cancellation and always re-raise caller errors. Isolate tracer failures so work can continue
+    untraced."""
     with _opened_span(name, links=(), parent=None, attributes=attributes):
         yield
 
@@ -395,7 +398,8 @@ def setup_process_tracing(
     headers_env: str, credentials: dict[str, str] | None = None,
     service_version: str = "", environment: str = "",
 ) -> None:
-    """Configure tracing for processes outside the agent layer that have no Strands spans."""
+    """Configure processes outside the agent layer without Strands spans. Register the provider
+    globally last because construction alone leaves proxy tracers inert."""
     if exporter not in ("console", "file", "otlp_http"):
         raise ValueError(f"unknown tracing exporter: {exporter!r}")
     from opentelemetry.sdk.trace.export import (

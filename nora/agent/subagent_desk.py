@@ -1,5 +1,6 @@
-"""Mediate jobs from the requesting room. Attach the backend after registration because the registry
-defines its tool list. A pending row whose worker ended is finishing delivery."""
+"""Bind the room in the closure and treat other rooms' jobs as unknown to hide their existence.
+Attach the backend after registration because the registry defines its tool list. A pending row
+whose worker ended is finishing delivery."""
 
 from __future__ import annotations
 

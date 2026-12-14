@@ -1,6 +1,7 @@
-"""Restore probe schedules, spent calls and login state from durable rows on the first tick so
-restarts preserve limits. A completed story read advances the marker even when empty. A failed list
-read stays due."""
+"""Restore scheduling, usage and login state before polling so restarts preserve limits. Advance
+story markers even on empty success but keep failed list reads due. Reserve calls for news before
+paging history. Two halts in 24 hours require operator clearance. Never refetch recorded items or
+drop new ones on custody failure."""
 
 from __future__ import annotations
 
@@ -523,7 +524,7 @@ class SocialPoller:
         read_id: str, backfilled: int | None = None, days: bool = True,
         before: datetime | None = None,
     ) -> int:
-        """Record media from the page without per-item calls."""
+        """Use page media directly. Reserve newer items for polling during first-page recovery."""
         known = await self._store.known_items(
             network=self._network, item_ids=[i.item_id for i in page.items],
         )
@@ -680,7 +681,7 @@ class SocialPoller:
     # -- tagged places -----------------------------------------------------------
 
     async def _follow_places(self, items: Sequence[SocialItem]) -> None:
-        """Record changed tagged places only for known items."""
+        """Ignore unknown locations because an unreadable tag does not prove removal."""
         known = [i for i in items if i.location_known]
         if not known:
             return

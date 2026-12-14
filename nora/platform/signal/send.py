@@ -1,5 +1,6 @@
-"""Send over signal-cli JSON-RPC using mention and textStyle ranges in UTF-16 code units and the
-plural attachments key. Contain failures in the send result."""
+"""Match signal-cli 0.14.7 JSON-RPC keys exactly because an unrecognized mention key can silently
+deliver plain text. Use singular mention and textStyle with UTF-16 offsets and lengths, and plural
+attachments. Report transport errors through the send result."""
 
 from __future__ import annotations
 
@@ -62,7 +63,7 @@ def _preview_params(preview: LinkPreview) -> dict[str, str]:
 
 
 def _retry_after_seconds(value: str | None) -> float | None:
-    """Accept delta seconds only. None means retryable without a delay hint."""
+    """Parse delta seconds only because signal-cli leaves HTTP-date retries undocumented."""
     if not value:
         return None
     try:
@@ -109,7 +110,8 @@ class SignalSender:
         dm_recipients: Set[str] | None = frozenset(),
         dm_gate: Callable[[str], Awaitable[bool]] | None = None,
     ) -> None:
-        # Default to no direct recipients until identity wiring supplies permitted addresses.
+        # An empty recipient set denies all DMs. None disables this check on the policy-free bridge
+        # because the app already checks recipients and the bridge would refuse everyone.
         self._dm_recipients = dm_recipients
         self._dm_gate = dm_gate
         self._base_url = base_url.rstrip("/")

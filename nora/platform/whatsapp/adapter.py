@@ -68,7 +68,8 @@ class WhatsAppAdapter(DegradeLatch):
         attachments: tuple[OutboundAttachment, ...] = (),
         quote: OutboundQuote | None = None,
     ) -> SendResult:
-        # Accept the shared quote argument but omit it because this bridge has no reply shape.
+        # Accept quote to satisfy PlatformAdapter, then omit it because the bridge has no reply
+        # shape.
         return await self._sender.send(
             target, text, mentions=mentions, styles=styles, preview=preview,
             attachments=attachments,

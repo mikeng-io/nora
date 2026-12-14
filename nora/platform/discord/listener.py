@@ -51,7 +51,8 @@ class DiscordListener:
         and later include the full message in the raw payload."""
         async def on_ready() -> None:
             self.connected = True
-            # Count connection edges as liveness so quiet channels need no recent message.
+            # Count connection edges because after restart quiet channels may have no message to
+            # start the liveness series.
             self.last_event_at = self._clock()
             log.info("discord gateway connected")
             if self._on_ready_extra is not None:
@@ -102,7 +103,8 @@ class DiscordListener:
         async def on_raw_message_delete(payload: Any) -> None:
             await _touch("delete", payload)
 
-        # Keep non-utterance dispatches on the observation path.
+        # Prefer raw observations to avoid relying on the message cache. Keep them out of message
+        # callbacks.
         async def _observation(kind: str, payload: Any) -> None:
             self.last_event_at = self._clock()
             if on_observation_cb is None:

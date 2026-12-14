@@ -1,5 +1,5 @@
-"""Load direct calls to shelved tools by catalog name. Strands passes selected_tool=None for an
-unknown name and lets the hook fill it."""
+"""Load direct calls by catalog name when Strands supplies selected_tool=None. Register after the
+guard so cancelled calls leave the shelf alone."""
 
 from __future__ import annotations
 

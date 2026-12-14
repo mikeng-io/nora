@@ -1,6 +1,7 @@
 """Convert UTF-16 ranges to string indices and splice right to left to preserve earlier offsets.
 Exclude inserted chips from guild name matching so numeric nicknames cannot rewrite an ID. Leave
-unresolved names as written."""
+unresolved names as written. Never drop attachments silently because the audit would claim a
+delivery the channel never received."""
 
 from __future__ import annotations
 

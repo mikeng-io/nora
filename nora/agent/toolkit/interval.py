@@ -21,7 +21,8 @@ def _instant(text: str) -> tuple[int, bool]:
 
 
 def parse_interval(text: str) -> tuple[int, int]:
-    """Return a half-open millisecond interval. A bare end date includes that entire local day."""
+    """Return a half-open millisecond interval. A bare end date includes the whole day. Reject
+    malformed ranges so they cannot select all history."""
     parts = str(text).split("/")
     if len(parts) not in (1, 2) or not all(p.strip() for p in parts):
         raise ValueError(text)

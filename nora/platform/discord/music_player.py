@@ -1,5 +1,6 @@
-"""Persist queue and session changes per guild so playback can restart with the same track and
-settings. Playback position within a track is never saved."""
+"""Persist queue and session changes before returning so a restart restores the track and settings.
+Never save a mid-track position. Advance on actual completion or explicit skip because playback is
+driven by controller events."""
 
 from __future__ import annotations
 
@@ -91,10 +92,11 @@ class MusicPlayer:
         self._last_played: QueuedTrack | None = None
         self._paused = False
         self._volume = 1.0
-        # Deduplicate autoplay against tracks actually started during this session.
+        # Deduplicate autoplay against tracks actually started this session. Restart with a fresh
+        # window because only the queue and playing state persist.
         self._played_locators: set[str] = set()
-        # Resolve the next pick during playback to reduce track-end gaps. None means no pick is
-        # ready.
+        # Resolve the next pick during playback to shorten gaps. None means no pick is ready.
+        # Discard late results after skip or stop because they belong to a superseded track.
         self._prewarmed: ResolvedTrack | None = None
         self._prewarm_done = False
         self._prewarm_task: asyncio.Task[None] | None = None
@@ -163,7 +165,8 @@ class MusicPlayer:
     def play_outcome(
         self, *, queued: Sequence[QueuedTrack], was_idle: bool,
     ) -> PlayOutcome:
-        """Report after finalization because a failed commit can tear down the session."""
+        """Report after finalization because a failed commit can tear down the session. Use actual
+        playback because persisted tracks can precede the first new item."""
         if not queued:
             return PlayOutcome(status="nothing_found", track=None)
         if was_idle:
@@ -280,8 +283,8 @@ class MusicPlayer:
     async def resume_from_persisted(
         self, *, source: str, locator: str, title: str, paused: bool, volume: float,
     ) -> bool:
-        """Restart interrupted playback from position zero because mid-frame recovery is
-        unsupported."""
+        """Restart from zero because mid-frame recovery is unsupported. Return False for a stale
+        track so the caller resumes the actual queue."""
         self._volume = volume
         await self._voice.set_volume(volume)
         resolved = await self._source.resolve(query_or_url=locator)
@@ -330,7 +333,8 @@ class MusicPlayer:
         return self._voice_channel_id
 
     def seed_last_played(self, *, source: str, locator: str, title: str) -> None:
-        """Restore the saved autoplay seed at boot without starting playback."""
+        """Restore the autoplay seed at boot without playing it. Leave it eligible for a fresh pick
+        because deduplication covers only tracks played this session."""
         self._last_played = QueuedTrack(
             id=uuid4(), guild_id=self._guild_id, position=-1, source=source,
             url=locator, title=title, added_by_person_id="", added_at=self._clock(),
@@ -347,7 +351,8 @@ class MusicPlayer:
         self._paused = False
 
     async def stop(self) -> None:
-        """Clear queue, playback and persisted session while keeping the voice connection."""
+        """Stop music without leaving voice so the wake path survives. Delete the persisted session
+        in finally because a controller outage must not resurrect it on reboot."""
         self._cancel_prewarm()
         await self._queue.clear(self._guild_id)
         self._now_playing = None
@@ -497,8 +502,8 @@ class MusicPlayer:
                 # Database cleanup must not prevent the dead flag because the manager relies on it
                 # for eviction.
                 log.warning("session delete after dead voice failed", exc_info=True)
-            # Mark dead immediately to prevent another play from reusing the failed session before
-            # idle expiry.
+            # Mark dead immediately so new plays cannot reuse the failed session and the monitor
+            # cannot tear it down twice.
             self._session_dead = True
             return
         if self._session_dead or self._now_playing is not pending.track:

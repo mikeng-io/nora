@@ -1,6 +1,6 @@
-"""Read Discord status and activities from the live guild cache. Voice membership alone misses
-online members outside voice channels. None means the whole read failed, while a missing key means
-the member was not visible."""
+"""Read all visible guilds because activity is room-scoped. Discord needs the presences intent or
+everyone looks offline. Voice membership alone misses online members outside voice channels. Return
+None on any read error and omit keys for members the client cannot see."""
 
 from __future__ import annotations
 

@@ -38,7 +38,6 @@ DEBOUNCE_SWEEP_INTERVAL_SECONDS = 300.0
 DEBOUNCE_SWEEP_TTL_SECONDS = 3600.0
 # Match the 30 s scrape interval. An absent scope exercises authentication without reading data.
 COMPUTER_PROBE_INTERVAL_SECONDS = 30.0
-# A 2 s tick bounds lag after settling. Expire idle room cursors only after a day of silence.
 ADOPTION_START_DELAY_SECONDS = adoption.DEFAULT_START_DELAY_SECONDS
 
 log = logging.getLogger("nora.__main__")
@@ -68,8 +67,8 @@ async def build_app(config_path: Path) -> App:
         format=cfg.obs.logging.format,
         secrets=cfg.redaction_values(),
     )
-    # Install after logging but before tracing to capture startup failures. Only a baked version
-    # identifies the release.
+    # Install after logging because the reporter consumes log records, but before tracing to capture
+    # startup failures. Report only a baked version.
     from .infra.version import VersionManifest
 
     _manifest_entry = VersionManifest().current().entry
@@ -322,7 +321,7 @@ class App:
         )
 
     async def _update_last_event_age(self) -> None:
-        """Keep Signal unlabelled for existing alerts and publish platform ages separately."""
+        """Separate platform ages to keep Signal alerts intact. Restarts use health data."""
         recorder = self.deps.health_recorder
         while True:
             await asyncio.sleep(10.0)

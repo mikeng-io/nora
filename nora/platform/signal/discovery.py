@@ -1,5 +1,6 @@
-"""Use periodic group roster reads because signal-cli emits no membership deltas. A member's number
-and UUID identify one account. The group itself defines the room audience."""
+"""Poll because signal-cli emits no membership deltas. Pair number and UUID for one account. The
+group defines the audience. Accept bare senders only as E.164 or RFC 4122 because guessing a kind
+could misidentify a person."""
 
 from __future__ import annotations
 
@@ -41,7 +42,8 @@ def _sender_kind(value: str) -> str | None:
 
 
 class SignalDiscovery:
-    """Retain the upstream observation time alongside raw group members."""
+    """Retain the upstream observation time and service account so the roster cannot onboard Nora
+    herself."""
 
     platform = "signal"
 

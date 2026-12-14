@@ -120,7 +120,8 @@ _GOOGLE_ENV_FIELDS = ("client_id_env", "client_secret_env", "refresh_token_env")
 
 def google_credentials(cfg: Config, *, metrics: Any)-> GoogleCredentials | None:
 
-    """Share a single Google identity across enabled services and require complete credentials."""
+    """Share one identity across enabled Google services. Missing credentials make the service
+    unavailable without blocking boot. Warn with the variable name only to keep values private."""
     if not cfg.external_files.enabled:
         return None
     names = tuple(getattr(cfg.google, field) for field in _GOOGLE_ENV_FIELDS)
@@ -160,7 +161,8 @@ def external_files_source(
 
 def scope_home_rooms(allowlist: Any)-> dict[str, HomeRoom]:
 
-    """Index every policy ID form so scope keys resolve to the room they name."""
+    """Index every policy ID form and reject collisions at startup because last-match resolution
+    could authorize an adapter in another unit's room."""
     out: dict[str, HomeRoom] = {}
     seen: dict[str, tuple[str, str, str]] = {}
     for conv in allowlist.rooms():

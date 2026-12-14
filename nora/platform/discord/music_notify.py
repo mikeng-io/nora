@@ -1,4 +1,5 @@
-"""Resolve announcement destinations consistently across music entry points."""
+"""Resolve announcements from current policy so validated changes apply mid-session. Keep slash
+replies in the invoking channel because the requester is waiting there."""
 
 from __future__ import annotations
 

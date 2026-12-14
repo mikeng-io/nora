@@ -1,6 +1,7 @@
-"""Check before resolving unique room images to hashes, then recheck so the stored bytes are the
-ones judged. Refuse revisions from other rooms. Read against current policy so removals revoke
-access. Wildcard rooms name nobody, leaving only creator access."""
+"""Check before resolving unique room images to hashes, then recheck so stored bytes match the
+verdict. Checker failure is unavailable. Reject images without room provenance and revisions from
+other rooms. Read against current policy so removals revoke access. Wildcard rooms name nobody,
+leaving only creator access."""
 
 from __future__ import annotations
 

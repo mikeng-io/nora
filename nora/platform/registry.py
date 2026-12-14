@@ -1,4 +1,6 @@
-"""Build enabled platforms from one table and track identity and liveness independently."""
+"""Build enabled platforms from one table. Refuse misconfiguration at startup but recover degraded
+platforms independently. Register identity before clearing degradation and opening inbound traffic
+so self events cannot slip through."""
 
 from __future__ import annotations
 
@@ -307,7 +309,9 @@ class AdapterRegistry:
         clock: Callable[[], float] = time.monotonic,
         table: tuple[PlatformEntry, ...] = PLATFORMS,
     ) -> AdapterRegistry:
-        """Construct and admit enabled platforms from structural configuration."""
+        """Register ownership before awaiting identity so failure can unwind all acquired adapters.
+        Reject setup errors and 401/403 at startup. Other identity failures degrade only that
+        platform."""
         ctx = BuildContext(
             metrics=metrics, discord_token=discord_token,
             music_manager=music_manager, discord_speaker=discord_speaker,
@@ -407,7 +411,8 @@ class AdapterRegistry:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         wait_for: Callable[..., Awaitable[Any]] = asyncio.wait_for,
     ) -> None:
-        """Retry with bounded attempts and capped backoff until the platform can be promoted."""
+        """Retry bounded attempts indefinitely with capped backoff. Keep retrying 401/403 at runtime
+        so an operator credential repair can restore service."""
         adapter = self.adapters[platform]
         delay = RECOVERY_FIRST_BACKOFF_SECONDS
         while self.states.get(platform) == "degraded":
@@ -449,9 +454,9 @@ class AdapterRegistry:
             *(identity.aliases for identity in self.identities.values()))
 
     def self_aliases(self) -> LiveSet[str]:
-        """Keep a live union for mentions so newly promoted platforms appear immediately. Numeric
-        IDs can collide across networks, so self filtering must use the message platform's identity
-        alone."""
+        """Use a live union of immutable aliases for mentions so newly promoted platforms appear
+        immediately. Numeric IDs can collide across networks, so self filtering uses only the
+        message platform's identity."""
         return self._aliases
 
     def __contains__(self, platform: str) -> bool:

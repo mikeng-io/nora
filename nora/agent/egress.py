@@ -45,7 +45,8 @@ _IDENTIFIER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("keylike", _KEYLIKE),
 )
 
-# Location tools expose coordinates internally, so replies need a separate pair check.
+# Repeat the argument pattern here to avoid a circular import. Check replies because tools can
+# supply coordinates. Even an out-of-range pair can leak.
 _DEC = r"-?[0-9]{1,3}\.[0-9]+"
 _LABEL = r"(?:lat(?:itude)?|lng|lon(?:gitude)?)"
 # A compass letter or a degree sign after a decimal: `22.41N`, `114.12°E`.
@@ -107,7 +108,7 @@ _INVISIBLE_CATEGORIES = frozenset({"Cf", "Mn", "Me", "Mc"})
 
 
 def _canonical(text: str, *, split: bool = False) -> str:
-    """Normalize equivalent glyphs before scanning to prevent visual substitutions."""
+    """IDs use split=False so NFKD cannot fold accented letters into ASCII for lookarounds."""
     if text.isascii():
         return text
     out: list[str] = []
@@ -203,7 +204,7 @@ _TRANSCRIPT_TAG = re.compile(r"<m\s+n\s*=")
 
 class LeakGuard:
     """Reject the canary, transcript markup and verbatim doctrine spans at least min_span long.
-    Exclude dynamic context from the doctrine corpus."""
+    Exclude runtime context because configuration values such as the display name are quotable."""
 
     def __init__(self, doctrine: Doctrine, canary: str, min_span: int = _MIN_SPAN) -> None:
         self._canary = canary
