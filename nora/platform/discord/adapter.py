@@ -49,6 +49,7 @@ from .parser import (
     parse_discord_reaction,
 )
 from .react import DiscordReactor
+from .roster import held_member_rows
 from .self_id import derive_identity
 from .send import DEFAULT_API_BASE, DiscordSender
 
@@ -71,7 +72,12 @@ class DiscordAdapter(DegradeLatch):
     ) -> None:
         self._token = token
         self._base_url = base_url
-        self._sender = DiscordSender(token, base_url=base_url)
+        # Mentions resolve against the member list this adapter's own live
+        # gateway connection holds — never a REST read per send.
+        self._sender = DiscordSender(
+            token, base_url=base_url,
+            member_rows=lambda guild_id: held_member_rows(
+                self.current_client(), self._listener, guild_id))
         self._reactor = DiscordReactor(token, base_url=base_url)
         self._identity: PlatformIdentity | None = None
         self._own_id = ""

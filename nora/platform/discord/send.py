@@ -56,6 +56,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Callable, Sequence
 
 import aiohttp
 
@@ -69,7 +70,7 @@ from ...domain.ports import (
     TextStyle,
 )
 from .mention_resolve import (
-    fetch_named_members,
+    named_member_ids,
     resolve_outbound_mentions,
     splice_composed_mentions,
 )
@@ -87,13 +88,19 @@ DEFAULT_API_BASE = "https://discord.com/api/v10"
 _SPLICED_MENTION_RE = re.compile(r"(<@\d+>)")
 
 
+def _no_members(_guild_id: str) -> None:
+    return None
+
+
 class DiscordSender:
     def __init__(
-        self, token: str, *, base_url: str = DEFAULT_API_BASE, timeout: float = 10.0
+        self, token: str, *, base_url: str = DEFAULT_API_BASE, timeout: float = 10.0,
+        member_rows: Callable[[str], Sequence[object] | None] = _no_members,
     ) -> None:
         self._token = token
         self._base_url = base_url.rstrip("/")
         self._timeout = aiohttp.ClientTimeout(total=timeout)
+        self._member_rows = member_rows
 
     async def send(
         self,
@@ -166,10 +173,7 @@ class DiscordSender:
         # examined or rewritten by the fallback.
         segments = _SPLICED_MENTION_RE.split(resolved_text)
         if any("@" in segment for segment in segments[0::2]):
-            named_members = await fetch_named_members(
-                self._token, base_url=self._base_url, guild_id=guild_id,
-                client_timeout=self._timeout,
-            )
+            named_members = named_member_ids(self._member_rows(guild_id) or ())
             fallback_users: list[str] = []
             for i in range(0, len(segments), 2):
                 segments[i], ids = resolve_outbound_mentions(segments[i], named_members)

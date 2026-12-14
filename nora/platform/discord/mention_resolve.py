@@ -43,30 +43,16 @@ FAIL-CLOSED, NEVER RAISES, NEVER GUESSES (R-5's shape):
 from __future__ import annotations
 
 import logging
-
-import aiohttp
+from collections.abc import Iterable
 
 from ...domain.ports import Mention
 from ...domain.utf16 import utf16_index
 
 log = logging.getLogger("nora.discord.mention_resolve")
 
-DEFAULT_API_BASE = "https://discord.com/api/v10"
-
-# Mirrors `DiscordRoster.MAX_MEMBERS_PER_PAGE` — same endpoint, same
-# single-page limit. A guild past this page would need pagination this
-# module does not implement; unlike the disclosure-safety roster, silently
-# resolving against a partial member list is not unsafe here (a missed
-# member just means their name goes unresolved, same as any unknown name),
-# so this reads what fits in one page rather than refusing the whole read.
-MAX_MEMBERS_PER_PAGE = 1000
-
 
 def _member_name(entry: object) -> str | None:
-    """`nick` (this guild's override) > `global_name` > `username` — the same
-    precedence discord.py's own `Member.display_name` uses client-side; this
-    module has to replicate it by hand because it reads the raw REST member
-    list, not a `discord.py` object."""
+    """`nick` > `global_name` > `username`, discord.py's `Member.display_name` order."""
     if not isinstance(entry, dict):
         return None
     user = entry.get("user")
@@ -83,40 +69,11 @@ def _member_id(entry: dict) -> str | None:
     return user_id if isinstance(user_id, str) and user_id else None
 
 
-async def fetch_named_members(
-    token: str, *, base_url: str, guild_id: str, client_timeout: aiohttp.ClientTimeout,
-) -> dict[str, str]:
-    """`{display_name: snowflake_id}` for one guild. Never raises — `{}` on
-    any failure, mirroring `DiscordRoster.roster`'s contract: the caller is
-    mid-send, and a wedged lookup must degrade the send, not take it down."""
-    headers = {"Authorization": f"Bot {token}"}
-    try:
-        async with (
-            aiohttp.ClientSession(timeout=client_timeout) as session,
-            session.get(
-                f"{base_url}/guilds/{guild_id}/members",
-                headers=headers,
-                params={"limit": str(MAX_MEMBERS_PER_PAGE)},
-            ) as resp,
-        ):
-            if resp.status != 200:
-                log.warning(
-                    "member read for guild %s returned HTTP %s; mentions unresolved",
-                    guild_id, resp.status,
-                )
-                return {}
-            body = await resp.json()
-    except Exception:
-        log.warning(
-            "member read for guild %s failed; mentions unresolved", guild_id, exc_info=True,
-        )
-        return {}
-    if not isinstance(body, list):
-        log.warning("member read for guild %s returned a non-list body", guild_id)
-        return {}
-
+def named_member_ids(rows: Iterable[object]) -> dict[str, str]:
+    """`{display_name: snowflake_id}` for one guild's member rows. A name two
+    members share is dropped, never guessed."""
     by_name: dict[str, list[str]] = {}
-    for entry in body:
+    for entry in rows:
         name = _member_name(entry)
         member_id = _member_id(entry) if isinstance(entry, dict) else None
         if name is None or member_id is None:

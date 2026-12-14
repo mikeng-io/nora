@@ -274,8 +274,7 @@ class BridgeDiscordPresence:
 
 
 class BridgeDiscordRoster:
-    """`RosterSource` over `/v1/reads` op `roster` — the bridge runs the real
-    `DiscordRoster` (REST members list) and this mirrors its contract:
+    """`RosterSource` over `/v1/reads` op `roster`, the bridge's `held_roster`:
     `available=False` on any read failure, never an empty room."""
 
     platform = "discord"
