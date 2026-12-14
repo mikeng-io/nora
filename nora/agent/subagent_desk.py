@@ -121,7 +121,8 @@ class SubagentDesk:
         self._clock = clock
         self._documents = documents
         self._worker: SubagentWorker | None = None
-        # Reuse the first job for repeated requests in the same tag and room.
+        # Reuse the first job for repeated requests in the same tag and room. Only a created job is
+        # recorded, so a refused or failed first attempt leaves the next one free.
         self._turn_jobs: dict[tuple[str, str, str], str] = {}
         self._create_lock = asyncio.Lock()
 

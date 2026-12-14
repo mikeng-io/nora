@@ -60,7 +60,8 @@ class _ValidationObserver:
 
 
 class SpanParityHooks(HookProvider):
-    """Record lifecycle facts before the SDK closes the cycle span."""
+    """Record lifecycle facts before the SDK closes the cycle span. Inert outside eval capture:
+    every write goes through `add_eval_event`."""
 
     def __init__(self) -> None:
         self._cancelled_attempts: set[str] = set()

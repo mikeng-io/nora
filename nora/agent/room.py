@@ -54,7 +54,8 @@ def find_by_name(people, name: str) -> tuple[PersonRef, ...]:
 def tell_apart(
     matches: Sequence[PersonRef], among: Sequence[PersonRef], *, by_id: bool,
 ) -> list[str | None]:
-    """Find a full name or alias that resolves uniquely within the supplied population."""
+    """Find a full name or alias that resolves uniquely within the supplied population. With none,
+    the person id only where `by_id`; a tag turn's model is never handed a person id."""
     out: list[str | None] = []
     for p in matches:
         full = " ".join(n for n in (p.first_name, p.last_name) if n)
@@ -115,8 +116,8 @@ class Room:
 
     @property
     def platform(self) -> str:
-        """Include the platform in stored conversation keys because room IDs are
-        network-specific."""
+        """Read by writers storing a conversation key, which is always the platform, conversation id
+        and type together."""
         return self._platform
 
     @property

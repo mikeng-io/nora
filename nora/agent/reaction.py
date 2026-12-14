@@ -37,7 +37,7 @@ MODES = ("with", "alone")
 #: the moment, not the thread.
 RECENT_LINES = 8
 
-# Declaration order is the order seen by the picker.
+# `order` is the order the picker reads; the second call adds gif_candidates after the first two.
 _BLOCKS: tuple[tuple[str, int, BlockKey], ...] = (
     ("recent_chat", 10, "turn"),
     ("nora_reply", 20, "turn"),

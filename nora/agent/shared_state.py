@@ -136,8 +136,8 @@ async def read_shared(
                 scope = f"{platform}:{conversation_id}"
                 if position is None:
                     continue
-                # Apply the destination section gate to avoid revealing withheld content. None for
-                # room selects the whole unit.
+                # Apply the destination section gate: a withheld section is dropped whole, never an
+                # existence hint. None for room selects the whole unit.
                 allowed_sections = (
                     standing_permits(position)
                     if room is not None and standing_permits is not None

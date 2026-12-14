@@ -31,7 +31,8 @@ from .replay_capture import (
 
 log = logging.getLogger("nora.agent.telemetry")
 
-# Translate open-ended provider finish reasons into the SDK's closed stop vocabulary.
+# Translate open-ended provider finish reasons into the SDK's closed stop vocabulary. Unmapped
+# values fall back to end_turn: a stop reason is span metadata, never control flow.
 _STOP_REASON_FROM_FINISH_REASON: dict[str, StopReason] = {
     "stop": "end_turn",
     "length": "max_tokens",
@@ -101,7 +102,8 @@ def start_raw_model_span(
     custom_trace_attributes: Mapping[str, Any] | None = None,
     provider: str = "",
 ) -> Span | None:
-    """Trace raw completions without allowing instrumentation failures to affect grading."""
+    """Trace raw completions without allowing instrumentation failures to affect grading. Returns
+    None on any failure; the end functions treat None as nothing to close."""
     try:
         attributes = dict(custom_trace_attributes or {})
         if provider:
@@ -190,7 +192,8 @@ def end_raw_model_span(
 def end_raw_model_span_with_error(
     *, span: Span | None, error_message: str, exception: BaseException | None = None,
 ) -> None:
-    """Close the span even when a raw completion fails before producing a message."""
+    """Close the span even when a raw completion fails before producing a message. The caller
+    re-raises the original exception, so nothing here may replace or swallow it."""
     if span is None:
         return
     try:

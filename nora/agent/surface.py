@@ -192,7 +192,8 @@ def _load_ok_note(unknown: list[str], refused: list[str]) -> str:
 
 def load_onto(agent: Any, shelf: ToolShelf, names: Iterable[str]) -> dict:
     """Register on the current agent because Strands refreshes tool specs before every model
-    call."""
+    call. A partial resolve is still ok; nothing_found means no name resolved, and unavailable
+    means there is no registry to load onto."""
     registry = getattr(agent, "tool_registry", None)
     if registry is None:
         return {"status": "unavailable", "loaded": [], "already_loaded": [],

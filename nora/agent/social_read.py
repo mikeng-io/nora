@@ -1,5 +1,6 @@
 """Omit absent social counts because missing evidence cannot establish zero. Count clipped carousel
-readings in more_seen so a bounded answer never implies full coverage."""
+readings in more_seen so a bounded answer never implies full coverage. A location tag shows only
+where the room may place the person; an item whose text carries an identifier is withheld whole."""
 
 from __future__ import annotations
 

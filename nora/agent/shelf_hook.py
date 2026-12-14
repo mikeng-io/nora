@@ -1,5 +1,6 @@
 """Load direct calls by catalog name when Strands supplies selected_tool=None. Register after the
-guard so cancelled calls leave the shelf alone."""
+guard so cancelled calls leave the shelf alone. A name not on this turn's shelf stays unknown, so
+the hook cannot reach a tool the turn was not given."""
 
 from __future__ import annotations
 

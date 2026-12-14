@@ -119,6 +119,8 @@ def _transcript_block(
     ctx: TagContext, display_name: str, now: datetime, context_window: int,
 ) -> ContextBlock:
     """Use per-render indices so replies cannot name unseen rows or expose storage IDs."""
+    # Each message is its own `<m>` element so a body keeps its newlines yet cannot forge a row;
+    # never collapse the body with `one_line`.
     rows = render_transcript(ctx.transcript, display_name=display_name, now=now)
     # Interleave events by time. Give them no reply handles because they are not messages.
     index_of = {row.id: i for i, row in enumerate(ctx.transcript, 1)}
@@ -185,7 +187,8 @@ def _transcript_block(
     if ctx.source_reads_failed:
         rows = f"{rows}\n<source_reads unavailable/>" if rows else \
             "<source_reads unavailable/>"
-    # Show the window bound so absence here cannot imply absence from the full history.
+    # Show the window bound so absence here cannot imply absence from the full history. The count
+    # shown, not `context_window`: the fetch can run past it to reach a quoted parent.
     return _block(
         "transcript",
         attrs=(("window", str(len(ctx.transcript))),

@@ -1,5 +1,5 @@
 """Normalize punctuation at the request boundary so model inputs follow the same convention as
-authored prose."""
+authored prose. Only what the model is sent changes, never what is stored or delivered."""
 
 from __future__ import annotations
 

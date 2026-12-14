@@ -64,6 +64,8 @@ def _check_body_shape(body: dict[str, Any], budget: RunBudget) -> None:
                         and isinstance(p.get("image_url"), dict)))
                 for p in content):
             continue
+        # Latches the budget: a shape that only raised would let the run report success over a
+        # request the budget never understood.
         raise budget._fail(
             "run budget: unsupported message part — admitted shapes are "
             "text and, while input is measured not capped, image_url")

@@ -199,6 +199,7 @@ class Relay:
                 "again later."
                 if state == "reconnecting" else ""
             )
+            # The state in `<presence>`'s words, never the adapter's detail: it may name an account.
             return {
                 "status": "unavailable",
                 "note": f"{state_phrase(destination.platform, state)}, so nothing "

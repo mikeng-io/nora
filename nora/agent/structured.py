@@ -62,6 +62,7 @@ def build_structured_model(
             "max_tokens": max_tokens,
             "temperature": temperature,
             "reasoning_effort": reasoning_effort,
+            # Declared, never left to the SDK's None: a thinking-mode provider refuses that.
             "tool_choice": tool_choice,
         },
     )
@@ -123,6 +124,8 @@ async def ask_text(
         result = await asyncio.wait_for(
             agent.invoke_async(prompt), timeout=timeout_seconds,
         )
+    # Strands raises on a max_tokens stop instead of returning, so the cutoff is caught here and
+    # reported as finish_reason="length" rather than a hard error.
     except MaxTokensReachedException:
         partial = ""
         if agent.messages:

@@ -32,7 +32,7 @@ TRACE_WITHHELD = "(withheld from the trace: {reason})"
 
 def trace_safe(text: str, *, content_checks: bool = True) -> tuple[str, str]:
     """Treat tracing as external disclosure. Return only safe attributes and a reason for
-    omissions."""
+    omissions. Fails closed on the whole text: one coordinate withholds the entire prompt."""
     offence = scan_identifiers(text, content_checks=content_checks)
     if offence is not None:
         return TRACE_WITHHELD.format(reason=offence), offence
@@ -53,7 +53,8 @@ class _PlaceSource(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class PlaceScreenResult:
-    """Distinguish local refusal from provider failure or a completed search."""
+    """Distinguish local refusal from provider failure or a completed search. Resolved data may
+    still carry Google's own ok, ambiguous or not_found status for the caller."""
 
     status: str
     reason: str | None = None

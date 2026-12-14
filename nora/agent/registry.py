@@ -316,7 +316,8 @@ class ToolRegistry:
         # Media reads require both vision and blob storage. Either missing makes media_fetch
         # unavailable.
         self._vision = vision
-        # Pass resolved model values to keep configuration types outside the agent layer.
+        # Pass resolved model values to keep configuration types outside the agent layer. A modality
+        # is present only when enabled and naming a model, so absence means no describer.
         self._describe_models = dict(describe_models or {})
         self._describe_providers = dict(describe_providers or {})
         # Per-modality byte ceilings for the describer, present only when the
@@ -338,6 +339,7 @@ class ToolRegistry:
         # uncached.
         self._video_readings = video_readings
         # Require an injected search backend so disabled deployments never make implicit requests.
+        # No SSRF gate: Tavily fetches from its own servers, never Nora's.
         self._search = search
         # Without a separate fetch backend, search serves both operations.
         self._fetch = fetch

@@ -68,7 +68,8 @@ class DocumentPublisher(Protocol):
 
 
 class SocialItemsSource(Protocol):
-    """Read one person's recorded social items through a storage-independent interface."""
+    """Read one person's recorded social items through a storage-independent interface, under every
+    current and retired id. Opted-out, gone and hidden items are not readable."""
 
     async def items_of(
         self,

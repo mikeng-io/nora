@@ -16,7 +16,7 @@ AFTER_SPEAKING = "auto"
 
 def relax(model: Any) -> bool:
     """Relax only this tag's model because the mutation would affect other turns on a shared
-    instance."""
+    instance. Never raises: failing leaves the safer `required` in place."""
     if model is None:
         # Without an agent there is no model to relax and logging would add a traceback per turn.
         return False
@@ -31,7 +31,8 @@ def force(model: Any, tool_name: str) -> bool:
 
 
 def require(model: Any) -> bool:
-    """Release a routing pin to the model's original choice, which can differ across callers."""
+    """Release a routing pin to the model's original choice, which can differ across callers: a
+    participation turn is built with `auto`, and `required` would take away its silence."""
     if model is None:
         return False
     initial = getattr(model, "_nora_initial_tool_choice", None)
