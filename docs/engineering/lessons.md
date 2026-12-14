@@ -38,11 +38,13 @@ wait window. `ports.py` declares `queued` as waiting behind a running task
 and excludes running work by name. The hand-over is `started`. The phase 6
 owner caught it before the build, and PR #922 fixed the wording.
 
-## A PR merges only after its CodeQL check is read
+## A PR merges only after its security scans are read
 
-Before merging, read the PR's CodeQL check, not only the test results. A merge
-state of `UNSTABLE` means the PR is mergeable but a status check is not
-passing.
+Before merging, read the outcome of every security scan the PR's CI selected,
+not only the test results, and name any analysis that did not run: Python
+CodeQL runs only on a manual CI dispatch ([test selection](test-selection.md)),
+so a PR without that dispatch has no Python scan result. A merge state of
+`UNSTABLE` means the PR is mergeable but a status check is not passing.
 
 **Evidence:** #1010's CodeQL check flagged a `py/polynomial-redos` in
 `tests/integration/subject/eval_runner_support.py` before merge; its first fix

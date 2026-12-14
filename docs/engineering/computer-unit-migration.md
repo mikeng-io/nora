@@ -9,19 +9,10 @@ links:
 
 # Offline group computer cutover
 
-Status: implemented by [#164](https://github.com/mikeng-io/nora/pull/164)
-(merge `811d6b08c`), released in
-[v6.5.0](https://github.com/mikeng-io/nora/releases/tag/v6.5.0)
-(`34c101982`) and deployed through Komodo. The operator-verified 2026-10-21
-cutover moved 3 room workspaces into 2 unit workspaces, read 3405 files as their
-new owner and bound 6 sessions. This revision records that supplied live evidence;
-it performs no host access. The original contract remains a historical design.
-[#168](https://github.com/mikeng-io/nora/pull/168) (merge `e6fdf3d86`)
-corrected both health gates below to match the actual single-spaced status line.
+The offline procedure below moves room workspaces into unit workspaces. Run it
+only under an authorized maintenance window.
 
-## Lessons from the live cutover
-
-The “Also” section of #168 records these operational limits:
+## Operational limits
 
 - sbx cannot resolve scope users created after sandbox boot. Host-side execution
   as any unit or future DM user must enter as root and switch inside the VM:
@@ -253,8 +244,8 @@ invocation; storing its descriptor path in an array would close it before later
 HOST calls. The password is supplied through that descriptor, not Docker's
 command-line arguments, a printed config or a persistent secret file. The snippet above reads only that one key from `"$RUNTIME/.env"` and fails closed if it
 is missing, duplicated, empty or malformed. Keep tracing off.
-The service/user/database shape is from `docker-compose.yml` (lines 737–745),
-and `scripts/migrate_computer_unit_scope.py::run` reads DATABASE_URL (line 95).
+The service/user/database shape is the `db` service's in `docker-compose.yml`,
+and `scripts/migrate_computer_unit_scope.py::run` reads `DATABASE_URL`.
 
 Checkout-mode secondary option: after building the reviewed source, use
 `docker compose run --rm --no-deps -T` for the nora service with the same source,

@@ -82,7 +82,7 @@ account. Agents sharing that account must leave approval to the operator.
    deployment's policy file. Keep the reported paths and hashes with the run's
    private inputs. If the lesson-check independence rule refuses the config,
    supply an independent lesson judge with `--judge-model` and use the same
-   override when regenerating the pair. See `evals/cli.py:264`.
+   override when regenerating the pair. See `subject_config_main` in `evals/cli.py`.
 
    ```bash
    uv run --extra evals python -m evals subject-config \
@@ -94,7 +94,7 @@ account. Agents sharing that account must leave approval to the operator.
 
 1. The operator checks the cross-vendor review recorded in the calibration
    set's PR and approves the SHA-256 digest of the exact set bytes.
-   See `evals/cli.py:203`.
+   See `approve_parser` in `evals/cli.py`.
 
    ```bash
    uv run --extra evals python -m evals approve calibration-set "$SET_DIGEST"
@@ -103,7 +103,7 @@ account. Agents sharing that account must leave approval to the operator.
 2. Run calibration with the operator-authorized finite budget. Use the
    canonical `evals/calibration/execution-traps.yaml` for the committed lock.
    Retain the printed receipt ID and check family results for the planned cases.
-   See `evals/cli.py:210`.
+   See `calibrate_parser` in `evals/cli.py`.
 
    ```bash
    uv run --extra evals python -m evals calibrate --judge "$JUDGE_ALIAS" \
@@ -116,7 +116,7 @@ account. Agents sharing that account must leave approval to the operator.
 
 3. Write the lock from that receipt. Use the intended subject model setting.
    Review and commit the generated `evals/judge.lock` before planning. Retain the
-   hash printed by the command. See `evals/cli.py:240`.
+   hash printed by the command. See `lock_main` in `evals/cli.py`.
 
    ```bash
    uv run --extra evals python -m evals lock --receipt "$RECEIPT_ID" \
@@ -124,7 +124,7 @@ account. Agents sharing that account must leave approval to the operator.
    ```
 
 4. The operator approves the printed lock hash. The lock's `lock:<hash>` field
-   provides the reference to this host-local approval. See `evals/cli.py:203`.
+   provides the reference to this host-local approval. See `approve_parser` in `evals/cli.py`.
 
    ```bash
    uv run --extra evals python -m evals approve lock "$LOCK_HASH"
@@ -134,15 +134,16 @@ account. Agents sharing that account must leave approval to the operator.
 
 5. Once the activated lock is committed, repeat step 0 using that checkout.
    Keep the regenerated pair for both plan and run. Generation checks the
-   lesson judge against the lock's subject model. See `evals/cli.py:264`.
+   lesson judge against the lock's subject model. See `subject_config_main` in `evals/cli.py`.
 
 6. Plan the selected case, corpus or suite. Use `full` for the full v1 suite.
    Agree both caps with the operator before spend. The planning estimate counts
    message and advance stimuli and judged expectations per trial. Physical
    requests can differ, including from retries, multiple calls and advances
    that dispatch nothing. Size both caps conservatively for the full selection.
-   See `evals/plan.py:268`, `evals/plan.py:277` and
-   `scripts/snapshot_block_equivalence.py:215`.
+   The options are defined in `plan_main` (`evals/plan.py`) and the restore
+   check's in `main` (`scripts/snapshot_block_equivalence.py`).
+   `--restore-check` takes the rest of the line, so it stays last.
 
    ```bash
    uv run --extra evals python -m evals plan "$SELECTOR" --live \
@@ -163,7 +164,7 @@ account. Agents sharing that account must leave approval to the operator.
 
 7. The operator reviews the selection, restore check, bound dependencies and
    caps, then approves the printed plan SHA-256 for this one invocation.
-   See `evals/cli.py:203`.
+   See `approve_parser` in `evals/cli.py`.
 
    ```bash
    uv run --extra evals python -m evals approve plan "$PLAN_HASH"
@@ -171,7 +172,7 @@ account. Agents sharing that account must leave approval to the operator.
 
 8. Run once under that approval. Pass the generated config and identity and
    the deployment's policy. Use a separate run evidence root.
-   See `evals/runner_cli.py:270`.
+   See `run_main` in `evals/runner_cli.py`.
 
    ```bash
    uv run --extra evals python -m evals run --plan "$PRIVATE_PLAN" \
@@ -190,16 +191,13 @@ account. Agents sharing that account must leave approval to the operator.
 
 9. Retain the printed receipt path and exit code. Open the private run
    directory to read `plan.json`, `receipt.json`, the restore log and the
-   captured events. The receipt reports three axes.
-
-   - **Execution** covers whether the trial executed and produced evidence.
-   - **Validity** covers whether the evidence can answer the measurement.
-     Check restore status and the trial's typed reason when present. The
-     subject's observed served models are in the trial row. The judge's
-     served model is in the committed lock.
-   - **Behavior** is the verdict on the expectations. Read it with the other
-     axes, the trial count and the corpus binding. UNKNOWN never counts as
-     PASS. A missing terminal record leaves the evidence incomplete.
+   captured events. The receipt reports the three axes the
+   [measurement contract](../engineering/evaluation-measurement.md#three-axes-and-the-trial-roll-up)
+   defines; read behaviour with the other axes, the trial count and the corpus
+   binding. For validity, check restore status and the trial's typed reason when
+   present. The subject's observed served models are in the trial row; the
+   judge's served model is in the committed lock. A missing terminal record
+   leaves the evidence incomplete.
 
    Keep prompts, response bodies, room content, restore inputs and credentials
    on the host. Share only approved summaries, counts and opaque references.
@@ -209,7 +207,7 @@ account. Agents sharing that account must leave approval to the operator.
 10. Compare the private run directories after both arms have receipts. The
    command checks each arm against its plan and checks shared keys across the
    arms. Read the trial counts, disagreement and both binding statistics. A
-   single arm provides no evidence of improvement. See `evals/compare.py:185`.
+   single arm provides no evidence of improvement. See `compare_main` in `evals/compare.py`.
 
    ```bash
    uv run --extra evals python -m evals compare "$BEFORE_RUN_DIR" "$AFTER_RUN_DIR"
