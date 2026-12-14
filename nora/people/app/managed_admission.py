@@ -1,7 +1,8 @@
 """Bind both file digests and one immutable capture to the full effect before writing under the
-gate. Reject wider access and inferred links. Journal held people, holds, identities, aliases,
-memberships, authority and verification in order. Release only this import's holds atomically
-with completion. Foreign rows block claims. Exact retries resume or return historical receipts."""
+gate. Reject wider access, inferred links and anything managed cannot represent exactly. Journal
+held people, holds, identities, aliases, memberships, authority and verification in order, then
+release only this import's holds with completion. Foreign rows block claims. Exact retries resume
+or return the historical receipt, which never asserts current state still matches."""
 
 from __future__ import annotations
 

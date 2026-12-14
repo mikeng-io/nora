@@ -233,8 +233,8 @@ async def sweep_stale_private_blank_templates(
     now: datetime | None = None,
 ) -> tuple[str, ...]:
     """Sweep abandoned templates at startup because hard kills bypass teardown. Require proven age
-    and no connections, checking activity last to minimize races. Live clones can be
-    disconnected. Continue after individual failures."""
+    and no connections, checking activity last to minimize races; a live run's private template
+    has zero connections between clones. Continue after individual failures."""
     cutoff = (now or datetime.now(UTC)) - older_than
     blank = f"{make_url(source_url).database}_blank"
     pattern = f"{blank}_run_%"

@@ -437,8 +437,8 @@ class MobilityRollup:
                 if undecided:
                     stay_hold_id = undecided[0]
             elif elapsed_s < DWELL_CAP_MS / 1000:
-                # Hold even a single fix until the same cap. Sparse resting fixes must accumulate
-                # across ticks to reach minimum dwell.
+                # Hold even a single fix until the same cap. Life360 rests at one fix per 10-55 min,
+                # so sparse fixes must accumulate across ticks to reach minimum dwell.
                 stay_hold_id = next(
                     (
                         f.id for f in fixes
@@ -461,7 +461,7 @@ class MobilityRollup:
         self, *, subject_id: str, circle_id: str, state: FoldState,
         new_stays: list[Stay], advanced: bool,
     ) -> list[Stay]:
-        """Replan changed stays, trips or tags. Only label freshness moves with time alone."""
+        """Replan on changed stays, trips or tags, else relabel; return new anomalous stays."""
         if not advanced and state.tags_sha256 is not None:
             return []
         now = state.logical_now_ms
@@ -618,8 +618,8 @@ class MobilityRollup:
             )
         anomalous: list[Stay] = []
         if new_stays:
-            # Relinking invalidates stored anomalies. Score new stays against the new links for the
-            # deviation stimulus.
+            # Anomalies are computed on read, never stored, because a relink would stale them. Score
+            # new stays against the new links for the deviation stimulus.
             linked = [
                 dataclasses.replace(s, place_id=links.get(s.started_ts))
                 for s in all_stays
@@ -654,7 +654,7 @@ class MobilityRollup:
     async def _rebuild_rhythm(
         self, *, subject_id: str, place_id: int, stays: list[Stay],
     ) -> None:
-        """Recompute local hourly dwell and rhythm so relinked stays leave no residual dwell."""
+        """Recompute dwell per local hour-of-week and rhythm so relinked stays leave no residue."""
         # Timestamp the row at the newest stay end, independent of wall time.
         as_of = max((s.ended_ts for s in stays), default=0)
         bins: dict[int, int] = {}

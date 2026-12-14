@@ -181,7 +181,7 @@ class UnitRollups:
         return UnitRun(unit=unit.unit, as_of_ms=as_of, changes=changes)
 
     async def _placed(self, outs: Sequence[Outing]) -> list[Outing]:
-        """Use nearby cached areas only. Indexing an area could expose a secret saved place."""
+        """Use nearby cached areas only; none at a saved place, whose existence is secret."""
         if self._areas is None:
             return list(outs)
         placed: list[Outing] = []

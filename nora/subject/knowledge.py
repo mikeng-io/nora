@@ -20,9 +20,9 @@ from nora.infra.sql.lessons import SqlLessonStore
 
 from .obtain import Subject
 
-# The default identity maps the unnamed speaker. Other names can represent unknown members with
-# person_name=None.
 _HOUR_MS = 3_600_000
+# The default identity maps this sender to a person, so its lines resolve as a real member's do.
+# Any other name gets an unmapped sender: an unknown member, with person_name=None.
 _KNOWN_SENDER = "+852111"
 _KNOWN_PERSON = "miles_novak"
 _KNOWN_NAME = "Miles"

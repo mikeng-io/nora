@@ -397,9 +397,9 @@ class PresenceCollector:
     def sleep_seconds(self, circle_id: str) -> float:
         """Wait for the larger of adaptive cadence and exponential authentication backoff, capped
         hourly. Driving must never override ban protection."""
-        # Cast powers because typeshed treats integer powers as Any. Clamp both exponents first
-        # because unbounded still counts can overflow float before min applies, outside the
-        # collector's handler.
+        # Cast powers because typeshed treats integer powers as Any. Clamp both exponents first:
+        # after ~1024 still cycles float() overflows before min applies, outside _run_circle's
+        # try, and would stop the whole collector.
         failures = min(self._client.auth_failures, _EXP_CAP)
         backoff = (
             min(self._cadence_seconds * float(2**failures), MAX_BACKOFF_SECONDS)

@@ -1,5 +1,5 @@
-"""Check exports in Nora because the sandbox VM is untrusted. Stop at the first failed group,
-separating repairable refusals from checker errors. Bound nodes before recursion because schema
+"""Check exports in Nora because the sandbox VM is untrusted. Stop at the first failed group;
+a refusal is repairable and a checker error is never ok. Bound nodes before recursion because schema
 cannot count them, then check schema and cross-field rules. Derive title, search text, canonical
 bytes and hash once. Normalize NFC and integral floats so each document has one hash."""
 

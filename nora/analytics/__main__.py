@@ -63,7 +63,7 @@ async def _tick(
     deps: AnalyticsDependencies, last_success: _LastSuccessAt,
     first_seen: _LastSuccessAt, *, clock: Callable[[], float] | None = None,
 ) -> None:
-    """Recheck the build for external switches. Failed subjects retry without blocking others."""
+    """Recheck for an external switch; other code or parameters rebuild. Failures retry alone."""
     runner = deps.runner
     if runner is None:
         return  # `_run` only loops here once it has confirmed the runner is set

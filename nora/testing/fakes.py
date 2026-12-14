@@ -1341,7 +1341,7 @@ class FakeComputeJobStore:
         self, state: ComputeJobState, now: Any, error: str, reason: str,
         *, keep_kinds: frozenset[str] = frozenset(),
     ) -> list[ComputeJob]:
-        """Return swept rows because recovery needs each requester to notify them of lost jobs."""
+        """Return swept rows, not a count: boot recovery tells each requester it lost their job."""
         stamp = ensure_utc_job(now, field="now")
         swept: list[ComputeJob] = []
         for job_id, job in list(self._jobs.items()):

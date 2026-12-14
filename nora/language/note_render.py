@@ -1,7 +1,7 @@
 """Index every standing note across its unit. The originating room routes promoted events only.
 Omissions look like absence, so bound title and description at construction and retire stale
-notes instead of ranking them. Omit unbounded closing conditions. Unwired callers supply an empty
-sequence."""
+notes instead of ranking them. Omit unbounded closing conditions. An unwired caller's empty
+default renders nothing."""
 
 from __future__ import annotations
 
@@ -20,9 +20,6 @@ def render_note_rows(notes: Sequence[Note], *, today: int | None = None) -> str:
     forge handles or entries. Number the caller's filtered sequence from one so writes resolve
     only displayed positions. The caller owns the envelope."""
 
-    # Reading first protects writes. For speech, the transcript overrides private summaries. Hide
-    # the apparatus but explicitly allow raising the subject so prohibitions do not silence useful
-    # replies or conflict with direct questions.
     return render_elements(
         notes,
         tag="note",
