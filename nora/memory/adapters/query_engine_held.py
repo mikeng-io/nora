@@ -1,0 +1,124 @@
+"""Versions of a row held at a past clock: proven by then, and not superseded by it."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from nora.infra.sql.schema import ROW_HISTORY
+
+#: The versions the row-history trigger wrote at the moment of the write. A
+#: `backfill` version is `0068`'s reconstruction, dated at its row's birth or
+#: last touch, never at when it was written.
+CAPTURED_OPS = ("insert", "update")
+
+
+def apply_time_bounds(table: str) -> tuple[sa.ScalarSelect[Any], sa.ScalarSelect[Any]]:
+    """`table`'s earliest captured version and its latest backfill version."""
+    history = ROW_HISTORY.alias("apply_time_history").c
+    earliest = sa.select(sa.func.min(history.recorded_at)).where(
+        history.table_name == table, history.op.in_(CAPTURED_OPS),
+    ).correlate(None).scalar_subquery()
+    latest_backfill = sa.select(sa.func.max(history.recorded_at)).where(
+        history.table_name == table, history.op == "backfill",
+    ).correlate(None).scalar_subquery()
+    return earliest, latest_backfill
+
+
+def apply_time(table: str) -> sa.ColumnElement[Any]:
+    """A_t: from when `table`'s backfill versions prove a past read, or NULL.
+
+    The earliest captured version bounds when `0068` ran; a backfill dated after
+    it, or no captured version at all, leaves no bound."""
+    earliest, latest_backfill = apply_time_bounds(table)
+    return sa.case(
+        (sa.or_(latest_backfill.is_(None), latest_backfill <= earliest), earliest),
+    )
+
+
+async def read_apply_time(
+    conn: AsyncConnection, table: str,
+) -> tuple[datetime | None, datetime | None]:
+    """`table`'s apply time and its earliest captured version, either NULL."""
+    earliest, _ = apply_time_bounds(table)
+    at, first = (await conn.execute(sa.select(apply_time(table), earliest))).one()
+    return at, first
+
+
+def held_at(table: str, at: datetime, history_table: Any = ROW_HISTORY) -> sa.ColumnElement[bool]:
+    """A version of `table` not superseded by `at` and proven by then; later writes never count.
+
+    Proven: a trigger version by its own `recorded_at`, a backfill one by `apply_time`."""
+    history = history_table.c
+    return sa.and_(
+        history.table_name == table,
+        sa.or_(history.superseded_at.is_(None), history.superseded_at > at),
+        sa.or_(
+            sa.and_(history.op != "backfill", history.recorded_at <= at),
+            sa.and_(history.op == "backfill", apply_time(table) <= at),
+        ),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Held:
+    """Versions held at a clock, given as joined columns; one not given is read per row.
+
+    `row` is the row's own version, `place` a stay's place, `reading` a media item's
+    `media_objects` version (a delete as NULL). A given column NULL means none held."""
+
+    row: Any = None
+    place: Any = None
+    reading: Any = None
+
+
+def held_join(table: str, key: Any, at: Any, name: str, *, reading: bool = False) -> Any:
+    """`table`'s version held at `at` for `key`, as a lateral join (a reading keeps deletes);
+    none while `at` is NULL, a live read."""
+    history = ROW_HISTORY.alias(f"{name}_history")
+    h = history.c
+    image = sa.case((h.op != "delete", h.image)) if reading else h.image
+    held = sa.select(image.label("image")).where(
+        sa.cast(at, sa.DateTime(timezone=True)).is_not(None),
+        held_at(table, at, history), h.row_key == key, *(() if reading else (h.op != "delete",)),
+    ).order_by(h.recorded_at.desc(), h.id.desc()).limit(1)
+    return held.lateral(name)
+
+
+def _held_version(table: str, key: Any, at: datetime) -> sa.ScalarSelect[Any]:
+    """`table`'s version `held_at` `at` for the row `key`, or NULL."""
+    history = ROW_HISTORY.alias(f"held_{table}")
+    h = history.c
+    return sa.select(h.image).where(
+        held_at(table, at, history), h.op != "delete", h.row_key == key,
+    ).order_by(h.recorded_at.desc(), h.id.desc()).limit(1).correlate_except(
+        history,
+    ).scalar_subquery()
+
+
+def _id_key(native: Any) -> Any:
+    return sa.func.jsonb_build_object("id", native, type_=JSONB)
+
+
+_PLACE_TEXT = ("source_kind", "label")
+
+
+def place_at(table: Any, at: datetime | None) -> tuple[Any, dict[str, Any]]:
+    """A derived place's from-clause and its kind, label, confidence and span: live, or as held
+    at `at`, where a place with no version held then drops out."""
+    c = table.c
+    if at is None:
+        names = (*_PLACE_TEXT, "place_confidence", "valid_from", "valid_to")
+        return table, {name: c[name] for name in names}
+    held = held_join("presence_derived_places", _id_key(c.id), at, "held_place")
+    image = held.c.image
+    moment = sa.DateTime(timezone=True)
+    return table.join(held, sa.true()), {
+        **{name: image.op("->>")(name) for name in _PLACE_TEXT},
+        "place_confidence": sa.cast(image.op("->>")("place_confidence"), sa.Float),
+        "valid_from": sa.cast(image.op("->>")("valid_from"), moment),
+        "valid_to": sa.cast(image.op("->>")("valid_to"), moment),
+    }

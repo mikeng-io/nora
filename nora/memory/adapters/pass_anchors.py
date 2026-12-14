@@ -414,6 +414,7 @@ class _AnchorQueries:
         async with asyncio.timeout_at(self._read._deadline):
             keys = await home_work_place_ids(
                 self._read._conn, self._scope.unit, people, bounds.since, bounds.until,
+                self._read._time.event_ceiling,
             )
         return _live(await self._read.open_rows(keys))
 

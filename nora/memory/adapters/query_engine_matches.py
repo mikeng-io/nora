@@ -21,6 +21,7 @@ from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES, METADATA
 from nora.memory.adapters.query_engine_clock import clock_search, join_held_episode
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
+from nora.memory.adapters.query_engine_held import place_at
 from nora.memory.adapters.query_engine_rows import _stay_kind, _stay_label, content_image
 from nora.memory.adapters.query_engine_search import _search_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
@@ -245,12 +246,15 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
         lower, upper = event, event
     start = read._time.seed_window.since if read._time.seed_window else None
     end = read._time.seed_end
+    ceiling = read._time.event_ceiling
+    joined, held = place_at(table, ceiling) if kind == "presence_derived_places" else (table, {})
     statement = sa.select(key).where(
         c.unit == read.unit, c.state.not_in(_INACTIVE), key.is_not(None),
-        sa.func.coalesce(c.valid_from, lower) <= end,
-        sa.func.coalesce(c.valid_to, upper) >= start,
+        sa.func.coalesce(held.get("valid_from", c.valid_from), lower) <= end,
+        sa.func.coalesce(held.get("valid_to", c.valid_to), upper) >= start,
     )
-    ceiling = read._time.event_ceiling
+    if joined is not table:
+        statement = statement.select_from(joined)
     if ceiling is not None:
         # An episode open at the clock is shown as it stood then, so it is listed by its start.
         statement = statement.where((lower if kind in EPISODE_SOURCES else upper) <= ceiling)
@@ -276,7 +280,8 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
             _literal(fields_at_clock.c.value, request.exact_terms),
         )))
     if request.exact_terms:
-        fields = tuple(c[field] for field in ROLLUP_CONTENT_FIELDS[kind] if field in c)
+        fields = tuple(held.get(field, c[field]) for field in ROLLUP_CONTENT_FIELDS[kind]
+                       if field in c)
         if kind == "presence_stays":
             fields = (*fields, _stay_label(c, read.unit), _stay_kind(c, read.unit))
         statement = statement.where(sa.or_(*(

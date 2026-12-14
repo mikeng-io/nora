@@ -1,7 +1,7 @@
 """The sandbox's read of each history table's apply time A_t, for the run receipt.
 
 A past-time read takes a backfill version as proof only from A_t
-(`nora.memory.adapters.query_engine_rows.apply_time`). The sandbox reads the
+(`nora.memory.adapters.query_engine_held.apply_time`). The sandbox reads the
 same expression for every table the clock projection reads, so a run records
 the bound it ran under, or why there was none.
 """

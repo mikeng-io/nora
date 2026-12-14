@@ -14,14 +14,9 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_SEARCH
 from nora.infra.sql.mobility import current_build_id
-from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGES, METADATA, ROW_HISTORY
-from nora.memory.adapters.query_engine_rows import (
-    Held,
-    RowRoute,
-    content_image,
-    episode_open,
-    held_at,
-)
+from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGES, METADATA
+from nora.memory.adapters.query_engine_held import Held, held_join
+from nora.memory.adapters.query_engine_rows import RowRoute, content_image, episode_open
 from nora.memory.domain.clock_projection import clock_projection
 from nora.memory.domain.registration import EPISODE_SOURCES, SEARCHABLE_SOURCES
 
@@ -31,10 +26,12 @@ def at_clock(
     ceiling: datetime | None,
 ) -> Mapping[str, Any] | None:
     """`image` as a read at `ceiling` admits it, or None when the clock hides it: an event
-    after the clock, or an exchange whose cited messages changed after it. A span rollup
-    still accruing then is marked unavailable. Live (no `ceiling`), the image unchanged."""
+    after the clock, a row with no version held then, or an exchange whose cited messages
+    changed after it. A span rollup still accruing then is marked unavailable."""
     if ceiling is None:
         return image
+    if image.get("withheld_at_clock"):
+        return None
     withheld = clock_projection()
     if (time is not None and time > ceiling) or image.get("changed_after_clock"):
         start = _instant(image.get("valid_from"))
@@ -103,26 +100,15 @@ def clock_search(
     return ClockSearch(rows.prefix_with("MATERIALIZED", dialect="postgresql"))
 
 
-def _held_join(table: str, key: Any, at: datetime, name: str, *, reading: bool = False) -> Any:
-    """`table`'s version held at `at` for `key`, as a lateral join (a reading keeps deletes)."""
-    history = ROW_HISTORY.alias(f"{name}_history")
-    h = history.c
-    image = sa.case((h.op != "delete", h.image)) if reading else h.image
-    held = sa.select(image.label("image")).where(
-        held_at(table, at, history), h.row_key == key, *(() if reading else (h.op != "delete",)),
-    ).order_by(h.recorded_at.desc(), h.id.desc()).limit(1)
-    return held.lateral(name)
-
-
 def join_held_episode(source: str, table: Any, joined: Any, at: datetime) -> tuple[Any, Held]:
     """Join the held episode and its place once so clock expressions can reuse them."""
     key = sa.func.jsonb_build_object("id", table.c.id, type_=JSONB)
-    own = _held_join(source, key, at, f"clock_held_{source}")
+    own = held_join(source, key, at, f"clock_held_{source}")
     joined = joined.outerjoin(own, sa.true())
     if source != "presence_stays":
         return joined, Held(row=own.c.image)
     key = sa.func.jsonb_build_object("id", own.c.image["place_id"], type_=JSONB)
-    place = _held_join("presence_derived_places", key, at, "clock_held_place")
+    place = held_join("presence_derived_places", key, at, "clock_held_place")
     return joined.outerjoin(place, sa.true()), Held(own.c.image, place.c.image)
 
 
@@ -133,7 +119,7 @@ def _source_rows(source: str, unit: str, at: datetime) -> sa.Select[Any]:
     joined = table.join(indexed, sa.and_(s.unit == c.unit, s.graph_id == c.graph_id))
     if source == "media_item":
         sha = sa.func.jsonb_build_object("sha256", c.sha256, type_=JSONB)
-        reading = _held_join("media_objects", sha, at, "clock_reading", reading=True)
+        reading = held_join("media_objects", sha, at, "clock_reading", reading=True)
         joined, held = joined.outerjoin(reading, sa.true()), Held(reading=reading.c.image)
     else:
         joined, held = join_held_episode(source, table, joined, at)

@@ -16,6 +16,7 @@ from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES
+from nora.memory.adapters.query_engine_held import place_at
 from nora.memory.adapters.query_engine_rows import MARKED_PLACE_KINDS
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_scope import exclusions, scoped_names
@@ -89,7 +90,9 @@ async def _member_places(
 ) -> dict[str, list[Mapping[str, Any]]]:
     """The home and workplaces of other members each stay stands at, as this read admits them."""
     async with asyncio.timeout_at(read._deadline):
-        keys = await member_place_ids(read._conn, read.unit, read._budget.rows)
+        keys = await member_place_ids(
+            read._conn, read.unit, read._time.event_ceiling, read._budget.rows,
+        )
     opened = await read.open_rows(keys)
     if opened.status == "unavailable" and opened.cause not in _ROW_UNAVAILABLE:
         raise RetrievalUnavailableError(opened.cause or "place_read_unavailable")
@@ -115,36 +118,46 @@ def _near(stay: Mapping[str, Any], place: Mapping[str, Any]) -> bool:
 
 async def home_work_place_ids(
     conn: AsyncConnection, unit: str, people: tuple[str, ...], since: datetime, until: datetime,
+    at: datetime | None,
 ) -> tuple[str, ...]:
-    """Each person's most confident home places and workplaces current in the window."""
+    """Each person's most confident home places and workplaces current in the window, as held
+    at the clock `at`, or live."""
     place = PRESENCE_DERIVED_PLACES.c
+    joined, held = place_at(PRESENCE_DERIVED_PLACES, at)
     rank = sa.func.row_number().over(
-        partition_by=(place.subject_id, place.source_kind),
-        order_by=(place.place_confidence.desc(), place.graph_id),
+        partition_by=(place.subject_id, held["source_kind"]),
+        order_by=(held["place_confidence"].desc(), place.graph_id),
     )
-    ranked = sa.select(place.graph_id, place.subject_id, place.source_kind,
-                       rank.label("rank")).where(
-        place.unit == unit, place.build_id == current_build_id(), place.state == "live",
-        place.graph_id.is_not(None), place.subject_id.in_(people),
-        place.source_kind.in_(MARKED_PLACE_KINDS),
-        place.valid_from <= until, place.valid_to >= since,
-        visible_to_reads(PRESENCE_DERIVED_PLACES), graph_visible(PRESENCE_DERIVED_PLACES),
-        ~aggregate_unavailable(PRESENCE_DERIVED_PLACES),
+    ranked = sa.select(
+        place.graph_id, place.subject_id, held["source_kind"].label("kind"), rank.label("rank"),
+    ).select_from(joined).where(
+        *_visible_places(unit), place.subject_id.in_(people),
+        held["source_kind"].in_(MARKED_PLACE_KINDS),
+        held["valid_from"] <= until, held["valid_to"] >= since,
     ).subquery("ranked_places")
     statement = sa.select(ranked.c.graph_id).where(ranked.c.rank <= PREFETCH_PER_KIND).order_by(
-        ranked.c.subject_id, ranked.c.source_kind, ranked.c.rank,
+        ranked.c.subject_id, ranked.c.kind, ranked.c.rank,
     )
     return tuple(await conn.scalars(statement))
 
 
-async def member_place_ids(conn: AsyncConnection, unit: str, cap: int) -> tuple[str, ...]:
-    """The unit's home and workplaces in the current build, most confident first."""
+async def member_place_ids(
+    conn: AsyncConnection, unit: str, at: datetime | None, cap: int,
+) -> tuple[str, ...]:
+    """The unit's home and workplaces, as held at the clock `at` or live, most confident first."""
     # ponytail: at most `cap`, the read's row bound; a unit has a few members with a few each.
     place = PRESENCE_DERIVED_PLACES.c
-    statement = sa.select(place.graph_id).where(
-        place.unit == unit, place.build_id == current_build_id(), place.state == "live",
-        place.graph_id.is_not(None), place.source_kind.in_(MARKED_PLACE_KINDS),
-        visible_to_reads(PRESENCE_DERIVED_PLACES), graph_visible(PRESENCE_DERIVED_PLACES),
-        ~aggregate_unavailable(PRESENCE_DERIVED_PLACES),
-    ).order_by(place.place_confidence.desc(), place.graph_id).limit(cap)
+    joined, held = place_at(PRESENCE_DERIVED_PLACES, at)
+    statement = sa.select(place.graph_id).select_from(joined).where(
+        *_visible_places(unit), held["source_kind"].in_(MARKED_PLACE_KINDS),
+    ).order_by(held["place_confidence"].desc(), place.graph_id).limit(cap)
     return tuple(await conn.scalars(statement))
+
+
+def _visible_places(unit: str) -> tuple[sa.ColumnElement[bool], ...]:
+    place = PRESENCE_DERIVED_PLACES.c
+    return (
+        place.unit == unit, place.build_id == current_build_id(), place.state == "live",
+        place.graph_id.is_not(None), visible_to_reads(PRESENCE_DERIVED_PLACES),
+        graph_visible(PRESENCE_DERIVED_PLACES), ~aggregate_unavailable(PRESENCE_DERIVED_PLACES),
+    )

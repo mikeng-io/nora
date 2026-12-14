@@ -23,10 +23,11 @@ from nora.memory.adapters.graph_row_render import render_graph_rows
 from nora.memory.adapters.pass_anchors import SqlPassAnchors
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import PassScope, WakeInput
-from nora.memory.domain.retrieval import RetrievedRow
+from nora.memory.domain.retrieval import RetrievalAnchors, RetrievedRow
 from nora.persons import Life360Membership
 from nora.policy import Policy
-from tests.infra.test_pass_anchors import NOW, pointers
+from tests.infra.test_clock_projection import _held_since, _read
+from tests.infra.test_pass_anchors import NOW, pointers, reader
 from tests.infra.test_retrieval_scope import AT, BOUNDS, OTHER, PERSON, READ, ROOM, UNIT, references
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_runner import WakeModel, _prompt_blocks, claim, runner
@@ -277,3 +278,67 @@ async def test_a_room_wake_prefetches_places_only_where_the_room_may_place_peopl
     assert read.cause is None
     prefetched = {"generated-home-first", "generated-home-second"} & set(read.anchors.graph_ids)
     assert prefetched == ({"generated-home-first", "generated-home-second"} if located else set())
+
+
+async def _places_around_a_clock(scenario, clock: datetime) -> None:
+    """A home revised after `clock`, one captured only after it and one first seen after it."""
+    await pointers(scenario)
+    built = await build(scenario)
+    held_end = clock - timedelta(days=1)
+    revised = await place(scenario, built, "generated-revised-home", first=clock - timedelta(
+        days=30), last=held_end, label="Generated held label")
+    await _held_since(scenario, held_end, ("presence_derived_places", revised))
+    later = clock + timedelta(days=5)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(PRESENCE_DERIVED_PLACES).where(
+            PRESENCE_DERIVED_PLACES.c.id == revised,
+        ).values(source_kind="unlabeled", label="Generated later label",
+                 last_seen_ts=_ms(later), valid_to=later, asserted_at=later))
+    await place(scenario, built, "generated-captured-later", first=clock - timedelta(days=30),
+                last=held_end, label="Generated captured label")
+    seen_later = await place(scenario, built, "generated-seen-later", first=later, last=later,
+                             label="Generated seen label")
+    await _held_since(scenario, later, ("presence_derived_places", seen_later))
+
+
+async def test_a_place_at_a_past_clock_reads_only_its_version_held_then(scenario):
+    clock = AT + timedelta(hours=1)
+    await _places_around_a_clock(scenario, clock)
+    keys = ("generated-revised-home", "generated-captured-later", "generated-seen-later")
+
+    at_clock = await _read(scenario, clock, *keys)
+    live = await _read(scenario, None, "generated-revised-home")
+    search = await scenario.service().search(
+        READ, RetrievalAnchors(kind="place", exact_terms=("home",)),
+        declaration("wake_history").bounds(clock, clock=clock),
+        concerns=frozenset(), as_of=None, already_shown=frozenset(), now=clock,
+    )
+
+    assert at_clock.status == "ok", at_clock
+    assert [row.graph_id for row in at_clock.rows] == ["generated-revised-home"]
+    [row] = at_clock.rows
+    assert row.content == {
+        "kind": "place", "place_kind": "home", "label": "Generated held label",
+    }
+    assert row.valid_to == clock - timedelta(days=1)
+    rendered = lines(at_clock.rows)["generated-revised-home"]
+    assert "later" not in rendered and "2026-11-06" not in rendered, rendered
+    assert [row.graph_id for row in search.rows] == ["generated-revised-home"], search
+    assert live.rows[0].content["place_kind"] == "unlabeled"
+
+
+async def test_a_wake_at_a_past_clock_prefetches_the_places_held_then(scenario):
+    clock = AT + timedelta(hours=1)
+    await _places_around_a_clock(scenario, clock)
+    post = await _post_by(scenario, "generated-own-post", PERSON)
+
+    read = await reader(scenario).build(
+        declaration("wake"), WakeInput((post,)), PassScope(READ, UNIT), clock, ceiling=clock,
+    )
+
+    assert read.cause is None
+    placed = {key for key in read.anchors.graph_ids if key.startswith("generated-")} - {
+        post.graph_id,
+    }
+    assert placed == {"generated-revised-home"}
+

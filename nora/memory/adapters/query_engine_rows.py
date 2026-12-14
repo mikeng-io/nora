@@ -29,6 +29,7 @@ from nora.infra.sql.schema import (
     SOCIAL_PERCEPTION,
 )
 from nora.infra.sql.social_item_writes import current_place, social_item_hidden
+from nora.memory.adapters.query_engine_held import Held, _held_version, _id_key, held_at, held_join
 from nora.memory.domain.graph import Kind
 from nora.memory.domain.query_engine import GraphReadTime
 from nora.memory.domain.registration import (
@@ -239,59 +240,6 @@ def _stay_kind(c: Any, unit: Any) -> sa.ScalarSelect[str]:
     return _stay_place(c, unit, kind, kind.in_(MARKED_PLACE_KINDS))
 
 
-#: The versions the row-history trigger wrote at the moment of the write. A
-#: `backfill` version is `0068`'s reconstruction, dated at its row's birth or
-#: last touch, never at when it was written.
-CAPTURED_OPS = ("insert", "update")
-
-
-def apply_time_bounds(table: str) -> tuple[sa.ScalarSelect[Any], sa.ScalarSelect[Any]]:
-    """`table`'s earliest captured version and its latest backfill version."""
-    history = ROW_HISTORY.alias("apply_time_history").c
-    earliest = sa.select(sa.func.min(history.recorded_at)).where(
-        history.table_name == table, history.op.in_(CAPTURED_OPS),
-    ).correlate(None).scalar_subquery()
-    latest_backfill = sa.select(sa.func.max(history.recorded_at)).where(
-        history.table_name == table, history.op == "backfill",
-    ).correlate(None).scalar_subquery()
-    return earliest, latest_backfill
-
-
-def apply_time(table: str) -> sa.ColumnElement[Any]:
-    """A_t: from when `table`'s backfill versions prove a past read, or NULL.
-
-    The earliest captured version bounds when `0068` ran; a backfill dated after
-    it, or no captured version at all, leaves no bound."""
-    earliest, latest_backfill = apply_time_bounds(table)
-    return sa.case(
-        (sa.or_(latest_backfill.is_(None), latest_backfill <= earliest), earliest),
-    )
-
-
-async def read_apply_time(
-    conn: AsyncConnection, table: str,
-) -> tuple[datetime | None, datetime | None]:
-    """`table`'s apply time and its earliest captured version, either NULL."""
-    earliest, _ = apply_time_bounds(table)
-    at, first = (await conn.execute(sa.select(apply_time(table), earliest))).one()
-    return at, first
-
-
-def held_at(table: str, at: datetime, history_table: Any = ROW_HISTORY) -> sa.ColumnElement[bool]:
-    """A version of `table` not superseded by `at` and proven by then; later writes never count.
-
-    Proven: a trigger version by its own `recorded_at`, a backfill one by `apply_time`."""
-    history = history_table.c
-    return sa.and_(
-        history.table_name == table,
-        sa.or_(history.superseded_at.is_(None), history.superseded_at > at),
-        sa.or_(
-            sa.and_(history.op != "backfill", history.recorded_at <= at),
-            sa.and_(history.op == "backfill", apply_time(table) <= at),
-        ),
-    )
-
-
 def media_reading(sha256: Any, at: datetime | None) -> sa.ColumnElement[Any]:
     """A media item's reading through the database's one definition (`nora_media_reading`).
 
@@ -328,36 +276,11 @@ _REVISED = {
 }
 #: Rollups whose value accrues inputs until their span ends: unavailable while it is open.
 SPAN_ROLLUPS = frozenset({
-    "presence_derived_places", "presence_corridors", "rollup_response", "rollup_tie",
-    "rollup_daybook",
+    "presence_corridors", "rollup_response", "rollup_tie", "rollup_daybook",
 })
-
-
-@dataclass(frozen=True, slots=True)
-class Held:
-    """Versions held at a clock, given as joined columns; one not given is read per row.
-
-    `row` is the row's own version, `place` a stay's place, `reading` a media item's
-    `media_objects` version (a delete as NULL). A given column NULL means none held."""
-
-    row: Any = None
-    place: Any = None
-    reading: Any = None
-
-
-def _held_version(table: str, key: Any, at: datetime) -> sa.ScalarSelect[Any]:
-    """`table`'s version `held_at` `at` for the row `key`, or NULL."""
-    history = ROW_HISTORY.alias(f"held_{table}")
-    h = history.c
-    return sa.select(h.image).where(
-        held_at(table, at, history), h.op != "delete", h.row_key == key,
-    ).order_by(h.recorded_at.desc(), h.id.desc()).limit(1).correlate_except(
-        history,
-    ).scalar_subquery()
-
-
-def _id_key(native: Any) -> Any:
-    return sa.func.jsonb_build_object("id", native, type_=JSONB)
+#: Rows read at a clock only as their version held then, and withheld when none is held.
+HELD_AT_CLOCK = frozenset({"presence_derived_places"})
+_WITHHELD = sa.cast({"withheld_at_clock": True}, JSONB)
 
 
 def _stay_place_at(
@@ -435,6 +358,8 @@ def content_image(
     """Project live or clock-held content for rendering and search."""
     c = table.c
     held = held or Held()
+    if source in HELD_AT_CLOCK and at is not None:
+        return _held_version(source, _id_key(c.id), at) if held.row is None else held.row
     image: Any = sa.func.to_jsonb(table.table_valued(), type_=JSONB)
     if source == "media_item":
         reading = (
@@ -523,16 +448,20 @@ def _live_rows(
     table = METADATA.tables[source]
     c = table.c
     key = c["graph_id"] if "graph_id" in c else c["id"]
+    source_table: Any = table
+    held = None
+    if source in HELD_AT_CLOCK and event_ceiling is not None and not content:
+        lateral = held_join(source, _id_key(c.id), event_ceiling, f"held_{source}")
+        source_table, held = table.outerjoin(lateral, sa.true()), lateral.c.image
     image = (
         content_image(source, table, unit, event_ceiling) if content
-        else _live_image(source, table, content=False, clock=event_ceiling)
+        else _live_image(source, table, content=False, clock=event_ceiling, held=held)
     )
     native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
     revoked = _row_revoked(
         unit, source, key, native, c.get("claim_id"), c.get("message_id"), c.get("sha256"),
         replay=event_ceiling is not None,
     )
-    source_table = table
     if source == "messages" and content:
         from nora.infra.sql.audit import _latest_edit
 
@@ -556,8 +485,10 @@ def _live_rows(
     )
 
 
-def _live_image(source: str, table: sa.Table, *, content: bool, clock: Any = None) -> Any:
-    """`clock` (or NULL live) marks a touched exchange and a span still accruing then."""
+def _live_image(
+    source: str, table: sa.Table, *, content: bool, clock: Any = None, held: Any = None,
+) -> Any:
+    """`clock` (NULL live) marks touched exchanges and open spans; `held` stands for a row then."""
     if content:
         return sa.func.to_jsonb(table.table_valued(), type_=JSONB)
     fields = (*_PLANES, *_EXTRA_SCOPE.get(source, ()))
@@ -577,12 +508,22 @@ def _live_image(source: str, table: sa.Table, *, content: bool, clock: Any = Non
     if source in AGGREGATE_FAMILIES and "build_id" in table.c:
         pairs.extend((
             "aggregate_unavailable", aggregate_unavailable(table),
-            "lineage", sa.case(
-                (table.c.lineage == sa.cast(sa.literal("{}"), JSONB), table.c.build_lineage),
-                else_=table.c.lineage,
-            ),
+            "lineage", _built_lineage(table.c.lineage, table.c.build_lineage),
         ))
-    return sa.func.jsonb_build_object(*pairs, type_=JSONB)
+    image = sa.func.jsonb_build_object(*pairs, type_=JSONB)
+    if held is None:
+        return image
+    then = held.op("||")(sa.func.jsonb_build_object(
+        "aggregate_unavailable", aggregate_unavailable(table),
+        "lineage", _built_lineage(held["lineage"], held["build_lineage"]), type_=JSONB,
+    ))
+    return sa.case((sa.cast(clock, sa.DateTime(timezone=True)).is_(None), image),
+                   (held.is_(None), _WITHHELD), else_=then)
+
+
+def _built_lineage(lineage: Any, build_lineage: Any) -> Any:
+    """A built row's own lineage, else its build's."""
+    return sa.case((lineage == sa.cast(sa.literal("{}"), JSONB), build_lineage), else_=lineage)
 
 
 def _entity_has_successor(table: sa.Table) -> sa.ColumnElement[bool]:
@@ -603,13 +544,20 @@ def _structure_at_route(source: str) -> sa.ScalarSelect[Any]:
     table = METADATA.tables[source]
     c = table.c
     key = c["graph_id"] if "graph_id" in c else c["id"]
-    image = _live_image(source, table, content=False, clock=ROUTE_CLOCK)
+    joined: Any = table
+    held = None
+    if source in HELD_AT_CLOCK:
+        lateral = held_join(source, _id_key(c.id), ROUTE_CLOCK, f"route_held_{source}")
+        joined, held = table.outerjoin(lateral, sa.true()), lateral.c.image
+    image = _live_image(source, table, content=False, clock=ROUTE_CLOCK, held=held)
     native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
     revoked = _row_revoked(
         ROUTE_UNIT, source, key, native, c.get("claim_id"), c.get("message_id"), c.get("sha256"),
         replay=ROUTE_REPLAY,
     )
-    return sa.select(sa.func.jsonb_build_array(image, revoked, type_=JSONB)).where(
+    return sa.select(sa.func.jsonb_build_array(image, revoked, type_=JSONB)).select_from(
+        joined,
+    ).where(
         c.unit == ROUTE_UNIT, key == REGISTRY.c.id,
         *((c.build_id == current_build_id(),) if "build_id" in c else ()),
     ).correlate(REGISTRY).scalar_subquery()
