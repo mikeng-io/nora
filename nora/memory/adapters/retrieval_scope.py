@@ -1,7 +1,7 @@
 """Fix the managed audience and compile the lineage permits before searching."""
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
@@ -18,7 +18,10 @@ from nora.domain.lineage import (
     message,
     room_key,
     social_subjects,
+    split_room,
 )
+from nora.domain.managed import room_scope_id
+from nora.domain.management import Scope, ScopeKind
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope, RetrievalUnavailableError
 
 
@@ -129,6 +132,31 @@ def unit_permits(scope: RetrievalScope, source: str, origin: str | None, raw: An
         (entry.origin in rooms if entry.origin is not None else entry.kind != UNRESOLVED)
         for entry in Lineage.from_json(raw, origin=origin).entries()
     )
+
+
+def name_scope(scope: RetrievalScope) -> Scope:
+    """The identity scope whose names a read in `scope` shows: its unit, or its one room."""
+    if scope.whole_unit:
+        return Scope(ScopeKind.UNIT, scope.unit)
+    platform, room = split_room(scope.room)
+    if platform is None:
+        raise RetrievalUnavailableError("reading_room_unavailable")
+    return Scope(ScopeKind.ROOM, room_scope_id(platform, room))
+
+
+async def scoped_names(
+    access: IdentityAccess, scope: RetrievalScope, people: Iterable[str],
+) -> dict[str, str]:
+    """Each of `people` named in `scope`; one the scope cannot name is left out."""
+    names: dict[str, str] = {}
+    chosen = name_scope(scope)
+    try:
+        for ref in dict.fromkeys(people):
+            if (person := await access.person_ref(ref, scope=chosen)) is not None:
+                names[person.person_id] = person.name
+    except Exception as exc:
+        raise RetrievalUnavailableError("anchor_identity_unavailable") from exc
+    return names
 
 
 def exclusions(image: Mapping[str, Any]) -> tuple[str, ...]:

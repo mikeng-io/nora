@@ -26,6 +26,10 @@ _CONDITION_FIELDS = (
     "ending", "ended_at",
 )
 _VALIDITY_FIELDS = ("valid_to", "window_end")
+_ROLLUP_KINDS = {
+    "presence_stays": "stay", "presence_trips": "trip", "presence_derived_places": "place",
+}
+_SHOWN_AS = {"source_kind": "place_kind"}
 
 
 def _instant(value: str | None) -> datetime | None:
@@ -34,12 +38,11 @@ def _instant(value: str | None) -> datetime | None:
 
 def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -> object:
     if source in ROLLUP_CONTENT_FIELDS:
-        kind = {"presence_stays": "stay", "presence_trips": "trip"}.get(
-            source, source.removeprefix("rollup_"),
-        )
+        kind = _ROLLUP_KINDS.get(source, source.removeprefix("rollup_"))
         return {
             "kind": kind,
-            **{name: image[name] for name in ROLLUP_CONTENT_FIELDS[source] if name in image},
+            **{_SHOWN_AS.get(name, name): image[name]
+               for name in ROLLUP_CONTENT_FIELDS[source] if name in image},
         }
     if source == "messages":
         return {

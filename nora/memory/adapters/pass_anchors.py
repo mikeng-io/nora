@@ -15,12 +15,10 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.graph_registration import DEPLOYED_ROLLUP_PERSONS
 from nora.domain.lineage import RoomFacts, room_key, split_room
-from nora.domain.managed import room_scope_id
-from nora.domain.management import Scope, ScopeKind
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_ranges import preceding_gathering_ids, preceding_verdict_ids
 from nora.memory.adapters.query_engine_session import SqlGraphRead
-from nora.memory.adapters.retrieval_scope import RetrievalAccess, exclusions
+from nora.memory.adapters.retrieval_scope import RetrievalAccess, exclusions, scoped_names
 from nora.memory.adapters.review_anchors import review_anchors
 from nora.memory.domain.graph import PointerKind
 from nora.memory.domain.pass_declarations import PassDeclaration
@@ -274,22 +272,7 @@ class SqlPassAnchors:
         people: tuple[str, ...],
         authority: RetrievalScope,
     ) -> dict[str, str]:
-        names: dict[str, str] = {}
-        platform, room = split_room(authority.room)
-        if authority.whole_unit:
-            room_scope = Scope(ScopeKind.UNIT, authority.unit)
-        elif platform is not None:
-            room_scope = Scope(ScopeKind.ROOM, room_scope_id(platform, room))
-        else:
-            raise RetrievalUnavailableError("reading_room_unavailable")
-        try:
-            for ref in dict.fromkeys(people):
-                person = await self._authority.access.person_ref(ref, scope=room_scope)
-                if person is not None:
-                    names[person.person_id] = person.name
-        except Exception as exc:
-            raise RetrievalUnavailableError("anchor_identity_unavailable") from exc
-        return names
+        return await scoped_names(self._authority.access, authority, people)
 
 
 def _unit_rooms(

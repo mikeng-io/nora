@@ -11,6 +11,7 @@ import sqlalchemy as sa
 from nora.domain.graph_registration import identities_column
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
+from nora.memory.adapters.query_engine_places import PlaceMark, place_marks
 from nora.memory.adapters.query_engine_ranges import enrichment_keys, occurrence_counts
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_load import (
@@ -76,6 +77,7 @@ async def _load_rows(
     support = await _claim_enrichment(read, base)
     current_grades = await _current_grades(read, all_edges)
     references, reference_rows = await _reference_rows(read, base, all_edges)
+    marks = await place_marks(read, base)
     scheduled = tuple(
         row.graph_id
         for row in base.values()
@@ -115,6 +117,7 @@ async def _load_rows(
               for identity in exclusions(reference_rows[ref.graph_id].image or {})),
             *(exclusions(support_row.image or {}) if claim_support and support_row else ()),
             *(exclusions(tally_row.image or {}) if lesson_tally and tally_row else ()),
+            *marks.get(graph_id, PlaceMark({})).excluded,
         )))
         keys = {"claim": _VALIDITY_FIELDS, "intention": _CONDITION_FIELDS}.get(row.kind, ())
         close_when = {} if unavailable else {key: image.get(key) for key in keys}
@@ -139,7 +142,8 @@ async def _load_rows(
                 cast(str | None, image.get("origin_room")),
                 str(image.get("exposure", "internal")),
                 await _people(read, row) if unavailable is None else (),
-                _content(row.source, image, target) if unavailable is None else None,
+                _marked(_content(row.source, image, target), marks.get(graph_id))
+                if unavailable is None else None,
                 relations,
                 evidence,
                 close_when,
@@ -166,6 +170,12 @@ async def _load_rows(
             )
         )
     return tuple(rows)
+
+
+def _marked(content: object, mark: PlaceMark | None) -> object:
+    if mark is None or not isinstance(content, dict):
+        return content
+    return {**content, **mark.content}
 
 
 async def _claim_enrichment(

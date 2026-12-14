@@ -1,0 +1,139 @@
+"""A presence place reads as whose home or workplace it is, only where its owner may be placed."""
+
+from datetime import datetime, timedelta
+
+import sqlalchemy as sa
+
+from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, RoomFacts
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.schema import (
+    PRESENCE_DERIVED_PLACES,
+    PRESENCE_STAYS,
+    ROLLUP_BUILD,
+    ROLLUP_COLOCATION,
+)
+from nora.memory.adapters.graph_row_render import render_graph_rows
+from nora.memory.domain.retrieval import RetrievedRow
+from tests.infra.test_retrieval_scope import AT, BOUNDS, OTHER, PERSON, READ, ROOM, UNIT, references
+from tests.infra.test_retrieval_scope import scenario as scenario
+
+NAMES = {PERSON: "Fixture reader", OTHER: "Fixture other reader"}
+ROOM_FACTS = RoomFacts("signal", frozenset({ROOM}), UNIT, None)
+
+
+def _ms(at: datetime) -> int:
+    return int(at.timestamp() * 1000)
+
+
+def presence(person: str) -> object:
+    return Lineage.of({ROW: (LineageEntry(PRESENCE, person),)}).to_json()
+
+
+async def build(scenario) -> int:
+    async with scenario.engine.begin() as conn:
+        return await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+            code_version="generated", params_sha256="generated", status="current",
+            through_ms=_ms(AT), detail={},
+        ).returning(ROLLUP_BUILD.c.id))
+
+
+async def place(
+    scenario, build_id: int, key: str, *, subject: str = PERSON, kind: str = "home",
+    label: str | None = "Generated place label", at: tuple[float, float] = (1.0, 2.0),
+    radius: float = 50.0, confidence: float = 0.9, first: datetime = AT, last: datetime = AT,
+    located: bool = False,
+) -> int:
+    """A derived place of `subject`; `located` carries its subject's presence lineage."""
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=key, unit=UNIT, kind="aggregate", table_name="presence_derived_places",
+        ))
+        return await conn.scalar(sa.insert(PRESENCE_DERIVED_PLACES).values(
+            subject_id=subject, circle_id="generated-circle", lat=at[0], lng=at[1],
+            radius_m=radius, source_kind=kind, label=label, place_confidence=confidence,
+            first_seen_ts=_ms(first), last_seen_ts=_ms(last), build_id=build_id,
+            build_lineage={}, lineage=presence(subject) if located else {}, graph_id=key,
+            unit=UNIT, identities=[subject], exposure="location", occurred_at=first,
+            asserted_at=last, valid_from=first, valid_to=last,
+        ).returning(PRESENCE_DERIVED_PLACES.c.id))
+
+
+async def stay(
+    scenario, build_id: int, key: str, *, subject: str = PERSON, place_id: int | None = None,
+    at: tuple[float, float] = (1.0, 2.0), located: bool = False,
+) -> None:
+    start = AT - timedelta(hours=1)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=key, unit=UNIT, kind="aggregate", table_name="presence_stays",
+        ))
+        await conn.execute(sa.insert(PRESENCE_STAYS).values(
+            subject_id=subject, person_id=subject, circle_id="generated-circle",
+            started_ts=_ms(start), ended_ts=_ms(AT), lat=at[0], lng=at[1], radius_m=5.0,
+            fix_count=2, place_id=place_id, build_id=build_id, build_lineage={},
+            lineage=presence(subject) if located else {}, graph_id=key, unit=UNIT,
+            identities=[subject], exposure="location", occurred_at=start, asserted_at=AT,
+            valid_from=start, valid_to=AT,
+        ))
+
+
+def lines(rows: tuple[RetrievedRow, ...]) -> dict[str, str]:
+    rendered = render_graph_rows(
+        rows, now=AT, reading_room=ROOM_FACTS, dm_rooms=frozenset(), names=NAMES,
+    )
+    return {row.graph_id: line for row, line in zip(rows, rendered.splitlines(), strict=True)}
+
+
+async def test_a_place_renders_as_its_kind_and_label_and_a_home_as_names_the_read_may_show(
+    scenario,
+) -> None:
+    built = await build(scenario)
+    await place(scenario, built, "generated-home-place", label="Generated home label")
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="generated-together", unit=UNIT, kind="aggregate", table_name="rollup_colocation",
+        ))
+        await conn.execute(sa.insert(ROLLUP_COLOCATION).values(
+            build_id=built, unit=UNIT, build_lineage={}, valid_from_ms=_ms(AT),
+            valid_to_ms=_ms(AT), as_of_ms=_ms(AT), persons=[PERSON, OTHER], lat=1.0, lng=2.0,
+            radius_m=5.0, place_label="Generated meeting label", stay_count=2,
+            at_home_of=[OTHER, "fixture-unnamed-member"], homes_unknown=[],
+            graph_id="generated-together", occurred_at=AT, asserted_at=AT, valid_from=AT,
+            valid_to=AT,
+        ))
+
+    result = await scenario.service().retrieve(
+        READ, references("generated-home-place", "generated-together"), BOUNDS,
+    )
+
+    assert result.status == "ok", result
+    rows = {row.graph_id: row for row in result.rows}
+    shown = lines(tuple(rows.values()))
+    assert rows["generated-home-place"].content == {
+        "kind": "place", "place_kind": "home", "label": "Generated home label",
+    }
+    assert "participant=Fixture reader" in shown["generated-home-place"]
+    assert "presence_derived_places" not in shown["generated-home-place"]
+    assert rows["generated-together"].content["at_home_of"] == ["Fixture other reader"]
+    assert "fixture-unnamed-member" not in shown["generated-together"]
+
+
+async def test_a_colocation_names_no_home_when_the_read_can_name_no_one(scenario) -> None:
+    built = await build(scenario)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="generated-unnamed-home", unit=UNIT, kind="aggregate",
+            table_name="rollup_colocation",
+        ))
+        await conn.execute(sa.insert(ROLLUP_COLOCATION).values(
+            build_id=built, unit=UNIT, build_lineage={}, valid_from_ms=_ms(AT),
+            valid_to_ms=_ms(AT), as_of_ms=_ms(AT), persons=[PERSON], lat=1.0, lng=2.0,
+            radius_m=5.0, stay_count=2, at_home_of=["fixture-unnamed-member"],
+            homes_unknown=[], graph_id="generated-unnamed-home", occurred_at=AT,
+            asserted_at=AT, valid_from=AT, valid_to=AT,
+        ))
+
+    result = await scenario.service().retrieve(READ, references("generated-unnamed-home"), BOUNDS)
+
+    assert result.status == "ok" and "at_home_of" not in result.rows[0].content
+    assert "fixture-unnamed-member" not in lines(result.rows)["generated-unnamed-home"]
