@@ -23,6 +23,10 @@ Leave repairs, integration and merge to the orchestrator.
    scaling with history, foreground progress and release on cancellation.
    For documents verify ownership, links and consistency with actual procedures.
    Run only authorized focused checks. A refused lease leaves evidence unavailable.
+   The revert proof is the builder's (`nora-prove-fix`): verify the named test and
+   reverted change against the cited run at this head. Reverting code yourself, or
+   any other destructive probe, needs explicit scope and a disposable checkout;
+   without both, mark missing proof unavailable.
 4. Check the full agreed scope even if you find a defect. Report coverage,
    findings and limits using the review contract. Give the real trigger and
    consequence for each defect. Treat unverified premises as unknown.

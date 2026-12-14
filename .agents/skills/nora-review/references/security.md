@@ -9,8 +9,9 @@ page, a tool result, a PR author or a compromised dependency; it is never a
 direct function call that no entry can construct.
 
 **Scope.** New or widened exposure the diff introduces is in scope even when the
-brief never mentions it. A pre-existing hole the diff does not touch is an
-ISSUE, never a blocker. Generic hardening advice is excluded.
+brief never mentions it, and can be a BLOCKER under the review contract. Only a
+pre-existing hole the diff does not touch is outside the brief: an ISSUE, never a
+blocker. Generic hardening advice is excluded.
 
 | surface | question |
 |---|---|
@@ -21,7 +22,9 @@ ISSUE, never a blocker. Generic hardening advice is excluded.
 | outbound connections | can an input choose where Nora connects: an internal address, a redirect, a scheme? |
 | supply chain and CI | is a new dependency or image pinned and needed; does a workflow trigger, permission or token widen what an outside PR can run or read? |
 
-Read the scanners' results (CodeQL, the PII hooks, Dependabot alerts) on the
-head rather than redoing them; a scanner finding left untriaged is a review
-evidence gap. A defect still needs basis, reachability and consequence: name
-the boundary crossed, the attacker entry and the harm.
+Read the scanners' results (CodeQL, the PII hooks, Dependabot alerts) on the head
+through
+[scanner findings](../../nora-land/reference.md#pre-merge-scanner-findings) rather
+than redoing them; a finding left untriaged is a review evidence gap. A defect still
+needs basis, reachability and consequence: name the boundary crossed, the attacker
+entry and the harm.
