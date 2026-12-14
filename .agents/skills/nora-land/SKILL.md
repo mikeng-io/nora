@@ -81,25 +81,28 @@ draft ready: the Affected checks start only on a non-draft PR, so required check
 are read after this, never before.
 
 ```bash
-gh pr ready "$PR"
-gh pr checks "$PR" --required; RC=$?; echo "RC=$RC"   # 0 pass, 8 pending
+gh pr ready "$PR" && gh pr checks "$PR" --required; RC=$?; echo "RC=$RC"   # 0 pass, 8 pending
 ```
 
 `RC=8`: resume when the checks complete and read them again. Any other nonzero
 `RC`: stop and fix. On `RC=0`, confirm the head is still `FINAL_SHA` and the
-scanner dispositions still hold, then merge with an authored merge commit and
-read back only after the merge succeeds:
+scanner dispositions still hold, then merge with an authored merge commit. The
+merge body ends in the [provenance trailers](../../../docs/engineering/documents.md#provenance)
+(Environment, Agent, Model, Co-Authored-By). Read back only after the merge succeeds:
 
 ```bash
 [ "$(gh pr view "$PR" --json headRefOid -q .headRefOid)" = "$FINAL_SHA" ] && \
 gh pr merge "$PR" --merge --match-head-commit "$FINAL_SHA" \
   --subject "merge: $SUMMARY (#$PR)" --body-file "$LOG/merge-body.md"; MERGE_RC=$?; echo "MERGE_RC=$MERGE_RC"
-MERGE_SHA=$(gh pr view "$PR" --json mergeCommit --jq '.mergeCommit.oid')
-git fetch origin && git merge-base --is-ancestor "$MERGE_SHA" "origin/$BASE"
-git log -1 --format='%p | %s' "$MERGE_SHA"
+if [ "$MERGE_RC" = 0 ]; then
+  read -r STATE MERGE_SHA < <(gh pr view "$PR" --json state,mergeCommit --jq '.state + " " + (.mergeCommit.oid // "")')
+  echo "STATE=$STATE MERGE_SHA=$MERGE_SHA"
+  [ "$STATE" = MERGED ] && [ -n "$MERGE_SHA" ] && git fetch origin && \
+    git merge-base --is-ancestor "$MERGE_SHA" "origin/$BASE" && git log -1 --format='%p | %s' "$MERGE_SHA"
+fi
 ```
 
-On `MERGE_RC=0`, use the returned merge SHA. Confirm MERGED, target ancestry and two parents.
+Confirm `STATE=MERGED`, a non-empty merge SHA, target ancestry and two parents.
 For migration or decision changes, check `make heads` or `make decision-numbers`
 on the landed tree. Follow [cleanup](../../../docs/engineering/conventions.md#cleanup)
 for settled work and `nora-release` for publication.
