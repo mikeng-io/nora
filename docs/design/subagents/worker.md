@@ -28,7 +28,7 @@ The worker never speaks to a room, holds no memory of people and sees only the b
 workspace it is given. Its result returns to the sub-agent. Single operations stay on the native
 computer tools, where a session's start-up costs more than the work; the sub-agent chooses, and the
 split is measured, not assumed. The worker is the default for multi-step work only when, on the same
-tasks, model and limits, it succeeds at least as often as the native tools at no worse cost on medium
+tasks, model and limits, it succeeds more often than the native tools at no worse cost on medium
 and long tasks, success being the task's check and never the worker's claim.
 
 ## The port

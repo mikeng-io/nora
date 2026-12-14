@@ -61,8 +61,8 @@ stayed open as a pending decision that nothing chose.
 - The group's words and the doctrine sit in a second store on the host, unredacted.
 - Nothing in the code notices an exporter endpoint that points off the host. This decision stops
   holding the moment one does, and only a reader of the configuration would see it.
-- Collector-level redaction is a new always-on component whose misconfiguration silently passes
-  everything; choosing it later takes on that failure mode.
+- Collector-level redaction adds a redaction stage to the existing collector whose misconfiguration
+  silently passes everything; choosing it later takes on that failure mode.
 
 ## Rejected
 
