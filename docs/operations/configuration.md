@@ -253,7 +253,7 @@ credentials delivered through `secret.toml`/`.env`.
 ## Host migration and installed files
 
 Parent must run on the configured host alias **norty**; no host was accessed by
-the builder. Native Komodo `nora-releases` owns deployment, not checkout mode.
+the builder. Native Komodo `nora-releases` owns deployment.
 The installed wrapper lives outside the fetched clone. Under its existing shared
 deployment lock, back up and replace the installed `komodo_deploy.py` together
 with sibling `secret_delivery.py`; retain `verify-deploy.py` and the wrapper's

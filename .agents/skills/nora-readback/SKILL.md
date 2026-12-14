@@ -48,7 +48,7 @@ alert stack from this skill.
 | did a path run, how often, with what outcome | metric counter | in Prometheus, anything before the last restart |
 | what was written, and is it still there | Postgres row | why it was written |
 | what one line of code saw | container log | counts (a log line is not a metric) |
-| is the process on the new image or config | `nora-deploy` step 2 by deployment mode (Komodo receipt and stamp; checkout `verify-deploy.py`), `/health` | behaviour |
+| is the process on the new image or config | `nora-deploy` step 2 (Komodo receipt and stamp), `/health` | behaviour |
 
 A write verb is measured by fetching the thing back, never by the response: an
 HTTP 200 is a claim about the request, and a write can report success and never

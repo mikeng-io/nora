@@ -40,7 +40,7 @@ only under an authorized maintenance window.
 
 These commands are an operator runbook, **not evidence of a live migration**.
 Do not enable the new Nora image until every check below succeeds. Pause the
-Komodo release poll first if installed. Use the installed deployment mode from
+Komodo release poll first if installed. Deploy through
 `.agents/skills/nora-deploy/SKILL.md`; the separately managed computer needs no
 image rebuild because computerd itself is unchanged. Ping the operator before
 deployment. Run under the existing deploy lock, with a reviewed merged checkout
@@ -247,11 +247,6 @@ is missing, duplicated, empty or malformed. Keep tracing off.
 The service/user/database shape is the `db` service's in `docker-compose.yml`,
 and `scripts/migrate_computer_unit_scope.py::run` reads `DATABASE_URL`.
 
-Checkout-mode secondary option: after building the reviewed source, use
-`docker compose run --rm --no-deps -T` for the nora service with the same source,
-state and policy mounts and Python entry point. That is not the Komodo command;
-Komodo uses the inspected network and pre-stop image ID above.
-
 Inspect both plans before applying. `plan` inventories bytes, hidden paths,
 symlink text, modes and SHA-256 digests without making users or moving files.
 A source that changes after this inventory is rejected. A destination present
@@ -341,9 +336,8 @@ esac
 
 Keep Nora admission stopped until all these commands pass, and resume it only
 after the status gate above passes. Then deploy the
-reviewed merged image through **nora-deploy's installed mode**, after the operator
-ping. In checkout mode the skill builds/recreates `nora presence analytics` under
-this lock. In Komodo mode release this lock before the native manual `DeployStack`
+reviewed merged image through **nora-deploy**, after the operator
+ping. Release this lock before the native manual `DeployStack`
 for the existing Stack (its wrapper takes the same lock); keep polling paused
 until its receipt/image/health readback passes. Do not substitute a checkout
 build for an installed Komodo deployment. Actual Stack identity and release SHA

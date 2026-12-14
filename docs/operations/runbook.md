@@ -21,12 +21,10 @@ alias you configure for your deployment host (see
 [Deployment documentation](github.md#deployment-documentation)). Paths under `~/workspace/` are example installation paths; substitute
 your own. Loopback addresses refer to the host where each command runs.
 
-Before deployment, config recreation or rollback, select the installed mode in
-[the nora-deploy skill](../../.agents/skills/nora-deploy/SKILL.md). A production Komodo
-success receipt or pending attempt routes deployment and recovery through the
-[native Stack](../../deploy/komodo/README.md), including code, doctrine and recreation. The checkout build, source-pull, retag and
-recreate procedures below apply only before that cutover; read-only diagnostics
-still apply in either mode.
+Deployment, config recreation and rollback follow
+[the nora-deploy skill](../../.agents/skills/nora-deploy/SKILL.md): the
+[native Stack](../../deploy/komodo/README.md) owns code, doctrine and recreation.
+Never rebuild, retag or recreate the application from the host checkout.
 
 The [deployment ownership map](../../deploy/README.md#ownership-and-entry-points)
 identifies the application, infrastructure, observability and computer entry points.
@@ -35,8 +33,7 @@ to clean up retired services.
 
 Host exec examples require the [installed secret-delivery helper](configuration.md#host-migration-and-installed-files).
 Bare Compose commands below require a runtime `.env` sufficient for Compose
-interpolation; historical checkout procedures retain that prerequisite. Native
-Komodo owns application deployment after cutover.
+interpolation. Native Komodo owns application deployment.
 
 ## 1. "Nora is silent — is she broken or just quiet?"
 
@@ -137,6 +134,19 @@ To tell "quiet" from "broken":
    for anything platform-specific; the unlabelled one is a compatibility
    surface, not the general answer.
 
+   **Signal's age counts the keep-alive.** signal-cli sends a `:` comment line about
+   every 18 seconds; `SignalListener` advances `last_event_at` on it without
+   reaching `on_event`, as the WhatsApp and Instagram heartbeats do, so an age over
+   900 seconds on any platform means a silent socket, not a quiet room. The same
+   clock feeds `state_of`'s `stale`. What it cannot see: a signal-cli that stays
+   connected, keeps sending its keep-alive and delivers no message. That reads as
+   alive, exactly as a quiet room does; only a message or a failing send shows it.
+
+   After a restart the labelled `signal` series is absent until the first SSE
+   envelope arrives, because `__main__` skips a `None` age and Prometheus creates a
+   labelled series on first observation. Absence here means «no event yet», never
+   «not instrumented».
+
    **If every room-scoped tool answers «I can't check» on Discord** — `location_read`,
    `member_list`, `member_search` all `unavailable`, while `/health` shows
    `platforms.discord.connected: true` and messages are clearly arriving — the
@@ -233,35 +243,6 @@ enabled participation, proactive and scheduled paths before concluding she is qu
 
 Production Stack `nora-releases` uses image-baked doctrine and Dreamer. A host
 `git pull` changes neither. Ship corrections through the release path below.
-The hot-reload instructions that follow apply only to legacy source mounts.
-
-### Legacy checkout mode: "A doctrine edit broke her"
-
-
-A deployment that bind-mounts `nora/doctrine` can hot-reload its files on every
-tag with `doctrine.reload = "mtime"`, without a restart. But a bad edit (broken
-frontmatter, missing required key, unparseable YAML) fails to parse.
-
-1. Check the reload-failure counter:
-
-   ```bash
-   curl -s http://127.0.0.1:9100/metrics | grep nora_doctrine_reload_failures_total
-   ```
-
-2. Confirm it in the logs:
-
-   ```bash
-   docker logs nora | grep doctrine_reload_failed
-   ```
-
-   A failed reparse **keeps the last good doctrine** — Nora keeps replying with the
-   previous, working version, not with a crash or a half-parsed doctrine. The counter and
-   log line are how you find out a bad edit is sitting there even though nothing looked
-   broken from the group's side.
-
-3. Fix it: revert the file to the last-good version (`git checkout -- nora/doctrine/<file>.md`
-   or restore your edit). **No restart needed** — the next tag re-stats the directory,
-   sees the corrected mtime, and reparses successfully.
 
 ## 3. "Rollback"
 
@@ -287,32 +268,6 @@ see [Komodo recovery](../../deploy/komodo/README.md#failure-and-recovery).
 use it as their Compose root, and the computer unit's `ExecStart` points there.
 **Do not delete or reset it.**
 
-### Legacy checkout mode: local image rollback
-
-The following is checkout-era reference only; it does not apply to production's
-installed release stack. See the [legacy deploy reference](../../.agents/skills/nora-deploy/reference.md#legacy-checkout-mode).
-
-Nora runs as a **Docker container**, not under systemd. A deploy run through the
-`nora-deploy` agent skill tags every VERIFIED image `nora:sha-<sha>` and logs it
-to `~/nora-backups/deploys.log`, so rolling back one deploy is a retag of the
-previous logged line, no rebuild and no git checkout. The legacy reference's step 6 is the
-procedure: it holds the deploy lock, and it refuses when a migration landed
-between the two commits (the image runs `alembic upgrade head` at start, so an
-older image cannot run on a newer schema; roll forward with a revert PR).
-
-A config key the older image does not know makes it crash-loop: revert those
-keys in `config.toml` first (section 3b).
-
-`OMNIROUTE_API_KEY` must be available for the container to start, but nothing needs to
-be exported by hand — it comes from the gitignored `.env` file in the repo root, which
-`docker compose` reads automatically.
-
-Historical SQLite-era rollback instructions do not apply to the current
-PostgreSQL store. Do not clear Alembic's version table or check out `master`
-expecting an old schema. Use a schema-compatible verified image, or roll forward
-through a reviewed revert PR. A database restore requires a coordinated backup
-and matching application/configuration revision; see section 9.
-
 ## 3b. After every Komodo deploy
 
 Compare `deployments`' `release.json` (version, source SHA and image digests),
@@ -328,86 +283,6 @@ before native `DeployStack`. An ordinary identity or policy edit hot-reloads wit
 three seconds and needs no request; read its `applied` outcome (section 9). See
 [the installed deploy procedure](../../.agents/skills/nora-deploy/SKILL.md) and
 [the file reload contract](../../deploy/komodo/README.md#loaded-once-host-file-reload).
-
-### Legacy checkout mode: `scripts/verify-deploy.py`
-
-The following rebuild/recreate commands and local-tag checks are checkout-era
-reference only. Do not run them against the installed production release stack.
-
-```bash
-scripts/build-image.sh
-docker compose up -d --force-recreate nora presence analytics
-python3 scripts/verify-deploy.py        # LAST, and it must exit 0
-```
-
-Run it under the deploy lock and with the rollback tag: the `nora-deploy`
-legacy reference's step 3 is this block with both.
-
-**Three containers run `nora:latest`** — `nora`, `presence` and `analytics`,
-same image, different commands. `--force-recreate nora` recreates ONE of them.
-The other two keep running whatever image they were created from, and
-`docker ps` shows `nora:latest` for all three because that is the reference
-they asked for, not the one they are on.
-
-A stale container whose schema predates new `config.toml` keys rejects them
-(`extra_forbidden`) and restart-loops; recreate all three onto the built image.
-
-**The two voice containers are NOT on `nora:latest`** — `voice-sidecar` and
-`voice-wake` build their own images, so `--force-recreate nora` does not touch
-them and `verify-deploy.py` cannot see them (it only inspects containers on
-`nora:latest`). After a change to either, recreate them by name and read the
-image back per container:
-
-```bash
-docker compose up -d --force-recreate voice-sidecar voice-wake
-docker inspect --format '{{.Image}}' voice-sidecar
-docker image inspect voice-sidecar:latest --format '{{.Id}}'    # must match
-```
-
-There is no per-guild container: one sidecar serves every server Nora holds
-voice on, and one wake gate serves every sidecar connection
-(docs/design/voice/README.md).
-
-**THE THREE VOICE IMAGES MOVE TOGETHER.** `nora`, `voice-sidecar` and
-`voice-wake` speak two seams that have both changed inside one release:
-
-- sidecar → gate: the audio frames, including the hello that names the server
-- gate → nora: the transcript POST body
-- nora → sidecar: the control plane
-
-A partial deploy fails in the far container, quietly. An old gate reads a new
-hello as audio from an empty speaker and tears the connection down in a loop; a
-new gate drops every frame from an old sidecar and still reports `healthy` with
-`clients: 1` — only its `guilds: []` says otherwise. Rebuild and recreate all
-three, or none.
-
-**Rolling `nora` back also needs `config.toml` and `policy.toml` reverted.**
-`SpeechTtsConfig` is `extra = "forbid"`, so an older nora meets the newer
-`sidecars` key and crash-loops rather than misbehaving — loud, but it will not
-start until the bind-mounted files match the image.
-
-`verify-deploy.py` asks the two questions the deploy itself cannot: is every
-container that asked for this image actually ON the image just built, and is it
-up a grace period later. It exits non-zero on either, so it can be the last
-line of a deploy and mean something: a retagged-underneath container reports
-`STALE`, a container that exits on startup reports `DOWN`, each exit 1.
-
-**Why a check and not another alert.** An alert channel that fires on ordinary
-quiet is muted in practice; a check that fails the deploy does not compete for
-attention that is already spent.
-
-**Signal's age counts the keep-alive.** signal-cli sends a `:` comment line about
-every 18 seconds; `SignalListener` advances `last_event_at` on it without
-reaching `on_event`, as the WhatsApp and Instagram heartbeats do, so an age over
-900 seconds on any platform means a silent socket, not a quiet room. The same
-clock feeds `state_of`'s `stale`. What it cannot see: a signal-cli that stays
-connected, keeps sending its keep-alive and delivers no message. That reads as
-alive, exactly as a quiet room does; only a message or a failing send shows it.
-
-After a restart the labelled `signal` series is absent until the first SSE
-envelope arrives, because `__main__` skips a `None` age and Prometheus creates a
-labelled series on first observation. Absence here means «no event yet», never
-«not instrumented».
 
 ## 4. "An alert arrived in the Discord review channel"
 
@@ -441,7 +316,7 @@ Look for transport failures, queue-reader failures or a process restart. A quiet
 room or an empty log is insufficient evidence for recreation. If recovery needs
 a restart/recreation, follow the installed [Komodo recovery procedure](../../deploy/komodo/README.md#failure-and-recovery)
 for the affected service, preserving the other bridges and admission publisher.
-Do not run checkout `docker compose restart` against the installed application.
+Do not run `docker compose restart` against the installed application.
 
 ## 4b. WhatsApp (whatsapp-bridge)
 
@@ -490,9 +365,9 @@ history (the audit DB is the record).
 
 **Admitting a WhatsApp room:** get the group JID (`...@g.us`) from the audit
 DB or the bridge's logs, add a `[[conversations]]` entry with
-`platform = "whatsapp"` to policy.toml, then `docker compose up -d
---force-recreate nora` — a RECREATE, not a restart (the single-file
-bind-mount inode gotcha, `nora/obs/health.py:14-21`). Confirm `/health`'s
+`platform = "whatsapp"` to policy.toml through
+[nora-deploy step 3](../../.agents/skills/nora-deploy/SKILL.md#3-config-change)
+(a validated copy in place, then the hot-reload readback). Confirm `/health`'s
 `config.policy.disk_mtime` matches the edited file. 1:1 chats stay
 deny-by-default until the DM study lands.
 
@@ -537,17 +412,16 @@ collector to **token mode**:
    account (the one `LIFE360_USERNAME` names), not your own.
 2. Open DevTools, then Application → Storage → Cookies → `life360.com`, and copy
    the value of `LIFE360_AUTH_TOKEN`.
-3. On nora-host, add it to the deploy checkout's `.env` (never commit it):
+3. On nora-host, add it to the runtime root's `.env` (never commit it):
 
    ```bash
    LIFE360_AUTH_TOKEN=<the cookie value>
    ```
 
-4. Recreate the collector. A plain `restart` keeps the old environment:
-
-   ```bash
-   docker compose up -d --force-recreate presence
-   ```
+4. Recreate the collector: `.env` is loaded once, so use
+   [nora-deploy step 3](../../.agents/skills/nora-deploy/SKILL.md#3-config-change)'s
+   scoped reload request naming `.env`, then native `DeployStack`. A plain
+   `restart` keeps the old environment.
 
 5. Read it back. `docker logs presence` shows `life360 auth: token mode`, and new
    rows land in `presence_fixes` within a cadence or two.
@@ -866,8 +740,8 @@ neither writes to the daemon, and both work with the Nora container **stopped**
 
 `nora config set/get/unset/validate/path --config <path>` is the WRITE surface (`path` prints the resolved config location):
 schema-validated, atomic (tmp + rename), prints the diff, and prints a Compose
-restart command without executing it. That command fits a checkout deployment;
-an installed deployment applies the change through its procedure (section 3b).
+restart command without executing it. Do not run that command; apply the change
+through the installed procedure (section 3b).
 It never writes credential values: they stay in `secret.toml` or the environment
 ([configuration](configuration.md#source-and-schema)). A config edit still takes
 effect only on restart.
@@ -925,25 +799,6 @@ All three must identify the selected release; also compare manifest image digest
 with every owned service's running image and health. A newer GitHub Release may
 still be building or awaiting the next ten-minute poll. Read publication and
 Komodo failure state before claiming success; do not rebuild the host checkout.
-
-### Legacy checkout mode: version diagnosis
-
-In legacy checkout mode, she reads her version off `nora/version.json`, baked by `scripts/build-image.sh`
-from `git describe --tags --match 'v[0-9]*'` (DEC-314). She posts nothing about
-a new version: the startup upgrade note was retired with DEC-314, and
-`version_announcements` is a retired table nothing reads. Read the stamp first:
-
-```bash
-docker exec nora /app/.venv/bin/python -c \
-  'import json; print(json.load(open("/app/nora/version.json"))["version"])'
-git -C ~/workspace/nora describe --tags --match 'v[0-9]*'
-```
-
-| what you see | what happened | what to do |
-|---|---|---|
-| no file | the image was built UNSTAMPED: a dirty tree, no release tag reachable, or a plain `docker build` | read the build log's refusal, then rebuild with `scripts/build-image.sh`. Unstamped is not an error state: she answers «I can't check» |
-| `vX.Y.Z-N-g<sha>` | the checkout is N commits past the release | nothing, if that is what is deployed. The release itself is `nora-release` |
-| an older `vX.Y.Z` than GitHub shows | the tag was not fetched when the image was built | `build-image.sh` fetches tags; a failed fetch warns and stamps from local tags. Fetch, then rebuild |
 
 ## 8c. Deferred delivery (`compute_jobs`)
 
@@ -1052,7 +907,7 @@ docker compose cp rustfs:/data "$BACKUP/rustfs"
 ```
 
 Check every command's exit code and inspect the archive and dump before resuming
-the installed deployment mode. Back up the external memory backend and sandbox
+Komodo deployment. Back up the external memory backend and sandbox
 workspace through their own procedures; neither is included in this Compose dump.
 A restore rehearsal on isolated storage is the verification that the set works.
 
@@ -1072,7 +927,7 @@ python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/n
 For an ordinary config rollback, keep the current OAuth rotating state; restoring
 an older chain can replay a spent token. Follow [credential recovery](configuration.md#secret-free-functional-readback-and-recovery).
 
-Resume through the installed deployment mode, then verify health, account linkage
+Resume through Komodo deployment, then verify health, account linkage
 and a permitted message. Preserve the complete `state/signal-cli/` directory;
 selecting individual account files can lose the device registration.
 
