@@ -474,8 +474,7 @@ async def _compose_dependencies(
     _platforms_policies = policies(
         allowlist=allowlist, cfg=cfg, discord_control=discord_control,
         discord_token=discord_token, registry=registry, metrics=metrics, engine=engine,
-        record=boot_config is not None,  # only the agent's audience is recorded
-        as_of=None if clock is wall_clock else clock,
+        record=boot_config is not None, as_of=None if clock is wall_clock else clock,
     )
     policy = _platforms_policies.policy
     presence_reader = _platforms_policies.presence_reader
