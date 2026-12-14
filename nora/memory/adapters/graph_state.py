@@ -1,11 +1,5 @@
-"""Whole-unit Cognitive Graph state reads for evaluation snapshots.
-
-The subject-facing retrieval surface is deliberately scoped and bounded. The
-cognition-loop evaluator needs the other cut: one unit's complete typed edge
-set and its admitted entity anchors, read from the graph's own tables so a
-before/after diff can name what changed. These reads expose no broad subject
-tool; callers hold the unit boundary explicitly.
-"""
+"""Read a unit's complete typed edges and admitted anchors for before/after evaluation. Callers
+explicitly hold the unit boundary. Subject retrieval remains bounded."""
 
 from __future__ import annotations
 
@@ -29,14 +23,8 @@ async def unit_edges(engine: AsyncEngine, *, unit: str) -> list[Mapping[str, Any
 
 
 async def entity_anchor_aliases(engine: AsyncEngine, *, unit: str) -> Mapping[str, str]:
-    """Casefolded names and aliases of admitted entities, to their graph id.
-
-    `design/cognition/graph.md` makes an entity the neutral anchor; canonical
-    identity, room, unit and Nora rows are pointer entities rather than a
-    separate anchor store. The graph's answer to the legacy alias question is
-    therefore the admitted entity row's `name` plus `aliases`, resolving to
-    that entity's graph id.
-    """
+    """Map casefolded names and aliases to admitted graph IDs. Canonical identities, rooms, units
+    and Nora use pointer entities so the same lookup covers every anchor."""
     row = ENTITY.c
     async with engine.connect() as conn:
         rows = await conn.execute(

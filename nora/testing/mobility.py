@@ -1,13 +1,5 @@
-"""In-memory MobilityStore. Passes tests/contract/test_mobility_store_contract_synthetic.py.
-
-The behavioural twin of `nora.infra.sql.mobility.SqlMobilityStore`, builds
-included: every row carries the build that wrote it, an instance is bound to
-one build (`scoped`) or reads the current one, and the Record events come back
-in the same canonical order (`EventPosition`) with the same filters.
-
-A fresh `FakeMobilityStore()` is bound to build 1, which is current — what a
-unit test of the fold wants without a build manager in the way.
-"""
+"""Match SQL build filtering and canonical EventPosition order. Scoped stores bind to one build and
+unbound reads follow the current build. Start on current build one for folds without a manager."""
 
 from __future__ import annotations
 
@@ -117,8 +109,6 @@ class FakeMobilityStore:
             raise RuntimeError("a write needs a build: use FakeMobilityStore.scoped(build_id)")
         return self._build_id
 
-    # -- readers --------------------------------------------------------------
-
     async def stays_for_subject(self, *, subject_id: str) -> list[Stay]:
         build = self._reading()
         return sorted(
@@ -165,8 +155,6 @@ class FakeMobilityStore:
     def rhythm_for(self, *, subject_id: str, place_id: int) -> dict[str, float | int] | None:
         row = self._t.rhythm.get((subject_id, place_id))
         return None if row is None or row[0] != self._reading() else row[1]
-
-    # -- the fold ---------------------------------------------------------------
 
     async def fold_state(self, *, subject_id: str) -> FoldState | None:
         return self._t.folds.get((self._bound(), subject_id))
@@ -222,8 +210,6 @@ class FakeMobilityStore:
         key = (self._bound(), subject_id)
         if key in self._t.folds:
             self._t.folds[key] = dataclasses.replace(self._t.folds[key], tags_sha256=tags_sha256)
-
-    # -- the derived rows ---------------------------------------------------------
 
     async def save_place(
         self, *, subject_id: str, circle_id: str, place_id: int | None,
@@ -332,8 +318,6 @@ class FakeMobilityStore:
             if b == build and t.subject_id == subject_id and t.started_ts in links:
                 self._t.trips[i] = (b, dataclasses.replace(t, corridor_id=links[t.started_ts]))
 
-    # -- seeding ------------------------------------------------------------------
-
     async def _seed_fix_for_test(self, **kw: Any) -> None:
         self._t.fixes.append(_SeededFix(**{k: v for k, v in kw.items() if k != "circle_id"}))
 
@@ -358,8 +342,7 @@ class FakeMobilityStore:
         return build
 
     async def _seed_trips_for_test(self, trips: list[Trip]) -> None:
-        """Trips in the bound build as a fold would have written them — for
-        a test of what trips add up to (corridors) without a fix stream."""
+        """Seed bound trips for corridor derivation without replaying fixes."""
         build = self._bound()
         self._t.trips.extend((build, dataclasses.replace(t, corridor_id=None)) for t in trips)
 

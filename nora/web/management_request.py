@@ -38,13 +38,8 @@ class _Request(BaseModel):
 def decode_management_request(
     raw: bytes, *, actor: Actor | None = None, operator_person: str | None = None,
 ) -> Operation:
-    """Interpret one JSON body using the closed domain operation vocabulary.
-
-    A body cannot select its authenticated actor, silently add fields to a
-    target/payload, or coerce strings/numbers into boolean permissions.
-    This validates the request, not the actor's current permission: the service
-    still revalidates authority, ownership and revisions at commitment.
-    """
+    """Reject actor selection, extra fields and boolean coercion. Decoding cannot establish live
+    permission, so revalidate authority, ownership and revisions at commitment."""
     try:
         if (actor is None) == (operator_person is None):
             raise ValueError("one authenticated invocation context is required")

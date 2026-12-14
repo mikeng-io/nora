@@ -1,16 +1,5 @@
-"""What Nora KNOWS when a case starts — written into her real stores.
-
-The seam this module covers is the *stores*: the data store, the state store
-and the fake store are things you configure BEHIND her. A case saying what she
-knows is stating INPUT. It is not substituting a collaborator: seeding fakes
-(`FakeRecordStore`, `InMemoryNoteStore`) into a
-hand-assembled pipeline would measure a graph nothing deploys. This writes the
-same rows into the SAME Postgres the subject was composed against, through the
-same store classes production runs, and then gets out of the way.
-
-Nothing here is reachable from the eval layer as a store. `know()` takes a
-`Subject` and returns `None`; there is no object to pass anywhere.
-"""
+"""Seed case inputs through production stores in the subject's own Postgres database. Injecting
+fakes would measure a different graph. Expose no store to the eval layer."""
 
 from __future__ import annotations
 
@@ -31,12 +20,9 @@ from nora.infra.sql.lessons import SqlLessonStore
 
 from .obtain import Subject
 
-#: The phone `SubjectSpec.identity`'s default maps to a person. A transcript
-#: line with no `name` speaks as this sender, so it resolves to a person the
-#: way a real member's line does; any OTHER name gets an unmapped sender, which
-#: is a member `identity.toml` does not know — also a real case, and the one
-#: that produces `person_name=None`.
 _HOUR_MS = 3_600_000
+# The default identity maps this sender to a person, so its lines resolve as a real member's do.
+# Any other name gets an unmapped sender: an unknown member, with person_name=None.
 _KNOWN_SENDER = "+852111"
 _KNOWN_PERSON = "miles_novak"
 _KNOWN_NAME = "Miles"
@@ -44,80 +30,36 @@ _KNOWN_NAME = "Miles"
 
 @dataclass(frozen=True, slots=True)
 class Message:
-    """One prior room message.
-
-    `row_id` and `at_ms` exist because some corpora CITE their own messages by
-    row id. A case that says "message 101" and a store that assigns ids by
-    insertion order are two different facts, and the second cannot be asserted
-    against.
-
-    `person` is separate from `name` for the reason `identity.toml` exists:
-    the display name is what the platform reports and the person id is who
-    that resolves to. A message from a member the identity does not know has a
-    name and no person — which is a real case, and the one that produces
-    `person_name=None`.
-    """
+    """Keep case citations and times independent of insertion order. Platform names differ from
+    resolved person IDs, so an unknown member can have a display name without a person."""
 
     body: str
-    #: The display name the platform reported. `None` is a REAL value, not a
-    #: missing one — `messages.sender_name` is nullable and a sealed-sender
-    #: Signal row carries no name at all. It is spelled here because
-    #: `sandbox.py` copies real rows, and mapping a nameless sender onto
-    #: "Unknown" would invent a display name the room never saw.
+    # None preserves a sealed sender's absent display name. A placeholder invents a name the room
+    # never saw.
     name: str | None = _KNOWN_NAME
     #: Who this speaker resolves to. `None` means the identity does not know
     #: them; `""` means "use the default for this name".
     person: str | None = ""
-    #: The case's own LABEL for this message, when it cites it elsewhere
-    #: (`must_cite`). It is not a database id and is never forced onto one: the
-    #: store assigns ids, and `know()` returns the mapping so a grader can
-    #: translate a citation into the row it actually landed on.
-    #:
-    #: Forcing it is not an option: a case that says "message 101" against a
-    #: store that assigned 1 would have to either raise, which makes the corpus
-    #: unrunnable, or renumber, which checks the citation against whatever
-    #: happened to land in that slot. Translating is the third.
+    # Translate case labels to assigned row IDs. Forcing numbering could reject valid corpora or
+    # check citations against unrelated rows.
     label: int | str | None = None
     #: When it was said. `None` spaces the window a minute apart ending one
     #: minute before `now_ms`, which is the default every corpus but this one
     #: relies on.
     at_ms: int | None = None
 
-    #: This row CARRIES AN ATTACHMENT she holds.
-    #:
-    #: A real `MediaBlob` rather than a flag on the row, because the store
-    #: serialises it through `nora.domain.media.media_json` and a hand-written
-    #: string would be a second copy of that format. The bytes are fictional;
-    #: what matters is that `media_join.enrich` has something to join and the
-    #: renderer does not drop the row as an empty body.
-    #:
-    #: A pin that compares only body and id cannot see this flag, so a case
-    #: named for stickers needs it set to actually carry any.
+    # Use a real MediaBlob so production serialization and joins retain otherwise empty sticker
+    # rows. A body and ID comparison alone cannot verify attachment presence.
     media: bool = False
 
-    #: HER OWN speech. Not `name="Nora"` — `nora.agent.prefill._speaker` reads
-    #: the FLAG, so a row merely named Nora renders as an ordinary member who
-    #: happens to be called that. A different input, and the wrong one.
-    #:
-    #: Needed by any case about "did she already say this". The matching flag
-    #: is on `nora.testing.fakes.transcript_rows`.
+    # Only the self flag marks her speech. A member named Nora is still a member.
     is_nora: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class NoteSeed:
-    """One note in her index, as the note tier's own fields.
-
-    `id` is `None` for a hand-authored seed (every existing test fixture) —
-    `know()` then lets `SqlNoteStore.create` assign one.
-    A seed built FROM a real snapshot (`nora.subject.sandbox._note_seed`)
-    states its SOURCE id here, and `know()` inserts the row under it
-    instead: a reminder seeded alongside keeps the SAME source `note_id` in
-    its payload (`_reminder_seed` copies `payload` verbatim), and
-    `evals.backbone`'s title -> id resolution is built from the source
-    snapshot too — so a fresh id would disagree with every reminder and every
-    resolution about what a note's id is.
-    """
+    """None delegates IDs to the store for authored seeds. Preserve snapshot IDs because copied
+    reminder payloads and title lookups still reference them."""
 
     title: str
     description: str
@@ -134,46 +76,25 @@ class NoteSeed:
 
 @dataclass(frozen=True, slots=True)
 class ReminderSeed:
-    """One reminder OUTSTANDING in the room, as the reminder tier's own fields.
-
-    Deliberately smaller than `domain.Reminder`: a seed states what a case can
-    know — who asked, what for, and when it comes due — and everything else is
-    the store's to assign or is fixed by the fact that the row is outstanding.
-    `state` is not a field because there is only one state a seeded row can be
-    in; `fired_at`/`outcome` are not fields for the same reason.
-
-    `due_in_seconds` is RELATIVE, like `standing_age_hours` and for the same
-    reason: an absolute instant written into a case goes stale every calendar
-    day, while «due in four hours» keeps meaning what it meant. A sandbox
-    seeded from a real snapshot passes the real offset it measured, so nothing
-    is rounded away there either.
-    """
+    """Seed only outstanding reminders so state and outcome need no overrides. Relative seconds
+    avoid stale dates and preserve exact offsets from snapshots."""
 
     text: str
-    #: Seconds from `now_ms` to `due_at`. NEGATIVE is legal and is the
-    #: interesting case: a row already overdue is exactly what the proactive
-    #: path fires on, and a seed that could not express one could not set that
-    #: path up at all.
+    # Seconds from now_ms. Negative values represent overdue rows for proactive firing.
     due_in_seconds: float
     #: Seconds from `now_ms` back to `created_at`. How long the room has been
     #: waiting on it, which is part of what a turn reads.
     created_seconds_ago: float = 0.0
     requester_person_id: str = _KNOWN_PERSON
-    #: `kind` names WHAT the row is (DEC-139): `"reminder"`, or `"proactive"`,
-    #: the row a proactive act fires.
+    # Distinguish requested reminders from rows fired by proactive acts.
     kind: str = "reminder"
     payload: Mapping[str, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Written:
-    """What `know()` laid down, and where it landed.
-
-    `now_ms` is the instant the caller must stamp the incoming line with.
-    `rows` maps each message's case-label to the id the store assigned, which
-    is what lets a corpus cite its own messages without the case and the
-    database having to agree on numbering.
-    """
+    """Stamp incoming messages with now_ms. Translate corpus labels through rows because database
+    numbering is independent."""
 
     now_ms: int
     rows: dict[int | str, int]
@@ -181,19 +102,8 @@ class Written:
 
 @dataclass(frozen=True, slots=True)
 class RoomSeed:
-    """One OTHER room of the same workspace, with what it knows.
-
-    A workspace-wide pass picks which of the workspace's rooms to stand in, so
-    a case about it names more than one room and keys its standing per room. A
-    single-room `Knowledge` cannot state that, and a pass given an empty
-    workspace finds nothing due, writes nothing, and answers `nothing_found` —
-    which grades as a PASS for every case expecting none.
-
-    `home` is the workspace's home room (`policy.toml`'s `home_room = true`):
-    the operator's opt-in, and the room a
-    workspace-keyed row fires into. Exactly one per workspace; two is a startup
-    error rather than a guess.
-    """
+    """Seed standing per workspace room so an empty workspace cannot falsely satisfy expected
+    silence. Exactly one operator-designated home receives workspace rows. Reject multiple homes."""
 
     conversation_id: str
     platform: str = "signal"
@@ -208,10 +118,7 @@ class RoomSeed:
 
 @dataclass(frozen=True, slots=True)
 class AccountSeed:
-    """One Character account as the revision it was: its `body`, and how old it
-    was at the instant (`<character>` and `<unit_culture>` both render an AGE,
-    so a copy written as "just now" would show the model a different block than
-    production did)."""
+    """Preserve revision age because both character and unit culture display it to the model."""
 
     body: str
     age_hours: float = 0.0
@@ -233,13 +140,8 @@ class Knowledge:
     #: standing. Empty for every single-room case, which is most of them.
     rooms: tuple[RoomSeed, ...] = ()
 
-    #: Seconds between consecutive messages, oldest first, ending one step
-    #: before `now_ms`.
-    #:
-    #: STATED rather than defaulted, because the rendered prompt shows an AGE
-    #: per row and the gate is asked whether the room has moved past something.
-    #: Different corpora want different steps (60s, 180s), so the ages the
-    #: labels were assigned against belong to the corpus, not the driver.
+    # Corpus-defined seconds between messages, oldest first, ending one step before now_ms.
+    # Displayed ages affect whether the room has moved on.
     spacing_seconds: int = 60
     notes: tuple[NoteSeed, ...] = field(default_factory=tuple)
 
@@ -263,22 +165,14 @@ class Knowledge:
     #: lessons written at the instant: the block renders no age.
     lessons: tuple[str, ...] = ()
 
-    #: Each listed person's account in the subject's unit, keyed by person id
-    #: (`character_key(unit, person_id)`), what `<character>` renders. A key
-    #: that is no listed person of the room renders nothing, so
-    #: `sandbox_from_snapshot` only ever fills the persons the room lists.
+    # Copy only listed people's unit accounts because character renders no other keys.
     characters: Mapping[str, AccountSeed] = field(default_factory=dict)
 
 
 def _speakers(
     transcript: tuple[Message, ...]
 ) -> dict[str | None, tuple[str, str | None]]:
-    """name -> (sender_id, person_id), stable within one case.
-
-    Source account ids are never copied: `Message` has no `sender_id` field.
-    These are initial synthetic ids; `know` substitutes a loaded roster account
-    for a known human so production's name projection can resolve the row.
-    """
+    """Never copy source accounts. Mint stable IDs and substitute roster IDs for known people."""
     out: dict[str | None, tuple[str, str | None]] = {}
     for msg in transcript:
         if msg.name in out:
@@ -291,9 +185,7 @@ def _speakers(
 
 
 def _sender_for(subject: Subject, platform: str, person: str) -> str:
-    """One id the roster maps `person` to on `platform` — refused by name when
-    there is none, because ingest would refuse the line and nothing would
-    raise."""
+    """Fail explicitly on missing roster IDs because ingest silently refuses unmapped senders."""
     ids = subject.deps.persons.platform_ids(platform, person)
     if not ids:
         raise ValueError(
@@ -313,18 +205,8 @@ async def arrive(
     person: str | None = None,
     media_blobs: tuple[MediaBlob, ...] = (),
 ) -> int:
-    """The line that ARRIVES — one untagged message from a member.
-
-    Separate from `know()` because it is a different fact: `know()` lays down
-    what she already had, `arrive()` is the thing she is answering. The eval
-    layer needs both and may import neither store directly, so both live here.
-
-    Untagged by construction: nothing here mentions her, which is what makes
-    the line untagged for a directly driven ambient case.
-
-    `person` is `deliver()`'s: WHO said it, as a `person_id` the roster
-    knows, with the sender id the roster maps to them on this platform.
-    """
+    """Append a fresh untagged roster message for ambient paths that bypass ingest. Keep arrival
+    separate from history so callers need no direct store access."""
     platform, conversation_id = room or subject.room
     person_id: str | None
     if person is not None:
@@ -359,33 +241,9 @@ async def deliver(
     person: str | None = None,
     mention: bool = False,
 ) -> None:
-    """Hand one message to `Dispatcher.on_message` — the deployment's own
-    inbound path, exactly as a platform adapter's `listen()` loop does.
-
-    NOT `arrive()` first: ingest's audit stage appends the row itself
-    (`nora/ingest/stages/audit.py`), so writing it here as well would put the
-    message in the transcript TWICE — once as history and once as itself — and
-    the turn would read a room that had said everything twice. `arrive()` is
-    for the paths that bypass ingest, which is why both exist.
-
-    `person` names WHO said it, as a `person_id` the subject's roster knows;
-    the sender id is then one the roster maps to that person on this platform,
-    so ingest admits the line the way it admits that member's own. A real
-    room's `policy.toml` names its members — `persons = ["miles_novak", ...]` —
-    and a line from a sender the roster cannot resolve is refused at ingest
-    with nothing raised. So an unknown `person` is refused HERE, by name, and
-    the default (`None`) keeps the synthetic `_KNOWN_SENDER` that
-    `_DEFAULT_IDENTITY` maps to `miles_novak`.
-
-    `mention` marks the line as @-mentioning her, STRUCTURALLY: Signal carries
-    a mention in a parallel array rather than in the body
-    (`NormalizedMessage.mentions`), and `MentionPolicy` matches that array
-    against the registry's `self_aliases()`. With the deployment's text
-    trigger off, a mention or a reply is how she is engaged at
-    all, so a case that expects a reply states one. Refused when the registry
-    answers to no id — a mention of nobody engages nothing and would read as
-    silence.
-    """
+    """Dispatch without preinsertion because ingest audits once. None selects the known synthetic
+    sender. Reject unmapped senders and empty mention targets so failed admission cannot resemble
+    silence. Signal engagement uses structural mentions or replies when text triggers are off."""
     platform, conversation_id = room or subject.room
     if person is not None:
         sender_id = _sender_for(subject, platform, person)
@@ -416,15 +274,8 @@ async def deliver(
 
 
 class Spawned:
-    """Every task the subject's graph spawns from the moment this is built,
-    including what those tasks spawn in turn: the turn a delivered line fired,
-    and nothing the graph was already carrying.
-
-    Wraps `spawn` on THIS subject's own `BackgroundTasks` instance (public
-    surface, the method production calls), so nothing is added to `nora.app`
-    and no other subject is touched.
-    `close()` puts it back.
-    """
+    """Track only this subject's new tasks and descendants by wrapping its background instance.
+    Restore spawn on close so other subjects and application code are unaffected."""
 
     def __init__(self, subject: Subject) -> None:
         self._background = subject.deps.background
@@ -451,22 +302,9 @@ def watch(subject: Subject) -> Spawned:
 async def settle(
     subject: Subject, *, spawned: Spawned, timeout_seconds: float = 180.0,
 ) -> bool:
-    """Wait until every turn the deployment SPAWNED for this case has
-    finished. `True` if it settled, `False` on timeout.
-
-    `Dispatcher.on_message` does not await the turn — it hands the request to
-    `BackgroundTasks.spawn` and returns, because a platform listen loop must not
-    block on one room. So an entry point that drives the deployment's real
-    inbound path has to wait for what that path fired.
-
-    **It waits on the TASKS the case spawned, not on a count.** A count of
-    `len(deps.background)` against a baseline breaks when a task the graph was
-    already carrying (such as the presence pre-flight) finishes mid-turn: the
-    count falls back to the baseline with the turn still running, and the turn
-    is torn down mid-model-call and graded as silence. Endless loops
-    composition spawns (`ComputeJobPoller`, the heartbeat) are not in
-    `spawned`, so they never hold this open.
-    """
+    """Dispatch returns early to keep listeners responsive. Wait on new tasks and descendants only,
+    returning false on timeout. Counts can fall to baseline mid-turn as prior tasks finish,
+    masking unfinished calls as silence."""
     try:
         deadline = asyncio.get_running_loop().time() + timeout_seconds
         while not all(t.done() for t in list(spawned.tasks)):
@@ -479,23 +317,8 @@ async def settle(
 
 
 def silent_failures(subject: Subject) -> float:
-    """`nora_silent_failures_total`, summed over every label set.
-
-    Production's OWN instrumentation for "she did not speak and it was not a
-    choice": `handler_error`, `invocation_timeout`, `no_send_call`,
-    `audit_write_failed`. An entry point reads it before and after a turn, and a
-    rise means the turn did not run — which must never be graded as silence.
-
-    Needed because the tag path gives its caller nothing else. `speak` returns
-    an outcome token and the gate returns a `source`; `Dispatcher.on_message`
-    returns `None` and swallows the turn into a background task, so without this
-    an unreachable provider produces "no rows, no error" — indistinguishable
-    from a deliberate silence, and scored as one.
-
-    Summed rather than read per-reason: the question here is "did anything go
-    wrong", and enumerating the reasons would put a list in the eval layer that
-    has to be kept in step with `nora/obs/metric_specs.py`.
-    """
+    """Compare total silent failures before and after dispatch because background errors resemble
+    deliberate silence. Sum across labels so newly added reasons count without a second registry."""
     return sum(
         v for key, v in subject.deps.metrics.snapshot().items()
         if key and key[0] == "nora_silent_failures_total"
@@ -509,21 +332,8 @@ async def heard(
     after_id: int = 0,
     limit: int = 200,
 ) -> tuple[tuple[str, str], ...]:
-    """What the ROOM HEARD since `after_id`: her own rows, as
-    `(body, delivery_status)`.
-
-    The observable is the audit ROW, not the wire. `nora/agent/guards.py`
-    appends her reply RECORD-FIRST — before any send, `delivery_status=PENDING`
-    — and a send that raises is caught there. So with no platform daemon in
-    front of a case the row is exactly what production would have written, and
-    the status says what the transport then did with it.
-
-    Both are returned because they must never collapse: *she said nothing* and
-    *the wire refused what she said* are different facts, and a suite that maps
-    the second onto the first grades a healthy Nora as silent. A well-formed
-    Signal send reaches the case-owned bridge, so the status reads `sent` as
-    production's does.
-    """
+    """Return own audit bodies and delivery states since the anchor. Records precede sends, so wire
+    failures and pending delivery must stay distinct from silence."""
     _, conversation_id = room or subject.room
     rows = await subject.deps.audit.recent(
         conversation_id=conversation_id, limit=limit,
@@ -553,26 +363,8 @@ async def know(
     now_ms: int | None = None,
     leave_room_for_arrival: bool = True,
 ) -> Written:
-    """Write `knowledge` into the subject's stores.
-
-    The returned instant is the one the caller must stamp the INCOMING line
-    with: the window is laid down ending one step before it, so the judged line
-    is strictly the newest row `recent`'s `(ts, id)` sort sees. Two independent
-    reads of the clock a few lines apart is how a judged line ends up sorting
-    above the window it is read against.
-
-    `leave_room_for_arrival=False` ends the window AT `now_ms` instead, for an
-    entry point where the window IS the input and nothing arrives after it —
-    the gate. It is not cosmetic: the prompt renders an AGE per row, and with
-    the step reserved anyway the newest line reads "3m ago" when it had in fact
-    just landed. The gate is asked whether the room has moved past something,
-    so the age of its last line is part of the question.
-
-    Ages, not absolute times, are what reach the model
-    (`nora.agent.prefill._age`), so the base has to be a REAL recent instant. A
-    frozen historical constant does not raise and does not fail a test; the age
-    it prints simply grows every calendar day nobody touches it.
-    """
+    """Stamp arrivals with the returned recent time to sort after the window and keep rendered ages
+    stable. Without an arrival end at now_ms so a fresh final line never appears one step older."""
     if now_ms is None:
         now_ms = int(datetime.now(UTC).timestamp() * 1000)
     platform, conversation_id = room or subject.room
@@ -610,11 +402,8 @@ async def know(
                 media_blobs=(
                     (
                         MediaBlob(
-                            # Deterministic, and NOT over the body: a row's
-                            # body in an f-string is what
-                            # tests/architecture/test_one_row_renders_one_line
-                            # exists to catch, and the room plus the index
-                            # already identify the row uniquely.
+                            # Room and index already identify the row without interpolating its
+                            # body.
                             sha256=hashlib.sha256(
                                 f'{conversation_id}:{i}'.encode()
                             ).hexdigest(),
@@ -646,10 +435,7 @@ async def know(
                 now_ms=now_ms,
                 leave_room_for_arrival=leave_room_for_arrival,
             )
-    # A second engine over the SAME database, not a second database: the
-    # composition root keeps its engine private and `Dependencies` does not
-    # name it. Reaching for a private to avoid a connection pool would be the
-    # trade the wrong way round.
+    # Use another engine on the same database because composition keeps its own engine private.
     engine = create_sql_engine(subject.database_url)
     try:
         if knowledge.reminders:

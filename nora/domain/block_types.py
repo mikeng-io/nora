@@ -268,6 +268,9 @@ BLOCK_TYPES: dict[str, BlockType] = {
     # -- what the group has left open ----------------------------------------
     _t(
         "notes",
+        # Reading first protects writes. For speech, the transcript overrides private summaries.
+        # Hide the apparatus but explicitly allow raising the subject so prohibitions do not
+        # silence useful replies or conflict with direct questions.
         "questions this group has left open, carried across every conversation "
         "in this unit, your own notes, in your own words, written by you "
         "for yourself: not anything this room said, and not a record of what "

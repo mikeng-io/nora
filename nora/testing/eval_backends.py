@@ -1,27 +1,7 @@
-"""Canned-data tool backends for the LIVE eval.
-
-The eval harness drives the REAL model through the real pipeline but, by default,
-wires NO tool backends — so `weather_read`, `web_search`, `place_read`, `route_search`,
-`transit_read` all answer `unavailable`. That is honest but it CONFOUNDS the routing
-gate: a tool that always fails drives fallback calls, so `[web_search →
-unavailable → place_read]` (she web-searched, it failed, she fell back) grades
-identically to `[place_read]` (she preferred the right tool). `NoSiblingLeakage`
-cannot tell a real leak from a fallback artifact.
-
-These deterministic canned providers return a fixed, well-formed `ok` result so
-each tool SUCCEEDS. With the backend up, a call into a sibling is a real routing
-choice, not a fallback — so the confound is gone and `NoSiblingLeakage` /
-`ConvergesInBudget` can be graded HARD for any journey whose tools are all backed
-(`BACKED_TOOLS`). They live in `nora.testing` because they are test doubles that
-satisfy the same `nora.domain.ports` protocols the production adapters do; the
-eval reaches them through `nora.app.eval_support.build_eval_tool_registry`.
-
-Deliberately NOT faked here: the presence stack (`location_read`, `place_list`),
-whose subset-gated roster/circle wiring is a separate, larger effort — those
-tools stay `unavailable` in the eval, so a journey that leaks into them keeps its
-leakage check advisory (its PATH check, "did she reach the right tool", is
-backend-independent and stays hard).
-"""
+"""Provide successful tool answers so fallback calls after outages cannot masquerade as routing
+choices. Require full required and sibling coverage before enforcing leakage and budget checks.
+Path checks remain independent of backend availability. Presence still needs matching roster and
+circle wiring."""
 
 from __future__ import annotations
 
@@ -31,13 +11,8 @@ from nora.domain.models import WeatherObservation
 from nora.domain.parking import NearbyParking, StreetParking
 from nora.domain.presence import PresenceFix, SavedPlace, WireState
 
-#: The tools these canned providers back — the set the per-journey gate checks a
-#: journey's (required + siblings) against before promoting its leakage/budget
-#: checks to hard. Kept in sync with what `build_eval_tool_registry` wires
-#: directly AND what the harness backs through the pipeline's `memory=` slot.
-#:
-#: A journey whose required or sibling set is in `BACKED_TOOLS` has its
-#: leakage/budget checks promoted to hard.
+# Keep this set aligned with registry and pipeline memory wiring. Check required tools and siblings
+# before making leakage and budget checks binding.
 BACKED_TOOLS = frozenset(
     {
         "weather_read", "web_search", "web_fetch", "place_read", "route_search", "transit_read",
@@ -77,14 +52,8 @@ class CannedWeatherProvider:
 
 
 class CannedParkingProvider:
-    """`nora.domain.ports.ParkingProvider` — a fixed vacancy, always `ok`.
-
-    ECHOES the asked name back: a provider that answers every query with a
-    fixed "Sai Kung" record makes the model distrust the result for a
-    different venue («時代廣場» → sees "Sai Kung" → re-searches to budget).
-    Echoing the name gives the model grounds to accept it, the same
-    self-terminating shape as the search provider's content.
-    """
+    """Echo the requested venue with fixed vacancy because an unrelated result makes the model
+    distrust the answer and repeat searches."""
 
     async def vacancy(self, *, name: str, strict: bool = False) -> dict[str, Any] | None:
         return {
@@ -92,10 +61,8 @@ class CannedParkingProvider:
             "name": name or "Sai Kung Government Offices Carpark",
             "vacancy": 30,
             "lastupdate": "2026-08-31 11:35:34",
-            # `opening_status`, NOT `status` — the real client never writes
-            # `status` because `parking_read` spreads this dict under its
-            # own `{"status": "ok", **data}` and a provider `status` would
-            # overwrite the contract's `ok` (nora/infra/parking/client.py).
+            # Use opening_status because spreading status into the result would overwrite the tool's
+            # ok verdict.
             "opening_status": "OPEN",
             "address": "Man Nin Street No 24, Sai Kung",
             # carpark_alt asks «泊車貴唔貴» — vacancy alone drove a follow-up
@@ -106,12 +73,8 @@ class CannedParkingProvider:
 
 
 class CannedStreetParkingProvider:
-    """`nora.domain.ports.StreetParkingProvider` — a fixed summary, always `ok`.
-
-    Completeness matters: a parking_search result that
-    omits the street row would look like "no streets", so return a real
-    summary with names the model can repeat.
-    """
+    """Include named streets with the summary because an omitted street row looks like an empty
+    result."""
 
     async def near(
         self, *, lat: float, lng: float, radius_m: float | None = None,
@@ -123,33 +86,12 @@ class CannedStreetParkingProvider:
 
 
 class CannedSearchProvider:
-    """`nora.domain.ports.SearchProvider` — one fixed ranked result, and one
-    fixed fetched page, always `ok`.
-
-    The `content` is deliberately written as a COMPLETE, authoritative-sounding
-    answer covering the common ask shapes (hours, rating, address, a direct
-    statement), NOT a vague snippet. A vague snippet makes the model re-search
-    up to its budget looking for the specific fact, which false-fails
-    `ConvergesInBudget` — a canned-data artifact, not a routing failure. A
-    complete-looking answer lets the model stop after one call, so the budget
-    check measures the model's behaviour, not the fake's unhelpfulness.
-
-    The content echoes the query, names a source and a timestamp, and answers
-    the SHAPE the query asks (hours vs rating vs vacancy). A single template
-    answering EVERY query with the same "daily 10:00-22:00... parking is
-    available now" text would not be believed against a LIVE-STATUS ask
-    ("而家仲有冇車位?") — no source, no timestamp, no query-specific numbers —
-    and the model would re-search to its budget, a canned-data artifact
-    exactly like the vague-snippet trap.
-    """
+    """Give complete query-specific answers so vague snippets and implausible templates cannot
+    exhaust the search budget and distort routing results."""
 
     async def search(self, *, query: str) -> dict[str, Any]:
-        # Echo the query so the result is visibly ABOUT it; name an authority
-        # ("Pacific Place official site") and a time (a "checked HH:MM HKT"
-        # stamp) so the model has grounds to accept it as a CURRENT answer
-        # instead of a template. The body answers the common live shapes at
-        # once — hours, rating AND a parking/vacancy sentence — so whatever the
-        # ask, one call plausibly settles it.
+        # Include the query, authoritative source and HKT timestamp so one response can establish
+        # current hours, rating or parking availability.
         return {
             "status": "ok",
             "results": [
@@ -169,10 +111,8 @@ class CannedSearchProvider:
         }
 
     async def fetch(self, *, url: str) -> dict[str, Any]:
-        # Same self-terminating shape as `search`: one complete-looking page so
-        # `web_fetch` backs `ConvergesInBudget` for a journey that opens a link.
-        # Keyed `text`, NOT `content` — the Strands envelope invariant (a dict
-        # with `status`+`content` passes through unwrapped and reads as empty).
+        # Return a complete page to avoid repeat calls. Use text because Strands passes status plus
+        # content through unwrapped and it reads as empty.
         return {
             "status": "ok",
             "url": url,
@@ -184,10 +124,7 @@ class CannedSearchProvider:
 
 
 class CannedRouteSource:
-    """The `route_search`/`place_read`/`parking_search` collaborator (`RouteClient`
-    shape) — canned dicts, written COMPLETE (see `CannedSearchProvider`) so
-    the model does not re-call looking for a missing field and blow
-    `ConvergesInBudget`."""
+    """Include complete route, place and parking fields so missing data cannot prompt retries."""
 
     def __init__(self) -> None:
         # The resolver seam `parking_search` uses to turn a named place into a
@@ -248,12 +185,8 @@ class CannedTransitSource:
 
 
 class CannedPresenceReader:
-    """`nora.agent.whereis.PresenceReader` — a fixed live fix + a saved «work»
-    place, so `location_read` and `place_list` answer `ok` in the eval instead of
-    `unavailable`. The R-31 subset gate is still enforced by the real
-    `resolvable_places`/`Whereis` code; `build_eval_tool_registry` sets up the
-    matching `Circle` and the harness the matching room so the gate PERMITS. This
-    reader returns the same canned data for any circle it is asked about."""
+    """Return the same fix and work place for any circle. Matching room and circle inputs let the
+    production subset guard decide access."""
 
     async def latest_fix(self, *, circle_id: str, person_id: str) -> PresenceFix | None:
         return PresenceFix(

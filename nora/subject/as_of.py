@@ -1,34 +1,7 @@
-"""A tag turn's blocks, rendered from a restore, against what the turn saw.
-
-The restore-equivalence gate: a recorded
-tag turn's blocks, rendered from a snapshot at its moment, equal the blocks
-its Langfuse trace recorded — memory and the Live blocks excepted, the
-transcript rendered through the media join as of T.
-
-This module is the comparison, used two ways:
-
-- **offline**, by `tests/integration/test_snapshot_renders_the_recorded_blocks.py`:
-  a turn's blocks are rendered at T on a seeded source (the recording), the
-  source moves on, and the same turn is rendered again on a sandbox seeded as
-  of T (`nora.subject.sandbox.sandbox_as_of`); every compared block must be
-  byte-identical;
-- **live**, by the operator, against a real trace: `scripts/
-  snapshot_block_equivalence.py` takes the block message a tag turn's
-  Langfuse generation recorded as its input, the
-  turn's system time, and the source (the eval clone), and runs the same
-  comparison. Its docstring is the procedure.
-
-What is excepted, by name, and why:
-
-- **memory** — `peer_card`, `peer_history`: an old recording read them from
-  a store with no chain to read backwards, so a restore cannot hold what they
-  said. Neither block
-  renders on the graph path (design/cognition/context.md's migration table);
-  the names stay so an old recording is excepted rather than extra.
-- **Live** — `tool_catalogue` (built from the tools admitted at the turn, not
-  from any store) and `presence` (her platform presence: transport health
-  read at turn start).
-"""
+"""Compare restored tag blocks byte for byte at turn time, including the historical media join.
+Exclude peer cards and history because older stores lack reversible history. Exclude the live
+catalogue and presence because admission and transport health are determined at turn start. Use
+the same comparison offline and against recorded traces."""
 
 from __future__ import annotations
 
@@ -63,10 +36,8 @@ LIVE_BLOCKS: frozenset[str] = frozenset({"tool_catalogue", "presence"})
 #: (so it cannot carry its own closing tag), its closing tag ends a line.
 _BLOCK = re.compile(
     r"^<([a-z_]+)([^\n>]*[^/\n>])?>\n(.*?)\n</\1>$", re.MULTILINE | re.DOTALL)
-#: A self-closed empty presentation (`<standing ... />`) is still a
-#: compared surface: its attributes carry the read's status, so a timed-out
-#: read (`status="unavailable"`) and a successful empty one differ in the
-#: text rather than both vanishing from the comparison.
+# Compare self-closing presentations too. Status distinguishes failed reads from successful empty
+# results.
 _PRESENTATION = re.compile(r"^<([a-z_]+)([^\n>]*?)\s*/>$", re.MULTILINE)
 _UNAVAILABLE = re.compile(r'\bstatus="unavailable"')
 _CAUSE = re.compile(r'\bcause="([^"]+)"')
@@ -99,17 +70,8 @@ async def render_tag_blocks(
     subject: Subject, *, message: NormalizedMessage, now: datetime,
     row_id: int | None = None, prepare_lexical_index: bool = False,
 ) -> dict[str, str]:
-    """The blocks a tag turn answering `message` would be handed, rendered by
-    the production assembler and renderer from `subject`'s stores at `now`.
-
-    `message` must already be in the subject's record (a tag turn reads a
-    window that ends with the tagging line), and `row_id` is its `messages.id`
-    — the live pass is handed the same anchor (`request.message_row_id`).
-    The roster is the recorded one: who SPOKE in this room inside the
-    restored window (`sandbox_roster.RecordedRoster`), the snapshot's
-    equivalent of the platform's live membership list. The tool catalogue is
-    not rendered — it is a Live block and compared by nobody.
-    """
+    """Render through production at the given time using recorded room speakers as roster. Anchor
+    the window on the already-stored tagging row as live turns do. Omit the live catalogue."""
     if prepare_lexical_index:
         import sqlalchemy as sa
 
@@ -157,11 +119,8 @@ async def render_tag_blocks(
 
 @dataclass(frozen=True, slots=True)
 class BlockDiff:
-    """What differs, block by block. Empty `differs`, `missing`, `extra` and
-    `unavailable` is the gate passing; `compared` is what it passed ON, so a
-    comparison of nothing cannot read as a pass. `unavailable` names blocks
-    whose own status says the read did not happen — an unavailable render is
-    a gate verdict of its own, never an equality and never an absence."""
+    """Require actual comparisons and no differences, missing, extra or unavailable blocks. An
+    unavailable read cannot prove equality or absence."""
 
     compared: tuple[str, ...]
     excepted: tuple[str, ...]

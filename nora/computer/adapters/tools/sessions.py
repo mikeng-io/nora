@@ -145,9 +145,8 @@ def _make_computer_session_list(deps):
                     "note": "I couldn't read my computer's task list just now. Say "
                     "so; don't guess what was done.",
                 }
-            # A running tmux job keeps an open session `active`. Unknown (the
-            # computer is down, tmux cannot be listed) is not «nothing running»:
-            # the status then rests on the audit activity alone, as said here. A
+            # Running tmux jobs keep sessions active. Unknown state leaves activity as the only
+            # evidence, never proof that nothing is running.
             state = await computer.state(scope=bound_computer_scope)
             running = anything_running(state)
             wanted = {
@@ -609,7 +608,7 @@ async def _web_browse__prepare(c):
         async def _action_record(
             *, name: str, ref: str = "", observation: int = 0, outcome: str = "", detail: str = ("")
         ) -> None:
-            """One durable row per page action the browse agent selected:"""
+            """Record one durable row per selected page action."""
             if c.computer_events is None:
                 return
             await c.computer_events.append(

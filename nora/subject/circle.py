@@ -87,13 +87,9 @@ async def seed_job(subject: Subject, overlay: CircleOverlay, *, person: str, now
             from nora.domain import audience as audience_names
             from nora.domain.models import ConversationTarget
             from nora.engagement.stages import deliver
-            # The one construction site every sender passes through (R-1b), so
-            # R-2/R-4/R-6/R-18 and the audit-first write still stand between
-            # the generated report and the wire — in this subject, the wire is
-            # what `obtain`'s `landed_signal_sends()` captures. The handle's
-            # guard half is never attached to a model here; `budgets` answers
-            # `message_cap`'s one message and `composer=None` is the stated
-            # eval decision (no roster, no preview fetcher).
+            # Use the shared guarded, audit-first sender so capture observes only approved sends. No
+            # model guard attachment or composer here. Budget one message without roster or preview
+            # fetching.
             deliverer = deliver.build(
                 store=subject.deps.audit,
                 adapter=subject.deps.registry.adapters[subject.room[0]],

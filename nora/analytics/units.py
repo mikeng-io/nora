@@ -1,20 +1,6 @@
-"""The unit rollups and the stimuli they raise.
-
-`UnitRollups.run` computes, for each unit, its co-locations, outings,
-daybooks, ties and responses from the Record at a watermark and the presence
-rollups of the same build below them — every row a pure function
-(`nora.domain.rollup`) of those inputs — and writes them diffed. It is the
-same code for an incremental run and a rebuild, and it computes every row of
-every unit on every run, so the rows at a watermark are one answer however
-the runs fell (`tests/integration/test_rollup_determinism.py`).
-
-It then records, for each person silent in every room for
-`deviation_silence_days` consecutive daybooks, a graph `absence` stimulus,
-raised ONLY when every source it rests on is proved healthy for the span: the
-collector polled the person's circles throughout (`polls_healthy`) and every
-platform of the unit's rooms was up throughout (`adapter_up`). Missing data
-from an outage is not absence of activity (R-27).
-"""
+"""Recompute every unit from the Record and same-build presence at one watermark so rebuilds agree
+with incremental runs. Raise absence after consecutive silent daybooks only if circle polls and
+all room platforms were healthy throughout. An outage cannot establish silence."""
 
 from __future__ import annotations
 
@@ -195,13 +181,7 @@ class UnitRollups:
         return UnitRun(unit=unit.unit, as_of_ms=as_of, changes=changes)
 
     async def _placed(self, outs: Sequence[Outing]) -> list[Outing]:
-        """Each outing with the district and city of the nearest cached
-        geocode within the co-location radius of its centre, the cache
-        `nora.analytics` already labels places from (it never calls a
-        geocoder). An outing at a saved place gets none: a saved place's
-        existence is itself secret (R-35), and the memory index would make
-        its area a hop away from it. Like a label, the area is the cache as
-        this run reads it, an input outside the Record's events."""
+        """Use nearby cached areas only; none at a saved place, whose existence is secret."""
         if self._areas is None:
             return list(outs)
         placed: list[Outing] = []
@@ -215,9 +195,7 @@ class UnitRollups:
         return placed
 
     async def _posted(self, members: Sequence[str], mark: RecordMark) -> SocialInput:
-        """`members`' social items and when their accounts were first observed,
-        under their subject (an item is recorded under any id the person has
-        held)."""
+        """Read social items and first observations by subject across all past and current IDs."""
         if self._social is None:
             return SocialInput()
         allowed = {p for p in members if self._access is None
@@ -237,8 +215,6 @@ class UnitRollups:
                         if self._subject_of[i.person_id] in allowed),
             observed_from=observed,
         )
-
-    # -- absences -------------------------------------------------------------
 
     async def _absences(
         self, unit: UnitRooms, *, members: Sequence[str], as_of: int, mark: RecordMark,
@@ -274,8 +250,7 @@ class UnitRollups:
     async def _healthy(
         self, deviation: Deviation, *, platforms: Sequence[str], through_ms: int,
     ) -> bool:
-        """Every source the silence rests on proved healthy for its span: the
-        person's presence polls and the unit's platforms («posted nothing»)."""
+        """Require healthy polls and platforms throughout the silence to rule out missing data."""
         scope = self._people.get(deviation.person_id)
         if scope is None or not scope.circles:
             return False

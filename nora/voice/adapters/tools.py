@@ -38,7 +38,7 @@ _MUSIC_REPORT: Mapping[str, str] = {
 
 
 def _music_result(outcome: MusicToolOutcome) -> dict[str, object]:
-    """Render a `MusicToolOutcome` into the model-facing tool result — only"""
+    """Render a music outcome for the model."""
     result: dict[str, object] = {"status": outcome.status}
     if outcome.title is not None:
         result["title"] = outcome.title
@@ -58,7 +58,7 @@ def _make__music_sender_ids(deps):
     room = deps.room
 
     def _music_sender_ids() -> frozenset[str]:
-        """The tagger's raw Discord ids — `MusicToolBridge.play`'s"""
+        """Resolve the tagger's Discord IDs for music playback."""
         tagger = room.tagger
         if tagger is None:
             return frozenset()
@@ -112,7 +112,7 @@ def _make_music_play(deps):
                 sender_ids=sender_ids,
                 query_or_url=query,
             )
-        except Exception:  # a tool never raises into the loop (R-5)
+        except Exception:  # A tool must not raise into the loop.
             log.exception("music_play failed")
             outcome = None
         if outcome is None:
@@ -121,9 +121,8 @@ def _make_music_play(deps):
         _record(metrics, "music_play", outcome.status)
         result = _music_result(outcome)
         if outcome.status == "ok":
-            # How to report a start (ADR 0015 §3), per `queued`: the system posts
-            # no «Now playing» line for a session started by request, so her reply
-            # is the only announcement, and «queued» must never be said as «now
+            # Her reply is the only announcement for a requested start. Distinguish queued music
+            # from playback.
             result["note"] = (
                 "Queued behind what is playing: say it is queued, not playing now."
                 if outcome.queued
@@ -156,7 +155,7 @@ def _make_music_read(deps):
             return dict(_MUSIC_OFF)
         try:
             outcome = await music.status(conversation_id=conversation_id)
-        except Exception:  # a tool never raises into the loop (R-5)
+        except Exception:  # A tool must not raise into the loop.
             log.exception("music_read failed")
             outcome = None
         if outcome is None:

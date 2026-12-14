@@ -63,13 +63,8 @@ class _SharedConnection:
 
 
 class FrozenReads:
-    """The engine-shaped surface `frozen_reads` hands to store readers.
-
-    Every `connect()`/`begin()` yields the same REPEATABLE READ
-    connection, so a writer that commits mid-measurement cannot land
-    between two of this cut's reads — effects, state and diff always
-    describe one database instant.
-    """
+    """Share one repeatable-read connection across effects, state and diff so a concurrent commit
+    cannot divide the measurement."""
 
     def __init__(self, conn: Any) -> None:
         self._conn = conn
@@ -86,14 +81,8 @@ class FrozenReads:
 
 @asynccontextmanager
 async def frozen_reads(engine: AsyncEngine) -> AsyncIterator[FrozenReads]:
-    """One stable measurement cut for every reader inside the block.
-
-    The transaction is REPEATABLE READ: a commit that lands between two
-    reads inside is absent from both. It is not READ ONLY — the effects
-    read claims its offered stimuli as it goes — but nothing in a cut
-    mutates semantic rows. Writers keep their own connections and
-    cadence: the cut is the reader's own snapshot, never a lock on them.
-    """
+    """Share a repeatable-read snapshot without locking out writers. It must allow stimulus claims
+    even though semantic rows stay unchanged."""
     async with engine.connect() as conn:
         conn = await conn.execution_options(isolation_level="REPEATABLE READ")
         async with conn.begin():
@@ -333,12 +322,8 @@ async def read_effects(engine: AsyncEngine | FrozenReads, *, since: EffectBounda
                        unit: str, events: list[dict[str, Any]],
                        rooms: tuple[tuple[str, str], ...],
                        profile_keys: tuple[str, ...]) -> dict[str, Any]:
-    """Read after owned work settles, retaining intermediate and terminal versions.
-
-    Inside `frozen_reads` this is one of several reads on the same cut —
-    a commit that lands while the measurement runs is absent from the
-    effects, the state and the diff alike.
-    """
+    """Read intermediate and terminal versions after owned work settles. Frozen reads exclude
+    concurrent commits from every part of the measurement."""
     effects = []
 
     async def read(conn: Any) -> Any:

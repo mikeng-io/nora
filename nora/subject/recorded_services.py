@@ -101,15 +101,8 @@ def _same(left: Any, right: Any) -> bool:
 
 
 class Playback:
-    """One open of a snapshot: fresh consumption state and the environment
-    unrecorded requests report to.
-
-    Positions live on the playback, never the snapshot, so two openings of
-    one `RecordedServices` consume independently. `bind` attaches the one
-    `IsolatedServices` the served apps run inside — the caller composes it,
-    which is what lets a journey merge the recording with its own real
-    routes.
-    """
+    """Keep cursors per opening so playbacks consume independently. Bind the caller's isolated
+    environment so journeys can mix real routes with recordings and report missing requests."""
 
     def __init__(self, data: dict[str, Any]) -> None:
         #: The declared config-path -> service-name map.
@@ -129,12 +122,8 @@ class Playback:
     def applications(
         self, *, before: Callable[[str, web.Application], None] | None = None
     ) -> dict[str, web.Application]:
-        """The recorded catch-all app per declared service, keyed by service name.
-
-        `before(service, app)` registers the caller's own routes ahead of the
-        recording's, so a composed world keeps its real seams — a recorded
-        row can never stand in for them.
-        """
+        """Register caller routes before recorded catch-alls so a recording can never replace a real
+        service boundary."""
         apps = {}
         for name, rows in self._services.items():
             app = web.Application()

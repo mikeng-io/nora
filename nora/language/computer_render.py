@@ -1,32 +1,7 @@
-"""`render_computer`: the `<computer>` block.
-
-A deterministic window, never a model's fold, over `ComputerView`:
-
-- open tasks: the `max_open_sessions` newest, then «+N more»;
-- lapsed tasks (expired within `lapsed_visible`): `max_lapsed_sessions`;
-- tmux sessions: `max_tmux`, newest first, running or idle;
-- processes the room's user owns (`nohup … &` jobs have no tmux session):
-  `max_processes`, newest first;
-- files changed within `recent_file_days`: `max_files`, newest first;
-- links the room made with `computer_export`: `max_links`, newest
-  first, each with the artifact_id that revises it under the same link;
-- recent commands: `max_runs`, the command cut to 80 characters, with its
-  exit code.
-
-**An age on EVERY line**, the «+N more» lines included: every judgement this
-block feeds turns on WHEN (is it still going, is it stale), and a line with
-no time cannot ground one (AGENTS.md, the spine).
-
-**A hard ceiling.** When the body's estimated tokens pass `max_tokens`, the
-OLDEST item lines go first, whatever their section, and one closing line
-says how many went and how recent the newest of them was. The estimate is
-deliberately high (an ASCII token per three characters, a token per other
-character), so a CJK-heavy objective cannot slip a block past its ceiling.
-
-Every line is collapsed to one line and escaped (`render_bullets`): an
-objective is a member's words and a command is a model's, and neither may
-forge a line.
-"""
+"""Render bounded newest-first computer activity including detached jobs and revision IDs. Age even
+overflow rows so staleness is observable. Drop oldest lines across sections first and report
+count and newest omitted age. Estimate CJK conservatively and escape collapsed lines so commands
+and objectives cannot forge entries."""
 
 from __future__ import annotations
 
@@ -113,11 +88,8 @@ def render_computer(view: ComputerView | None) -> ContextBlock | None:
                            min(s.session.expired_at or s.session.updated_at for s in rest),
                            now))
 
-    # The scoped runtime's queue and tabs ([computer.scoped]): live
-    # `computer_tasks` rows — the model reads `task <id8>` here as the `task`
-    # `web_browse`/`computer_capture`/`computer_cancel` take — then the
-    # task-owned tabs with their idle state. Both sections only render when
-    # the stores are wired (shared-VM keeps its old block).
+    # Show scoped tasks before their tabs when stores exist. The short task ID must match the
+    # browse, capture and cancel arguments.
     if view.tasks_unavailable:
         lines.append(_Line("queued tasks could not be read", None))
     if view.tasks is not None:

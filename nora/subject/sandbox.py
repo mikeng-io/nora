@@ -1,100 +1,7 @@
-"""The sandbox: a database of the case's own, holding what Nora ACTUALLY knew
-about a real room at a real moment, read from the deployment's clone.
-
-`knowledge.py` writes what a caller STATES; this writes what a room REALLY
-held. `nora.infra.sql.snapshot` reconstructs the second — transcript,
-standing, culture, notebook, at one historical instant — and this is the one
-place that turns that reconstruction into the shapes `know()` already writes.
-
-TWO DATABASES, AND WHICH IS WHICH.
-
-- **The source** is the deployment's clone (`nora_eval` on the deploy host:
-  `scripts/refresh_eval_clone.sh`), a copy of production taken by hand and
-  never written by anything here. It is read through
-  `create_readonly_sql_engine`, so a write is refused by the server rather
-  than promised away. Production itself is never opened: the clone is a
-  frozen copy, so the moment a case names denotes the same rows next month.
-- **The sandbox** is a database of this case's own, cloned from a blank
-  migrated template BESIDE the source (`sandbox_database`), and it is what
-  `SubjectSpec.database_url` points at. Everything the case seeds and
-  everything the turn writes lands there, under the REAL room's id, the
-  deployment's own `policy.toml` and `identity.toml`, and it is dropped when
-  the case ends.
-
-Isolation is by database, not by room: a database per case makes the real ids
-usable and the copied files verbatim.
-
-THE COPY IS AT THE MOMENT'S OWN CLOCK. Every seeded row keeps its real `ts`,
-the standing keeps its real `updated_at`, and the subject's clock is frozen
-at `before_ms` (`SubjectSpec.now`) — so a row that was four minutes old at
-the instant is four minutes old to the model, because the model's "now" IS
-the instant. Nothing is shifted.
-
-WHAT IS STILL NOT BYTE-IDENTICAL, each a stated limitation of the extraction:
-
-- **Source sender ids are never copied.** `Message` has no `sender_id` field.
-  Known human speakers use an account from the subject's loaded roster, so
-  production's platform-account name projection works. Unknown speakers and
-  Nora's own rows retain minted ids. `person_id` is copied to identify the
-  roster person; it is not itself the name projection's lookup key.
-- **Media is NOT reconstructed.** `snapshot.py` returns `messages.body` as
-  stored, which carries a handle (`[image a3f2c1]`) rather than a description;
-  `Message.media` would synthesise a `MediaBlob` with a DIFFERENT digest, so
-  the handle in the body would name a blob that is not the one attached.
-- **A note's loop state is whatever `snapshot.py` could recover.** `NoteSeed`
-  writes through `SqlNoteStore.create`, so every seeded note is freshly open.
-- **Reply threading is FLATTENED.** `TranscriptRow.quoted_ts` names which
-  earlier row a message replied to; `Message` has no quote field.
-- **Only four tiers are extracted** by this path. `sandbox_as_of` restores
-  every store as of T instead, row for row; the corpora
-  `evals.scenarios.FULL_RESTORE_CORPORA` names are seeded that way, and
-  `restored_room` hands their drive what this path's `Sandboxed` carries.
-  For every other corpus, reminders, note candidates and the
-  debounce/window state tables are EMPTY in the sandbox; extending
-  `snapshot.py` is how that closes.
-
-THE SOURCE AND THE TEMPLATE ARE BOTH SHARED, AND NEITHER MAY EVER BE
-MIGRATED BY A RUN. `nora_eval` (the source) and `nora_eval_blank` (the
-template `sandbox_database` clones every case from) are read by every session
-on the host, not just this run's. `command.upgrade(cfg, "head")` has to find
-the database's CURRENT revision in ITS OWN script directory to plan a path
-from it, so upgrading the shared template to a branch's head would make every
-other session's run (from a checkout that has never heard of that revision)
-fail at seeding with `Can't locate revision '0065_…'`. `_blank_template` is
-the ONLY place in this package that calls `run_migrations` on a shared, not
-per-case, name, and it guards it:
-
-- `_blank_template` upgrades the shared template ONLY the first time it
-  is ever created (nothing depends on it yet) or when it is already at this
-  process's own head (a no-op skipped entirely, not even attempted). Any
-  other relationship — this branch ahead OR behind what is already there —
-  is a DIVERGENCE, and the response is a throwaway PRIVATE copy
-  (`<template>_run_<nonce>`), cloned from the shared one at its own
-  untouched revision, migrated to this process's head, and dropped by
-  `close_private_blank_templates` when the run ends. The shared template is
-  never written to on that path.
-- The source is read-only by construction
-  (`create_readonly_sql_engine`/`default_transaction_read_only=on`), so it
-  cannot be migrated through this module at all — but it CAN be silently
-  misread: a branch whose migrations add a column `snapshot()` selects, run
-  against a source that predates that migration, fails deep in a query with
-  a message naming a column, not a reason. `refuse_if_source_diverges_from_head`
-  refuses before any case runs, but ONLY when the source is AHEAD of this
-  checkout's head (a revision `revision_is_known` does not recognize at all
-  — this repo's ONE linear alembic chain makes "known at all" the same fact
-  as "an ancestor of head"). A source BEHIND head runs — refusing there
-  would refuse nearly every ordinary run from master, since most migrations
-  add nothing `snapshot()` selects — and `nora.infra.sql.snapshot.
-  snapshot` is the second, fail-closed layer: a read that actually hits a
-  missing column or table there raises the SAME `SourceRevisionMismatchError`
-  (defined in `nora.infra.sql.migrations_runner`, the lower layer both
-  raisers share), naming both revisions.
-- `shared_database_versions`/`assert_shared_databases_unchanged` are the
-  independent, second check: recorded at run start and re-read at run end
-  (`evals.__main__.main`), they do not trust that the two rules above held —
-  they MEASURE the outcome, and ERROR loudly if either shared database's
-  alembic version moved.
-"""
+"""Read a frozen clone through a server-enforced read-only connection, never production. Disposable
+case databases retain real room IDs and policy. Freeze time to preserve displayed ages. Four-tier
+extraction flattens quotes, reopens notes and omits media because synthetic digests would
+disagree with handles. Use full restores for all restorable rows and IDs."""
 
 from __future__ import annotations
 
@@ -159,10 +66,8 @@ __all__ = [
 
 _HOUR_MS = 3_600_000
 
-#: The deploy host's ONE eval lock, shared by every session on the host. Read
-#: at call time, so a test can point it at its own file.
-# Separate from the documented outer /tmp/nora-eval.lock: taking that same
-# flock again inside its child process would refuse every wrapped run.
+# Resolve the shared host lock at call time for isolation. Reusing the outer wrapper's flock in its
+# child would reject every wrapped run.
 EVAL_HOST_LOCK = Path("/tmp/nora-eval-run.lock")  # noqa: S108 — one host-wide lock by design
 
 
@@ -172,11 +77,8 @@ class EvalLockHeldError(RuntimeError):
 
 @contextlib.contextmanager
 def eval_host_lock() -> Iterator[int]:
-    """Hold the host's exclusive eval lock for the block, and release it when
-    the block ends, by exception or not. It never waits: a run that finds the
-    lock taken is refused, because two runs initialise and migrate the shared
-    template and the source's reads only mean something one at a time.
-    """
+    """Acquire exclusively without waiting and always release on exit. Concurrent setup and source
+    reads against shared databases would invalidate measurements."""
     # ponytail: an advisory flock on one host; a second host has its own lock.
     fd = os.open(EVAL_HOST_LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
@@ -190,11 +92,8 @@ def eval_host_lock() -> Iterator[int]:
     finally:
         os.close(fd)  # closing the descriptor drops the flock
 
-#: Templates this process has already brought to the migration head, by URL.
-#: `run_migrations` on an at-head database is a brief advisory-lock round trip
-#: plus a version check — still cheap, but it is also one more session (two,
-#: while the lock connection is open) on a template that
-#: `CREATE DATABASE ... TEMPLATE` needs nobody else connected to.
+# Cache migrated URLs because even a no-op migration opens sessions that prevent Postgres template
+# cloning.
 _migrated: set[str] = set()
 
 
@@ -209,45 +108,18 @@ def _sibling(url: str, name: str) -> str:
     return make_url(url).set(database=name).render_as_string(hide_password=False)
 
 
-#: Private per-run copies `_blank_template` built because the SHARED
-#: `<source>_blank` diverged from this process's own migration head —
-#: `source_url -> the private database's name`. One per source per process:
-#: every case in this run reuses the SAME private copy (never re-created,
-#: never re-migrated per case) and it is dropped once, at run end, by
-#: `close_private_blank_templates`. `_migrated` gates re-entry into
-#: `_blank_template` for a given URL; this is what that re-entry returns.
-#:
+# Reuse one private copy per source for the whole run when the shared revision differs. Track it
+# separately so reentry returns the same name and cleanup drops it once.
 _private_blanks: dict[str, str] = dict()  # noqa: C408
 
 
 async def _blank_template(
     source_url: str, *, migrate_blank: Callable[[str], Awaitable[None]] | None = None,
 ) -> str:
-    """A migrated database beside the source, made once and reused — OR, if
-    this process's migration head differs from what the shared template
-    already holds, a PRIVATE copy this run alone uses and drops when it ends.
-
-    `<source>_blank` is SHARED: every session on the host reads and clones it
-    (`sandbox_database`), so nothing here may call `run_migrations` against
-    it except to ESTABLISH it the first time it is ever created — nothing
-    depends on it yet at that point. Once established, it is reused AS IS
-    when its revision already equals this process's own `head_revision()`
-    (no upgrade call at all). Anything else — this branch ahead of what is
-    there, or behind it — is a DIVERGENCE, and upgrading the SHARED database
-    is the hazard this function exists to end (module docstring): every OTHER
-    session's run, from an older head, would fail at seeding with
-    `Can't locate revision '0065_…'`.
-
-    So a divergence never touches the shared template. It clones a
-    throwaway PRIVATE copy (`<template>_run_<nonce>`) from the shared one AT
-    ITS OWN, UNMODIFIED revision, migrates THAT to this process's head, and
-    tracks it in `_private_blanks` for `close_private_blank_templates` to
-    drop when the run ends — the same shape `sandbox_database`'s own
-    per-case drop already uses, one level up (one copy per RUN, not per
-    case, because the migration chain is a cost worth paying once).
-    """
+    """Migrate only new or private templates. Other checkouts may not recognize our revision."""
     name = f"{make_url(source_url).database}_blank"
     url = _sibling(source_url, name)
+    # Reuse the run's copy across cases to pay migration costs only once.
     if url in _migrated:
         return _private_blanks.get(source_url, name)
 
@@ -277,16 +149,8 @@ async def _blank_template(
         _migrated.add(url)
         return name
 
-    # DIVERGED. Never call `run_migrations` on `url` (the shared name) from
-    # here on — build and migrate a private copy instead, and leave the
-    # shared template exactly as found.
-    #
-    # `new_run_id()` (not a bare `uuid4().hex`): the name CARRIES its own
-    # creation instant (`YYYYMMDDTHHMMSS-nonce`), which
-    # `sweep_stale_private_blank_templates` reads back to tell a killed
-    # run's leftover from another session's live one — Postgres's
-    # `pg_database` has no creation-timestamp column to read instead
-    # (unlike `pg_stat_activity`, which the sweep also checks).
+    # On divergence migrate only a private clone. Include creation time in its name so cleanup can
+    # distinguish abandoned copies because pg_database has no creation timestamp.
     private_name = f"{name}_run_{new_run_id()}"
     private_url = _sibling(source_url, private_name)
     admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
@@ -327,18 +191,8 @@ async def _migrate_new_blank(
 
 
 async def close_private_blank_templates() -> None:
-    """Drop every private per-run blank template `_blank_template` built
-    because the shared one diverged, and forget it — call ONCE, at run end
-    (`evals.__main__.main`'s `finally`), never per case: one private copy is
-    reused by every case in the run, unlike the per-case sandbox
-    `sandbox_database` already drops on its own.
-
-    Best-effort per database, the same shape `sandbox_database`'s own
-    cleanup already uses: one that fails to drop must not stop the others,
-    and a run's READING must never depend on its own cleanup succeeding.
-    Safe to call when `_blank_template` never diverged this process — a
-    no-op.
-    """
+    """Drop private templates once at run end because cases share them. Attempt every drop
+    independently so a cleanup failure neither stops the rest nor changes the measurement."""
     for source_url, private_name in list(_private_blanks.items()):
         admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
         quote = admin.dialect.identifier_preparer.quote_identifier
@@ -356,28 +210,15 @@ async def close_private_blank_templates() -> None:
         _migrated.discard(_sibling(source_url, f"{make_url(source_url).database}_blank"))
 
 
-#: How old a private blank template (`<blank>_run_<ts>-<nonce>`) must be
-#: before the startup sweep will even consider it: a single run's own
-#: private copy lives for the run, which is minutes to a few hours; six hours
-#: is far outside any run and inside a day, so another session's LIVE copy is
-#: never old enough to match.
+# Six hours exceeds ordinary run duration, protecting live private copies from startup cleanup.
 STALE_PRIVATE_BLANK_AFTER = timedelta(hours=6)
 
-#: `<anything>_run_YYYYMMDDTHHMMSS-hex` — `new_run_id()`'s own shape
-#: (`nora.subject.run_id.new_run_id`), read back by
-#: `_private_blank_created_at`. Anchored at the end (`$`): `_run_` cannot
-#: appear earlier by construction (`_blank_template` only ever appends this
-#: suffix once), but anchoring costs nothing and refuses to guess at a name
-#: shaped some other way.
+# Anchor the run ID suffix at the end to reject ambiguous database names.
 _PRIVATE_BLANK_RUN = re.compile(r"_run_(\d{8}T\d{6})-[0-9a-f]+$")
 
 
 def _private_blank_created_at(name: str) -> datetime | None:
-    """The instant `_blank_template` created `name`, read back from the name
-    itself — `None` for a name that does not carry `new_run_id`'s shape
-    (never guessed at; see `sweep_stale_private_blank_templates`, which
-    treats `None` as "too new to touch", the same as an age it cannot read).
-    """
+    """Parse creation time from the run suffix. None means unknown and unsafe to sweep."""
     match = _PRIVATE_BLANK_RUN.search(name)
     if match is None:
         return None
@@ -391,40 +232,9 @@ async def sweep_stale_private_blank_templates(
     source_url: str, *, older_than: timedelta = STALE_PRIVATE_BLANK_AFTER,
     now: datetime | None = None,
 ) -> tuple[str, ...]:
-    """Drop private blank templates (`_blank_template`'s own,
-    `<template>_run_<ts>-<nonce>`) a KILLED run left behind. Called once, at
-    run start (`evals.__main__.main`, before any case), so a
-    run that was `kill -9`'d (bypassing `close_private_blank_templates`'s
-    own `finally` entirely — see `evals.__main__._raise_on_sigterm` for the
-    ordinary `SIGTERM` case, which this sweep backstops) does not leak a
-    migrated database forever.
-
-    A candidate is dropped ONLY when BOTH hold:
-
-    - **it is older than `older_than`.** Read from the name itself
-      (`_private_blank_created_at`) — Postgres's `pg_database` carries no
-      creation timestamp to read instead. A name this cannot parse is
-      treated as too new, never as "unknown, sweep it anyway": a name this
-      sweep does not recognize is not this sweep's to guess about.
-    - **it holds no connection in `pg_stat_activity` right now.** A
-      currently-running session's own copy is either being created/migrated
-      (briefly) or about to be cloned FROM (`sandbox_database`'s own
-      `CREATE DATABASE ... TEMPLATE`, which itself needs zero connections on
-      the template — Postgres's own rule) — either way, a live connection is
-      the strongest signal "still in use", checked LAST and closest to the
-      drop so the window between checking and dropping is as small as
-      possible.
-
-    Neither check alone is safe: age alone could catch a run that has
-    genuinely not touched its template in a while but is still running
-    (unlikely within `older_than`, not impossible); a connection check alone
-    could pass on a genuinely dead copy that happens to be mid-clone by a
-    DIFFERENT run reusing the name after a restart (impossible in practice —
-    the nonce makes that a collision — but the age floor costs nothing and
-    removes the need to argue it). Best-effort per database, the same shape
-    `close_private_blank_templates` already uses: one that fails to drop
-    must not stop the sweep from trying the rest.
-    """
+    """Sweep abandoned templates at startup because hard kills bypass teardown. Require proven age
+    and no connections, checking activity last to minimize races; a live run's private template
+    has zero connections between clones. Continue after individual failures."""
     cutoff = (now or datetime.now(UTC)) - older_than
     blank = f"{make_url(source_url).database}_blank"
     pattern = f"{blank}_run_%"
@@ -456,14 +266,7 @@ async def sweep_stale_private_blank_templates(
 
 
 def _exists(url: str) -> bool:
-    """Whether the database `url` names exists on its server.
-
-    Checked via the maintenance database (`postgres`), never by connecting
-    to `url` itself and treating a connection failure as "not created yet" —
-    that would also swallow a real connectivity error and misreport it as
-    the benign case, which is the exact ERROR-read-as-PASS this module's
-    guards exist to refuse.
-    """
+    """Check through postgres because a failed direct connection cannot prove absence."""
     admin = sa.create_engine(sync_url_for(_maintenance(url)))
     try:
         with admin.connect() as conn:
@@ -490,11 +293,8 @@ class SharedDatabaseVersions:
 
 
 def shared_database_versions(source_url: str) -> SharedDatabaseVersions:
-    """A plain read of both shared databases' `alembic_version` — no lock,
-    no upgrade, nothing that could itself be the mutation this exists to
-    detect. `evals.__main__.main` calls this once at run start (the
-    baseline) and once at run end, through `assert_shared_databases_unchanged`.
-    """
+    """Read both shared Alembic versions at run boundaries without locking or upgrading so the probe
+    cannot cause a change."""
     blank_url = _sibling(source_url, f"{make_url(source_url).database}_blank")
     return SharedDatabaseVersions(
         source_rev=current_revision(source_url),
@@ -503,28 +303,15 @@ def shared_database_versions(source_url: str) -> SharedDatabaseVersions:
 
 
 class SharedDatabaseMutatedError(RuntimeError):
-    """A run's own end-of-run guard: `shared_database_versions` read a
-    DIFFERENT alembic version than it read at the start, for a database
-    that already existed then. Every path that could migrate a shared name
-    is refused earlier (`_blank_template`'s divergence branch never calls
-    `run_migrations` on the shared url; the source is read-only by
-    construction) — this does not trust that those held. It MEASURES the
-    outcome, independent of which code path ran, and it is never a PASS."""
+    """Report changes to existing shared database revisions independently of migration guards. Any
+    observed change fails the run."""
 
 
 def assert_shared_databases_unchanged(
     source_url: str, before: SharedDatabaseVersions,
 ) -> None:
-    """ERROR, loudly, if either shared database changed alembic version
-    since `before` was read.
-
-    The template's `blank_rev` moving from `None` to a real value is the one
-    allowed transition: that is `_blank_template` establishing the baseline
-    the FIRST time it is ever created, not a mutation of something another
-    session already depended on. Every other change — the source moving at
-    all, or an already-established template moving — is the hazard this
-    module exists to end.
-    """
+    """Reject any source or established template revision change. Only a template moving from None
+    to its initial baseline is safe because no other session depended on it."""
     after = shared_database_versions(source_url)
     problems: list[str] = []
     if after.source_rev != before.source_rev:
@@ -542,41 +329,12 @@ def assert_shared_databases_unchanged(
         )
 
 
-#: `SourceRevisionMismatchError` is defined in `nora.infra.sql.migrations_
-#: runner` (imported above), not here: `nora.infra.sql.snapshot.snapshot`
-#: raises the SAME type on its own fail-closed catch (a missing column/table
-#: mid-read), and `nora.infra.sql` is a LOWER layer than `nora.subject` — the
-#: error has to live at or below the layer that first needs to raise it.
-
-
+# Share SourceRevisionMismatchError with snapshot reads in the lower SQL layer so missing columns or
+# tables and preflight failures use the same type.
 def refuse_if_source_diverges_from_head(source_url: str) -> None:
-    """Refuse the run ONLY if the source clone is AHEAD of this checkout's
-    own migration head — a revision `revision_is_known` does not recognize
-    at all.
-
-    The source is read-only (`create_readonly_sql_engine`; Postgres refuses
-    any write at the session level), so this is about a MISREAD, not a
-    write: a query naming a column this branch's migration added, run
-    against a source that predates it, fails deep inside `snapshot()` with a
-    message that names a column, not a reason.
-
-    **A source BEHIND head is allowed to run.** This repo keeps ONE linear
-    alembic chain, so a revision this checkout recognizes at all —
-    `revision_is_known` — is by construction an ANCESTOR of head: the
-    source is behind or current, never on a separate branch. Refusing on
-    every routine deploy lag would refuse nearly every ordinary run from
-    master — most migrations (an index-only one, for instance) add nothing
-    `snapshot()`'s five reads name.
-    What a behind source cannot promise is that EVERY later migration was
-    that harmless, so `snapshot()` itself is the fail-closed second layer:
-    a read that actually hits a missing column or table there raises this
-    SAME error type, naming both revisions, instead of a bare "column does
-    not exist" deep inside a case.
-
-    A source with NO revision at all (`current_revision` reads `None` — an
-    unmigrated or unreadable database) is refused unconditionally: there is
-    nothing to call "behind" about a database with no history.
-    """
+    """Reject absent or unknown revisions. A linear chain makes known older revisions safe to try
+    because many changes leave reads intact. Snapshot raises the same error with both revisions
+    on missing tables or columns."""
     source_rev = current_revision(source_url)
     local_head = head_revision()
     if source_rev == local_head:
@@ -636,32 +394,7 @@ async def sandbox_database(
 def _collapse_duplicate_proactive_notes(
     reminders: Sequence[Reminder],
 ) -> tuple[Reminder, ...]:
-    """At most ONE open proactive reminder per note — reproducing what
-    production would hold AFTER migration 0064's own collapse
-    (`nora/infra/sql/migrations/versions/0064_proactive_open_note.py`).
-
-    Production HISTORY holds instants with TWO open proactive rows on one
-    note. `Snapshot.reminders` reconstructs the room AS IT WAS, so it still
-    carries both, and seeding both into the sandbox's own store — which
-    enforces the same `uq_reminders_proactive_open_note` production does —
-    raises
-    `DuplicateProactiveNoteError` on the second one. This collapses BEFORE
-    seeding, using 0064's OWN rule (its `_RESOLVE_DUPLICATES` — pending
-    before firing, then earliest `due_at`, then `created_at`, then `id`), so
-    the sandbox reproduces what production's own migration would have left
-    standing rather than an invented resolution.
-
-    Every `Snapshot.reminders` row is already normalized to `PENDING`
-    as-of the instant (`nora.infra.sql.snapshot._as_of_reminder`), so the
-    pending-before-firing key is always equal here — kept for fidelity to
-    0064's own rule rather than assumed away.
-
-    Non-proactive rows, and proactive rows naming NO note, are UNTOUCHED:
-    the constraint (and 0064's own collapse) only ever applies to
-    `kind = 'proactive' AND payload ->> 'note_id' IS NOT NULL`. Order is
-    preserved — the caller's own (`_reminders`' `created_at, id` — this
-    never reorders, only drops).
-    """
+    """Resolve duplicate open proactive notes before seeding to satisfy uniqueness."""
     def note_id(reminder: Reminder) -> str | None:
         if reminder.kind != "proactive":
             return None
@@ -675,12 +408,15 @@ def _collapse_duplicate_proactive_notes(
         if nid is not None:
             grouped.setdefault(nid, []).append(reminder)
 
+    # Match migration 0064 even though snapshots normalize to pending. Prefer pending over firing,
+    # then earliest due time, creation time and ID.
     def sort_key(reminder: Reminder) -> tuple[bool, datetime, datetime, object]:
         return (
             reminder.state == ReminderState.FIRING, reminder.due_at,
             reminder.created_at, reminder.id,
         )
 
+    # Filter in input order so unrelated reminders and rows without note IDs keep their positions.
     winners = {nid: min(rows, key=sort_key) for nid, rows in grouped.items()}
     return tuple(
         reminder for reminder in reminders
@@ -689,16 +425,11 @@ def _collapse_duplicate_proactive_notes(
 
 
 def as_knowledge(shot: Snapshot) -> Knowledge:
-    """A reconstruction, as the `Knowledge` that reproduces it AT ITS OWN
-    CLOCK.
-
-    PURE, and separate from the call that writes it, so the one property
-    worth testing — that nothing moves — is testable without a database.
-    Every `at_ms` is the row's real `ts`; the standing's age is how stale it
-    was at `shot.before_ms`, which is what `know()` turns back into the real
-    `updated_at` when it is handed `now_ms=shot.before_ms`.
-    """
+    """Reconstruct without database access. Preserve timestamps and derive standing age from the cut
+    so seeding at that instant restores the original update time."""
     return Knowledge(
+        # Never copy source accounts. Known people use loaded roster IDs for name projection. Others
+        # and Nora use minted IDs.
         transcript=tuple(
             Message(
                 # `messages.body` is nullable; `NormalizedMessage.body` is not.
@@ -706,15 +437,10 @@ def as_knowledge(shot: Snapshot) -> Knowledge:
                 # bodiless row already does in production.
                 body=row.body or "",
                 name=row.sender_name,
-                # THE REAL `person_id`, including its `None`. `Message.person`
-                # spells the two apart: `""` means "the default for this name"
-                # and `None` means the identity does not know this sender —
-                # which is what a null `person_id` on a real row means too.
+                # None preserves an unknown sender. An empty string would request the name's
+                # default.
                 person=row.person_id,
-                # The ORIGINAL row id, so `Written.rows` comes back as a map
-                # from the historical row to the copy. A case that cites "the
-                # message that started it" names the real id and gets the
-                # sandbox's.
+                # Translate historical citations to assigned sandbox IDs through the original label.
                 label=row.id,
                 at_ms=row.ts,
                 is_nora=row.is_nora,
@@ -745,14 +471,8 @@ def as_knowledge(shot: Snapshot) -> Knowledge:
         # `<lessons>` as the unit held them at the instant (L5).
         lessons=shot.lessons,
         notes=tuple(_note_seed(note, revision) for note, revision in shot.notes),
-        # OFFSETS measured against the instant itself, which is what keeps
-        # the copy at the moment's own clock: `know()` is handed
-        # `now_ms=shot.before_ms`, so `base + due_in_seconds` reproduces the
-        # real `due_at` exactly, and an overdue row stays overdue by the
-        # number of seconds it really was. COLLAPSED to one open proactive
-        # row per note FIRST (`_collapse_duplicate_proactive_notes`):
-        # production history can hold two, and seeding both would hit
-        # `uq_reminders_proactive_open_note` on the second.
+        # Measure offsets at the cut to preserve exact overdue seconds. Collapse duplicate open
+        # proactive notes first because history can violate current uniqueness.
         reminders=tuple(
             _reminder_seed(r, before_ms=shot.before_ms)
             for r in _collapse_duplicate_proactive_notes(shot.reminders)
@@ -768,22 +488,14 @@ def _account_seed(account: CultureRevision, *, before_ms: int) -> AccountSeed:
 
 
 def _reminder_seed(reminder: Reminder, *, before_ms: int) -> ReminderSeed:
-    """One outstanding reminder as the seed that reproduces it.
-
-    `state`, `fired_at` and `outcome` are not carried because `_reminders`
-    already established them: everything in `Snapshot.reminders` was
-    outstanding at the instant, so all three have one value and `ReminderSeed`
-    has no field to get them wrong in.
-
-    The requester IS copied. It is an `identity.toml` handle rather than an
-    account — the same reason `person_id` is copied on a transcript row — and
-    it is the key the proactive path reads to decide whose request this was.
-    """
+    """Seed only outstanding reminders, whose state, firing time and outcome are fixed."""
     instant = datetime.fromtimestamp(before_ms / 1000, tz=UTC)
     return ReminderSeed(
         text=reminder.text,
         due_in_seconds=(reminder.due_at - instant).total_seconds(),
         created_seconds_ago=(instant - reminder.created_at).total_seconds(),
+        # Preserve the requester identity handle because proactive work uses it to attribute the
+        # request.
         requester_person_id=reminder.requester_person_id,
         kind=reminder.kind,
         payload=reminder.payload,
@@ -791,19 +503,7 @@ def _reminder_seed(reminder: Reminder, *, before_ms: int) -> ReminderSeed:
 
 
 def _note_seed(note: Note, revision: NoteRevision) -> NoteSeed:
-    """One `(Note, NoteRevision)` pair as the seed that reproduces it.
-
-    **The anchor goes across whole**: `anchor_date` and `anchor_entity_ids`
-    both, so a note anchored by entity ids alone seeds like any other instead
-    of being refused.
-
-    **`id=note.id` — the SOURCE's own id, not left for `know()` to assign.**
-    A reminder seeded alongside keeps this SAME id in
-    its payload's `note_id` (`_reminder_seed` copies `payload` verbatim), and
-    letting `know()` assign the sandbox note a fresh one (`NoteSeed.id`'s own
-    docstring) would leave nothing in the sandbox agreeing on what a note's id
-    even was.
-    """
+    """Keep the source note ID because reminder payloads still refer to it."""
     return NoteSeed(
         id=note.id,
         title=note.title,
@@ -811,6 +511,7 @@ def _note_seed(note: Note, revision: NoteRevision) -> NoteSeed:
         body=revision.body,
         uncertainty=note.uncertainty,
         closing_condition=note.closing_condition,
+        # Carry both anchor forms so notes with only entity IDs remain valid.
         anchor_date=note.anchor_date,
         anchor_entity_ids=tuple(note.anchor_entity_ids),
     )
@@ -825,13 +526,8 @@ class Sandboxed:
     now_ms: int
     #: Historical row id -> the id the sandbox's store assigned the copy.
     rows: dict[int | str, int]
-    #: The window she was seeded with, oldest first, ONE RENDERED MESSAGE PER
-    #: ITEM — the SOURCE a judge grades grounding against (`evals.backbone`).
-    #: Each item is the `<m>` element she was shown for that row, speaker and
-    #: all (`judge_source`), so `"\n".join(transcript)` is her
-    #: `<group_transcript>` body byte for byte; one BODY per line would hand a
-    #: judge told to fail any unlinked attribution a source that links nobody to
-    #: anything.
+    # Preserve one rendered message per row, oldest first, including speaker attribution. Bare
+    # bodies would give the judge no evidence linking words to people.
     transcript: tuple[str, ...]
 
 
@@ -849,26 +545,9 @@ def judge_source(
     display_name: str,
     now: datetime,
 ) -> tuple[str, ...]:
-    """The window as SHE was shown it, one `<m>` element per row — what a
-    judge verifies «X said Y» against.
-
-    PRODUCTION'S OWN NAMING AND RENDERER, not a format of the eval layer's:
-    `Persons.name_transcript` is the projection both context assemblers run
-    (DEC-80), and `render_transcript` is the body of `<transcript>`. So
-    a member is called what the prompt calls them, her own rows are under her
-    configured `display_name` — the flag decides, never a name — and a sender
-    the identity does not know falls back to the self-set profile name and
-    then to «unknown». No account id is ever rendered: the judge is a
-    third-party model call and R-18 applies to it as to her.
-
-    `rows` are the SANDBOX's rows, read back after seeding — not the source's.
-    The sandbox uses its loaded roster for known humans (see the module
-    docstring); projecting the source's rows instead could still name somebody
-    the model was never shown.
-
-    Fails closed on a split that does not come back one element per row,
-    rather than handing the judge a source whose lines have shifted speakers.
-    """
+    """Render sandbox rows because source IDs can yield different names. Use the self flag for
+    Nora's configured name and profile then unknown for unmapped speakers. Never expose account
+    IDs to judges. Refuse split rows to prevent shifted attribution."""
     named = persons.name_transcript(rows, platform=platform)
     rendered = render_transcript(named, display_name=display_name, now=now)
     elements = tuple(_NEXT_MESSAGE.split(rendered)) if rendered else ()
@@ -888,33 +567,9 @@ async def sandbox_from_snapshot(
     revocation_authority_url: str | None = None,
     leave_room_for_arrival: bool = True,
 ) -> Sandboxed:
-    """Seed the subject's sandbox with what Nora knew about ITS OWN room —
-    the real one it was composed for — at `before_ms`, read from the source.
-
-    The room, its culture key and its unit are the SUBJECT'S: `obtain()`
-    resolved them from the deployment's own policy entry, so there is nothing
-    for a case to state and nothing for it to get wrong. `snapshot()` still
-    refuses to derive the two keys from the database, and it still does not
-    have to — they come from the policy, which is where production reads
-    them.
-
-    Refusals, each an ERROR rather than an empty room:
-
-    - `source_url` naming the subject's own database. Reading the room out
-      of the store it is about to be written into would seed the copy on top
-      of itself.
-    - a subject whose clock is not frozen at `before_ms`. Ages are what
-      reach the model, and a window seeded at the moment's clock but read at
-      another is a room that never existed.
-    - a reconstruction with an EMPTY transcript. A room that had said
-      nothing by `before_ms` is not a moment a case can be about, and it is
-      also exactly what a mistyped id or a moment before the room's first
-      row reads as.
-
-    `leave_room_for_arrival` is `know()`'s own, forwarded: with every row
-    carrying its real `ts` the reserved step is unused, but the flag still
-    documents whether a line follows the window.
-    """
+    """Use policy-derived keys and a frozen clock to preserve ages. Reject self-copy and empty
+    windows because wrong room IDs or cuts can look empty. Real timestamps make the reserved
+    arrival step informational."""
     if make_url(source_url).database == make_url(subject.database_url).database:
         raise ValueError(
             "source_url names the subject's own database "
@@ -990,30 +645,9 @@ async def restored_room(
     before_ms: int,
     revocation_authority_url: str | None = None,
 ) -> Sandboxed:
-    """What the drive needs from a sandbox `sandbox_as_of` already filled.
-
-    The FULL-RESTORE sibling of `sandbox_from_snapshot`: that one writes one
-    room's four tiers through the stores and returns the row map it built;
-    this one writes nothing, because `snapshot_at.seed` copied every
-    restorable store as of the instant, row for row WITH ITS OWN IDS, before
-    the subject was composed. So the row map is the identity, and that is
-    VERIFIED here rather than assumed: the room's message ids in the sandbox
-    must be exactly the ids the source's own as-of read
-    (`nora.infra.sql.history.message_ids_as_of`) holds for that room at the instant. A
-    restore that renumbered, dropped or added a row refuses the case.
-
-    Refusals, each an ERROR rather than an empty room, the same three
-    `sandbox_from_snapshot` makes: a source that names the subject's own
-    database, a subject whose clock is not frozen at `before_ms`, and a room
-    that held no row at the instant.
-
-    `transcript` is built exactly as `sandbox_from_snapshot` builds it: the
-    room's rows read back through the store her turn reads, joined through the
-    media join (`path="judge_source"`), named and rendered by
-    `judge_source`. Here the join has the restored `media_json` and
-    `media_objects` to work with, so an image row carries its stored reading
-    instead of a bare handle.
-    """
+    """Verify the nonempty source IDs exactly after full restore without rewriting rows. Reject
+    self-copy and clock drift. Join restored media through the turn's store so judges see
+    readings alongside messages."""
     if make_url(source_url).database == make_url(subject.database_url).database:
         raise ValueError(
             "source_url names the subject's own database "
@@ -1083,15 +717,8 @@ async def restored_room(
 
 
 async def seed_documents(subject: Subject, case_name: str, specs: Sequence[dict[str, Any]]) -> None:
-    """Put the documents a case names into the subject's own room.
-
-    The production source holds none, so a case about revising a document has to make
-    the document it revises. Each spec is `{id, title, body}`: a one-paragraph Page,
-    checked by the same `check_document` a publish goes through and stored as revision 1
-    in the subject's room, where `<documents>` (and `document_read`) find it. It REFUSES
-    a subject whose config has `[documents]` off: the block and both tools would be
-    absent, and the case would read as a model failure.
-    """
+    """Seed checked one-paragraph documents at revision one because the source has none. Refuse
+    disabled documents so missing tools cannot look like model failure."""
     if not specs:
         return
     if not subject.cfg.documents.enabled:

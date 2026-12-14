@@ -1,16 +1,6 @@
-"""`FakeSocialSource`: an in-memory `SocialSource`, held to the same answers as
-`nora.infra.social.instagram_source.InstagramSocialSource` by
-`tests/contract/test_social_source_contract.py`.
-
-It answers the way the bridge does rather than the same way every time: an
-account it holds nothing for is `not_found` on every read, a checkpointed
-session is `halt` on every read and unhealthy, and each scripted answer
-(a value or a `Failed`) is returned for its own account or item only. A
-listing pages like the bridge's: `pages` holds each account's first page and
-`after` the page each cursor names, and a cursor it holds nothing for is
-`not_found`. `calls` records `(read, id)` for every call and `cursors` the
-cursor of every list read, so a test can count what reached the network.
-"""
+"""Scope scripted answers to each account or item. Unknown accounts and cursors miss. A checkpoint
+halts all reads and marks the service unhealthy. Record each paginated request and cursor to
+verify network use."""
 
 from __future__ import annotations
 

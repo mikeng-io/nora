@@ -27,12 +27,8 @@ KINDS = (OBJECTIVE_KIND, SKILL_KIND)
 
 CHANGE_POLICIES = ("operator-only", "agent-may-edit")
 
-# Deliberately NOT the doctrine's `_REQUIRED`. `order` has no meaning where
-# there is one doctrine and the objectives are selected by name rather than
-# concatenated; `authority_above`/`authority_below` describe a precedence
-# between doctrine sections that has no analogue here; and `not_here` is a
-# boundary statement the doctrine's gates read. Requiring a field no gate reads
-# and no assembly renders is how a frontmatter block turns into ceremony.
+# Objectives are selected by name, so section order and relative authority have no meaning. Only
+# doctrine checks boundary statements.
 REQUIRED = ("name", "kind", "version", "applies_to", "description", "change_policy")
 
 _OBJECTIVES_SUBDIR = "objectives"
@@ -69,16 +65,8 @@ class InstructionSet:
 
 @dataclass(frozen=True)
 class DreamerSkill:
-    """A skill the Cognition session injects after its instruction, per agenda
-    tool surface (`SessionGuidance`).
-
-    `instructions` is exactly the text injected (the body, its leading and
-    trailing blank lines dropped) and `sha256` is over exactly that, so the
-    value a session row records in `skill_versions` names what the model read;
-    the skill's `name` is the key it is recorded under and the heading it is
-    injected beneath, so the pair names the whole injected part. The file
-    itself is one of the corpus's files, so each load of it is also kept,
-    content-addressed, in `revision_blob` (`nora.app.revisions`)."""
+    """Inject after session instructions under the skill name. Hash the exact body after trimming
+    blank lines so session versions identify what the model read. Archive each load by content."""
 
     name: str
     instructions: str
@@ -143,13 +131,7 @@ class DreamerInstructions:
         return instructions
 
     def objective_body(self, name: str) -> str:
-        """One objective's body, exactly as it is on disk.
-
-        The seam the two observers hold (their `_ObjectiveSource` duck-type): a
-        SOURCE rather than a string, because the text hot-reloads and an
-        observer must re-read it per tick rather than capture it at
-        construction.
-        """
+        """Return the exact on-disk body. Observers reread per tick so live edits take effect."""
         return self._objective(self._current(), name).body
 
     def _objective(self, corpus: _Corpus, name: str) -> ParsedDocument:
@@ -205,8 +187,7 @@ class DreamerInstructions:
         )
 
     def _named(self, subdir: str, kind: str) -> dict[str, ParsedDocument]:
-        """Every file of one kind in its own directory, by name; an absent
-        directory is none of them."""
+        """Index files by name, treating an absent directory as empty."""
         out: dict[str, ParsedDocument] = {}
         for path in sorted((self._dir / subdir).glob("*.md")):
             parsed = self._parse(path, expected_kind=kind)

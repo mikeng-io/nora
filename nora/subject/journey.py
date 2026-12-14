@@ -1,16 +1,6 @@
-"""Drive the composed subject's real `App` over generated or declared input.
-
-A complete live-clock journey: real bridge ingress and admission, the
-deployment's own scheduling timers waking Cognition, fire and delivery,
-then a later correction through the same ingress — never a forced wake
-and never a constructed session. A version-2 input step may instead
-declare a production `Envelope` verbatim (`declared_envelope`,
-`ingress_declared`): its actor, source identity and clock cross the same
-producer and admission unsubstituted. The driver owns the `App`'s
-lifecycle and the SQL-visible completion signals only; the generated
-world the model and services come from belongs to the case-owned
-environment.
-"""
+"""Drive the real App through bridge admission, scheduled wakes, delivery and correction on a live
+clock. Preserve declared actors, sources and clocks. The driver owns lifecycle and SQL completion
+signals while cases own external models and services."""
 
 from __future__ import annotations
 
@@ -82,12 +72,8 @@ def message_envelope(
     subject: Any, reader: Any, sender: PersonRef, text: str, *, mention: bool,
     event_id: str, stamp: int,
 ) -> Envelope:
-    """A resolved sender's message as the platform would journal it, at `stamp`.
-
-    Built for `ingress_declared`, never for the generated `envelope()` above:
-    sender, mention and clock are the case's own. The caller holds the
-    stimulus span current, so the carrier parents the bridge's spans to it.
-    """
+    """Journal a declared case's sender, mentions and clock. Keep the stimulus span current so the
+    carrier parents bridge spans to it."""
     platform, room = subject.room
     ids = subject.deps.persons.platform_ids(platform, sender.person_id)
     if not ids:
@@ -111,16 +97,8 @@ def message_envelope(
 
 
 def declared_envelope(fields: Any) -> Envelope:
-    """The production `Envelope` a version-2 input step declares, or a
-    `ValueError` naming why it cannot be one.
-
-    The declaration is comprehended once into the production type:
-    `Envelope.from_fields` accepts the wire shape, `message_from_dict`
-    rehydrates the carried utterance, and the outer identity must not
-    contradict what the message and the canonical `source_key` say. The
-    causes are fixed strings — a refused declaration never leaks its
-    private values into the plan error.
-    """
+    """Decode once into a production envelope and check utterance and canonical source identity
+    against it. Use fixed refusal causes so private values never reach plan errors."""
     if not isinstance(fields, dict):
         raise ValueError("a declared journey input is not an envelope object")
     allowed = set(Envelope.__dataclass_fields__) | {"v"}
@@ -163,12 +141,8 @@ def declared_envelope(fields: Any) -> Envelope:
 
 
 def declared_source(declared: Envelope) -> dict[str, Any]:
-    """The actor/source/clock facts a declared input binds downstream.
-
-    The judge digests and the frozen identity compare both read this
-    projection: the same text from a different actor, event, room or
-    source instant is a different input, never equal body text.
-    """
+    """Share actor, event, room and clock identity across judge digests and frozen comparisons.
+    Equal text alone cannot identify input."""
     message = message_from_dict(declared.message or {})
     return {
         "platform": declared.platform,
@@ -189,10 +163,8 @@ def declared_source(declared: Envelope) -> dict[str, Any]:
 
 
 async def settled_event(engine: Any, canonical: Any, task: asyncio.Task) -> tuple[Any, Any]:
-    """The bridge event plus its work rows once admission settles — every
-    `failed_retained`/`uncertain` state is an error, never a wait-through.
-    A durable `turn` work runs a real model call and send before its row
-    settles, so the bound is the slow path's, not ingest's."""
+    """Return the event and settled work. Retained failures and uncertainty are errors. Allow time
+    for a real model call and send because turn work settles after both."""
     async with asyncio.timeout(60):
         while True:
             async with engine.connect() as conn:
@@ -269,11 +241,8 @@ class JourneyDriver:
 
     async def ingress(self, body: str, *, event_id: str,
                       tagged: bool = False) -> tuple[Envelope, Any, Any]:
-        """One generated line through real bridge ingress: the envelope
-        plus the admission event and work rows it settled to — the turn's
-        own settlement, never an inferred one. `tagged` carries the
-        generated-self mention so the admission's own engage decision
-        produces a turn work."""
+        """Send generated input through the bridge and return its own admission evidence. Mention
+        the generated self so admission decides engagement."""
         reader = self.runtime.readers[0]
         _, room = self.subject.room
         timestamp = self.semantic_now_ms()
@@ -301,12 +270,9 @@ class JourneyDriver:
         return reader
 
     async def ingress_declared(self, declared: Envelope) -> tuple[Envelope, Any, Any]:
-        """One declared production envelope through the same ingress: the
-        reader that owns its (platform, account) stream, the journaled
-        producer and the real admission settlement — its declared actor,
-        identity and sent/received/queued clock cross unsubstituted. An
-        admission that declined the input returns its event with
-        `outcome == DECLINED_AT_ADMISSION`; any other state raises."""
+        """Use the owning platform and account stream. Preserve declared actor, identity and sent,
+        received and queued times through admission. Return explicit declines and raise on
+        unexpected states."""
         reader = self._declared_reader(declared)
         producer = StreamProducer(self.runtime.redis, reader.stream)
         _, canonical = await producer.enqueue(declared)
@@ -347,16 +313,9 @@ class JourneyDriver:
 
     async def wait_turn_settled(self, turn: dict[str, Any] | None, *,
                                 seconds: float) -> list[Any]:
-        """The actions owned by this admission turn work, settled.
-
-        Ownership is the durable `w-<work.id>` authority the turn itself
-        carried; never a timestamp cut. Zero actions is not a shortcut: a
-        pending/running work means none have been owed yet, while a terminal
-        silent/vetoed/intentionally skipped row is typed non-delivery. A
-        terminal send disposition without owned action evidence is an ERROR.
-        A caller may pass either the work row or the whole turn context whose
-        `work` and `event` rows came from admission.
-        """
+        """Track actions by durable work ID because zero actions can mean pending work or terminal
+        non-delivery. A terminal send requires owned evidence. Accept a work row or its admission
+        context."""
         if turn is None:
             return []
         if "work" in turn or "event" in turn:
@@ -418,12 +377,8 @@ class JourneyDriver:
         self, *, unit: str, platform: str, conversation_id: str,
         platform_message_id: str | None, sent_ms: int, seconds: float,
     ) -> dict[str, Any]:
-        """The expected input's own graph-stimulus claim, closed.
-
-        The join through the message row binds closure to this input's
-        platform identity; a restored or same-bodied unrelated closed claim
-        never satisfies it.
-        """
+        """Match closure through the input's message identity so unrelated restored or same-text
+        claims cannot satisfy it."""
         claim = GRAPH_STIMULUS_CLAIM.c
         message_identity = (MESSAGES.c.platform_message_id == platform_message_id
                             if platform_message_id is not None

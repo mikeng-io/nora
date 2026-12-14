@@ -1,13 +1,5 @@
-"""The Cognitive Graph's closed vocabularies and the pure edge and citation
-rules (design/cognition/graph.md).
-
-Every value set is a `Literal`; the schema declares the same sets again as
-CHECK constraints in `nora/infra/sql/cognitive_graph_schema.py`, and the unit
-tests compare them — a vocabulary change lands in both places or fails. The
-rules here are pure functions: given the vocabularies they decide which
-endpoints and citations are legal, so the same rule holds at admission and at
-read time.
-"""
+"""Share pure endpoint and citation rules between admission and reads. Change Literal vocabularies
+and SQL CHECK constraints together."""
 
 from __future__ import annotations
 
@@ -182,10 +174,8 @@ class Cited:
 
 
 def cites_legal(source_basis: str, target: Cited) -> bool:
-    """The citation rule (graph.md «cites»): inferred and committed rows cite only
-    observed or computed rows; a computed row derives from observed or
-    computed rows and from an intention's conditions and rests_on edges —
-    deriving from a claim or from any other intention content is refused."""
+    """Inferred and committed rows cite only observations or computations. Computations may also use
+    intention conditions and rests_on edges, excluding claims and other intention content."""
     if source_basis in ("inferred", "committed"):
         return target.element == "row" and target.basis in ("observed", "computed")
     if source_basis == "computed":

@@ -1,34 +1,7 @@
-"""The records a recall case names, read from its sandbox AS THEY STOOD AT THE
-INSTANT — the ground a judge grades a recalled claim against.
-
-A recall reply is graded on
-whether what it claims to remember is supported, and the support is not the
-window she was shown: it is the photo's stored reading, the note's revision
-chain, the outing the Rollup recorded. A case names those records by TYPED ID
-(`evals.recall.EVIDENCE_KEYS`); this reads them.
-
-FROM THE SANDBOX, AT THE INSTANT. A full-restore sandbox (`sandbox_as_of`) holds
-every store as of the case's instant with its own ids and its own
-`row_history` up to then. By judge time the turn has run and may have written
-(a note revision, a retired note, an event), so the heads are no longer the
-instant's. Every read here is therefore the as-of read production's history
-defines (`nora.infra.sql.history`): an in-place table's version open at the
-instant in `row_history`, an append-only table's rows recorded by then. The
-turn's own writes are recorded at the wall clock, years after a historical
-instant, so none of them is read.
-
-FAIL-CLOSED. An id the sandbox did not hold at the instant, or one outside the
-case's own room (a message, an event) or unit (a note, an outing), RAISES. A
-judge handed half the evidence grades a confident recall against nothing, and
-that must be an ERROR, never a verdict.
-
-What the judge may see. No account id leaves here as a name: speakers are
-person ids for the renderer to name through the roster, and a sender the roster
-does not know keeps only its self-set profile name, as `judge_source` does.
-Coordinates are never read. A stored reading that holds an identifier is
-WITHHELD, the screen the media join applies before a reading reaches any model
-(`nora.domain.media_join`'s injected `scan_identifiers`).
-"""
+"""Grade recall against typed sandbox records at the case instant. Use open history versions and
+append times because the turn can change heads. Missing or out-of-room or out-of-unit evidence
+must fail grading. Exclude coordinates and readings containing identifiers. Use roster names or
+unknown speakers' own profile names, never account IDs."""
 
 from __future__ import annotations
 
@@ -302,9 +275,7 @@ async def evidence_at(
 
 
 async def _current_build(conn: Any, *, at: datetime) -> int:
-    """The id of the ONE Rollup build current at `at`. None is unavailable,
-    never «no outings» (the Rollup did not exist yet), and several is a
-    Rollup in a state no single answer describes."""
+    """Require exactly one current build. Missing history cannot prove no outings."""
     builds = (await conn.execute(sa.text(
         "SELECT (row_key->>'id')::bigint AS build_id FROM row_history "
         "WHERE table_name = 'rollup_build' AND recorded_at <= :at "
@@ -320,8 +291,7 @@ async def _current_build(conn: Any, *, at: datetime) -> int:
 
 
 async def _window(conn: Any, *, unit: str, at: datetime, days: int) -> tuple[HeldOuting, ...]:
-    """Every outing of `unit` in the Rollup build that was CURRENT at `at`
-    whose window overlaps the `days` before it."""
+    """Return unit outings overlapping the lookback in the build current at the instant."""
     build_id = await _current_build(conn, at=at)
     since = _ms(at) - days * _DAY_MS
     rows = (await conn.execute(sa.text(
@@ -345,9 +315,7 @@ def _ms(at: datetime) -> int:
 
 
 def _instant(value: Any, *, what: str) -> int | None:
-    """A `timestamptz` as `row_history` holds it (an ISO string in the jsonb
-    image), as epoch ms. Unreadable RAISES: a time the judge cannot be told
-    is not rendered as some other time."""
+    """Parse history timestamps as epoch ms and raise rather than invent a judge time."""
     if value is None:
         return None
     try:
@@ -406,8 +374,7 @@ def _media(row: dict[str, Any]) -> HeldMedia:
 
 
 def _outing(row: dict[str, Any]) -> HeldOuting:
-    # `lat`/`lng` are on the row and are never read: a coordinate does not
-    # leave for a third-party judge (R-28).
+    # Never read coordinates for a third-party judge.
     return HeldOuting(
         id=int(row["id"]), valid_from_ms=int(row["valid_from_ms"]),
         valid_to_ms=int(row["valid_to_ms"]),

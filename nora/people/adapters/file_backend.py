@@ -1,14 +1,6 @@
-"""The file backend over the loaded `Persons`/`Policy` snapshots — the
-`file` side of `nora.domain.managed_ports` (`docs/design/people/README.md`).
-
-Reads answer exactly what the TOML pair already knows: flat sender
-resolution, exact account lookup, alias folding, room admission and the
-unit/workspace topology policy.toml declares. EVERY managed mutator answers
-`denied` — identity.toml and policy.toml are operator-maintained files, so
-a write they cannot take is an authoritative refusal (`denied`), never a
-silently-dropped success and never an `unavailable` that would read as a
-retryable outage.
-"""
+"""Read account, alias, admission and topology data from loaded file snapshots. Refuse managed
+writes as denied because only operators maintain these files. A retryable outage or silent
+success would misrepresent that boundary."""
 
 from __future__ import annotations
 

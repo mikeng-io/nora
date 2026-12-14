@@ -53,9 +53,8 @@ class StoresWiring:
 
 
 def stores(engine, metrics) -> StoresWiring:
-    # The unified media index (DEC-138), built HERE rather than beside the vision client
-    # below because THREE readers now hold it and the earliest is the context assembler:
-    # ingest writes the custody row, the comprehension job writes the read, the assembler…
+    # Build the shared index before context assembly. Ingest records custody and comprehension
+    # writes the reading.
     media_objects = SqlMediaObjectStore(engine, metrics=metrics)
     return StoresWiring(media_objects=media_objects)
 
@@ -66,18 +65,16 @@ class JoinWiring:
 
 
 def join(cfg, media_objects, metrics) -> JoinWiring:
-    # ONE media join for the whole process, handed to every transcript builder there is: the
-    # tag assembler, the fire path, the tag-path debrief, the Cognition session and lazy
-    # adoption, so none renders bare handles where another renders the comprehension.…
+    # Share one join across transcript builders so none shows bare handles where another shows
+    # comprehension.
     content_checks = cfg.content_checks.enabled
     media_join = MediaJoin(
         store=media_objects,
         screen=functools.partial(scan_identifiers, content_checks=content_checks),
         metrics=metrics,
         render_chars=cfg.media.comprehension_render_chars,
-        # The per-QUERY timeout, on every path. The two slot-held callers wrap `enrich` in their
-        # own `wait_for` as well; this is what bounds the store read for the six that do not,
-        # and it is deliberately shorter than `[standing] store_timeout_seconds` so the inner…
+        # Bound every query, including callers without wait_for. Keep this timeout shorter than the
+        # standing store timeout.
         timeout_seconds=cfg.media.join_timeout_seconds,
     )
     return JoinWiring(media_join=media_join)
@@ -117,13 +114,9 @@ def describers(
     route_model,
     tier,
 ) -> DescribersWiring:
-    # `media_fetch` (DEC-56) reads a stored blob back through MiMo. Its two collaborators
-    # are wired together: the blob store (already built above, `None` while `[media]
-    # enabled=false` or unkeyed) and a `VisionClient` over the process-wide OmniRoute…
+    # Pair the blob store with vision over shared OmniRoute. A disabled or unkeyed store is None.
     media_descriptions = SqlMediaDescriptionStore(engine, metrics=metrics)
-    # The per-modality DIRECT lanes (DEC-197): a describer configured with a direct provider
-    # travels through its own client, NOT the process-wide OmniRoute client — OmniRoute
-    # drops `video_url` content blocks, so a video described through it would reach the…
+    # A describer with a direct provider uses its own client; OmniRoute drops video_url blocks.
     direct_clients = _direct_describer_clients(cfg)
     if extra_model_clients is not None:
         # Describer lanes create AsyncOpenAI clients outside the model lane;
@@ -136,19 +129,15 @@ def describers(
         max_tokens=cfg.media.vision_max_tokens,
         reasoning_effort=cfg.media.vision_reasoning_effort,
         max_bytes=cfg.media.vision_max_bytes,
-        # THE DERIVATION'S INPUTS, NOT ITS RESULT. The divisor is the SERIAL factor — how many
-        # 90-second windows one invocation reads in sequence — and `cut_video` only produces
-        # that per request, at read time, a process after this line runs. The client derives…
+        # Pass inputs because the number of serial 90-second windows is known only when cut_video
+        # runs per request.
         timeout_seconds=cfg.media.vision_timeout_seconds,
         loop_timeout_seconds=tier.timeout_seconds,
-        # The model-span seam (ADR 0034): the raw vision call gets its own
-        # per-call span with usage, served model and provider — injected
-        # because `nora.infra` may not reach `nora.agent`.
+        # Inject per-call usage, model and provider tracing because infra cannot import agent.
         span_recorder=RawSpanRecorder(),
     )
-    # The sticker IDENTITY ladder — custody, not description. Its model rung is the spawned
-    # comprehension job below, so this needs no interpreter and no second `VisionClient`:
-    # what it buys is a repeat sighting costing zero platform RPC, decided at parse time…
+    # Resolve sticker identity at parse time to avoid repeat platform calls. The comprehension job
+    # supplies the model step without a second client.
     sticker_reader = None
     if blobs is not None:
         sticker_reader = StickerReader(
@@ -156,9 +145,8 @@ def describers(
             descriptions=media_descriptions,
             metrics=metrics,
         )
-    # THE COMPREHENSION JOB — one model pass per medium into title/description/content,
-    # spawned off the ingest path. Wired only when custody is on AND `[media] comprehension`
-    # is set: with either off, every attachment keeps its bare handle and nothing anywhere…
+    # Spawn one pass per medium only with custody and comprehension enabled. Otherwise attachments
+    # retain bare handles.
     comprehension: MediaComprehension | None = None
     if cfg.media.comprehension and blobs is not None:
         comprehension = MediaComprehension(
@@ -182,9 +170,7 @@ def describers(
             stickers_enabled=cfg.media.sticker_descriptions,
             max_concurrent=cfg.media.comprehension_max_concurrent,
         )
-    # `[speech.stt]`'s transcriber: wired ONLY when enabled — the same inert-ship rule as
-    # `stickers`. Off leaves the ingest stage without a transcriber and a voice note is
-    # recorded with a bare handle. On, the local `stt` service transcribes voice notes…
+    # Disabled transcription records bare handles. Enabled voice notes use local STT.
     transcriber = None
     if cfg.speech.stt.enabled:
         from nora.infra.speech import SenseVoiceTranscriber
@@ -211,9 +197,8 @@ class SearchWiring:
 
 
 def search(cfg) -> SearchWiring:
-    # `web_search`/`web_fetch` (DEC-73/DEC-116) are wired ONLY when `[search] enabled` AND
-    # the SELECTED backend's key is present — the `route_search`-keyless gate. Off (or keyless)
-    # leaves the registry without a provider and both tools answer `unavailable` (R-5),…
+    # Require search enablement and the selected backend's key. Otherwise both tools report
+    # unavailable.
     search_client = search_provider(cfg)
     # `web_fetch`'s OWN backend (`[search] fetch_provider`): None means the
     # one search client serves both verbs, the pre-split shape.
@@ -230,9 +215,7 @@ class ImagesWiring:
 
 
 def images(cfg, metrics) -> ImagesWiring:
-    # Image generation ([image_gen], DEC-137): enabled AND refresh token present → build the
-    # lane (the same keyless-`enabled` gate `route_search` uses). Off (or tokenless) leaves the
-    # `image_create` tool answering `unavailable` — never a crash, never `nothing_found`…
+    # Require enablement and a refresh token. Missing either makes image creation unavailable.
     image_refs_allowed = cfg.image_gen.enabled and cfg.image_gen.allow_reference_images
     # Image custody: generated images are stored in Nora's
     # OWN blob_store (rustfs) and sent as platform attachments.
@@ -242,9 +225,8 @@ def images(cfg, metrics) -> ImagesWiring:
         cfg.credentials,
         state_dir=Path(cfg.image_gen.state_dir),
     )
-    # Sender-generated link previews ([preview]). Keyless, so `enabled` is the whole gate.
-    # Off is the shipped default and is not a degradation: a reply carrying a link goes out
-    # with no card. It is ONE instance for the process (it holds no per-turn state), handed…
+    # Keyless previews need only enablement. Share one stateless instance and send plain links when
+    # disabled.
     preview_source = None
     if cfg.preview.enabled:
         from nora.infra.preview import OpenGraphPreviewSource
@@ -269,9 +251,8 @@ class VideoWiring:
 
 
 def video(cfg, clock, compute_backends, compute_jobs, metrics) -> VideoWiring:
-    # Video generation ([video_gen]): enabled AND the key named by `[video_gen.minimax_cn]
-    # api_key_env` present builds the MiniMax CN backend, registered under `VIDEO_KIND` for
-    # the poller, and the desk `video_create` calls. The config refuses `enabled` without…
+    # Require enablement and the configured MiniMax CN key. Register the backend for polling and the
+    # video desk.
     video_desk: VideoDesk | None = None
     if cfg.video_gen.enabled:
         video_cfg = cfg.video_gen.minimax_cn

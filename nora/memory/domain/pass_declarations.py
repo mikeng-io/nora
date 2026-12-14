@@ -38,7 +38,7 @@ class PassDeclaration:
         return RetrievalBounds(depth, fan_out, rows, since, at, ceiling=clock)
 
 
-# Provisional bounds, measured in phase 8.
+# Provisional bounds.
 _ENGAGEMENT = (2, 8, 40, timedelta(days=180))
 _DEBRIEF = (1, 8, 30, timedelta(days=30))
 _WAKE = (3, 10, 80, timedelta(days=365))

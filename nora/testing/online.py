@@ -1,23 +1,5 @@
-"""Fakes for the `activity_read` tool's ports.
-
-`FakeSteamPresenceProvider` (`SteamPresenceProvider`, bound to
-`nora.infra.steam.SteamPresenceClient` by
-`tests/contract/test_steam_presence_contract.py`),
-`FakeVoicePresenceSource` (`VoicePresenceSource`, bound to
-`nora.platform.discord.voice_presence.DiscordVoicePresence` by
-`tests/contract/test_voice_presence_contract.py`), and
-`FakeDiscordPresenceSource` (`DiscordPresenceSource`, bound to
-`nora.platform.discord.discord_presence.DiscordPresence` by
-`tests/contract/test_discord_presence_contract.py`).
-
-All behave like the real thing rather than answering every call the same
-way (the repo's fake rule): they answer per-id from the data they were
-configured with and no other id, they distinguish the WHOLE READ failing
-(`fail=True` -> `None`, the tool's `unavailable`) from one id having no
-reading (an absent key, that id's `nothing_found`), and they record every
-call so a test can prove the batch shape the tool promised — one
-`summaries` call carrying the room's whole id set, never one per person.
-"""
+"""Return only configured IDs. A failed batch yields None, while an absent key means no reading for
+that person. Record calls to verify one room-wide batch instead of per-person reads."""
 
 from __future__ import annotations
 
@@ -27,8 +9,6 @@ from nora.domain.ports import DiscordPresenceState, SteamPlayerState, VoiceChann
 
 
 class FakeSteamPresenceProvider:
-    """In-memory `SteamPresenceProvider`. Passes
-    tests/contract/test_steam_presence_contract.py."""
 
     def __init__(
         self, *, players: Mapping[str, SteamPlayerState] | None = None, fail: bool = False,
@@ -49,8 +29,6 @@ class FakeSteamPresenceProvider:
 
 
 class FakeVoicePresenceSource:
-    """In-memory `VoicePresenceSource`. Passes
-    tests/contract/test_voice_presence_contract.py."""
 
     def __init__(
         self,
@@ -74,8 +52,6 @@ class FakeVoicePresenceSource:
 
 
 class FakeDiscordPresenceSource:
-    """In-memory `DiscordPresenceSource`. Passes
-    tests/contract/test_discord_presence_contract.py."""
 
     def __init__(
         self,

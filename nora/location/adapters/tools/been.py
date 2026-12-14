@@ -176,7 +176,7 @@ async def _location_query__check_what(c):
         c.day_iso = c.day.isoformat()
 
     async def _been_last_recorded(circle, ref) -> int | None:
-        """The ts of `ref`'s newest RAW fix — the edge of everything the"""
+        """Return the newest raw fix timestamp for this subject."""
         if c.presence_source is None:
             return None
         fix = await c.presence_source.latest_fix(
@@ -191,7 +191,7 @@ async def _location_query__check_what(c):
 async def _location_query__usual_trips(c):
 
     async def _been_usual_trips(subject_id: str, owner: str) -> list[dict]:
-        """The journeys this person repeats, from one of their places to"""
+        """Read journeys the person repeats between places."""
         try:
             stays = await c.mobility.stays_for_subject(subject_id=subject_id)
             trips = await c.mobility.trips_for_subject(subject_id=subject_id)
@@ -228,7 +228,7 @@ async def _location_query__usual_trips(c):
     c._been_usual_trips = _been_usual_trips
 
     async def _been_mark_unusual(subject_id: str, day_stays: list[dict]) -> None:
-        """Each of the day's stays gains `unusual`, how it differed from"""
+        """Mark how each stay differed from the usual pattern."""
         if not day_stays:
             return
         try:
@@ -281,7 +281,7 @@ async def _location_query__usual_trips(c):
 async def _location_query__ok_note(c):
 
     def _been_ok_note(people: list[dict]) -> str:
-        """How to report an `ok`, per arm and with the window"""
+        """Supply reporting guidance for the selected arm and window."""
         if c.what == "day":
             note = f"Give the date ({c.day_iso}) with anything you quote." + (
                 (" Never read lat/lng aloud.") if c.content_checks else ""
@@ -324,7 +324,7 @@ async def _location_query__ok_note(c):
 async def _location_query__been_through(c):
 
     async def _been_through(circle) -> dict:
-        """`location_query`'s read for one circle, behind `_presence_audience`"""
+        """Check the presence audience before reading a circle."""
         asked = None if c.name is None else str(c.name).strip()
         refs, refusal = await c._presence_audience(
             circle,
@@ -547,7 +547,7 @@ async def _location_query__been_read__stays(c):
 
 
 async def _location_query__been_read(c, subject_id, owner):
-    """One arm's read for one subject, coordinates never selected and"""
+    """Read one arm for one subject without selecting coordinates."""
     c.subject_id = subject_id
     c.owner = owner
     k_, _, v_ = await _location_query__been_read__places(c)

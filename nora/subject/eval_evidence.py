@@ -90,13 +90,8 @@ def fingerprint(path: Path) -> str | None:
 
 
 class RunEvidence(SpanProcessor, logging.Handler):
-    """Append/fsync before returning; a started case survives an interrupted run.
-
-    The processor is attached to the SAME provider as the existing in-memory
-    evaluator. Context propagation confines records to this run and its cases.
-    The caller owns single-run isolation: capture swaps process-global tracing
-    state and must not overlap another capture or runtime work in this process.
-    """
+    """Append and fsync before return so starts survive interruption. Context scopes records on the
+    evaluator's provider. Global tracing swaps forbid overlapping runs or runtime work."""
 
     def __init__(self, *, run_id: str, metadata: Mapping[str, Any], lock_fd: int,
                  private_root: Path | None = None, secrets: Iterable[str] = ()) -> None:

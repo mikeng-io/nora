@@ -109,14 +109,9 @@ def _destination_category(value: Any) -> str:
 
 
 class IsolatedServices:
-    """Own HTTP listeners and optional Redis for one evaluation case.
-
-    Applications implement external services, never Nora's control loop.
-    Missing routes retain their protocol errors. Unbound network destinations
-    are refused, including clients which use a hard-coded remote endpoint.
-    Declared model and embedder dependencies are admitted request by request.
-    The context encloses composition, execution and dependency teardown.
-    """
+    """Own HTTP and optional Redis through teardown. Preserve missing-route errors and refuse
+    unbound destinations including hardcoded endpoints. Admit declared models and embedders per
+    request. Simulate only external services."""
 
     def __init__(self, *, database_url: str,
                  applications: Mapping[str, web.Application],
@@ -355,10 +350,8 @@ class IsolatedServices:
             if not holder._released():
                 raise RuntimeError("evaluation cases must not share a network context"
                                    + (f"; held by {holder._case}" if holder._case else ""))
-            # A dead owner's stack is retired BEFORE this case patches, so a
-            # late-finalized predecessor exit cannot restore the originals
-            # underneath a live guard, and this case captures the real
-            # surfaces rather than the zombie's wrappers.
+            # Retire dead owners before patching so we capture original surfaces and a late exit
+            # cannot undo the active guard.
             holder._unwind_guard()
         try:
             self._case = os.environ.get("PYTEST_CURRENT_TEST", "")
@@ -458,9 +451,7 @@ class IsolatedServices:
                     break
 
     def _released(self) -> bool:
-        """True when the guard no longer protects: unwound, or its owner loop
-        is gone — a teardown abandoned mid-suspension on a dead loop cannot
-        protect anything, and its flag must not poison the process."""
+        """Dead owner loops count as released so abandoned teardown cannot poison later cases."""
         return (not self._active
                 or (self._loop is not None and self._loop.is_closed()))
 
@@ -754,10 +745,8 @@ class IsolatedServices:
                     await asyncio.shield(cleanup)
                 raise
         finally:
-            # The guard is process-global: a teardown that cannot run the
-            # shielded close — no running loop, or the loop torn down
-            # first — must still unwind it, or the next case inherits the
-            # refusals.
+            # Always unwind the global guard even if the loop cannot run shielded close, or the next
+            # case inherits refusals.
             self._unwind_guard()
         if self._promote_denials and (error := self._boundary_error()):
             if exc is not None:

@@ -128,7 +128,7 @@ def _make__computer_copy_in(deps):
         take: Callable[[], Awaitable[_Inbound | _Stopped]],
         copied: Callable[[_Inbound, str], dict[str, object]],
     ) -> dict[str, object]:
-        """Copy one file into this room's `inbox/`, `computer_import`'s write"""
+        """Copy a file into this room's inbox for computer_import."""
         started = now_fn()
         operation_id = uuid.uuid4()
         if not computer_ready or computer is None:
@@ -211,7 +211,7 @@ def _make__computer_copy_in(deps):
 
 
 async def _copy_in_put(*, runtime, scope, max_bytes, got, copied):
-    """One leased workspace write for the import path: cap check, the"""
+    """Check limits and write the imported file under one lease."""
     data, sha256 = got.data, got.sha256
     if len(data) > max_bytes:
         return (

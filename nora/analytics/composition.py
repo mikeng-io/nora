@@ -1,13 +1,5 @@
-"""The analytics rollup's composition root — mirrors
-`nora.presence.composition` exactly: a SECOND top-level composition root
-because `nora.analytics` is a second process, and the ONE place it reads
-`Config` (this module, plus `nora.analytics.__main__`, which passes `cfg`
-straight through).
-
-`build_rollup` returns `None` when disabled (DEC-115's inert-by-default
-posture) — a process an operator started before turning the feature on
-should stop cleanly, as in `nora.presence.composition`.
-"""
+"""The separate analytics process owns its own configuration and clients. Disabled analytics returns
+None so a daemon started before enablement can exit cleanly."""
 
 from __future__ import annotations
 
@@ -49,8 +41,7 @@ log = logging.getLogger("nora.analytics.composition")
 
 
 class AnalyticsStartupError(Exception):
-    """A fatal analytics-rollup startup failure — refuse to start with a
-    readable message, the same shape `PresenceStartupError` uses."""
+    """Report a fatal rollup startup failure."""
 
 
 @dataclass(frozen=True)
@@ -71,37 +62,14 @@ class AnalyticsDependencies:
 
 
 def _subjects_from_identity(persons: Persons) -> tuple[Subject, ...]:
-    """Every subject this deployment should derive for, with every person id
-    its fixes were recorded under and every circle it is polled in — built
-    from identity.toml's life360 memberships (`CircleSpec`'s own source).
-
-    `former_ids_for` folds in every RETIRED
-    person_id that once resolved to this subject, so a renamed person's
-    fixes stored under BOTH their former and current person_id are read as
-    one subject. `subject_id_for` alone cannot do this: by `load_persons`'
-    own fail-closed construction (a `former_person_ids` entry colliding
-    with a live `[persons.<id>]` block raises `PersonsError`), a
-    `Life360Membership.person_id` can only ever be a LIVE id — so calling
-    `subject_id_for` on every membership here is always a no-op (it never
-    sees a former id to resolve), and `former_ids_for` is the only way to
-    recover the retired ids at all.
-
-    A person in two circles is polled in both; the fold reads the polls of
-    every one of them as its clock (`circle_ids`), and writes its rows under
-    the first.
-
-    Fail-closed (R-5), matching `nora.presence.composition
-    ._circles_from_identity`'s own precedent over the identical source
-    data: a life360 membership with no `circle_id` cannot be placed, and
-    silently writing `""` into a NOT NULL `circle_id` column would corrupt
-    every row derived for that subject — refuse to start instead of
-    guessing."""
+    """Read polls from all circles for the clock and write under the first circle."""
     by_current: dict[str, list[str]] = {}
     circles_for: dict[str, list[str]] = {}
     unplaced: list[str] = []
     for membership in persons.life360:
         subject = persons.subject_id_for(membership.person_id)
         by_current.setdefault(subject, []).append(membership.person_id)
+        # Reject missing circles because an empty string would silently corrupt derived rows.
         if membership.circle_id is None:
             unplaced.append(f"{membership.member_id} (person_id={membership.person_id!r})")
             continue
@@ -118,6 +86,8 @@ def _subjects_from_identity(persons: Persons) -> tuple[Subject, ...]:
     return tuple(
         Subject(
             subject_id=subject,
+            # Memberships can only contain live IDs. Recover retired IDs explicitly to include older
+            # fixes.
             person_ids=tuple(dict.fromkeys([*person_ids, *persons.former_ids_for(subject)])),
             circle_ids=tuple(circles_for[subject]),
         )
@@ -126,16 +96,11 @@ def _subjects_from_identity(persons: Persons) -> tuple[Subject, ...]:
 
 
 def _units_from_policy(policy: Policy, persons: Persons) -> tuple[UnitRooms, ...]:
-    """Each unit's rooms (every id form a room is matched under) and members
-    (the persons its rooms LIST, by subject; a room open to everyone lists
-    nobody, so it adds no member — a unit's membership is never guessed),
-    and how a platform account resolves to a member for mentions."""
+    """Resolve all room IDs and mention accounts. Open rooms add no implicit members."""
     rooms: dict[str, list[tuple[str, str]]] = {}
     members: dict[str, set[str]] = {}
-    # ponytail: this process runs no Discord client — the policy loads with
-    # `_NoChannels`, so `rooms()` could only ever return the static rooms and
-    # a guild entry's unit and `persons` would vanish; `conversations` is the
-    # source until a shared channel source exists.
+    # ponytail: Without a Discord client, rooms() omits guild units and members. Read conversations
+    # until a shared channel source exists.
     for convo in policy.conversations:
         rooms.setdefault(convo.unit, []).extend(
             (convo.platform, cid) for cid in sorted(convo.ids)

@@ -1,28 +1,6 @@
-"""Frontmatter split, YAML load, shape check, body hash — for any instruction file.
-
-**This is the only module in `nora.instructions` that reads a `.md`.** Keep it
-that way: exactly one file then needs the allowlist in
-`tests/test_boundaries.py::test_doctrine_read_boundary`, and the boundary that
-test protects (doctrine files have a single reader) stays true — the doctrine's
-own loader is still the only thing that reads `nora/doctrine/`, it delegates
-the *skeleton* of that read to here.
-
-What lifts and what does not: the skeleton lifts —
-frontmatter split, YAML load, mapping check, required-key check, name-charset
-check, body `sha256`, leftovers into `meta`. `nora.doctrine.loader.parse_section`
-itself does **not**: most of it is doctrine-specific validation over
-doctrine-specific required keys (`kind` against a taxonomy, `change_policy`
-against a policy list, `not_here` non-empty, `authority_*` as name lists), and
-`DoctrineSection` is a doctrine record. Those stay where their rules are.
-
-`error` is a parameter rather than a fixed type because the caller's own
-exception is what its callers already catch: `nora.doctrine.loader._scan`
-catches `DoctrineError` to decide skip-vs-abort in lenient mode, and a startup
-failure has to surface as the error that module's tests and its composition root
-name. Re-wrapping in `parse_section` would change the traceback and lose the
-original's message ordering; passing the class down keeps the extraction
-behaviour-preserving.
-"""
+"""Keep instruction Markdown reads here so the boundary has one shared parser. Callers own
+corpus-specific validation and supply their exception class so startup and lenient scans retain
+the original traceback and message order."""
 
 from __future__ import annotations
 
@@ -50,29 +28,8 @@ class InstructionError(Exception):
 
 @dataclass(frozen=True)
 class ParsedDocument:
-    """One instruction file, split and hashed, with nothing interpreted.
-
-    `meta` is the frontmatter with `name` already removed — every key the caller
-    declared `required` is guaranteed present, and every key it did not is
-    preserved rather than dropped, so a caller can decide for itself whether an
-    unknown key is metadata or a typo.
-
-    **`sha256` is over the body only, and it is NOT a digest of what a model was
-    told.** This module does not know what its caller renders, so it cannot be
-    one. `nora.doctrine.loader` renders `description` (and `kind`, and `name`)
-    straight into the served `<section …>` tag, so a body-only hash would not
-    move when an operator edits a `description`.
-
-    So the rule is a CALLER's, not this module's: **a caller whose rendering
-    includes any frontmatter field hashes its own rendered form.** The doctrine
-    loader does (`nora.doctrine.loader.render_section`, and
-    `DoctrineSection.sha256` is over that). `nora.instructions.dreamer` wraps
-    each half in a tag carrying `name` (`render_part`), so it hashes the
-    rendered parts rather than the bodies, and `InstructionSet.sha256` is over
-    the served string. The body-only digest below names less than the prompt
-    does, for either corpus. `render_part`'s own docstring records why it
-    promotes `name` and stops there.
-    """
+    """Preserve unknown metadata for caller validation. Only the body is hashed here. Callers
+    rendering frontmatter must hash their own output so attribute edits change the digest."""
 
     name: str
     body: str
@@ -88,15 +45,8 @@ def parse_document(
     error: type[Exception] = InstructionError,
     name_re: re.Pattern[str] = NAME_RE,
 ) -> ParsedDocument:
-    """Read one `.md`, split its frontmatter, and hash its body.
-
-    Raises `error` — with the filename first in the message, always — on a
-    missing or unparseable frontmatter block, a frontmatter that is not a
-    mapping, a missing required key (naming *which*), or a `name` outside
-    `name_re`. Nothing here is lenient: a file that cannot be parsed has told
-    the caller nothing, and guessing at its intent is the `nothing_found` /
-    `unavailable` confusion one layer down.
-    """
+    """Split and hash a Markdown body. Report malformed metadata with the filename first using the
+    caller's error type. Unreadable instructions cannot be treated as absent."""
     text = Path(path).read_text(encoding="utf-8")
     match = _FRONTMATTER_RE.match(text)
     if not match:
@@ -107,12 +57,8 @@ def parse_document(
         raise error(f"{path.name}: unparseable frontmatter: {exc}") from exc
     if not isinstance(meta, dict):
         raise error(f"{path.name}: frontmatter must be a mapping")
-    # `name` is required whether or not the caller listed it — it is the field
-    # this function returns as a first-class attribute, so a caller that omitted
-    # it from `required` would get a `KeyError` from the pop below instead of the
-    # filename-first message every other malformed shape gets. Hoisting it also
-    # leaves a caller that DID list it first (the doctrine's `_REQUIRED`) with a
-    # byte-identical key order in the message.
+    # Require name first even if omitted by the caller so missing names yield ordered filename-first
+    # diagnostics instead of KeyError.
     required_keys = ("name", *(key for key in required if key != "name"))
     missing = [key for key in required_keys if key not in meta]
     if missing:
@@ -132,11 +78,7 @@ def parse_document(
 
 
 def texts_under(directory: Path, glob: str) -> tuple[tuple[str, str], ...]:
-    """Every file under `directory` matching `glob`, as `(path relative to
-    the directory, text)`, sorted by path. The raw bodies a load served, for
-    `nora.instructions.reload.Loaded` to hand to the revision recorder; it
-    lives here because this module is the package's one reader of
-    instruction files (`tests/test_boundaries.py`)."""
+    """Return raw files in relative path order for revision recording through the same reader."""
     return tuple(sorted(
         (str(path.relative_to(directory)), path.read_text(encoding="utf-8"))
         for path in directory.glob(glob)

@@ -72,8 +72,7 @@ def _make_media_search(deps):
                 span or _MEDIA_SEARCH_MAX_DAYS,
             )
         try:
-            # Custody-scoped (DEC-138): Nora's OWN media only — generated or fetched.
-            # Photos people sent are the other scope, and only ever this room's.
+            # Search only media Nora generated or fetched. Member uploads stay scoped to their room.
             found = await media_store.lookup_search(
                 query=query,
                 limit=40,
@@ -102,8 +101,7 @@ def _make_media_search(deps):
             }
             for obj in [o for o in found.objects.values() if _in_library(o)][:10]
         ]
-        # ADR 0015 §3: the reporting rule rides with the answer, split on
-        # whether anything matched.
+        # Adapt reporting guidance to whether anything matched.
         return {
             "status": "ok",
             "results": results,
@@ -131,7 +129,7 @@ def _make__media_search_room(deps):
         query: str,
         span: int,
     ) -> dict:
-        """`media_search`'s `room` scope: pictures and clips PEOPLE SENT in"""
+        """Search member uploads scoped to this room."""
         unreadable = {
             "status": "unavailable",
             "note": "I can't look through the photos sent here right now. Say "
@@ -170,9 +168,8 @@ def _make__media_search_room(deps):
                 continue
             obj = look.objects.get(photo.sha256)
             read = obj is not None and obj.comprehended
-            # The SAME screen `media_fetch` serves through, over the whole reading
-            # (title, description, content, caveat) at once. A screened reading is
-            # never matched on either: matching it would let a model confirm
+            # Screen the whole reading as in media_fetch. Exclude screened readings from matching so
+            # a hit cannot confirm withheld content.
             hidden = (
                 obj is not None
                 and read
@@ -237,7 +234,7 @@ def _make__room_result(deps):
         *,
         hidden: bool,
     ) -> dict[str, object]:
-        """One room photo for the model: its marker code, kind, when it was"""
+        """Describe a room photo by marker, kind and time."""
         entry: dict[str, object] = {
             "handle": photo.handle,
             "kind": label_from_media_type(photo.media_type),
@@ -327,9 +324,7 @@ def _make_send_media(deps):
         # The extension follows the bytes: a stored clip sent as `.png` is shown by Discord as a
         # broken picture rather than a video.
         filename = f"nora-media-{meta.handle}{mimetypes.guess_extension(media_type) or '.bin'}"
-        # The transcript label follows the modality of the bytes (DEC-138: media is
-        # ONE index — a fetched video must record `[video ...]`, not `[image ...]`).
-        # Derived the same way `_BY_TOP_LEVEL` derives `label_for`, so a future media
+        # Match label_for so a shared index never presents a fetched video as an image.
         top, _, _ = media_type.partition("/")
         modality = top if top in ("image", "video", "audio") else "file"
         held_before = deliverer.held_count

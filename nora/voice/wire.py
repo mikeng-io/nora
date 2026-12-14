@@ -50,23 +50,20 @@ def speech(_discord_bridge, allowlist, cfg, engine, metrics) -> SpeechWiring:
     # and hands the already-resolved value to whatever constructs the client that needs it.
     discord_token = cfg.credentials.get(cfg.platforms.discord.token_env, "")
     effects = memory.EffectRecorder(memory.wire.act_envelope(engine))
-    # The audio-controllers: ONE PER GUILD, because Discord's limit is one voice connection
-    # per bot token per guild and each connection stays single. `[speech.tts] sidecars`
-    # lists a controller endpoint per guild — usually the SAME one, since a single sidecar…
+    # Discord allows one voice connection per bot token per guild. Configure a controller per guild
+    # even when endpoints coincide.
     voice_hub: VoiceControllerHub | None = None
     if cfg.speech.tts.sidecars and not _discord_bridge:
-        # In Discord bridge mode the sidecar mapping belongs to the standalone bridge
-        # (`deploy/discord-bridge/entry.py` reads this same `[speech.tts] sidecars` through the
-        # mounted config.toml) — the app forwards voice work to the bridge and never owns a…
+        # In bridge mode the standalone bridge owns sidecar mappings and receives forwarded voice
+        # work.
         voice_hub = VoiceControllerHub(
             {
                 guild_id: VoiceControllerClient(endpoint, effects=effects)
                 for guild_id, endpoint in cfg.speech.tts.sidecars_by_guild.items()
             }
         )
-    # `spawn=asyncio.ensure_future` rather than the `BackgroundTasks` instance built further
-    # down this function — safe because `MusicPlayerManager` already holds its own strong
-    # reference to every task it spawns (`self._idle_tasks`), the exact GC-mid-flight bug…
+    # The music manager keeps strong task references, so ensure_future is safe before
+    # BackgroundTasks exists.
     music_manager = (
         MusicPlayerManager(
             queue_store=SqlMusicQueueStore(engine, effects=effects),
@@ -92,9 +89,8 @@ def speech(_discord_bridge, allowlist, cfg, engine, metrics) -> SpeechWiring:
         # the `BridgeMusicTool` proxy, so no second mutation path exists.
         else None
     )
-    # A room marked `voice = true` with NO controller for its guild is the one combination
-    # that is neither useful nor refused: the join fails, so the sidecar never connects, so
-    # no utterance is ever produced — and nothing anywhere says why. The other three…
+    # Flag voice-enabled rooms without a guild controller because failed joins otherwise produce no
+    # utterances or explanation.
     _joinable = voice_hub.guild_ids if voice_hub is not None else frozenset()
     for _convo in allowlist.rooms():
         if not _convo.voice or _discord_bridge:
@@ -168,9 +164,8 @@ def rooms(_discord_bridge, allowlist, music_manager, voice_hub) -> RoomsWiring:
     # The join allow-list IS the set of guilds a controller exists for — one
     # source of truth, so the gate and the client map can never disagree.
     voice_guild_ids = voice_hub.guild_ids if voice_hub is not None else frozenset()
-    # The controller → nora callback consumer (`POST /app/v1/voice/event`) — only when BOTH
-    # halves it glues exist: the hub (whose event-id dedupe and expected-playback
-    # bookkeeping it reads) and the music manager (whose per-guild-locked methods it…
+    # Callbacks need both the hub's deduplication and playback state and the manager's per-guild
+    # locks.
     voice_event_consumer = (
         VoiceEventConsumer(music_manager, voice_hub)
         if music_manager is not None and voice_hub is not None
@@ -179,13 +174,11 @@ def rooms(_discord_bridge, allowlist, music_manager, voice_hub) -> RoomsWiring:
         # there is no app-side session for an event to reconcile.
         else None
     )
-    # Where a guild's music ANNOUNCEMENTS go. Built from the room policy, not from
-    # `cfg.music`: the answer is about a room's people, so it belongs beside the room's
-    # trust flags. The channel it names is a DESTINATION, not a room — see…
+    # Announcement destinations belong to room policy because they concern its members. The
+    # destination channel need not be a room.
     resolve_music_channel = _music_channel_of(allowlist)
-    # A `music_channel` named for a guild that has no audio-controller is DEAD
-    # CONFIGURATION: `[speech.tts] sidecars` — not `policy.toml` — is what gates `/music
-    # play` (`voice_gate`), so nothing will ever announce for that guild. A warning rather…
+    # Warn about unreachable announcement destinations. Sidecar configuration gates playback
+    # independently of room policy.
     for convo in allowlist.rooms():
         if convo.music_channel is None or _discord_bridge:
             # Bridge mode: `[speech.tts] sidecars` maps on the BRIDGE, not
@@ -226,9 +219,8 @@ def platforms(
     voice_guild_ids,
     voice_hub,
 ) -> PlatformsWiring:
-    # `DiscordMusicToolBridge` — the four music agent tools' own collaborator. Built ONLY
-    # when BOTH a Discord adapter and a music manager exist: `music_manager` is already
-    # `None` under `cfg.music.enabled = false` (its own construction above), and `"discord"…
+    # Music tools need both the Discord adapter and a music manager. Disabling music leaves the
+    # manager unset.
     music_bridge: DiscordMusicToolBridge | BridgeMusicTool | None = None
     if _discord_bridge and "discord" in registry:
         # Bridge mode: the app holds NO manager — the deterministic music
@@ -255,13 +247,11 @@ def platforms(
                 "internal error: registry's 'discord' entry is not a DiscordAdapter "
                 "— music agent tools stay unavailable"
             )
-    # `DiscordVoicePresence` — `activity_read`'s voice arm. Built whenever a Discord adapter
-    # exists: it reads the live client's guild cache (`voice_states` is already in the
-    # default intents), so unlike the Steam half there is no `[online]` gate and no key —…
+    # Voice membership uses the Discord client's live cache and default intents, requiring no online
+    # key.
     voice_presence: VoicePresenceSource | None = None
-    # `DiscordPresence` — the `online` arm's Discord half: per-person presence (status +
-    # rich presence), NOT voice membership. Same construction rule as `voice_presence`: it
-    # reads the live Discord client (with the `presences` intent enabled), so no `[online]`…
+    # Status and rich presence use the live Discord presences intent independently of voice
+    # membership and online configuration.
     discord_presence: DiscordPresenceSource | None = None
     if "discord" in registry:
         discord_adapter = registry.get("discord")

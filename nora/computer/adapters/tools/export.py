@@ -137,7 +137,7 @@ def _make__new_artifact_id(deps):
     computer_exports = deps.computer_exports
 
     async def _new_artifact_id() -> str | None:
-        """A fresh `artifact_id` no row holds yet, or None when three draws"""
+        """Return an unused artifact ID or None after three unsuccessful draws."""
         exports = cast(ComputerExportStore, computer_exports)  # checked wired by the caller
         for _ in range(3):
             candidate = mint_artifact_id()
@@ -166,7 +166,7 @@ def _make__kept_image_code(deps):
         title: str,
         path: str,
     ) -> str | None:
-        """Index a kept image in the media store, born in this room, and"""
+        """Index a kept image as originating in this room."""
         if media_store is None:
             return None
         obj = MediaObject(
@@ -213,7 +213,7 @@ def _make__export_record(deps):
     metrics = deps.metrics
 
     async def _export_record(tool: str, export: ComputerExport) -> bool:
-        """Record one export that reached its destination. A failure is logged"""
+        """Record a completed export and log failures."""
         if computer_exports is None:
             return False
         try:

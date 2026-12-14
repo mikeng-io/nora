@@ -285,6 +285,9 @@ def _remaining(
     hits: list[tuple[str, Violation]], carried: Counter[Key]
 ) -> Iterator[tuple[str, Violation]]:
     for path, hit in hits:
+        if path.startswith("nora/") and not path.startswith("nora/infra/sql/migrations/"):
+            yield path, hit
+            continue
         key = _identity(hit)
         if carried[key]:
             carried[key] -= 1

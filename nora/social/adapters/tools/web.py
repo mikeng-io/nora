@@ -49,9 +49,8 @@ def _make_web_search(deps):
         Args:
             query: What to search for, in plain words.
         """
-        # The query is an EGRESS surface: it leaves the host to Tavily. An IDENTIFIER
-        # must never be searched — it is unsafe at every exit — so it is blocked
-        # BEFORE the call, and `nothing_found` rather than a fourth state: from where
+        # Block identifiers before sending queries to Tavily. Return nothing_found without
+        # introducing a fourth state.
         if scan_outside(query, content_checks=content_checks) is not None:
             _record(metrics, "web_search", "nothing_found", reason="identifier")
             return {
@@ -59,9 +58,8 @@ def _make_web_search(deps):
                 "note": "I won't put something that looks like a phone number or ID "
                 "into a web search. Ask in plain words.",
             }
-        # A raw coordinate must not egress either: `scan_identifiers` does NOT catch a
-        # bare «22.31,114.16», so a `location_read` fallback coordinate the model just
-        # received could otherwise ride a search query to Tavily. The R-28 barrier
+        # Screen bare coordinates separately because identifier checks would let a fallback position
+        # escape through the search query.
         if content_checks and _looks_like_coordinate(query):
             _record(metrics, "web_search", "nothing_found", reason="coordinate")
             return {
@@ -75,8 +73,7 @@ def _make_web_search(deps):
         for _ in range(aliases):
             metrics.inc("nora_search_alias_total")
         if search_source is None:
-            # No client wired — `[search]` is off (it ships inert) or the
-            # services are unreachable. `unavailable`, never a silent empty (R-5).
+            # A disabled or unreachable service cannot establish an empty result.
             _record(metrics, "web_search", "unavailable")
             return dict(_SEARCH_OFF)
         try:

@@ -1,29 +1,6 @@
-"""The one Nora, obtained — never assembled.
-
-**Different evaluation suites, different input, ONE Nora.** This package is that
-one: the eval layer obtains the graph composed by
-`nora.app.composition.build_dependencies` through here and never composes its
-own.
-
-**The rule this package enforces by having no other entry point:** a caller
-states what is NOT Nora — where the store is, which doctrine, what happens to a
-send — and gets the composed graph back. It does not pass collaborators, because
-there is no parameter for one. Anything a caller could hand in is something that
-could differ between two callers, and that is how separately composed Noras drift apart.
-
-WHY IT IS A LAYER AND NOT A DIRECTORY. The layer contract has no slot for a thing
-that obtains the real graph and is NOT the application: every other slot either
-forbids reaching the top or IS the top. `nora.subject` is that slot, above `nora.app`, so:
-
-- it may reach `nora.app` (downward, legal);
-- `nora.app` may NOT reach it — `pyproject.toml`'s layers contract refuses the
-  reverse, which is the property that stops the application learning it is being
-  measured.
-
-WHAT THIS IS NOT. Not a fake, not a mirror, not a "test double of the graph": a
-mirror of `build_dependencies` is a second composition that only a parity test
-holds in line.
-"""
+"""Obtain the production dependency graph for every evaluation. Callers specify external conditions
+only because injecting collaborators lets suites drift. This layer sits above the application so
+the application cannot depend on its measurement."""
 
 from __future__ import annotations
 

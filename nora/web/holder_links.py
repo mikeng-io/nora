@@ -1,13 +1,6 @@
-"""Holder-facing link routes — the private portal API for `request_link`,
-view, decisions and `unlink` (`docs/design/people/README.md`).
-
-Every handler authenticates the request-bound assertion through the shared
-verifier; the body carries the operation's OWN fields only — never an actor,
-an account or a proof, and the strict body models refuse any field that
-would smuggle one. A `session` assertion reaches create/view/unlink; a
-decision requires `sign_in` (a fresh provider re-authentication — a
-retained session is not consent).
-"""
+"""Verify request-bound assertions and reject actor, account or proof fields in bodies. Sessions
+allow creation, viewing and unlinking. Decisions require fresh provider sign-in because retaining
+a session cannot prove consent."""
 
 from __future__ import annotations
 

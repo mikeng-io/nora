@@ -1,22 +1,7 @@
-"""`FakeDriveServer`: Google's OAuth token endpoint, Drive v3 and Sheets v4 as
-an `httpx.MockTransport` handler, for `GoogleDriveSource`'s tests.
-
-It behaves like the real servers on the paths the adapter takes, wrong calls
-included, so a test cannot pass on a request Google would refuse:
-
-- a request without the CURRENT access token is 401; a refresh with a revoked
-  refresh token is 400 `invalid_grant`;
-- a file nobody shared with the account, an unknown id, and a link-shared file
-  asked for without its resource key are all the same bare 404 `notFound`
-  (Drive does not say which);
-- a file in the bin answers its metadata with `trashed: true`;
-- `alt=media` on a Google-native file is 403 `fileNotDownloadable`,
-  `files.export` on a stored file 403 `fileNotExportable`, and an export over
-  Google's cap 403 `exportSizeLimitExceeded`;
-- the Sheets API answers `valueRanges` in the order the ranges were asked.
-
-Every request is kept in `requests`, so a test can count fetches.
-"""
+"""Model Google OAuth, Drive v3 and Sheets v4. Require current tokens and refuse revoked refreshes.
+Use identical 404s for missing, unshared and unkeyed resources because Drive hides the
+distinction. Preserve trash metadata, download and export restrictions, size caps and requested
+range order. Record every fetch."""
 
 from __future__ import annotations
 
@@ -53,8 +38,7 @@ class DriveFile:
 
 
 def _reply(status: int, body: bytes | dict, **headers: str) -> httpx.Response:
-    """A response whose body is still a STREAM, as a real one is (a
-    `content=` response arrives already read, and a raw read of it fails)."""
+    """Stream the response because preloaded content cannot be read raw."""
     data = json.dumps(body).encode() if isinstance(body, dict) else body
     if isinstance(body, dict):
         headers.setdefault("Content-Type", "application/json")
@@ -104,8 +88,7 @@ class FakeDriveServer:
         self._issued += 1
 
     def _live(self, request: httpx.Request) -> frozenset[str] | None:
-        """The scopes of the request's bearer token, or None when it is not a
-        token of the current generation."""
+        """Return scopes for current-generation bearer tokens only, otherwise None."""
         token = request.headers.get("Authorization", "").removeprefix("Bearer ")
         if not token.startswith(f"access-{self._issued}-"):
             return None

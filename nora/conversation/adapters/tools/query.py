@@ -38,7 +38,7 @@ def _make__source_name_of(deps):
     persons = deps.persons
 
     def _source_name_of(platform: str, ref: str) -> str | None:
-        """A subject's roster name, or None — a raw ref never reaches a"""
+        """Return a roster name or None without exposing the raw reference."""
         found = persons.resolve(platform, ref) if persons is not None else None
         return found.name if found is not None else None
 
@@ -57,7 +57,7 @@ def _make__resolve_targets(deps):
         *,
         as_of_ms: int | None = None,
     ) -> dict[int, TargetContext]:
-        """The affected messages these `target_message_id`s name, by id —"""
+        """Resolve affected messages by target message ID."""
         wanted = tuple(dict.fromkeys(i for i in msg_ids if i))
         if not wanted:
             return {}
@@ -87,7 +87,7 @@ def _make__head_target(deps):
     now_fn = deps.now_fn
 
     async def _head_target(scope: SourceScope, head: Any) -> dict | None:
-        """The affected message behind a folded head — through its newest"""
+        """Resolve the affected message behind a folded head."""
         for row in await observations.by_ids(scope=scope, ids=(head.head_id,)):
             if row.target_message_id is None:
                 return None
@@ -117,7 +117,7 @@ def _make__room_source_events(deps):
         limit: int = 24,
         as_of_ms: int | None = None,
     ) -> tuple[tuple[SourceEvent, ...], int] | None:
-        """The room's typed source events at/after `since_ms`, projected —"""
+        """Project typed room events from since_ms inclusive."""
         try:
             rows = await observations.recent(
                 scope=scope, since_ms=since_ms, limit=limit + 1, before_ms=as_of_ms

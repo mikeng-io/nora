@@ -24,9 +24,7 @@ def _make__place_by_coordinate(deps):
 
     async def by_coordinate(lat: float, lng: float) -> dict:
         if geocoder is None:
-            # No geocoder wired (offline/eval compositions, or `[presence]`
-            # with neither backend keyed). `unavailable`, never `not_found` —
-            # a wiring gap must look like «I could not check» (R-5).
+            # Missing geocoder wiring means the location could not be checked.
             _record(metrics, "place_read", "unavailable")
             return {
                 "status": "unavailable",
@@ -54,9 +52,8 @@ def _make__place_by_coordinate(deps):
                 "note": "I couldn't pin a place to that coordinate. Say so, and do not guess one.",
             }
         _record(metrics, "place_read", "ok")
-        # R-57: a street address resolved THIS turn is a STORED POSITION `route_search` must
-        # screen for — an untrusted room cannot launder a live coordinate into a route
-        # origin through this tool.
+        # Screen addresses resolved this turn as stored positions so untrusted rooms cannot route
+        # from a live coordinate indirectly.
         _disclosed_live_addresses.add(address.strip().casefold())
         return {
             "status": "ok",
@@ -96,7 +93,7 @@ def _make_weather_read(deps):
             return dict(_WEATHER_OFF)
         try:
             obs = await weather_source.current(place=place, forecast=forecast)
-        except Exception:  # a tool never raises into the loop (R-5)
+        except Exception:  # A tool must not raise into the loop.
             log.exception("weather_read failed")
             obs = None
         if obs is None:
@@ -137,13 +134,12 @@ def _make_parking_read(deps):
             }
         try:
             data = await parking_source.vacancy(name=name)
-        except Exception:  # a tool never raises into the loop (R-5)
+        except Exception:  # A tool must not raise into the loop.
             log.exception("parking_read failed")
             data = None
         if data is None:
-            # Distinguish "no such car park" from "couldn't check" — the port
-            # collapses both to None, so the tool cannot tell them apart and must
-            # NOT invent either; this is the honest `unavailable`, while
+            # None can mean a missing car park or backend failure. Return unavailable because the
+            # port cannot distinguish them.
             _record(metrics, "parking_read", "unavailable")
             return {
                 "status": "unavailable",
@@ -153,7 +149,7 @@ def _make_parking_read(deps):
                 "park.",
             }
         _record(metrics, "parking_read", "ok")
-        # ADR 0015 §3: how to report a count rides with it, per field present.
+        # Keep reporting guidance with each count returned.
         note = []
         if data.get("lastupdate"):
             note.append(
@@ -171,7 +167,7 @@ def _make_parking_read(deps):
 
 def _make__parking_search_ok_note(deps):
     def _parking_search_ok_note(car_parks: list[dict], *, street: bool) -> str:
-        """How to report a `parking_search` `ok` (ADR 0015 §3), per field present:"""
+        """Describe only fields present in the parking search results."""
         parts = ["Say each car park's distance (distance_m); don't rank them silently."]
         if any("vacancy" in c for c in car_parks):
             parts.append(

@@ -1,19 +1,6 @@
-"""GET /app/v1/presence, GET /app/v1/presence/{person_id}/history — circle
-members' live and historical positions for the web portal's map.
-
-Deliberately does NOT apply `nora.agent.whereis.DisclosureGuard`/R-21: that
-guard answers "may THIS ROOM be told?", and a portal page is not a
-conversation. The portal's rule is the viewer's own circles: the routes in
-`nora/web/api.py` pass only the circles the signed-in viewer (`personId`,
-from the session) belongs to, so a viewer sees the people they share a
-circle with and nothing about a circle they are not in. A known person in
-no circle sees an empty map.
-
-`presence=None` (either `[presence] enabled = false`, or identity.toml
-yields no circle — see `nora.app.composition`) makes both endpoints answer
-the R-27 shape: an empty list / 404, never an error — there genuinely is
-nothing to show, not a read that failed.
-"""
+"""Scope portal maps by the signed-in viewer's circles because room disclosure rules apply to
+conversations. No circles means an empty map. With presence disabled or unconfigured, return an
+empty list or 404 because there is no data source to display."""
 
 from __future__ import annotations
 
@@ -23,20 +10,12 @@ from typing import Any
 from nora.agent.whereis import Circle, PresenceReader
 from nora.domain.presence import PresenceFix, haversine_distance_m
 
-# Consecutive fixes within this radius of the last EMITTED point
-# collapse into it, so a stationary phone's GPS jitter doesn't zigzag the
-# rendered route. Matches `nora.agent.whereis`'s `_MOVEMENT_FLOOR_M` in
-# spirit (a noise floor under real-world GPS drift) but is a distinct,
-# smaller constant — that one gates whether Nora SAYS "moving" in a
-# sentence, this one gates whether the map draws a new vertex.
+# Collapse GPS jitter relative to the last emitted point. Keep the map radius smaller than the
+# threshold for claiming movement in speech.
 _STAY_POINT_RADIUS_M = 10.0
 
-# Upper bound on a history request's window and row count — defends the
-# shared engine `PresenceStore` sits on (composition.py: "the reader shares
-# the audit engine — one pool, one lifecycle") against an authenticated
-# request scanning a person's ENTIRE retained history in one call. 30 days
-# is generous for a map's "recent route" use case; the frontend's own
-# HOUR_OPTIONS tops out at 168h (7d).
+# Cap hours and rows to protect the shared audit pool from full-history requests. Thirty days
+# exceeds the interface's seven-day window.
 _MAX_HISTORY_HOURS = 24 * 30
 _MAX_HISTORY_POINTS = 5000
 
@@ -58,17 +37,8 @@ def _fix_to_dict(fix: PresenceFix, *, now_ms: int) -> dict[str, Any]:
 async def build_presence_payload(
     *, presence: PresenceReader | None, circles: tuple[Circle, ...],
 ) -> list[dict[str, Any]]:
-    """One entry per known circle member (resolved via identity.toml — an
-    unmapped Life360 account has no name to show and is skipped, same as
-    `Circle.people`'s own construction), with their latest fix if any.
-
-    Deduped by `person_id` across circles, one ENTRY per person — but the
-    fix itself is the most recent across EVERY circle they belong to, not
-    just the first (`_latest_fix_across`). identity.toml can place one real
-    person in more than one circle, and the collector may have written
-    their most recent fix under either `circle_id` — checking only the
-    first circle would render `current: null` for someone with a real,
-    recent fix recorded under the other one."""
+    """Skip unmapped accounts without names. Deduplicate by person and take the newest fix across
+    all circles because the collector may write to any of them."""
     if presence is None:
         return []
     now_ms = int(time.time() * 1000)
@@ -97,9 +67,7 @@ def _circles_for(circles: tuple[Circle, ...], person_id: str) -> list[Circle]:
 async def _latest_fix_across(
     presence: PresenceReader, circles: tuple[Circle, ...], person_id: str,
 ) -> PresenceFix | None:
-    """The most recent fix for `person_id` across EVERY circle they belong
-    to — a fix lives under whichever `circle_id` the collector wrote it
-    under, which need not be the first circle in `circles`' order."""
+    """Search every circle because the first may lack the latest fix."""
     candidates = [
         fix
         for circle in _circles_for(circles, person_id)
@@ -110,10 +78,7 @@ async def _latest_fix_across(
 
 
 def _snap_stay_points(fixes: list[PresenceFix]) -> list[dict[str, Any]]:
-    """Oldest-first `fixes` (the store's own ordering) reduced to a polyline
-    where a run of fixes within `_STAY_POINT_RADIUS_M` of the last emitted
-    point contributes no new vertex — the point "stays at the same
-    location" rather than jittering."""
+    """Suppress jitter against the last emitted vertex in oldest-first order."""
     out: list[dict[str, Any]] = []
     anchor: PresenceFix | None = None
     for fix in fixes:
@@ -132,13 +97,8 @@ async def build_presence_places_payload(
     *, presence: PresenceReader | None, circles: tuple[Circle, ...],
     units: tuple[str, ...] = (),
 ) -> list[dict[str, Any]]:
-    """Every circle's saved places (Life360's named landmarks — "Home",
-    etc.), deduped by name: a person in more than one circle can otherwise surface the same
-    household place twice. Distinct from `build_presence_payload`'s person
-    entries by TYPE, not just by field shape (`nora.domain.presence`'s own
-    module docstring: a fix is where a PERSON was seen, a place is
-    somewhere the household chose to name) — the map renders them as
-    visually distinct markers for exactly that reason."""
+    """Deduplicate saved places by name across circles to avoid repeating household markers. Keep
+    chosen landmarks distinct from observed person fixes."""
     if presence is None:
         return []
     seen: set[str] = set()
@@ -157,19 +117,9 @@ async def build_presence_history_payload(
     *, presence: PresenceReader | None, circles: tuple[Circle, ...],
     person_id: str, hours: int,
 ) -> dict[str, Any] | None:
-    """`person_id`'s fix history over the last `hours`, stay-point-snapped.
-    `None` means "no such circle member" (a 404) — distinct from a real,
-    empty history (`points: []`, a 200) for someone with no fixes yet.
-
-    `hours` is clamped to `_MAX_HISTORY_HOURS` regardless of what the
-    caller asked for — the route layer's own validation only rejects
-    non-positive values, so this is the actual upper bound.
-
-    Windowed across EVERY circle `person_id` belongs to, merged and
-    re-sorted oldest-first before snapping — same reasoning as
-    `_latest_fix_across`: their fixes may live under more than one
-    `circle_id`, and reading only the first circle would return an
-    empty route for someone with real history recorded elsewhere."""
+    """Return None for nonmembers and empty points for members without fixes. Enforce the upper
+    bound here because routes only check positivity. Merge all circles oldest first before
+    snapping because fixes can span circles."""
     matching_circles = _circles_for(circles, person_id)
     if not matching_circles:
         return None

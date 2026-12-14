@@ -176,9 +176,8 @@ def _make_instagram_search(deps):
         # Trimmed first, then measured the way the bridge measures it.
         text = query.strip() if isinstance(query, str) else ""
         if not text or len(text.encode("utf-8")) > _INSTAGRAM_SEARCH_QUERY_MAX_BYTES:
-            # Refused HERE, so nothing is sent: the bridge would answer 400, and a
-            # 400 is our bug. `unavailable` («I couldn't search that»), never
-            # `nothing_found`, which would claim nobody matched. The query is not
+            # Reject invalid searches locally to avoid a bridge 400. Return unavailable because no
+            # search established absence.
             _record(metrics, "instagram_search", "unavailable", reason="query")
             return {
                 "status": "unavailable",

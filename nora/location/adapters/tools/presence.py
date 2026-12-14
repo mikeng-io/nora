@@ -41,18 +41,15 @@ def _make_location_read(deps):
         """
         circles = await reader_for(deps).read()
         if presence_source is None or not circles:
-            # Presence not wired (offline/eval compositions, or `[presence]`
-            # disabled / identity.toml carrying no circle). `unavailable`, never a
-            # silent empty — a wiring gap must look like «I could not check», not
+            # Missing presence wiring cannot establish an empty result.
             _record(metrics, "location_read", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't check where people are right now. Say you have no "
                 "way to see that, and do not guess.",
             }
-        # One `Whereis` per circle, first `ok` wins. With one circle this is exactly
-        # the seam's own behaviour. With several, a non-`refused` answer from a circle
-        # the room IS a subset of outranks a `refused` from one it is not (the refusal
+        # First success wins. Otherwise prefer a non-refusal from an eligible circle to a refusal
+        # from a circle that excludes the room.
         results: list[dict] = []
         unit = deps.read_unit()
         for circle in circles:
@@ -71,9 +68,7 @@ def _make_location_read(deps):
             )
             if str(out.get("status", "")) == "ok":
                 _record(metrics, "location_read", "ok", age_seconds=out.get("age_seconds"))
-                # `location_read` carries NO address (position + saved place +
-                # lat/lng only), so the disclosed-live-address set (R-57) is
-                # filled by `place_read`: the tool that resolves a
+                # Only place_read resolves street addresses, so it tracks live address disclosures.
                 return out
             results.append(out)
         answer = next(
@@ -100,7 +95,7 @@ def _make__been_iso(deps):
     _been_tz_name = deps._been_tz_name
 
     def _been_iso(ts_ms: int) -> str:
-        """RFC 3339 with the substrate's timezone — the model-readable form of"""
+        """Render RFC 3339 in the substrate's timezone."""
         return datetime.fromtimestamp(ts_ms / 1000, tz=ZoneInfo(_been_tz_name)).isoformat(
             timespec="seconds"
         )
@@ -115,7 +110,7 @@ def _make__resolve_bound_place(deps):
     _presence_audience = _make__presence_audience(deps)
 
     async def _resolve_bound_place(place_id: int) -> tuple[Any, str | None]:
-        """A derived place for `route_search`, or `None` when this room may not be"""
+        """Resolve a derived route place only for an eligible room."""
         circles = await reader_for(deps).read()
         if mobility is None or not circles:
             return None, None
@@ -173,7 +168,7 @@ def _make__presence_audience(deps):
         anyone: str,
         people_phrase: str,
     ) -> tuple[tuple[Any, ...], dict | None]:
-        """Who a DERIVED-presence answer may be about, or why not: `(refs,"""
+        """Resolve the audience for derived presence or explain the refusal."""
         view = await room.scope()
         if not view.available:
             return (), {
@@ -229,8 +224,7 @@ def _make__presence_audience(deps):
                 "or I can't confirm who is here. Say so in one clause "
                 "and do not hint at the pattern.",
             }
-        # A WAIVED guard is counted, not silent — the same DEC-79 rule
-        # `Whereis.locate` runs one branch below its own guard.
+        # Count waived guards here as in Whereis.locate.
         if content_checks and view.unnamed > 0 and location_trusted:
             if metrics is not None:
                 metrics.inc(
