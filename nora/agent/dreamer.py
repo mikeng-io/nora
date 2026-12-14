@@ -299,7 +299,7 @@ class DreamerRuntime:
         tool_hooks: Sequence[Any] = (),
         agent_out: dict[str, Any] | None = None,
     ) -> tuple[Any, int, Any]:
-        """Invoke within the deadline, retaining the pre-loop message count for tracing."""
+        """Invoke under guard and deadline; fill `agent_out` once the agent exists, for finally."""
         watch = ReasoningStripWatch(
             path=dreamer_path(agent_name), store=self._reasoning_strip_store,
             metrics=self._metrics,

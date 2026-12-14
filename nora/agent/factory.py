@@ -63,8 +63,9 @@ def create_model_provider(
     *, model: str, max_tokens: int, temperature: float, client: AsyncOpenAI,
     reasoning_effort: str = "none", tool_choice: str = FIRST_CALL,
 ) -> OpenAIModel:
-    """Require a tool on the first call because delivery is a tool action. Relax the choice after
-    speaking so the loop can finish."""
+    """Require a tool on the first call: delivery is a tool, and the configured model answers in
+    plain text under `auto`. Relax the choice after speaking so the loop can finish; the Dreamer,
+    with no terminal verb, passes `auto`."""
     return ReasoningCarryingOpenAIModel(
         model_id=model,
         client=client,
@@ -290,6 +291,8 @@ def create_agent(
 ) -> Agent:
     """Build a fresh agent and skill plugin per turn so activation state cannot cross tags. Omit the
     plugin and discovery when no directory is configured."""
+    # Skills resolve only from this operator directory, never a name a message supplies;
+    # strict=False skips a malformed operator skill with a warning instead of failing the turn.
     plugins: list[Plugin] = (
         [AgentSkills(str(skills_dir), strict=False)] if skills_dir is not None else []
     )
@@ -432,7 +435,7 @@ MAX_TOKENS_NOTICE_INFIX = "tool use was incomplete due to maximum token limits b
 
 async def invoke(agent: Agent, tag_message: str, *, invocation_state: dict, limits: dict) -> Any:
     """Return the full result including stop_reason so callers can distinguish exhausted limits from
-    normal completion."""
+    normal completion. Typed `Any` because `nora.app` may not import strands."""
     try:
         return await agent.invoke_async(
             tag_message,
@@ -458,7 +461,8 @@ async def invoke(agent: Agent, tag_message: str, *, invocation_state: dict, limi
         raise PartialReplyError(partial) from None
 
 
-# Request a direct answer from completed work so the group never sees an internal summary.
+# Not "summarise": she answers the asker in her own voice. It never mentions budgets or limits,
+# because the answer is delivered and telling the model it ran out makes it say so.
 _DRAFT_INSTRUCTION = (
     "Answer now, from what you already have in this conversation. Do not call "
     "any tool and do not look anything else up — everything you are going to "

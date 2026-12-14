@@ -213,7 +213,8 @@ class App:
             recorder, started_at=datetime.fromtimestamp(started_at, tz=UTC),
         ))
         deps.background.spawn(self._update_last_event_age())
-        # Backfill competes with mandatory ingest audits, so it must never delay adapter startup.
+        # Spawned, not awaited: it writes to the record store the ingest path audits through, and a
+        # slow or failing backfill must not delay the adapters coming up.
         deps.background.spawn(self._adopt_pending())
         horizons = self.cfg.memory.retention.horizon_days.keys() - {"fetched_pages"}
         if self.cfg.store.prune_enabled or horizons:
@@ -321,7 +322,7 @@ class App:
         )
 
     async def _update_last_event_age(self) -> None:
-        """Separate platform ages to keep Signal alerts intact. Restarts use health data."""
+        """Keep Signal's age series unlabelled, since a label breaks bare-name selectors."""
         recorder = self.deps.health_recorder
         while True:
             await asyncio.sleep(10.0)

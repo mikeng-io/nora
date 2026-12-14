@@ -336,7 +336,10 @@ async def traced_read(
 
 
 def capture_context() -> Context:
-    """Preserve context for queued work and degrade tracing errors to an empty context."""
+    """Capture the trace context at admission, to attach where the work runs; never raises.
+
+    `asyncio.create_task` copies contextvars, so work spawned in a prior turn's `finally` would
+    otherwise nest under that turn's span, implying a causal link that does not exist."""
     try:
         return otel_context.get_current()
     except Exception:

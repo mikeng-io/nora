@@ -24,7 +24,8 @@ MAX_EXPRESSION_CHARS = 200
 # Keep powers useful for compound interest while bounding the cost of a single exponent.
 MAX_POW_EXPONENT = 1000
 
-# Bound intermediates as well as inputs to limit fixed-point output and preserve precision headroom.
+# Every operand and intermediate must satisfy abs(value.adjusted()) <= this, bounding rendered
+# output and keeping values clear of the 28-digit context precision.
 MAX_MAGNITUDE_DIGITS = 20
 
 # Above this many parts, "who eats the extra cent" has stopped being a question
@@ -94,10 +95,11 @@ def _binop(node: ast.BinOp, source: str) -> Decimal:
             raise _RefusalError("That divides by zero, so there is no answer to give.")
         if op is ast.Div:
             return left / right
-        # Decimal truncates toward zero, which counts whole shares even for negative amounts.
+        # Decimal `//` and `%` truncate toward zero where ints floor; kept, since truncation is what
+        # "how many whole ones fit" means.
         return left // right if op is ast.FloorDiv else left % right
     if op is ast.Pow:
-        # Constraint 3. The bound is checked before the operation, not
+        # The bound is checked before the operation, not
         # inferred from whatever the ambient context's Emax happens to be.
         if abs(right) > MAX_POW_EXPONENT:
             raise _RefusalError(
@@ -146,6 +148,7 @@ def _split(total: Decimal, parts: Decimal) -> dict | None:
         return None  # divides evenly to the cent; there is no remainder to show
 
     count = int(parts)
+    # Floored so `leftover` is never negative: somebody pays a cent more, nobody is owed one.
     each = quotient.quantize(_CENT, rounding=ROUND_DOWN)
     leftover = total - each * count
     # Exact by construction: `leftover` is a whole number of cents because

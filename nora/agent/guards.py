@@ -516,6 +516,7 @@ class Deliverer:
                 self._sent_texts.append(outbound.text)
             self._metrics.inc("nora_replies_total", status="sent", platform=self._target.platform)
             # Signal delivery immediately because draining the loop can take another model round.
+            # Fallback is settled too: it was delivered, and a lingering indicator would misreport.
             self._on_delivered.settle()
         elif getattr(result, "uncertain", False):
             # Not a proven non-send: its own status and reason, never folded
@@ -569,6 +570,8 @@ def _unknown_argument_result(
         f"{tool_name} does not declare {_list_tool_names(unknown)}. "
         f"{what_it_takes} Call it again with only the arguments it accepts."
     )
+    # Not `unavailable`: that means "could not check" and stays true for the whole turn, so a
+    # malformed call would read as a broken tool; this call, as written, could not run.
     return json.dumps({"status": "bad_arguments", "note": note})
 
 
@@ -582,6 +585,7 @@ def unknown_arguments_veto(
     accepted = param_names.get(tool_name)
     if accepted is None:
         return None
+    # Exempt: an invented conversation_id is counted and never vetoed, on the tag path and here.
     unknown = frozenset(tool_input or {}) - accepted - {"conversation_id"}
     if not unknown:
         return None
@@ -679,7 +683,8 @@ class ToolCallLog(HookProvider):
 
 
 class ReplyGuard(HookProvider):
-    """Keep veto state per tag and separate pure decisions from SDK hooks."""
+    """Keep veto state per tag and separate pure decisions from SDK hooks. `terminal` has no
+    default: under required tool choice a guard that ends no turn could never stop the loop."""
 
     def __init__(
         self, *, conversation_id: str, budgets: Mapping[str, int],
@@ -718,7 +723,8 @@ class ReplyGuard(HookProvider):
         self._forced_first_tool = forced_first_tool
         # Count completions because the SDK fires the before hook on every retry.
         self._model_calls = 0
-        # An outstanding call marks a retry that must keep the same routing decision.
+        # An admitted, uncancelled call not yet counted: a retry must not advance the count, and a
+        # cancelled call's synthesized response must not count as an answer.
         self._model_call_in_flight = False
         # Use callable signatures for accepted input names. None disables the check instead of
         # marking every parameter unknown.

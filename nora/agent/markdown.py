@@ -13,7 +13,8 @@ from ..domain.utf16 import utf16_len
 log = logging.getLogger("nora.agent.markdown")
 
 # Require complete runs on one line so stray stars cannot pair across paragraphs or split a
-# delimiter. Reject inner whitespace to preserve multiplication.
+# delimiter. Reject inner whitespace to preserve multiplication. No `\w` boundary guard: `\w`
+# matches CJK, so `**投資**方面` would be half-stripped.
 _MD_EMPHASIS = re.compile(r"(?<!\*)(\*{1,3})(?!\*)(?!\s)([^\n]+?)(?<!\s)\1(?!\*)")
 # Require heading content so stripping a bare marker cannot empty the message.
 _MD_HEADING = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+(?=\S)", re.MULTILINE)
@@ -121,5 +122,6 @@ def _as_text_styles(text: str, spans: tuple[_Span, ...]) -> tuple[TextStyle, ...
             length=utf16_len(text[start:end]),
             style=style,
         )
+        # Sorted so two renders of one reply produce byte-identical parameters.
         for start, end, style in sorted(spans, key=lambda span: (span[0], span[1]))
     )

@@ -1,6 +1,7 @@
 """Check lineage at assembly because disclosure occurs once another room sees a section. Enabled
 location checks require a readable roster and approval for every member. Admission, unit scope,
-opt-in, availability, credentials and leak checks remain independent of content checks."""
+opt-in, availability, credentials and leak checks remain independent of content checks. Unknown
+is deny: an unpredicated kind or an entry-less section shows only in its origin room."""
 
 from __future__ import annotations
 

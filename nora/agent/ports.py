@@ -81,7 +81,8 @@ OUTPUT_CONTRACTS: Mapping[str, frozenset[str]] = {
     "messages": frozenset({"messages"}),
 }
 
-# An invalid result must report unavailability so malformed data never reaches the model.
+# An invalid result must report unavailability so malformed data never reaches the model. `reason`
+# stays stable because operators search the log for it.
 MALFORMED_RESULT: Mapping[str, str] = {
     "status": "unavailable",
     "reason": "malformed_result",
@@ -137,6 +138,7 @@ def _validated(spec: ToolSpec) -> Callable[..., Awaitable[Any]]:
         return spec.call
     call = spec.call
 
+    # Strands derives the model-facing schema from the wrapped signature and docstring.
     @wraps(call)
     async def validated(*args: Any, **kwargs: Any) -> Any:
         result = await call(*args, **kwargs)

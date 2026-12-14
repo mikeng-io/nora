@@ -1,5 +1,7 @@
 """Guard outbound text. Optional checks distinguish coordinates in replies from identifiers at every
-exit. Credentials and doctrine remain protected regardless of that switch."""
+exit. Credentials and doctrine remain protected regardless of that switch. Fails closed: a blocked
+reply costs one silent turn, a leak cannot be recalled. Bare digit runs (prices, dates) never
+match."""
 
 from __future__ import annotations
 
@@ -210,7 +212,6 @@ class LeakGuard:
         self._canary = canary
         self._canon_canary = _canonical(canary, split=True)
         self._min_span = min_span
-        # Normalize doctrine like replies because Markdown rendering can remove emphasis delimiters.
         protected = doctrine.doctrine_text
         for section in doctrine.sections:
             if section.name == "identity":
@@ -218,6 +219,8 @@ class LeakGuard:
                     value = section.metadata.get(key)
                     if isinstance(value, str):
                         protected = protected.replace(f' {key}="{escape_attr(value)}"', "")
+        # Match the reply's dialect: replies lose Markdown syntax and em dashes become commas, so a
+        # verbatim recital straddling either would miss a raw haystack.
         self._haystack = _normalize(undash(strip_markdown(protected)))
         self._raw_haystack = _normalize(undash(protected))
         # The same two haystacks in canonical form, for the canonical candidate

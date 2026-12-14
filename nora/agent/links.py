@@ -91,7 +91,8 @@ class LinkCarry:
             self._doc_receipts[handle] = url.strip()
 
     def attach(self, url: str) -> None:
-        """Carry mandatory links independently of model copying."""
+        """Carry mandatory links independently of model copying: a finished video's signed URL
+        breaks on one wrong character."""
         url = (url or "").strip()
         if url and url not in self._attached:
             self._attached.append(url)

@@ -72,8 +72,12 @@ async def ask_structured(
     system_prompt: str | None = None,
     agent_name: str = DEFAULT_STRUCTURED_AGENT_NAME,
 ) -> StructuredResult:
-    """Run one bounded tool-free call with instructions in the system role and return validated
-    output."""
+    """Run one bounded tool-free call and return validated output.
+
+    Instructions go in the system role, never glued onto untrusted `prompt`. `agent_name` names the
+    trace span by the caller's lane, so a trace filter can tell callers apart."""
+    # Fresh per call: model params and agent conversation state are mutable, so a shared agent
+    # would let one call's exchange decide the next.
     agent = Agent(model=model, tools=[], callback_handler=None,
                   hooks=[*replay_hooks(), SpanParityHooks()],
                   system_prompt=system_prompt, name=agent_name)
@@ -94,6 +98,8 @@ async def ask_structured(
     stop = str(getattr(result, "stop_reason", "") or "")
     return StructuredResult(
         content=got.model_dump_json() if got is not None else "",
+        # Unreachable on a real cutoff: unlike `ask_text`, this does not catch
+        # `MaxTokensReachedException`; a production caller needs that catch.
         finish_reason="length" if stop == "max_tokens" else stop,
         usage=usage,
     )

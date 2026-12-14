@@ -73,7 +73,9 @@ async def stream_mounted(
 def build_mcp_tools(
     mounts: dict[str, McpMount], *, credentials: Mapping[str, str] | None = None,
 ) -> dict[str, McpToolGroup]:
-    """Isolate mount failures so one unreachable server cannot prevent startup."""
+    """Isolate mount failures so one unreachable server cannot prevent startup. An absent server is
+    unconfigured, unreachable or token-rejected, indistinguishably; the bearer token is read only
+    inside Strands' `${env:VAR}` interpolation."""
     groups: dict[str, McpToolGroup] = {}
     # Reserve native names first because remote servers choose names and must never displace
     # built-ins.

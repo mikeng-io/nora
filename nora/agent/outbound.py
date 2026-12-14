@@ -34,7 +34,8 @@ MAX_HANDLE_CHARS = 48
 # Preview only HTTP(S) URLs to avoid local and inline resources.
 _URL = re.compile(r"https?://[^\s<>\"'　]+")
 
-# Trim ASCII and CJK sentence punctuation even when a closing parenthesis could belong to a URL.
+# Trim ASCII and CJK sentence punctuation, `)` included although a URL may contain one: a missed
+# preview is cosmetic.
 _URL_TAIL = "。，、！？：；)）]】>》.,!?:;'\""  # noqa: RUF001 - CJK punctuation is the point
 
 
@@ -79,6 +80,8 @@ def _preferred_recipient(ids: frozenset[str], *, platform: str) -> str | None:
     if uuids:
         return uuids[0]
     numbers = sorted(v for v in ids if _E164_RE.fullmatch(v))
+    # Any other form (a bare Signal username) is None: signal-cli would parse it as a number and
+    # fail the whole send.
     return numbers[0] if numbers else None
 
 
@@ -102,7 +105,8 @@ def first_url(text: str) -> str | None:
 
 
 class OutboundComposer:
-    """Decorate one turn's replies with a roster cache scoped to that turn."""
+    """Decorate one turn's replies with a roster cache scoped to that turn. Without a roster source
+    nothing is tagged; without a preview source there is no card."""
 
     def __init__(
         self,
@@ -134,7 +138,8 @@ class OutboundComposer:
         self._roster: Roster | None = None
 
     async def compose(self, styled: Styled) -> Outbound:
-        """Keep approved text and styles unchanged even when optional decoration fails."""
+        """Keep approved text and styles unchanged even when optional decoration fails. A text
+        transformation belongs in `render_markdown`, since the styles already index this text."""
         mentions = await self._mentions(styled.text)
         preview = await self._preview(styled.text)
         return Outbound(styled=styled, mentions=mentions, preview=preview)
@@ -294,6 +299,8 @@ class OutboundComposer:
 
 def _handle_index(refs: Iterable[PersonRef]) -> dict[str, str | None]:
     """Index the same names and aliases used for tagging, longest first. None marks ambiguity."""
+    # Aliases are safe here, unlike for senders: the text is Nora's own and the match is then
+    # narrowed to the room's roster.
     claims: dict[str, set[str]] = {}
     for ref in refs:
         person_id = ref.person_id

@@ -13,6 +13,8 @@ class NativeTool:
 
     budget: int
     terminal: bool = False
+    # None: no time dimension; False: the answer describes this instant and decays; True: it
+    # accepts a target time.
     time_shiftable: bool | None = None
     plugin: bool = False
     # Prefer the closest available source over open web results.

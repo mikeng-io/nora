@@ -20,7 +20,7 @@ def _with_scheme(link: str) -> str:
     return text if "://" in text else "https://" + text
 
 
-# Keep reference wording independent of the composed redirects.
+# The fixed reference notes: `redirect()` never reads them, and its composed notes must equal them.
 _INSTAGRAM_PAGE_LINK = (
     "That link is an Instagram page, not a picture or video file. Open it "
     "with instagram_read using this link, then look at the media it returns."
@@ -65,7 +65,7 @@ _UNREADABLE_TEMPLATE_SLOTS = {"not_clause": "", "verb": ""}
 @dataclass(frozen=True)
 class LinkClaim:
     """Describe the parser's classification, including links the owner recognizes but cannot
-    read."""
+    read. `unreadable_template` is required then, because every non-ok status carries a note."""
 
     network: str
     kind: str
@@ -123,8 +123,7 @@ def _instagram_claim(text: str) -> LinkClaim | None:
 
 def _x_claim(text: str) -> LinkClaim | None:
     """Use the X parser after normalizing schemeless links."""
-    # Built per call, not as a module-level singleton, as in
-    # `_instagram_claim`.
+    # Built per call: the architecture rules forbid a module-level instance of a local class.
     parsed = _parse_x_link(_with_scheme(text))
     if parsed is None:
         return None
@@ -186,7 +185,8 @@ LINK_OWNERS: tuple[LinkOwner, ...] = (
         network="linkedin", tool="linkedin_read", param="link",
         label="a LinkedIn link", claim=_linkedin_claim,
     ),
-    # Route shared documents to file_fetch to avoid fetching a presentation page as ordinary HTML.
+    # Shared files belong to file_fetch, so web_fetch points there instead of fetching a sign-in
+    # page; media_fetch and computer_import accept them (`LinkInput.accepts`).
     LinkOwner(
         network="external_files", tool="file_fetch", param="link",
         label="a link to an external file", claim=_external_file_claim,
@@ -222,14 +222,16 @@ class LinkInput:
     accepts: tuple[str, ...] = ()
 
 
-# Use the same redirect fields for all social readers.
+# One shared redirect slot set for the social readers; `verb` fills the unreadable-claim template.
+# A 1-tuple because the architecture rules forbid binding a module-level name directly to a call
+# that constructs a class defined in this module (the same reason `LINK_OWNERS` is a tuple).
 _OWNER_LINK_INPUTS: tuple[LinkInput, ...] = (LinkInput(param="link", verb="read"),)
 OWNER_LINK_INPUT = _OWNER_LINK_INPUTS[0]
 
 
 def redirect(owner: LinkOwner, claim: LinkClaim, link_input: LinkInput) -> dict:
     """Return nothing_found with owner-specific guidance or the network's refusal for an unreadable
-    link."""
+    link. The note never echoes the link itself."""
     if claim.readable:
         note = (
             f"That link is {owner.label}{link_input.not_clause}. "

@@ -20,8 +20,8 @@ DEFAULT_CDN_BASE = "https://media.discordapp.net"
 # listener awaits, so a wedged CDN costs seconds and an honest miss, never the
 # message.
 DEFAULT_TIMEOUT_SECONDS = 8.0
-# Default to Discord's 512 KiB sticker ceiling until composition supplies the deployment media
-# limit.
+# Class default leaves room for stickers (Discord caps them at 512 KiB); composition wires the
+# deployment to `media.max_bytes`, since an attachment is not bounded the way a sticker is.
 DEFAULT_MAX_BYTES = 2 * 1024 * 1024
 # Reject hosts outside Discord's attachment list before opening a socket.
 DEFAULT_ATTACHMENT_HOSTS = frozenset({"cdn.discordapp.com", "media.discordapp.net"})
