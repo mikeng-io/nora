@@ -270,5 +270,5 @@ async def test_no_message_body_or_position_reaches_a_roster_row(engine: Any) -> 
         ))).scalars())
         row = (await conn.execute(sa.text("SELECT * FROM room_roster"))).mappings().one()
     assert columns == {"id", "platform", "conversation_id", "status", "members",
-                       "member_names", "observed_at", "recorded_at"}
+                       "member_names", "observed_at", "recorded_at", "rebuilt"}
     assert row["members"] == [sorted(MILES)]

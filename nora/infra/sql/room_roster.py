@@ -34,6 +34,8 @@ ROOM_ROSTER = sa.Table(
     sa.Column("observed_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=False,
               server_default=sa.text("clock_timestamp()")),
+    # A row derived from messages for a time before recording began.
+    sa.Column("rebuilt", sa.Boolean, nullable=False, server_default=sa.false()),
     sa.CheckConstraint("status IN ('ok', 'unreadable')", name="room_roster_status_check"),
     sa.CheckConstraint(
         "(status = 'ok') = (members IS NOT NULL)", name="room_roster_members_check",

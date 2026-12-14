@@ -143,6 +143,8 @@ That audience is recorded as it changes, so a past time can be read through it
   unreadable, never as empty.
 - A subject on a past clock (an eval, a replay) reads each room's members from this
   record as it stood at its clock; a room with no record by then is unavailable.
+  For an eval database, the time before a room's first recorded roster is filled once
+  from its speakers and marked rebuilt in the record; the block she reads is the same.
 - A past-time read takes circles only from a recorded source: where the identity
   backend in force at τ keeps its circles outside this record, they are
   unavailable.
