@@ -198,7 +198,8 @@ def build_tool_specs(
     dream_adaptor: str = "",
     # Preserve the admitting grant in the queued segment's origin.
     grant: frozenset[str] | None = None,
-    # An empty job ID marks tag, fire and Dreamer turns. Only worker calls carry a job ID.
+    # An empty job ID marks tag, fire and Dreamer turns. A job ID gives the worker its own actor,
+    # audit path and lease, so a tag turn holding the room's lease never blocks it.
     subagent_job: str = "",
     # The running worker's progress record: where `checkpoint_update`
     # writes. `None` for every occasion that is not a worker, where the tool is not offered.

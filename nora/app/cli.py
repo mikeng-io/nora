@@ -573,7 +573,8 @@ async def cmd_lessons_retire(args: argparse.Namespace) -> int:
 
 
 async def cmd_assess_run_nightly(args: argparse.Namespace) -> int:
-    """Report disabled assessment as a CLI error instead of a traceback."""
+    """Report disabled assessment as a CLI error instead of a traceback. Exit nonzero when any
+    check fails or errors, so a raised check never reads as a quiet night."""
     cfg = _config(args)
     engine = create_sql_engine(_database_url(cfg))
     try:

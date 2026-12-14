@@ -432,7 +432,8 @@ class Whereis:
                     "still there."
                 ),
             }
-        # Life360 reports speed for one fix, so it needs no movement window.
+        # Life360 reports speed for one fix, so it needs no movement window. Suppressed inside a
+        # saved place, where GPS jitter clears the floor and «at Home» is the better answer.
         if (
             place_name is None
             and fix.speed_kmh is not None

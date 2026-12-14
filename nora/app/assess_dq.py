@@ -1,4 +1,6 @@
-"""Run deterministic nightly checks in DQ_CHECKS order and isolate failures by check."""
+"""Run deterministic nightly checks in DQ_CHECKS order and isolate failures by check. A raising
+check reports `error`, distinct from `fail`: it reached no verdict. Checks needing rows no table
+carries return not_applicable rather than a misleading zero."""
 
 from __future__ import annotations
 

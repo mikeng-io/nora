@@ -284,7 +284,8 @@ class SegmentRegistry:
 
     def mark_consumed(self, task_id: UUID) -> bool:
         """Record live consumption so deferred delivery cannot repeat the reply once persistence
-        succeeds."""
+        succeeds. False means the mark is not on disk: a restart before the next checkpoint can
+        redeliver."""
         old = self._pending.get(task_id)
         if old is None or old.consumed:
             return self._pending_path is not None
@@ -540,7 +541,7 @@ class ComputerAdmission:
 
     async def cancel(self, task_id: UUID) -> ComputerTask | None:
         """Close queued rows directly. Flag running work, cancel and drain its executor before
-        confirming cancellation."""
+        confirming cancellation; one that will not stop closes interrupted, never cancelled."""
         row = await self._tasks.request_cancel(task_id, now=self._clock())
         if row is None or row.status != RUNNING:
             await self._acts.observe_job(str(task_id), row)
@@ -578,7 +579,8 @@ class ComputerAdmission:
         return fresh
 
     async def delivered(self, task_id: UUID) -> bool:
-        """Persist live consumption so the terminal callback cannot send the result again."""
+        """Persist live consumption so the terminal callback cannot send the result again. True
+        only for a durable handoff (journal and SQL stamp), not merely a told caller."""
         row = await self._tasks.get(task_id)
         if row is None:
             return True  # nothing owed: no row, no disposition to settle

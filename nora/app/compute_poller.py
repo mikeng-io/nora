@@ -157,7 +157,7 @@ class ComputeJobPoller:
     async def _read_back(
         self, job: ComputeJob, ids: tuple[str, ...],
     ) -> DocumentReadBack | None:
-        """Omit unreadable IDs from room replies. None means no DM read was attempted."""
+        """Leave unreadable or audience-hidden documents out whole. None for a DM means not read."""
         room = job.conversation_type != "dm"
         if self._documents is None or (
             room and not room_names_audience(self._policy, job.platform, job.conversation_id)
@@ -182,7 +182,7 @@ class ComputeJobPoller:
         return DocumentReadBack(tuple(found), tuple(missing))
 
     async def _keep(self, job: ComputeJob, result: JobResult) -> MediaBlob | None:
-        """Use the generated-image storage layout for finished artifacts."""
+        """Store it as a generated image; a failure loses the library entry, never delivery."""
         data = result.media
         if result.status is not JobStatus.SUCCEEDED or not data:
             return None
@@ -388,7 +388,8 @@ async def recover(
     durable_kinds: frozenset[str] = frozenset(),
 ) -> list[ComputeJob]:
     """Recover interrupted delivery at boot. Restarts orphan in-memory pending handles, so record
-    lost delivery without claiming the underlying computation failed."""
+    lost delivery without claiming the underlying computation failed. `durable_kinds` stay pending;
+    FIRING is swept for every kind. Swept rows return so the asker hears it was lost."""
     firing = await store.sweep_firing(now=now)
     if firing:
         log.warning(

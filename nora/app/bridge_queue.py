@@ -122,7 +122,8 @@ class DbSpeakingLocks:
         return True
 
     async def lock_alive(self, key: tuple[str, str]) -> bool:
-        """Check pg_locks on the holding connection to establish current session ownership."""
+        """Check pg_locks on the holding connection to establish current session ownership.
+        `conn.closed` cannot see a server-killed backend, and a pooled probe only shows the pool."""
         conn = self._in_flight.get(key)
         if conn is None or conn.closed:
             return False
@@ -384,8 +385,8 @@ class WorkRunner:
         self._owner = instance or f"nora-{uuid.uuid4().hex[:8]}"
         self._lease = lease_seconds
         self._stop = asyncio.Event()
-        # Track started attempts by work ID until settlement so cancellation can recover their
-        # telemetry.
+        # Started attempts by work ID, cleared when `_execute` ends. A dict, not one slot: lanes run
+        # concurrently, and a shared slot would merge one attempt's record into another's.
         self._attempts: dict[int, tuple[Any, dict[str, Any], int]] = {}
 
     async def run(self) -> None:

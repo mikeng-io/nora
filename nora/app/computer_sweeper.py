@@ -1,6 +1,6 @@
 """Skip sessions whose machine or tmux state is unreadable because work may still be running. Check
 activity again under the lease so a new call prevents expiry. Flag overlong jobs without killing
-them."""
+them. An expiry is a status change and one audit row; nothing is killed, deleted or run."""
 
 from __future__ import annotations
 

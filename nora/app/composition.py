@@ -207,6 +207,7 @@ class Dependencies:
     client: AsyncOpenAI
     model_clients: list[AsyncOpenAI]
     # Share the tool's presence store and circles. None means presence is off or no circle exists.
+    # The portal does not apply the per-room DisclosureGuard; it scopes reads to viewer circles.
     presence: PresenceStore | None
     presence_circles: Sequence[Circle]
     # Read-only analytics dashboard consumer over the SAME engine as audit and

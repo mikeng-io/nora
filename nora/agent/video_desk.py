@@ -69,8 +69,9 @@ class VideoDesk:
         return datetime.combine(local.date(), time.min, tzinfo=self._tz)
 
     async def used_today(self, *, platform: str, conversation_id: str) -> int:
-        """Reconcile before counting this room's jobs since local midnight so held rows count only
-        once."""
+        """Reconcile before counting this room's jobs since local midnight. Today's held rows are
+        read before the table, so a row reconciled mid-read counts twice (fails closed), never
+        zero times."""
         await self._reconcile()
         day_start = self._day_start()
         held = sum(
@@ -136,6 +137,7 @@ class VideoDesk:
         to_fit = any(r.kind != "image" for r in request.references)
         if prepare is not None and not repeat and to_fit:
             # Encode before taking the shared create lock because fitting spends time but no quota.
+            # A room already at its cap is answered first; the count is read again under the lock.
             try:
                 used = await self.used_today(platform=platform, conversation_id=conversation_id)
             except Exception:
