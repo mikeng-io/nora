@@ -1,6 +1,7 @@
 """Build enabled platforms from one table. Refuse misconfiguration at startup but recover degraded
 platforms independently. Register identity before clearing degradation and opening inbound traffic
-so self events cannot slip through."""
+so self events cannot slip through. Never reads or writes identity.toml: Nora's own identity comes
+from each platform."""
 
 from __future__ import annotations
 
@@ -57,7 +58,7 @@ async def _resolve_bridge_identity(
     sleep: Callable[[float], Awaitable[None]],
     clock: Callable[[], float],
 ) -> PlatformIdentity:
-    """Retry only bridge startup responses within the identity deadline."""
+    """Retry only bridge startup responses; nothing starts or is accepted past the deadline."""
     deadline = clock() + _BRIDGE_IDENTITY_WAIT_SECONDS
     waited = False
     while True:

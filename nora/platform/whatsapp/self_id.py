@@ -1,4 +1,5 @@
-"""Require a usable WhatsApp identity from the bridge self endpoint."""
+"""Require a usable WhatsApp identity from the bridge self endpoint. One call, hard-fail: the bridge
+answers phone and lid together or not at all, so a failed derivation is a startup error."""
 
 from __future__ import annotations
 

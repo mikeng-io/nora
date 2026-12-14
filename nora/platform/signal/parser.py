@@ -123,7 +123,7 @@ def _edit_target(env: dict) -> EditTarget | None:
 
 def mention_spans(event: dict) -> tuple[MentionSpan, ...]:
     """Resolve stored mention positions from the same raw envelope shape available to both
-    consumers."""
+    consumers. Total: any other shape, a malformed entry or a body without text yields ()."""
     try:
         env = extract_envelope(event or {})
         data = _data_message(env) if isinstance(env, dict) else None
@@ -160,6 +160,7 @@ def _quoted(data: dict) -> Quote | None:
     q = data.get("quote")
     if not isinstance(q, dict):
         return None
+    # A quote without the parent's id points at nothing threading could resolve, so it is dropped.
     try:
         quoted_ts = int(q["id"])
     except (KeyError, TypeError, ValueError):
@@ -309,7 +310,8 @@ def parse_event(event: dict, own_account: str) -> NormalizedMessage | None:
 
 @dataclass(frozen=True)
 class ParsedObservations:
-    """Keep non-utterance facts from a single envelope together."""
+    """Keep non-utterance facts from a single envelope together with its real room, actor and
+    sent time; no NormalizedMessage is fabricated for them."""
 
     conversation_id: str
     sender_id: str

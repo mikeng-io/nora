@@ -40,7 +40,8 @@ class WhatsAppAdapter(DegradeLatch):
         self._identity: PlatformIdentity | None = None
 
     async def resolve_identity(self) -> PlatformIdentity:
-        """Memoize the first successful identity so health polling sees a stable answer."""
+        """Memoize the first successful identity so health polling sees a stable answer. Failures
+        raise and retry: the bridge answers 503 until paired, and a half-paired answer would stick."""
         self._identity = await resolve_cached_identity(
             self._identity, platform=self.platform, base_url=self._base_url,
             derive=derive_identity,

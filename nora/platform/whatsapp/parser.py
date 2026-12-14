@@ -23,6 +23,7 @@ log = logging.getLogger("nora.whatsapp.parser")
 
 def _media_ref(entry: dict) -> MediaRef:
     """Leave fetch keys empty because bridge events report media without its bytes."""
+    # No filename: sender-supplied names never render, so recording one only creates a leak path.
     return MediaRef(
         platform_id="",
         media_type=str(entry.get("mimetype") or ""),

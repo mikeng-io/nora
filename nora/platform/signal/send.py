@@ -1,6 +1,7 @@
 """Match signal-cli 0.14.7 JSON-RPC keys exactly because an unrecognized mention key can silently
 deliver plain text. Use singular mention and textStyle with UTF-16 offsets and lengths, and plural
-attachments. Report transport errors through the send result."""
+attachments. Report transport errors through the send result. The preview keys are not covered by
+the live probe, so a rejected decorated call is retried once without decoration."""
 
 from __future__ import annotations
 
@@ -112,6 +113,7 @@ class SignalSender:
     ) -> None:
         # An empty recipient set denies all DMs. None disables this check on the policy-free bridge
         # because the app already checks recipients and the bridge would refuse everyone.
+        # `dm_gate`, when present, is consulted first; its outage fails the send, never allows it.
         self._dm_recipients = dm_recipients
         self._dm_gate = dm_gate
         self._base_url = base_url.rstrip("/")

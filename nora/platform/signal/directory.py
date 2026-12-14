@@ -33,7 +33,8 @@ class SignalGroup:
 
 @dataclass(frozen=True)
 class SignalContact:
-    """Keep identifiers for one account together even without a display name."""
+    """Keep identifiers for one account together even without a display name. An empty name stays
+    empty, never back-filled from a number."""
 
     ids: frozenset[str]
     name: str = ""

@@ -28,7 +28,8 @@ _CONTACT_FIELDS: tuple[tuple[str, str], ...] = (
 
 
 class MetricsSink(Protocol):
-    """Use a structural metrics interface to preserve platform layering."""
+    """Use a structural metrics interface to preserve platform layering. Required, never
+    defaulted, so a missing sink is a TypeError, not an uncounted degradation."""
 
     def inc(self, name: str, value: float = 1.0, **labels: object) -> None: ...
     def gauge(self, name: str, value: float, **labels: object) -> None: ...
@@ -106,7 +107,8 @@ async def derive_identifiers(
     platform: str = "signal",
     timeout: float = 5.0,  # noqa: ASYNC109 -- caller budget; asyncio.timeout is Phase 6
 ) -> frozenset[Identifier]:
-    """Keep the known primary and report degraded enrichment without blocking startup."""
+    """Keep the known primary and report degraded enrichment without blocking startup. Never
+    raises; the alias gauge is published on every path."""
     identifiers: set[Identifier] = set()
 
     def _degraded(reason: str) -> None:

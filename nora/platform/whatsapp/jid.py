@@ -1,4 +1,5 @@
-"""Normalize WhatsApp JIDs for exact policy and identity matching."""
+"""Normalize WhatsApp JIDs for exact policy and identity matching. Phone form is "+" and digits,
+like Signal's E.164, so identity.toml reads the same on both; lid form is bare digits."""
 
 from __future__ import annotations
 

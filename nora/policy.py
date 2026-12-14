@@ -55,7 +55,7 @@ _SNOWFLAKE_DIGITS = range(17, 21)
 
 
 def _is_snowflake(value: str) -> bool:
-    """Require ASCII decimal IDs because isdigit also accepts superscripts."""
+    """Require ASCII decimal IDs because isdigit also accepts superscripts and non-ASCII digits."""
     return (
         value.isascii()
         and value.isdecimal()
@@ -167,7 +167,8 @@ class Policy:
 
 
 def permissive_policy() -> Policy:
-    """Allow synthetic senders and rooms only in offline and evaluation harnesses."""
+    """Allow synthetic senders and rooms only in offline and evaluation harnesses. Production
+    must never reach this."""
     return _PermissivePolicy(conversations=())
 
 

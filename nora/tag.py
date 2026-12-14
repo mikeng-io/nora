@@ -83,6 +83,7 @@ class Debounce:
         store: DebounceStore | None = None,
         spawn: Callable[[Coroutine[Any, Any, None]], Any] | None = None,
     ) -> None:
+        # A store with nowhere to spawn would look configured and persist nothing.
         if store is not None and spawn is None:
             raise ValueError(
                 "Debounce(store=...) needs a spawn: allow() is synchronous by "

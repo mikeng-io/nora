@@ -47,7 +47,8 @@ class SignalAdapter(DegradeLatch):
         self._identity: PlatformIdentity | None = None
 
     async def resolve_identity(self) -> PlatformIdentity:
-        """Cache the first successful identity for stable repeated reads."""
+        """Cache the first answer, degraded or not: /health polls this, and a retry per call would
+        put a daemon round trip back on that path. Degradation is counted once, at startup."""
         if self._identity is None:
             identifiers = await derive_identifiers(
                 self._base_url, self._account, metrics=self._metrics,
