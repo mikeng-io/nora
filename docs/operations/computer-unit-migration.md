@@ -30,9 +30,8 @@ only under an authorized maintenance window.
   Keep archive validation fail-closed; never allow arbitrary external links.
 - The executable HOST command below uses `docker run` on Nora's captured
   immutable image ID for Komodo, with the installed policy and database network.
-  Capture that ID and inspect the network **before stopping Nora**. Checkout
-  mode may instead use `docker compose run` after building reviewed source;
-  in Komodo that command tries to build `nora:latest`, so do not use it there.
+  Capture that ID and inspect the network **before stopping Nora**. Do not use
+  `docker compose run`: it tries to build `nora:latest`.
 - Each sbx exec leaked roughly ten host gnome-keyring file descriptors. #168
   records an immediate soft-limit increase from 1024 to 4096 via prlimit; the
   operator reports a systemd `LimitNOFILE` drop-in as the persistent mitigation.
