@@ -136,7 +136,6 @@
 | operations | [operations/outbound-fetches.md](operations/outbound-fetches.md) | the public destination boundary for previews, media and portal downloads |
 | operations | [operations/runbook.md](operations/runbook.md) | how Nora is operated day to day and recovered when something breaks |
 | engineering | [engineering/blender-mcp.md](engineering/blender-mcp.md) | how the Blender MCP server is launched for Mini Nora postproduction |
-| engineering | [engineering/bridge-acceptance.md](engineering/bridge-acceptance.md) | the build order and executable acceptance for the platform bridges' durable handoff |
 | engineering | [engineering/code-map.md](engineering/code-map.md) | how the code is grouped by area and layer, and where each package lives |
 | engineering | [engineering/code-standards.md](engineering/code-standards.md) | the code standards every change follows |
 | engineering | [engineering/comments.md](engineering/comments.md) | what changed source comments and docstrings may contain |
@@ -156,4 +155,3 @@
 | engineering | [engineering/room-addressing-verification.md](engineering/room-addressing-verification.md) | how room addressing is measured: the routing corpus, tool selection and the unit tests |
 | engineering | [engineering/security-triage.md](engineering/security-triage.md) | security scan scope, the code behind each trust boundary and how findings are tagged |
 | engineering | [engineering/test-selection.md](engineering/test-selection.md) | which tests run automatically on a change and which run on demand |
-| engineering | [engineering/worker-verification.md](engineering/worker-verification.md) | how the worker is measured against the native computer tools, and the order it ships in |

@@ -33,7 +33,6 @@
 | block | one declared unit of a pass's context, with a type, an order and a scope |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | block placement | whether a declared block sits in the cached header or the part rebuilt every turn; one volatile byte in the header ends the prefix-cache hit for everything after it |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | block source | the ordinary function that builds one declared block type; the declaration that places it is the interface |  | [design/agent/assembly.md](design/agent/assembly.md) |
-| bridge acceptance | the ordered build steps and the named failure-window controls that show the platform bridges' handoff holds |  | [engineering/bridge-acceptance.md](engineering/bridge-acceptance.md) |
 | bridge operations | the queue's persistence and retention settings, the bridge metrics and lifecycle logs, and the cutover and backout order |  | [operations/bridge-operations.md](operations/bridge-operations.md) |
 | bridge stub | the isolated implementation of a platform bridge's self, health, read and action endpoints, built from the case world's transports and handles |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | brief | the typed hand-over of a job, interpreted once by Nora, from which the sub-agent never re-reads the room |  | [design/subagents/README.md](design/subagents/README.md) |
@@ -291,7 +290,6 @@
 | whatsapp bridge | the service that holds the dedicated account's companion session and normalises its native events |  | [design/platform/whatsapp.md](design/platform/whatsapp.md) |
 | worker | a coding harness inside the computer that does multi-step work for a sub-agent and is never Nora |  | [design/subagents/worker.md](design/subagents/worker.md) |
 | worker port | start, prompt, cancel and result, shaped on the agent client protocol |  | [design/subagents/worker.md](design/subagents/worker.md) |
-| worker verification | the same tasks run through native tools and through the worker, judged by a check's exit code |  | [engineering/worker-verification.md](engineering/worker-verification.md) |
 | workspace | a group of units under one operator, an authority scope only and never a read boundary |  | [design/identity/resources.md](design/identity/resources.md) |
 | world | a shared 3D place visited in the portal whose fixed base is built by hand and whose contents are a presentation of the unit's graph |  | [design/web/world.md](design/web/world.md) |
 | world placement | Nora's act of making a claim or intention real as an object in her unit's world, with a short spec of how it looks |  | [design/web/world.md](design/web/world.md) |
