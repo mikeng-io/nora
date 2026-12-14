@@ -119,6 +119,8 @@ WRITE_SQL_OWNERS = {
     ("nora.subject.sandbox_trial", "_prune_exchange_edges"),
     # Copies a source row's versions to its unit copies inside registration; returns nothing.
     ("nora.infra.sql.history", "copy_versions"),
+    # Reads the parent ids a copied stay's or trip's source versions name, for registration.
+    ("nora.memory.adapters.stored_row_registration", "_unit_parents"),
     # Returns only the keys of images a restore batch did not insert, to skip their versions.
     ("nora.infra.sql.snapshot_at", "_unrestored"),
     # Derives media items from their registered messages; returns only a row count.

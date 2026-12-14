@@ -3,6 +3,7 @@
 The source: a home revised at TU; a stay backfilled at T1, proven by a stay captured at TU with
 no place and linked to the home at TL."""
 
+import json
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime, timedelta
 
@@ -265,3 +266,120 @@ async def test_a_seed_before_registration_restores_only_the_unregistered_rows(
     assert len(copied) == len(UNITS), "the copy's versions were written at registration"
     assert seeded[0] == seeded[1] and len(seeded[1]) == 1, seeded
     assert registered[0] == registered[1] and len(registered[1]) == len(UNITS), registered
+
+
+HOME_MS, WORK_MS = SEEN_MS, SEEN_MS + 1
+STAY_A, STAY_B = SEEN_MS + 10, SEEN_MS + 11
+
+
+async def _dated(conn, *tables: sa.Table) -> None:
+    """Date `tables`' inserts T1 and their updates TU."""
+    h = ROW_HISTORY.c
+    dated = h.table_name.in_([table.name for table in tables])
+    await conn.execute(sa.update(ROW_HISTORY).where(dated).values(
+        recorded_at=sa.case((h.op == "insert", T1), else_=TU)))
+    later = ROW_HISTORY.alias("later")
+    await conn.execute(sa.update(ROW_HISTORY).where(dated, h.superseded_by == later.c.id).values(
+        superseded_at=later.c.recorded_at))
+
+
+async def _home_and_work(engine) -> tuple[int, list[int]]:
+    """A build and its home and work places, seen at T1, recorded before migration 0165."""
+    async with engine.begin() as conn:
+        build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+            code_version="generated", params_sha256="", status="current", created_at=T1,
+        ).returning(ROLLUP_BUILD.c.id))
+        places = [await conn.scalar(sa.insert(PRESENCE_DERIVED_PLACES).values(
+            subject_id=PERSON, circle_id="generated-circle", build_id=build, build_lineage={},
+            lat=1.0, lng=2.0, radius_m=50, source_kind=kind, place_confidence=0.9,
+            first_seen_ts=seen, last_seen_ts=seen, recorded_at=T1,
+        ).returning(PRESENCE_DERIVED_PLACES.c.id)) for kind, seen in (
+            ("home", HOME_MS), ("work", WORK_MS))]
+        await _dated(conn, ROLLUP_BUILD, PRESENCE_DERIVED_PLACES)
+        await _before_0165(conn, PRESENCE_DERIVED_PLACES)
+    return build, places
+
+
+async def _stays_at_home(engine, build: int, places: list[int]) -> None:
+    """Stays A and B at home from T1, before migration 0165; at TU A unplaced, B at work."""
+    async with engine.begin() as conn:
+        stays = [await conn.scalar(sa.insert(PRESENCE_STAYS).values(
+            subject_id=PERSON, person_id=PERSON, circle_id="generated-circle", build_id=build,
+            build_lineage={}, place_id=places[0], started_ts=start, ended_ts=start,
+            recorded_at=T1, lat=1.0, lng=2.0, radius_m=5, fix_count=3,
+        ).returning(PRESENCE_STAYS.c.id)) for start in (STAY_A, STAY_B)]
+    async with engine.begin() as conn:
+        for stay, place in zip(stays, (None, places[1]), strict=True):
+            await conn.execute(sa.update(PRESENCE_STAYS).where(
+                PRESENCE_STAYS.c.id == stay).values(place_id=place))
+        await _dated(conn, PRESENCE_STAYS)
+        await _before_0165(conn, PRESENCE_STAYS)
+
+
+async def _held_view(conn) -> dict[datetime, tuple[set, set]]:
+    """Per clock: held places as (unit, image); stays as (unit, start, place unit and seen)."""
+    p = PRESENCE_DERIVED_PLACES.c
+    named = {key: (unit, seen) for key, unit, seen in (await conn.execute(
+        sa.select(p.id, p.unit, p.first_seen_ts))).all()}
+    view = {}
+    for clock in (T0, T1, TU, T2):
+        places = await _held(conn, PRESENCE_DERIVED_PLACES, clock)
+        stays = await _held(conn, PRESENCE_STAYS, clock)
+        assert all(i["id"] == key for held in (places, stays) for key, i in held.items())
+        view[clock] = (
+            {(i.get("unit"), json.dumps(_own_less(i), sort_keys=True)) for i in places.values()},
+            {(i.get("unit"), i["started_ts"], named.get(i["place_id"])) for i in stays.values()},
+        )
+    return view
+
+
+def _assert_held_exactly(view: dict[datetime, tuple[set, set]]) -> None:
+    first = next(place[0] for unit, _, place in view[T1][1] if unit is None)
+    (second,) = set(UNITS) - {first}
+    assert view[T0] == (set(), set()), view[T0]
+    assert view[T1][1] == {
+        (None, STAY_A, (first, HOME_MS)), (None, STAY_B, (first, HOME_MS)),
+        (second, STAY_A, (second, HOME_MS)), (second, STAY_B, (second, HOME_MS)),
+    }, view[T1][1]
+    for clock in (TU, T2):
+        assert view[clock][1] == {
+            (None, STAY_A, None), (None, STAY_B, (first, WORK_MS)),
+            (second, STAY_A, None), (second, STAY_B, (second, WORK_MS)),
+        }, (clock, view[clock][1])
+    for clock in (T1, TU, T2):
+        images = {unit: {i for u, i in view[clock][0] if u == unit} for unit in (None, second)}
+        assert len(images[None]) == 2 and images[None] == images[second], (clock, images)
+
+
+async def test_unit_copies_hold_their_sources_and_own_links_through_registration_and_a_reseed(
+    clean_pg_url: str, pg_template: str,
+) -> None:
+    policy, persons = _two_units()
+    async with AsyncExitStack() as stack:
+        source = await _sandbox(stack, clean_pg_url, pg_template)
+        await _stays_at_home(source, *await _home_and_work(source))
+        await wire.register_rows(source, policy=policy, persons=persons)
+        async with source.connect() as conn:
+            registered = await _held_view(conn)
+        target = await _sandbox(stack, clean_pg_url, pg_template)
+        await seed(source, target, T2)
+        await wire.register_rows(target, policy=policy, persons=persons)
+        async with target.connect() as conn:
+            reseeded = await _held_view(conn)
+    _assert_held_exactly(registered)
+    assert reseeded == registered
+
+
+async def test_a_stay_copied_after_its_places_names_their_unit_copies_at_each_clock(
+    clean_pg_url: str, pg_template: str,
+) -> None:
+    policy, persons = _two_units()
+    async with AsyncExitStack() as stack:
+        source = await _sandbox(stack, clean_pg_url, pg_template)
+        build, places = await _home_and_work(source)
+        await wire.register_rows(source, policy=policy, persons=persons)
+        await _stays_at_home(source, build, places)
+        await wire.register_rows(source, policy=policy, persons=persons)
+        async with source.connect() as conn:
+            view = await _held_view(conn)
+    _assert_held_exactly(view)

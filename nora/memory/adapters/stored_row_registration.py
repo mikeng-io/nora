@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
 
@@ -24,7 +25,9 @@ from nora.infra.sql.schema import (
     PRESENCE_PLACES,
     PRESENCE_STAYS,
     PRESENCE_TRIPS,
+    ROW_HISTORY,
 )
+from nora.memory.adapters.stored_aggregate_inputs import AggregateInputs
 from nora.memory.adapters.stored_aggregate_planes import AggregatePlanes
 from nora.memory.adapters.stored_item_planes import ItemPlanes, item_page
 from nora.memory.app.register_stored_rows import TableRegistration
@@ -108,6 +111,8 @@ _CHILDREN = {
     "presence_derived_places": (PRESENCE_STAYS, "place_id"),
     "presence_corridors": (PRESENCE_TRIPS, "corridor_id"),
 }
+#: The column through which a copied stay or trip names its parent.
+_LINKS = {child.name: column for child, column in _CHILDREN.values()}
 
 
 async def _number_copies(conn: AsyncConnection, table: sa.Table, copies: list[dict]) -> None:
@@ -124,39 +129,69 @@ async def _number_copies(conn: AsyncConnection, table: sa.Table, copies: list[di
 async def _hold_copies_as_sources(
     conn: AsyncConnection, table: sa.Table, sources: list[RowData], copies: list[dict],
 ) -> None:
-    """Give each copy its source's versions, under its own key, scope and links."""
+    """Give each copy its source's versions, under its own key, scope and unit's parents."""
     keys = HISTORY_TABLES.get(table.name)
     # A saved place's every unit row is a copy; its unscoped original is deleted, not kept.
     if not isinstance(keys, tuple) or table is PRESENCE_PLACES:
         return
-    links = {"place_id", "corridor_id"} & set(table.c.keys())
+    links = await _unit_parents(conn, table, sources, copies)
     await copy_versions(conn, table.name, [(
         {key: source[key] for key in keys},
         {key: copy[key] for key in keys},
         {name: copy[name] for name in (*keys, "unit", "graph_id", "kind")},
-        {name: copy[name] for name in links},
-    ) for source, copy in zip(sources, copies, strict=True)])
+        link,
+    ) for source, copy, link in zip(sources, copies, links, strict=True)])
+
+
+async def _unit_parents(
+    conn: AsyncConnection, table: sa.Table, sources: list[RowData], copies: list[dict],
+) -> list[dict[str, dict[str, int]]]:
+    """Map each parent a source's versions name to that parent's copy in the copy's unit."""
+    column = _LINKS.get(table.name)
+    if column is None:
+        return [{} for _ in copies]
+    h = ROW_HISTORY.c
+    named = sa.cast(h.image[column].astext, sa.Integer)
+    held = await conn.execute(sa.select(h.row_key["id"].as_integer(), named).distinct().where(
+        h.table_name == table.name, named.is_not(None),
+        h.row_key.in_([{"id": source["id"]} for source in sources]),
+    ))
+    parents: dict[int, set[int]] = defaultdict(set)
+    for source, parent in held.all():
+        parents[source].add(parent)
+    asked = [(slot, parent) for slot, source in enumerate(sources)
+             for parent in sorted(parents[source["id"]])]
+    batch = AggregateInputs()
+    await batch.span_links(conn, [
+        ({column: parent}, copies[slot]["unit"], False) for slot, parent in asked
+    ])
+    found = batch.links.get(column, {})
+    links: list[dict[str, dict[str, int]]] = [{column: {}} for _ in copies]
+    for index, (slot, parent) in enumerate(asked):
+        if index in found:
+            links[slot][column][str(parent)] = found[index]
+    return links
 
 
 async def _relink_children(
     conn: AsyncConnection, table: sa.Table, sources: list[RowData], copies: list[dict],
 ) -> None:
-    """Point the stays or trips in each copy's unit at the copy, not at its source."""
+    """Point the stays or trips in each copy's unit, and all their versions, at the copy."""
     if table.name not in _CHILDREN:
         return
     child, column = _CHILDREN[table.name]
-    moves = sa.func.jsonb_to_recordset(sa.bindparam("moves", type_=JSONB)).table_valued(
+    moves = [{"unit": copy["unit"], "source": source["id"], "copy": copy["id"]}
+             for source, copy in zip(sources, copies, strict=True)]
+    m = sa.func.jsonb_to_recordset(sa.bindparam("moves", type_=JSONB)).table_valued(
         sa.column("source", sa.Integer), sa.column("copy", sa.Integer),
         sa.column("unit", sa.Text),
-    ).render_derived(with_types=True)
+    ).render_derived(with_types=True).c
     c = child.c
-    moved = await conn.execute(
-        sa.update(child).where(c[column] == moves.c.source, c.unit == moves.c.unit)
-        .values({column: moves.c.copy}).returning(c.id, moves.c.source, moves.c.copy),
-        {"moves": [{"source": source["id"], "copy": copy["id"], "unit": copy["unit"]}
-                   for source, copy in zip(sources, copies, strict=True)]},
+    await conn.execute(
+        sa.update(child).where(c[column] == m.source, c.unit == m.unit)
+        .values({column: m.copy}), {"moves": moves},
     )
-    await relink_versions(conn, child.name, column, [dict(row) for row in moved.mappings()])
+    await relink_versions(conn, child.name, column, moves)
 
 
 async def _place_fixes(

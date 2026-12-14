@@ -374,8 +374,8 @@ async def copy_versions(
     conn: AsyncConnection, table: str, copies: list[tuple[dict, dict, dict, dict]],
 ) -> None:
     """Give each copy (source key, copy key, overlay, links) its source's versions, so a past
-    clock holds it when it held the source. A link replaces only a non-null link; the copy's
-    own insert closes the chain."""
+    clock holds it when it held the source. `links` maps a link column's source parent to its
+    copy; any other link is kept as it was. The copy's own insert closes the chain."""
     if not copies:
         return
     await conn.execute(sa.text("""
@@ -385,8 +385,8 @@ async def copy_versions(
         ), ordered AS (
             SELECT h.id AS source_id, h.superseded_by AS source_next, p.copy_key, h.op,
                    h.image || p.overlay || coalesce((
-                       SELECT jsonb_object_agg(l.key, l.value) FROM jsonb_each(p.links) l
-                        WHERE coalesce(jsonb_typeof(h.image -> l.key), 'null') <> 'null'
+                       SELECT jsonb_object_agg(l.key, l.value -> (h.image ->> l.key))
+                         FROM jsonb_each(p.links) l WHERE l.value ? (h.image ->> l.key)
                    ), '{}'::jsonb) AS image,
                    h.recorded_at, h.superseded_at
               FROM row_history h JOIN pairs p ON h.row_key = p.source_key
@@ -410,14 +410,15 @@ async def copy_versions(
 async def relink_versions(
     conn: AsyncConnection, table: str, column: str, moves: list[dict],
 ) -> None:
-    """Point `column` in each moved row's versions (id, source, copy) from source to copy."""
+    """Point `column` from source to copy in every version in each move's (unit, source, copy)
+    unit, whatever the row's live link names now."""
     if not moves:
         return
     await conn.execute(sa.text("""
         UPDATE row_history h
            SET image = jsonb_set(h.image, ARRAY[CAST(:column AS text)], to_jsonb(m.copy))
-          FROM jsonb_to_recordset(CAST(:moves AS jsonb)) AS m(id integer, source integer,
+          FROM jsonb_to_recordset(CAST(:moves AS jsonb)) AS m(unit text, source integer,
                                                              copy integer)
-         WHERE h.table_name = :table AND h.row_key = jsonb_build_object('id', m.id)
+         WHERE h.table_name = :table AND h.image ->> 'unit' = m.unit
            AND h.image ->> CAST(:column AS text) = CAST(m.source AS text)
     """), {"table": table, "column": column, "moves": json.dumps(moves)})
