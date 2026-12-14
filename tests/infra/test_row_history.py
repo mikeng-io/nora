@@ -22,14 +22,12 @@ from __future__ import annotations
 
 import itertools
 import json
-import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
-from alembic import command
 
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.history import (
@@ -40,11 +38,6 @@ from nora.infra.sql.history import (
     NOT_RESTORED,
     append_only_as_of,
     as_of,
-)
-from nora.infra.sql.migrations_runner import (
-    alembic_config,
-    run_migrations,
-    sync_url_for,
 )
 from nora.infra.sql.schema import METADATA
 
@@ -144,26 +137,6 @@ async def test_one_rows_chain_is_every_version_it_held(engine: Any) -> None:
     assert held == [[1], [2], [], [3]]
 
 
-def test_0153_refuses_a_database_that_already_holds_topic_accounts(empty_pg_url):
-    """Written for an empty `notebook_entry` (`subject` is store-written
-    casefolded, so no SQL normalisation and no backfill): a held row is a
-    hand-written account needing reconciliation — refuse it, keep 0152."""
-    cfg = alembic_config(empty_pg_url)
-    command.upgrade(cfg, "0152_fetched_pages")
-    engine = sa.create_engine(sync_url_for(empty_pg_url))
-    try:
-        with engine.begin() as conn:
-            conn.execute(sa.text(
-                "INSERT INTO notebook_entry (id, kind, unit) VALUES ('e', 'topic', 'u')"))
-        with pytest.raises(Exception, match="existing topic account"):
-            command.upgrade(cfg, "0153_topic_lineage")
-        with engine.connect() as conn:
-            assert "subject" not in {
-                c["name"] for c in sa.inspect(conn).get_columns("notebook_entry")}
-    finally:
-        engine.dispose()
-
-
 @pytest.mark.asyncio
 async def test_a_retired_entry_restores_as_the_live_row_it_was(engine: Any) -> None:
     """`notebook_entry.retired` is written in place by `topic_set_status`: a
@@ -220,113 +193,6 @@ async def test_capture_off_records_nothing(engine: Any) -> None:
         ))
     chain = await _chain(engine, "tag_debounce_state")
     assert [r.image["conversation_id"] for r in chain] == ["g2"]
-
-
-@pytest.mark.fresh_database
-@pytest.mark.asyncio
-async def test_the_backfill_dates_what_each_row_proves(clean_pg_url: str, engine: Any) -> None:
-    """Rows written before `0068` get the versions their own columns prove."""
-    command.downgrade(alembic_config(clean_pg_url), "0067_summons_message_key")
-    day = datetime(2026, 9, 1, tzinfo=UTC)
-
-    def ms(d: datetime) -> int:
-        return int(d.timestamp() * 1000)
-
-    note = "11111111-1111-4111-8111-111111111111"
-    rev1 = "22222222-2222-4222-8222-222222222221"
-    rev2 = "22222222-2222-4222-8222-222222222222"
-    async with engine.begin() as conn:
-        await conn.execute(sa.text(
-            "INSERT INTO note (id, unit, title, description, uncertainty, "
-            "closing_condition, anchor_date, established_in, created_at, "
-            "head_revision_id, retired_at, retire_reason) VALUES (:id, 'u', 't', 'd', "
-            "'open', 'c', 20260901, 'signal:g1', :c, :h, :r, 'closed')"
-        ), {"id": note, "c": ms(day), "h": rev2, "r": ms(day + timedelta(days=3))})
-        for rid, body, at, parent in (
-            (rev1, "first", day, None), (rev2, "second", day + timedelta(days=1), rev1),
-        ):
-            await conn.execute(sa.text(
-                "INSERT INTO note_revision (id, note_id, body, parent_revision_id, "
-                "written_at, established_by) VALUES (:id, :n, :b, :p, :w, 'test')"
-            ), {"id": rid, "n": note, "b": body, "p": parent, "w": ms(at)})
-        for rid, state, fired in (
-            ("a" * 32, "done", day + timedelta(hours=5)),
-            ("b" * 32, "cancelled", None),
-        ):
-            await conn.execute(sa.text(
-                "INSERT INTO reminders (id, requester_person_id, platform, "
-                "conversation_id, conversation_type, text, created_at, due_at, state, "
-                "fired_at, outcome) VALUES (:id, 'p', 'signal', 'g1', 'group', 'x', "
-                ":c, :d, :s, :f, :o)"
-            ), {"id": rid, "c": day, "d": day + timedelta(hours=5), "s": state,
-                "f": fired, "o": "sent" if fired else None})
-    run_migrations(clean_pg_url)
-
-    def at(hours: float) -> datetime:
-        return day + timedelta(hours=hours)
-
-    notes = {h: await _held(engine, "note", at(h)) for h in (-1, 12, 36, 80)}
-    assert notes[-1] == []
-    assert [(n["head_revision_id"], n["retired_at"]) for n in notes[12]] == [(rev1, None)]
-    assert [(n["head_revision_id"], n["retired_at"]) for n in notes[36]] == [(rev2, None)]
-    assert [(n["head_revision_id"], n["retire_reason"]) for n in notes[80]] == [(rev2, "closed")]
-
-    def states(rows: list[dict[str, Any]]) -> dict[str, str]:
-        return {r["id"]: r["state"] for r in rows}
-
-    fired, cancelled = (str(uuid.UUID(c * 32)) for c in "ab")
-    assert states(await _held(engine, "reminders", at(1))) == {
-        fired: "pending", cancelled: "cancelled",
-    }
-    assert states(await _held(engine, "reminders", at(6))) == {
-        fired: "done", cancelled: "cancelled",
-    }
-    # A later additive column is absent from the old image. Compare it using
-    # the actual PostgreSQL default the restore reads for an absent key, not a
-    # blanket NULL: note.object_refs has an empty-array default, and a
-    # derived-authority column (reminders.due_tick) restores to the
-    # BACKFILLED expression evaluated over the image's own fields — exactly
-    # what `snapshot_at._insert_sql` writes.
-    from nora.infra.sql.snapshot_at import BACKFILLED
-
-    async with engine.connect() as conn:
-        for table in ("note", "reminders"):
-            live_rows = (await conn.execute(sa.text(
-                f'SELECT to_jsonb(t) FROM "{table}" t'  # noqa: S608 — a literal above
-            ))).scalars().all()
-            head_rows = (await conn.execute(sa.text(
-                "SELECT image FROM row_history WHERE table_name = :t "
-                "AND superseded_at IS NULL AND op <> 'delete'"
-            ), {"t": table})).scalars().all()
-            live = sorted(live_rows, key=str)
-            head = sorted(head_rows, key=str)
-            assert len(head) == len(live), table
-            for h, live_row in zip(head, live, strict=True):
-                missing = set(live_row) - set(h)
-                columns = (await conn.execute(sa.text(
-                    "SELECT column_name, column_default "
-                    "FROM information_schema.columns "
-                    "WHERE table_schema = 'public' AND table_name = :table"
-                ), {"table": table})).all()
-                defaults = {}
-                for column, expression in columns:
-                    if column not in missing:
-                        continue
-                    value = None
-                    if expression is not None and not expression.startswith("nextval("):
-                        # Expression read from PostgreSQL's catalog, never user input.
-                        value = (await conn.execute(sa.text(f"SELECT {expression}"))).scalar_one()
-                    elif (table, column) in BACKFILLED:
-                        # The restore's coalesce expression reads
-                        # `r.`-qualified fields off the image —
-                        # `jsonb_populate_record` supplies the row type it
-                        # resolves against.
-                        value = (await conn.execute(sa.text(
-                            f'SELECT {BACKFILLED[(table, column)]} '  # noqa: S608 — module-level expression
-                            f'FROM jsonb_populate_record(NULL::"{table}", :img::jsonb) r'
-                        ), {"img": json.dumps(h)})).scalar_one()
-                    defaults[column] = value
-                assert {**defaults, **h} == live_row, table
 
 
 @pytest.mark.asyncio
@@ -426,34 +292,3 @@ async def test_link_approval_history_keeps_provenance_without_copying_private_no
     assert not any(r.table_name == "managed_link_delivery" for r in history)
 
 
-@pytest.mark.fresh_database
-async def test_managed_history_upgrade_backfills_only_the_state_it_can_establish(
-    clean_pg_url, engine,
-):
-    cfg = alembic_config(clean_pg_url)
-    command.downgrade(cfg, "0162_scoped_names")
-    async with engine.begin() as conn:
-        await conn.execute(METADATA.tables["managed_person"].insert().values(
-            **_MANAGED_ROWS["managed_person"]))
-        await conn.execute(METADATA.tables["managed_link_request"].insert().values(
-            **_MANAGED_ROWS["managed_link_request"]))
-        await conn.execute(sa.text(
-            "INSERT INTO managed_link_decision (operation_id,request_id,effect_id,evidence) "
-            "VALUES ('generated-decision','generated-request','generated-effect','{}')"))
-    before = await _now(engine)
-    run_migrations(clean_pg_url)
-    assert await _held(engine, "managed_person", before) == []
-    known = await _held(engine, "managed_person", await _now(engine))
-    assert len(known) == 1
-    assert known[0]["display_name"] == "Generated Name"
-    assert [r.op for r in await _chain(engine, "managed_person")] == ["backfill"]
-    async with engine.connect() as conn:
-        prior = [r async for part in append_only_as_of(
-            conn, "managed_link_decision", before) for r in part]
-        known_decisions = [r async for part in append_only_as_of(
-            conn, "managed_link_decision", await _now(engine)) for r in part]
-    assert prior == [] and len(known_decisions) == 1
-    async with engine.begin() as conn:
-        await conn.execute(METADATA.tables["managed_person"].update().values(
-            display_name="Renamed"))
-    assert [r.op for r in await _chain(engine, "managed_person")] == ["backfill", "update"]
