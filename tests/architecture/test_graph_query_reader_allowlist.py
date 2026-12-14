@@ -18,7 +18,11 @@ from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.surface import ToolScope
 from nora.memory.adapters.tools.wake import WAKE_HISTORY_TOOLS, WAKE_TOOLS
 from tests.architecture.graph_preparation_reads import PREPARATION_SITES, prove_preparation_columns
-from tests.architecture.graph_reader_composed_guards import apply_composed_guards, node_fingerprint
+from tests.architecture.graph_reader_composed_guards import (
+    _symbols_at,
+    apply_composed_guards,
+    node_fingerprint,
+)
 from tests.architecture.graph_reader_off_e6 import (
     SPIKE_SCOPE_REVIEW,
     is_off_e6,
@@ -561,6 +565,8 @@ def _require_same_classifications(
         previous = before.get(site)
         if previous is None or reader_classification(entry) == reader_classification(previous):
             continue
+        if _rehashed_owner(site, entry, previous):
+            continue
         if site in {
             Site("nora.infra.sql.graph_search_embed", "pick", "b719e64832d4f9c3f477"),
             Site("nora.subject.sandbox_index", "_source_visibility", "7cf8145d126419b5c6b3"),
@@ -608,6 +614,19 @@ def _require_same_classifications(
                 and _checked_metadata(site, entry)):
             continue
         raise AssertionError((site, previous, entry))
+
+
+def _rehashed_owner(site: Site, entry: dict, previous: dict) -> bool:
+    """The base pinned this owner whole; only the docstring-free rehash of the same code differs."""
+    # Remove once the base ref's pins carry the docstring-free owner fingerprint.
+    held, proof = entry.get("reclassification") or {}, previous.get("reclassification") or {}
+    node = _symbols_at(site.module, _current_module).get(site.symbol)
+    if node is None or "owner" not in proof or _fingerprint(node) != proof["owner"]:
+        return False
+    if held.get("owner") != node_fingerprint(site.module, site.symbol, _current_module):
+        return False
+    rehashed = {**entry, "reclassification": {**held, "owner": proof["owner"]}}
+    return reader_classification(rehashed) == reader_classification(previous)
 
 
 def _require_reclassification(

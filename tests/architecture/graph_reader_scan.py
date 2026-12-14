@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import copy
 import hashlib
 import re
 from collections import Counter
@@ -105,6 +106,18 @@ def _callee(expr: ast.AST) -> str:
 
 def _fingerprint(node: ast.AST) -> str:
     return hashlib.sha256(ast.dump(node, include_attributes=False).encode()).hexdigest()[:20]
+
+
+_DOCUMENTED = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def owner_fingerprint(node: ast.AST) -> str:
+    """Hash a pinned owner without its docstrings, so a comment edit keeps its pin."""
+    bare = copy.deepcopy(node)
+    for part in ast.walk(bare):
+        if isinstance(part, _DOCUMENTED) and ast.get_docstring(part, clean=False) is not None:
+            part.body = part.body[1:]
+    return _fingerprint(bare)
 
 
 def _sql(node: ast.AST, strings: dict[str, str]) -> str:

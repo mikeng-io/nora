@@ -6,7 +6,13 @@ from functools import cache
 
 import pytest
 
-from tests.architecture.graph_reader_scan import Site, _fingerprint, _scoped_nodes, _symbols
+from tests.architecture.graph_reader_scan import (
+    Site,
+    _fingerprint,
+    _scoped_nodes,
+    _symbols,
+    owner_fingerprint,
+)
 from tests.architecture.test_graph_restore_copy_boundary import _references, production_modules
 
 _MODULE = "nora.infra.sql.blob_refs"
@@ -17,10 +23,10 @@ BLOB_CUSTODY_SITES = frozenset(Site(_MODULE, "held_elsewhere", digest) for diges
 ))
 
 _PHYSICAL_SINKS = {
-    _READER: "fae6c03541dafe86eb2a",
-    "nora.infra.sql.social_stream.SqlSocialStreamStore.held_elsewhere": "06324b03da6e60ee3fb8",
+    _READER: "4fbfb8f49ad750801c4d",
+    "nora.infra.sql.social_stream.SqlSocialStreamStore.held_elsewhere": "3be1ac3b05d32f73b84e",
     "nora.infra.sql.fetched_pages.SqlFetchedPageStore.purge_expired": "cd3f6b6f8d9ccd5c362d",
-    "nora.app.social_expiry.StoryMediaExpiry._delete": "60e8554d34fdb1414335",
+    "nora.app.social_expiry.StoryMediaExpiry._delete": "bca4de298cfdcd79caa9",
     "nora.social.adapters.tools.web._web_fetch__guards": "4c13fa2fe2fb981f0937",
 }
 _DIRECT = Counter({
@@ -69,7 +75,7 @@ def _require_boundary(modules: list[tuple[str, str, ast.Module]]) -> None:
         for owner, symbol in [(tree, "<module>"), *_symbols(tree)]:
             name = f"{module}.{symbol}"
             if name in _PHYSICAL_SINKS:
-                bodies[name] = _fingerprint(owner)
+                bodies[name] = owner_fingerprint(owner)
             if name == _READER:
                 _require_supplied_key(owner)
             for node in _scoped_nodes(owner):

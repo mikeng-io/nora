@@ -9,7 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.architecture.graph_reader_scan import Site, _fingerprint, _scoped_nodes, _symbols
+from tests.architecture.graph_reader_scan import (
+    Site,
+    _fingerprint,
+    _scoped_nodes,
+    _symbols,
+    owner_fingerprint,
+)
 from tests.architecture.graph_reader_sources import reader_source_modules
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -78,8 +84,8 @@ _TRUSTED_REFERENCES = {target for target, _ in _REFERENCES}
 # These bodies establish custody, including the empty and different target,
 # source read-only transaction, insert-only sink, and pre-exposure reacquisition.
 _COPY_BODIES = {
-    _TRIM: "c4c39fbb20fb37043d0e",
-    _VERIFY: "533aea74d8e8ad2ec230",
+    _TRIM: "d8dcc8494e2c7de9208d",
+    _VERIFY: "a3d840050ee2b1fbb5d1",
     _GATE: "dada280ba5bb4d8e392d",
     _REWIND: "acf9c6ba91853c2152df",
     f"{_REGISTRATION}._seal_moment": "3b1a5597c72a0dd239a4",
@@ -88,22 +94,22 @@ _COPY_BODIES = {
     f"{_TEMPLATES}._ready_kept_moment": "c328b2b1f5dfc678f175",
     f"{_TEMPLATES}.moment_verified_at_build": "816b6da6e7f61fe90607",
     f"{_TEMPLATES}._remember_gate": "24b320f83c6e12193593",
-    f"{_TEMPLATES}._kept_moment_chain": "0dfb63f5296be4b8612c",
-    _SURVEY: "e0f246b2c9b114b2b8b2",
+    f"{_TEMPLATES}._kept_moment_chain": "be978a42db3799cb6f87",
+    _SURVEY: "f4c8f9be57fd0014949c",
     _PREPARE: "66f8f613668c0e777057",
-    _SURVEY_GATE: "5edf9fcc9f387ef783c1",
+    _SURVEY_GATE: "4a6086f4e7c161e32b9e",
     "nora.subject.sandbox_trial._trim": "de072099e6ebe1622220",
-    "evals.runner.Runner.prepare_moments": "f166bbb905aeffa19017",
+    "evals.runner.Runner.prepare_moments": "ea84ab45f72573750d6f",
     "evals.runner.Runner._moment_templates": "156dc93a135a873dc56d",
     "evals.runner.Runner._restore": "c1dcb2248637acd9e640",
-    _AS_OF: "79fd6a42864556fd6386",
-    _APPEND_ONLY: "c491b7fea926622bdea4",
-    _BUILDER: "8a5d69022e8bec68cd83",
-    _COPY_HISTORY: "146a1fce88e758127bd3",
-    _SEED: "33c081028f27a7181841",
+    _AS_OF: "04e4cf33f9945aea1ded",
+    _APPEND_ONLY: "b8c9489274fe981f2964",
+    _BUILDER: "55b7635e8c9ed562012b",
+    _COPY_HISTORY: "ace95d9ab973b476e472",
+    _SEED: "4d4bf58a255a5b443db1",
     f"{_COPY}._refuse_a_target_that_holds_rows": "e8b7e3055090459c9345",
-    "nora.app.cli.cmd_snapshot": "0e7343f16006b0027d28",
-    "nora.subject.sandbox_restore.sandbox_as_of": "9f5e81c58e1b68900de9",
+    "nora.app.cli.cmd_snapshot": "319e52a559599e2fde2e",
+    "nora.subject.sandbox_restore.sandbox_as_of": "0d96f9bea8995c917daa",
 }
 
 
@@ -190,7 +196,7 @@ def require_trusted_restore_copy_boundary() -> None:
         for node, symbol in _symbols(tree):
             name = f"{module}.{symbol}"
             if name in _COPY_BODIES:
-                bodies[name] = _fingerprint(node)
+                bodies[name] = owner_fingerprint(node)
             if name == _IDENTITIES:
                 _check_identity_projection(node)
     assert references == _REFERENCES
@@ -204,7 +210,9 @@ def require_trial_cut_proof(site: Site, entry: dict, load: Callable[[str], str |
     }, site
     count = 2 if site == _STAGED_KEY_PROBE else 1
     assert entry["guard"] == "excused" and entry["count"] == count, site
-    owners = {sym: _fingerprint(node) for node, sym in _symbols(ast.parse(load(site.module) or ""))}
+    owners = {
+        sym: owner_fingerprint(node) for node, sym in _symbols(ast.parse(load(site.module) or ""))
+    }
     assert owners.get(site.symbol) == entry["owner"], site
     require_trusted_restore_copy_boundary()
 
