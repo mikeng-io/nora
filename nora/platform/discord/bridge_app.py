@@ -1,6 +1,7 @@
 """Keep Gateway, music and voice services in the bridge so app releases cannot interrupt them. Route
 music changes through the same guild locks. Report unreadable caches as unavailable because empty or
-offline would assert facts. Forward speech to the same controller generation."""
+offline would assert facts. Forward speech to the same controller generation. The bridge never opens
+a voice connection itself; the audio controllers hold it."""
 
 from __future__ import annotations
 
@@ -180,6 +181,8 @@ def _frame_key(t: str, d: Mapping[str, Any]) -> tuple[str, ...] | None:
     if t in ("THREAD_CREATE", "THREAD_DELETE"):
         oid = str(d.get("id") or "")
         return (t, oid) if oid else None
+    # Member, channel and role updates fold AFTER fields into the key, so a frame the SDK cache
+    # dropped is never claimed by a different-state update.
     if t == "CHANNEL_UPDATE":
         oid = str(d.get("id") or "")
         if not oid:
@@ -803,6 +806,7 @@ class DiscordBridge:
             return
         if msg.conversation_id not in set(proj.get("rooms") or ()):
             return
+        # No sink: drop the admitted event rather than write outside the durable collaborator.
         if self._capture_sink is None:
             return
         kind = (
@@ -1528,7 +1532,8 @@ class DiscordBridge:
     # ---- forwarded deterministic music control -------------------------------
 
     async def post_music_op(self, req: web.Request) -> web.Response:
-        """Run forwarded operations against the bridge's manager and live voice cache."""
+        """Run forwarded operations against the bridge's manager and live voice cache. unavailable
+        means the wiring or cache could not answer, never that nothing was playing."""
         if self._tool is None:
             return web.json_response({"error": "music disabled"}, status=404)
         try:

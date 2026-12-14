@@ -8,7 +8,8 @@ from typing import Any, TypeGuard
 
 import discord
 
-# Include text, announcement and forum or media parents in server expansion.
+# Include text, announcement and forum or media parents in server expansion. Voice is a surface of
+# a room, and a thread belongs to its parent's room, so neither is a room of its own.
 _ROOM_CHANNEL_TYPES = frozenset({0, 5, 15, 16})
 
 
@@ -19,7 +20,8 @@ def _type_value(channel: Any) -> int | None:
 
 
 def is_voice_channel(channel: Any) -> TypeGuard[discord.VoiceChannel]:
-    """Accept channel type 2 as the structural fallback for Discord voice objects."""
+    """Accept channel type 2 as the structural fallback for Discord voice objects; stage channels
+    stay excluded."""
     if isinstance(channel, discord.VoiceChannel):
         return True
     return _type_value(channel) == 2
@@ -63,7 +65,8 @@ class ClientChannelDirectory:
 
 
 class StaticChannelDirectory:
-    """Represent fixed guild room-channel snapshots for callers without a live client."""
+    """Represent fixed guild room-channel snapshots for callers without a live client. A guild it
+    was not given is None, never an empty map."""
 
     def __init__(
         self,

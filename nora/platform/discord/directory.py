@@ -1,4 +1,5 @@
-"""Use read-only REST lookups because the operator CLI has no Gateway connection."""
+"""Use read-only REST lookups because the operator CLI has no Gateway connection. An unreachable
+Discord is a DirectoryError for the report, never a traceback."""
 
 from __future__ import annotations
 

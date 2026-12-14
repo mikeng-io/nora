@@ -1,6 +1,6 @@
 """Drain the fsynced journal in FIFO order so new events cannot pass recovered work during outages.
 Execute only after reservation. A failed terminal write cannot establish success. Keep receipt
-grants separate for direct and group messages."""
+grants separate for direct and group messages. Rooms alone grant capture, never a receipt."""
 
 from __future__ import annotations
 
@@ -43,7 +43,8 @@ def resolve_clockless_transition(
 def commit_transition(
     journal: Journal, key: str, state: str, upstream: str,
 ) -> dict[str, Any]:
-    """Commit the proven upstream revision with its event in one journal record."""
+    """Commit the proven upstream revision with its event in one journal record. Same state
+    replays the recorded seq and a change increments it, so add/remove/add stays three events."""
     last = journal.transition_ledger().get(key)
     last_state, last_seq = (last[0], last[1]) if last is not None else ("", 0)
     seq = last_seq if last_state == state and last_seq > 0 else last_seq + 1
@@ -51,8 +52,9 @@ def commit_transition(
 
 
 class ActionReply:
-    """Reserve confirmation for proven delivery and distinguish definite rejection from
-    uncertainty."""
+    """confirmed: the call provably landed; rejected: a definitive refusal; unsupported: no such op;
+    unavailable: unreachable before any effect; conflict: the id was spent on another request;
+    uncertain: the call was or may have been made and its result is unproven, never a success."""
 
     def __init__(
         self, state: str, *, kind: str = "", message: str = "",
@@ -131,7 +133,7 @@ def receipt_via(
     body: str, self_ids: set[str],
 ) -> str:
     """Recheck grants before each receipt effect so revocation takes effect. An empty addressing
-    result denies the action."""
+    result denies the action, and an empty self-id set denies the group half."""
     if not proj.get("receipt_emoji"):
         return ""
     if conversation_type == "dm":
@@ -169,7 +171,8 @@ def admitted(proj: Mapping[str, Any], *, conversation_id: str,
 
 
 def receipt_intent_ids(journal: Journal) -> frozenset[str]:
-    """Resolve receipt authority through all IDs of the journaled intent."""
+    """Resolve receipt authority through all IDs of the journaled intent. A record that fails to
+    replay counts as no intent."""
     ids: set[str] = set()
     for record in journal.recover():
         fields = record.get("envelope")

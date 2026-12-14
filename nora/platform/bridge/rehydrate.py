@@ -121,7 +121,8 @@ def observation_from_dict(
     d: dict[str, Any], *, expect_scope: SourceScope | None = None,
 ) -> Observation:
     """Validate version, operation, actor and time invariants before accepting stored
-    observations."""
+    observations; a malformed or future payload fails closed. `expect_scope` must equal the
+    envelope's scope, and a mismatch is a failure, never a record."""
     contract = d.get("contract")
     if contract != OBSERVATION_CONTRACT:
         raise ValueError(f"unsupported observation contract {contract!r}")

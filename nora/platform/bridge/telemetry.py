@@ -276,7 +276,8 @@ def attempt_span(*, platform: str, work_kind: str, event_id: str,
 def operation_span(op: QueueOp, *, platform: str,
                    links: list[Link] | None = None,
                    **fields: object) -> Iterator[Span | None]:
-    """Link a short queue operation root to the corresponding event or action."""
+    """Link a short queue operation root to the corresponding event or action. Never made current,
+    so nothing nests under it by accident."""
     if op not in QUEUE_OPS:
         raise ValueError(f"unknown queue op {op!r}")
     span = _start(f"queue.{op}", kind=SpanKind.CONSUMER,
@@ -304,7 +305,8 @@ def operation_span(op: QueueOp, *, platform: str,
 def lifecycle(metrics: Any, event: LifecycleEvent, *, platform: str,
               level: int | None = None, trace: Mapping[str, Any] | None = None,
               **fields: object) -> None:
-    """Pair bounded lifecycle logs with aggregate event counts."""
+    """Pair bounded lifecycle logs with aggregate event counts. An unsafe field is dropped, never
+    the whole line."""
     if event not in LIFECYCLE_EVENTS:
         raise ValueError(f"unknown lifecycle event {event!r}")
     try:
@@ -400,7 +402,7 @@ async def record_attempt_started(engine: Any, *, work_id: int,
                                  record: Mapping[str, Any]
                                  ) -> AttemptWriteResult:
     """Write before execution under the generation fence. Use distinct keys so shallow merges
-    preserve earlier attempts. A telemetry outage alone cannot cancel the work."""
+    preserve earlier attempts. Never raises; a telemetry outage alone cannot cancel the work."""
     patch = json.dumps({f"telemetry_attempt_{generation}": dict(record),
                         "telemetry_last_attempt": dict(record)})
     try:

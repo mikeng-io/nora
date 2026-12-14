@@ -1,6 +1,7 @@
 """Publish bridge grants using the app's validated policy and live directory. Use wildcard receipt
 grants only for explicit wildcard rooms. Deny invalid boot state and report stale on failed reloads
-instead of guessing room membership."""
+instead of guessing room membership. A denied room is absent, so the bridge drops its content
+before journaling. A failed self lookup empties fetched aliases; self-reply receipts fail closed."""
 
 from __future__ import annotations
 
@@ -314,7 +315,8 @@ class BridgeChannelDirectory:
 
 class ProjectionPublisher:
     """Validate current sources and refresh directory and aliases before atomic publication. Publish
-    only changed semantic content."""
+    only changed semantic content. `config_loader` is injected because only the composition root
+    may read config."""
 
     def __init__(
         self, *, platform: str, config_path: Path, out_dir: Path,
@@ -361,7 +363,7 @@ class ProjectionPublisher:
     # ---- sources -----------------------------------------------------------
 
     def _ensure_sources(self) -> bool:
-        """Keep config static and require a validated live policy and identity pair."""
+        """Require validated config plus live policy and identity; retry failed boot loads."""
         if self._cfg is None:
             try:
                 self._cfg = self._config_loader(self.config_path)
@@ -489,7 +491,7 @@ class ProjectionPublisher:
             platform_cfg = getattr(self._cfg.platforms, self.platform)
             self._self_floor = bool(getattr(platform_cfg, "account", None))
             # Match the enabled account key to configuration so the projection targets the correct
-            # stream.
+            # stream; a mismatch would name a leg the app never reads, so it publishes a deny.
             expected = getattr(platform_cfg, "account_key", None)
             self._key_mismatch = bool(
                 platform_cfg.enabled
@@ -623,7 +625,8 @@ async def run_fleet(
     publishers: Iterable[ProjectionPublisher], *, health_port: int = 0,
     metrics: Metrics | None = None,
 ) -> None:
-    """Share one process while isolating each publisher's loop, output and freshness state."""
+    """Share one process while isolating each publisher's loop, output and freshness state.
+    /health is 200 only when every publisher is fresh; /live answers while the process serves."""
     pubs = list(publishers)
     aggregate = (
         asyncio.create_task(_serve_fleet_health(pubs, health_port, metrics))

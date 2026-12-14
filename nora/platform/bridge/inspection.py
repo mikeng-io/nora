@@ -1,6 +1,7 @@
 """Measure waiting and pending separately because stream length includes retained history. Pending
 age starts at delivery. Recheck the cursor after scanning and retry once if it moved. Incomplete or
-incoherent samples cannot publish an exact backlog."""
+incoherent samples cannot publish an exact backlog. Deferred counts durable work rows still owning
+obligations, since an empty stream is not finished work."""
 
 from __future__ import annotations
 
@@ -344,7 +345,9 @@ class QueueInspector:
 def prime(metrics: Any, platforms: Sequence[str], *,
           work_kinds: Iterable[str], action_ops: Iterable[str] = ACTION_OPS
           ) -> None:
-    """Prime counters at zero because increase misses the first event if the first sample is one."""
+    """Prime counters at zero because increase misses the first event if the first sample is one.
+    Pass the real label tuples: a placeholder primes a series nothing increments. Disabled
+    platforms stay absent."""
     if metrics is None:
         return
     for platform in platforms:

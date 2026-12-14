@@ -88,11 +88,13 @@ class DiscordAdapter(DegradeLatch):
         # Inject routing so the adapter need not load policy. None uses the channel where the
         # session started.
         self._resolve_music_channel = resolve_music_channel
-        # Unwired deployments omit both speaker and controller hub.
+        # Unwired deployments omit both speaker and controller hub. `voice_guild_ids` is only the
+        # join allow-list, not part of how a reply is routed.
         self._speaker = speaker
         self._voice_hub = voice_hub
         self._voice_guild_ids = set(voice_guild_ids)
-        # Build per listen attempt because a closed Discord client cannot be reused.
+        # Build per listen attempt because a closed Discord client cannot be reused: its start()
+        # returns at once, and a listen that returns would make the supervisor hot-loop.
         self._listener: DiscordListener | None = None
         # Share the gateway channel cache with server policy expansion.
         self._channels = ClientChannelDirectory(self.current_client)
@@ -247,7 +249,7 @@ class DiscordAdapter(DegradeLatch):
         return dispatch
 
     def current_client(self) -> discord.Client | None:
-        """Return None before and between connection attempts."""
+        """Return None before and between connection attempts; tools treat that as unavailable."""
         return self._current_client
 
     @property
@@ -265,7 +267,8 @@ class DiscordAdapter(DegradeLatch):
         attachments: tuple[OutboundAttachment, ...] = (),
         quote: OutboundQuote | None = None,
     ) -> SendResult:
-        # Require both synthesis and controller playback for spoken replies.
+        # Require both synthesis and controller playback for spoken replies. Route on the turn, not
+        # the room: a typed question in a voice room still gets text.
         if target.voice:
             spoken = await self._send_voice(target=target, text=text)
             if spoken.ok:

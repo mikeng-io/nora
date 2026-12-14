@@ -54,7 +54,7 @@ class StreamProducer:
 
     async def enqueue(self, envelope: Envelope) -> tuple[str, str]:
         """Return the original stream and canonical event IDs even on replay with a rotated
-        alias."""
+        alias. Key downstream effects on the returned id, never `envelope.event_id`."""
         payload = json.dumps(envelope.to_fields(), separators=(",", ":"))
         result = await self._script(
             keys=[

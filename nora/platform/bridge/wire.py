@@ -15,7 +15,8 @@ from nora.domain.actions import OWNER_KINDS, ActionOwner
 __all__ = ["OWNER_KINDS", "ActionOwner", "ActionRequest", "ActionResponse",
            "ActionState", "Outcome", "attachment_key_ok"]
 
-# Keep custody key characters aligned with WhatsApp and Instagram bridges.
+# Keep custody key characters aligned with WhatsApp and Instagram bridges. The charset excludes `/`
+# and `attachment_key_ok` refuses `..`, so no key can name a path outside the custody dir.
 ATTACHMENT_KEY_RE = re.compile(r"[A-Za-z0-9._~:-]{1,128}\Z")
 
 

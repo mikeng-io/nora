@@ -1,5 +1,6 @@
 """Forward Discord control to the bridge that owns Gateway and music sessions. Return None on stale
-snapshots so synchronous readers cannot mistake them for current state."""
+snapshots so synchronous readers cannot mistake them for current state. Every transport failure
+is None or False, never a fabricated answer."""
 
 from __future__ import annotations
 
@@ -161,7 +162,8 @@ class BridgeControlClient:
 
 
 class BridgeMusicTool:
-    """Forward music operations to the manager with live voice state."""
+    """Forward music operations to the manager with live voice state. A transport failure or
+    wiring gap is unavailable, never a claim about the queue."""
 
     def __init__(self, *, control: BridgeControlClient) -> None:
         self._control = control
@@ -291,7 +293,8 @@ class BridgeDiscordRoster:
 
 class BridgeChannelDirectory:
     """Cache bounded snapshots because synchronous policy checks cannot await bridge reads. Once
-    stale, return None."""
+    stale, return None. A callable `guild_ids` is re-read each refresh, so a policy reload's new
+    guild is enumerated without a restart."""
 
     def __init__(
         self, *, control: BridgeControlClient,
@@ -354,7 +357,8 @@ class BridgeChannelDirectory:
 
 
 class BridgeDiscordAdapter(DegradeLatch):
-    """Use shared bridge transport for text and add Discord-specific voice forwarding."""
+    """Use shared bridge transport for text and add Discord-specific voice forwarding. Voice keeps
+    the direct path's order: refuse before paying, forward bounded bytes, fall back to text."""
 
     def __init__(
         self, *,
