@@ -44,10 +44,13 @@ _TOOL_SOURCES: dict[Path, tuple[str, ast.Module]] = {
 def _spec_targets() -> dict[str, tuple[Path, str]]:
     """tool name -> (file, its callable's name), from every `build()`'s"""
     out: dict[str, tuple[Path, str]] = {}
+    factories: dict[str, tuple[Path, str]] = {}
     for path, (src, _) in _TOOL_SOURCES.items():
-        for m in re.finditer(r'_spec\("([^"]+)",\s*([a-z_]+)', src):
-            out[m.group(1)] = (path, m.group(2))
-    return out
+        for m in re.finditer(r'_spec\("([^"]+)",\s*([a-z_]+)(\s*\()?', src):
+            # `_spec(name, _make_x(deps))` names the factory, not the tool's callable.
+            target = factories if m.group(3) else out
+            target[m.group(1)] = (path, m.group(2))
+    return factories | out
 
 
 def _func_docs(fname: str) -> list[tuple[Path, str]]:
