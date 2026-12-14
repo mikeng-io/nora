@@ -6,7 +6,7 @@ owns: []
 
 # 0043 · Trace content stays on the owner's host; the SDK redaction lever stays off
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-14
 - **Index:** none; no test enforces the lever's setting or the endpoint's host
 
