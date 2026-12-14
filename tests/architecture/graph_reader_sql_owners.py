@@ -132,9 +132,12 @@ WRITE_SQL_OWNERS = {
     # Support recount under the claim-unit lock: cited times and scope feed one tally row.
     ("nora.memory.adapters.claim_support", name)
     for name in (
-        "SqlClaimSupport.rebuild", "SqlClaimSupport.rebuild_revoked",
-        "_cited_evidence", "_derived_revoked",
+        "SqlClaimSupport.rebuild", "SqlClaimSupport.rebuild_revoked", "_cited_evidence",
     )
+} | {
+    # Finds claims citing revoked evidence under the claim-unit lock; returns claim keys only.
+    ("nora.memory.adapters.support_revocation", name)
+    for name in ("claims_citing_revoked", "derived_revoked")
 } | {
     # The presence fold's own commit: appends each event once, proves source health from
     # presence polls, and cites events from the visible episodes it wrote; never a read surface.
