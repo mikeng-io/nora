@@ -125,6 +125,7 @@
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
 | operations | [operations/computer-backup.md](operations/computer-backup.md) | backup and restore of the computer's scoped workspaces |
+| operations | [operations/computer-unit-migration.md](operations/computer-unit-migration.md) | the offline cutover that moves room workspaces to unit workspaces, and how it is checked |
 | operations | [operations/configuration.md](operations/configuration.md) | how Nora is configured, the files, keys and settings the deployment owns |
 | operations | [operations/eval-sop.md](operations/eval-sop.md) | how an evaluation run is prepared, run and read |
 | operations | [operations/exposure.md](operations/exposure.md) | how Nora is exposed, the entry points and who can reach each |
@@ -139,7 +140,6 @@
 | engineering | [engineering/code-map.md](engineering/code-map.md) | how the code is grouped by area and layer, and where each package lives |
 | engineering | [engineering/code-standards.md](engineering/code-standards.md) | the code standards every change follows |
 | engineering | [engineering/comments.md](engineering/comments.md) | what changed source comments and docstrings may contain |
-| engineering | [engineering/computer-unit-migration.md](engineering/computer-unit-migration.md) | the offline cutover that moves room workspaces to unit workspaces, and how it is checked |
 | engineering | [engineering/conventions-rationale.md](engineering/conventions-rationale.md) | why the repository conventions are shaped the way they are |
 | engineering | [engineering/conventions.md](engineering/conventions.md) | the repository conventions for branches, commits, PRs and merges |
 | engineering | [engineering/documents.md](engineering/documents.md) | how every document in the repository is classified, placed, linked, named and checked |

@@ -1,5 +1,5 @@
 ---
-class: engineering
+class: operations
 subject: the offline cutover that moves room workspaces to unit workspaces, and how it is checked
 owns:
   - "computer cutover: the paused, backed-up, verified move of room workspaces into unit workspaces"
