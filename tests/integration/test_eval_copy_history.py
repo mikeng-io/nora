@@ -1,4 +1,7 @@
-"""A unit copy that registration makes of a place or stay is held at each moment as its source."""
+"""A unit copy that registration makes of a place or stay is held at each moment as its source.
+
+The source: a home revised at TU; a stay backfilled at T1, proven by a stay captured at TU with
+no place and linked to the home at TL."""
 
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime, timedelta
@@ -10,6 +13,7 @@ from nora.domain.models import PersonRef
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import (
     PRESENCE_DERIVED_PLACES,
+    PRESENCE_PLACES,
     PRESENCE_STAYS,
     ROLLUP_BUILD,
     ROW_HISTORY,
@@ -17,7 +21,7 @@ from nora.infra.sql.schema import (
 from nora.infra.sql.snapshot_at import seed
 from nora.memory import wire
 from nora.memory.adapters.query_engine_held import held_at
-from nora.persons import Persons
+from nora.persons import Life360Membership, Persons
 from nora.policy import Conversation, Policy
 from nora.subject.sandbox import sandbox_database
 from nora.subject.sandbox_registration import RegisteredTemplates
@@ -36,7 +40,16 @@ def _two_units() -> tuple[Policy, Persons]:
                      primary_id=f"room-{unit}", unit=unit)
         for unit in UNITS
     )
-    return Policy(rooms), Persons({PERSON: PersonRef(PERSON, "Fixture member")}, {})
+    member = Life360Membership(PERSON, "generated-member", "generated-circle")
+    people = {PERSON: PersonRef(PERSON, "Fixture member")}
+    return Policy(rooms), Persons(people, {}, life360=(member,))
+
+
+T0 = T1 - timedelta(seconds=1)
+TU = T1 + timedelta(milliseconds=500)
+TL = T1 + timedelta(milliseconds=750)
+#: The fields a copy's versions take from the copy rather than from its source.
+OWN = ("id", "unit", "graph_id", "place_id")
 
 
 async def _held(conn, table: sa.Table, at: datetime) -> dict[int, dict]:
@@ -47,12 +60,9 @@ async def _held(conn, table: sa.Table, at: datetime) -> dict[int, dict]:
     return {int(key["id"]): image for key, image in held.all()}
 
 
-async def test_every_unit_copy_of_a_place_and_stay_is_held_at_each_moment(
-    clean_pg_url: str, pg_template: str, tmp_path,
-) -> None:
-    async with AsyncExitStack() as stack:
-        source = create_sql_engine(clean_pg_url)
-        stack.push_async_callback(source.dispose)
+async def _source_with_history(clean_pg_url: str) -> None:
+    source = create_sql_engine(clean_pg_url)
+    try:
         async with source.begin() as conn:
             build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
                 code_version="generated", params_sha256="", status="current", created_at=T1,
@@ -63,17 +73,47 @@ async def test_every_unit_copy_of_a_place_and_stay_is_held_at_each_moment(
                 label="Generated home", place_confidence=0.9, first_seen_ts=SEEN_MS,
                 last_seen_ts=SEEN_MS, recorded_at=T1,
             ).returning(PRESENCE_DERIVED_PLACES.c.id))
-            await conn.execute(sa.insert(PRESENCE_STAYS).values(
+            stays = [await conn.scalar(sa.insert(PRESENCE_STAYS).values(
                 subject_id=PERSON, person_id=PERSON, circle_id="generated-circle",
-                build_id=build, build_lineage={}, place_id=place, started_ts=SEEN_MS,
-                ended_ts=SEEN_MS, recorded_at=T1, lat=1.0, lng=2.0, radius_m=5, fix_count=3,
-            ))
-            await conn.execute(sa.update(ROW_HISTORY).values(recorded_at=T1))
+                build_id=build, build_lineage={}, place_id=link, started_ts=SEEN_MS + offset,
+                ended_ts=SEEN_MS + offset, recorded_at=T1, lat=1.0, lng=2.0, radius_m=5,
+                fix_count=3,
+            ).returning(PRESENCE_STAYS.c.id)) for offset, link in ((0, place), (1, None))]
+        async with source.begin() as conn:
+            await conn.execute(sa.update(PRESENCE_DERIVED_PLACES).values(label="Generated revised"))
+            await conn.execute(sa.update(PRESENCE_STAYS).where(
+                PRESENCE_STAYS.c.id == stays[1]).values(place_id=place))
+            h = ROW_HISTORY.c
+            stay_id = h.row_key["id"].as_integer()
+            await conn.execute(sa.update(ROW_HISTORY).values(recorded_at=sa.case(
+                (sa.and_(h.table_name == "presence_stays", h.op == "update"), TL),
+                (sa.or_(h.op == "update", sa.and_(
+                    h.table_name == "presence_stays", stay_id == stays[1])), TU),
+                else_=T1,
+            )))
+            await conn.execute(sa.update(ROW_HISTORY).where(
+                h.table_name == "presence_stays", stay_id == stays[0]).values(op="backfill"))
+            later = ROW_HISTORY.alias("later")
+            await conn.execute(sa.update(ROW_HISTORY).where(
+                h.superseded_by == later.c.id).values(superseded_at=later.c.recorded_at))
+    finally:
+        await source.dispose()
+
+
+def _own_less(image: dict) -> dict:
+    return {key: value for key, value in image.items() if key not in OWN}
+
+
+async def test_every_unit_copy_of_a_place_and_stay_is_held_at_each_moment(
+    clean_pg_url: str, pg_template: str, tmp_path,
+) -> None:
+    await _source_with_history(clean_pg_url)
+    async with AsyncExitStack() as stack:
         template_url = await stack.enter_async_context(
             sandbox_database(clean_pg_url, template=pg_template))
         template = create_sql_engine(template_url)
         stack.push_async_callback(template.dispose)
-        await seed(source, template, T2)
+        await seed(create_sql_engine(clean_pg_url), template, T2)
         policy, persons = _two_units()
         await wire.register_rows(template, policy=policy, persons=persons)
         await template.dispose()
@@ -89,17 +129,106 @@ async def test_every_unit_copy_of_a_place_and_stay_is_held_at_each_moment(
                 engine = create_sql_engine(url)
                 stack.push_async_callback(engine.dispose)
                 async with engine.connect() as conn:
-                    places = dict((await conn.execute(sa.select(
-                        PRESENCE_DERIVED_PLACES.c.id, PRESENCE_DERIVED_PLACES.c.unit,
-                    ))).all())
-                    stays = dict((await conn.execute(sa.select(
-                        PRESENCE_STAYS.c.id, PRESENCE_STAYS.c.place_id,
-                    ))).all())
-                    held_places = await _held(conn, PRESENCE_DERIVED_PLACES, cut)
-                    held_stays = await _held(conn, PRESENCE_STAYS, cut)
+                    await _assert_copies_held_as_sources(conn, cut)
 
-                assert sorted(places.values()) == sorted(UNITS), places
-                assert held_places.keys() == places.keys(), (cut, held_places, places)
-                assert all(held_places[key]["id"] == key for key in places)
-                assert len(stays) == 2 and held_stays.keys() == stays.keys(), (cut, held_stays)
-                assert {key: held_stays[key]["place_id"] for key in stays} == stays
+
+async def _assert_copies_held_as_sources(conn, cut: datetime) -> None:
+    place, stay = PRESENCE_DERIVED_PLACES.c, PRESENCE_STAYS.c
+    units = dict((await conn.execute(sa.select(place.id, place.unit))).all())
+    pairs = {
+        PRESENCE_DERIVED_PLACES: (await conn.execute(sa.select(
+            sa.func.min(place.id), sa.func.max(place.id),
+        ).group_by(place.first_seen_ts).having(sa.func.count() == 2))).all(),
+        PRESENCE_STAYS: (await conn.execute(sa.select(
+            sa.func.min(stay.id), sa.func.max(stay.id),
+        ).group_by(stay.started_ts).having(sa.func.count() == 2))).all(),
+    }
+    links = (await conn.execute(sa.select(stay.id, stay.unit, stay.place_id))).all()
+    assert sorted(units.values()) == sorted(UNITS), units
+    assert pairs[PRESENCE_DERIVED_PLACES] and pairs[PRESENCE_STAYS], pairs
+    assert all(units[link] == unit for _, unit, link in links), (links, units)
+    stay_units = {key: unit for key, unit, _ in links}
+    for clock in (T0, T1, TU, TL, T2):
+        if clock > cut:
+            continue
+        for table, matched in pairs.items():
+            held = await _held(conn, table, clock)
+            for source, copy in matched:
+                assert (source in held) == (copy in held), (table.name, clock, held)
+                if copy in held:
+                    assert _own_less(held[copy]) == _own_less(held[source]), (table.name, clock)
+                    assert held[copy]["id"] == copy
+                    unlinked = held[source].get("place_id", 0) is None
+                    assert unlinked == (held[copy].get("place_id", 0) is None), (clock, held)
+            if clock == T0:
+                assert not held, (table.name, held)
+        for key, image in (await _held(conn, PRESENCE_STAYS, clock)).items():
+            if image["place_id"] is not None:
+                assert units[image["place_id"]] == stay_units[key], (clock, key, image)
+    if cut == T2:
+        assert (await _held(conn, PRESENCE_DERIVED_PLACES, T2)).keys() == units.keys()
+        assert {i["label"] for i in (await _held(conn, PRESENCE_DERIVED_PLACES, TU)).values()} \
+            == {"Generated revised"}
+        assert not await _held(conn, PRESENCE_STAYS, T1), "a backfill is held only from TU"
+        at_tu = (await _held(conn, PRESENCE_STAYS, TU)).values()
+        unlinked = [image for image in at_tu if image["place_id"] is None]
+        assert len(unlinked) == 2, unlinked
+        assert len(await _held(conn, PRESENCE_STAYS, T2)) == 4
+    h = ROW_HISTORY.c
+    chains = (await conn.execute(sa.select(
+        h.table_name, h.row_key, sa.func.count().filter(h.superseded_at.is_(None)),
+    ).where(h.table_name.in_((
+        "presence_derived_places", "presence_stays",
+    ))).group_by(h.table_name, h.row_key))).all()
+    assert all(open_versions == 1 for _, _, open_versions in chains), chains
+    later = ROW_HISTORY.alias("later")
+    broken = await conn.scalar(sa.select(sa.func.count()).select_from(
+        ROW_HISTORY.join(later, h.superseded_by == later.c.id),
+    ).where(sa.or_(later.c.row_key != h.row_key, later.c.table_name != h.table_name)))
+    assert broken == 0
+
+
+async def test_a_seed_before_registration_restores_only_the_unregistered_rows(
+    clean_pg_url: str, pg_template: str,
+) -> None:
+    async with AsyncExitStack() as stack:
+        source_url = await stack.enter_async_context(
+            sandbox_database(clean_pg_url, template=pg_template))
+        source = create_sql_engine(source_url)
+        stack.push_async_callback(source.dispose)
+        async with source.begin() as conn:
+            build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+                code_version="generated", params_sha256="", status="current", created_at=T1,
+            ).returning(ROLLUP_BUILD.c.id))
+            await conn.execute(sa.insert(PRESENCE_PLACES).values(
+                circle_id="generated-circle", place_id="generated-saved-place",
+                name="Generated saved place", lat=1.0, lng=2.0, radius_m=50, updated_ms=SEEN_MS,
+            ))
+            await conn.execute(sa.insert(PRESENCE_DERIVED_PLACES).values(
+                subject_id=PERSON, circle_id="generated-circle", build_id=build,
+                build_lineage={}, lat=1.0, lng=2.0, radius_m=50, source_kind="home",
+                place_confidence=0.9, first_seen_ts=SEEN_MS, last_seen_ts=SEEN_MS,
+                recorded_at=T1,
+            ))
+            await conn.execute(sa.update(ROW_HISTORY).values(recorded_at=T1))
+        policy, persons = _two_units()
+        await wire.register_rows(source, policy=policy, persons=persons)
+        async with source.connect() as conn:
+            assert await conn.scalar(sa.select(sa.func.count()).select_from(
+                PRESENCE_DERIVED_PLACES)) == len(UNITS)
+        target_url = await stack.enter_async_context(
+            sandbox_database(clean_pg_url, template=pg_template))
+        target = create_sql_engine(target_url)
+        stack.push_async_callback(target.dispose)
+
+        await seed(source, target, T2)
+
+        async with target.connect() as conn:
+            places = (await conn.execute(sa.select(
+                PRESENCE_DERIVED_PLACES.c.unit, PRESENCE_DERIVED_PLACES.c.graph_id,
+            ))).all()
+            saved = (await conn.execute(sa.select(
+                PRESENCE_PLACES.c.unit, PRESENCE_PLACES.c.graph_id,
+            ))).all()
+    assert places == [(None, None)], places
+    assert saved == [(None, None)], saved

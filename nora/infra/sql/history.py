@@ -26,6 +26,7 @@ __all__ = [
     "as_of",
     "copy_versions",
     "message_ids_as_of",
+    "relink_versions",
 ]
 
 #: Disable recording during restore because copying history must not assign fresh timestamps to
@@ -370,25 +371,29 @@ async def append_only_as_of(
 
 
 async def copy_versions(
-    conn: AsyncConnection, table: str, copies: list[tuple[dict, dict, dict]],
+    conn: AsyncConnection, table: str, copies: list[tuple[dict, dict, dict, dict]],
 ) -> None:
-    """Give each copy (source key, copy key, overlay) its source's versions with the overlay
-    applied, so a past clock holds it when it held the source. The copy's own insert closes the
-    chain; a key with versions of its own keeps them."""
+    """Give each copy (source key, copy key, overlay, links) its source's versions, so a past
+    clock holds it when it held the source. A link replaces only a non-null link; the copy's
+    own insert closes the chain."""
     if not copies:
         return
     await conn.execute(sa.text("""
         WITH pairs AS (
             SELECT * FROM jsonb_to_recordset(CAST(:pairs AS jsonb))
-                AS p(source_key jsonb, copy_key jsonb, overlay jsonb)
-        ), versions AS MATERIALIZED (
+                AS p(source_key jsonb, copy_key jsonb, overlay jsonb, links jsonb)
+        ), ordered AS (
             SELECT h.id AS source_id, h.superseded_by AS source_next, p.copy_key, h.op,
-                   h.image || p.overlay AS image, h.recorded_at, h.superseded_at,
-                   nextval('row_history_id_seq') AS id
+                   h.image || p.overlay || coalesce((
+                       SELECT jsonb_object_agg(l.key, l.value) FROM jsonb_each(p.links) l
+                        WHERE coalesce(jsonb_typeof(h.image -> l.key), 'null') <> 'null'
+                   ), '{}'::jsonb) AS image,
+                   h.recorded_at, h.superseded_at
               FROM row_history h JOIN pairs p ON h.row_key = p.source_key
-             WHERE h.table_name = :table AND NOT EXISTS (
-                   SELECT FROM row_history own
-                    WHERE own.table_name = :table AND own.row_key = p.copy_key)
+             WHERE h.table_name = :table
+             ORDER BY h.recorded_at, h.id
+        ), versions AS MATERIALIZED (
+            SELECT ordered.*, nextval('row_history_id_seq') AS id FROM ordered
         )
         INSERT INTO row_history
             (id, table_name, row_key, op, image, recorded_at, superseded_at, superseded_by)
@@ -397,6 +402,22 @@ async def copy_versions(
           FROM versions v
           LEFT JOIN versions n ON n.source_id = v.source_next AND n.copy_key = v.copy_key
     """), {"table": table, "pairs": json.dumps([
-        {"source_key": source, "copy_key": copy, "overlay": overlay}
-        for source, copy, overlay in copies
+        {"source_key": source, "copy_key": copy, "overlay": overlay, "links": links}
+        for source, copy, overlay, links in copies
     ], default=str)})
+
+
+async def relink_versions(
+    conn: AsyncConnection, table: str, column: str, moves: list[dict],
+) -> None:
+    """Point `column` in each moved row's versions (id, source, copy) from source to copy."""
+    if not moves:
+        return
+    await conn.execute(sa.text("""
+        UPDATE row_history h
+           SET image = jsonb_set(h.image, ARRAY[CAST(:column AS text)], to_jsonb(m.copy))
+          FROM jsonb_to_recordset(CAST(:moves AS jsonb)) AS m(id integer, source integer,
+                                                             copy integer)
+         WHERE h.table_name = :table AND h.row_key = jsonb_build_object('id', m.id)
+           AND h.image ->> CAST(:column AS text) = CAST(m.source AS text)
+    """), {"table": table, "column": column, "moves": json.dumps(moves)})
