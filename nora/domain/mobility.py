@@ -16,7 +16,6 @@ from nora.domain.presence import haversine_distance_m
 __all__ = [
     "CHUNK_GAP_MS",
     "DWELL_CAP_MS",
-    "TAG_MERGE_RADIUS_M",
     "DerivedPlace",
     "LabelResult",
     "PlannedPlace",
@@ -818,13 +817,6 @@ def label_place(
     )
 
 
-
-# Two Life360 saved places closer than this describe one place (duplicates
-# in two different circles split one residence's history near-evenly). The merge is deliberately
-# NOT scoped per circle.
-TAG_MERGE_RADIUS_M = 100.0
-
-
 @dataclass(frozen=True)
 class TaggedPlace:
     """One Life360 saved place (`presence_places`) — a HUMAN-named, stable-id
@@ -890,41 +882,19 @@ def dwell_weighted_centroid(stays: Iterable[Stay]) -> tuple[float, float]:
     return lat, lng
 
 
-def _merge_tags(tagged: Iterable[TaggedPlace]) -> list[list[TaggedPlace]]:
-    """Merge nearby tags across circles by single linkage with a deterministic representative."""
-    ordered = sorted(tagged, key=lambda t: (t.circle_id, t.place_id))
-    groups: list[list[TaggedPlace]] = []
-    for tag in ordered:
-        joined = [
-            g for g in groups
-            if any(
-                haversine_distance_m(tag.lat, tag.lng, m.lat, m.lng)
-                <= TAG_MERGE_RADIUS_M
-                for m in g
-            )
-        ]
-        merged = [tag]
-        for g in joined:
-            merged.extend(g)
-            groups.remove(g)
-        groups.append(sorted(merged, key=lambda t: (t.circle_id, t.place_id)))
-    groups.sort(key=lambda g: (g[0].circle_id, g[0].place_id))
-    return groups
-
-
-def _nearest_tag_group(
-    lat: float, lng: float, groups: list[list[TaggedPlace]], *,
+def _nearest_tag(
+    lat: float, lng: float, tags: list[TaggedPlace], *,
     match_radius_m: float, use_tag_radius: bool,
 ) -> int | None:
+    """Index of the nearest tag in range; `tags` is sorted by `(circle_id, place_id)`."""
     best: tuple[float, int] | None = None
-    for gi, group in enumerate(groups):
-        for tag in group:
-            d = haversine_distance_m(lat, lng, tag.lat, tag.lng)
-            limit = match_radius_m
-            if use_tag_radius and tag.radius_m is not None:
-                limit = max(limit, tag.radius_m)
-            if d <= limit and (best is None or (d, gi) < best):
-                best = (d, gi)
+    for ti, tag in enumerate(tags):
+        d = haversine_distance_m(lat, lng, tag.lat, tag.lng)
+        limit = match_radius_m
+        if use_tag_radius and tag.radius_m is not None:
+            limit = max(limit, tag.radius_m)
+        if d <= limit and (best is None or (d, ti) < best):
+            best = (d, ti)
     return None if best is None else best[1]
 
 
@@ -937,36 +907,36 @@ def plan_places(
     """Match saved places first, then cluster unmatched stays and attach nearby
     clusters to tags. Preserve identity by saved ID, linked dwell, then distance
     because stored coordinates can drift."""
-    tag_groups = _merge_tags(tagged)
+    tags = sorted(tagged, key=lambda t: (t.circle_id, t.place_id))
     by_tag: dict[int, list[Stay]] = {}
     untagged: list[Stay] = []
     for stay in stays:
-        gi = _nearest_tag_group(
-            stay.lat, stay.lng, tag_groups,
+        ti = _nearest_tag(
+            stay.lat, stay.lng, tags,
             match_radius_m=match_radius_m, use_tag_radius=True,
         )
-        if gi is None:
+        if ti is None:
             untagged.append(stay)
         else:
-            by_tag.setdefault(gi, []).append(stay)
+            by_tag.setdefault(ti, []).append(stay)
 
     derived_clusters: list[list[Stay]] = []
     for cluster in cluster_places(
         untagged, eps_m=cluster_eps_m, min_samples=cluster_min_samples,
     ):
         c_lat, c_lng = dwell_weighted_centroid(cluster)
-        gi = _nearest_tag_group(
-            c_lat, c_lng, tag_groups,
+        ti = _nearest_tag(
+            c_lat, c_lng, tags,
             match_radius_m=match_radius_m, use_tag_radius=False,
         )
-        if gi is None:
+        if ti is None:
             derived_clusters.append(cluster)
         else:
-            by_tag.setdefault(gi, []).extend(cluster)
+            by_tag.setdefault(ti, []).extend(cluster)
 
     drafts: list[tuple[list[Stay], TaggedPlace | None]] = [
-        (sorted(members, key=lambda s: s.started_ts), tag_groups[gi][0])
-        for gi, members in sorted(by_tag.items())
+        (sorted(members, key=lambda s: s.started_ts), tags[ti])
+        for ti, members in sorted(by_tag.items())
     ]
     drafts.extend(
         (sorted(c, key=lambda s: s.started_ts), None) for c in derived_clusters

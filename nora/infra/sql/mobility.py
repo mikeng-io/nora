@@ -536,8 +536,8 @@ class SqlMobilityStore(MobilityWrites):
         return _place_from_row(row)
 
     async def tagged_places(self) -> list[TaggedPlace]:
-        """Every Life360 saved place, EVERY circle — duplicate tags merge
-        across circles, so the read cannot be circle-scoped."""
+        """Every live Life360 saved place across every circle; each one is its
+        own place, never merged with another."""
         places = PRESENCE_PLACES.c
         stmt = (
             sa.select(PRESENCE_PLACES).ext(distinct_on(places.circle_id, places.place_id))
