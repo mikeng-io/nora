@@ -8,7 +8,6 @@ history; there is no downgrade below the baseline.
 
 from pathlib import Path
 
-import sqlalchemy as sa
 from alembic import op
 
 revision = "0163_managed_history"
@@ -20,13 +19,7 @@ _SQL = Path(__file__).with_suffix(".sql")
 
 
 def upgrade() -> None:
-    bind = op.get_bind()
-    checks = bind.exec_driver_sql("SHOW check_function_bodies").scalar_one()
-    # pg_dump orders functions before the tables their bodies name.
-    bind.exec_driver_sql("SET LOCAL check_function_bodies = off")
-    bind.exec_driver_sql(_SQL.read_text(encoding="utf-8"))
-    bind.execute(sa.text("SELECT set_config('check_function_bodies', :value, true)"),
-                 {"value": checks})
+    op.get_bind().exec_driver_sql(_SQL.read_text(encoding="utf-8"))
 
 
 def downgrade() -> None:
