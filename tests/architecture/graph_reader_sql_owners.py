@@ -117,6 +117,8 @@ WRITE_SQL_OWNERS = {
     ("nora.infra.sql.registry_routes", "_stage_page"),
     ("nora.infra.sql.item_retention", "_lock_message_rooms"),
     ("nora.subject.sandbox_trial", "_prune_exchange_edges"),
+    # Copies a source row's versions to its unit copies inside registration; returns nothing.
+    ("nora.infra.sql.history", "copy_versions"),
     # Derives media items from their registered messages; returns only a row count.
     ("nora.infra.sql.media_items", "derivation"),
     ("nora.infra.sql.media_items", "derive_media_items"),
