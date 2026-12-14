@@ -182,8 +182,8 @@ def same_place(stops: tuple[Stop, ...]) -> bool:
 
 @dataclass(frozen=True)
 class PlaceResolution:
-    """Distinguish an ambiguous place, unknown name and off-route stop from unreadable data
-    because they require different follow-up questions.
+    """Separate ambiguous names, missing places and off-route stops. Unreadable data supports
+    none of those conclusions.
     """
 
     status: str

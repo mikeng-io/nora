@@ -41,9 +41,7 @@ DecisionVerdict = Literal[
 WRITERS: tuple[str, ...] = get_args(DecisionWriter)
 VERDICTS: tuple[str, ...] = get_args(DecisionVerdict)
 
-#: Share the writer list between query and gloss so omitted decisions cannot look like
-#: inactivity. Exclude each decider's own recurring verdicts because they reinforce its past
-#: choices.
+#: Exclude a decider's own recurring verdicts because replaying them reinforces its bias.
 PARTICIPATION_DECISION_WRITERS: tuple[DecisionWriter, ...] = (
     "proactive_decide", "proactive_act",
 )
@@ -51,9 +49,9 @@ PROACTIVE_DECISION_WRITERS: tuple[DecisionWriter, ...] = (
     "participation", "tag",
 )
 
-#: Include proactive_act because separate ticks can raise the same matter and the transcript
-#: does not identify unprompted speech. Exclude proactive_decide because the header already
-#: carries that intention.
+#: Include proactive_act because separate ticks can raise different notes and the transcript
+#: does not label unprompted speech. Exclude proactive_decide because the header already carries
+#: the intention.
 PROACTIVE_ACT_DECISION_WRITERS: tuple[DecisionWriter, ...] = (
     "participation", "proactive_act",
 )
@@ -216,9 +214,11 @@ class DecisionLogRecorder:
         self, *, platform: str, unit: str,
         writers: Sequence[DecisionWriter] = (),
     ) -> tuple[DecisionRow, ...]:
-        """Read the unit across rooms, oldest first, returning () on failure. Room-only reads
-        miss decisions that prevent duplicates elsewhere.
+        """Read across rooms oldest first to prevent duplicate raises. An empty writers set
+        selects all. Filter before limiting so busy writers cannot crowd out the requested ones.
+        Return () on failure.
         """
+        # Unmapped rooms share unit="", so reading it would mix unrelated rooms.
         if not unit:
             return ()
         return await self._read(
@@ -277,15 +277,13 @@ class DecisionLogRecorder:
             log.exception("decision log: counting the failure failed")
 
 
-#: Address the reader directly because third-person wording can make the model mistake its own
-#: record for another's.
 
 
 def decision_line(
     row: DecisionRow, *, now: datetime, label: str = "",
 ) -> str:
-    """Show decision age, room, writer, verdict and any note id. Omit titles because a decision
-    prompt may exclude note content.
+    """Use policy labels for rooms. Note ids mark tracked matters for operators but cannot
+    resolve notes by title. Omit note text because the prompt may exclude notes.
     """
     where = f"{escape(label)} " if label else ""
     parts = [f"({_age(row.ts, now)}) {where}{row.writer} {row.verdict}"]
@@ -304,7 +302,9 @@ def render_decisions(
     now: datetime,
     empty: str = "(nothing decided in this window)",
 ) -> ContextBlock:
-    """Render ages under loop_decisions because decisions already names the reminder block."""
+    """Render ages so readers can judge recency. Use loop_decisions because decisions already
+    names reminders. The block type explains why a missing writer need not be inactive.
+    """
     lines: list[str] = []
     for label, rows in groups:
         lines.extend(decision_line(row, now=now, label=label) for row in rows)

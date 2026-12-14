@@ -284,8 +284,8 @@ class LiveRoom:
 
 @dataclass(frozen=True, slots=True)
 class RenderRoom:
-    """A room of None is outside policy and receives no derived output. If live is None, deny
-    predicates that require a roster because absence cannot be established.
+    """A room of None is outside policy and receives no derived output. When live is None, deny
+    predicates that require a roster, including presence and person exclusions.
     """
 
     room: RoomFacts | None
@@ -322,8 +322,8 @@ def note_revision_lineage(
     origin_key: str | None, first: bool, evidence_room: str | None = None,
     rollup_lineages: Mapping[str, Lineage | None] | None = None,
 ) -> Lineage:
-    """Derive lineage from cited records. Include the establishing room for the first revision,
-    using its platform key when available.
+    """Include cited lineage, the writing room when known and the establishing room on the first
+    revision. Unresolved references restrict display to the origin.
     """
     ids = frozenset(cited)
     here = origin_key or origin
@@ -345,8 +345,8 @@ def topic_revision_lineage(
     *, cited: Iterable[tuple[str, str]],
     lineages: Mapping[tuple[str, str], Lineage | None],
 ) -> Lineage:
-    """Inherit all restrictions from cited rows because a topic must respect their disclosure
-    scope. Mark unmatched keys unresolved without guessing an origin.
+    """Inherit every cited row's disclosure restrictions. An unresolved key has no origin
+    because the account belongs to a unit, so it cannot be shown anywhere.
     """
     entries: list[LineageEntry] = []
     missing = False

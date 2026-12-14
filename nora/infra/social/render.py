@@ -47,7 +47,8 @@ STORY_FRAMING = (
     "perishable; you don't know where he was."
 )
 
-#: Describe story coverage without assuming the requester already viewed the frames.
+#: Distinguish the author's words from vision notes because they can disagree. A story read by
+#: person or handle says nothing about what the asker has seen.
 STORY_READ_FRAMING = (
     "Each shows line is a vision model's notes on that frame, so you can see "
     "it too, and a caption is what they wrote; the two can disagree. A frame "
@@ -86,8 +87,8 @@ POST_FRAMING = (
     "item you need to see. The caption is the author's own words."
 )
 
-#: Post links often come from viewers, so summarize the reading without assuming who authored
-#: the post.
+#: Identify who wrote each kind of text because captions and vision notes can disagree. Avoid
+#: asking for an itemized report because whoever linked the post has usually seen it.
 POST_READ_FRAMING = (
     "One Instagram post, item by item. The caption is what the poster wrote; "
     "each shows line is a vision model's notes on that item, so you can see "
@@ -482,7 +483,7 @@ def _item_ref(item: ItemView) -> dict[str, Any]:
 
 
 def _item_block(number: int, item: ItemView, *, now: int | None, looked: bool) -> _Block:
-    """Mark each unread item explicitly so neighboring readings cannot imply full coverage."""
+    """Mark skipped items with a follow-up path and put outside captions last."""
     line = f"{number}. {item.kind}"
     if item.duration_seconds is not None:
         line += f", {round(item.duration_seconds)}s"

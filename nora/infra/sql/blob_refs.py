@@ -270,8 +270,8 @@ async def held_elsewhere(
     def text(column: sa.ColumnElement[object]) -> sa.ColumnElement[str]:
         return sa.cast(column, sa.Text)
 
-    # ponytail: Scan JSON per key while deletions are rare. Index keys if volume grows. A
-    # tombstoned story cannot claim bytes later stored again under the same hash.
+    # Scan JSON per key while deletions are rare. A tombstoned story cannot claim bytes later
+    # stored again under the same hash.
     deleted_since = sa.exists().where(
         BLOB_TOMBSTONE.c.sha256 == k, BLOB_TOMBSTONE.c.deleted_at > i.c.recorded_at,
     )

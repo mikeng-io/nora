@@ -1,6 +1,6 @@
-"""Filter every seed and hop in SQL before limiting so ineligible nodes cannot displace results
-or bridge scopes. Hubs may anchor walks but cannot propagate them. Use iterative HNSW scans
-because pgvector applies scope filters after candidate selection.
+"""Enforce visibility in SQL at every seed and hop so ineligible nodes cannot occupy slots or
+bridge scopes. Apply supplied question filters before limiting. The caller narrows kinds only on
+seeds. Use iterative HNSW scans because pgvector filters candidates after selection.
 """
 
 from __future__ import annotations
@@ -378,8 +378,8 @@ class SqlMemoryIndex:
             .where(n.c.kind == "place", n.c.text != "")
             .order_by(n.c.source_id)
         )
-        # ponytail: Match names locally because the question contains the place name, reversing
-        # the seed lookup. Index names if the set reaches thousands.
+        # Match locally because the question must contain the place name, the reverse of a seed
+        # lookup.
         async with self._engine.connect() as conn:
             rows = (await conn.execute(stmt)).all()
         return [_node(r) for r in rows if place_named(r.text, query)][:limit]

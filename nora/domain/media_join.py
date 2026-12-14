@@ -58,8 +58,8 @@ DEFAULT_TIMEOUT_SECONDS = 3.0
 
 
 class JoinMetrics(Protocol):
-    """Type the metric calls without importing observability because an invalid counter name
-    raises at runtime.
+    """Keep metric calls typed because an unknown counter raises inside enrichment and can strip
+    media from the rendered rows.
     """
 
     def inc(self, name: str, value: float = 1.0, **labels: object) -> None: ...
@@ -90,8 +90,8 @@ class MediaJoin:
     async def enrich(
         self, rows: Sequence[Row], *, path: JoinPath = "unknown",
     ) -> tuple[Row, ...]:
-        """Return original rows on lookup failure. Separate replay cost from live traffic
-        because backfill would saturate the latency histogram.
+        """Count lookup failures and preserve the turn even with a thinner prompt. Separate
+        replay cost from live traffic because backfill would saturate the latency histogram.
         """
         try:
             return await self._enrich(rows, path=path)
@@ -251,8 +251,8 @@ def shas_in(media_json: str | None) -> tuple[str, ...]:
 
 
 def body_with_custody_slots(body: str, media_json: str | None) -> str:
-    """Restore missing slots only from this row's custody. Preserve on-demand cover handling and
-    never infer voice or sticker status from filenames.
+    """Restore missing attachment slots only from this row's custody. Never infer voice, sticker
+    or filename type. Leave missing covers alone because they are read on demand.
     """
     try:
         blobs = blobs_from_media_json(media_json)

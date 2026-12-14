@@ -145,8 +145,8 @@ class ProbeTimes:
 
 @dataclass(frozen=True)
 class Backfill:
-    """Track the next history cursor and consecutive page failures, distinguishing upstream
-    refusals for retry decisions.
+    """None starts the first page. Keep its preceding answered probe across failures and older
+    pages as a conservative publication boundary.
     """
 
     items: int

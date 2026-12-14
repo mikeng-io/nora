@@ -162,8 +162,6 @@ class MediaComprehender:
         self._max_chunks = max_chunks
         # Inject the cutter so interpretation depends only on returned windows and coverage.
         self._cut: Cut = cut or cut_video
-        # Keep provenance on each result because this shared interpreter can serve several
-        # attachments concurrently.
 
     @property
     def model(self) -> str:
@@ -255,6 +253,7 @@ class MediaComprehender:
             return MediaDescription(available=False, reason="vision")
         content = "\n".join(segments)
         title, description = await self._synthesize(content)
+        # Keep provenance local because concurrent attachments share this interpreter.
         provenance = comprehension_provenance(cut=cut, read=read)
         note = describe_coverage(cut=cut, read=read)
         if note:

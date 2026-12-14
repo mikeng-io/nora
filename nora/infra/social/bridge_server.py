@@ -1,6 +1,6 @@
 """Enforce the read-only allowlist on the host because a compromised caller could otherwise
-drive the authenticated browser. Only exit 66 proves absence. Keep stderr out of responses
-because it may contain session details.
+drive the authenticated browser. Exit 66 means no input. Other nonzero exits mean unavailable.
+Keep stderr out of replies because it can contain session details.
 """
 
 from __future__ import annotations

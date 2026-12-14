@@ -282,7 +282,7 @@ def _recent_wakes_query(unit: str, mode: str) -> sa.Select[Any]:
 
 
 def _counted_carry(carry: Any) -> Any:
-    """Accept carries only from closed wakes because failed sessions cannot commit handoffs."""
+    """Require a closed wake even when a carry row bypassed the normal write path."""
     return sa.exists().where(
         COGNITION_WAKE_OUTCOME.c.wake_id == carry.c.wake_id,
         COGNITION_WAKE_OUTCOME.c.outcome == "closed",
@@ -567,8 +567,8 @@ class SqlStimulusStore:
                 recorded_at=_at(recorded_at_ms),
             ))
             if value == "closed":
-                # Drop only closed claims because failures release work. Preserve the zero
-                # sentinel to avoid reinitializing the mode.
+                # Remove pending ids only on closure because failures release work. Keep zero to
+                # avoid reseeding.
                 await conn.execute(sa.delete(STIMULUS_PENDING).where(
                     STIMULUS_PENDING.c.unit == wake_row.unit,
                     STIMULUS_PENDING.c.mode == wake_row.mode,
@@ -689,9 +689,8 @@ class SqlStimulusStore:
                     for sid in sorted(wake.claimed_ids)
                 ])
             if wake.claimed_ids and not wake.tracked:
-                # Remove untracked claims immediately because they cannot expire. Tracked claims
-                # wait for closure. Preserve zero because deleting the sentinel triggers
-                # reseeding.
+                # Untracked claims permanently retire pending ids. Tracked claims can fail, so
+                # wait for closure. Keep zero to avoid reseeding the whole mode.
                 await conn.execute(sa.delete(STIMULUS_PENDING).where(
                     STIMULUS_PENDING.c.unit == wake.unit,
                     STIMULUS_PENDING.c.mode == wake.mode,

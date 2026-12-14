@@ -93,7 +93,7 @@ def _answer(returncode: int | None, out: bytes) -> str:
 # ---- the child --------------------------------------------------------------
 
 def _limit(memory_bytes: int, cpu_seconds: int) -> None:
-    """Set limits before reading because Linux enforces address-space caps during allocation."""
+    """Set caps before reading. Linux enforces RLIMIT_AS but macOS does not."""
     import resource
 
     for which, value in ((resource.RLIMIT_AS, memory_bytes), (resource.RLIMIT_CPU, cpu_seconds)):

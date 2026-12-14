@@ -240,15 +240,15 @@ def read_mtr(
 
 
 def _pick_remark(remarks: Iterable[str]) -> str:
-    """Prefer the longest remark because service restrictions usually outlast boilerplate."""
+    """Prefer the longest remark because KMB's service restrictions are longer than boilerplate."""
     candidates = sorted({r for r in remarks if r}, key=len, reverse=True)
     return candidates[0][:MAX_NOTE_CHARS] if candidates else ""
 
 
 # ---- the one public entry point ---------------------------------------------
 
-# Keep unknown routes separate from suspended service because only registered routes can resume
-# running.
+# Distinguish an unknown route from a service with no arrivals. Saying no buses are running
+# would imply the route exists.
 _NOTE_OK_LIVE = "These are live times for right now, not for a later bus."
 _NOTE_OK_FROM_START = (
     " They leave from the START of each direction, so a bus reaches a stop "

@@ -1,5 +1,6 @@
-"""Run the host-side social bridge on loopback by default because reachable clients can exercise
-an authenticated browser.
+"""Bind the host bridge to loopback by default because /read has no authentication and every
+reachable client can invoke the allowed reads. A container on a private network also needs a
+reachable gateway address.
 """
 
 from __future__ import annotations

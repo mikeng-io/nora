@@ -162,8 +162,8 @@ class ThreadRow:
 
 @dataclass(frozen=True)
 class SummonsContext:
-    """Freeze the public question and context once. Use the summoner's username because private
-    identity resolution belongs to admission.
+    """An empty question refers to the post itself. Keep the username because public threads
+    must not expose private identity mappings. Count omitted comments and items explicitly.
     """
 
     summons_id: str
@@ -205,8 +205,9 @@ class SummonsRow:
 
 
 class SummonsLedger(Protocol):
-    """Claim the card before model work so concurrent handlers cannot both reply. None tells the
-    losing handler to stop.
+    """Claim by card id before running the model. None stops the losing handler. Bind the
+    comment id uniquely too because two cards can name the same comment. Final states cannot be
+    overwritten.
     """
 
     async def claim(
@@ -416,7 +417,8 @@ def _reading_line(reading: ItemReading | None) -> str:
     return _NOT_SEEN.get(reading.state, _NOT_SEEN["unreadable"])
 
 
-#: Declare section order explicitly because the post, thread and question share one turn.
+#: Use source to distinguish post, thread and question because all three share the social_post
+#: type. Declare their order explicitly so assembly preserves it.
 _BLOCKS: tuple[tuple[str, int, BlockKey, str], ...] = (
     ("social_post", 10, "turn", "the instagram post"),
     ("social_post", 20, "turn", "comments under that post"),

@@ -363,8 +363,8 @@ SessionState = Literal["running", "closed", "failed"]
 
 @dataclass(frozen=True)
 class LastSession:
-    """A missing outcome means the tracked wake has no result yet. A missing state means the
-    wake was untracked.
+    """Time out from the wake's own timestamp even without a session row. A missing outcome can
+    mean expiry. A missing state means the wake was untracked.
     """
 
     state: SessionState

@@ -113,8 +113,8 @@ def working_set_from_json(raw: object) -> tuple[WorkingSetItem, ...]:
 
 @dataclass(frozen=True, slots=True)
 class Standing:
-    """Key by platform and conversation because transcript joins require both. Track completed
-    folds separately from head revisions.
+    """Key by platform and conversation so the position can join messages. Fold count never
+    resets. Keep per-turn facts elsewhere because the next turn would overwrite them.
     """
 
     platform: str
@@ -122,9 +122,10 @@ class Standing:
     body: str
     fold_count: int
     updated_at: int
-    # None means no fold has run. Start at row id zero to include the entire history.
+    # Only None means never folded because a numeric sentinel could match a real row. Read from
+    # after_id=0 on cold start.
     last_folded_row_id: int | None = None
-    # Default to an empty set so existing rows need no backfill.
+    # An empty tuple covers rows without findings. Keep defaulted fields after required ones.
     working_set: tuple[WorkingSetItem, ...] = ()
     # Derive disclosure boundaries from citations in storage because the model cannot grant
     # visibility.

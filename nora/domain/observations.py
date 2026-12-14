@@ -200,8 +200,8 @@ def target_from_key(key: str | None) -> EditTarget | None:
 
 @dataclass(frozen=True)
 class ReactionPayload(ObservationPayload):
-    """Reaction details for the header's target. None for reactors means the source supplied no
-    identities, so counts cannot identify actors.
+    """For a clear, an empty scope covers everything the source observed. For snapshots,
+    reactors=None means no identities were supplied. Aggregate counts cannot identify actors.
     """
 
     emoji: str = ""
@@ -473,7 +473,7 @@ class PinPayload(ObservationPayload):
 
 @dataclass(frozen=True)
 class ArtifactPayload(ObservationPayload):
-    """Shared artifact with provenance and custody. A preview proves only access to a thumbnail."""
+    """Metadata implies neither custody nor perception. A thumbnail is only a preview."""
 
     artifact_kind: str = ""  # post | reel | file | contact | location | ...
     metadata: dict[str, Any] = field(default_factory=dict)
@@ -569,15 +569,14 @@ class Observation:
         self.payload.validate(self.operation)
 
 
-# Keep folded state JSON-compatible so stored heads round-trip without losing fields.
 
 _UNCOMPARABLE = 2
 
 
 @dataclass(frozen=True)
 class StoredObservation:
-    """Persist identity, resolution and arrival separately. Arrival order cannot prove upstream
-    order when stamps are missing or clocks tie across stores.
+    """recorded_at marks insertion. It cannot prove commit or upstream order. Missing timestamps
+    or ties across stores flag a gap.
     """
 
     id: int
@@ -597,6 +596,7 @@ class ObservationHead:
 
     kind: str
     object_ref: str
+    # Keep state JSON-compatible so stored heads round-trip without losing fields.
     state: dict[str, Any]
     applied: int = 0                      # observations folded into `state`
     head_id: int = 0                      # newest applied observation id
@@ -737,8 +737,6 @@ def rebuild_head(
     return head
 
 
-# Combine actor deltas with typed snapshots and clears because neither table alone represents
-# current reactions.
 
 _RECORD_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _RECORD_US = timedelta(microseconds=1)
@@ -832,9 +830,9 @@ def fold_target_reactions(
     partial: bool = False,
     gap: bool = False,
 ) -> TargetReactions | None:
-    """Merge by insertion time because source times cannot order both tables. Flag missing
-    stamps and cross-table ties. Return None for no recorded activity, distinct from an empty
-    standing set.
+    """Combine both tables because either alone can miss reaction changes. Order by database
+    insertion time and flag missing stamps or cross-table ties. None means no recorded activity,
+    distinct from an empty standing set.
     """
     legacy = list(legacy)
     stored = list(stored)
@@ -1353,13 +1351,13 @@ def _apply_metadata(
     return state
 
 
-# Render source actions as events because attaching invented speech would misattribute them.
 
 
 @dataclass(frozen=True, slots=True)
 class SourceEvent:
-    """Pair event time with clock quality and label receipt separately so a bridge timestamp
-    cannot impersonate source time.
+    """Render source actions as events because they are not spoken words. Pair event time with
+    clock quality and label receipt separately so a bridge timestamp cannot impersonate source
+    time.
     """
 
     ref: str                        # "platform_observation:<row id>"
@@ -1561,12 +1559,11 @@ def _who(ref: str, name_of: Any) -> str:
     return name or "a member"
 
 
-# Project declared metadata only because unknown fields can contain credentials, coordinates or
-# identifiers.
 
 
 #: Metadata keys whose scalar value is user-authored content — rendered
 #: bounded and verbatim-clipped (they carry names/text somebody wrote).
+# Unlisted fields may contain platform ids, coordinates or join credentials.
 _ARTIFACT_TEXT_FIELDS = (
     "name", "display_name", "formatted_name", "title", "description",
     "organization", "url", "address", "caption", "location_name",
@@ -2005,7 +2002,7 @@ def _poll_ballots(state: dict[str, Any]) -> dict[str, list[str]]:
 
 
 def _poll_subset_tally(ballots: dict[str, list[str]]) -> dict[str, int]:
-    """Count recorded voters separately because adding source aggregates can double-count them."""
+    """Count each recorded voter once per selected option. Never add source aggregates."""
     tally: dict[str, int] = {}
     for selected in ballots.values():
         for ref in selected:

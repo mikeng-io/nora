@@ -7,7 +7,9 @@ from __future__ import annotations
 
 
 def utf16_len(text: str) -> int:
-    """Count encoded UTF-16 units so the codec defines surrogate handling in both directions."""
+    """Use the encoder's UTF-16 unit count because Python length shifts every Signal range after
+    a non-BMP character and Signal silently renders the wrong span.
+    """
     return len(text.encode("utf-16-le")) // 2
 
 

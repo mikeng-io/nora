@@ -338,8 +338,8 @@ AnomalyKind = Literal["duration", "arrival", "departure", "new_place", "unusual_
 
 @dataclass(frozen=True)
 class Anomaly:
-    """One anomaly in a closed stay. Confidence reflects the broken expectation, with 1.0 for a
-    previously unseen place.
+    """Use signed robust z for duration (ms) and arrival or departure (local minute of day).
+    Place scores use 1.0 for a new place or the top forecast probability for an unusual one.
     """
 
     subject_id: str
@@ -470,8 +470,6 @@ def place_words(label: str | None, kind: str, saved: bool) -> str:
     return unnamed
 
 
-# Keep distinct time clusters because an average between early and late returns may describe
-# neither habit.
 
 # Up to 04:00 still belongs to the previous day's evening («home at 00:14»
 # is Wednesday night's return, not Thursday's).
@@ -567,6 +565,7 @@ def habits_of(minutes: Iterable[int], *, gap: int = HABIT_GAP_MINUTES) -> tuple[
         return ()
     groups: list[list[int]] = [[ordered[0]]]
     for m in ordered[1:]:
+        # Separate habits because one median can misrepresent both early and late returns.
         if m - groups[-1][-1] > gap:
             groups.append([])
         groups[-1].append(m)
@@ -608,7 +607,7 @@ def _day_events(
     stays: list[Stay], *, place_ids: set[int], kind: str, tz: ZoneInfo,
     from_hour: int, to_hour: int,
 ) -> dict[date, list[int]]:
-    """Count arrivals and departures that meet the minimum time away."""
+    """Include all arrivals but only departures followed by the minimum time away."""
     events = anchor_events(stays, place_ids=place_ids, tz_name=tz.key)
     returns = sorted(e.ts for e in events if e.kind == "arrival")
     out: dict[date, list[int]] = {}

@@ -159,8 +159,8 @@ class ParkingClient:
         # Stanley Plaza). CJK chars count double, so «大埔» passes while 's' does not.
         if _weighted_len(key) < _MIN_MATCH_LEN:
             return None
-        # Refuse tied substring scores because dictionary order cannot identify the intended car
-        # park.
+        # Require a distinctive match. On equal scores choose the shortest containing name
+        # because dictionary order would pick an arbitrary sibling.
         best: tuple[int, int, tuple[str, str, str, str, str]] | None = None
         for k, rec in index.items():
             if not k or len(k) < _MIN_MATCH_LEN:

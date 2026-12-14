@@ -66,8 +66,8 @@ _ROLE: dict[ReferenceKind, tuple[str, str]] = {
 #: `adaptive`; passing another valid value does not error but is ignored".
 FIRST_FRAME_RATIO = "adaptive"
 
-#: Allow transient clip download failures to recover before expiry because the signed link
-#: outlives a short outage.
+#: Retry for 15 minutes after launch, then deliver the link if the bytes still cannot be
+#: fetched. The link lasts about a day after completion.
 KEEP_DEADLINE_SECONDS = 15 * 60.0
 
 #: The most a finished clip may weigh when fetched. A 15 s 480P clip is a few MB; anything this

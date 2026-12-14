@@ -50,8 +50,9 @@ class SqlMediaObjectStore:
         )
         stmt = insert.on_conflict_do_update(
             index_elements=[MEDIA_OBJECTS.c.sha256],
-            # Fill incomplete shells before applying first-source ownership because
-            # comprehension can finish before custody supplies type and provenance.
+            # Repair only shells left when comprehension beats custody. A shell lacks the type
+            # for media_fetch and sorts last. Preserve the completed reading and the first
+            # source of real rows.
             set_={
                 "media_type": insert.excluded.media_type,
                 "size": insert.excluded.size,
@@ -139,8 +140,9 @@ class SqlMediaObjectStore:
         self, *, query: str, limit: int = 20,
         sources: tuple[str, ...] = (), since_ms: int = 0,
     ) -> MediaLookup:
-        """Search descriptions and generated provenance newest first. Empty source selection
-        includes every source, so the caller must establish scope.
+        """Search description and generated provenance newest first. An empty query returns
+        recent objects. Empty sources include every source, so the caller chooses the permitted
+        scope.
         """
         words = [w for w in query.split() if w]
         conditions = []

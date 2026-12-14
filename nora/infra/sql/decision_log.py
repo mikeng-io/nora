@@ -1,5 +1,5 @@
-"""Persist shared decisions. Propagate failures to the recorder because it owns failure
-accounting and turn recovery.
+"""Append decisions without replacement because a reused id must not erase an earlier decision.
+Propagate errors to the recorder so the store and its raising double expose the same failures.
 """
 
 from __future__ import annotations

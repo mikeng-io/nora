@@ -765,8 +765,8 @@ FOLLOW_NAMES: tuple[str, ...] = ("nora",)
 
 @dataclass(frozen=True)
 class FollowCandidate:
-    """Identify messages directed elsewhere through structured mentions and quotes so unrelated
-    replies cannot imply engagement.
+    """Exclude quotes of Nora because replies count separately. A mention of someone else or a
+    quote of their message counts as directed elsewhere.
     """
 
     id: int

@@ -229,8 +229,8 @@ class XaiOAuth(RotatingOAuthLane):
     # -- access -------------------------------------------------------------
 
     async def access_token(self) -> OAuthState:
-        """Refresh early and return unavailable on failure because a challenged or stale token
-        cannot authorize generation.
+        """Serialize early refreshes across processes. Return unavailable on failure without
+        handing out a stale token.
         """
         outcome = await self._acquire()
         if isinstance(outcome, str):

@@ -1,6 +1,7 @@
 """Interpret absence per Instagram route because profiles use 404 and stories use a found flag.
-The bridge has no post-list route, so report unavailable without calling it. Keep account ids
-out of model results.
+The bridge has no post-list route, so report unavailable without calling it. Read only listed
+fields into views to keep new bridge identifiers out of model results. A view of None signals
+unavailable.
 """
 
 from __future__ import annotations
@@ -370,7 +371,6 @@ class InstagramSocialClient(SocialProvider):
 
 
 
-# Read declared fields only because forwarding new bridge fields could expose identifiers.
 
 
 def story_view(payload: dict[str, Any], *, limit: int) -> StoryView | None:

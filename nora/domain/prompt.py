@@ -105,8 +105,8 @@ def stamp(ts_ms: int, now: datetime) -> str:
 
 
 def one_line(body: object) -> str:
-    """Fold whitespace to keep one line per speaker without joining words or creating apparent
-    extra turns.
+    """Use the same line boundaries as the transcript reader so a sender cannot introduce an
+    apparent extra turn. Preserve word boundaries.
     """
     return " ".join(
         part.strip() for part in str(body).splitlines() if part.strip()
@@ -114,8 +114,8 @@ def one_line(body: object) -> str:
 
 
 def clip(text: object, limit: int) -> str:
-    """Collapse newlines before clipping so the budget applies to the visible row and cannot
-    hide later lines.
+    """Collapse lines before clipping so no newline survives. Keep at least one character even
+    below a limit of two so a required row remains visible.
     """
     line = one_line(text)
     if len(line) <= limit:

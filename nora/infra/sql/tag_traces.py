@@ -194,8 +194,8 @@ class SqlTagTraceStore:
     async def recent(
         self, *, conversation_id: str, limit: int,
     ) -> tuple[TagTrace, ...]:
-        """Return recent traces newest first. Reject nonpositive limits locally because
-        PostgreSQL raises on negative limits.
+        """Return recent traces newest first. Return an empty tuple for nonpositive limits
+        because PostgreSQL rejects negative limits.
         """
         if limit <= 0:
             return ()

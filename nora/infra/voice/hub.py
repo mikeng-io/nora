@@ -65,8 +65,8 @@ class VoiceControllerHub:
         if cached is not None:
             if self._channels.get(guild_id) == channel_id:
                 return cached
-            # Reject channel mismatches because returning the cached session would hide a
-            # genuine join conflict.
+            # Reject channel mismatches because playing in the cached channel while recording
+            # the requested one breaks auto-leave and resumes in the wrong place.
             raise GenerationConflict(
                 f"already connected to channel {self._channels.get(guild_id)} "
                 f"in guild {guild_id}, not {channel_id}"
@@ -234,8 +234,9 @@ class VoiceControllerHub:
             self._last_event_seq[guild_id] = event_seq
 
     async def adopt_boot_voice_sessions(self, voice_guild_ids: Iterable[str]) -> None:
-        """Adopt live controller state for guilds without saved music sessions because
-        configured channels can differ from actual reconnections.
+        """Adopt only existing connections. Config identifies guilds and only the controller
+        knows the live channel. Without adoption a guild with no saved music session loses
+        speech replies.
         """
         for guild_id in voice_guild_ids:
             if not guild_id:

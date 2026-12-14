@@ -1,5 +1,6 @@
 """Enforce run limits against the final serialized request because overrides can enlarge it.
-Refuse shapes whose costs cannot be established.
+Refuse shapes whose costs cannot be established. HTTP adapters belong outside the domain because
+it cannot import httpx.
 """
 
 from __future__ import annotations
@@ -193,8 +194,7 @@ class RunBudget:
             "spent_reason": self._spent_reason,
         }
 
+
 #: The transport/client adapters live in `nora.subject.run_budget_transport`
 #: — `gate_client`, `bounded_http_client` and the httpx layer are not
 #: domain code (the standard-library boundary).
-
-#: Keep HTTP enforcement in transport adapters because the domain cannot import httpx.

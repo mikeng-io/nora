@@ -35,8 +35,8 @@ class SenseVoiceTranscriber:
     async def transcribe(
         self, *, data: bytes, media_type: str, language: str = "",
     ) -> SttResult:
-        """Attempt transcription despite missing MIME metadata because the adapter can establish
-        a voice note independently. Report failed attempts as unavailable.
+        """Reject known non-audio types. Allow an empty type because the caller already checked
+        the voice-note flag and a missing header must not lose a recording.
         """
         if media_type and not media_type.startswith("audio/"):
             return SttResult(available=False, reason="unsupported")

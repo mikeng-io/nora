@@ -1,6 +1,6 @@
-"""Commit each observation and folded head together. Lock the head before folding and reread
-after losing a first-insert race so concurrent appends cannot overwrite one another. Await the
-hook inside the transaction because detached work could outlive a failed commit.
+"""Commit the observation and folded head together. Lock the head before folding and reread
+after losing a first-insert race. Await the hook inside the transaction so the commit includes
+its work.
 """
 
 from __future__ import annotations
@@ -112,7 +112,7 @@ def _rx_union_stmt(
     scope: SourceScope, refs: frozenset[str], *,
     unit: str | None, through_id: int | None = None, per_object: int = REACTION_STATES_MAX,
 ) -> Any:
-    """Count standing rows before limiting so clipped reaction reads remain detectable."""
+    """Count typed and legacy reactions before limiting so clipped reads remain detectable."""
     null_int = sa.cast(sa.null(), sa.BigInteger)
     null_text = sa.cast(sa.null(), sa.Text)
     null_json = sa.cast(sa.null(), pg.JSONB)

@@ -1,6 +1,7 @@
-"""Life360 requires the app identity. Retry a 403 after one reauthentication because a stale
-token may be recoverable. A fresh refusal signals banned and the collector owns backoff.
-Separate non-JSON challenges from unavailable reads so neither is mistaken for an OK response.
+"""Life360 requires the app identity. In password mode retry a 403 after one reauthentication
+because the token may be stale. A static bearer has no password fallback, so a 401 or 403
+signals token rejection immediately. Distinguish banned accounts and HTML challenges from
+unavailable reads because they trigger different alarms. The collector owns backoff.
 """
 
 from __future__ import annotations
@@ -335,7 +336,7 @@ class Life360Client:
     _TOKEN_REJECTED = "access token rejected — replace LIFE360_AUTH_TOKEN"  # noqa: S105 — a message, not a secret
 
     def _token_rejected(self, result: HttpResult) -> bool:
-        """Count static bearer refusals once and leave password recovery to its own path."""
+        """Alarm once per refused bearer call. False in password mode preserves its retry."""
         if self._access_token is None or result.status not in (401, 403):
             return False
         self._alarm("token_rejected")

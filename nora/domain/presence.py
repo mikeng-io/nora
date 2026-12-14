@@ -1,6 +1,6 @@
-"""Keep unavailable reads separate from reported sharing_off or no_fix because a failed read
-says nothing about the member's choice. Stationary phones can repeat a position, so keep fix
-time distinct from observation time.
+"""Separate failed reads from reported sharing_off or no_fix because a failure says nothing
+about the member's choice. Keep the member's fix time distinct from the database write time
+because a stationary phone can repeat a position.
 """
 
 from __future__ import annotations

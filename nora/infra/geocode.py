@@ -237,7 +237,7 @@ def _area_of(result: dict[str, Any]) -> tuple[str | None, str | None]:
 
 
 def _first_result(payload: Any) -> dict[str, Any] | None:
-    """Skip Plus Codes and reject error envelopes because result order can mislead."""
+    """Require OK in the body even on HTTP 200. A Plus Code may precede a street address."""
     if not isinstance(payload, dict) or payload.get("status") != "OK":
         return None
     results = payload.get("results")

@@ -28,7 +28,7 @@ def _put(value: object, how: Entry = "escaped") -> str:
 
 
 def _figure(value: float, spec: str = "") -> str:
-    """Check numbers first because unrestricted formatting accepts strings."""
+    """Refuse nonnumbers without a format spec. With .2f, format itself rejects strings."""
     if not spec and not isinstance(value, (int, float)):
         raise TypeError(f"a number is expected, not {type(value).__name__}")
     return format(value, spec)
@@ -184,7 +184,7 @@ class ParticipationHeader:
         )
 
 
-#: Each fire occasion has one header builder so wording cannot drift between construction sites.
+#: Each fire event kind needs exactly one header builder. An unlisted kind has no header.
 FIRE_HEADERS: Mapping[str, type[Header]] = {
     "proactive": ProactiveHeader,
     "compute": ComputeHeader,
@@ -277,7 +277,8 @@ class LostJobBody:
 
 # ---- the tag prefill: header message, clock, closing line --------------------
 
-#: Keep the transcript on the engagement floor because a second rendering could bypass escaping.
+#: Only tag turns use this opening because nobody called Nora on a fire turn. Share prefill so
+#: the same escaping checks cover both paths.
 TAG_HEADER = (
     "You are in a group chat you have been reading all along. You do not "
     "speak unless somebody calls you, and somebody just did — that is why "
@@ -288,7 +289,7 @@ TAG_HEADER = (
 #: reading calls for a reply.
 CLOSING_LINE = "Understood. I'll read the conversation as myself."
 
-#: Describe the voice channel here and leave response rules to the spoken-turn instructions.
+#: Describe the spoken message and where the reply goes so Nora can infer how to respond.
 SPOKEN_TURN = (
     "This message was spoken aloud in the voice channel and reached you as a "
     "transcript. Your reply will be said aloud there by a voice: heard once, "

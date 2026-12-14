@@ -102,8 +102,8 @@ class CultureRevision:
     parent_revision_id: str | None = None
     instruction_sha256: str | None = None
     model: str | None = None
-    # Derive disclosure scope and exclusions from citations because the model cannot grant
-    # access. Provenance does not affect equality.
+    # The store derives disclosure scope and exclusions from citations. Equality compares
+    # content only, and missing lineage restricts disclosure.
     lineage: Lineage = field(default=Lineage(), compare=False)
     exclude_persons: tuple[str, ...] = field(default=(), compare=False)
     #: Message and social citations record evidence separately from account equality.
@@ -180,8 +180,8 @@ class Citable:
 def check_revision(
     *, body: str, citations: tuple[str, ...], citable: Citable,
 ) -> Refusal | None:
-    """Return the refusal reason or allow staging. Every citation must resolve within the
-    session's evidence so a reader can reconstruct the claim.
+    """Return None to allow staging. Require evidence the session actually received because an
+    unread citation cannot substantiate a claim.
     """
     if not body.strip():
         return Refusal("empty", "the body is empty; write the account, or close "

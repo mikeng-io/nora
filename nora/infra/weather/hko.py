@@ -38,8 +38,8 @@ class HkoWeatherProvider:
     async def current(
         self, *, place: str | None = None, forecast: bool = False,
     ) -> WeatherObservation | None:
-        """Keep the place local because the feed covers the entire territory. Include forecasts
-        on request and return None when unavailable.
+        """Keep the place local because the feed covers the territory. None signals a failed
+        current reading. Include the nine-day forecast on request.
         """
         try:
             return await self._current(forecast=forecast)

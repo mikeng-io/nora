@@ -1,5 +1,5 @@
-"""Hydrate per-room debounce state once and persist allowed tags individually because denied
-attempts must not extend the quiet period.
+"""Hydrate once at startup because awaiting a read between admission and enqueue would let
+concurrent tags see the same queue depth. Persist only allowed tags.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ class SqlTagDebounceStore:
         self._engine = engine
 
     async def read_all(self) -> list[tuple[str, str, int]]:
-        """Read the last allowed timestamp per platform and room for startup hydration."""
+        """Read after pruning so hydration loads only timestamps that can still affect admission."""
         stmt = sa.select(
             TAG_DEBOUNCE_STATE.c.platform,
             TAG_DEBOUNCE_STATE.c.conversation_id,

@@ -1,5 +1,5 @@
-"""Persist scoped FIFO tasks before publication and record completion before stream
-acknowledgement. Cancel queued work directly but signal running owners so they can stop safely.
+"""Claim the scope's single running slot atomically. Record terminal state before stream
+acknowledgement. Cancel queued tasks directly and flag running ones without deleting history.
 """
 
 from __future__ import annotations

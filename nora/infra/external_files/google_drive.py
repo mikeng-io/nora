@@ -319,7 +319,7 @@ class GoogleDriveSource:
         return await self._parse(_BLOBS[mime][1], await self._download(ref))
 
     async def _parse(self, kind: str, data: bytes, titles: list[str] | None = None) -> str:
-        """Parse fetched bytes in a killable child because a deadline cannot stop a blocked loop."""
+        """Parse in a killable child under a deadline, off the event loop."""
         async with self._parsing:
             return await parse_isolated(
                 kind, data, max_bytes=self._max_bytes, max_chars=MAX_TEXT_CHARS,

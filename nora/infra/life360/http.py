@@ -15,8 +15,6 @@ from typing import Any
 
 log = logging.getLogger("nora.presence.life360")
 
-# Keep this provider on urllib because aiohttp receives an HTML challenge. Run blocking calls in
-# the executor to preserve collector responsiveness.
 
 # A bounded slice of any body is kept for logging and for the canary's
 # non-JSON detection; a challenge page can be large and none of it is trusted.
@@ -51,6 +49,7 @@ async def request(
     failure.
     """
     loop = asyncio.get_running_loop()
+    # Use urllib because aiohttp gets an HTML challenge. Offload its blocking call.
     return await loop.run_in_executor(
         None, _blocking_request, method, url, headers, data, timeout_seconds
     )

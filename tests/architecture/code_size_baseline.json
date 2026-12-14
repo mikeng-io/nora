@@ -418,13 +418,13 @@
   "file_lines": 1020
  },
  "nora/domain/mobility_forecast.py": {
-  "file_lines": 909
+  "file_lines": 908
  },
  "nora/domain/models.py": {
   "comment_blocks": 1
  },
  "nora/domain/observations.py": {
-  "file_lines": 2219,
+  "file_lines": 2216,
   "functions": {
    "fold_target_reactions": 186,
    "head_detail": 196

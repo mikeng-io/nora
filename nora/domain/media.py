@@ -1,5 +1,5 @@
-"""Derive labels from registered media types and custody from content hashes. Keep filenames in
-the record because they can identify people.
+"""Separate transport metadata from custody established by hashing the bytes. Keep filenames in
+the record and out of prompts. MIME alone cannot establish a voice note or sticker.
 """
 
 from __future__ import annotations
@@ -114,9 +114,7 @@ class MediaBlob:
 
 @dataclass(frozen=True)
 class MediaObject:
-    """Content-addressed index entry with separate retrieval title, visual description and
-    legible content.
-    """
+    """An index entry can have an empty title, description and content until comprehension runs."""
 
     sha256: str
     media_type: str
@@ -150,7 +148,7 @@ class MediaObject:
         """
         return bool(self.title or self.description or self.content)
 
-    # Missing provenance means the object was not generated.
+    # Generated-media accessors return null equivalents for objects that were not generated.
     @property
     def prompt(self) -> str:
         return str((self.provenance or {}).get("prompt", ""))
@@ -625,9 +623,9 @@ def body_with_handles(
 
 @dataclass(frozen=True)
 class VideoReadingKey:
-    """Cache video by content, provider, model, chunk limits and reading digest. A gateway can
-    drop video despite returning success, and different chunking, prompts or encoding change
-    coverage.
+    """Key video readings by content, provider and model because a gateway may drop video while
+    returning success. Include chunk limits for coverage and the reading digest for prompt and
+    encoding changes.
     """
 
     sha256: str

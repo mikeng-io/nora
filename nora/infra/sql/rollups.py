@@ -1,6 +1,4 @@
-"""Publish each Rollup build and supersede the prior one atomically because readers must see one
-complete generation. Retain prior rows for historical reads.
-"""
+"""Switch builds atomically so readers see one complete build. Leave superseded rows intact."""
 
 from __future__ import annotations
 
@@ -728,7 +726,7 @@ def _send_tag(raw_json: str | None) -> str | None:
 
 
 def _send_intent(raw_json: str | None) -> str | None:
-    """Accept only explicit tell or ask intent. None means no recorded brief."""
+    """Return None for absent or unrecognized intent so older sends never default to tell."""
     try:
         intent = json.loads(raw_json).get("intent") if raw_json else None
     except (ValueError, AttributeError):

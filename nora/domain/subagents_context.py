@@ -1,4 +1,6 @@
-"""Supply worker state and a shared clock instant to the renderer so all job ages agree."""
+"""Calculate job ages at read time so rendering later does not change them. Use progress_known
+to distinguish missing progress from a reading.
+"""
 
 from __future__ import annotations
 

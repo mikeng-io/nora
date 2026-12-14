@@ -309,8 +309,8 @@ class VideoCut:
     covered_seconds: float
     capped: bool
     reason: str = ""
-    # Mark uncertain duration, dropped windows and silent fallback as degraded because another
-    # attempt on the same bytes can recover them.
+    # Serve degraded cuts without caching because an unknown duration, dropped window or silent
+    # fallback can reflect a transient failure.
     degraded: bool = False
 
     @property
@@ -364,8 +364,8 @@ async def cut_video(
     runner: Runner | None = None,
     timeout_seconds: float | None = None,
 ) -> VideoCut:
-    """Cut ordered, transient views without modifying the retained source because the original
-    content hash must stay valid.
+    """Cut ordered temporary views without rewriting the original. A failed duration probe gives
+    one view of unknown completeness. Skipped chunks reduce the reported coverage.
     """
     if not data:
         return VideoCut(windows=(), duration_seconds=None, covered_seconds=0.0,

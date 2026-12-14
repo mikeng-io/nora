@@ -1,5 +1,6 @@
-"""Collect Instagram observations through the bridge. Charge two calls per probe because counts
-and story availability are independent and one can fail alone.
+"""Probe costs two upstream calls. Story availability can succeed while counts are missing, so
+preserve counts_available and rate_limited separately. Validate ids before building paths and
+drop media outside the known Instagram CDNs.
 """
 
 from __future__ import annotations
@@ -130,8 +131,8 @@ class InstagramSocialSource:
             if (frame := _frame(row)) is not None
         )
         if not frames:
-            # Advance the collection marker even when no frame is usable because repeating the
-            # same probe cannot recover discarded media.
+            # A found story with no usable frames still advances the marker so the same probe
+            # value cannot trigger another read.
             log.warning("instagram bridge found a story with no usable frames")
         return StorySnapshot(found=True, frames=frames)
 
@@ -292,7 +293,7 @@ def _counts(raw: Any) -> ItemCounts:
 
 
 def _frame(row: Any) -> StoryFrame | None:
-    """Use frame expiry because the reel's latest expiry would extend older frames."""
+    """Fall back to 24 h from the frame's own timestamp because reel expiry can be later."""
     if not isinstance(row, dict):
         return None
     item_id = _text(row.get("id"))

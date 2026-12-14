@@ -1,5 +1,6 @@
-"""Look up the route operator before querying live arrivals. Resolve named stops locally so only
-validated operator data enters request paths.
+"""Look up operators to spare the model a guess. Fetch catalogues and independent arrivals
+concurrently because the tool runner cannot parallelize requests inside one call. A transport
+failure says nothing about the route.
 """
 
 from __future__ import annotations

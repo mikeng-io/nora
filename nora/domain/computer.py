@@ -76,8 +76,8 @@ DM_SCOPE_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "nora/computer/dm-scope")
 
 
 def dm_scope_id(person_id: str, anchor_unit: str) -> str | None:
-    """Return None for a missing person or anchor unit because guessing either risks sharing a
-    workspace.
+    """Return None if either half is empty. A person alone or a guessed unit cannot define a
+    private DM scope.
     """
     if not person_id or not anchor_unit:
         return None
@@ -253,8 +253,8 @@ def anything_running(state: StateResult) -> bool | None:
 
 @dataclass(frozen=True)
 class ComputerToolSettings:
-    """Computer tool limits supplied by composition because agents cannot import configuration.
-    Resource limits apply per command.
+    """Composition supplies these bounds because agents cannot import configuration. Empty
+    limits send no overrides. Computerd ignores the reserved per-command limits.
     """
 
     run_timeout_seconds: int = 120

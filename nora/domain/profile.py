@@ -326,8 +326,8 @@ NewLine = ProfileLine
 
 @dataclass(frozen=True, slots=True)
 class ProfileView:
-    """Render one entity's account with derived reasoning information kept separate from
-    authored text.
+    """Render account heads with authored identity lines. Those lines come from configuration
+    and carry no reasoning mode because the writer does not create them.
     """
 
     entity: str

@@ -1,5 +1,5 @@
-"""Rebuild the computer view from audit rows and live state each turn because a model summary
-can lose running work.
+"""Rebuild from live workspace state and stored activity at each turn so the view cannot go
+stale.
 """
 
 from __future__ import annotations

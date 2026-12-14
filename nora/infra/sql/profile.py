@@ -191,8 +191,8 @@ class SqlProfileStore:
         self, *, account: Account, disputed_by: str, claim: str, kind: str,
         message_id: int, now_ms: int,
     ) -> DisputeResult:
-        """Record the dispute and its visibility effect together. A competing line revision
-        aborts both so a stale dispute cannot hide a replacement.
+        """Hide a line on the subject's own dispute and mark it disputed for others. Keep
+        unmatched claims for weighing. A racing revision aborts the whole transaction.
         """
         claim = claim.strip()
         offence = self._screen(claim)

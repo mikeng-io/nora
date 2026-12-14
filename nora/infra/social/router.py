@@ -22,8 +22,8 @@ from .results import (
 
 log = logging.getLogger("nora.social.router")
 
-#: Select dedicated bridge routes first because falling through to OpenCLI would bypass their
-#: contract.
+#: Check bridge routes first and never fall through to OpenCLI. Move a verb only when its bridge
+#: route works and remove it from OpenCLI in the same change.
 EXCEPTION_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("instagram", "story"),
     ("instagram", "profile"),
@@ -106,8 +106,8 @@ class SocialRouter(SocialProvider):
     ) -> None:
         unknown = sorted(set(exceptions or {}) - EXCEPTION_ROUTES)
         if unknown:
-            # Keep route exceptions fixed because deployment wiring cannot grant a new backend
-            # capability.
+            # Reject undeclared routes at construction because a wiring mistake might otherwise
+            # surface only on a rare read.
             raise ValueError(
                 f"{unknown} is not on the social exception list "
                 f"{sorted(EXCEPTION_ROUTES)} — an Instagram verb moves to the "
@@ -192,8 +192,7 @@ class SocialRouter(SocialProvider):
                 platform=platform, what=what, target=authorized, limit=limit, **media,
             )
         except Exception:
-            # Convert unexpected failures to unavailable because switching backends would change
-            # the read contract.
+            # Report a backend exception as unavailable. Never retry on the other backend.
             log.exception("social backend raised")
             return dict(UNAVAILABLE)
 
@@ -252,7 +251,7 @@ class SocialRouter(SocialProvider):
         self, *, platform: str, what: str, username: str,
         room_people: frozenset[str] | None,
     ) -> str | dict[str, Any]:
-        """Resolve before checking reach because a handle singles out one account among several."""
+        """Look up the handle invisibly so reach is checked by id before fetching the story."""
         if self._accounts is None:
             # Said once at construction. «I couldn't check», never a boundary.
             return dict(UNAVAILABLE)
@@ -280,6 +279,7 @@ class SocialRouter(SocialProvider):
             return dict(UNAVAILABLE)
         try:
             person = await self._subjects.person_for_igid(igid=igid)
+            # Refuse outsiders and strangers alike so a link cannot reveal membership.
             if person is None or person not in (room_people or frozenset()):
                 return dict(REFUSED)
             if not await self._subjects.is_tier_zero(person_id=person):

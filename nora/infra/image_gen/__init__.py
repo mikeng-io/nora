@@ -1,5 +1,5 @@
-"""Map configured image providers to adapters. An unrecognized provider disables generation with
-a warning because guessing a provider could misroute prompts.
+"""Map provider names to image adapters. For an unknown provider return None so startup can
+continue with a warning and the tool reports unavailable.
 """
 
 from __future__ import annotations

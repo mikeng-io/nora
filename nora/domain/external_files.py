@@ -87,7 +87,7 @@ class FileBytes:
 
 
 class ExternalFileError(Exception):
-    """Distinguish a refused file from an unavailable provider. Include the file kind only when
+    """Report refusal, absence and provider failure separately. Include the file kind only when
     known.
     """
 
@@ -306,8 +306,8 @@ _EMBEDDED_SCHEME = re.compile(r"https?(?::|%3A)(?://|%2F%2F)", re.IGNORECASE)
 
 def _inner_urls(url: str) -> list[str]:
     """Inspect decoded query values and paths because wrapper parameter names vary."""
-    # ponytail: Bound candidates per level because embedded schemes can multiply parsing work.
-    # Decoys beyond that budget may hide a link.
+    # Bound candidates per level to cap parsing work on crafted URLs. A link beyond that many
+    # decoys stays hidden.
     out: list[str] = []
     text = url if "://" in url else f"https://{url}"
     try:

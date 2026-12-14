@@ -27,8 +27,8 @@ TITLE_MAX_CHARS = 60
 DESCRIPTION_MAX_CHARS = 200
 #: Cap retained pointers because a single note must not pin the room's entire object history.
 NOTE_OBJECT_REFS_MAX = 8
-#: Keep the writer cap independent of configuration so proposals and revisions enforce the same
-#: bound.
+#: Enforce the same cap in revision and proposal constructors because they cannot read
+#: configuration.
 BODY_MAX_CHARS = 8000
 
 #: Keep the database ceiling above the operating cap because corruption and oversized proposals
@@ -52,8 +52,8 @@ DATELESS_REVISIT_HORIZON_DAYS = 7
 
 
 def anchor_bounds_ms(anchor_date: int) -> tuple[int, int] | None:
-    """Return the anchor day's first and last epoch milliseconds, or None for an invalid
-    calendar date.
+    """Return the first and last epoch milliseconds of the anchor day. Invalid dates yield None
+    so an unreadable anchor cannot expire a note.
     """
     import datetime as _dt
 
@@ -63,6 +63,7 @@ def anchor_bounds_ms(anchor_date: int) -> tuple[int, int] | None:
         )
     except (ValueError, TypeError):
         return None
+    # UTC delays expiry until 08:00 HKT the next day so anchors never expire early.
     start = int(
         _dt.datetime.combine(day, _dt.time.min, tzinfo=_dt.UTC).timestamp() * 1000
     )
@@ -87,14 +88,14 @@ def default_revisit_at(
 
 
 def note_handle(title: str) -> str:
-    """Normalize titles as rendered so XML escapes and whitespace do not prevent a model from
-    addressing a note by name.
+    """Normalize stored and displayed titles alike because the model addresses notes by name and
+    the index escapes titles. Literal entities can still fail to match.
     """
     # Collapse whitespace because the displayed title occupies a single attribute line.
     return one_line(unescape(title.strip(), _ATTR_ENTITIES)).casefold()
 
 
-#: Decode attribute escapes on both sides because literal entity text must also round-trip.
+#: saxutils.unescape skips &quot;. Decoding both sides breaks literal entity round-trips.
 _ATTR_ENTITIES = {"&quot;": '"'}
 
 
@@ -175,8 +176,8 @@ class RetainedSource:
 
 @dataclass(frozen=True, slots=True)
 class Note:
-    """Track an explicit head id because concurrent editors must agree on the revision being
-    replaced.
+    """Use the unit for disclosure and established_in to route a promoted event. Keep a head id
+    because compare-and-swap needs a specific revision both writers can name.
     """
 
     id: str
@@ -253,7 +254,9 @@ class Note:
 
     @property
     def written_anchor_entities(self) -> tuple[str, ...]:
-        """Preserve distinct writer-supplied entities for anchor checks and provenance."""
+        """Keep the author's entity strings for the anchor check. Never match on them because
+        one occasion can have several names and unrelated occasions can share a name.
+        """
         return tuple(sorted(set(self.anchor_entity_ids)))
 
 
@@ -347,9 +350,8 @@ def proactive_row_forwarded_is_moved(
     created_at_ms: int,
     survivor_chain: Iterable[tuple[int, str]],
 ) -> bool:
-    """Check duplicate ancestry first for edits to the original question. Then compare survivor
-    revisions by booking time because they share no ancestor with the booking. Either change
-    makes it stale.
+    """Check tag edits on the duplicate's ancestry first. Only then scan the survivor for tag
+    edits since booking because the booked revision belongs to the duplicate's chain.
     """
     if tag_path_progressed_since_wake(
         head_revision_id=duplicate_head, last_wake_revision_id=revision_id,
@@ -385,12 +387,12 @@ class NoteSupersedeReason:
 MERGE_FORWARD_HOPS = 8
 
 
-# Retain merge outcomes for historical records.
 
 #: The modes recorded on `note_merge_decision` rows. Nothing writes new rows.
 NOTE_MERGE_MODES: tuple[str, ...] = ("shadow", "on")
 
-#: Record the outcome per pair. Refuse an oversized fold because truncation could lose evidence.
+#: The database checks each survivor and duplicate pair against these outcomes. Refuse oversized
+#: bodies whole and reject all groups that share a note.
 NOTE_MERGE_OUTCOMES: tuple[str, ...] = (
     "would_merge", "merged", "stale", "too_long", "not_open", "overlap",
     "cross_room", "not_changed",
@@ -448,8 +450,9 @@ class StaleNoteHeadError(Exception):
 
 
 class RetiredNoteError(StaleNoteHeadError):
-    """Reject writes racing retirement because new content would be unread. Preserve the
-    stale-write exception contract.
+    """Retirement leaves the head unchanged, so also require an open note or the append may go
+    unread. Keep stale-head handling but count retirement separately. Only retired merges
+    provide a replacement.
     """
 
     def __init__(

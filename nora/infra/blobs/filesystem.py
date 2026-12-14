@@ -95,8 +95,8 @@ class FilesystemBlobStore:
         return self._cipher.open(path.read_bytes())
 
     async def delete(self, *, key: str, idle_seconds: float) -> BlobDeletion:
-        """Check shared references first. Rename before inspecting age so a concurrent put
-        either refreshes the saved file or writes a new one. Restore recent blobs.
+        """Callers must check shared references first. Rename before checking age so a
+        concurrent put either refreshes the saved file or creates another. Restore recent blobs.
         """
         return await asyncio.to_thread(self._delete, key, idle_seconds)
 

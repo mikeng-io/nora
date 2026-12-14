@@ -128,7 +128,9 @@ class PresenceStore:
     async def latest_fix(
         self, *, circle_id: str, person_id: str, as_of_ms: int | None = None,
     ) -> PresenceFix | None:
-        """Return None when no fix is recorded because zero coordinates would invent a location."""
+        """Return None for missing fixes so whereis reports unavailable instead of zero
+        coordinates.
+        """
         stmt = (
             _select_fix()
             .where(

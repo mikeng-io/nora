@@ -14,7 +14,7 @@ __all__ = [
     "DqStatus",
 ]
 
-#: Each name identifies one independently runnable check.
+#: Each named nightly check must have exactly one corresponding function.
 DQ_CHECKS: tuple[str, ...] = (
     "cross_room_duplicate_events",
     "rollup_rebuild_divergence",

@@ -176,8 +176,8 @@ def holding_refusals(
     refusals: Sequence[Refusal],
     notes: Sequence[NoteLike],
 ) -> Measure:
-    """Match refusals to notes originating in the same room to avoid attributing activity
-    elsewhere to this decision.
+    """Count open notes only in their room of origin because a unit may span platforms. Standing
+    prose cannot establish an unmet commitment without interpreting free text.
     """
     open_forever = 1 << 62  # a note with no `retired_at` is open, not expired
     by_room: dict[str, list[tuple[int, int, str]]] = {}
@@ -220,8 +220,8 @@ def overrides(
     *,
     near_ms: int = NEAR_MS,
 ) -> Measure:
-    """Count near-term tags after a refusal as a lower bound because most missed opportunities
-    produce no explicit tag.
+    """Count each refusal once if a tag follows soon in the same room. One tag can confirm
+    several refusals. This is a lower bound because a room that gives up leaves no tag.
     """
     ordered = sorted(tags, key=lambda t: t.at)
     hits: list[Observation] = []

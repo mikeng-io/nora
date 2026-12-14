@@ -1,5 +1,5 @@
-"""Project unit state once for all audiences. Pending and executed acts share the same
-underlying records.
+"""Share one projection of Notebook entries and pending and executed acts across audiences. Mark
+hidden entries with permitted=False because silently dropping them would suggest absence.
 """
 
 from __future__ import annotations

@@ -28,8 +28,8 @@ _T = TypeVar("_T")
 # own `IntegrityError`.
 _PG_UNIQUE_VIOLATION = "23505"
 
-# Bound retries because persistent corruption cannot be resolved by competing for another queue
-# slot.
+# Allow enough retries for concurrent enqueues but stop persistent corruption from retrying
+# forever.
 _MAX_ENQUEUE_ATTEMPTS = 20
 
 

@@ -72,8 +72,8 @@ class UnmatchableIdentifierError(ValueError):
 
 @dataclass(frozen=True)
 class Identifier:
-    """One validated platform identifier. Reject display names during construction because they
-    cannot prove identity.
+    """Reject display names and undeclared identifier kinds at construction instead of silently
+    dropping them later.
     """
 
     platform: str
@@ -107,8 +107,8 @@ class Identifier:
 
 @dataclass(frozen=True)
 class PlatformIdentity:
-    """Derive aliases from the typed identifiers plus primary so an incoming bare id still
-    matches Nora even when the platform omits its kind.
+    """Include primary and all typed values in aliases because senders arrive without an
+    identifier kind. Preserve supplied aliases for platforms without typed identifiers.
     """
 
     platform: str

@@ -267,8 +267,8 @@ def check_lesson(
 #: letter here, so «nora你» still names her.
 NAMES_HER = r"(^|[^a-z])nora([^a-z]|$)"
 
-#: Favor recall on messages addressed to Nora because an extra session is cheaper than missing a
-#: correction.
+#: Favor recall on messages addressed to Nora. False positives cost one session and misses wait
+#: for the batch. The session interprets the correction.
 _CORRECTION = re.compile(
     "|".join((
         # U+2019: iOS types a curly apostrophe by default, and NFKC keeps it.

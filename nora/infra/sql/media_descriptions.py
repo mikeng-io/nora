@@ -63,8 +63,9 @@ class SqlMediaDescriptionStore:
         self, *, platform: str, token: str, blob: MediaBlob,
         description: str, model: str,
     ) -> None:
-        """Commit both cache levels together because a dangling sticker mapping could look like
-        a hit without text. An empty token skips sticker indexing.
+        """Commit both levels together so a crash cannot leave a sticker pointing to missing
+        text. Skip empty tokens because unrelated content-only writes would overwrite the same
+        index row.
         """
         desc_insert = pg_insert(MEDIA_OBJECTS).values(
             sha256=blob.sha256, media_type=blob.media_type, size=blob.size,
@@ -75,6 +76,7 @@ class SqlMediaDescriptionStore:
             index_elements=[MEDIA_OBJECTS.c.sha256],
             # Preserve first-source provenance even when another model improves the description.
             set_={
+                # Keep existing text on "" because ingest indexes stickers before comprehension.
                 "description": sa.func.coalesce(
                     sa.func.nullif(desc_insert.excluded.description, ""),
                     MEDIA_OBJECTS.c.description,

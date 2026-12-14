@@ -195,8 +195,9 @@ def next_attempts(
     synced_now: bool,
     bridge_connected: bool | None = True,
 ) -> int:
-    """Reset only on recovery or a confirmed cookie change. Preserve the count across unreadable
-    observations because a missed probe must not defeat the retry cap.
+    """Reset on authenticated recovery without a known disconnection or on a confirmed cookie
+    change. Keep the count across unreadable observations because a missed probe must not defeat
+    the retry cap.
     """
     if bridge_session == "authenticated" and bridge_connected is not False:
         return 0

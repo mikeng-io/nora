@@ -39,8 +39,8 @@ _ONLINE_PREPARATION_BATCH_ROWS = 128
 #: migrations.
 MIGRATION_LOCK_KEY = 0x4E4F52414D494752
 
-#: Poll with short statements because a blocking lock waiter can hold the snapshot needed by
-#: CREATE INDEX CONCURRENTLY, leaving the winner and waiter stuck.
+#: Poll because CREATE INDEX CONCURRENTLY waits for other statements to finish, including a
+#: blocking advisory lock request that would itself wait for the migration.
 MIGRATION_LOCK_POLL_INTERVAL_S = 0.1
 
 #: Bound acquisition time because a stalled holder would otherwise block every starting process
@@ -125,7 +125,7 @@ class SourceRevisionMismatchError(RuntimeError):
 
 @contextlib.contextmanager
 def _migration_lock(url: str) -> Iterator[None]:
-    """Use a dedicated session lock so Alembic commits cannot release it."""
+    """Hold the lock on a dedicated connection to leave caller transactions untouched."""
     engine = create_engine(sync_url_for(url))
     try:
         with engine.connect() as conn:

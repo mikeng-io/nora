@@ -408,6 +408,7 @@ class CollectionSnapshot:
     available: bool
     members: tuple[ObservedMember, ...] = ()
     complete: bool = False
+    # Zero means undated evidence. It makes no claim about the Unix epoch.
     observed_ms: int = 0
     detail: str = ""
 

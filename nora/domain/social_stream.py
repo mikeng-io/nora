@@ -172,7 +172,8 @@ ItemKind = Literal["story_frame", "post", "reel"]
 PollStage = Literal["probe", "story", "items", "item", "backfill", "relist", "recount"]
 POLL_STAGES: tuple[str, ...] = get_args(PollStage)
 
-#: Exclude bridge recovery from cursor failures because the request never reached the source.
+#: An unavailable backfill page on a tick with no answered calls does not count against its
+#: cursor because the bridge may be recovering.
 PollOutcome = Literal[
     "unchanged", "story_due", "items_due", "partial", "count_fell",
     "read_ok", "halted", "backed_off", "error", "abandoned", "unavailable",
@@ -362,8 +363,8 @@ class Due:
 def decide(
     probe: Probe, *, marker: int | None, last_counts: Counts | None,
 ) -> Due:
-    """Zero means no live story. Advance the marker even after an empty read so identical probes
-    do not repeat it. Missing counts mean partial coverage.
+    """Zero means no live story. Even an empty story read advances the marker to avoid repeat
+    reads. First or increased counts trigger a list read. Missing counts mean partial coverage.
     """
     value = probe.latest_reel_media
     story_due = value is not None and value != 0 and value != marker

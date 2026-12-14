@@ -1,5 +1,6 @@
-"""Drive guild audio through HTTP while the controller owns the voice connection. Bind commands
-to generations because stale clients can outlive a connection.
+"""Control Discord audio over HTTP while the controller owns voice connections. A successful
+control response must contain a state snapshot. Status also includes sequence and streaming
+information.
 """
 
 from __future__ import annotations
@@ -261,8 +262,9 @@ class VoiceControllerClient:
 
 
 class HttpVoiceSession:
-    """Bind a player session to the current controller generation through the structural voice
-    protocol.
+    """Implement the player protocol structurally because infrastructure cannot import the
+    platform layer. The hub and player share one session so adopting a new generation updates
+    both.
     """
 
     def __init__(
@@ -376,8 +378,8 @@ class HttpVoiceSession:
         )
 
     async def stop(self) -> None:
-        """Accept a stale generation without retry because its music slot is gone and teardown
-        must not stop a replacement.
+        """Accept stale generations without retry because their music slot is already gone,
+        allowing local teardown to finish.
         """
         try:
             await self._client.music_cancel(

@@ -211,8 +211,8 @@ def event_lineage(
     held: Lineage, evidence: EventEvidence, *, message_rooms: Mapping[int, str],
     rollup_lineages: Mapping[str, Lineage | None], origin: str | None,
 ) -> Lineage:
-    """Mark unsupported fields unresolved because an empty section loses the reason disclosure
-    failed.
+    """Replace lineage only for restated fields. Unresolved citations or absent evidence
+    restrict the field to its origin. An empty section would hide the reason for denial.
     """
     sections: dict[str, list[LineageEntry]] = {n: list(e) for n, e in held.sections}
     for part in evidence.parts:
@@ -294,7 +294,7 @@ class Gathering:
     #: The current `EventRevision.id` (the compare-and-swap cache); `None` only
     #: before the first revision is written.
     head_revision_id: UUID | None = None
-    #: Keep field judgments in EVENT_PARTS order so each stays paired with its value.
+    #: Keep field judgments in EVENT_PARTS order. Row-level judgments cover the whole event.
     field_meta: tuple[FieldMeta, ...] = ()
     #: The areas the resolved venue lies in (`nora.domain.ports.PlaceArea`),
     #: resolved with it from Google's address components (migration

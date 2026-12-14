@@ -452,7 +452,7 @@ def _insert_sql(
     table: str, columns: list[tuple[str, str | None, bool]], *,
     images: str = "jsonb_array_elements(CAST(:rows AS jsonb)) AS j(image)",
 ) -> str:
-    """Apply defaults to missing fields and required nulls while preserving nullable values."""
+    """Default missing keys and nulls in required fields. Keep explicit nulls where allowed."""
     names = ", ".join(f'"{c}"' for c, _, _ in columns)
     exprs = []
     for name, default, not_null in columns:

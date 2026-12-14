@@ -118,8 +118,8 @@ class NormalizedMessage:
     # Default to False for typed messages. Voice ingress sets this to route the reply back to
     # speech.
     voice: bool = False
-    # None selects ordinary handling. Store edits alongside their target to avoid duplicate
-    # messages.
+    # An edit carries the new version and is recorded beside its target. Empty sender_id means
+    # the platform omitted the editor. None marks an ordinary message.
     edit_of: EditTarget | None = None
     # Reactions and withdrawals have empty bodies because they update a target without adding
     # speech.
@@ -378,7 +378,8 @@ class EditedMessage:
     platform_message_id: str = ""
     replies_to_nora: bool = False
     edited_ts: int | None = None
-    # Keep every edit timestamp because Signal identifies redeliveries by timestamp alone.
+    # Signal timestamps identify redeliveries. Check staleness against the maximum because the
+    # last arrival may come from a slower clock.
     edit_timestamps: frozenset[int] = frozenset()
     # The `messages.media_json` of the original: the handles an edit's
     # attachment placeholders are given back, instead of re-fetching bytes
@@ -445,8 +446,7 @@ class TagContext:
     started_at: float              # perf_counter, for the latency histogram
     # The trace schema still records the size of the retired note index.
     notes: tuple[()] = field(default=(), init=False, repr=False)
-    # Interleave source events by their own timestamps so observations cannot be mistaken for
-    # speech.
+    # Interleave typed events by their own timestamps. Never render them as a speaker's words.
     source_events: tuple[Any, ...] = ()
     # Mark failed reads explicitly because an empty result would imply no observations exist.
     source_reads_failed: bool = False
@@ -466,7 +466,7 @@ class TagContext:
     lineage_room: RenderRoom | None = None
     # None means no reader. Unavailable means a failed read and cannot establish an empty unit.
     shared: SharedView | None = None
-    # None suppresses the computer block when disabled or without relevant activity.
+    # None hides this block when disabled, unwired or inactive without an open or lapsed task.
     computer: ComputerView | None = None
     # None suppresses the document block when disabled, unwired or empty.
     documents: DocumentsView | None = None

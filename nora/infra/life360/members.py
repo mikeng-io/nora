@@ -12,7 +12,8 @@ from nora.domain.presence import WireState
 
 log = logging.getLogger("nora.presence.life360")
 
-# Allow a stationary phone to reuse a fix for fifteen minutes before marking it stale.
+# Allow fifteen minutes before marking a report stale because a stationary phone can hold one
+# fix for several minutes.
 STALE_AFTER_SECONDS = 15 * 60
 
 # Life360's own `location.speed` is metres/second; converted to km/h here, once,

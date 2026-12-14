@@ -71,8 +71,8 @@ class QuoteWindow:
         platform: str,
         stage: str,
     ) -> tuple[TranscriptRow, ...]:
-        """Follow the latest unresolved reply one hop because a fire turn has no single
-        triggering quote.
+        """Fetch first because a fire turn has no single triggering message. Chase only the
+        latest unresolved quote, one hop.
         """
         base = await self._fetch(conversation_id, context_window, platform, stage)
         if not base:

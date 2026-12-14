@@ -95,8 +95,8 @@ ATTACHMENT_KINDS: tuple[str, ...] = ("media", "social_media")
 #: read (`MemoryScope.social_off`), including those recorded before the switch.
 SOCIAL_KINDS: tuple[str, ...] = ("social", "social_media", "social_location")
 
-#: Distinguish missing input from rejected bytes and transient errors so retries target
-#: recoverable work.
+#: An unavailable provider stops the tick. Failures back off the node and also count given_up at
+#: the retry limit. Only changed input or cleared vectors can revive it.
 EmbedOutcome = Literal["ok", "unavailable", "rejected", "empty", "error", "given_up"]
 EMBED_OUTCOMES: tuple[str, ...] = get_args(EmbedOutcome)
 
@@ -247,8 +247,9 @@ class Neighbour:
 
 @dataclass(frozen=True, slots=True)
 class IndexState:
-    """Backlog excludes fresh and abandoned work because lexical search covers both. Empty
-    inputs await changed content and count toward none of the vector totals.
+    """Exclude fresh and abandoned work from backlog because fresh work is expected and
+    abandoned work awaits no retry. Lexical search covers both. Empty inputs await changes
+    outside vector totals.
     """
 
     status: str

@@ -1,5 +1,5 @@
-"""Share failure handling and outside-text formatting across search providers so changing
-backend cannot alter disclosure.
+"""Share failure wording across providers so switching vendors cannot change how the model
+understands an unavailable read.
 """
 
 from __future__ import annotations

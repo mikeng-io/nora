@@ -55,8 +55,9 @@ _PROMPT = "Describe this image. If it contains text in it, transcribe that text.
 # returned to the room.
 DESCRIBE_PROMPTS = {
     "image": _PROMPT,
-    # Request omission of identity numbers because screening misses spoken and spaced forms.
-    # Transcription can still expose them, and addresses remain in scope.
+    # Ask to omit phone, ID and account numbers because screening misses spoken and spaced
+    # forms. This cannot guarantee redaction. Addresses are allowed because the rooms are
+    # trusted.
     "audio": (
         "Say what this audio is about — the tone, and who is speaking if that "
         "is clear — and transcribe what is said, in the language it is spoken "
@@ -79,7 +80,7 @@ OPENCODE_SESSION_HEADER = "x-opencode-session"
 
 
 async def _stamp_opencode_session(request: httpx.Request) -> None:
-    """Assign a fresh session id per request unless the caller already supplied one."""
+    """Assign each request, including retries, a fresh session id unless already supplied."""
     if OPENCODE_SESSION_HEADER not in request.headers:
         request.headers[OPENCODE_SESSION_HEADER] = f"ses_{uuid.uuid4().hex}"
 
@@ -390,8 +391,8 @@ class VisionClient:
                 )
             client = direct
         request_model = model or self._model
-        # Trace the prompt and media presence only because the encoded payload repeats large
-        # private content.
+        # Record the prompt and media presence. Omit the base64 payload because it repeats a
+        # large body in the trace.
         span = self._span_start(messages=[{
             "role": "user",
             "content": [

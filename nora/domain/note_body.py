@@ -252,8 +252,8 @@ _POSITIONAL = re.compile(r"\[(\s*#?[0-9]+(?:\s*,\s*#?[0-9]+)*\s*)\]")
 def resolve_positions(
     text: str, *, rows: Sequence[int], carried: frozenset[int],
 ) -> str:
-    """Resolve transcript positions in displayed order before storage because only durable ids
-    survive rerendering.
+    """Convert displayed positions to durable ids before storage. Refuse out-of-range positions
+    and bare ids the note does not already cite because a writer may cite only what it saw.
     """
     def _one(token: str, group: str) -> str:
         token = token.strip()

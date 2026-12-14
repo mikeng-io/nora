@@ -1,5 +1,6 @@
-"""Persist execution intent before publishing to the scope FIFO so a missed announcement can be
-recovered. The elected scope owner runs the queue.
+"""Record intent before publishing because an unannounced queued row can be republished. A
+stream entry only points to the task. Maintenance and callers share the same elected owner.
+Close interrupted work without replay because its effects are uncertain.
 """
 
 from __future__ import annotations
@@ -110,9 +111,7 @@ def normalise_task(task: ComputerTask) -> ComputerTask:
 
 @runtime_checkable
 class ComputerTaskStore(Protocol):
-    """Persist tasks before queue admission. A failed write must prevent enqueueing because the
-    queue alone cannot recover intent.
-    """
+    """Storage may raise. A segment cannot enter the queue unless its intent was persisted."""
 
     async def enqueue(self, task: ComputerTask) -> ComputerTask: ...
 

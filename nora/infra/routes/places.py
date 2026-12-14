@@ -79,8 +79,8 @@ class PlaceResolution:
 
 
 class PlaceResolver:
-    """Run a fresh Places search per name because the query and provider facts can vary
-    independently.
+    """Search afresh because each name needs a distinct query and there is no static dataset to
+    cache.
     """
 
     def __init__(

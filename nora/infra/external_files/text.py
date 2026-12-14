@@ -124,8 +124,6 @@ def pdf_text(data: bytes, max_chars: int = MAX_TEXT_CHARS) -> str:
     return "\n\n".join(out)
 
 
-# Stream XML under depth and character limits because a full tree can exhaust memory before text
-# extraction.
 
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
@@ -191,6 +189,7 @@ class _Package:
             depth -= 1
             reader.end(tag)
 
+        # Stream XML once because repeated tree walks cost quadratic time with nesting.
         parser = expat.ParserCreate(namespace_separator="}")
         parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
         parser.StartDoctypeDeclHandler = _refuse

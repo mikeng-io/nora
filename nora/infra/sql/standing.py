@@ -1,5 +1,6 @@
-"""Upsert the room's position directly because a read followed by an insert can race another
-writer after slot expiry.
+"""Upsert the position because concurrent turns could race a read then insert. The caller
+advances fold_count. Append history in the same transaction so a body over the limit rolls back
+both writes.
 """
 
 from __future__ import annotations
@@ -149,6 +150,7 @@ class SqlStandingStore:
             )
             .order_by(
                 STANDING_REVISION.c.updated_at.desc(),
+                # Break ms ties by fold_count. Random UUIDs only make the order total.
                 STANDING_REVISION.c.fold_count.desc(),
                 STANDING_REVISION.c.id.desc(),
             )
@@ -186,8 +188,8 @@ class SqlStandingStore:
                 # preserve stale text.
                 "hold_open": stmt.excluded.hold_open,
                 "i_owe": stmt.excluded.i_owe,
-                # Always update the watermark alongside the position because a stale cursor
-                # would fold the same messages again.
+                # Write the watermark with the position every time. Omitting it would silently
+                # retain the old watermark even when the fold advanced.
                 "last_folded_row_id": stmt.excluded.last_folded_row_id,
                 # Write even an empty working set because omission silently retains undelivered
                 # items the caller cleared.

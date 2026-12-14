@@ -24,7 +24,7 @@ ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 # could not check, not a latency target.
 TIMEOUT_SECONDS = 8.0
 
-# Default unknown modes to transit so an omitted preference still yields a route.
+# Default to transit because the group takes the bus. Unknown modes use the same fallback.
 _MODES = ("TRANSIT", "DRIVE", "WALK")
 DEFAULT_MODE = "TRANSIT"
 
@@ -47,7 +47,7 @@ _ROUTING_PREFERENCES: Mapping[str, str] = {
 
 
 def _rfc3339(value: str) -> str:
-    """Omit invalid times because inventing an instant would change the requested journey."""
+    """Return an empty string to omit malformed timestamps from the Google request."""
     if not value:
         return ""
     try:
@@ -176,7 +176,9 @@ class RouteClient:
         return result
 
     async def place_read(self, name: str) -> dict[str, Any]:
-        """Report structured provider facts for one named place so ratings remain attributable."""
+        """Return structured Google dining facts for one place, omitting coordinates. A resolved
+        place may have no dining fields. Keep ambiguity, absence and lookup failure distinct.
+        """
         try:
             res = await self._resolver.resolve(name)
         except Exception:
@@ -249,8 +251,8 @@ class RouteClient:
             "languageCode": self._language_code,
             "regionCode": self._region_code,
         }
-        # Send preferences and validated times only for transit because unsupported modes or
-        # malformed times invalidate requests.
+        # Limit times and preferences to transit because Google ignores arrival for other modes
+        # and only accepts future departures. Omit unknown enums and malformed timestamps.
         if mode == "TRANSIT":
             prefs: dict[str, Any] = {}
             allowed = _TRANSIT_MODES.get(by.strip().lower())
@@ -261,8 +263,8 @@ class RouteClient:
                 prefs["routingPreference"] = preference
             if prefs:
                 body["transitPreferences"] = prefs
-            # Prefer arrival when both are supplied because the API forbids combining it with
-            # departure and arrival defines the deadline.
+            # Google forbids combining arrival and departure. Prefer arrival because it
+            # specifies the more precise intent.
             arrive, depart = _rfc3339(arrive_by), _rfc3339(depart_after)
             if arrive:
                 body["arrivalTime"] = arrive

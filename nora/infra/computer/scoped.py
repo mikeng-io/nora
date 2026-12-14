@@ -170,7 +170,6 @@ class ScopedComputerdRuntime:
         binding = await self.binding(scope)
         return binding.runtime if binding is not None else None
 
-    # Drop cached bindings after failures so the next call verifies identity before reuse.
 
     async def _call(self, scope: str, cls: Callable[..., _R],
                     verb: Callable[[ComputerdRuntime], Awaitable[_R]]) -> _R:
@@ -182,6 +181,7 @@ class ScopedComputerdRuntime:
         except Exception:
             self.invalidate(scope)
             raise
+        # Invalidate failed bindings so the next call verifies VM identity again.
         if getattr(got, "status", None) is SandboxStatus.UNAVAILABLE:
             self.invalidate(scope)
         return got

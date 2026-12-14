@@ -1,5 +1,6 @@
-"""Represent long-running video requests by reference and first-frame hashes so deferred jobs
-retain provenance without carrying media bytes.
+"""Deliver through the deferred outbox because rendering takes minutes. Only creation needs
+reference bytes. Persist the prompt, reference kinds and hashes, and first-frame hash for
+custody.
 """
 
 from __future__ import annotations

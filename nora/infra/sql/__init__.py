@@ -1,5 +1,5 @@
-"""PostgreSQL persistence adapters. Keep migration entry points available independently of the
-record store.
+"""Expose the PostgreSQL schema, engine, audit store and migration operations through the
+package root.
 """
 
 # Registers the Cognitive Graph's and the room roster's tables on METADATA;

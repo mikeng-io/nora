@@ -40,7 +40,8 @@ OPEN_STATES: frozenset[str] = frozenset({"pending", "firing"})
 #: Cancel duplicates on merge because forwarding both rows would target the same survivor.
 CANCELLED_DUPLICATE_NOTE = "cancelled_duplicate_note"
 
-#: Cancel stale bookings before forwarding because a later tag edit can settle the survivor.
+#: Cancel before forwarding if the survivor's tag path advanced after booking. Keep the label
+#: here because the store cannot import the application.
 CANCELLED_NOTE_MOVED = "cancelled_note_moved"
 
 
@@ -65,8 +66,8 @@ class DuplicateProactiveNoteError(NoraError):
 
 
 def open_proactive_subject(row: Reminder) -> tuple[str, str, str] | None:
-    """Key open acts by resolved subject and action because different citations can refer to the
-    same object.
+    """Return the resolved subject and action or None for an unresolved row, which has no
+    conflict key. Enforce one open act per subject, action and destination at insert.
     """
     if row.kind != PROACTIVE_KIND or row.state.value not in OPEN_STATES:
         return None
@@ -276,8 +277,8 @@ class Reminder:
     state: ReminderState
     fired_at: datetime | None
     outcome: str | None
-    # None means one-shot. Keep recurrence fields together because partial series cannot be
-    # resumed.
+    # None means one-shot. The constructor and database both require recurrence fields to be set
+    # together.
     series: Series | None = None
     # Keep kind-specific payloads opaque so scheduling stays independent of delivery behavior.
     kind: str = "reminder"
@@ -443,8 +444,8 @@ class ReminderStore(Protocol):
         ...
 
     async def get(self, reminder_id: UUID) -> Reminder | None:
-        """Read any state by id because absence from due results cannot distinguish a claim from
-        completion.
+        """Read by id because due() excludes every terminal state and cannot prove that an
+        interrupted firing ended in failure.
         """
         ...
 
@@ -505,14 +506,15 @@ class ReminderStore(Protocol):
         self, reminder_id: UUID, state: ReminderState, *,
         fired_at: datetime | None = None, outcome: str | None = None,
     ) -> bool:
-        """Resolve without claiming. False means already resolved. Store supplied aware firing
-        times in UTC.
+        """Finish an already claimed row by id without a state predicate. False means already
+        resolved. Store supplied aware firing times in UTC.
         """
         ...
 
     async def cancel(self, reminder_id: UUID, *, conversation_id: str) -> bool:
-        """Check scope because a UUID proves no ownership. Cancelling the sole pending
-        occurrence ends the chain because only a claim can create its successor.
+        """Scope cancellation because a UUID carries no scope. Cancelling the pending occurrence
+        ends the series because only a claim creates a successor. The cancellation stamp proves
+        handling alone.
         """
         ...
 

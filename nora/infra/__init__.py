@@ -1,3 +1,3 @@
-"""Framework adapters implement domain ports. Keep them separate from message handling because
-infrastructure failures require caller-specific policies.
+"""Keep adapters with different failure contracts in separate packages because a failed audit
+append drops a message. Inject metrics because infrastructure cannot import observability.
 """

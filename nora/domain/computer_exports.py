@@ -124,7 +124,7 @@ def _looks_like_svg(head: str) -> bool:
 
 
 def _as_text(data: bytes) -> str | None:
-    """Accept NUL-free UTF-8 or BOM-marked UTF-16 because spreadsheets can export either."""
+    """Accept NUL-free UTF-8 or BOM-marked UTF-16, including Excel Unicode Text."""
     codec = "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8"
     try:
         text = data.decode(codec)

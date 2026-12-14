@@ -316,8 +316,9 @@ class ScopedRelation:
 
 @runtime_checkable
 class AuthorityBackend(Protocol):
-    """Denies override grants down the hierarchy. Management permits inherit, room membership
-    does not. Bare permit tuples confer nothing. Return unavailable for an unreadable verdict.
+    """Denies override inherited grants. Room membership grants speech and viewing only there.
+    Management permits inherit, bare permit tuples grant nothing and an unreadable verdict is
+    unavailable.
     """
 
     async def check(
@@ -412,8 +413,8 @@ class IdentityRegistry(Protocol):
 
 @runtime_checkable
 class LinkChallengeDelivery(Protocol):
-    """Send the challenge privately to the exact bound identifier. False means delivery was
-    unconfirmed and allows a retry.
+    """Deliver privately to the exact bound account. False means the send was unconfirmed. The
+    holder can still retrieve the same challenge through their authenticated view.
     """
 
     async def deliver(self, *, account: Identifier, text: str) -> bool:

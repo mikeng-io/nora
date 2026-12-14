@@ -1,6 +1,6 @@
-"""Embed with Qwen3-VL using last-token pooling and normalized vectors. Separate input rejection
-from service failure because an outage must stop work without penalizing the input. Log status
-or exception type only because inputs contain private room text.
+"""Use last-token pooling and normalized vectors so cosine and inner product rank alike. Stop
+the tick on an outage because it says nothing about the input. Back off individual rejections
+and continue. Limit exception text to a status or class because inputs contain room content.
 """
 
 from __future__ import annotations
@@ -253,7 +253,7 @@ class LlamaEmbedder:
         return text_prompt(text[:SAFE_TEXT_CHARS], role), True
 
     async def _media_marker(self) -> str:
-        """Refresh the media marker on failure because unpinned servers choose one per restart."""
+        """Refresh after failed image calls because unpinned servers pick a marker per start."""
         if self._marker is None:
             props = await self._call("GET", "/props", None)
             named = props.get("media_marker") if isinstance(props, dict) else None

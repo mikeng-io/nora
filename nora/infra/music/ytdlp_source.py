@@ -199,7 +199,7 @@ def _watch_url(video_id: str) -> str:
 
 
 def _video_id_from_locator(locator: str) -> str | None:
-    """Read the video id from the canonical watch locator to preserve the resolved selection."""
+    """The canonical YouTube watch locator stores the resolved video id in v."""
     values = parse_qs(urlsplit(locator).query).get("v")
     return values[0] if values else None
 

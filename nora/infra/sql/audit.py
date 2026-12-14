@@ -908,8 +908,8 @@ class SqlRecordStore:
         self, *, conversation_id: str, since_ts: int,
         platform: str | None = None, as_of_ms: int | None = None,
     ) -> RoomActivity:
-        """Count recent human activity and return the latest human timestamp. None means no
-        human row exists, while zero would assert a real instant.
+        """Count human rows since the cutoff and take the latest timestamp across all human
+        rows. When there are none, preserve SQL NULL as None.
         """
         stmt = sa.select(
             sa.func.count().filter(MESSAGES.c.ts >= since_ts).label("recent"),
