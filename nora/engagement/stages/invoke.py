@@ -131,7 +131,8 @@ async def run(
     finally:
         elapsed = time.perf_counter() - started
         metrics.observe("nora_llm_latency_seconds", elapsed, audience=audience)
-    # Record after cleanup so timeouts and failures retain work already performed.
+    # Record after cleanup so timeouts and failures retain work already performed. Not inside the
+    # finally: an await there on a cancelled task re-raises, so a cancelled turn writes nothing.
     if reasoning_watch is not None:
         await reasoning_watch.flush()
     if stop_reason is not None:

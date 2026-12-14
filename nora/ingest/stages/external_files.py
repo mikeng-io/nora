@@ -1,5 +1,6 @@
 """Record shared file handles with the message on every platform. Recognition needs only the text,
-so it runs without fetching files even when the opening tool is disabled."""
+so it runs without fetching files even when the opening tool is disabled. ponytail: a link added by
+an edit is not recorded here; it still renders as a handle."""
 
 from __future__ import annotations
 

@@ -51,6 +51,7 @@ class Indicator:
 
 async def _react(indicator: Indicator, emoji: str, *, phase: str, remove: bool = False) -> None:
     """Count failures without letting optional reaction errors affect the turn."""
+    # getattr, not an isinstance on the port: an adapter without react is counted and skipped.
     react: Callable[..., Awaitable[ReactionResult]] | None = getattr(
         indicator.adapter, "react", None,
     )
@@ -144,7 +145,8 @@ def resolve(
     delivered: bool,
     spawn: Callable[[Coroutine[Any, Any, None]], Any],
 ) -> None:
-    """Resolve once on delivery or cleanup so both paths can safely replace the pending reaction."""
+    """Resolve once on delivery or cleanup so both paths can safely replace the pending reaction.
+    First call wins: a delivery a later fault cannot undo keeps its success mark."""
     if indicator is None or indicator.settled.is_set():
         return
     # Spawn before latching because a failed spawn must leave cleanup free to retry.

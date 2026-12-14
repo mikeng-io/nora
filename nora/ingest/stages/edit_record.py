@@ -1,5 +1,6 @@
-"""Compare after custody so both versions contain handles. Skip unchanged text, including
-redeliveries and Discord preview or pin updates."""
+"""Compare after custody so both versions contain handles. A newer edit with unchanged text is still
+written, because Signal addresses the next edit by its timestamp; only a true duplicate writes
+nothing. Changed mentions alone count as a change. A failed write drops the edit, never raises."""
 
 from __future__ import annotations
 

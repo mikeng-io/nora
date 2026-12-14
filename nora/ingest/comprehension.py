@@ -1,6 +1,7 @@
 """Copy bytes before audit because a handle promises custody. Model comprehension can finish later
 because an unread row claims nothing about content. Transcribe voice inline because its words are
-conversation content. Detach long reads so they do not hold the ingest trace open."""
+conversation content. Detach long reads so they do not hold the ingest trace open. A wiring gap or
+failure is unavailable, never nothing_found, which would claim the media holds nothing."""
 
 from __future__ import annotations
 
@@ -106,7 +107,8 @@ class MediaComprehension:
     async def perceive(
         self, *, subject: Subject, platform: str, context: str = "",
     ) -> Perceived:
-        """Return the reading status and reason for one subject in its supplied context."""
+        """Return the reading status and reason for one subject in its supplied context. Never
+        raises; bytes already in flight from a room answer unavailable."""
         if subject.blob.sha256 in self._inflight:
             return Perceived("unavailable", "in_flight")
         self._inflight.add(subject.blob.sha256)

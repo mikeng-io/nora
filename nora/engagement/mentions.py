@@ -24,7 +24,8 @@ UNKNOWN = "@someone"
 
 
 class MentionRenderer:
-    """Use the adapter's own aliases to identify self mentions consistently within the tag."""
+    """Use the adapter's own aliases to identify self mentions: Nora is absent from identity, so her
+    own mention would otherwise render as an unknown person."""
 
     def __init__(
         self, *, persons: Persons | None = None, display_name: str,

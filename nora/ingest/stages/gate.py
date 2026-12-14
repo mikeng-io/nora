@@ -1,4 +1,4 @@
-"""Fail closed on engagement policy errors."""
+"""Fail closed on engagement policy errors, so a classifier outage cannot take down the listener."""
 
 from __future__ import annotations
 

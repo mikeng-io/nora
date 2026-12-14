@@ -35,7 +35,8 @@ class MentionPolicy:
 
 
 class ReplyToNoraPolicy:
-    """Treat a direct reply to Nora's own message as addressing her."""
+    """Treat a direct reply to Nora's own message as addressing her. Match the quoted author's id,
+    never a display name, which anyone can set to impersonate her."""
 
     def __init__(self, self_ids: Set[str]) -> None:
         self._self_ids = self_ids

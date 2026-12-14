@@ -1,4 +1,6 @@
-"""Strip personal image metadata before hashing so custody keys describe sanitized bytes."""
+"""Strip personal image metadata before hashing so custody keys describe sanitized bytes. Images
+only: audio, video and documents keep their embedded metadata. Never raises: an image Pillow cannot
+decode keeps its original bytes."""
 
 from __future__ import annotations
 

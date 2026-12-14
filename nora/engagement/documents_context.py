@@ -1,6 +1,7 @@
 """Apply room and requester access before limiting the list so only readable IDs can fill it.
 Include archived and deleted IDs for restoration. Open rooms expose only creator-owned documents.
-Omit the block without a requester or on a slow or failed read."""
+Render no block without a requester; a slow or failed read returns an unavailable view, never a
+wrong ID."""
 
 from __future__ import annotations
 

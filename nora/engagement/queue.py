@@ -1,6 +1,7 @@
 """Queue concurrent tags per conversation so a busy room loses no turn within the bound. Build
 context at dequeue so each turn sees the preceding reply. Remove drained entries so quiet rooms
-retain no state."""
+retain no state. No staleness rule: dropping a tag someone still waits on is the failure this
+prevents. A full queue refuses the newest tag."""
 
 from __future__ import annotations
 
