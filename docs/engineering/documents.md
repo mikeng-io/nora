@@ -21,7 +21,7 @@ documents link to that document; they never restate it.
 | ADR | why a decision was taken, what was rejected, what it cost | history | `docs/adr/` |
 | guide | Nora explained for people | derived from design; defines nothing | `docs/guide/` |
 | operations | how Nora is run: hosts, deployment, configuration, observation, backup, restore, incidents | source of operating procedure | `docs/operations/` |
-| engineering | how a change to Nora is made and checked: conventions, code standards, orchestration, review, testing, evaluation, releases, lessons, documents | source of engineering process | `docs/engineering/` |
+| engineering | how a change to Nora is made and checked: conventions, code standards, orchestration, review, testing, evaluation, lessons, documents | source of engineering process | `docs/engineering/` |
 | instruction | what an agent loads | source of agent procedure | `AGENTS.md`, `.agents/` |
 | runtime | what Nora herself reads | product code | `nora/doctrine/`, `nora/skills/` |
 | log | what happened and when | record | git, PRs, `CHANGELOG.md` (generated), Linear, GitHub Project, GitHub Issues |
