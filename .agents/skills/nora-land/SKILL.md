@@ -88,7 +88,7 @@ gh pr ready "$PR" && gh pr checks "$PR" --required; RC=$?; echo "RC=$RC"   # 0 p
 `RC`: stop and fix. On `RC=0`, confirm the head is still `FINAL_SHA` and the
 scanner dispositions still hold, then merge with an authored merge commit. The
 merge body ends in the [provenance trailers](../../../docs/engineering/documents.md#provenance)
-(Environment, Agent, Model, Co-Authored-By). Read back only after the merge succeeds:
+(Environment, Agent, Model). Read back only after the merge succeeds:
 
 ```bash
 [ "$(gh pr view "$PR" --json headRefOid -q .headRefOid)" = "$FINAL_SHA" ] && \
