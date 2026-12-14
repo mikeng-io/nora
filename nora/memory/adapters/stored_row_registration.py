@@ -133,7 +133,7 @@ async def _hold_copies_as_sources(
     await copy_versions(conn, table.name, [(
         {key: source[key] for key in keys},
         {key: copy[key] for key in keys},
-        {name: copy[name] for name in (*keys, "unit", "graph_id")},
+        {name: copy[name] for name in (*keys, "unit", "graph_id", "kind")},
         {name: copy[name] for name in links},
     ) for source, copy in zip(sources, copies, strict=True)])
 

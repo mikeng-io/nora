@@ -7,9 +7,11 @@ from contextlib import AsyncExitStack
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.engine import make_url
 
 from nora.domain.models import PersonRef
+from nora.infra.sql.cognitive_graph_schema import ENTITY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import (
     PRESENCE_DERIVED_PLACES,
@@ -49,7 +51,7 @@ T0 = T1 - timedelta(seconds=1)
 TU = T1 + timedelta(milliseconds=500)
 TL = T1 + timedelta(milliseconds=750)
 #: The fields a copy's versions take from the copy rather than from its source.
-OWN = ("id", "unit", "graph_id", "place_id")
+OWN = ("id", "unit", "graph_id", "kind", "place_id")
 
 
 async def _held(conn, table: sa.Table, at: datetime) -> dict[int, dict]:
@@ -188,14 +190,32 @@ async def _assert_copies_held_as_sources(conn, cut: datetime) -> None:
     assert broken == 0
 
 
+async def _sandbox(stack: AsyncExitStack, clean_pg_url: str, pg_template: str):
+    url = await stack.enter_async_context(sandbox_database(clean_pg_url, template=pg_template))
+    engine = create_sql_engine(url)
+    stack.push_async_callback(engine.dispose)
+    return engine
+
+
+def _planes(table: sa.Table) -> list[str]:
+    """The graph planes migration 0165 added to `table`; an earlier image has none of them."""
+    return sorted(set(table.c.keys()) & (set(ENTITY.c.keys()) - {"id"}) | {"graph_id"})
+
+
+async def _before_0165(conn, *tables: sa.Table) -> None:
+    h = ROW_HISTORY.c
+    for table in tables:
+        planes = sa.literal(_planes(table), type_=ARRAY(sa.Text))
+        await conn.execute(sa.update(ROW_HISTORY).where(
+            h.table_name == table.name, h.recorded_at == T1,
+        ).values(image=h.image.op("-", return_type=JSONB)(planes)))
+
+
 async def test_a_seed_before_registration_restores_only_the_unregistered_rows(
     clean_pg_url: str, pg_template: str,
 ) -> None:
     async with AsyncExitStack() as stack:
-        source_url = await stack.enter_async_context(
-            sandbox_database(clean_pg_url, template=pg_template))
-        source = create_sql_engine(source_url)
-        stack.push_async_callback(source.dispose)
+        source = await _sandbox(stack, clean_pg_url, pg_template)
         async with source.begin() as conn:
             build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
                 code_version="generated", params_sha256="", status="current", created_at=T1,
@@ -211,15 +231,13 @@ async def test_a_seed_before_registration_restores_only_the_unregistered_rows(
                 recorded_at=T1,
             ))
             await conn.execute(sa.update(ROW_HISTORY).values(recorded_at=T1))
+            await _before_0165(conn, PRESENCE_DERIVED_PLACES)
         policy, persons = _two_units()
         await wire.register_rows(source, policy=policy, persons=persons)
         async with source.connect() as conn:
             assert await conn.scalar(sa.select(sa.func.count()).select_from(
                 PRESENCE_DERIVED_PLACES)) == len(UNITS)
-        target_url = await stack.enter_async_context(
-            sandbox_database(clean_pg_url, template=pg_template))
-        target = create_sql_engine(target_url)
-        stack.push_async_callback(target.dispose)
+        target = await _sandbox(stack, clean_pg_url, pg_template)
 
         await seed(source, target, T2)
 
