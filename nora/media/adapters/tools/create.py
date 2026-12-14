@@ -547,7 +547,6 @@ async def _image_create__out(c):
             ),
         },
     )
-    return (False, None, None)
 
 
 async def _image_create__artifact(c):
@@ -575,7 +574,6 @@ async def _image_create__artifact(c):
             ),
         },
     )
-    return (False, None, None)
 
 
 async def _image_create__empty(c):
@@ -607,4 +605,3 @@ async def _image_create__empty(c):
         "down": "The image service is having trouble right now; try again in a bit.",
     }.get(c.reason, "I can't make images right now. Say so plainly.")
     return (True, None, {"status": "unavailable", "note": c.note})
-    return (False, None, None)

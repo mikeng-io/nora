@@ -496,7 +496,6 @@ def _cctx__computer_queued__decorate(c):
 
     c.decorate = decorate
     return (True, None, c.decorate)
-    return (False, None, None)
 
 
 def _cctx__computer_queued(c, kind, wait_seconds, dirty):

@@ -21,7 +21,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import replace
 from datetime import datetime
-from typing import Any, NamedTuple
+from typing import Any
 
 from nora.access import IdentityAccess
 from nora.agent.clock import local_now
@@ -31,13 +31,9 @@ from nora.agent.lineage import (
 from nora.domain.blocks import row_speaker
 from nora.domain.computer_context import ComputerView
 from nora.domain.documents_context import DocumentsView
-from nora.domain.lineage import (
-    RenderRoom,
-)
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.media_join import MediaJoin
-from nora.domain.memory_graph import Subgraph
 from nora.domain.models import (
     NormalizedMessage,
     PersonRef,
@@ -79,15 +75,6 @@ _SOURCE_OBJECT_MAX = 12
 #: read, so the bound is on distinct targets, not on event count. A target
 #: past the cap shows `target_unresolved`, not a scan.
 _OBSERVATION_TARGET_MAX = 8
-
-
-class _Prefetch(NamedTuple):
-    """One scoped graph read and its frozen render inputs."""
-
-    target: RenderRoom
-    found: dict[str, Any]
-    graph: Subgraph | None
-    now: datetime
 
 
 #: The pre-fetch's bound: the embedder's own query timeout (10 s,
@@ -232,16 +219,6 @@ class TranscriptInjection:
             return None
         return getattr(
             self._access.persons_view().resolve(platform, actor), "name", None)
-
-    async def _render_room(self, msg: NormalizedMessage) -> Any:
-        """The lineage policy's room view — configured lineage or policy-derived."""
-        lineage = self._lineage
-        if lineage is None:
-            if self._policy is None:
-                raise ValueError("a room view requires lineage or policy")
-            lineage = LineagePolicy.from_policy(self._policy, access=self._access)
-        return await lineage.read_room(
-            platform=msg.platform, conversation_id=msg.conversation_id)
 
     def _shown(
         self, read: Sequence[TranscriptRow], msg: NormalizedMessage,

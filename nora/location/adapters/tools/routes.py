@@ -637,4 +637,3 @@ async def _route__resolve_places(c):
         legs=len(c.out.get("legs") or ()),
     )
     return (True, None, c.out)
-    return (False, None, None)

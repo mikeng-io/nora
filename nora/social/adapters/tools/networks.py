@@ -413,7 +413,6 @@ async def _x_read__guard_egress(c):
         c.out = dict(_X_OFF)
     _record(c.metrics, "x_read", c.out["status"], what=c.read)
     return (True, None, _with_note(c.out, _X_NOTES))
-    return (False, None, None)
 
 
 async def _linkedin_read__guard_unasked(c):
@@ -590,4 +589,3 @@ async def _linkedin_read__read(c):
         c.out = dict(_LINKEDIN_FAILED)
     _record(c.metrics, "linkedin_read", c.out["status"], what=c.read)
     return (True, None, _with_note(c.out, _LINKEDIN_READ_NOTES))
-    return (False, None, None)

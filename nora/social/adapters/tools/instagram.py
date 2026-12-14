@@ -507,4 +507,3 @@ async def _instagram_read__record_story(c):
     if c.name:
         return (True, None, {**c.out, "person": c.name})
     return (True, None, c.out)
-    return (False, None, None)

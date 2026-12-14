@@ -740,4 +740,3 @@ async def _media_fetch__answer(c):
             cover=c.is_cover,
         ),
     )
-    return (False, None, None)

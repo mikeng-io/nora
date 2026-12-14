@@ -298,7 +298,7 @@
  },
  "nora/app/cli.py": {
   "comment_blocks": 7,
-  "file_lines": 952,
+  "file_lines": 932,
   "functions": {
    "add_subcommands": 209
   },
@@ -1336,7 +1336,7 @@
  },
  "nora/platform/discord/bridge_app.py": {
   "comment_blocks": 10,
-  "file_lines": 1985,
+  "file_lines": 1978,
   "functions": {
    "DiscordBridge._observation_events": 217
   },

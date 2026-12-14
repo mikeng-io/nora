@@ -27,16 +27,6 @@ _REASONING_EFFORTS: frozenset[str] = frozenset(
 
 
 
-def _room_claims(allowlist: Policy)-> dict[str, frozenset[tuple[str, str]]]:
-
-    """Conversation id -> every `(unit, platform)` pair policy.toml assigns it,"""
-    out: dict[str, set[tuple[str, str]]] = {}
-    for conv in allowlist.rooms():
-        for cid in conv.ids:
-            out.setdefault(cid, set()).add((conv.unit, conv.platform))
-    return {cid: frozenset(owners) for cid, owners in out.items()}
-
-
 def _presence_reader(
     cfg: Config, allowlist: Policy, registry: AdapterRegistry,
     rosters: Mapping[str, RosterSource] | None = None,

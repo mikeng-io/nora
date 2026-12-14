@@ -563,4 +563,3 @@ async def _computer_run__answer(c):
             "duration_ms": c.ran.duration_ms,
         },
     )
-    return (False, None, None)

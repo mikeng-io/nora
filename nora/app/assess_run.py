@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.app.assess_dq import run_deterministic_checks
-from nora.domain.assess import AssessReport, DqCheckResult
+from nora.domain.assess import AssessReport
 from nora.infra.sql.assess import SqlAssessReportStore
 
 log = logging.getLogger("nora.app.assess_run")
@@ -90,7 +90,3 @@ def render(report: AssessReport) -> list[str]:
             line += f" -- {r.detail}"
         lines.append(line)
     return lines
-
-
-def _result_by_check(report: AssessReport, check: str) -> DqCheckResult | None:
-    return next((r for r in report.results if r.check == check), None)

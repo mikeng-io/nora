@@ -426,11 +426,9 @@ async def _observation_query__read_history(c):
         None,
         _memory_result({"status": "ok", "kind": c.kind, "object": c.object, "detail": c.detail}),
     )
-    return (False, None, None)
 
 
 async def _observation_query__fail(c):
     log.exception("observation_query object read failed")
     _record(c.metrics, "observation_query", "unavailable", kind=c.kind)
     return (True, None, {"status": "unavailable", "note": c.unavailable_note})
-    return (False, None, None)

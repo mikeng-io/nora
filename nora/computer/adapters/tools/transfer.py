@@ -387,7 +387,6 @@ async def _computer_import__define_copied(c):
 
     c.copied = copied
     return (True, None, await c._computer_copy_in("computer_import", c.request, c.take, c.copied))
-    return (False, None, None)
 
 
 async def _computer_import__take__fetch(c):
@@ -573,7 +572,6 @@ async def _computer_import__take__verify(c):
         None,
         _Inbound(data=c.data, sha256=c.sha256, media_type=c.media_type, filename=c.filename),
     )
-    return (False, None, None)
 
 
 async def _computer_import__take(

@@ -539,7 +539,6 @@ async def _activity_read__result(c):
     c.out["note"] = c._online_ok_note(c.out)
     _record(c.metrics, "activity_read", "ok", what=c.what, people=len(c.people))
     return (True, None, c.out)
-    return (False, None, None)
 
 
 def build(deps):

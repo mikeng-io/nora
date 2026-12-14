@@ -174,15 +174,3 @@ class Envelope:
             receipt=fields.get("receipt"),
             admission_rev=fields.get("admission_rev"),
         )
-
-
-def validate_traceparent(value: str) -> bool:
-    """W3C `traceparent` — version, 32-hex trace id, 16-hex span id, flags."""
-    parts = value.split("-")
-    return (
-        len(parts) == 4
-        and len(parts[1]) == 32
-        and len(parts[2]) == 16
-        and all(c in "0123456789abcdef" for c in parts[1] + parts[2])
-        and parts[0] != "ff"
-    )

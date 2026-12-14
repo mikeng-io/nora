@@ -431,7 +431,6 @@ async def _location_query__been_through(c):
 
 async def _location_query__answer(c):
     return (True, None, c.answer)
-    return (False, None, None)
 
 
 async def _location_query__been_read__places(c):
@@ -545,7 +544,6 @@ async def _location_query__been_read__stays(c):
     if not c.day_stays and (not c.day_trips):
         return (True, None, {})
     return (True, None, {"stays": c.day_stays, "trips": c.day_trips})
-    return (False, None, None)
 
 
 async def _location_query__been_read(c, subject_id, owner):

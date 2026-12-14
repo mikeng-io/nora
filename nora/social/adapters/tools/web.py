@@ -262,4 +262,3 @@ async def _web_fetch__serve(c):
         saved_copy=bool(c.provenance.get("saved_copy")),
     )
     return (True, None, _with_note(dict(c.served), _FETCH_NOTES))
-    return (False, None, None)

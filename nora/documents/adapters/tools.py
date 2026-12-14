@@ -535,7 +535,6 @@ async def _document_publish__record(c):
             ),
         },
     )
-    return (False, None, None)
 
 
 def _session_target(authority):

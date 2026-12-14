@@ -675,14 +675,12 @@ async def _computer_export__check_delivery(c):
             "own words; don't send it again.",
         },
     )
-    return (False, None, None)
 
 
 async def _computer_export__fail(c):
     if not isinstance(c.exc, asyncio.CancelledError):
         c.outcome, c.row = ("unavailable", {**c.row, "reason": type(c.exc).__name__})
     raise
-    return (False, None, None)
 
 
 async def _computer_export__finish(c):

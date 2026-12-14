@@ -96,27 +96,6 @@ def _int_query(request: web.Request, name: str, default: int) -> int:
         raise _BadQueryError(name) from None
 
 
-def _optional_int_query(request: web.Request, name: str) -> int | None:
-    raw = request.query.get(name)
-    if raw is None:
-        return None
-    try:
-        return int(raw)
-    except ValueError:
-        raise _BadQueryError(name) from None
-
-
-def _optional_bool_query(request: web.Request, name: str) -> bool | None:
-    raw = request.query.get(name)
-    if raw is None:
-        return None
-    if raw == "true":
-        return True
-    if raw == "false":
-        return False
-    raise _BadQueryError(name)
-
-
 def _analytics_subject_ids(circles: tuple[Circle, ...]) -> list[str]:
     """Return known circle subjects once, preserving roster order."""
     seen: set[str] = set()

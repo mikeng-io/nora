@@ -13,7 +13,6 @@ clock, no metrics threaded through the constructor.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
 from typing import Any
 
 import sqlalchemy as sa
@@ -70,8 +69,3 @@ class SqlAssessReportStore:
                 .limit(limit)
             )
             return [_row_to_report(r) for r in rows]
-
-
-# A plain report -> dict view, for the CLI's printer.
-def report_as_dict(report: AssessReport) -> dict[str, Any]:
-    return asdict(report)

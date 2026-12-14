@@ -299,13 +299,6 @@ def _admission_rev(proj: Mapping[str, Any]) -> int:
     return max(0, min(rev, _MAX_ADMISSION_REV))
 
 
-def _reject(action_id: str, kind: str, message: str,
-            outcome: str = "rejected") -> web.Response:
-    return web.json_response({
-        "action_id": action_id, "state": outcome, "outcome": outcome,
-        "error": {"kind": kind, "message": message}})
-
-
 class _VoiceEventSink(Protocol):
     """`VoiceEventConsumer`'s shape, declared locally: it lives in
     `nora.app.voice_events`, and `nora.platform` may not import `nora.app`

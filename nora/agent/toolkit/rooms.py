@@ -3,15 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from nora.agent.lineage import entry_permits
 from nora.agent.room import Room, RoomView, _key, _names_of, tell_apart
 from nora.agent.security import scan_identifiers
-from nora.domain.lineage import (
-    RenderRoom,
-    RoomFacts,
-    room_key,
-)
-from nora.domain.lineage import message as message_lineage
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import (
@@ -153,31 +146,6 @@ def _ambiguous_person(
     if any(label is None for label in labels):
         return {"status": "ambiguous", "note": _AMBIGUOUS_ASK}
     return {"status": "ambiguous", "could_be": labels, "note": _AMBIGUOUS_PERSON}
-
-
-def _readable_rooms(
-    target: RenderRoom,
-    here: RoomFacts,
-    *,
-    all_rooms: bool,
-) -> tuple[list[RoomFacts], int]:
-    """The rooms a scoped read may reach for `here`, and how many of the"""
-    if not all_rooms:
-        return [here], 0
-    rooms: list[RoomFacts] = []
-    withheld = 0
-    for other in target.rooms:
-        if other.unit != here.unit:
-            continue
-        if other == here:
-            rooms.append(other)
-            continue
-        entry = message_lineage(room_key(other.platform, sorted(other.ids)[0]))
-        if entry_permits(entry, target, origin=None):
-            rooms.append(other)
-        else:
-            withheld += 1
-    return rooms, withheld
 
 
 def _asked_about(name: str, *, content_checks: bool = True) -> dict:

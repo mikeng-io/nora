@@ -754,4 +754,3 @@ async def _web_browse__needs_human(c):
             "never got.",
         },
     )
-    return (False, None, None)

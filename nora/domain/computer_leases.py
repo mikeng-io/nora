@@ -37,10 +37,6 @@ from uuid import UUID
 LIVE_WAIT_SECONDS = 10.0
 
 
-def session_key(session_id: UUID) -> str:
-    return f"session:{session_id}"
-
-
 def scope_key(scope: str) -> str:
     return f"scope:{scope}"
 

@@ -326,7 +326,6 @@ def _movement_person__evidence(c):
                 f"{('there' if c.arrival else 'gone')} {c._when(c.main)}{c.tail}"
             )
     return (True, None, c.out)
-    return (False, None, None)
 
 
 async def _routine_read__wired(c):
@@ -524,7 +523,6 @@ async def _routine_read__ok_note(c):
     if c.unavailable_windows:
         result["unavailable_windows"] = c.unavailable_windows
     return (True, None, result)
-    return (False, None, None)
 
 
 async def _routine_read__answer(c):
@@ -566,4 +564,3 @@ async def _routine_read__answer(c):
     if "unavailable_windows" in c.answer:
         result["unavailable_windows"] = c.answer["unavailable_windows"]
     return (True, None, result)
-    return (False, None, None)

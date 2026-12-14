@@ -277,4 +277,3 @@ async def _transcript_read__window(c):
     if c.notes:
         c.result["note"] = " ".join(c.notes)
     return (True, None, _memory_result(c.result))
-    return (False, None, None)

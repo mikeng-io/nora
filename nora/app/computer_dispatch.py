@@ -98,11 +98,6 @@ class ComputerToolDispatch:
                 self._persons, self._policy)
         return self._file_access
 
-    def _allow_file(self, platform: str, conversation_id: str, requester: str) -> Any:
-        return self._access_or_files().permitted(
-            platform=platform, conversation_id=conversation_id,
-            person_id=requester or None)
-
     async def _room(self, origin: Mapping[str, Any]) -> Room:
         platform = str(origin.get("platform") or "")
         requester = str(origin.get("requester_person_id") or "")

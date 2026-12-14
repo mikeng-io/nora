@@ -473,4 +473,3 @@ async def _parking_search__search(c):
     _record(c.metrics, "parking_search", "ok", count=len(c.out))
     c.result["note"] = c._parking_search_ok_note(c.out, street="street_parking" in c.result)
     return (True, None, c.result)
-    return (False, None, None)

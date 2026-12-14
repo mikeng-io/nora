@@ -196,4 +196,3 @@ async def _file_fetch__result(c):
             ),
         },
     )
-    return (False, None, None)

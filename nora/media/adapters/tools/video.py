@@ -345,4 +345,3 @@ async def _video_create__started(c):
             ),
         },
     )
-    return (False, None, None)

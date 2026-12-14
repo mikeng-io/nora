@@ -26,12 +26,3 @@ async def stored_identity_family(engine: AsyncEngine, person: str) -> tuple[str,
         return None
     return (rows[0].person_id, *(r.former_person_id for r in rows if r.former_person_id))
 
-
-async def identity_family(person: str, lookup: IdentityLookup | None) -> tuple[str, ...]:
-    if lookup is None:
-        return (person,)
-    ids = await lookup(person)
-    if not ids:
-        raise RuntimeError("identity family is unavailable")
-    return tuple(dict.fromkeys(ids))
-
