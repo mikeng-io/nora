@@ -189,7 +189,8 @@ ssh nora-host 'python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-roo
 - This reads the FILE, not the running process. For a loaded-once file it is the
   process's value only when the container's `StartedAt` is after the edit. For
   `identity.toml` / `policy.toml`, `/health`'s `config.<file>` must also show a
-  non-null `disk_mtime` with `"stale": false` and the reload outcome `applied`: a
+  non-null `disk_mtime` with `"stale": false`, and `nora_config_reloads_total` the
+  `applied` outcome: a
   null `disk_mtime` means the file was unreadable, and its `stale: false` proves nothing.
 
 ## Tool notes
