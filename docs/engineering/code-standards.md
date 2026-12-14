@@ -90,7 +90,7 @@ The stories behind the rules are in
 | Rule | A reviewer checks | Held by |
 |---|---|---|
 | Review the change against its stated purpose. | Unrelated pre-existing problems outside the brief are follow-ups, never blockers. Harm the change itself introduces, such as a new exposure or a regression, is in scope even when the brief does not name it ([review](review.md)). | `docs/engineering/review.md`; `nora-review` |
-| Run it, then break it. | The head is checked out and the cited checks run; the fix is reverted and the named test goes red. | `nora-review`; `nora-prove-fix` |
+| Run it, then break it. | The builder produces the revert proof (the fix reverted, the named test red) in the PR; the reviewer checks out the head, runs the cited checks and verifies that proof. | `nora-review`; `nora-prove-fix` |
 | Check the vendor, not the PR's account of it. | Upstream behaviour is read from the upstream source, binary or real reply. | review |
 | Classify narrowly. | A status, mark or error class covers only the case it describes. | review |
 | A preview writes nothing. | A dry run, plan or shadow mode has no side effects. | review |

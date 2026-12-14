@@ -43,7 +43,8 @@ complete results. Run the full suite locally only at the end of a phase.
 At the end, review the whole change once against the request and the evidence.
 Use a fresh reviewer from a different vendor than every author, including
 any orchestrator who committed. Choose the reviewer and any qualifying fallback
-from [lanes](../../.agents/lanes.md). The lane list does not add review rounds.
+from [lanes](../../.agents/lanes.md). A lane row selects who fills a role when
+this workflow calls for it; it does not add a review round.
 Check the [findings](review.md), fix blockers and verify repairs. Merge the
 same PR once the review and required checks pass. Report what was verified
 and what remains unknown.

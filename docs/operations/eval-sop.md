@@ -185,7 +185,10 @@ account. Agents sharing that account must leave approval to the operator.
    stops further dispatch. UNKNOWN allows the run to continue and contributes
    no PASS. Inspect the receipt for the affected trial and cause before using
    the result. Any additional paid invocation needs fresh operator
-   authorization.
+   authorization: the runner requires the operator's `approve` of each plan
+   hash. The standing authority for paid runs inside a stated scenario budget
+   ([lanes](../../.agents/lanes.md#standing-authorities)) covers the decision to
+   spend, never that approval; check which budget applies before spending.
 
 ## Durable run evidence
 

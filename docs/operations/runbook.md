@@ -321,9 +321,11 @@ and Nora's `/app/nora/version.json` stamp. Confirm service health and zero
 restarts after recreation. The wrapper performs these checks under the shared
 lock; a publication workflow or a prior receipt alone is not live proof.
 Unchanged image/effective service config preserves container IDs; a host bind-file
-content change alone does not recreate a process. After validated config/identity/
-policy edits, write the scoped `config-reload.json` request under the shared lock,
-then release it before native `DeployStack`. See
+content change alone does not recreate a process. After a validated `config.toml`
+edit, or an identity or policy edit whose reload reports `restart_required`, write
+the scoped `config-reload.json` request under the shared lock, then release it
+before native `DeployStack`. An ordinary identity or policy edit hot-reloads within
+three seconds and needs no request; read its `applied` outcome (section 9). See
 [the installed deploy procedure](../../.agents/skills/nora-deploy/SKILL.md) and
 [the file reload contract](../../deploy/komodo/README.md#loaded-once-host-file-reload).
 
@@ -507,7 +509,7 @@ the image precisely because node:24-trixie-slim ships none). The real detector i
 Nora `/health`'s per-platform `last_event_age_seconds` — the bridge emits
 SSE heartbeats so a dead WhatsApp socket ages that value in a quiet room,
 and the `PlatformSilent` rule alerts on it (`nora-observability:deploy/signoz/alerts/rules.yaml`,
-delivered to the Discord review channel). `dropped_events` on the bridge's
+delivered to the Discord review channel; there is no host watchdog script). `dropped_events` on the bridge's
 `/health` (and a WARNING in Nora's log) means inbound events were discarded
 while Nora was disconnected — audit rows were lost; that is counted, never
 silent.
