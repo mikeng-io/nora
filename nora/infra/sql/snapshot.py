@@ -1,7 +1,8 @@
 """Reconstruct a room without changing the evidence. Supply culture and unit keys from policy
 because room ids cannot determine them. Note heads and loop state and reminder payloads remain
-current. Media appears as handles because the description join lives above this layer. Omit
-cancelled reminders because an unknown cancellation time could invent a pending turn.
+current. Media appears as a bare handle such as `[image a3f2c1]`, not its description, because
+the description join lives above this layer. Omit cancelled reminders because an unknown
+cancellation time could invent a pending turn.
 """
 
 from __future__ import annotations
