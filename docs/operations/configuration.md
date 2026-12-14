@@ -86,10 +86,10 @@ not an identity-file hot reload. See the
 Set `[identity.managed] deploy_ory = true` to enable the installed Ory services.
 It defaults to false and can be enabled while the backend is still `file`.
 The installed URLs are `http://kratos:4434` (admin), `http://kratos:4433`
-(public), `http://keto:4466` (read) and `http://keto:4467` (write). The admin
-and write listeners rely on membership in the internal Ory network.
-`kratos_admin_key_env` and `keto_key_env` remain available for a future
-authenticated gateway. Store the two database passwords and four Kratos secrets
+(public), `http://keto:4466` (read) and `http://keto:4467` (write). Which
+services can reach those listeners, the trust that rests on, and the
+authenticated-gateway path (`kratos_admin_key_env`, `keto_key_env`) are in
+[Ory](ory.md#installed-release-services). Store the two database passwords and four Kratos secrets
 in private `secret.toml` as shown in the example.
 
 Before rolling back to a release that predates this key, set it to false, apply
