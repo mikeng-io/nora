@@ -1,40 +1,8 @@
-"""`DiscordBridge` — the discord-bridge's owned Discord graph.
-
-`docs/design/platform/README.md`: the bridge
-owns the Discord Gateway connection, the deterministic command surface, the
-music runtime and the voice-controller seam, so an app-only release leaves
-all of it running and nothing a member typed is lost. The app forwards into
-the routes this module serves (`nora.platform.discord.bridge_control`).
-
-ONE OF EACH, no shadow path:
-
-- ONE `discord.Client` + intents + `CommandTree` — driven through the SAME
-  `DiscordListener` the adapter used, so `connected`/`last_event_at`
-  bookkeeping and raw-event dispatch keep identical semantics.
-- ONE `MusicPlayerManager` over the existing SQL queue/session stores —
-  `/music` + `/discord` slash commands AND the app's forwarded tool calls
-  (`POST /v1/music/{op}`) mutate through the same per-guild locks. The
-  forwarded surface IS `DiscordMusicToolBridge`, not a copy of it.
-- ONE `VoiceControllerHub` — join/adoption/reconciliation against the
-  external audio-controllers, which keep the voice connection AND the
-  playout. The bridge holds NO discord.py voice client and never opens a
-  voice connection itself: voice membership is the controller's job,
-  driven only through the hub.
-- ONE controller-event sink — `POST /v1/voice/event` runs the SAME
-  `VoiceEventConsumer` the app's `/app/v1/voice/event` ran (injected; it
-  lives in `nora.app` which this package may not import).
-- `POST /v1/reads` — the common read ops (roster, channels,
-  member_presence, voice_presence) over the REAL implementations
-  (`ClientChannelDirectory`, `DiscordVoicePresence`, `DiscordPresence`,
-  `DiscordRoster`) on the live client cache, fail-closed: an unreadable
-  cache answers `available=false`, never a fabricated empty/offline state.
-- `POST /v1/voice/{guild}/speech` — bounded speech bytes to the SAME hub
-  session, the bridge half of the app's forwarded `send(target.voice)`.
-
-Deliberately NOT here: the wake→`/app/v1/voice/utterance` non-queued route
-stays app-owned, and the durable queue/action core
-(envelope/journal/`StreamProducer`, `POST /v1/actions`) is the core
-worker's — this module consumes it unchanged.
+"""`DiscordBridge`: the discord-bridge's one Discord graph (`docs/design/platform/README.md`).
+It owns the Gateway client, the slash commands, the music runtime and the voice-controller
+seam, so an app-only release leaves them running; the app forwards through `bridge_control`.
+`POST /v1/reads` serves roster, members, channels and presence from the live gateway cache
+(`held_roster`/`held_member_rows` for members), fail-closed: unreadable is never empty.
 """
 
 from __future__ import annotations

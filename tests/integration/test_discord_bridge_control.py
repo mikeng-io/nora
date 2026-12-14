@@ -1,28 +1,8 @@
-"""The smallest meaningful synthetic split for the Discord bridge.
-
-One `discord-bridge` (real `DiscordBridge` over the REAL
-`MusicPlayerManager`, `VoiceControllerHub`, `VoiceEventConsumer`, disposable
-PostgreSQL queue/session stores, the real slash-tree registration and the
-real `DiscordSender`/`DiscordReactor`/`DiscordRoster` REST implementations)
-talks to two fakes that speak the REAL wire protocols:
-
-- a fake audio-controller answering the actual `/voice/*`, `/music/*` and
-  `/stream` endpoints `VoiceControllerClient` calls — including the
-  wrong-call shapes the real server makes (`connected_elsewhere`,
-  `generation_conflict`, `unknown_guild`); and
-- a fake Discord REST base answering the actual `DiscordSender`/
-  `DiscordReactor`/`DiscordRoster` endpoints.
-
-The "Gateway" is a client-shaped object driven through the real
-`DiscordListener`: `client.event(...)` records the same handler names
-discord.py registers and `client.start()` fires `on_ready`, so the whole
-ready-path (tree registration, persisted-session resume, liveness watch,
-boot adoption) runs unmodified. `CommandTree.sync` is the only seam
-replaced — it IS the Discord HTTP call, and there is no Discord.
-
-"The app" is the real `bridge_control` forwarding layer — constructed,
-stopped, and constructed AGAIN mid-test: app recreation must not touch the
-bridge's client, manager, session or controller generation.
+"""The smallest synthetic split for the Discord bridge: the real `DiscordBridge` graph over
+disposable Postgres stores, a fake audio-controller and a fake Discord REST base that answer
+the real wire protocols (wrong-call shapes included), and a client run through the real
+`DiscordListener`. REST `/members` is a tripwire: member reads must never reach it. The app
+side is the real `bridge_control`, recreated mid-test without touching the bridge's state.
 """
 
 from __future__ import annotations
