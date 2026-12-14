@@ -127,28 +127,29 @@ async def test_send_never_raises_on_a_connection_failure():
 
 @pytest.fixture
 async def rest_server_with_members(aiohttp_server):
+    """The send endpoint, plus the member source the sender reads names
+    from: the guild's member rows, or `None` while they are unavailable."""
     calls: list[dict] = []
     member_calls: list[str] = []
-    state: dict = {"members": [], "status": 200}
+    state: dict = {"members": [], "available": True}
 
     async def send_handler(request: web.Request) -> web.Response:
         body = await request.json()
         calls.append(body)
         return web.json_response({"id": "999999999999999999"}, status=200)
 
-    async def members_handler(request: web.Request) -> web.Response:
-        member_calls.append(request.match_info["guild"])
-        if state["status"] != 200:
-            return web.json_response({"message": "no"}, status=state["status"])
-        return web.json_response(state["members"])
+    def member_rows(guild_id: str) -> list[dict] | None:
+        member_calls.append(guild_id)
+        return state["members"] if state["available"] else None
 
     app = web.Application()
     app.router.add_post("/channels/2/messages", send_handler)
-    app.router.add_get("/guilds/{guild}/members", members_handler)
     server = await aiohttp_server(app)
     server.calls = calls
     server.member_calls = member_calls
     server.state = state
+    server.sender = lambda: DiscordSender(
+        "tok", base_url=str(server.make_url("")).rstrip("/"), member_rows=member_rows)
     return server
 
 
@@ -156,7 +157,7 @@ async def test_a_known_name_is_spliced_into_a_real_mention_before_sending(rest_s
     rest_server_with_members.state["members"] = [
         {"user": {"id": "111", "username": "mike123"}, "nick": "Miles Novak"},
     ]
-    sender = DiscordSender("tok", base_url=str(rest_server_with_members.make_url("")).rstrip("/"))
+    sender = rest_server_with_members.sender()
 
     result = await sender.send(TARGET, "@Miles Novak 快撚啲")
 
@@ -168,19 +169,29 @@ async def test_a_known_name_is_spliced_into_a_real_mention_before_sending(rest_s
 
 
 async def test_the_guild_half_of_the_conversation_id_is_what_is_queried(rest_server_with_members):
-    """`target.conversation_id` is `<guild_id>/<channel_id>`; the member
-    lookup needs the guild half, same as `DiscordRoster`."""
-    sender = DiscordSender("tok", base_url=str(rest_server_with_members.make_url("")).rstrip("/"))
+    """The member lookup takes the guild half of `<guild_id>/<channel_id>`."""
+    sender = rest_server_with_members.sender()
 
     await sender.send(TARGET, "@Miles Novak hi")
 
     assert rest_server_with_members.member_calls == ["1"]
 
 
+async def test_a_sender_without_a_member_source_leaves_a_name_unresolved(rest_server):
+    sender = DiscordSender("tok", base_url=str(rest_server.make_url("")).rstrip("/"))
+
+    result = await sender.send(TARGET, "@Miles Novak hi")
+
+    assert result.ok is True
+    assert rest_server.calls[0] == {
+        "content": "@Miles Novak hi",
+        "allowed_mentions": {"parse": [], "users": []},
+    }
+
+
 async def test_text_with_no_at_sign_never_triggers_a_member_lookup(rest_server_with_members):
-    """The common case — most replies mention nobody — must not pay for a
-    guild member fetch on every single send."""
-    sender = DiscordSender("tok", base_url=str(rest_server_with_members.make_url("")).rstrip("/"))
+    """Most replies mention nobody, so a send with no `@` looks up no members."""
+    sender = rest_server_with_members.sender()
 
     await sender.send(TARGET, "no mentions here")
 
@@ -191,7 +202,7 @@ async def test_an_unrecognized_name_is_sent_as_plain_text(rest_server_with_membe
     rest_server_with_members.state["members"] = [
         {"user": {"id": "111", "username": "mike123"}, "nick": "Miles Novak"},
     ]
-    sender = DiscordSender("tok", base_url=str(rest_server_with_members.make_url("")).rstrip("/"))
+    sender = rest_server_with_members.sender()
 
     await sender.send(TARGET, "@Someone Else hi")
 
@@ -204,8 +215,8 @@ async def test_an_unrecognized_name_is_sent_as_plain_text(rest_server_with_membe
 async def test_a_failed_member_lookup_falls_back_to_the_original_text(rest_server_with_members):
     """Fail-closed: never guess, never raise mid-send — the degraded behaviour
     is an inert '@Name'."""
-    rest_server_with_members.state["status"] = 403
-    sender = DiscordSender("tok", base_url=str(rest_server_with_members.make_url("")).rstrip("/"))
+    rest_server_with_members.state["available"] = False
+    sender = rest_server_with_members.sender()
 
     result = await sender.send(TARGET, "@Miles Novak hi")
 
@@ -219,16 +230,9 @@ async def test_a_failed_member_lookup_falls_back_to_the_original_text(rest_serve
 async def test_a_composed_mention_is_spliced_and_listed_in_allowed_mentions(
     rest_server_with_members,
 ):
-    """`OutboundComposer` on `discord` resolves a handle to a
-    real snowflake and hands `send` a `Mention` for it — the POST body must
-    carry exactly one `<@id>` chip and list the id in `allowed_mentions.users`,
-    with NO member-list round trip: the composer already confirmed the
-    person against the roster, and there is nothing left outside the chip to
-    look up (a naive `"@" in resolved_text` check would fire on the chip itself,
-    since `<@id>` contains an `@`)."""
-    sender = DiscordSender(
-        "tok", base_url=str(rest_server_with_members.make_url("")).rstrip("/"),
-    )
+    """A composed `Mention` becomes one `<@id>` chip listed in `allowed_mentions.users`; with
+    nothing outside the chip, no member lookup runs (the chip's own `@` must not count)."""
+    sender = rest_server_with_members.sender()
     text = "@Tyler Cortez 柯屎係你嘅 escape plan"
     mention = Mention(
         start=0, length=utf16_len("@Tyler Cortez"), recipient=TYLER_SNOWFLAKE,
@@ -242,8 +246,7 @@ async def test_a_composed_mention_is_spliced_and_listed_in_allowed_mentions(
     assert body["content"].count(f"<@{TYLER_SNOWFLAKE}>") == 1
     assert body["allowed_mentions"] == {"parse": [], "users": [TYLER_SNOWFLAKE]}
     assert rest_server_with_members.member_calls == [], (
-        "nothing outside the spliced chip needs a member lookup — fetching "
-        "one anyway would be a wasted round trip on every mention sent"
+        "nothing outside the spliced chip needs a member lookup"
     )
 
 
@@ -266,9 +269,7 @@ async def test_a_composed_mentions_chip_is_immune_to_the_name_fallback(
         {"user": {"id": "40"}, "nick": prefix},           # would corrupt the chip
         {"user": {"id": "22"}, "nick": "Someone Else"},    # a real, later handle
     ]
-    sender = DiscordSender(
-        "tok", base_url=str(rest_server_with_members.make_url("")).rstrip("/"),
-    )
+    sender = rest_server_with_members.sender()
     text = "@Tyler Cortez hi @Someone Else"
     mention = Mention(
         start=0, length=utf16_len("@Tyler Cortez"), recipient=TYLER_SNOWFLAKE,
@@ -295,9 +296,7 @@ async def test_a_composed_mention_leaves_a_genuinely_unmapped_handle_untouched(
     rest_server_with_members.state["members"] = [
         {"user": {"id": "55"}, "nick": "Somebody Else"},
     ]
-    sender = DiscordSender(
-        "tok", base_url=str(rest_server_with_members.make_url("")).rstrip("/"),
-    )
+    sender = rest_server_with_members.sender()
     text = "@Tyler Cortez and @Someone Unmapped"
     mention = Mention(
         start=0, length=utf16_len("@Tyler Cortez"), recipient=TYLER_SNOWFLAKE,
@@ -318,13 +317,9 @@ async def test_a_composed_mention_leaves_a_genuinely_unmapped_handle_untouched(
 async def test_two_composed_mentions_are_both_spliced_in_one_send(
     rest_server_with_members,
 ):
-    """`splice_composed_mentions`'s right-to-left ordering is unit-tested in
-    isolation (`tests/test_discord_mention_resolve.py`); this proves the same
-    property survives the full `DiscordSender.send` path, with no
-    member-list round trip needed once both mentions are spliced."""
-    sender = DiscordSender(
-        "tok", base_url=str(rest_server_with_members.make_url("")).rstrip("/"),
-    )
+    """Two composed mentions both splice through `DiscordSender.send`, right to left, with
+    no member lookup once both are spliced."""
+    sender = rest_server_with_members.sender()
     text = "@Grant 同 @Tyler Cortez 你哋幾高?"
     grant = Mention(start=0, length=utf16_len("@Grant"), recipient="11111111111111")
     tyler = Mention(

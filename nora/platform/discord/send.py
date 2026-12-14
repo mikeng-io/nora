@@ -1,54 +1,8 @@
-"""Discord REST send: `POST /channels/{id}/messages`.
-
-Mirrors `nora.platform.signal.send.SignalSender` deliberately — same session
-construction, same status handling, same "log and return, never raise"
-contract — for the same reason that module gives: a reader who has read one
-should not have to re-read the other.
-
-`styles`/`preview` are the port's DECORATION parameters
-(`nora.domain.ports.PlatformAdapter.send`'s own docstring: "a platform with
-no mention concept ignores them") and are unused here — Discord expresses
-rich text inline in `content` itself (markdown), a different mechanism from
-Signal's out-of-band style ranges.
-
-**`mentions` IS honoured, and it is populated upstream, never by the
-model.** `send_reply(text: str)` has no mention parameter for the model
-to fill (`nora/agent/tools.py`) — it writes plaintext `@Name`.
-`nora.agent.outbound.OutboundComposer` (platform-aware: a Discord snowflake is a
-preferred recipient form, as are Signal's ACI/E164) resolves it against
-`identity.toml` AND this room's live roster and hands `send` a `Mention` —
-`(start, length, recipient)` in UTF-16 code units, the same contract Signal's
-`bodyRange` uses. `nora.platform.discord.mention_resolve.
-splice_composed_mentions` is what turns THAT into a real `<@id>` ping here:
-converts the UTF-16 offsets to Python string indices
-(`nora.domain.utf16.utf16_index`) and splices, right-to-left so an earlier
-mention's offset survives a later one's splice.
-
-`nora.platform.discord.mention_resolve.resolve_outbound_mentions` is the
-name-matching fallback path, run only over whatever `@Name`
-the composer's `Mention`s did NOT already cover (a handle unmapped in
-`identity.toml`, or mapped but not confirmed in THIS room's roster): it looks
-up the target guild's live member list and splices any exact `@<display name>`
-match, server-side, right before the POST. A handle neither path resolves goes
-out exactly as the model wrote it — never guessed. See that module's
-docstring for the full reasoning and the fail-closed contract on both paths.
-
-**A spliced `<@id>` chip is never handed to that second pass** —
-`<@100000000000000002>` contains an `@` itself, so a
-naive `"@" in resolved_text` check after the splice would (a) fire a live
-member-list fetch on every composed-mention send even when nothing is left
-to resolve, and (b) let an all-digit guild nickname `str.replace` a match
-INSIDE an already-spliced id. `_SPLICED_MENTION_RE.split` below keeps every
-chip out of both the "is there more to resolve" check and the replacement
-itself — see the comment at the call site.
-
-**`attachments` is the payload and IS supported: a multipart upload.**
-When `attachments` are present, the message is sent as a Discord multipart
-form — `payload_json` carries the message fields, `files[i]` carries each
-attachment's bytes — one request, Discord's documented shape. Attachments are
-never silently dropped: answering `ok=True` without them would have the audit
-row, the model, the ✅ and `nora_replies_total{status="sent"}` all assert a
-delivery the channel never received.
+"""Discord REST send: `POST /channels/{id}/messages`; log and return, never raise (`SignalSender`).
+Composed `mentions` (UTF-16 spans) are spliced in as `<@id>` chips; an `@Name` outside every chip
+falls back to the guild's held member list (`member_rows`) and is never guessed. `allowed_mentions`
+lists exactly the spliced ids, so a literal `@everyone` stays inert. Attachments go as one
+multipart request and are never silently dropped; `styles`/`preview` are unused on Discord.
 """
 
 from __future__ import annotations
@@ -56,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Callable, Sequence
 
 import aiohttp
 
@@ -69,7 +24,7 @@ from ...domain.ports import (
     TextStyle,
 )
 from .mention_resolve import (
-    fetch_named_members,
+    named_member_ids,
     resolve_outbound_mentions,
     splice_composed_mentions,
 )
@@ -87,13 +42,19 @@ DEFAULT_API_BASE = "https://discord.com/api/v10"
 _SPLICED_MENTION_RE = re.compile(r"(<@\d+>)")
 
 
+def _no_members(_guild_id: str) -> None:
+    return None
+
+
 class DiscordSender:
     def __init__(
-        self, token: str, *, base_url: str = DEFAULT_API_BASE, timeout: float = 10.0
+        self, token: str, *, base_url: str = DEFAULT_API_BASE, timeout: float = 10.0,
+        member_rows: Callable[[str], Sequence[object] | None] = _no_members,
     ) -> None:
         self._token = token
         self._base_url = base_url.rstrip("/")
         self._timeout = aiohttp.ClientTimeout(total=timeout)
+        self._member_rows = member_rows
 
     async def send(
         self,
@@ -152,24 +113,12 @@ class DiscordSender:
         if mentions:
             resolved_text, composed_users = splice_composed_mentions(resolved_text, mentions)
             allowed_users.extend(composed_users)
-        # The SECOND pass runs `resolve_outbound_mentions` only over whatever
-        # `@` the composer did NOT already resolve — but a splice just wrote
-        # `<@100000000000000002>` into `resolved_text`, and that chip has an
-        # `@` in it too. A plain `"@" in resolved_text"` check would
-        # therefore fire a member-list fetch on EVERY composed
-        # mention even when nothing is left to resolve, and worse: an all-
-        # digit guild nickname could `str.replace` a match INSIDE a chip
-        # already-spliced id, corrupting it. `_SPLICED_MENTION_RE.split`
-        # below keeps every `<@id>` chip out of both the "is there more to
-        # resolve" check and the replacement itself — only the text BETWEEN
-        # chips (the odd-indexed-out, even-indexed `split` groups) is ever
-        # examined or rewritten by the fallback.
+        # A spliced `<@id>` chip holds an `@` too, so only the text between chips (even `split`
+        # indices) is checked and rewritten: no member lookup for a chip alone, and an all-digit
+        # nickname can never match inside an id.
         segments = _SPLICED_MENTION_RE.split(resolved_text)
         if any("@" in segment for segment in segments[0::2]):
-            named_members = await fetch_named_members(
-                self._token, base_url=self._base_url, guild_id=guild_id,
-                client_timeout=self._timeout,
-            )
+            named_members = named_member_ids(self._member_rows(guild_id) or ())
             fallback_users: list[str] = []
             for i in range(0, len(segments), 2):
                 segments[i], ids = resolve_outbound_mentions(segments[i], named_members)
@@ -221,6 +170,8 @@ class DiscordSender:
         post_channel = target.thread or channel_id
         try:
             async with aiohttp.ClientSession(timeout=self._timeout) as session:
+                # Attachments are never dropped: a send without them would still count as sent
+                # (audit row, model, `nora_replies_total{status="sent"}`) though no file arrived.
                 if attachments:
                     # Multipart upload: `payload_json` carries the message
                     # fields; `files[0]` carries the attachment bytes. One

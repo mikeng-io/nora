@@ -12,127 +12,57 @@ from __future__ import annotations
 
 import logging
 
-import pytest
-from aiohttp import web
-
 from nora.domain.ports import Mention
 from nora.domain.utf16 import utf16_len
 from nora.platform.discord.mention_resolve import (
-    fetch_named_members,
+    named_member_ids,
     resolve_outbound_mentions,
     splice_composed_mentions,
 )
 
-GUILD = "100000000000000203"
-
-
-@pytest.fixture
-async def api(aiohttp_server):
-    state: dict = {"status": 200, "members": []}
-
-    async def handler(request: web.Request) -> web.Response:
-        if state["status"] != 200:
-            return web.json_response({"message": "no"}, status=state["status"])
-        return web.json_response(state["members"])
-
-    app = web.Application()
-    app.router.add_get("/guilds/{guild}/members", handler)
-    server = await aiohttp_server(app)
-    server.state = state
-    return server
-
-
-async def _fetch(server, guild=GUILD):
-    import aiohttp
-
-    return await fetch_named_members(
-        "tok",
-        base_url=str(server.make_url("")).rstrip("/"),
-        guild_id=guild,
-        client_timeout=aiohttp.ClientTimeout(total=2.0),
-    )
-
-
 # ---------------------------------------------------------------------------
-# fetch_named_members
+# named_member_ids
 # ---------------------------------------------------------------------------
 
 
-async def test_a_nickname_overrides_global_name_and_username(api):
-    api.state["members"] = [
+def test_a_nickname_overrides_global_name_and_username():
+    named = named_member_ids([
         {"user": {"id": "1", "username": "mike123", "global_name": "Miles"}, "nick": "Miles Novak"},
-    ]
-
-    named = await _fetch(api)
+    ])
 
     assert named == {"Miles Novak": "1"}
 
 
-async def test_global_name_is_used_when_there_is_no_nickname(api):
-    api.state["members"] = [{"user": {"id": "1", "username": "mike123", "global_name": "Miles"}}]
-
-    named = await _fetch(api)
+def test_global_name_is_used_when_there_is_no_nickname():
+    named = named_member_ids([{"user": {"id": "1", "username": "mike123", "global_name": "Miles"}}])
 
     assert named == {"Miles": "1"}
 
 
-async def test_username_is_the_last_resort(api):
-    api.state["members"] = [{"user": {"id": "1", "username": "mike123"}}]
-
-    named = await _fetch(api)
+def test_username_is_the_last_resort():
+    named = named_member_ids([{"user": {"id": "1", "username": "mike123"}}])
 
     assert named == {"mike123": "1"}
 
 
-async def test_two_members_sharing_a_display_name_are_both_dropped(api, caplog):
+def test_two_members_sharing_a_display_name_are_both_dropped(caplog):
     """Ambiguous — splicing either id would be a guess about which Miles was
     meant, and this codebase never guesses at an identity (R-5's shape)."""
-    api.state["members"] = [
-        {"user": {"id": "1", "username": "a"}, "nick": "Miles"},
-        {"user": {"id": "2", "username": "b"}, "nick": "Miles"},
-    ]
-
     with caplog.at_level(logging.WARNING, logger="nora.discord.mention_resolve"):
-        named = await _fetch(api)
+        named = named_member_ids([
+            {"user": {"id": "1", "username": "a"}, "nick": "Miles"},
+            {"user": {"id": "2", "username": "b"}, "nick": "Miles"},
+        ])
 
     assert named == {}
     assert any("Miles" in r.message for r in caplog.records)
 
 
-async def test_a_forbidden_read_returns_empty_not_raises(api):
-    api.state["status"] = 403
-
-    named = await _fetch(api)
-
-    assert named == {}
-
-
-async def test_a_server_error_returns_empty_not_raises(api):
-    api.state["status"] = 500
-
-    named = await _fetch(api)
-
-    assert named == {}
-
-
-async def test_an_unreachable_api_never_raises():
-    import aiohttp
-
-    named = await fetch_named_members(
-        "tok", base_url="http://127.0.0.1:1", guild_id=GUILD,
-        client_timeout=aiohttp.ClientTimeout(total=0.2),
-    )
-
-    assert named == {}
-
-
-async def test_a_member_row_with_no_usable_id_is_skipped(api):
-    api.state["members"] = [
+def test_a_member_row_with_no_usable_id_is_skipped():
+    named = named_member_ids([
         {"user": {"username": "no-id"}},
         {"user": {"id": "1", "username": "ok"}},
-    ]
-
-    named = await _fetch(api)
+    ])
 
     assert named == {"ok": "1"}
 

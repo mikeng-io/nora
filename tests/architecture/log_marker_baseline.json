@@ -436,7 +436,6 @@
  "nora/platform/discord/discord_presence.py": 2,
  "nora/platform/discord/listener.py": 1,
  "nora/platform/discord/media.py": 3,
- "nora/platform/discord/mention_resolve.py": 1,
  "nora/platform/discord/music_manager.py": 5,
  "nora/platform/discord/music_player.py": 16,
  "nora/platform/discord/music_tool_bridge.py": 1,

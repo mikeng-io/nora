@@ -1,72 +1,23 @@
-"""Turn a mention into a real Discord `<@id>` ping — two vocabularies, two paths.
-
-**`splice_composed_mentions`** is the FIRST path, and the preferred one:
-`nora.agent.outbound.OutboundComposer` already resolved a
-`@Tyler Cortez` handle against `identity.toml` and this room's live roster
-before the text ever reached here, and it did so producing exactly what
-Signal's `Mention` always meant — a `(start, length)` range in UTF-16 code
-units plus the id to put there. Discord has no out-of-band range to hand that
-to, so this function does the one thing Signal's own JSON-RPC layer does for
-free: splices the id INTO the text, at the exact span the composer measured.
-
-**`resolve_outbound_mentions` is the SECOND path, a fallback.** The model only ever writes text —
-`send_reply(text: str)` has no structured mention parameter, and the
-transcript it reads never carries a snowflake
-(`nora.platform.discord.parser._resolve_inbound_mentions` is the inbound half
-of this same problem, and the reason: the model has no id to write even if it
-wanted to). It turns `@Miles Novak` into something Discord will actually
-notify on, matched server-side against the room's live member list right
-before the send, for any `@Name` the composer's `Mention`s did not cover (a
-handle `identity.toml` maps to nobody, or that resolves but nobody in this room
-answers to). `nora.
-platform.discord.send.DiscordSender.send` runs it ONLY over the text left
-after `splice_composed_mentions` — a range the composer already covered is
-gone from the string by then (replaced with `<@id>`), so this can never
-re-guess a person the composer already settled.
-
-`DiscordRoster` already reads this same endpoint but deliberately drops
-names (`nora/platform/discord/roster.py`'s docstring: a username is not a
-matchable identity because its owner can change it, and that roster feeds
-the disclosure-safety gate, which never needs a name). This is a SEPARATE,
-mention-resolution-only read — never used for disclosure decisions — so
-`DiscordRoster`'s contract is untouched.
-
-FAIL-CLOSED, NEVER RAISES, NEVER GUESSES (R-5's shape):
-- an unreachable/forbidden/malformed member read yields `{}` — the caller
-  sends the model's original text unresolved, the degraded
-  behaviour, never an exception mid-send;
-- two members sharing one display name are BOTH dropped rather than either
-  one being picked at random — an ambiguous ping is worse than no ping;
-- a name in the text that matches no known member is left as plain text.
+"""Turn mentions into Discord `<@id>` pings: pure functions over caller-supplied data.
+`splice_composed_mentions` writes the ids the composer already resolved at their UTF-16 spans.
+`resolve_outbound_mentions` is the fallback for an `@Name` no composed mention covered, matched
+against `named_member_ids` over the guild's member rows; names serve mentions, never disclosure.
+It never guesses: a display name two members share is dropped, an unknown name stays plain text.
 """
 
 from __future__ import annotations
 
 import logging
-
-import aiohttp
+from collections.abc import Iterable
 
 from ...domain.ports import Mention
 from ...domain.utf16 import utf16_index
 
 log = logging.getLogger("nora.discord.mention_resolve")
 
-DEFAULT_API_BASE = "https://discord.com/api/v10"
-
-# Mirrors `DiscordRoster.MAX_MEMBERS_PER_PAGE` — same endpoint, same
-# single-page limit. A guild past this page would need pagination this
-# module does not implement; unlike the disclosure-safety roster, silently
-# resolving against a partial member list is not unsafe here (a missed
-# member just means their name goes unresolved, same as any unknown name),
-# so this reads what fits in one page rather than refusing the whole read.
-MAX_MEMBERS_PER_PAGE = 1000
-
 
 def _member_name(entry: object) -> str | None:
-    """`nick` (this guild's override) > `global_name` > `username` — the same
-    precedence discord.py's own `Member.display_name` uses client-side; this
-    module has to replicate it by hand because it reads the raw REST member
-    list, not a `discord.py` object."""
+    """`nick` > `global_name` > `username`, discord.py's `Member.display_name` order."""
     if not isinstance(entry, dict):
         return None
     user = entry.get("user")
@@ -83,40 +34,11 @@ def _member_id(entry: dict) -> str | None:
     return user_id if isinstance(user_id, str) and user_id else None
 
 
-async def fetch_named_members(
-    token: str, *, base_url: str, guild_id: str, client_timeout: aiohttp.ClientTimeout,
-) -> dict[str, str]:
-    """`{display_name: snowflake_id}` for one guild. Never raises — `{}` on
-    any failure, mirroring `DiscordRoster.roster`'s contract: the caller is
-    mid-send, and a wedged lookup must degrade the send, not take it down."""
-    headers = {"Authorization": f"Bot {token}"}
-    try:
-        async with (
-            aiohttp.ClientSession(timeout=client_timeout) as session,
-            session.get(
-                f"{base_url}/guilds/{guild_id}/members",
-                headers=headers,
-                params={"limit": str(MAX_MEMBERS_PER_PAGE)},
-            ) as resp,
-        ):
-            if resp.status != 200:
-                log.warning(
-                    "member read for guild %s returned HTTP %s; mentions unresolved",
-                    guild_id, resp.status,
-                )
-                return {}
-            body = await resp.json()
-    except Exception:
-        log.warning(
-            "member read for guild %s failed; mentions unresolved", guild_id, exc_info=True,
-        )
-        return {}
-    if not isinstance(body, list):
-        log.warning("member read for guild %s returned a non-list body", guild_id)
-        return {}
-
+def named_member_ids(rows: Iterable[object]) -> dict[str, str]:
+    """`{display_name: snowflake_id}` for one guild's member rows. A name two
+    members share is dropped, never guessed."""
     by_name: dict[str, list[str]] = {}
-    for entry in body:
+    for entry in rows:
         name = _member_name(entry)
         member_id = _member_id(entry) if isinstance(entry, dict) else None
         if name is None or member_id is None:

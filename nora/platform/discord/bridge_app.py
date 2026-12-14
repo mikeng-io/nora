@@ -1,40 +1,8 @@
-"""`DiscordBridge` — the discord-bridge's owned Discord graph.
-
-`docs/design/platform/README.md`: the bridge
-owns the Discord Gateway connection, the deterministic command surface, the
-music runtime and the voice-controller seam, so an app-only release leaves
-all of it running and nothing a member typed is lost. The app forwards into
-the routes this module serves (`nora.platform.discord.bridge_control`).
-
-ONE OF EACH, no shadow path:
-
-- ONE `discord.Client` + intents + `CommandTree` — driven through the SAME
-  `DiscordListener` the adapter used, so `connected`/`last_event_at`
-  bookkeeping and raw-event dispatch keep identical semantics.
-- ONE `MusicPlayerManager` over the existing SQL queue/session stores —
-  `/music` + `/discord` slash commands AND the app's forwarded tool calls
-  (`POST /v1/music/{op}`) mutate through the same per-guild locks. The
-  forwarded surface IS `DiscordMusicToolBridge`, not a copy of it.
-- ONE `VoiceControllerHub` — join/adoption/reconciliation against the
-  external audio-controllers, which keep the voice connection AND the
-  playout. The bridge holds NO discord.py voice client and never opens a
-  voice connection itself: voice membership is the controller's job,
-  driven only through the hub.
-- ONE controller-event sink — `POST /v1/voice/event` runs the SAME
-  `VoiceEventConsumer` the app's `/app/v1/voice/event` ran (injected; it
-  lives in `nora.app` which this package may not import).
-- `POST /v1/reads` — the common read ops (roster, channels,
-  member_presence, voice_presence) over the REAL implementations
-  (`ClientChannelDirectory`, `DiscordVoicePresence`, `DiscordPresence`,
-  `DiscordRoster`) on the live client cache, fail-closed: an unreadable
-  cache answers `available=false`, never a fabricated empty/offline state.
-- `POST /v1/voice/{guild}/speech` — bounded speech bytes to the SAME hub
-  session, the bridge half of the app's forwarded `send(target.voice)`.
-
-Deliberately NOT here: the wake→`/app/v1/voice/utterance` non-queued route
-stays app-owned, and the durable queue/action core
-(envelope/journal/`StreamProducer`, `POST /v1/actions`) is the core
-worker's — this module consumes it unchanged.
+"""`DiscordBridge`: the discord-bridge's one Discord graph (`docs/design/platform/README.md`).
+It owns the Gateway client, the slash commands, the music runtime and the voice-controller
+seam, so an app-only release leaves them running; the app forwards through `bridge_control`.
+`POST /v1/reads` serves roster, members, channels and presence from the live gateway cache
+(`held_roster`/`held_member_rows` for members), fail-closed: unreadable is never empty.
 """
 
 from __future__ import annotations
@@ -123,7 +91,7 @@ from .parser import (
     parse_discord_thread_update,
 )
 from .react import DiscordReactor
-from .roster import DiscordRoster
+from .roster import held_member_rows, held_roster
 from .self_id import render_handle
 from .send import DEFAULT_API_BASE, DiscordSender
 from .voice_presence import DiscordVoicePresence
@@ -372,7 +340,6 @@ class DiscordBridge:
         hub: VoiceControllerHub | None = None,
         voice_guild_ids: frozenset[str] = frozenset(),
         resolve_music_channel: ResolveMusicChannel | None = None,
-        roster: DiscordRoster | None = None,
         voice_event_sink: _VoiceEventSink | None = None,
         max_speech_bytes: int = MAX_SPEECH_BYTES,
         actions: ActionService | None = None,
@@ -406,7 +373,6 @@ class DiscordBridge:
             resolve_music_channel
             if resolve_music_channel is not None
             else self._projection_music_channel)
-        self._roster = roster
         self._voice_event_sink = voice_event_sink
         self._max_speech_bytes = max_speech_bytes
         # The collaborator fence: `None` means the surface FAILS CLOSED —
@@ -431,7 +397,8 @@ class DiscordBridge:
         # Outbound sends/reacts go through the SAME REST implementations the
         # adapter used — mention resolution, allowed_mentions, rate-limit and
         # thread semantics are theirs, not reimplemented here.
-        self._sender = DiscordSender(bot_token, base_url=api_base)
+        self._sender = DiscordSender(
+            bot_token, base_url=api_base, member_rows=self._member_rows)
         self._reactor = DiscordReactor(bot_token, base_url=api_base)
 
         self.self_id = ""
@@ -1412,18 +1379,17 @@ class DiscordBridge:
         app.router.add_get("/health", self.get_health)
         app.router.add_get("/ready", self.get_ready)
         app.router.add_get("/v1/groups", self.get_groups)
-        app.router.add_get("/v1/guilds/{guild_id}/members", self.get_members)
-        app.router.add_get("/v1/guilds/{guild_id}/members/{user_id}",
-                           self.get_member)
         app.router.add_get("/v1/channels/{channel_id}", self.get_channel)
         app.router.add_get("/v1/presence/{guild_id}/{user_id}", self.get_presence)
         app.router.add_put("/v1/attachments/{key}", self.put_attachment)
         app.router.add_get("/v1/attachments/{key}", self.get_attachment)
         # The shared read surface (common bridge client contract).
         app.router.add_post("/v1/reads", self.post_reads)
-        # Deterministic control — the app's forwarded music tool calls.
+        # Deterministic control: the app's forwarded music tool calls. They and the slash
+        # commands go through one `MusicPlayerManager` and so share its per-guild locks.
         app.router.add_post("/v1/music/{op}", self.post_music_op)
-        # Voice — through the hub only; the controller owns the connection.
+        # Voice goes through the controller hub only: the bridge holds no discord.py voice
+        # client and never opens a voice connection itself; the controller owns it.
         app.router.add_post("/v1/voice/{guild_id}/join", self.post_voice_join)
         app.router.add_post("/v1/voice/{guild_id}/leave", self.post_voice_leave)
         app.router.add_post("/v1/voice/{guild_id}/speech", self.post_voice_speech)
@@ -1533,31 +1499,6 @@ class DiscordBridge:
                             "members": [str(m.id) for m in ch.members]})
         return web.json_response(out)
 
-    async def get_members(self, req: web.Request) -> web.Response:
-        guild = self._guild(req.match_info["guild_id"])
-        if guild is None:
-            return web.json_response({"error": "unknown guild"}, status=404)
-        return web.json_response([
-            {"id": str(m.id), "name": m.name, "display": m.display_name,
-             "bot": bool(m.bot)}
-            async for m in guild.fetch_members(limit=None)])
-
-    async def get_member(self, req: web.Request) -> web.Response:
-        guild = self._guild(req.match_info["guild_id"])
-        if guild is None:
-            return web.json_response({"error": "unknown guild"}, status=404)
-        member = guild.get_member(int(req.match_info["user_id"]))
-        if member is None:
-            try:
-                member = await guild.fetch_member(int(req.match_info["user_id"]))
-            except Exception as exc:  # noqa: BLE001 — not-found is typed per-library
-                log.debug("member fetch failed: %s", type(exc).__name__)
-                return web.json_response({"error": "unknown member"}, status=404)
-        return web.json_response({
-            "id": str(member.id), "name": member.name,
-            "display": member.display_name, "bot": bool(member.bot),
-            "roles": [str(r.id) for r in member.roles]})
-
     async def get_channel(self, req: web.Request) -> web.Response:
         ch = self._channel(req.match_info["channel_id"])
         if ch is None:
@@ -1604,20 +1545,17 @@ class DiscordBridge:
 
         try:
             if op == "roster":
-                roster = await self._read_roster(
-                    conversation_id=str(params.get("conversation_id") or ""))
-                available = roster is not None and roster.available
-                value: Any = None if not available else {
+                roster = held_roster(
+                    self.current_client(), self._listener,
+                    str(params.get("conversation_id") or ""))
+                value: Any = None if not roster.available else {
                     "members": [sorted(ids) for ids in roster.members]}
                 return reply(
-                    available, value,
-                    None if available else "cache_unavailable")
+                    roster.available, value,
+                    None if roster.available else "cache_unavailable")
             if op == "members":
                 # RAW member rows — `roster` unprojected — `bot`/`system` kept.
-                if self._roster is None:
-                    return reply(False, None, "cache_unavailable")
-                rows = await self._roster.guild_members(
-                    str(params.get("guild_id") or ""))
+                rows = self._member_rows(str(params.get("guild_id") or ""))
                 return reply(rows is not None,
                              None if rows is None else {"members": rows},
                              None if rows is not None else "cache_unavailable")
@@ -1659,10 +1597,8 @@ class DiscordBridge:
             return reply(False, None, "read_failed")
         return web.json_response({"error": "unknown op"}, status=400)
 
-    async def _read_roster(self, *, conversation_id: str) -> Any:
-        if self._roster is None:
-            return None
-        return await self._roster.roster(conversation_id=conversation_id)
+    def _member_rows(self, guild_id: str) -> list[dict] | None:
+        return held_member_rows(self.current_client(), self._listener, guild_id)
 
     def _guild_threads(self, guild_id: str) -> dict[str, str]:
         """`thread_id -> parent channel_id` for the guild — the second half

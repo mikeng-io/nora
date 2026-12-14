@@ -32,10 +32,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import TYPE_CHECKING, Any
 
 import aiohttp
 
 from ...domain.ports import Roster
+
+if TYPE_CHECKING:
+    from .listener import DiscordListener
 
 log = logging.getLogger("nora.discord.roster")
 
@@ -63,6 +67,65 @@ def _member_ids(body: object) -> list[str] | None:
     return ids
 
 
+def _guild_half(conversation_id: str) -> str | None:
+    """The guild id of `"<guild_id>/<channel_id>"` (policy.example.toml)."""
+    guild_id, _, channel_id = conversation_id.partition("/")
+    if channel_id:
+        return guild_id
+    # Unavailable, not empty: a malformed id is a wiring fault, and
+    # answering "nobody is here" would hide it.
+    log.warning(
+        "conversation_id %r is not '<guild_id>/<channel_id>'; roster unavailable",
+        conversation_id,
+    )
+    return None
+
+
+def held_members(
+    client: Any, listener: DiscordListener | None, guild_id: str,
+) -> list[Any] | None:
+    """The guild's held `discord.Member`s, or `None` unless connected, available, chunked,
+    non-empty and with no outage since the last full ready: a held list missing
+    someone under-reports, the unsafe direction (module docstring)."""
+    if client is None or listener is None or not listener.connected:
+        return None
+    if not (guild_id.isascii() and guild_id.isdigit()):
+        log.warning("guild_id %r is not a snowflake; member read refused", guild_id)
+        return None
+    if guild_id in listener.outage_guilds:
+        return None
+    guild = client.get_guild(int(guild_id))
+    if guild is None or guild.unavailable or not guild.chunked:
+        return None
+    return list(guild.members) or None
+
+
+def held_member_rows(
+    client: Any, listener: DiscordListener | None, guild_id: str,
+) -> list[dict] | None:
+    """`held_members` in the REST member-row shape its readers parse:
+    discovery reads `user.id`/`bot`/`system`, mention resolution reads
+    `nick`/`global_name`/`username`."""
+    members = held_members(client, listener, guild_id)
+    if members is None:
+        return None
+    return [
+        {"nick": m.nick,
+         "user": {"id": str(m.id), "username": m.name, "global_name": m.global_name,
+                  "bot": bool(m.bot), "system": bool(m.system)}}
+        for m in members
+    ]
+
+
+def held_roster(client: Any, listener: DiscordListener | None, conversation_id: str) -> Roster:
+    """`RosterSource.roster` over the held list: the guild of `conversation_id`."""
+    guild_id = _guild_half(conversation_id)
+    members = None if guild_id is None else held_members(client, listener, guild_id)
+    if members is None:
+        return Roster(available=False)
+    return Roster(available=True, members=tuple(frozenset({str(m.id)}) for m in members))
+
+
 class DiscordRoster:
     """Satisfies `nora.domain.ports.RosterSource` for Discord."""
 
@@ -86,15 +149,8 @@ class DiscordRoster:
         The guild half is what identifies the member list; the channel half is
         not addressable here — see the module docstring.
         """
-        guild_id, _, _channel_id = conversation_id.partition("/")
-        if not _channel_id:
-            # Not the documented shape. Unavailable, not empty: a malformed id
-            # is a wiring fault, and answering "nobody is here" would hide it.
-            # Only a snowflake reaches the request path.
-            log.warning(
-                "conversation_id %r is not '<guild_id>/<channel_id>'; roster unavailable",
-                conversation_id,
-            )
+        guild_id = _guild_half(conversation_id)
+        if guild_id is None:
             return Roster(available=False)
 
         rows = await self.guild_members(guild_id)
