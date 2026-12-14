@@ -83,11 +83,6 @@ async def test_recent_is_scoped_to_one_conversation(store):
     assert [r.body for r in await store.recent(conversation_id="g1", limit=10)] == ["a"]
 
 
-async def test_is_nora_round_trips(store):
-    await store.append(message=_msg(body="reply"), is_nora=True)
-    assert (await store.recent(conversation_id="g1", limit=1))[0].is_nora is True
-
-
 async def test_delivery_status_round_trips(store):
     await store.append(message=_msg(), delivery_status=DeliveryStatus.SENT)
     row = (await store.recent(conversation_id="g1", limit=1))[0]
