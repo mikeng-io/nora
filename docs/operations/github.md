@@ -294,10 +294,40 @@ explicit owner admission. Neither launches paid work. Valid notifications return
 measurements remain `unavailable` with rc 1. A notification is not an admission
 or review result. There is no issue-comment command, Project event trigger,
 PR-code execution, board writer, auto-enrollment, approval, merge or Done action.
-All flags default off when absent: keep `ENGINEERING_CI_ENABLED`, which gates
-session spending, off, and leave any native CI Automation disabled so there is
-only one dispatcher. No automatic repair or background retry follows a
-notification. Manual Review API creation is absent and no flag enables it.
+No automatic repair or background retry follows a notification.
+
+**Default-off flags.** `ENGINEERING_CI_ENABLED` gates session spending and
+`ENGINEERING_REVIEW_SELECTOR_ENABLED` gates `action=review`; both are off unless
+set to `true`. Keep them off, and leave any native CI Automation disabled so
+there is only one dispatcher.
+
+**Controller controls** (`scripts/engineering_dispatch.py`):
+
+- dispatch and reruns are owner-only, on `master`: the actor, the triggering
+  actor and the event sender must all be the owner;
+- before claim and again before creation, the security profile must be
+  mandatory, with read-only Devin MCP and git, the GitHub CLI token removed, an
+  empty MCP server list, and a network policy allowing exactly `github.com` and
+  `api.github.com`; a missing or weaker profile blocks spending;
+- sessions are created with `max_acu_limit=1`, `bypass_approval=false`,
+  `secret_ids: []` and that profile pinned;
+- at most 2 reservations per rolling 24 hours across all actions; an
+  action/PR/head never relaunches, and any unresolved claim blocks all launches;
+- receipts are the controller's own marked comments; never forge, edit or
+  delete one.
+
+**Recovery.** For a pending or running receipt that holds a session ID,
+owner-dispatch `action=reconcile` with `admission={"receipt_id": <comment-id>}`.
+It resolves the receipt only when the session ended (`exit` or `error`) with no
+child sessions; that establishes no acceptance. An ambiguous claim without a
+session ID is never released automatically: it needs operator investigation of
+the issue and run evidence. There is no automated relaunch.
+
+**Devin Review** is supplemental: its vendor independence is unproven unless
+separately evidenced, and it never auto-approves, auto-fixes, merges or marks
+Done. `action=review` only selects a candidate. Manual Review API creation is
+absent and no flag enables it. `docs/engineering/review.md` supplies context,
+not enrollment control, and cannot cancel a paid review.
 
 ## Publication readiness
 

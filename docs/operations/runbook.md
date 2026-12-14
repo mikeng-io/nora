@@ -1015,8 +1015,8 @@ validates with its startup loaders and cross-checks, then swaps one holder. Inva
 missing or allow-nothing policy edits keep the last good version and log WARNING.
 `nora_config_reloads_total{file,outcome}` distinguishes `applied`, `refused` and
 `restart_required`; `/health` reports a file stale while disk differs from the
-last applied content. Changes to policy unit/workspace declarations refuse the
-whole reload and require recreation.
+last applied content. A change to the policy's primary unit or its
+unit/workspace declarations refuses the whole reload and requires recreation.
 Always validate a candidate copy, then copy it in place to preserve the mounted
 inode. See [the publication contract and restart-only boundary](../design/identity/README.md).
 

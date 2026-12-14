@@ -6,15 +6,15 @@ owns: []
 
 # Test selection
 
-Four hosted runs cover a change. Each judges its own result; only the CI
+Five hosted runs cover a change. Each judges its own result; only the CI
 workflow's `checks` join and `pr-metadata` are required to merge
 ([Merge rules](../operations/github.md#merge-rules)).
 
 | Run | Trigger | Selection | Skipped when |
 |---|---|---|---|
-| **CI** automatic baseline | every PR and master push | static checks, component jobs by changed path, and the fast backend baseline below | its component is not selected |
+| **CI** automatic baseline | every PR and master push | on a PR, static checks and component jobs by changed path; on a master push, every job except `graph-reader-pins` and `codeql-python`; both with the fast backend baseline below | its component is not selected |
 | **Affected** | a non-draft PR, on open, push, reopen or ready | the tests the PR's diff affects, sharded; ALL when a dependency record the change needs is missing or selection fails | draft or release PR |
-| **Complete** | a master push that changes more than docs or release metadata, the nightly schedule, or manual dispatch | every backend test, sharded; it publishes the dependency map, duration and fixture-usage records later selectors read | a push of docs or release metadata only |
+| **Complete** | a master push that changes more than docs or release metadata, the nightly schedule, or manual dispatch on `master` only | every backend test, sharded; it publishes the dependency map, duration and fixture-usage records later selectors read | a push of docs or release metadata only |
 | **CI** dispatch, `default` | manual, at any branch or ref | every backend test, plus browser and Ory journeys with longer timeouts | — |
 | **CI** dispatch, `named` | manual, with up to 50 failed test IDs | only the named failures, validated against hosted failures, optionally repeated | — |
 
