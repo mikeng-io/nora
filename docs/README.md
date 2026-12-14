@@ -121,6 +121,7 @@
 | adr | [adr/0039-nora-assets-and-nora-site-leave-this-repo.md](adr/0039-nora-assets-and-nora-site-leave-this-repo.md) | Her art and the public site leave this repository |
 | adr | [adr/0040-every-release-is-a-patch-and-the-deploy-checks-the-host.md](adr/0040-every-release-is-a-patch-and-the-deploy-checks-the-host.md) | Every release is a patch; minor and major are owner milestones; the deploy checks the host |
 | adr | [adr/0042-every-tool-name-is-canonical.md](adr/0042-every-tool-name-is-canonical.md) | Every tool name is canonical; the whole catalog cuts over at once, with no exemptions or aliases |
+| adr | [adr/0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md](adr/0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md) | Trace content stays on the owner's host and the SDK redaction lever stays off; field-level redaction is a collector's job |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
 | operations | [operations/computer-backup.md](operations/computer-backup.md) | backup and restore of the computer's scoped workspaces |
@@ -133,7 +134,6 @@
 | operations | [operations/ory.md](operations/ory.md) | the pinned Ory Kratos and Keto surfaces the managed identity backend runs against |
 | operations | [operations/outbound-fetches.md](operations/outbound-fetches.md) | the public destination boundary for previews, media and portal downloads |
 | operations | [operations/runbook.md](operations/runbook.md) | how Nora is operated day to day and recovered when something breaks |
-| operations | [operations/trace-redaction.md](operations/trace-redaction.md) | what a trace carries, the SDK's redaction lever and the options for changing it |
 | engineering | [engineering/blender-mcp.md](engineering/blender-mcp.md) | how the Blender MCP server is launched for Mini Nora postproduction |
 | engineering | [engineering/bridge-acceptance.md](engineering/bridge-acceptance.md) | the build order and executable acceptance for the platform bridges' durable handoff |
 | engineering | [engineering/code-map.md](engineering/code-map.md) | how the code is grouped by area and layer, and where each package lives |

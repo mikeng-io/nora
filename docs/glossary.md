@@ -273,7 +273,6 @@
 | topology |  |  | [design/identity/resources.md](design/identity/resources.md) |
 | trace content boundary | a trace carries a model call's full input and output, to a sink the operator owns, and nowhere else |  | [design/obs/README.md](design/obs/README.md) |
 | trace projection | the bounded view of one trial's spans and canonical effects used by checks and the judge |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
-| trace redaction options | the levers that change what a trace carries, what each costs and what each cannot reach |  | [operations/trace-redaction.md](operations/trace-redaction.md) |
 | trace roots own their stages | one root span per entry point, its stages and actions its children; spawned work attaches its intended context explicitly |  | [design/obs/README.md](design/obs/README.md) |
 | track source |  |  | [design/voice/music.md](design/voice/music.md) |
 | trial | one execution of one case under one run plan |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |

@@ -159,8 +159,7 @@ empty. New source must still be installed and read back in the pinned UI.
 Check system messages, tool arguments/results, cache fields,
 errors and multi-call agents against the pinned collector/backend before enabling
 it. Existing content authorization and secret redaction remain; changing the
-backend does not decide the open field-level redaction questions in
-[the content investigation](trace-redaction.md).
+backend does not change [trace content redaction](#trace-content-redaction).
 No cloud export or additional content capture is implied.
 
 For retained event-only traces, open the model/tool span in Overview and read
@@ -453,7 +452,7 @@ all three via `nora.agent.structured.ask_text`/`ask_structured`, since
 `4448c737`) need **no instrumentation code at all**. Strands' own `Agent`
 instruments itself: an `invoke_agent {name}` span plus a `chat` model-invoke
 span underneath it, both carrying the OTel GenAI semantic conventions and
-Strands' own redaction lever (see "The open redaction question" below). A
+Strands' own redaction lever (see "Trace content redaction" below). A
 caller that wants extra structured fields on those spans (`nora.tag_id`,
 `nora.conversation_id`, a call label) passes them as `Agent(trace_attributes=
 {...})` — `ask_text`'s own `trace_attributes` parameter threads this through:
@@ -522,25 +521,36 @@ produced two nested, overlapping traces (the hand-rolled span AND Strands' own
 agent/model-invoke spans underneath it) for one model call, which is the
 concrete shape behind "10+ separate traces per message" in Langfuse.
 
-### The open redaction question
+### Trace content redaction
 
-Strands' own `Tracer` has a **native redaction lever**
-(`OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_unredacted_attributes=<list>`), which is
-what `docs/operations/trace-redaction.md` (still `status: open-decision`)
-investigates. It is **off by default**, meaning every Agent-backed model call
-— including the tag turn's own — sends its real content to the collector
-unredacted today. That is a config surface, not a per-call-site obligation:
-there is no `trace_safe`-style call a debrief/standing-fold caller makes
-anymore, because there is no seam left to intercept Strands' own automatic
-event recording (`Tracer._add_event_messages` writes the real messages
-directly). `nora.agent.security.trace_safe` still exists — its identifier/
-coordinate screen is unrelated to Agent-backed spans and still guards every
-other exit it always did (dream-screened replies, place lookups) — but no
-current call site uses it to pre-screen content bound for a trace: the two
-raw call sites below never send real content in the first place (see "What a
-raw call owes", above), so there is nothing left for it to screen there
-either. For anything Agent-backed, `docs/operations/trace-redaction.md`'s lever is the only mechanism,
-and it is not yet turned on.
+Trace content goes only to the owner-controlled collector on Nora's own host, and
+Strands' native redaction lever stays off, so every Agent-backed model call,
+including the tag turn's own, sends its real content to that collector
+([ADR 0043](../adr/0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md)).
+Never point a trace exporter off the host: nothing in the code notices, and the
+decision does not hold there. Field-level redaction, if it is wanted, is the
+collector's job.
+
+The lever is `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_unredacted_attributes=<list>`,
+an allowlist of the keys that stay readable:
+
+- token absent: nothing is redacted (the current setting);
+- token present with an empty list: `gen_ai.input.messages`,
+  `gen_ai.output.messages` and `gen_ai.system_instructions` become `[REDACTED]`;
+- entries are separated by `;`, and only a single trailing `*` is honoured
+  (`gen_ai.output.*` matches, `gen_ai.*.messages` matches nothing);
+- `gen_ai.input.messages` covers the group transcript, tool arguments and tool
+  results together, so the transcript cannot be redacted without the trajectory;
+- the agent span carries the doctrine as a plain `system_prompt` attribute that
+  the lever never reaches.
+
+The lever is a config surface, not a per-call-site obligation: there is no
+`trace_safe`-style call a debrief/standing-fold caller makes, because there is
+no seam to intercept Strands' own event recording (`Tracer._add_event_messages`
+writes the real messages directly). `nora.agent.security.trace_safe` still
+guards the exits it owns (dream-screened replies, place lookups), but no call
+site uses it to pre-screen content bound for a trace: the two raw call sites
+below never send real content (see "What a raw call owes", above).
 
 ---
 
@@ -849,6 +859,5 @@ Recorded here so they are findings rather than surprises.
 - **Debrief and standing-fold content is not pre-screened.** Those calls run
   through a Strands `Agent`, so their content reaches the collector however
   Strands' own event recording writes it, with no seam to substitute
-  pre-screened text: it is as unredacted as the tag turn's Agent-backed content.
-  `docs/operations/trace-redaction.md`'s native lever is the only mechanism that
-  could screen every Agent-backed call at once, and it is off by default.
+  pre-screened text: it is as unredacted as the tag turn's Agent-backed content
+  ([trace content redaction](#trace-content-redaction)).
