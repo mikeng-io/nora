@@ -1385,9 +1385,11 @@ class DiscordBridge:
         app.router.add_get("/v1/attachments/{key}", self.get_attachment)
         # The shared read surface (common bridge client contract).
         app.router.add_post("/v1/reads", self.post_reads)
-        # Deterministic control — the app's forwarded music tool calls.
+        # Deterministic control: the app's forwarded music tool calls. They and the slash
+        # commands go through one `MusicPlayerManager` and so share its per-guild locks.
         app.router.add_post("/v1/music/{op}", self.post_music_op)
-        # Voice — through the hub only; the controller owns the connection.
+        # Voice goes through the controller hub only: the bridge holds no discord.py voice
+        # client and never opens a voice connection itself; the controller owns it.
         app.router.add_post("/v1/voice/{guild_id}/join", self.post_voice_join)
         app.router.add_post("/v1/voice/{guild_id}/leave", self.post_voice_leave)
         app.router.add_post("/v1/voice/{guild_id}/speech", self.post_voice_speech)
