@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
 
@@ -15,8 +16,18 @@ from nora.infra.sql.aggregate_writes import AggregateWrites
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
 from nora.infra.sql.graph_revocations import visible_message_parent, visible_unregistered_row
+from nora.infra.sql.history import HISTORY_TABLES, copy_versions, relink_versions
 from nora.infra.sql.item_registration import RegistrationScope
-from nora.infra.sql.schema import MESSAGES, METADATA, PRESENCE_FIXES, PRESENCE_PLACES
+from nora.infra.sql.schema import (
+    MESSAGES,
+    METADATA,
+    PRESENCE_FIXES,
+    PRESENCE_PLACES,
+    PRESENCE_STAYS,
+    PRESENCE_TRIPS,
+    ROW_HISTORY,
+)
+from nora.memory.adapters.stored_aggregate_inputs import AggregateInputs
 from nora.memory.adapters.stored_aggregate_planes import AggregatePlanes
 from nora.memory.adapters.stored_item_planes import ItemPlanes, item_page
 from nora.memory.app.register_stored_rows import TableRegistration
@@ -93,6 +104,89 @@ async def _insert_copies(conn: AsyncConnection, table: sa.Table, rows: list[dict
             for row in rows
         ],
     })
+
+
+#: A copied parent's children, registered before it: a stay links a place, a trip a corridor.
+_CHILDREN = {
+    "presence_derived_places": (PRESENCE_STAYS, "place_id"),
+    "presence_corridors": (PRESENCE_TRIPS, "corridor_id"),
+}
+#: The column through which a copied stay or trip names its parent.
+_LINKS = {child.name: column for child, column in _CHILDREN.values()}
+
+
+async def _number_copies(conn: AsyncConnection, table: sa.Table, copies: list[dict]) -> None:
+    """Take each copy's id before it is written, so its versions and children can name it."""
+    if "id" not in table.c:
+        return
+    serial = sa.func.nextval(sa.func.pg_get_serial_sequence(table.name, "id"))
+    ids = await conn.scalars(sa.select(serial).select_from(
+        sa.func.generate_series(1, len(copies))))
+    for copy, native in zip(copies, ids.all(), strict=True):
+        copy["id"] = native
+
+
+async def _hold_copies_as_sources(
+    conn: AsyncConnection, table: sa.Table, sources: list[RowData], copies: list[dict],
+) -> None:
+    """Give each copy its source's versions, under its own key, scope and unit's parents."""
+    keys = HISTORY_TABLES.get(table.name)
+    # A saved place's every unit row is a copy; its unscoped original is deleted, not kept.
+    if not isinstance(keys, tuple) or table is PRESENCE_PLACES:
+        return
+    await copy_versions(conn, table.name, [(
+        {key: source[key] for key in keys},
+        {key: copy[key] for key in keys},
+        {name: copy[name] for name in (*keys, "unit", "graph_id", "kind")},
+    ) for source, copy in zip(sources, copies, strict=True)])
+    if (column := _LINKS.get(table.name)) is not None:
+        await relink_versions(conn, table.name, column, await _unit_parents(
+            conn, table, column, sources, copies))
+
+
+async def _unit_parents(
+    conn: AsyncConnection, table: sa.Table, column: str, sources: list[RowData],
+    copies: list[dict],
+) -> list[dict]:
+    """Each parent a source's versions name that has a copy in a copy's unit, as a move."""
+    h = ROW_HISTORY.c
+    named = sa.cast(h.image[column].astext, sa.Integer)
+    held = await conn.execute(sa.select(h.row_key["id"].as_integer(), named).distinct().where(
+        h.table_name == table.name, named.is_not(None),
+        h.row_key.in_([{"id": source["id"]} for source in sources]),
+    ))
+    parents: dict[int, set[int]] = defaultdict(set)
+    for source, parent in held.all():
+        parents[source].add(parent)
+    asked = sorted({(copy["unit"], parent) for source, copy in zip(sources, copies, strict=True)
+                    for parent in parents[source["id"]]})
+    batch = AggregateInputs()
+    await batch.span_links(conn, [({column: parent}, unit, False) for unit, parent in asked])
+    found = batch.links.get(column, {})
+    return [{"unit": unit, "source": parent, "copy": found[index]}
+            for index, (unit, parent) in enumerate(asked)
+            if index in found and found[index] != parent]
+
+
+async def _relink_children(
+    conn: AsyncConnection, table: sa.Table, sources: list[RowData], copies: list[dict],
+) -> None:
+    """Point the stays or trips in each copy's unit, and all their versions, at the copy."""
+    if table.name not in _CHILDREN:
+        return
+    child, column = _CHILDREN[table.name]
+    moves = [{"unit": copy["unit"], "source": source["id"], "copy": copy["id"]}
+             for source, copy in zip(sources, copies, strict=True)]
+    m = sa.func.jsonb_to_recordset(sa.bindparam("moves", type_=JSONB)).table_valued(
+        sa.column("source", sa.Integer), sa.column("copy", sa.Integer),
+        sa.column("unit", sa.Text),
+    ).render_derived(with_types=True).c
+    c = child.c
+    await conn.execute(
+        sa.update(child).where(c[column] == m.source, c.unit == m.unit)
+        .values({column: m.copy}), {"moves": moves},
+    )
+    await relink_versions(conn, child.name, column, moves)
 
 
 async def _place_fixes(
@@ -217,7 +311,7 @@ class SqlStoredRows:
         if not rows:
             return 0, unscoped
         inputs = await self._aggregates.prepare(conn, table, rows)
-        updated, copies = [], []
+        updated, copies, sources = [], [], []
         for index, (row, unit, first) in enumerate(rows):
             planes = await self._aggregates.values(conn, table, row, unit, batch=inputs, slot=index)
             if first and table is not PRESENCE_PLACES:
@@ -226,7 +320,11 @@ class SqlStoredRows:
                 copy = {**row, **planes}
                 copy.pop("id", None)
                 copies.append(copy)
+                sources.append(row)
         await _register_keys(conn, table, (*updated, *copies))
+        if copies:
+            await _number_copies(conn, table, copies)
+            await _hold_copies_as_sources(conn, table, sources, copies)
         if table is PRESENCE_PLACES:
             await conn.execute(PRESENCE_PLACES.delete().where(
                 PRESENCE_PLACES.c.unit.is_(None),
@@ -244,6 +342,7 @@ class SqlStoredRows:
             await _update_rows(conn, table, keys, updated)
         if copies:
             await _insert_copies(conn, table, copies)
+            await _relink_children(conn, table, sources, copies)
         return len(rows), unscoped
 
     async def backfill_presence_fix_units(self, *, batch_size: int) -> TableRegistration:

@@ -5,6 +5,7 @@ construction; a history that missed one write site would be silently incomplete.
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Any
@@ -23,7 +24,9 @@ __all__ = [
     "NOT_RESTORED",
     "append_only_as_of",
     "as_of",
+    "copy_versions",
     "message_ids_as_of",
+    "relink_versions",
 ]
 
 #: Disable recording during restore because copying history must not assign fresh timestamps to
@@ -365,3 +368,52 @@ async def append_only_as_of(
     result = await conn.stream(stmt)
     async for part in result.partitions(batch):
         yield [row.image for row in part]
+
+
+async def copy_versions(
+    conn: AsyncConnection, table: str, copies: list[tuple[dict, dict, dict]],
+) -> None:
+    """Give each copy (source key, copy key, overlay) its source's versions, links as they were,
+    so a past clock holds it when it held the source. The copy's own insert closes the chain."""
+    if not copies:
+        return
+    await conn.execute(sa.text("""
+        WITH pairs AS (
+            SELECT * FROM jsonb_to_recordset(CAST(:pairs AS jsonb))
+                AS p(source_key jsonb, copy_key jsonb, overlay jsonb)
+        ), ordered AS (
+            SELECT h.id AS source_id, h.superseded_by AS source_next, p.copy_key, h.op,
+                   h.image || p.overlay AS image, h.recorded_at, h.superseded_at
+              FROM row_history h JOIN pairs p ON h.row_key = p.source_key
+             WHERE h.table_name = :table
+             ORDER BY h.recorded_at, h.id
+        ), versions AS MATERIALIZED (
+            SELECT ordered.*, nextval('row_history_id_seq') AS id FROM ordered
+        )
+        INSERT INTO row_history
+            (id, table_name, row_key, op, image, recorded_at, superseded_at, superseded_by)
+        SELECT v.id, :table, v.copy_key, v.op, v.image, v.recorded_at,
+               CASE WHEN n.id IS NOT NULL THEN v.superseded_at END, n.id
+          FROM versions v
+          LEFT JOIN versions n ON n.source_id = v.source_next AND n.copy_key = v.copy_key
+    """), {"table": table, "pairs": json.dumps([
+        {"source_key": source, "copy_key": copy, "overlay": overlay}
+        for source, copy, overlay in copies
+    ], default=str)})
+
+
+async def relink_versions(
+    conn: AsyncConnection, table: str, column: str, moves: list[dict],
+) -> None:
+    """Point `column` from source to copy in every version in each move's (unit, source, copy)
+    unit, whatever the row's live link names now."""
+    if not moves:
+        return
+    await conn.execute(sa.text("""
+        UPDATE row_history h
+           SET image = jsonb_set(h.image, ARRAY[CAST(:column AS text)], to_jsonb(m.copy))
+          FROM jsonb_to_recordset(CAST(:moves AS jsonb)) AS m(unit text, source integer,
+                                                             copy integer)
+         WHERE h.table_name = :table AND h.image ->> 'unit' = m.unit
+           AND h.image ->> CAST(:column AS text) = CAST(m.source AS text)
+    """), {"table": table, "column": column, "moves": json.dumps(moves)})
