@@ -41,6 +41,7 @@ class VideoReference:
     data: bytes = field(repr=False)
     kind: ReferenceKind = "image"
     sound: bool = False
+    # Empty until the backend fits the bytes (prepare); once set, data is sent as it is.
     mime: str = ""
     seconds: float = 0.0
 
@@ -81,6 +82,8 @@ class VideoStart:
     job_id: str = ""
     reason: str = ""
     params: dict[str, Any] = field(default_factory=dict)
+    # The request may have reached the provider and be rendering, billed: it counts against the
+    # cap rather than let a retry spend again.
     uncertain: bool = False
 
 

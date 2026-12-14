@@ -278,6 +278,7 @@ class MiniMaxVideoBackend:
                  else f"references: {kinds.count('image')} image, {kinds.count('video')} "
                       f"video, {kinds.count('audio')} audio")
         self._count("started")
+        # The launch time lets poll stop a job that never finishes, after a restart as well.
         return VideoStart("started", job_id=f"{task_id}@{int(launched)}", params=params)
 
     async def launch(self, *, request: LaunchRequest) -> str:

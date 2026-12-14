@@ -109,9 +109,8 @@ VERDICTS: tuple[str, ...] = ("open", "confirmed", "refuted", "expired", "unknown
 #: One claim, prose, at most this long (45 §1).
 LINE_MAX_CHARS = 300
 
-#: Current lines per part (45 §2). Starting values, to be sized on what the
-#: shadow sessions produce (). For `guess` the count
-#: is lines whose prediction window is still open, whatever their state.
+#: Current lines per part (45 §2). Starting values, to be sized on what the shadow sessions produce
+#: (). For `guess` the count is lines whose prediction window is still open, whatever their state.
 CAPS: Mapping[str, int] = {"traits": 9, "guesses": 3}
 
 #: A trait unsupported this long is retired at the next session (45 §2).
@@ -327,7 +326,8 @@ NewLine = ProfileLine
 @dataclass(frozen=True, slots=True)
 class ProfileView:
     """Render account heads with authored identity lines. Those lines come from configuration
-    and carry no reasoning mode because the writer does not create them.
+    and carry no reasoning mode because the writer does not create them. The assembler drops a
+    line excluding a person the room lists before this view is built.
     """
 
     entity: str

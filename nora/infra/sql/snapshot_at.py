@@ -1,5 +1,6 @@
 """Reconstruct historical stores in a sandbox. Suppress target history capture because recording
-the copy would timestamp every restored row at the time of restore.
+the copy would timestamp every restored row at the time of restore. Source and target must be at
+the same migration: seed refuses a mismatch rather than copying into columns the source never had.
 """
 
 from __future__ import annotations

@@ -1,4 +1,7 @@
-"""Present social reads through one router so provider details stay outside model input."""
+"""Present social reads through one router so provider details stay outside model input.
+Each read is re-authorized against a frozen allowlist in the process that performs it, never the
+process running the model.
+"""
 
 from .bridge_client import OpenCliBridgeClient
 from .instagram_client import InstagramSocialClient

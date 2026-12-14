@@ -1,5 +1,6 @@
 """Graph contracts rely on source snapshots supplied by code because a model cannot attest to
-what the session saw. Keep evidence relations distinct.
+what the session saw. Keep evidence relations distinct. The unit is the read boundary, so an
+entity belongs to exactly one unit and never moves.
 """
 
 from __future__ import annotations

@@ -1,5 +1,6 @@
 """Control the room browser through CDP. Reuse snapshot references on marked screenshots so
-actions identify the same elements without guessing selectors or coordinates.
+actions identify the same elements without guessing selectors or coordinates. Refs live for one
+snapshot: an action on a ref the last snapshot did not give is refused. No credential path exists.
 """
 
 from __future__ import annotations

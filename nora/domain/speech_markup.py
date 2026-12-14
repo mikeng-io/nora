@@ -1,5 +1,6 @@
 """Validate MiniMax markup against the original spoken words because formatting must preserve
-what Nora said.
+what Nora said. A refused rewrite speaks normalise(text): her words with only the unreadable
+removed.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ FORMAT_OUTCOMES: tuple[str, ...] = get_args(FormatOutcome)
 #: Any `<#…#>` at all, valid or not, so a malformed one is SEEN rather than
 #: left in the text to be read aloud as punctuation.
 _ANY_PAUSE = re.compile(r"<#([^#<>]*)#>")
+#: Vendor pause: 0.01-99.99 s, at most two decimals, between pronounceable text, never consecutive.
 _PAUSE_VALUE = re.compile(r"[0-9]{1,2}(?:\.[0-9]{1,2})?")
 _TAG = re.compile(
     r"\((" + "|".join(sorted(map(re.escape, INTERJECTIONS))) + r")\)"

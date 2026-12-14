@@ -1,5 +1,6 @@
 """Declare how each table preserves system-time history so an as-of read can reconstruct state
-from retained versions and append-only records.
+from retained versions and append-only records. A trigger records every write path by
+construction; a history that missed one write site would be silently incomplete.
 """
 
 from __future__ import annotations

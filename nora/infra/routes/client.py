@@ -1,6 +1,6 @@
 """Resolve place names to internal waypoints for Google Routes, including future arrivals.
 Screen people upstream because only the tool layer has the roster. Keep coordinates out of
-answers.
+answers. Nothing here raises: every failure lands as ok, no_route or unavailable.
 """
 
 from __future__ import annotations
@@ -105,7 +105,8 @@ class RouteClient:
         local_places: Mapping[str, Place] | None = None,
     ) -> dict[str, Any]:
         """Resolve both endpoints without returning their coordinates. Separate unavailable
-        lookups from a confirmed absence of routes.
+        lookups from a confirmed absence of routes. A local_places hit skips Google's text
+        search, so that name never reaches Google.
         """
         chosen = str(mode or "").strip().upper()
         if chosen not in _MODES:

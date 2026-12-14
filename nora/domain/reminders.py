@@ -324,6 +324,7 @@ def normalise_reminder(reminder: Reminder) -> Reminder:
 
 def _add_months(day: date, months: int) -> date:
     """Clamp to month end so short months still get an occurrence."""
+    # Safe only because callers step from the series anchor, never the previous occurrence.
     total = (day.year * 12 + day.month - 1) + months
     year, month = divmod(total, 12)
     month += 1
@@ -439,7 +440,8 @@ class ReminderStore(Protocol):
         arbitration_rooms: Sequence[tuple[str, str]] = (),
     ) -> None:
         """Insert all destinations atomically because a refused batch must leave no orphaned
-        reminders.
+        reminders. arbitration_key takes a transaction-scoped advisory lock so check-and-insert
+        cannot interleave across processes; None skips the lock.
         """
         ...
 
@@ -459,7 +461,9 @@ class ReminderStore(Protocol):
         """
         ...
     async def due(self, *, now: datetime, limit: int) -> Sequence[Reminder]:
-        """Select pending rows eligible by tick with an aware clock and positive batch size."""
+        """Select pending rows eligible by tick with an aware clock and positive batch size.
+        Order by due_at then id: due_at alone leaves ties to physical order, so with a limit
+        the batch membership would be unspecified."""
         ...
 
     async def pending_for(self, conversation_id: str) -> Sequence[Reminder]:
@@ -498,7 +502,8 @@ class ReminderStore(Protocol):
 
     async def claim(self, reminder_id: UUID, *, now: datetime) -> bool:
         """Claim and create the successor atomically before delivery because a crash mid-turn
-        would otherwise end the series. False leaves both row and series untouched.
+        would otherwise end the series. False leaves both row and series untouched. The state
+        predicate is in the statement so a cancel landing after due() wins.
         """
         ...
 

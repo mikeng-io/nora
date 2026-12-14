@@ -164,7 +164,7 @@ class VoiceControllerHub:
 
     def drop(self, guild_id: str) -> None:
         """Drop the local session without sending exit when the controller already lost the
-        connection.
+        connection. Named drop, not clear: clear is a store method the store-caller gate resolves.
         """
         self._sessions.pop(guild_id, None)
         self._channels.pop(guild_id, None)
@@ -256,7 +256,8 @@ class VoiceControllerHub:
                 await self.join(guild_id, channel_id)
             except VoiceControllerNoConnection:
                 # Treat a missing guild connection as ordinary cold startup because one
-                # controller serves multiple guilds.
+                # controller serves multiple guilds. INFO, not WARNING: a warning on every
+                # boot is one people learn to scroll past.
                 log.info(
                     "boot voice adoption for guild %s: the controller holds no "
                     "connection for it — nothing to adopt", guild_id,

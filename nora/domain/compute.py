@@ -52,6 +52,7 @@ class ComputeJob:
     result_url: str | None
     result_summary: str | None
     error: str | None
+    # SHA-256 of task/context as sent, computed once by the producer, never by a backend.
     task_sha256: str
     context_sha256: str
     # Which backend owns the row: the poller resolves `ComputeBackend` by it.

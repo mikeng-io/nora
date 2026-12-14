@@ -1,6 +1,7 @@
 """Strands can silently discard reasoning on continuations. Count calls after the first in the
 turn, including a draft invocation on the same agent. Rendered assistant history carries no
-reasoning, so counting the first call would dilute the rate.
+reasoning, so counting the first call would dilute the rate. Rows are written only when
+continuation_calls > 0; reasoning_effort is read off the provider's config at call time.
 """
 
 from __future__ import annotations
@@ -59,7 +60,9 @@ class ReasoningStripObservation:
 
     id: UUID
     path: str
+    # The OmniRoute alias: a combo repointed upstream reads the same on both sides.
     model: str
+    # At "none" nothing can be stripped, so strip_calls 0 there means impossible, not fine.
     reasoning_effort: str
     tag_id: str | None
     model_calls: int

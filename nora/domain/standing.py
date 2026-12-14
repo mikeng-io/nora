@@ -20,8 +20,7 @@ DEFAULT_STANDING_MAX_CHARS = 1200
 #: number: a number asserted in two places without a cross-check drifts.
 DEFAULT_STANDING_STORE_TIMEOUT_SECONDS = 5.0
 
-#: Budget a timeout for each store await. Share the count here so configuration need not import
-#: engagement.
+#: Retired; no reader.
 STANDING_STORE_CALLS_PER_FOLD = 4
 
 #: Begin or claim, assemble, remember, admit, and settle or retain unresolved IDs.
@@ -31,7 +30,7 @@ GRAPH_DEBRIEF_STORE_CALLS = 5
 WORKING_SET_CEILING_ITEMS = 20
 
 #: Count bytes because PostgreSQL checks the encoded JSON text and multibyte characters vary in
-#: size.
+#: size. A close, not exact, match to PostgreSQL's re-serialisation: enough for a typo backstop.
 WORKING_SET_CEILING_BYTES = 2400
 
 #: Filter expired items before rendering because stale findings should disappear even without a
@@ -53,6 +52,7 @@ class WorkingSetItem:
 
     what: str
     source: str
+    # Epoch ms, the same clock `Standing.updated_at` uses.
     found_at: int
     bears_on: str | None = None
 
@@ -128,7 +128,7 @@ class Standing:
     # An empty tuple covers rows without findings. Keep defaulted fields after required ones.
     working_set: tuple[WorkingSetItem, ...] = ()
     # Derive disclosure boundaries from citations in storage because the model cannot grant
-    # visibility.
+    # visibility. compare=False keeps equality about content; a hand-built row is fail-closed.
     lineage: Lineage = field(default=Lineage(), compare=False)
     exclude_persons: tuple[str, ...] = field(default=(), compare=False)
     # None marks an unrevised optional section. Validate before construction so omitted and

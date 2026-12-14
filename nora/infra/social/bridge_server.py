@@ -49,8 +49,8 @@ OPENCLI_WRITE_VERBS = frozenset({
     "connect", "safe-send", "salesnav-message",
 })
 
-# Omit the thread limit because OpenCLI interprets it as thread length rather than the requested
-# number of posts.
+# Commands that accept `--limit` (OpenCLI 1.8.7). Omit the thread limit because OpenCLI
+# interprets it as thread length rather than the requested number of posts.
 _LIMIT_COMMANDS = frozenset({
     ("twitter", "tweets"),
     ("twitter", "search"),
@@ -205,6 +205,7 @@ class SocialBridge:
         *,
         opencli_bin: str = "opencli",
         opencli_profile: str = "nora",
+        # OpenCLI's own browser-command timeout is 60 s; 75 leaves it room to answer.
         timeout_seconds: float = 75.0,
         runner: Runner | None = None,
     ) -> None:

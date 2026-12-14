@@ -1,5 +1,6 @@
 """Keep public comment posting separate from social reading because read-only clients must never
-acquire publishing authority.
+acquire publishing authority. Read every failure by the envelope's code, never the status alone:
+one status covers several refusals, and a status-only read would retry a checkpoint.
 """
 
 from __future__ import annotations

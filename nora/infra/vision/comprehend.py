@@ -169,6 +169,8 @@ class MediaComprehender:
         when nothing more specific applies."""
         return self._models.get("image", "")
 
+    # No per-instance read state: reads run concurrently on this shared object, so a read's
+    # result travels on MediaDescription.provenance and one read cannot reset another.
     async def describe(
         self, *, data: bytes, media_type: str, label: str = "", context: str = "",
     ) -> MediaDescription:

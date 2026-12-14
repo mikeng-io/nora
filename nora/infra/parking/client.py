@@ -1,5 +1,5 @@
 """Cache the Hong Kong car park index locally and resolve a single venue so model input stays
-bounded.
+bounded. Nothing here raises: a failure is None, never a fabricated number.
 """
 
 from __future__ import annotations

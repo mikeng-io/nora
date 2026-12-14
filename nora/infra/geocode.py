@@ -1,5 +1,5 @@
-"""Resolve coordinates to human-readable places without interrupting collection. None means no
-usable address.
+"""Resolve a coordinate to a bilingual place name for `place_read` and the place backfill.
+None means no usable address; a provider failure also returns None.
 """
 
 from __future__ import annotations
@@ -82,7 +82,7 @@ class CachingBilingualGeocoder:
         # not pin a coordinate to "no address" for the life of the process.
         self._cache: dict[tuple[float, float], str] = {}
         # The durable half: survives a restart, where the dict above does not.
-        # Optional — `location_read` wires it; without it the cache is in-memory only.
+        # Optional: without it, `address_for` caches in memory only.
         self._store = cache_store
         self._area_screen = area_screen
 
@@ -158,7 +158,7 @@ class GoogleGeocoder(CachingBilingualGeocoder):
         self._timeout_seconds = timeout_seconds
 
     async def _fetch(self, lat: float, lng: float, language: str) -> Geocoded | None:
-        """Request zh-HK for Chinese and return None on failure so collection continues."""
+        """Request zh-HK for Chinese and return None on failure so the caller's read continues."""
         # Screen embedded Plus Codes locally because provider result filters can miss them
         # inside premises.
         payload = await self._get({
@@ -211,8 +211,8 @@ class GoogleGeocoder(CachingBilingualGeocoder):
                     log.warning("geocode did not return JSON")
                     return None
         except Exception as exc:  # noqa: BLE001
-            # Catch transport and decoding failures because an optional address must not
-            # interrupt the collector.
+            # Catch transport and decoding failures because an optional address must not fail
+            # the caller's read.
             log.warning("geocode unreachable: %s", exc)
             return None
 

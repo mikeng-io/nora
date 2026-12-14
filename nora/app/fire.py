@@ -128,9 +128,11 @@ FAILED_ERROR = "failed_error"
 # Participation can decline the floor. Separate its doctrine and failure budget from
 # required deliveries.
 PARTICIPATION_AUDIENCE = audience_names.PARTICIPATION
+# Chosen silence is a healthy outcome: counted as participation silence, never a silent failure.
 SILENT = "silent"
 
-# Check pending and firing actions alongside recorded decisions before acting.
+# Check pending and firing actions alongside recorded decisions before acting. Any of them
+# unread withholds the act; the rest of the view only degrades the prompt.
 _REQUIRED_ACTION_SOURCES = ("acts", "turns", "sends")
 
 # Keep proactive decisions separate because a due intention can be declined.
@@ -166,7 +168,8 @@ def compute_occasion(
     *, checkpoint: str = "", kept_files: tuple[str, ...] = (), kept: MediaBlob | None = None,
 ) -> Event:
     """Supply the task and result summary for composition. Only verified document
-    readbacks grant links. Treat unread documents as missing."""
+    readbacks grant links. Treat unread documents as missing. A clip result is attached,
+    never sent as its provider link, which expires."""
     if readback is None:
         readback = DocumentReadBack(missing=tuple(result.document_ids))
     attachments: tuple[OutboundAttachment, ...] = ()
@@ -205,7 +208,8 @@ def relay_occasion(
     *, destination: Any, requester: PersonRef, text: str, from_platform: str,
 ) -> Event:
     """Carry a requested message to a different room under the destination's
-    delivery guards."""
+    delivery guards. Never call `adapter.send` directly: that would bypass the
+    leak scan, egress scan and audit-first write."""
     return Event(
         platform=destination.platform,
         conversation_id=destination.primary_id,
@@ -261,6 +265,7 @@ def _mirror_window(d: Determination) -> str:
         d.window, style=_MIRROR_STYLE,
         speaker=lambda r: r.sender_name or "",
         body=lambda r: (r.body or "")[:WINDOW_BODY_CHARS],
+        # Clipped before rendering; under markup=True escaping could expand 120 `&` to 600 chars.
         markup=False,
     )
 
@@ -320,11 +325,9 @@ class FirePath:
         self._shared_reader = shared
         self._computer = computer
         self._documents = documents
-        # Bound storage waits because the heartbeat holds the conversation slot
-        # throughout the turn.
+        # Bound storage waits because the heartbeat holds the conversation slot throughout the turn.
         self._standing_store_timeout_seconds = standing_store_timeout_seconds
-        # Apply the tag path's lineage policy so a different occasion cannot widen
-        # disclosure.
+        # Apply the tag path's lineage policy so a different occasion cannot widen disclosure.
         self._policy = policy
         self._lineage = lineage
         self._persons = persons
@@ -333,8 +336,7 @@ class FirePath:
         self._records = records
         # Without a quote resolver, keep the plain transcript window.
         self._quote_window = quote_window
-        # Join media on fire turns too so the same transcript renders consistently
-        # across occasions.
+        # Join media on fire turns too so the same transcript renders consistently across occasions.
         self._media_join = media_join
         self._doctrine_store = doctrine_store
         self._metrics = metrics
@@ -360,8 +362,7 @@ class FirePath:
         # a human is staring at a group chat — is the wrong bound here.
         self._timeout_seconds = timeout_seconds
         self._clock = clock
-        # An unwired roster means membership is unavailable, never that the room is
-        # empty.
+        # An unwired roster means membership is unavailable, never that the room is empty.
         self._rosters: Mapping[str, RosterSource] = rosters or {}
         self._profile_self_ids = self_ids
         # The link-preview fetcher, `None` unless `[preview].enabled` — see the
@@ -373,16 +374,14 @@ class FirePath:
         self._tool_call_log_store = tool_call_log_store
         # Without a store, reasoning removal has no durable record.
         self._reasoning_strip_store = reasoning_strip_store
-        # Participation needs automatic tool choice so declining the floor remains
-        # possible.
+        # Participation needs automatic tool choice so declining the floor remains possible.
         self._participation_runner = participation_runner
         # Proactive acts may also decline a stale intention.
         self._proactive_runner = proactive_runner
         # A configured mirror holds participation sends out of the live room.
         self._shadow_channel = shadow_channel
         self._shadow_platform = shadow_platform
-        # Gate decisions and participation drafts can require different operator
-        # channels.
+        # Gate decisions and participation drafts can require different operator channels.
         self._decisions = decisions
         # Apply the same presence disclosure policy to every occasion.
         self._presence = presence
@@ -594,9 +593,8 @@ class FirePath:
                    "nora.platform": occasion.platform,
                    "nora.conversation_id": occasion.conversation_id,
                    "nora.occasion": occasion.kind,
-                   # Meaningful only for participation, and False elsewhere
-                   # rather than absent — an attribute that appears on some
-                   # roots and not others cannot be filtered on.
+                   # Meaningful only for participation, and False elsewhere rather than absent — an
+                   # attribute that appears on some roots and not others cannot be filtered on.
                    "nora.shadow": (
                        occasion.kind == "participation"
                        and self._shadow_channel is not None
@@ -660,7 +658,8 @@ class FirePath:
             identity = await bound_adapter.resolve_identity()
             self_ids = frozenset(getattr(identity, "aliases", ()))
             # Replace mention placeholders with names before the transcript reaches the
-            # model.
+            # model: here, not at ingest (the audit stores what arrived) and not in the
+            # prefill (which may not import nora.platform).
             ctx = await MentionRenderer(
                 display_name=self._display_name, access=self._access,
                 self_ids=self_ids, metrics=self._metrics,
@@ -711,8 +710,7 @@ class FirePath:
                 lookups=(
                     self._registry.lookup_tools() if participation else None
                 ),
-                # Route fire messages through the same outbound decoration as direct
-                # replies.
+                # Route fire messages through the same outbound decoration as direct replies.
                 composer=OutboundComposer(
                     platform=occasion.platform, conversation_id=occasion.conversation_id,
                     metrics=self._metrics, access=self._access,
@@ -749,8 +747,7 @@ class FirePath:
                 question=render_file_links(ctx.message.body),
                 context_window=self._context_window,
                 metrics=self._metrics,
-                # The shown window; verbatim attribution reads recorded history
-                # through the graph.
+                # The shown window; verbatim attribution reads recorded history through the graph.
                 transcript=ctx.transcript,
                 # The one thing that tells a tool this turn was not a tag.
                 fire_turn=True,
@@ -758,11 +755,11 @@ class FirePath:
                 # onward (8765_44837).
                 relay_turn=occasion.kind == "relay",
                 location_trusted=fire_convo.location if fire_convo is not None else False,
-                # Share earned links with the deliverer so it can restore omitted
-                # references.
+                # Share earned links with the deliverer so it can restore omitted references.
                 links=handle.links,
             )
-            # Seed the carrier only with verified document URLs supplied to this turn.
+            # Seed the carrier only with verified document URLs supplied to this turn,
+            # after the surface is built: building the tools arms the carrier.
             for url in occasion.document_urls:
                 handle.links.mint_document(url, published=False)
             for url in occasion.attached_urls:
@@ -801,7 +798,8 @@ class FirePath:
                     return failure
                 if participation:
                     # Distinguish a genuine decline from a drafted message held at
-                    # delivery.
+                    # delivery. The length goes to INFO without putting group speech in
+                    # the log; the prose itself is DEBUG.
                     if final_text.strip():
                         log.info(
                             "participation turn declined the floor holding %d "
@@ -812,8 +810,7 @@ class FirePath:
                             "unrouted participation prose (tag=%s): %s",
                             ctx.tag_id, final_text,
                         )
-                    # A completed participation turn may intentionally leave the room
-                    # silent.
+                    # A completed participation turn may intentionally leave the room silent.
                     await self._determined(
                         occasion, ctx, doctrine, verdict="silent",
                         texts=handle.deliverer.held_texts or (
@@ -841,7 +838,8 @@ class FirePath:
                     return SILENT
                 return FAILED_ERROR
 
-            # Record the successful delivery even when later invocation work fails.
+            # A delivered reply implies a successful invocation; without this touch, a
+            # process whose only recent speech was a reminder reports a stale LLM on /health.
             if self._llm_state is not None:
                 self._llm_state.last_success_at = time.time()
             if proactive:
@@ -940,9 +938,8 @@ class FirePath:
                 )
             runner = self._participation_runner
         if proactive:
-            # Same shape, same reason, its own parameter: a
-            # proactive act turn must be able to end in silence, and the tag
-            # runner's `required` pin would demand a send.
+            # Same shape, same reason, its own parameter: a proactive act turn must be able to end
+            # in silence, and the tag runner's `required` pin would demand a send.
             if self._proactive_runner is None:
                 raise RuntimeError(
                     "a proactive occasion arrived but no proactive_runner is "
@@ -997,7 +994,8 @@ class FirePath:
             self._metrics.inc(
                 "nora_llm_stop_reason_total", reason=stop_reason, audience=audience,
             )
-        # Recover eligible completed prose before counting a missing send.
+        # Recover eligible completed prose before counting a missing send. Never on
+        # participation: prose under auto tool choice is the model declining the floor.
         if (
             not participation
             # NEVER on the proactive occasion either, for the same reason:
@@ -1106,6 +1104,7 @@ class FirePath:
         )
         if writer is None:
             return
+        # The disposition label, never her words, so the row can reach a gate call without egress.
         await self._decisions.record(
             writer=writer, platform=occasion.platform,
             conversation_id=occasion.conversation_id,
@@ -1189,6 +1188,7 @@ def _synthetic_message(
         conversation_type=occasion.conversation_type,
         sender_id="",
         sender_name=ref.name if ref is not None else occasion.speaker,
+        # 0, not None, because the field is int.
         timestamp=0,
         body=occasion.body,
         raw={},

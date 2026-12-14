@@ -1,5 +1,6 @@
 """Send Google Maps requests with explicit field masks because a wildcard bills for unrendered
-data such as geometry and step instructions.
+data such as geometry and step instructions. A request without a mask is refused. The key
+travels in a header, never in the body or the URL.
 """
 
 from __future__ import annotations

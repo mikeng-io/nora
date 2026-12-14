@@ -163,7 +163,8 @@ async def reaction_states(
     conn: Any, message_ids: Sequence[int], *, before_ms: int | None = None,
 ) -> dict[int, RowReactions]:
     """Fold both reaction sources across the entire message window in one statement so all
-    targets share a database snapshot.
+    targets share a database snapshot. Order the merge by the database's commit stamps, never
+    a source clock.
     """
     if not message_ids:
         return {}
@@ -262,8 +263,7 @@ async def reaction_states(
             .outerjoin(
                 obs_meta, meta.c.message_id == obs_meta.c.mid, full=True)
         ),
-        # Bounded latest-per-key legacy tuples, each carrying its commit
-        # clock for the merge.
+        # Bounded latest-per-key legacy tuples, each carrying its commit clock for the merge.
         sa.select(
             sa.literal("s"), bounded.c.message_id,
             bounded.c.id, bounded.c.ts, bounded.c.at,
@@ -452,6 +452,7 @@ class SqlRecordStore:
             MESSAGES.c.conversation_id == conversation_id,
             MESSAGES.c.ts >= since_ts,
             MESSAGES.c.is_nora == 0,
+            # NULL, never [], means Nora holds nothing for this row.
             MESSAGES.c.media_json.is_not(None),
         ]
         if as_of_ms is not None:
@@ -913,8 +914,7 @@ class SqlRecordStore:
         """
         stmt = sa.select(
             sa.func.count().filter(MESSAGES.c.ts >= since_ts).label("recent"),
-            # Count resolved people across accounts. Use sender ids only when identity is
-            # unknown.
+            # Count resolved people across accounts. Use sender ids only when identity is unknown.
             sa.func.count(sa.distinct(
                 sa.func.coalesce(MESSAGES.c.person_id, MESSAGES.c.sender_id)
             )).filter(MESSAGES.c.ts >= since_ts).label("speakers"),

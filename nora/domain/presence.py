@@ -70,6 +70,7 @@ class PresenceFix:
     is_driving: bool | None = None
     battery: float | None = None
     address: str | None = None
+    # Life360's -1 "unknown" is already None here, so a value is a real speed.
     speed_kmh: float | None = None
 
 

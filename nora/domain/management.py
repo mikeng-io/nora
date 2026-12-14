@@ -644,7 +644,8 @@ def _cross_check(op: Operation) -> None:
 @dataclass(frozen=True)
 class Operation:
     """Reuse the recorded result for an identical operation id and effect. A different effect
-    under that id is a conflict.
+    under that id is a conflict. Revisions are copied read-only and payloads frozen, so mutating
+    the caller's structures afterwards cannot change what was validated.
     """
 
     operation_id: str

@@ -87,6 +87,7 @@ def _derived(table: str, *, per_row: bool) -> list[Any]:
                   server_default=sa.text(f"'{shape_empty}'::jsonb")),
         sa.Column("exclude_persons", pg.ARRAY(sa.Text), nullable=False,
                   server_default=sa.text("'{}'")),
+        # Epoch ms, the clock of the neighbouring written_at/updated_at columns.
         sa.Column("as_of", sa.BigInteger, nullable=True),
         sa.CheckConstraint(
             "reasoning is null or reasoning in "
@@ -133,18 +134,17 @@ MESSAGES = sa.Table(
     # Keep the attachment list on the message so pruning removes both. NULL means no
     # bytes held, including failed copies. The body preserves missing attachments.
     sa.Column("media_json", sa.Text),
-    # Capture recognized provider handles at ingest so later reads need not reinterpret
-    # the body.
+    # Capture recognized provider handles at ingest so later reads need not reinterpret the body.
     sa.Column("external_files_json", sa.Text),
     # Preserve the platform handle for edits, quotes and reactions. Signal uses author
     # and timestamp instead.
     sa.Column("platform_message_id", sa.Text),
     # A single send can produce multiple independently addressable posts.
     sa.Column("platform_message_ids_json", pg.JSONB),
-    # Retain sorted platform IDs so unresolved mentions remain attributable.
+    # Retain sorted platform IDs so unresolved mentions remain attributable. NULL on a row
+    # stored before the column existed.
     sa.Column("mentions_json", sa.Text),
-    # Freeze resolved people separately because identity mappings can change after
-    # ingest.
+    # Freeze resolved people separately because identity mappings can change after ingest.
     sa.Column("mention_persons_json", sa.Text),
     # Epoch milliseconds of first withdrawal. Keep the row for history while excluding
     # it from visible reads.
@@ -198,8 +198,7 @@ IDX_MESSAGE_EDIT_MESSAGE_TS = sa.Index(
     "idx_message_edit_message_ts", MESSAGE_EDIT.c.message_id, MESSAGE_EDIT.c.ts,
 )
 
-# Store reactions and deletions as events so later changes cannot leak into earlier
-# windows.
+# Store reactions and deletions as events so later changes cannot leak into earlier windows.
 MESSAGE_REACTION = sa.Table(
     "message_reaction",
     METADATA,
@@ -310,20 +309,19 @@ PRESENCE_PLACES = sa.Table(
     sa.Column("lat", sa.Float),
     sa.Column("lng", sa.Float),
     sa.Column("radius_m", sa.Float),
-    # Life360 wire address (address1/address2 joined) — falls back to null,
-    # never fabricated.
+    # Life360 wire address (address1/address2 joined) — falls back to null, never fabricated.
     sa.Column("address", sa.Text),
     # Epoch MILLISECONDS: when Nora last saw this place on the wire.
     sa.Column("updated_ms", sa.BigInteger, nullable=False),
 )
 
 
-# Track derivation progress separately so rebuilding stays and places never mutates
-# source fixes.
+# Track derivation progress separately so rebuilding stays and places never mutates source fixes.
 PRESENCE_STAYS = sa.Table(
     "presence_stays",
     METADATA,
     sa.Column("id", sa.Integer, sa.Identity(always=False), primary_key=True),
+    # The stable key: person_id is mutable (a rename splits one person) and is kept as observed.
     sa.Column("subject_id", sa.Text, nullable=False),
     sa.Column("person_id", sa.Text, nullable=False),
     sa.Column("circle_id", sa.Text, nullable=False),
@@ -334,9 +332,8 @@ PRESENCE_STAYS = sa.Table(
     sa.Column("radius_m", sa.Float, nullable=False),
     sa.Column("fix_count", sa.Integer, nullable=False),
     sa.Column("place_id", sa.Integer, nullable=True),
-    # The mode Life360 address of the stay's fixes (`Stay.address`), kept so a
-    # place's name is a function of its stays, not of the one cycle that saw
-    # their fixes.
+    # The mode Life360 address of the stay's fixes (`Stay.address`), kept so a place's name is a
+    # function of its stays, not of the one cycle that saw their fixes.
     sa.Column("address", sa.Text, nullable=True),
     # The build that computed this row, the lineage it rests on (one person's
     # fixes, `[["presence", <subject>, null]]`) and system time.
@@ -382,14 +379,14 @@ IDX_PRESENCE_DERIVED_PLACES_SUBJECT_KIND = sa.Index(
     PRESENCE_DERIVED_PLACES.c.source_kind,
 )
 
-# Key occupancy and rhythm by derived place so observations share a stable spatial
-# identity.
+# Key occupancy and rhythm by derived place so observations share a stable spatial identity.
 PRESENCE_OCCUPANCY = sa.Table(
     "presence_occupancy",
     METADATA,
     sa.Column("id", sa.Integer, sa.Identity(always=False), primary_key=True),
     sa.Column("subject_id", sa.Text, nullable=False),
     sa.Column("place_id", sa.Integer, nullable=False),
+    # 0..167, Monday 00:00 local = 0; Asia/Hong_Kong has no DST, so a flat day step is safe.
     sa.Column("hour_of_week", sa.Integer, nullable=False),
     sa.Column("dwell_ms", sa.BigInteger, nullable=False, server_default=sa.text("0")),
     sa.Column("updated_ts", sa.BigInteger, nullable=False),
@@ -411,9 +408,8 @@ PRESENCE_PLACE_RHYTHM = sa.Table(
     METADATA,
     sa.Column("subject_id", sa.Text, primary_key=True),
     sa.Column("place_id", sa.Integer, primary_key=True),
-    # Circular mean, LOCAL time-of-day in minutes (0..1439.999) — an
-    # arithmetic mean of 23:50 and 00:10 is nonsense (12:00); the circular
-    # mean of those two is correctly ~00:00.
+    # Circular mean, LOCAL time-of-day in minutes (0..1439.999) — an arithmetic mean of 23:50 and
+    # 00:10 is nonsense (12:00); the circular mean of those two is correctly ~00:00.
     sa.Column("mean_arrival_minute", sa.Float, nullable=True),
     sa.Column("mean_departure_minute", sa.Float, nullable=True),
     sa.Column("duration_median_ms", sa.BigInteger, nullable=True),
@@ -439,8 +435,8 @@ PRESENCE_TRIPS = sa.Table(
     sa.Column("distance_m", sa.Float, nullable=False),
     sa.Column("avg_speed_kmh", sa.Float, nullable=False),
     sa.Column("fix_count", sa.Integer, nullable=False),
-    # Preserve the trip's own road sequence because a corridor representative can
-    # change.
+    # The trip's own road sequence, so an unlinked trip is re-clustered against later trips and a
+    # corridor can accumulate. [] means no address; NULL only on a row from before 0020.
     sa.Column("sequence", pg.JSONB, nullable=True),
     # NULL marks an unclustered trip eligible for a later pass.
     sa.Column("corridor_id", sa.Integer, nullable=True),
@@ -527,8 +523,7 @@ ANALYTICS_WATERMARK = sa.Table(
 
 # --- the Rollup as versioned builds (migration 0071) -----------------------------
 
-# Identify a rollup build by code and parameters so separate derivations remain
-# distinguishable.
+# Identify a rollup build by code and parameters so separate derivations remain distinguishable.
 ROLLUP_BUILD = sa.Table(
     "rollup_build",
     METADATA,
@@ -723,7 +718,8 @@ IDX_ROLLUP_RESPONSE_KEY = sa.Index(
     ROLLUP_RESPONSE.c.build_id, ROLLUP_RESPONSE.c.unit, ROLLUP_RESPONSE.c.message_id,
 )
 
-# Persist geocoding results across restarts to avoid repeating provider calls.
+# Persist geocoding results across restarts to avoid repeating provider calls. Keyed on the
+# ~11 m rounding the in-process cache uses, so a persisted row and a cache hit agree.
 GEOCODE_CACHE = sa.Table(
     "geocode_cache",
     METADATA,
@@ -751,6 +747,7 @@ REMINDERS = sa.Table(
     sa.Column("conversation_id", sa.Text, nullable=False),
     sa.Column("conversation_type", sa.Text, nullable=False),
     sa.Column("text", sa.Text, nullable=False),
+    # timestamptz, not epoch ms: these are compared against an aware clock in SQL.
     sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("due_at", sa.DateTime(timezone=True), nullable=False),
     # Round up to the first eligible minute tick to prevent early delivery.
@@ -804,8 +801,7 @@ REMINDERS = sa.Table(
         "recurrence IN ('none','minutely','hourly','daily','weekly','monthly','yearly')",
         name="ck_reminders_recurrence_kind",
     ),
-    # Reject partial recurrence rules because the domain can only construct a complete
-    # series.
+    # Reject partial recurrence rules because the domain can only construct a complete series.
     sa.CheckConstraint(
         "(recurrence = 'none' AND recurrence_tz IS NULL "
         "AND recurrence_count IS NULL AND recurrence_until IS NULL "
@@ -825,8 +821,7 @@ REMINDERS = sa.Table(
 # Preserve due-time order for listing pending reminders.
 IDX_REMINDERS_DUE = sa.Index("idx_reminders_due", REMINDERS.c.state, REMINDERS.c.due_at)
 
-# The heartbeat scans a pending prefix by tick. Listings still need exact due-time
-# order.
+# The heartbeat scans a pending prefix by tick. Listings still need exact due-time order.
 IDX_REMINDERS_DUE_TICK = sa.Index(
     "idx_reminders_due_tick", REMINDERS.c.state, REMINDERS.c.due_tick
 )
@@ -943,9 +938,8 @@ COMPUTE_JOBS = sa.Table(
 COMPUTE_JOBS_STATE_IDX = sa.Index("idx_compute_jobs_state", COMPUTE_JOBS.c.state)
 
 
-# `tool_call_log` — one row per successful call to a `cacheable=True` tool,
-# scoped to one conversation and read back only
-# by `recall_lookups`, itself scoped to the same conversation.
+# `tool_call_log` — one row per successful call to a `cacheable=True` tool, scoped to one
+# conversation and read back only by `recall_lookups`, itself scoped to the same conversation.
 TOOL_CALL_LOG = sa.Table(
     "tool_call_log",
     METADATA,
@@ -970,7 +964,7 @@ IDX_TOOL_CALL_LOG_CONV_TS = sa.Index(
 
 
 # Scope cached pages to the conversation so another room cannot inherit fetched
-# content.
+# content. A page's words are a stranger's: they never index into memory or documents.
 FETCHED_PAGES = sa.Table(
     "fetched_pages",
     METADATA,
@@ -986,7 +980,8 @@ FETCHED_PAGES = sa.Table(
 )
 
 
-# Map native sticker IDs to stored bytes to skip repeat downloads.
+# Map native sticker IDs to stored bytes to skip repeat downloads. The raw fetch_token is
+# stored: a pack id is not a person identifier, and it never leaves this table.
 STICKER_INDEX = sa.Table(
     "sticker_index",
     METADATA,
@@ -1067,8 +1062,7 @@ DREAM_SCHEDULE_STATE = sa.Table(
               server_default=sa.text("now()")),
 )
 
-# Append evidence so lexicon scores can be recomputed independently of transcript
-# retention.
+# Append evidence so lexicon scores can be recomputed independently of transcript retention.
 LANGUAGE_OBSERVATION = sa.Table(
     "language_observation",
     METADATA,
@@ -1091,8 +1085,7 @@ LANGUAGE_OBSERVATION = sa.Table(
     # readings across models.
     sa.Column("model", sa.Text),
     sa.UniqueConstraint("message_id", "canonical_form", "sense"),
-    # Validate the digest at storage so malformed provenance cannot pass as a genuine
-    # hash.
+    # Validate the digest at storage so malformed provenance cannot pass as a genuine hash.
     sa.CheckConstraint(
         "instruction_sha256 IS NULL OR instruction_sha256 ~ '^[0-9a-f]{64}$'",
         name="language_observation_instruction_sha256_check",
@@ -1128,8 +1121,7 @@ ROOM_LEXEME = sa.Table(
     sa.Column("examples", pg.JSONB, nullable=False, server_default=sa.text("'[]'::jsonb")),
     # SQL consolidation inherits instruction provenance from evidence.
     sa.Column("instruction_sha256", sa.Text),
-    # Inherit the model from the same ranked row as the digest to avoid inventing a
-    # pairing.
+    # Inherit the model from the same ranked row as the digest to avoid inventing a pairing.
     sa.Column("model", sa.Text),
     # A single correction can challenge both a lexeme and a fact.
     sa.Column("disputed_at", sa.BigInteger),
@@ -1171,8 +1163,7 @@ EXCHANGE_OBSERVATION = sa.Table(
     # PROVENANCE — see `LANGUAGE_OBSERVATION.instruction_sha256` for the
     # nullable/default argument; identical here.
     sa.Column("instruction_sha256", sa.Text),
-    # Keep the model with the evidence it interpreted, independent of other
-    # consolidators.
+    # Keep the model with the evidence it interpreted, independent of other consolidators.
     sa.Column("model", sa.Text),
     sa.UniqueConstraint("scope_id", "act", "message_ids"),
     sa.CheckConstraint(
@@ -1214,8 +1205,7 @@ ROOM_EXCHANGE = sa.Table(
     # PROVENANCE, INHERITED from the newest `exchange_observation` in the
     # group — see `ROOM_LEXEME.instruction_sha256` for the argument.
     sa.Column("instruction_sha256", sa.Text),
-    # INHERITED from the same newest observation the digest comes from — see
-    # `ROOM_LEXEME.model`.
+    # INHERITED from the same newest observation the digest comes from — see `ROOM_LEXEME.model`.
     sa.Column("model", sa.Text),
     sa.CheckConstraint(
         "act IN " + str(_EXCHANGE_ACTS), name="room_exchange_act_check"
@@ -1253,7 +1243,8 @@ IDX_MESSAGES_DREAM_LAG = sa.Index(
     postgresql_where=MESSAGES.c.is_nora == 0,
 )
 
-# Resolve the venue once so all participants see the same location.
+# Resolve the venue once so all participants see the same location. Raw lat/lng and open_now
+# are deliberately absent (`nora.domain.gatherings`).
 _EVENT_LIFECYCLE = (
     "staged", "proposed", "confirmed", "happened", "cancelled", "lapsed", "evicted",
 )
@@ -1343,8 +1334,7 @@ IDX_EVENTS_CONVERSATION = sa.Index(
 
 IDX_EVENTS_UNIT = sa.Index("idx_events_unit", EVENTS.c.unit_id, EVENTS.c.status)
 
-# The append-only chain is authoritative. The mutable event head supports
-# compare-and-swap.
+# The append-only chain is authoritative. The mutable event head supports compare-and-swap.
 EVENT_REVISION = sa.Table(
     "event_revision",
     METADATA,
@@ -1515,9 +1505,8 @@ FACT = sa.Table(
     sa.Column("unit", sa.Text, nullable=False),
     sa.Column("subject_id", sa.Text, nullable=False),
     sa.Column("predicate", sa.Text, nullable=False),
-    # An additive, nullable resolution pointer to `fact_entity` (migration
-    # 0039): the FK is what makes it a reference rather than a second free-text
-    # column wearing an id's name.
+    # An additive, nullable resolution pointer to `fact_entity` (migration 0039): the FK is what
+    # makes it a reference rather than a second free-text column wearing an id's name.
     sa.Column(
         "object_entity_id",
         pg.UUID(as_uuid=False),
@@ -1550,9 +1539,8 @@ FACT = sa.Table(
               server_default=sa.text("'tentative'")),
     # Mark disputes without suppressing the underlying evidence.
     sa.Column("disputed_at", sa.BigInteger),
-    # The person_id of whoever disputed it. NULLABLE because an unmapped
-    # sender has no person_id at ingest and a sentinel would be one that
-    # compares equal to nobody.
+    # The person_id of whoever disputed it. NULLABLE because an unmapped sender has no person_id at
+    # ingest and a sentinel would be one that compares equal to nobody.
     sa.Column("disputed_by", sa.Text),
     # What they actually claimed. SCREENED before it is stored: it is
     # model-adjacent free text and this column is rendered.
@@ -1589,8 +1577,7 @@ FACT = sa.Table(
         f"length(predicate) <= {FACT_PREDICATE_CEILING_CHARS}",
         name="fact_predicate_fits_the_ceiling_check",
     ),
-    # Check each source field independently so a partial pair cannot pass for another
-    # warrant kind.
+    # Check each source field independently so a partial pair cannot pass for another warrant kind.
     sa.CheckConstraint(
         "(source_url is not null) = (warrant_kind = 'source')",
         name="fact_source_url_warrant_check",
@@ -1620,9 +1607,8 @@ FACT = sa.Table(
     ),
 )
 
-# Serves the ONE read on the turn's critical path: the standing facts for a
-# set of subjects in one unit. Partial on the standing rows, because a
-# superseded fact is history and is never rendered.
+# Serves the ONE read on the turn's critical path: the standing facts for a set of subjects in one
+# unit. Partial on the standing rows, because a superseded fact is history and is never rendered.
 IDX_FACT_STANDING = sa.Index(
     "idx_fact_standing",
     FACT.c.unit,
@@ -1831,7 +1817,8 @@ NOTE_REVISION = sa.Table(
         "model is null or length(btrim(model)) > 0",
         name="note_revision_model_is_named_check",
     ),
-    # Allow four times the operating body limit at the database boundary.
+    # Allow four times the operating body limit at the database boundary. length(), not
+    # octet_length(): the cap counts characters, and Cantonese differs threefold.
     sa.CheckConstraint(
         f"length(body) <= {NOTE_BODY_CEILING_CHARS}",
         name="note_revision_body_fits_the_ceiling_check",
@@ -2034,7 +2021,7 @@ MUSIC_SESSION = sa.Table(
     sa.Column("now_playing_locator", sa.Text, nullable=True),
     sa.Column("now_playing_title", sa.Text, nullable=True),
     # Resume autoplay from the last track that actually started, even if the queue is
-    # empty.
+    # empty. All three NULL means no track started this session; none is fabricated.
     sa.Column("last_played_source", sa.Text, nullable=True),
     sa.Column("last_played_locator", sa.Text, nullable=True),
     sa.Column("last_played_title", sa.Text, nullable=True),
@@ -2058,7 +2045,7 @@ STANDING = sa.Table(
     sa.Column("updated_at", sa.BigInteger, nullable=False),
     # Preserve the consumed verdict ID on existing standing rows.
     sa.Column("consumed_verdict_tag", sa.Text, nullable=True),
-    # NULL means no row cursor yet. Message IDs disambiguate equal timestamps.
+    # NULL is the only never-folded state: a sentinel could equal a real row id.
     sa.Column("last_folded_row_id", sa.BigInteger, nullable=True),
     # Track undelivered findings separately from the room's prose summary.
     sa.Column(
@@ -2145,7 +2132,8 @@ STANDING_REVISION = sa.Table(
     ),
 )
 
-# Read room revisions by descending update time to find the position at a cutoff.
+# Read room revisions by descending update time to find the position at a cutoff. The read's
+# tie-break is updated_at, fold_count, id: a random uuid says nothing about order.
 IDX_STANDING_REVISION_ROOM_UPDATED = sa.Index(
     "idx_standing_revision_room_updated",
     STANDING_REVISION.c.platform, STANDING_REVISION.c.conversation_id,
@@ -2378,7 +2366,8 @@ TAG_DEBOUNCE_STATE = sa.Table(
               server_default=sa.text("now()")),
 )
 
-# Record multi-turn reasoning removal independently of whether the turn completed.
+# One row per multi-turn invocation, carrying its own denominator: continuation_calls could be
+# stripped and strip_calls were. A count without the denominator answers nothing.
 REASONING_STRIP_LOG = sa.Table(
     "reasoning_strip_log",
     METADATA,
@@ -2419,7 +2408,8 @@ IDX_REASONING_STRIP_LOG_PATH_TS = sa.Index(
 )
 
 
-# Deduplicate public summons by comment mention.
+# Deduplicate public summons by comment mention. A row is claimed before the model runs, so
+# two claims on one comment cannot both win.
 INSTAGRAM_SUMMONS = sa.Table(
     "instagram_summons",
     METADATA,
@@ -2488,7 +2478,8 @@ STIMULUS = sa.Table(
     sa.Column("waits", sa.Integer, nullable=False, server_default=sa.text("0")),
     sa.Column("at_ms", sa.BigInteger, nullable=False),
     sa.Column("due_ms", sa.BigInteger),
-    # Round due milliseconds up to minute ticks so scheduling cannot fire early.
+    # Round due milliseconds up to minute ticks so scheduling cannot fire early. Spelled with
+    # mod: integer division truncates toward zero, wrong for a pre-epoch due_ms.
     sa.Column("due_tick", sa.BigInteger),
     sa.CheckConstraint(
         "due_tick IS NOT DISTINCT FROM (CASE WHEN due_ms IS NULL THEN NULL "
@@ -2782,7 +2773,7 @@ IDX_STIMULUS_CLAIM_WAKE = sa.Index(
 )
 
 # Materialize stimuli still eligible for processing so pending reads avoid consumed
-# history.
+# history. A stimulus_id of 0 marks the seed, so a consumed mode does not re-seed.
 STIMULUS_PENDING = sa.Table(
     "stimulus_pending",
     METADATA,
@@ -3278,7 +3269,8 @@ IDX_DOCUMENT_STATE_LATEST = sa.Index(
 )
 
 # Keep code challenges separate from verification attempts so unsuccessful attempts
-# remain countable.
+# remain countable. The code is never stored: code_hash is an HMAC-SHA256 under a server
+# secret, so these rows cannot be turned back into a code.
 OTP_CHALLENGE = sa.Table(
     "otp_challenge",
     METADATA,
@@ -4002,6 +3994,7 @@ EXTRACTION = sa.Table(
     ),
 )
 
+# ponytail: nothing writes this table; drop it in a later migration.
 EXTRACTION_QUEUE = sa.Table(
     "extraction_queue", METADATA,
     sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),

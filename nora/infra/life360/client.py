@@ -20,7 +20,8 @@ from .places import parse_places
 log = logging.getLogger("nora.presence.life360")
 
 # Keep the service-specific paths and app identity together because mismatches can produce HTML
-# challenges instead of ordinary authentication errors.
+# challenges instead of ordinary authentication errors. The token path keeps its .json; circles
+# are /v3, not v4.
 TOKEN_URL = "https://api-cloudfront.life360.com/v3/oauth2/token.json"  # noqa: S105 — a URL, not a secret
 MEMBERS_URL = "https://api-cloudfront.life360.com/v3/circles/{circle_id}/members"
 PLACES_URL = "https://api-cloudfront.life360.com/v3/circles/{circle_id}/places"

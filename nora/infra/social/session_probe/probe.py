@@ -1,5 +1,5 @@
 """Observe Chrome and bridge state before deciding on recovery. Record the action and outcome
-even when a measurement fails.
+even when a measurement fails, as hash prefixes and times, never a cookie value.
 """
 
 from __future__ import annotations

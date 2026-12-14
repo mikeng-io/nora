@@ -1,5 +1,6 @@
 """Parse fetched bytes in a separate process because a blocked parser must be killable without
-stalling the event loop.
+stalling the event loop. Memory and CPU caps are set before the child reads a byte, and Nora's
+secrets never reach the process that reads untrusted bytes.
 """
 
 from __future__ import annotations

@@ -1,5 +1,6 @@
 """Decide when pending stimuli warrant a Cognition session from a supplied unit view and clock.
-Preserve trigger priority across readers.
+Preserve trigger priority across readers. The watermark is the newest wake row and only grows;
+a restart recomputes everything from the rows, and nothing lives only in memory.
 """
 
 from __future__ import annotations
@@ -259,7 +260,7 @@ def _chain(exc: BaseException) -> list[BaseException]:
 
 def transport_evidence(exc: BaseException) -> bool:
     """Favor retaining input when a provider or network failure appears anywhere in the
-    exception chain.
+    exception chain: a false positive keeps a message, a false negative retracts one.
     """
     for e in _chain(exc):
         for attr in ("status_code", "status", "http_status"):
@@ -409,6 +410,7 @@ class UnitView:
     pending: tuple[Stimulus, ...]
     last_activity_ms: int | None
     last_wake: WakeRow | None
+    # None: derive the watermark from last_wake.
     mark: Watermark | None = None
     last_session: LastSession | None = None
     tracked: bool = False

@@ -136,6 +136,7 @@ class ExaSearchProvider:
     async def _fetch(self, url: str, max_chars: int | None) -> dict[str, Any]:
         """Retry eligible failures against cache because a live crawl can miss saved text."""
         fresh, gone = await self._contents(url, self._fetch_max_age_hours, max_chars)
+        # A gone page (404, 410) is not retried: its saved copy describes what no longer exists.
         if fresh.get("status") != "nothing_found" or gone or self._fetch_max_age_hours < 0:
             return fresh
         saved, _ = await self._contents(url, -1, max_chars)

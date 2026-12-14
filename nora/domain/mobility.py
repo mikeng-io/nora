@@ -46,7 +46,8 @@ __all__ = [
 ]
 
 # Life360 can report a resting device only every 1800 s. Allow slack before closing an
-# open stay, since polling more often cannot produce new fixes.
+# open stay, since polling more often cannot produce new fixes. Within-stay gaps run p90
+# 1,805 s and p99 1,828 s: re-measure before moving it.
 DWELL_CAP_MS = 1_900_000
 
 # Split visits at 12 h gaps. The shorter dwell cap limits credit per fix but would
@@ -68,9 +69,8 @@ def circular_mean_minute(minutes: list[float]) -> float:
     return mean_angle / (2 * math.pi) * _MINUTES_PER_DAY
 
 
-# The MAD-to-std-dev consistency constant for a normal distribution
-# (1 / Phi^-1(3/4)) — the standard correction so a MAD-based z-score is on
-# the same scale as a familiar standard-deviation-based one.
+# The MAD-to-std-dev consistency constant for a normal distribution (1 / Phi^-1(3/4)) — the standard
+# correction so a MAD-based z-score is on the same scale as a familiar standard-deviation-based one.
 _MAD_CONSISTENCY_CONSTANT = 1.4826
 
 
@@ -166,8 +166,7 @@ class RawFix:
     lng: float
     # Keep the provider's own road label for corridor matching.
     address: str | None = None
-    # Missing driving data requires a quiet interval. Only an explicit stop settles
-    # immediately.
+    # Missing driving data requires a quiet interval. Only an explicit stop settles immediately.
     is_driving: bool | None = None
 
 
@@ -185,10 +184,10 @@ class Stay:
     lng: float
     radius_m: float
     fix_count: int
-    # Preserve the most frequent address before the watermark moves past the source
-    # fixes.
+    # Preserve the most frequent address before the watermark moves past the source fixes.
     address: str | None = None
-    # Link to the derived place only once its geometry is known.
+    # Link to the derived place only once its geometry is known. None is both «not yet
+    # checked» and «outside every place»: a later place may still contain this stay.
     place_id: int | None = None
 
 
@@ -372,6 +371,8 @@ def _dwell_weighted_centroid(
     # A nonempty list can contain only zero dwells, requiring equal weights.
     weights = dwells if any(dwells) else [1] * len(fixes)
     total = sum(weights) or 1
+    # A left fold, not sum(): float sum() is compensated since Python 3.12, and
+    # segment_stays' running sums must reach this value bit-for-bit.
     lat_sum = 0.0
     lng_sum = 0.0
     for f, w in zip(fixes, weights, strict=True):
@@ -410,6 +411,7 @@ def _close(
         return None
     wander = wander or []
     ended_ts = max([group[-1].ts, *(f.ts for f in wander)])
+    # Measured within the group's own fixes, never into the next: a lone fix would clear it.
     total_dwell = ended_ts - group[0].ts
     if total_dwell < min_dwell_ms:
         return None
@@ -443,8 +445,7 @@ def collapse_duplicate_fixes(fixes: list[RawFix]) -> list[RawFix]:
     return out
 
 
-# Fall back to an exact scan within one millimetre of the bound to absorb haversine
-# rounding.
+# Fall back to an exact scan within one millimetre of the bound to absorb haversine rounding.
 _FIT_MARGIN_M = 1e-3
 
 
@@ -527,7 +528,8 @@ def segment_stays(
     radius_m: float, min_dwell_ms: int, wander_radius_m: float | None = None,
 ) -> SegmentationResult:
     """Segment ordered fixes by dwell and maximum distance from the running
-    centroid. Leave an unconfirmed departure open until another fix resolves it."""
+    centroid. Leave an unconfirmed departure open until another fix resolves it.
+    Fixes arrive ts-ascending and pre-filtered by the store (accuracy_m <= 100, live)."""
     if not fixes:
         return SegmentationResult(closed=(), open_stay=None)
 
@@ -589,9 +591,8 @@ def segment_stays(
         wander = []
         i += 1
 
-    # Whatever remains in `group` never saw a breaking fix within this
-    # window — it is the open stay, not a closed one (the rollup's fold
-    # decides closeability on its logical clock).
+    # Whatever remains in `group` never saw a breaking fix within this window — it is the open stay,
+    # not a closed one (the rollup's fold decides closeability on its logical clock).
     members = group.members
     open_lat, open_lng = _dwell_weighted_centroid(members, [*group.weights, 0])
     open_stay = Stay(
@@ -601,8 +602,7 @@ def segment_stays(
         lat=open_lat, lng=open_lng,
         radius_m=_max_radius_m(members, open_lat, open_lng),
         fix_count=len(members) + len(wander),
-        # Preserve the same address choice whether the next fix or the clock closes
-        # this stay.
+        # Preserve the same address choice whether the next fix or the clock closes this stay.
         address=mode_address(f.address for f in members),
     )
     return SegmentationResult(closed=tuple(closed), open_stay=open_stay)
@@ -658,18 +658,17 @@ _NIGHT_START_HOUR = 1
 _NIGHT_END_HOUR = 5
 _WORK_START_HOUR = 9
 _WORK_END_HOUR = 18
+# A flat day step is safe only because Asia/Hong_Kong has no DST; a DST zone needs calendar steps.
 _DAY_MS = 86_400_000
 
-# A four-hour night window cannot cover half a long overnight stay with daytime
-# presence.
+# A four-hour night window cannot cover half a long overnight stay with daytime presence.
 _HOME_NIGHT_SHARE_MIN = 0.3
 
 # All-day presence limits the night share to one sixth. Eight distinct nights allow
 # sustained residence without accepting a short visit.
 _HOME_MIN_NIGHTS_ABS = 8
 
-# Require a workday of cumulative dwell because incidental daytime visits can have a
-# high share.
+# Require a workday of cumulative dwell because incidental daytime visits can have a high share.
 _MIN_WORK_DWELL_MS = 8 * 3_600_000
 
 
@@ -723,7 +722,8 @@ def _windowed_dwell(
 
 def hour_of_week(ts: int, tz_name: str) -> int:
     """Return the local hour within the week, starting at zero on Monday at
-    midnight."""
+    midnight. Local clock, never ts // 3_600_000 % 168: the epoch week starts on a
+    Thursday and the zone is not UTC."""
     local = datetime.fromtimestamp(ts / 1000, tz=ZoneInfo(tz_name))
     return local.weekday() * 24 + local.hour
 

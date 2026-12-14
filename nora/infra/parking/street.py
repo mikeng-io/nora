@@ -1,5 +1,6 @@
 """Join cached metered-space locations with current street occupancy locally to keep the feed
-out of model input.
+out of model input. Nothing here raises: a failure is None and the parent tool reports
+unavailable.
 """
 
 from __future__ import annotations

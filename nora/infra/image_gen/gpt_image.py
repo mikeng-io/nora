@@ -1,5 +1,6 @@
 """Share GPT Image request formatting across authentication lanes. Forward the prompt directly
-so a text model cannot rewrite it.
+so a text model cannot rewrite it. References remain custody bytes, never external URLs. Only a
+decoded PNG result is ok; a missing, malformed or wrong-format one is unavailable.
 """
 
 from __future__ import annotations

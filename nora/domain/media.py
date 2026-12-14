@@ -397,7 +397,8 @@ def reading_matches(obj: MediaObject, query: str) -> bool:
 
 
 def label_from_media_type(media_type: str) -> str:
-    """Infer only what the stored type proves. MIME alone cannot establish a voice note or cover."""
+    """Infer only what the stored type proves. MIME alone cannot establish a voice note or cover.
+    Never read a label from the body: a typed voice-note label would render unclipped."""
     top, subtype = parse_media_type(media_type)
     if not top:
         return "file"
@@ -457,7 +458,8 @@ _FORBIDDEN = str.maketrans({
 
 def sanitize_description(raw: str, *, max_chars: int = 0) -> str:
     """Sanitize the rendered sentence only because truncating storage would discard details
-    available through media_fetch.
+    available through media_fetch. Identifiers are screened by the caller at every render,
+    because a screen applied at store time can be bypassed by a cache hit.
     """
     collapsed = " ".join(str(raw).split())
     cleaned = collapsed.translate(_FORBIDDEN).strip()
@@ -472,8 +474,8 @@ CONTENT_LABELS = frozenset({"voice note"})
 def media_detail(
     *, label: str, title: str, description: str, content: str = "",
 ) -> str:
-    """Join nonempty title and description without dangling separators. Empty output leaves the
-    placeholder bare.
+    """Join nonempty title and description without dangling separators. Content is a voice
+    note's detail and the fallback for any label. Empty output leaves the placeholder bare.
     """
     if label in CONTENT_LABELS and content:
         return content

@@ -1,5 +1,7 @@
 """Parse each public Instagram summons once. Freeze its context before rendering so downstream
-readers never reinterpret the bridge payload.
+readers never reinterpret the bridge payload. Never into a log line or a span: a comment id, an
+igid, a username, a shortcode, a caption or a comment's text; telemetry may carry only the
+ledger's own uuid.
 """
 
 from __future__ import annotations
@@ -346,7 +348,7 @@ def with_readings(
     ctx: SummonsContext, readings: tuple[ItemReading, ...], *, now: datetime,
 ) -> SummonsContext:
     """Require one reading per item in order because a shifted result would describe the wrong
-    item.
+    item. `now` moves to when reading ended: it can take minutes, and every age counts from it.
     """
     if len(readings) != len(ctx.items):
         raise ValueError(
@@ -418,7 +420,7 @@ def _reading_line(reading: ItemReading | None) -> str:
 
 
 #: Use source to distinguish post, thread and question because all three share the social_post
-#: type. Declare their order explicitly so assembly preserves it.
+#: type. Declare their order explicitly so assembly preserves it. key="turn": no cached prefix.
 _BLOCKS: tuple[tuple[str, int, BlockKey, str], ...] = (
     ("social_post", 10, "turn", "the instagram post"),
     ("social_post", 20, "turn", "comments under that post"),

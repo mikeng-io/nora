@@ -1,5 +1,6 @@
 """Match X and Twitter hosts exactly, including supported mobile and www variants. Reject ports
-and credentials because a familiar substring cannot establish ownership.
+and credentials because a familiar substring cannot establish ownership. The query and the
+fragment are dropped: only the validated username or post id leaves.
 """
 
 from __future__ import annotations

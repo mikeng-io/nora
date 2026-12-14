@@ -1,5 +1,6 @@
 """Back the in-memory description LRU with durable storage because recurring attachments should
-not incur another model call after a restart.
+not incur another model call after a restart. A hit in another room still needed that room to
+hold the same bytes, so a shared hit leaks nothing about where else the image appeared.
 """
 
 from __future__ import annotations

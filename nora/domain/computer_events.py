@@ -1,6 +1,7 @@
 """Record starts and finishes independently of the model because its account cannot prove what
 ran. Keep full requests and reference output blobs so audit rows stay small without losing
-evidence.
+evidence. The start is written before the call, and a tool refuses a call it could not record;
+a start with no finish marks a crash or restart mid-call.
 """
 
 from __future__ import annotations

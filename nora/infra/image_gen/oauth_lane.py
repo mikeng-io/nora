@@ -1,7 +1,8 @@
 """Both image providers rotate single-use refresh tokens. Serialize refreshes across tasks and
 processes, verify writable state before spending a token and persist the successor durably
 before returning because losing it breaks the chain. Bind state to the bootstrap fingerprint so
-a fresh login supersedes old credentials.
+a fresh login supersedes old credentials. A failure is logged with its lane and reason, never
+the token.
 """
 
 from __future__ import annotations
@@ -406,6 +407,7 @@ class RotatingOAuthLane:
 
     def _failed(self, reason: str, detail: str) -> str:
         """Log terminal failures as errors because recovery requires operator action."""
+        # Log the lane and the reason, never a token.
         if reason in self.terminal_reasons:
             log.error(
                 "%s: refresh failed (%s): %s; image generation on this lane is "

@@ -1,5 +1,6 @@
 """Adapt xAI generation and editing to provider-neutral results. Convert failures into explicit
-outcomes to keep the calling turn alive.
+outcomes to keep the calling turn alive. A reference resolves only through the injected per-turn
+resolver; one that resolves to nothing is nothing_found, never a fetch attempt.
 """
 
 from __future__ import annotations

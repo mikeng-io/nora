@@ -1,5 +1,7 @@
 """Convert computerd failures into typed outcomes so connection errors and timeouts cannot
-escape into a turn.
+escape into a turn. `fetch` hashes what it received, which must equal the digest computerd sent;
+a mismatch is unavailable, never a success. Any non-200 reply is unavailable: a 401 is a
+configuration fault, not a refusal the model should read as "refused as asked".
 """
 
 from __future__ import annotations

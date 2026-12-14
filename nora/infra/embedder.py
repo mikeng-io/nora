@@ -1,6 +1,8 @@
 """Use last-token pooling and normalized vectors so cosine and inner product rank alike. Stop
 the tick on an outage because it says nothing about the input. Back off individual rejections
 and continue. Limit exception text to a status or class because inputs contain room content.
+A crafted image must fail here, never inside the shared server: an oversized one is refused
+before it is decoded.
 """
 
 from __future__ import annotations

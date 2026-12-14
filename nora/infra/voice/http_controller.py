@@ -171,8 +171,8 @@ class VoiceControllerClient:
         guild_id: str | None = None,
         request_id: str,
     ) -> dict[str, Any]:
-        """Submit bounded synthesized audio for speech preemption. Distinguish stale generations
-        from a full speech queue.
+        """Submit bounded synthesized audio for speech preemption; this is the only speech path.
+        Distinguish stale generations from a full speech queue.
         """
         body: dict[str, Any] = {
             "generation": generation,

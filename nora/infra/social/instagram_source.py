@@ -1,6 +1,7 @@
 """Probe costs two upstream calls. Story availability can succeed while counts are missing, so
 preserve counts_available and rate_limited separately. Validate ids before building paths and
-drop media outside the known Instagram CDNs.
+drop media outside the known Instagram CDNs. Every read is a GET, so nothing here can mark a
+story seen.
 """
 
 from __future__ import annotations

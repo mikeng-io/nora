@@ -1,5 +1,6 @@
 """Evaluate ambient participation against independently observable outcomes because
-self-reported success can repeat the decision's own error.
+self-reported success can repeat the decision's own error. Every instant here is in epoch
+milliseconds, as messages.ts, decision_log.ts and the note timestamps are.
 """
 
 from __future__ import annotations
@@ -70,7 +71,8 @@ NEAR_MS = 600_000
 
 @dataclass(frozen=True, slots=True)
 class Refusal:
-    """Keep refusal provenance explicit because the two sources capture different events."""
+    """Keep refusal provenance explicit because the two sources capture different events. A
+    counter delta at `at` means at least one refusal in its scrape interval: a lower bound."""
 
     conversation_id: str
     at: int

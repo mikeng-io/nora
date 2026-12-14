@@ -1,5 +1,7 @@
 """Resolve spoken place names against Hong Kong stop data so callers need neither coordinates
-nor operator ids.
+nor operator ids. Places only: nothing here consults identity, memory, the roster or any store
+that knows a human, so a person never resolves to a place. An unread dataset is unavailable,
+never empty.
 """
 
 from __future__ import annotations
@@ -116,7 +118,7 @@ def parse_kmb_stops(payload: Any) -> tuple[Stop, ...]:
 
 def parse_mtr_stops(text: str) -> tuple[Stop, ...]:
     """Attach MTR stops by route id because variant-specific references still share the parent
-    route.
+    route. Never raises.
     """
     try:
         rows = list(csv.DictReader(io.StringIO(text.lstrip("﻿"))))

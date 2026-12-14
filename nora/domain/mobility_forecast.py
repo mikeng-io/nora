@@ -51,9 +51,8 @@ _HOUR_MS = 3_600_000
 _DAY_MS = 86_400_000
 _WEEK_MS = 7 * _DAY_MS
 
-# The smallest duration deviation that could mean anything: one stay's
-# duration is measured to the resting cadence (~30 min between fixes), so a MAD
-# below that is the sampler agreeing with itself.
+# The smallest duration deviation that could mean anything: one stay's duration is measured to the
+# resting cadence (~30 min between fixes), so a MAD below that is the sampler agreeing with itself.
 DURATION_MIN_MAD_MS = 30 * 60_000
 # Arrival/departure clock times carry the same cadence error at each end.
 ARRIVAL_MIN_MAD_MINUTES = 30.0
@@ -586,6 +585,7 @@ class TimeForecast:
     habits: tuple[Habit, ...]
     days: int
     basis: Literal["weekday", "day_type", "all_days", "none"]
+    # unknown: no fresh reading of where they are, so today is not said, never «not yet».
     today: Literal[
         "done", "pending", "stepped_out", "absent", "unknown", "not_today",
     ] = "not_today"

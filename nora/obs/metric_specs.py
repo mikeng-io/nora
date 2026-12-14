@@ -180,9 +180,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         ("reason", "platform", "audience"),
     ),
     _CounterSpec("nora_guard_vetoes_total", "ReplyGuard vetoes, by rule.", ("rule",)),
-    # A `computer_events` append that failed. The tool still answers (the audit
-    # must not cost the turn), so this counter is the only place a missing audit row
-    # shows up. Should be zero.
+    # A `computer_events` append that failed. The tool still answers (the audit must not cost the
+    # turn), so this counter is the only place a missing audit row shows up. Should be zero.
     _CounterSpec(
         "nora_computer_audit_failures_total",
         "computer_events audit writes that failed, by computer tool and stage "
@@ -195,9 +194,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "media store, so it has no code). The tool call itself still answered.",
         ("tool", "stage"),
     ),
-    # A `<computer>` block rendered from the database alone because the machine
-    # read missed its budget (timeout) or the computer answered unavailable. The
-    # reply was not held for it.
+    # A `<computer>` block rendered from the database alone because the machine read missed its
+    # budget (timeout) or the computer answered unavailable. The reply was not held for it.
     _CounterSpec(
         "nora_computer_context_machine_unread_total",
         "<computer> blocks rendered without the live machine state, by reason "
@@ -206,7 +204,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         ("reason",),
     ),
     # Count runtime outcomes by operation so a working health check cannot mask
-    # unavailable commands.
+    # unavailable commands. Seeded at zero per (op, status) because increase() over a
+    # series whose first sample is already 1 reads 0.
     _CounterSpec(
         "nora_computer_calls_total",
         "Calls to computerd by operation (run, read, write, edit, files, fetch, "
@@ -351,7 +350,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         ("reason", "audience"),
     ),
     # Cover tools without dedicated metrics so failures cannot disappear from aggregate
-    # reporting.
+    # reporting. Never a superset of nora_room_lookups_total, or every tool-volume sum doubles.
     _CounterSpec(
         "nora_tool_calls_total",
         "Native tool calls that have no counter of their own, by tool and how "
@@ -482,7 +481,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "outcome landing here unlabelled would be indistinguishable from one.",
         ("outcome", "audience"),
     ),
-    # Track explicit location trust overrides independently of disclosure denials.
+    # Track explicit location trust overrides independently of disclosure denials. The boot
+    # pre-flight warns once only, so for an account that joins later this is the only signal.
     _CounterSpec(
         "nora_presence_disclosure_waived_total",
         "whereis disclosures that PASSED only because the conversation is "
@@ -658,7 +658,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "here — that stays a silent_failure; see the pipeline's `if not ok`.)",
         ("reason",),
     ),
-    # Outbound mention resolution can fail even when the inbound speaker was known.
+    # The failures look identical in the group (an untagged message) but need different fixes.
     _CounterSpec(
         "nora_outbound_mentions_total",
         "@-mentions Nora wrote in a reply, by outcome: sent; unresolved (no "
@@ -668,8 +668,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "handle).",
         ("outcome",),
     ),
-    # Separate provider unavailability from a successful read that yielded no preview
-    # card.
+    # unavailable is the designed plain-message degradation; blocked is an egress-screen drop
+    # and should stay near 0. A message with no link counts nothing.
     _CounterSpec(
         "nora_link_previews_total",
         "Outbound link-preview cards, by outcome: attached; unavailable (the "
@@ -689,13 +689,13 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "the room carrying media code attached for the turn: a finished video clip).",
         ("outcome",),
     ),
-    # Distinguish destination policy refusals from transport failures when relaying
-    # between rooms.
+    # `sent` is the only outcome where the person told «I'm working on it» heard back.
     _CounterSpec(
         "nora_compute_lost_told_total",
         "Lost-compute-job notices by outcome: sent / busy / failed_* .",
         ("outcome",),
     ),
+    # other_unit and not_allowed_there are attempts past a trust boundary; unknown_room is a guess.
     _CounterSpec(
         "nora_relay_total",
         "Cross-room relays by outcome: ok / empty / unmapped / unknown_room / "
@@ -1081,7 +1081,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         (),
     ),
     # A queued projection is recoverable. Losing the queue write leaves no automatic
-    # retry.
+    # retry. ok is counted too, so a queued rate has a denominator.
     _CounterSpec(
         "nora_memory_projection_total",
         "Memory index projections made by store writes, by node kind ("
@@ -1343,8 +1343,8 @@ _GAUGES: tuple[_GaugeSpec, ...] = (
         "enrichment produced nothing beyond the configured primary.",
         ("platform",),
     ),
-    # Track success age per circle so a stalled source remains visible independently of
-    # the collector process.
+    # Set after each successful collection, so a collector that is up but not collecting
+    # shows a climbing age. A collector that is gone is not detected here.
     _GaugeSpec(
         "nora_presence_last_collection_age_seconds",
         "Seconds since this circle's last SUCCESSFUL collection. Climbing means "
@@ -1373,7 +1373,8 @@ _GAUGES: tuple[_GaugeSpec, ...] = (
         ("circle", "platform", "conversation"),
     ),
     # Omit unpublished pending counts because the default zero would imply a known
-    # empty backlog.
+    # empty backlog. Liveness is computed at scrape time, never written from inside the
+    # loop it measures, so a stopped loop shows a climbing age.
     _GaugeSpec(
         "nora_heartbeat_last_tick_age_seconds",
         "Seconds since the heartbeat's last completed tick, computed at scrape "
@@ -1490,6 +1491,7 @@ _HISTOGRAMS: tuple[_HistogramSpec, ...] = (
     ),
     _HistogramSpec("nora_overhead_seconds", "Tag latency excluding the model call."),
     # Counts need their own buckets because the default boundaries assume seconds.
+    # Observed on every exit path, so a turn that delivered nothing records 0.
     _HistogramSpec(
         "nora_messages_per_tag",
         "Messages actually delivered to the group per admitted tag.",
@@ -1530,7 +1532,7 @@ _HISTOGRAMS: tuple[_HistogramSpec, ...] = (
         ("path",),
     ),
     # Time interpretation alone, including all chunks of one video, so queue delays
-    # cannot inflate read latency.
+    # cannot inflate read latency. Buckets reach 300 s: a chunked video is ten model calls.
     _HistogramSpec(
         "nora_media_comprehension_seconds",
         "One media comprehension read's latency — the model call alone for an "

@@ -24,6 +24,7 @@ class ScopedEndpoint:
     scope: str
     base_url: str
     name: str = ""
+    # Empty until the VM's own identity is observed; an empty instance authorizes nothing.
     instance: str = ""
 
 

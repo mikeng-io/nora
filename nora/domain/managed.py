@@ -383,6 +383,7 @@ class DiscoveryCapabilities:
     roster: bool
     member_events: bool
     sender_typing: bool
+    # False where the only roster is a superset, so an audience="room" rule refuses to build.
     room_audience: bool
 
 

@@ -98,7 +98,7 @@ def ago(delta_ms: int) -> str:
 
 def stamp(ts_ms: int, now: datetime) -> str:
     """Include calendar time alongside age because questions about yesterday depend on day
-    boundaries.
+    boundaries. The caller passes `now` already in the reader's zone.
     """
     moment = datetime.fromtimestamp(ts_ms / 1000, tz=now.tzinfo)
     return f"{moment:%Y-%m-%d %a %H:%M} ({age(ts_ms, now)})"

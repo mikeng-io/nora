@@ -121,7 +121,7 @@ class SqlMusicQueueStore:
 
     async def _pop_next(self, guild_id: str) -> QueuedTrack | None:
         # Select the head inside DELETE so a skip racing playback completion cannot return the
-        # same track twice.
+        # same track twice. No SKIP LOCKED: Nora runs one process.
         next_id = (
             sa.select(MUSIC_QUEUE.c.id)
             .where(MUSIC_QUEUE.c.guild_id == guild_id)

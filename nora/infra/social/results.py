@@ -1,4 +1,7 @@
-"""Share status notes across social backends because they shape the model's next action."""
+"""Share status notes across social backends because they shape the model's next action.
+Nothing a bridge says may land in a note. Call sites take dict(...): these are shared
+constants, and a caller that mutated one would edit every later result.
+"""
 
 from __future__ import annotations
 

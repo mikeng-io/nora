@@ -1,5 +1,7 @@
 """Serialize code issuance and checking in PostgreSQL because competing callers cannot safely
-decide redemption independently. Preserve append-only challenge and attempt evidence.
+decide redemption independently. Preserve append-only challenge and attempt evidence. A unique
+partial index lets one right guess record ok; FOR UPDATE on the challenge serialises checks, so
+two wrong guesses at once cannot both count as the last.
 """
 
 from __future__ import annotations

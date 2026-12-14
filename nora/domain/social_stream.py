@@ -1,5 +1,6 @@
 """Classify social reads by the recovery action required because login failures and isolated
-read failures need different handling.
+read failures need different handling. The story marker is the probe's own value, never a
+frame's taken_at, so the detector does not depend on the two sharing a clock.
 """
 
 from __future__ import annotations
