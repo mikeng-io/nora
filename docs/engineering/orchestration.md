@@ -33,10 +33,10 @@ Read what Nora received and what she produced. Show Mike the output before
 building any harness, answer key or scorer. Keep private data on the host and
 share only what is safe to disclose. Build only what the run shows is missing.
 
-For a small fix, run only the tests for what it touched. CI runs the full
-suite. The automatic PR checks are a fast baseline, so use the hosted full
-run in [nora-land](../../.agents/skills/nora-land/SKILL.md) for complete results.
-Run the full suite locally only at the end of a phase.
+For a small fix, run only the tests for what it touched; hosted runs cover the
+rest. [Test selection](test-selection.md) owns which hosted run covers what, and
+[nora-land](../../.agents/skills/nora-land/SKILL.md) dispatches the full run for
+complete results. Run the full suite locally only at the end of a phase.
 
 ## Review once before merging
 
