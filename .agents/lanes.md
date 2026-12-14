@@ -2,7 +2,8 @@
 
 Mike edits this file; agents read it before every launch and never ask again
 for what it already grants. [docs/engineering/orchestration.md](../docs/engineering/orchestration.md) holds the
-invariants: the reviewer is a fresh session whose vendor differs from every
+invariants: the reviewer is its own session, separate from the builder, kept
+across the brief's re-checks, whose vendor differs from every
 author's (an orchestrator that commits is an author), and a fallback meets the
 same bar as the lane it replaces.
 
@@ -14,7 +15,7 @@ same bar as the lane it replaces.
 | builder of a small change: a few dozen lines or fewer, no migration, no new mechanism | GPT-6.2 Sol medium (`codex`); a few-line edit stays with the orchestrator | Claude Sonnet 5.5 high |
 | builder of any other change | GPT-6.2 Sol high (`codex`); xhigh only after a high build fails review twice on the same point | Claude Sonnet 5.5 high |
 | reviewer of a small change (light) | Devin SWE-2.1 (`acpRegistry_devin`, `swe-2-1-medium`) | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`); Kimi K3.1 Pro (`kimi-code/k3.1-pro`) |
-| reviewer of any other change (heavy) | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`); medium for a re-check of a repair | Kimi K3.1 Pro (`kimi-code/k3.1-pro`); Devin SWE-2.1 (`acpRegistry_devin`, `swe-2-1-medium`) |
+| reviewer of any other change (heavy) | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`); a re-check stays in the same reviewer conversation at its setting, and medium applies only when a re-check needs a new reviewer anyway | Kimi K3.1 Pro (`kimi-code/k3.1-pro`); Devin SWE-2.1 (`acpRegistry_devin`, `swe-2-1-medium`) |
 | security reviewer of a change: a separate fresh session from the code reviewer | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`) | Kimi K3.1 Pro (`kimi-code/k3.1-pro`); GPT-6.2 Sol high (`codex`) |
 | reviewer of a brief and plan | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`) | Kimi K3.1 Pro (`kimi-code/k3.1-pro`); GPT-6.2 Sol high (`codex`) |
 | devil's advocate on a brief, design or architecture verdict (advisory; may share an author's vendor) | Claude Sonnet 5.5 high (fresh session) | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`) |
