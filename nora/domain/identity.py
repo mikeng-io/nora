@@ -156,7 +156,7 @@ class BoundAccount:
 
 class Membership(Enum):
     """Normalize to two roles because Signal cannot reliably distinguish an owner from an
-    administrator.
+    administrator. Descriptive only: policy never grants access on membership.
     """
 
     ADMIN = "admin"

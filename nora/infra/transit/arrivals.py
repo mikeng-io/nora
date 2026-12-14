@@ -1,6 +1,7 @@
 """Normalize KMB and MTR arrivals. Keep KMB remarks because a null ETA can carry the only
 explanation of a service restriction. Reject MTR's 108000-second placeholder and negative
-countdowns because neither represents a future arrival.
+countdowns because neither represents a future arrival. Read from KMB API spec v1.05 and MTR
+Bus API v1.13 with Data Dictionary v1.19, checked against the live endpoints.
 """
 
 from __future__ import annotations
@@ -81,6 +82,7 @@ def _instant(value: Any) -> datetime | None:
     if not isinstance(value, str) or not value:
         return None
     try:
+        # fromisoformat on Python 3.11+ reads the +08:00 offset and a trailing Z.
         parsed = datetime.fromisoformat(value)
     except ValueError:
         return None

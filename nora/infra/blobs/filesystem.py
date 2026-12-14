@@ -1,5 +1,6 @@
 """Store encrypted blobs under sharded plaintext hashes so local ingestion does not depend on a
-separate object service.
+separate object service. The cipher is required: there is no plaintext-on-disk mode. Writes are
+atomic: a temp file in the same directory, then os.replace, atomic only within a filesystem.
 """
 
 from __future__ import annotations
@@ -64,6 +65,7 @@ class FilesystemBlobStore:
     def _write(self, key: str, data: bytes) -> None:
         self._recover()
         path = self._path_for(key)
+        # Never rewrite: a reader never sees a truncated file and the nonce is never reused.
         if path.exists():
             try:
                 os.utime(path)

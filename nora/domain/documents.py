@@ -1,5 +1,6 @@
 """Room documents are append-only revisions. Read the highest revision directly to avoid stale
-heads and expose competing writes as conflicts.
+heads and expose competing writes as conflicts. A document a person may not read answers
+exactly like an unknown id, never a distinct "forbidden", so an id never confirms existence.
 """
 
 from __future__ import annotations

@@ -164,7 +164,7 @@ class VoiceControllerHub:
 
     def drop(self, guild_id: str) -> None:
         """Drop the local session without sending exit when the controller already lost the
-        connection.
+        connection. Named drop, not clear: clear is a store method the store-caller gate resolves.
         """
         self._sessions.pop(guild_id, None)
         self._channels.pop(guild_id, None)

@@ -1,5 +1,6 @@
 """Record social items and subsequent changes separately so edits, poll results and retention
-effects remain reconstructible.
+effects remain reconstructible. insert_item dedupes in Postgres (ON CONFLICT DO NOTHING), so two
+pollers recording one frame cannot both think it is theirs.
 """
 
 from __future__ import annotations

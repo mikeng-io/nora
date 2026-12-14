@@ -1,5 +1,7 @@
 """Parse each public Instagram summons once. Freeze its context before rendering so downstream
-readers never reinterpret the bridge payload.
+readers never reinterpret the bridge payload. Never into a log line or a span: a comment id, an
+igid, a username, a shortcode, a caption or a comment's text; telemetry may carry only the
+ledger's own uuid.
 """
 
 from __future__ import annotations

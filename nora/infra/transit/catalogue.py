@@ -1,5 +1,6 @@
 """Identify operators from published catalogues before fetching arrivals because MTR can return
-identical responses for unknown routes and real routes outside service hours.
+identical responses for unknown routes and real routes outside service hours. Its status fields
+are marked Deprecated in MTR's Data Dictionary v1.19.
 """
 
 from __future__ import annotations

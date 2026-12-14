@@ -49,8 +49,8 @@ OPENCLI_WRITE_VERBS = frozenset({
     "connect", "safe-send", "salesnav-message",
 })
 
-# Omit the thread limit because OpenCLI interprets it as thread length rather than the requested
-# number of posts.
+# Commands that accept `--limit` (OpenCLI 1.8.7). Omit the thread limit because OpenCLI
+# interprets it as thread length rather than the requested number of posts.
 _LIMIT_COMMANDS = frozenset({
     ("twitter", "tweets"),
     ("twitter", "search"),

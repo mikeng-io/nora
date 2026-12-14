@@ -233,6 +233,7 @@ def speaker_label(name: object, *, markup: bool = True) -> str:
     escaping and newline removal alone still allow a name to impersonate another
     speaker."""
     bare = plain_speaker_label(name)
+    # Strip, then escape, so the strip never lands inside an entity; it survives markup=False.
     return escape(bare) if markup else bare
 
 
@@ -284,8 +285,10 @@ def render_rows(
         if style.bracket_speaker:
             who = f"[{who}]"
         # Render a shared file handle because the raw provider URL may contain a
-        # key-shaped ID.
+        # key-shaped ID. Not under markup=False: the operator's review channel needs a
+        # clickable link.
         text = render_file_links(body(row) or "") if markup else (body(row) or "")
+        # Collapse before escaping: a collapse after it can land inside an entity and emit `&am`.
         line = f"{head}{when}{who}: {_mark(one_line(text))}"
         if trailing is not None:
             # ESCAPED LIKE EVERY OTHER ACCESSOR: an accessor's output is

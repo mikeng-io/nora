@@ -216,10 +216,12 @@ class EngagementPipeline:
             annotate(**{"nora.admission": verdict.name})
             if verdict is Admission.REJECTED or verdict is Admission.QUEUE_FULL:
                 return
+            # At admission, so a queued tag shows it was seen; never on a dropped tag.
             indicator = self._begin_indicator(request)
             if verdict is Admission.QUEUED:
                 # Do not yield between admission and enqueue or another tag can consume
-                # the checked capacity and break FIFO order.
+                # the checked capacity and break FIFO order. Capture the trace now: the
+                # factory runs from the previous turn's finally, in another tag's context.
                 carrier = capture_context()
                 self._slots.enqueue(
                     key, lambda: self._run_queued(request, indicator, carrier, slot_key=key),
@@ -365,8 +367,7 @@ class EngagementPipeline:
         # `completed` distinguishes a normal end from an unhandled fault.
         stop_reason: str | None = None
         completed = False
-        # Bind before assembly so cleanup can count deliveries even on an early
-        # exception.
+        # Bind before assembly so cleanup can count deliveries even on an early exception.
         handle: deliver.DeliveryHandle | None = None
         # Bound BEFORE the `try` for the same reason `handle` is: the
         # Save a trace when invocation returns one, even on refusal or failure.
@@ -407,8 +408,7 @@ class EngagementPipeline:
                 store=self._audit, adapter=adapter or self._adapter_for(msg.platform),
                 target=msg.target(),
                 doctrine=doctrine, canary=self._canary, tag_id=request.tag_id,
-                # Use this platform's resolved primary ID to identify Nora on outbound
-                # records.
+                # Use this platform's resolved primary ID to identify Nora on outbound records.
                 nora_sender_id=identity.primary,
                 conversation_id=msg.conversation_id,
                 budgets=self._tool_registry.budgets(allowed_mcp=allowed_mcp),
@@ -418,8 +418,7 @@ class EngagementPipeline:
                 cacheable_tools=self._tool_registry.cacheable_tools(),
                 tool_call_log_store=self._tool_call_log_store,
                 reasoning_strip_store=self._reasoning_strip_store,
-                # Share the room's roster source so outbound mentions and lookups
-                # agree.
+                # Share the room's roster source so outbound mentions and lookups agree.
                 composer=OutboundComposer(
                     platform=msg.platform, conversation_id=msg.conversation_id,
                     metrics=self._metrics, access=self._access,
@@ -608,7 +607,8 @@ class EngagementPipeline:
             )
             trace = dataclasses.replace(trace, outcome=real_outcome)
             # Record even silent decisions once the outcome is final and before
-            # returning.
+            # returning. Awaited, never spawned: a spawned write would not be ordered
+            # before the next turn's read.
             if self._decisions is not None:
                 await self._decisions.record(
                     writer="tag", platform=msg.platform,
@@ -644,8 +644,8 @@ class EngagementPipeline:
                     conversation_id=msg.conversation_id,
                     verdict="failed", reason="handler_error",
                 )
-            # A delivery or outcome fault can leave a provisional trace. Mark it with
-            # the actual failure.
+            # A delivery or outcome fault can leave a provisional trace. Drop it: what
+            # reached the group is unknown, and a wrong label is worse than none.
             trace = None
         finally:
             try:
@@ -671,7 +671,8 @@ class EngagementPipeline:
                               request.tag_id)
             finally:
                 # Transfer the slot synchronously so a new arrival cannot overtake a
-                # queued tag.
+                # queued tag. Save the trace before the release: the next tag's context
+                # build reads this turn's state.
                 try:
                     if trace is not None and self._tag_trace_store is not None:
                         source = msg.platform + ":" + msg.conversation_id
@@ -692,6 +693,7 @@ class EngagementPipeline:
                             )
                 finally:
                     # Only direct turns release here; the durable worker owns its slot.
+                    # Span code must never raise: it would skip this release and wedge the room.
                     if disposition is None:
                         self._slots.release_and_dispatch(key)
             # Both latency histograms use the same pre-debrief total.

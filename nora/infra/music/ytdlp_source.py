@@ -182,7 +182,7 @@ def _without_playlist_params(url: str) -> str:
 
 
 def _target_for(query_or_url: str) -> str | None:
-    """Treat non-YouTube input as search text so callers need no extractor syntax."""
+    """A real URL must be a YouTube host; other input is a search needing no extractor syntax."""
     parsed = urlsplit(query_or_url)
     if parsed.scheme in ("http", "https"):
         host = (parsed.hostname or "").lower()

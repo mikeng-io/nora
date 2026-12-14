@@ -1,5 +1,6 @@
 """Authenticate internal requests, including Instagram health checks because they reveal the
-account. An unset token produces no header.
+account. An unset token produces no header. A compromised co-networked sidecar must not read
+private events or send as the account.
 """
 
 from __future__ import annotations

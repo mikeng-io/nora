@@ -116,7 +116,7 @@ def parse_kmb_stops(payload: Any) -> tuple[Stop, ...]:
 
 def parse_mtr_stops(text: str) -> tuple[Stop, ...]:
     """Attach MTR stops by route id because variant-specific references still share the parent
-    route.
+    route. Never raises.
     """
     try:
         rows = list(csv.DictReader(io.StringIO(text.lstrip("﻿"))))

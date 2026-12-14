@@ -1,5 +1,6 @@
 """Read shared Drive files off the event loop. Request trashed explicitly because Drive can
-return metadata even for files in the bin.
+return metadata even for files in the bin. Never cached. This adapter never holds the client
+secret or the refresh token, and never logs a file id.
 """
 
 from __future__ import annotations

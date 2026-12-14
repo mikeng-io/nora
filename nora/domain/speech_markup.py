@@ -1,5 +1,6 @@
 """Validate MiniMax markup against the original spoken words because formatting must preserve
-what Nora said.
+what Nora said. A refused rewrite speaks normalise(text): her words with only the unreadable
+removed.
 """
 
 from __future__ import annotations

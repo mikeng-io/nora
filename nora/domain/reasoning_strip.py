@@ -1,6 +1,7 @@
 """Strands can silently discard reasoning on continuations. Count calls after the first in the
 turn, including a draft invocation on the same agent. Rendered assistant history carries no
-reasoning, so counting the first call would dilute the rate.
+reasoning, so counting the first call would dilute the rate. Rows are written only when
+continuation_calls > 0; reasoning_effort is read off the provider's config at call time.
 """
 
 from __future__ import annotations

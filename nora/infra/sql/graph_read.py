@@ -1,6 +1,7 @@
 """Enforce visibility in SQL at every seed and hop so ineligible nodes cannot occupy slots or
 bridge scopes. Apply supplied question filters before limiting. The caller narrows kinds only on
-seeds. Use iterative HNSW scans because pgvector filters candidates after selection.
+seeds. Use iterative HNSW scans (pgvector 0.8) because pgvector filters candidates after
+selection.
 """
 
 from __future__ import annotations

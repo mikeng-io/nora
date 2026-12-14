@@ -298,8 +298,7 @@ async def _project_message(conn: AsyncConnection, source_id: str) -> None:
         await _hub(conn, author[0], author[1])
         edges.append(("message", source_id, "authored_by", author[0], author[1], author[2]))
 
-    # Derive mention edges only from IDs resolved at ingest. Prose names cannot prove
-    # identity.
+    # Derive mention edges only from IDs resolved at ingest. Prose names cannot prove identity.
     edit_mentions = row.edit_mention_persons_json if row.edit_id is not None else None
     mentions_raw = edit_mentions if edit_mentions is not None else row.mention_persons_json
     mentioned = parse_mentions_json(mentions_raw) or frozenset()
@@ -908,9 +907,8 @@ async def _is_a_unit(conn: AsyncConnection, owner: str) -> bool:
 async def _project_character(conn: AsyncConnection, source_id: str) -> None:
     form, owner, person = split_culture_key(source_id)
     if form == "character" and not (owner and await _is_a_unit(conn, owner)):
-        # Indexed only when its owner is provably a unit: a pre-C2b account
-        # keyed by a ROOM (`character_key`) is never indexed, and
-        # dropped if it ever was.
+        # Indexed only when its owner is provably a unit: a pre-C2b account keyed by a ROOM
+        # (`character_key`) is never indexed, and dropped if it ever was.
         await _drop(conn, "character", [source_id])
         return
     row = (await conn.execute(
@@ -1069,8 +1067,7 @@ class _Episode(NamedTuple):
     start_ms: int
     end_ms: int
     lineage: Any
-    #: An outing's areas (`rollup_outing.district`/`city`); a stay or trip
-    #: has none.
+    #: An outing's areas (`rollup_outing.district`/`city`); a stay or trip has none.
     district: str | None = None
     city: str | None = None
 
@@ -1143,6 +1140,8 @@ async def _current_build(conn: AsyncConnection) -> int:
         sa.select(ROLLUP_BUILD.c.id).where(ROLLUP_BUILD.c.status == "current")
         .with_for_update(read=True)
     )
+    # Twice: under READ COMMITTED a read that waited on a committing switch re-checks only the
+    # superseded row; the second read sees the build switched in.
     for _ in range(2):
         build = (await conn.execute(stmt)).scalar_one_or_none()
         if build is not None:
@@ -1272,8 +1271,7 @@ async def _write_episodes(conn: AsyncConnection, build: int, found: list[_Episod
 
 async def _during(conn: AsyncConnection, build: int, e: _Episode) -> list[Edge]:
     """Link participants' messages within the outing interval and unit rooms only."""
-    # Match recorded person IDs exactly. Messages under an earlier identity may lack an
-    # edge.
+    # Match recorded person IDs exactly. Messages under an earlier identity may lack an edge.
     days = [local_date(e.start_ms - 86_400_000), *days_touched(e.start_ms, e.end_ms),
             local_date(e.end_ms + 86_400_000)]
     rooms: set[str] = set()
@@ -1321,8 +1319,7 @@ async def _drop_episodes(conn: AsyncConnection, kind: str, keys: list[str]) -> N
 
 _PRESENCE: dict[str, sa.Table] = {"stay": PRESENCE_STAYS, "trip": PRESENCE_TRIPS}
 
-#: A kind whose media go with it, and their kind: a message's attachments, a
-#: social item's media.
+#: A kind whose media go with it, and their kind: a message's attachments, a social item's media.
 _CARRIES: dict[str, str] = {"message": "media", "social": "social_media"}
 #: A kind whose node of another kind shares its key and goes with it: a
 #: social item's tagged place.
@@ -1335,6 +1332,8 @@ _KEYED_WITH: dict[str, str] = {"social": "social_location"}
 async def drain_queue(conn: AsyncConnection, *, limit: int = 500, metrics: Any = None) -> int:
     """Retry least-attempted sources first, oldest within each group. Clear
     successful rows so repeated failures cannot monopolize the queue."""
+    # Lock the build row first: switch_build takes it before writing nodes, so the reverse
+    # order could deadlock.
     with contextlib.suppress(_NoCurrentBuildError):
         await _current_build(conn)
     # Concurrent explicit drains take disjoint unlocked rows.
@@ -1957,7 +1956,8 @@ async def embed_failed(
     counts: bool = True,
 ) -> int:
     """Back off unchanged input and return its attempt count, or zero after an edit.
-    Record only the error class."""
+    Record only the error class. An outage backs a node off but never to the attempt cap;
+    only a failure of the input itself can reach it."""
     attempts = failed_attempts(MEMORY_NODE.c.embed_attempts, counts=counts)
     result = (await conn.execute(
         sa.update(MEMORY_NODE).where(_same_input(item, by_bytes)).values(

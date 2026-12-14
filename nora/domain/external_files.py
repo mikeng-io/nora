@@ -1,5 +1,6 @@
 """Keep posted URLs verbatim in storage. Replace recognized links with handles wherever a model
-reads them so file ids remain private.
+reads them so file ids remain private. Never cached: a linked file is live and changes, so
+every open fetches fresh. The host is an exact match, never a suffix.
 """
 
 from __future__ import annotations

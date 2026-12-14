@@ -64,9 +64,8 @@ KIND_OPERATIONS: dict[str, frozenset[str]] = {
     # add/remove are per-actor deltas; clear empties a covered emoji/actor
     # scope; snapshot carries counts/known reactors, never fabricated history.
     "reaction": frozenset({"add", "remove", "clear", "snapshot"}),
-    # A message's own metadata (forward origin, expiry, view-once, shared
-    # refs). create on first sight, revise on a changed report, withdraw when
-    # the source retracts it.
+    # A message's own metadata (forward origin, expiry, view-once, shared refs). create on first
+    # sight, revise on a changed report, withdraw when the source retracts it.
     "message_metadata": frozenset({"create", "revise", "withdraw"}),
     # Definition changes, selections and snapshots have distinct payloads. Clear only the
     # covered votes.
@@ -282,7 +281,8 @@ class MessageMetadataPayload(ObservationPayload):
 @dataclass(frozen=True)
 class PollPayload(ObservationPayload):
     """Keep option refs stable across relabeling so votes survive revisions. A voter revision
-    replaces the full selection. An empty tuple withdraws the vote and None is invalid.
+    replaces the full selection. An empty tuple withdraws the vote and None is invalid. Counts
+    never synthesize voters, and a multi-select total is not a unique-person count.
     """
 
     question: str | None = None

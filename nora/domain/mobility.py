@@ -68,9 +68,8 @@ def circular_mean_minute(minutes: list[float]) -> float:
     return mean_angle / (2 * math.pi) * _MINUTES_PER_DAY
 
 
-# The MAD-to-std-dev consistency constant for a normal distribution
-# (1 / Phi^-1(3/4)) — the standard correction so a MAD-based z-score is on
-# the same scale as a familiar standard-deviation-based one.
+# The MAD-to-std-dev consistency constant for a normal distribution (1 / Phi^-1(3/4)) — the standard
+# correction so a MAD-based z-score is on the same scale as a familiar standard-deviation-based one.
 _MAD_CONSISTENCY_CONSTANT = 1.4826
 
 
@@ -166,8 +165,7 @@ class RawFix:
     lng: float
     # Keep the provider's own road label for corridor matching.
     address: str | None = None
-    # Missing driving data requires a quiet interval. Only an explicit stop settles
-    # immediately.
+    # Missing driving data requires a quiet interval. Only an explicit stop settles immediately.
     is_driving: bool | None = None
 
 
@@ -185,8 +183,7 @@ class Stay:
     lng: float
     radius_m: float
     fix_count: int
-    # Preserve the most frequent address before the watermark moves past the source
-    # fixes.
+    # Preserve the most frequent address before the watermark moves past the source fixes.
     address: str | None = None
     # Link to the derived place only once its geometry is known.
     place_id: int | None = None
@@ -372,6 +369,8 @@ def _dwell_weighted_centroid(
     # A nonempty list can contain only zero dwells, requiring equal weights.
     weights = dwells if any(dwells) else [1] * len(fixes)
     total = sum(weights) or 1
+    # A left fold, not sum(): float sum() is compensated since Python 3.12, and
+    # segment_stays' running sums must reach this value bit-for-bit.
     lat_sum = 0.0
     lng_sum = 0.0
     for f, w in zip(fixes, weights, strict=True):
@@ -443,8 +442,7 @@ def collapse_duplicate_fixes(fixes: list[RawFix]) -> list[RawFix]:
     return out
 
 
-# Fall back to an exact scan within one millimetre of the bound to absorb haversine
-# rounding.
+# Fall back to an exact scan within one millimetre of the bound to absorb haversine rounding.
 _FIT_MARGIN_M = 1e-3
 
 
@@ -527,7 +525,8 @@ def segment_stays(
     radius_m: float, min_dwell_ms: int, wander_radius_m: float | None = None,
 ) -> SegmentationResult:
     """Segment ordered fixes by dwell and maximum distance from the running
-    centroid. Leave an unconfirmed departure open until another fix resolves it."""
+    centroid. Leave an unconfirmed departure open until another fix resolves it.
+    Fixes arrive ts-ascending and pre-filtered by the store (accuracy_m <= 100, live)."""
     if not fixes:
         return SegmentationResult(closed=(), open_stay=None)
 
@@ -723,7 +722,8 @@ def _windowed_dwell(
 
 def hour_of_week(ts: int, tz_name: str) -> int:
     """Return the local hour within the week, starting at zero on Monday at
-    midnight."""
+    midnight. Local clock, never ts // 3_600_000 % 168: the epoch week starts on a
+    Thursday and the zone is not UTC."""
     local = datetime.fromtimestamp(ts / 1000, tz=ZoneInfo(tz_name))
     return local.weekday() * 24 + local.hour
 

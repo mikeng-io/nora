@@ -36,6 +36,7 @@ class BrowserTab:
     created_at: datetime
     last_activity_at: datetime
     via: str = "task"  # "task" or "popup"
+    # Observed page text: untrusted, never used for actions.
     last_url: str = ""
     last_title: str = ""
     detail: Any = field(default_factory=dict)

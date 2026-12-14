@@ -1,5 +1,7 @@
 """Keep identity and immutable snapshots separately. Derive the current document from the
-highest revision so a duplicate cache cannot drift.
+highest revision so a duplicate cache cannot drift. add_revision and set_state lock the identity
+row FOR UPDATE, so a revision never lands on a document archived or deleted after it read the
+state.
 """
 
 from __future__ import annotations

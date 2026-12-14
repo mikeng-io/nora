@@ -252,6 +252,7 @@ class SocialRouter(SocialProvider):
         room_people: frozenset[str] | None,
     ) -> str | dict[str, Any]:
         """Look up the handle invisibly so reach is checked by id before fetching the story."""
+        # Every refusal has one payload, so a story link is no oracle for her other rooms.
         if self._accounts is None:
             # Said once at construction. «I couldn't check», never a boundary.
             return dict(UNAVAILABLE)

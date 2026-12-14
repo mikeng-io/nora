@@ -1,5 +1,7 @@
 """Lock the workspace for the duration of a call. Process-local leases require one Nora process
-because a second process would need a shared holder, expiry and heartbeat.
+because a second process would need a shared holder, expiry and heartbeat. A live turn never
+queues behind the background: it waits up to live_wait_seconds, then is refused; a background
+actor never waits.
 """
 
 from __future__ import annotations

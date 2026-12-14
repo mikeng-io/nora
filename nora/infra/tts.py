@@ -1,6 +1,7 @@
 """Send only text cleared for a shared channel to MiniMax. Use a Cantonese voice and force
 Chinese,Yue because automatic selection misreads Cantonese function words. On synthesis failure
-the reply still goes as text.
+the reply still goes as text. The optional formatter rewrites only the text this request carries;
+the recorded reply is never touched.
 """
 
 from __future__ import annotations

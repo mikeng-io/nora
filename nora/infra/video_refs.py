@@ -1,5 +1,6 @@
 """Trim reference media by time and frame count because time alone can exceed the provider
-limit. Refuse short inputs rather than inventing loops or silence.
+limit. Refuse short inputs rather than inventing loops or silence. Metadata is stripped because a
+phone clip carries its location; a clip keeps its sound only when asked, since it lends a voice.
 """
 
 from __future__ import annotations
@@ -49,9 +50,9 @@ AUDIO_MAX_BYTES = 15 * 1024 * 1024
 #: few seconds; the desk holds its lock across the create, so a stuck encode must end.
 RUN_SECONDS = 60.0
 
-#: The demuxers a held clip or sound may be read with (ffmpeg matches any name in a demuxer's
-#: list, so `mov` admits MP4, M4A and MOV, `matroska` admits WebM), and local files as the only
-#: protocol. Prepended before every `-i` and on every ffprobe.
+#: Demuxers a held clip or sound may be read with (`mov` admits MP4, M4A and MOV, `matroska` WebM)
+#: and local files as the only protocol, so a playlist blob cannot make ffmpeg open the links it
+#: names and send what it found to the provider. Prepended before every `-i` and on every ffprobe.
 _INPUT_GUARD = [
     "-protocol_whitelist", "file",
     "-format_whitelist",

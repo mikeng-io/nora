@@ -406,6 +406,7 @@ class RotatingOAuthLane:
 
     def _failed(self, reason: str, detail: str) -> str:
         """Log terminal failures as errors because recovery requires operator action."""
+        # Log the lane and the reason, never a token.
         if reason in self.terminal_reasons:
             log.error(
                 "%s: refresh failed (%s): %s; image generation on this lane is "

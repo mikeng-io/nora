@@ -1,5 +1,6 @@
 """Fit MiMo media calls within the turn deadline because sequential video windows and text turns
-can otherwise outlast the enclosing invocation.
+can otherwise outlast the enclosing invocation. Never raises: every failure, a blob over the byte
+ceiling included, is an unavailable result, distinct from "described nothing".
 """
 
 from __future__ import annotations
@@ -225,6 +226,7 @@ class VisionClient:
         left = seconds_left()
         if left is None:
             return derived
+        # Reads in separate turns of one loop add up, so each takes a share of what is left.
         return min(derived, left * VISION_LOOP_SHARE)
 
     async def describe(
@@ -280,6 +282,7 @@ class VisionClient:
         timeout could outlast the loop.
         """
         request_model = model or self._model
+        # The text is untrusted, so it rides in its own message and reads as data, not as prompt.
         request_messages = [
             {"role": "user", "content": prompt},
             {"role": "user", "content": text},

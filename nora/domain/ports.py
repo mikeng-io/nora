@@ -68,9 +68,8 @@ from nora.domain.utf16 import utf16_len
 
 @dataclass(frozen=True)
 class SendResult:
-    """Only confirmed sends carry native IDs. Signal uses the platform timestamp.
-    Respect retry_after for rate limits, but never retry an uncertain send
-    because it may have landed."""
+    """Only confirmed sends carry native IDs. Signal uses the platform timestamp. Respect
+    retry_after for rate limits, but never retry an uncertain send because it may have landed."""
 
     ok: bool
     retryable: bool = False
@@ -83,9 +82,8 @@ class SendResult:
 
 @dataclass(frozen=True)
 class OutboundQuote:
-    """Thread replies only onto audited rows. Neither the model nor a
-    sender-supplied quote proves the parent. Send unthreaded if the platform
-    cannot represent it."""
+    """Thread replies only onto audited rows. Neither the model nor a sender-supplied quote proves
+    the parent. Send unthreaded if the platform cannot represent it."""
 
     ts: int
     author_id: str
@@ -121,19 +119,18 @@ class ReactionResult:
 
 @dataclass(frozen=True)
 class Mention:
-    """A resolved mention in UTF-16 code units over the final text. Non-BMP
-    characters occupy two units. Preserve the authored span when no platform
-    username is available."""
+    """A resolved mention in UTF-16 code units over the final text. Non-BMP characters occupy two
+    units. Preserve the authored span when no platform username is available."""
 
     start: int
     length: int
     recipient: str
+    # Instagram only: its chip renders only when the span reads literally "@" + username.
     handle: str | None = None
 
 
 class Style(StrEnum):
-    """Exact signal-cli wire spellings. An unsupported style rejects the entire
-    send."""
+    """Exact signal-cli wire spellings. An unsupported style rejects the entire send."""
 
     BOLD = "BOLD"
     ITALIC = "ITALIC"
@@ -151,8 +148,7 @@ class TextStyle:
 
 @dataclass(frozen=True)
 class Styled:
-    """Keep styles with the final text because subsequent edits invalidate UTF-16
-    offsets."""
+    """Keep styles with the final text because subsequent edits invalidate UTF-16 offsets."""
 
     text: str
     styles: tuple[TextStyle, ...] = ()
@@ -251,9 +247,8 @@ class ChannelDirectory(Protocol):
         ...
 
     def parent_channel(self, *, channel_id: str) -> str | None:
-        """The channel `channel_id` is a thread OF, or `None` when it is not
-        a thread (or is unknown). A forum post is a thread by this contract:
-        its parent is the forum channel."""
+        """The channel `channel_id` is a thread OF, or `None` when it is not a thread (or is
+        unknown). A forum post is a thread by this contract: its parent is the forum channel."""
         ...
 
 
@@ -333,9 +328,8 @@ class RecordStore(Protocol):
         self, *, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
-        """Visible non-Nora media in the caller's room since the cutoff, newest
-        first, independent of the transcript window. Bound rows and folds by
-        as_of_ms. Raise on read failure."""
+        """Visible non-Nora media in the caller's room since the cutoff, newest first, independent
+        of the transcript window. Bound rows and folds by as_of_ms. Raise on read failure."""
         ...
 
     async def external_file_rows(
@@ -355,7 +349,7 @@ class RecordStore(Protocol):
 
     async def depth_to(self, *, conversation_id: str, ts: int) -> int | None:
         """Count rows at or after ts, including ties, to size a recent window that
-        reaches that timestamp."""
+        reaches that timestamp. Same tie-break as recent: ts DESC, id DESC."""
         ...
 
     async def since(
@@ -368,8 +362,7 @@ class RecordStore(Protocol):
     async def since_including_nora(
         self, *, conversation_id: str, after_id: int, limit: int
     ) -> list[TranscriptRow]:
-        """Page forward by ID including Nora, because the conversation fold needs
-        both sides."""
+        """Page forward by ID including Nora, because the conversation fold needs both sides."""
         ...
 
     async def by_ids(
@@ -443,8 +436,7 @@ class RecordStore(Protocol):
 
 @runtime_checkable
 class StimulusStore(Protocol):
-    """Append-only stimuli and wake history with independent progress per unit and
-    mode."""
+    """Append-only stimuli and wake history with independent progress per unit and mode."""
 
     async def append(self, *, stimulus: NewStimulus, recorded_at_ms: int) -> int | None:
         """Return the new ID or None on duplicate time, rollup or social references
@@ -526,9 +518,8 @@ CARRY_STATES: tuple[str, ...] = ("carried", "released", "struck")
 
 @dataclass(frozen=True)
 class NewWakeOutcome:
-    """How one tracked wake ended (`cognition_wake_outcome`), with the session
-    that ran for it when one was recorded (None: it ended before a session
-    row existed, or its agenda was empty)."""
+    """How one tracked wake ended (`cognition_wake_outcome`), with the session that ran for it when
+    one was recorded (None: it ended before a session row existed, or its agenda was empty)."""
 
     wake_id: int
     unit: str
@@ -699,8 +690,7 @@ class BlobStore(Protocol):
 
 @dataclass(frozen=True)
 class MediaLookup:
-    """Distinguish unavailable storage, absent objects and requested keys revoked
-    for privacy."""
+    """Distinguish unavailable storage, absent objects and requested keys revoked for privacy."""
 
     available: bool
     objects: Mapping[str, MediaObject] = field(default_factory=dict)
@@ -710,8 +700,7 @@ class MediaLookup:
 
 @runtime_checkable
 class MediaObjectStore(Protocol):
-    """Shared media metadata. Preserve creation provenance separately from
-    subsequent readings."""
+    """Shared media metadata. Preserve creation provenance separately from subsequent readings."""
 
     async def save(self, *, obj: MediaObject) -> bool: ...
 
@@ -730,7 +719,7 @@ class MediaObjectStore(Protocol):
         sources: tuple[str, ...] = (), since_ms: int = 0,
     ) -> MediaLookup:
         """Search newest first, preserving the distinction between unavailable
-        storage and no matches."""
+        storage and no matches. A since_ms of 0 is no bound."""
         ...
 
     async def get(self, *, sha256: str) -> MediaObject | None: ...
@@ -748,7 +737,8 @@ class MediaObjectStore(Protocol):
 @runtime_checkable
 class Transcriber(Protocol):
     """Local voice transcription. Disabled or unconfigured speech recognition leaves
-    the capability absent."""
+    the capability absent. Never raises into ingest: a failure is an unavailable result
+    and the voice note is still recorded."""
 
     async def transcribe(
         self, *, data: bytes, media_type: str, language: str = ""
@@ -757,25 +747,25 @@ class Transcriber(Protocol):
 
 @dataclass(frozen=True)
 class SttResult:
-    """Transcription availability distinguishes a failed read from successful
-    silence."""
+    """Transcription availability distinguishes a failed read from successful silence."""
 
     available: bool
+    # Traditional Chinese: the endpoint applies OpenCC s2t.
     text: str = ""
     reason: str = ""
 
 
 @runtime_checkable
 class Speaker(Protocol):
-    """Voice-channel synthesis, optional when disabled or unconfigured."""
+    """Voice-channel synthesis, optional when disabled or unconfigured. Never raises into
+    a turn: a failure is an unavailable result and the turn proceeds text-only."""
 
     async def speak(self, *, text: str, voice: str = "") -> SpeakResult: ...
 
 
 @dataclass(frozen=True)
 class SpeakResult:
-    """Synthesis availability determines success. The reason explains an unavailable
-    result."""
+    """Synthesis availability determines success. The reason explains an unavailable result."""
 
     available: bool
     audio: bytes = b""
@@ -820,9 +810,8 @@ class VideoReadingStore(Protocol):
 
 @runtime_checkable
 class MediaDescriptionStore(Protocol):
-    """Resolve sticker identity before fetching bytes to avoid repeat RPCs.
-    Deduplicate descriptions by content across packs and platforms. Cache
-    failures never raise."""
+    """Resolve sticker identity before fetching bytes to avoid repeat RPCs. Deduplicate descriptions
+    by content across packs and platforms. Cache failures never raise."""
 
     async def resolve(self, *, platform: str, token: str) -> MediaBlob | None: ...
 
@@ -836,8 +825,7 @@ class MediaDescriptionStore(Protocol):
 
 @dataclass(frozen=True)
 class MediaDescription:
-    """Distinguish an unavailable interpreter from a successful reading with no
-    content."""
+    """Distinguish an unavailable interpreter from a successful reading with no content."""
 
     available: bool
     text: str = ""
@@ -887,8 +875,7 @@ class JobResult:
     url: str | None = None
     summary: str | None = None
     error: str | None = None
-    # Verify each document ID before delivery. Worker prose alone cannot establish
-    # publication.
+    # Verify each document ID before delivery. Worker prose alone cannot establish publication.
     report: str | None = None
     document_ids: tuple[str, ...] = ()
     # Why a FAILED job failed, as a short name (a limit stop, a timeout); `error` is the text.
@@ -909,9 +896,8 @@ class JobResult:
 
 @dataclass(frozen=True)
 class LaunchRequest:
-    """Code binds the destination to the launching turn. Pass a distilled task and
-    separate typed context to avoid forwarding a transcript or paraphrasing tool
-    results."""
+    """Code binds the destination to the launching turn. Pass a distilled task and separate typed
+    context to avoid forwarding a transcript or paraphrasing tool results."""
 
     task: str
     platform: str
@@ -951,7 +937,8 @@ class BrowserRunner(Protocol):
 
 @runtime_checkable
 class SandboxRuntime(Protocol):
-    """Persistent, less-trusted computer scoped to the owning unit."""
+    """Persistent, less-trusted computer scoped to the owning unit. The scope is derived by
+    Nora's code from the turn, never chosen by the model. Never raises."""
 
     async def run(
         self, *, scope: str, command: str, timeout_s: float,
@@ -991,7 +978,8 @@ class ReverseGeocoder(Protocol):
 
 @dataclass(frozen=True)
 class PlaceArea:
-    """Structured place areas with bilingual names joined as 中文 / English."""
+    """Structured place areas with bilingual names joined as 中文 / English. Never a street,
+    an address or a coordinate."""
 
     district: str | None = None
     city: str | None = None
@@ -1012,7 +1000,8 @@ def join_bilingual(zh: str | None, en: str | None) -> str | None:
 @runtime_checkable
 class GeocodeCacheStore(Protocol):
     """Cache bilingual geocoding without raising. A failed write only costs a future
-    lookup."""
+    lookup. Only a real location question writes a row; analytics only reads it and never
+    calls the geocoder, so a place nobody asked about stays unlabeled."""
 
     async def get(self, *, lat_rounded: float, lng_rounded: float) -> str | None: ...
     async def put(
@@ -1030,7 +1019,8 @@ class GeocodeCacheStore(Protocol):
 @runtime_checkable
 class WeatherProvider(Protocol):
     """Current local weather. Return None on failure so missing evidence cannot
-    become a weather claim."""
+    become a weather claim. A provider that sends `place` upstream must screen it for
+    identifiers and coordinates at the tool layer first."""
 
     async def current(
         self, *, place: str | None = None, forecast: bool = False,
@@ -1040,7 +1030,7 @@ class WeatherProvider(Protocol):
 @runtime_checkable
 class ParkingProvider(Protocol):
     """Live vacancy at a named Hong Kong car park. None means unavailable, distinct
-    from zero spaces."""
+    from zero spaces. Exact name match only, never a substring fallback."""
 
     async def vacancy(
         self, *, name: str, strict: bool = False,
@@ -1059,8 +1049,8 @@ class StreetParkingProvider(Protocol):
 
 @runtime_checkable
 class SearchProvider(Protocol):
-    """Search and page extraction with explicit status so upstream failure cannot
-    appear as an empty result."""
+    """Search and page extraction with explicit status so upstream failure cannot appear as an empty
+    result. The provider fetches a URL from its own servers, never from Nora's network."""
 
     async def search(self, *, query: str) -> dict[str, Any]: ...
 
@@ -1072,8 +1062,10 @@ class SteamPlayerState:
     """Live Steam summary retaining Steam's numeric presence state."""
 
     steam_id: str
+    # Steam's raw integer, never a bool: "away" and "snooze" are answers.
     personastate: int
     profile_public: bool
+    # On a private profile, None means cannot see, never not playing.
     game: str | None = None
     game_id: str | None = None
 
@@ -1081,7 +1073,7 @@ class SteamPlayerState:
 @runtime_checkable
 class SteamPresenceProvider(Protocol):
     """Return None for an unavailable batch. Missing accounts in a successful read
-    are a separate outcome."""
+    are a separate outcome. One round trip: GetPlayerSummaries takes up to 100 ids."""
 
     async def summaries(
         self, *, steam_ids: frozenset[str],
@@ -1091,7 +1083,8 @@ class SteamPresenceProvider(Protocol):
 @runtime_checkable
 class SocialProvider(Protocol):
     """Scoped social reads with explicit status so a failed lookup cannot imply
-    absence."""
+    absence. Read-only by construction: the backend re-enforces its own allowlist outside
+    the model's process, and `target` is identifier-screened at the tool layer first."""
 
     async def read(
         self, *, platform: str, what: str, target: str, limit: int,
@@ -1101,7 +1094,8 @@ class SocialProvider(Protocol):
 @runtime_checkable
 class SocialSubjectIndex(Protocol):
     """Resolve a person's network account and read permission together to enforce
-    subject-specific access."""
+    subject-specific access. An unreadable index answers None or False, which can withhold
+    a read but never grant one."""
 
     async def igids_for(self, *, person_id: str) -> frozenset[str] | None: ...
 
@@ -1125,7 +1119,8 @@ class UsernameLookup:
 
 @runtime_checkable
 class InstagramAccountLookup(Protocol):
-    """Exact username resolution via the Instagram bridge's accounts endpoint."""
+    """Exact username resolution via the Instagram bridge's accounts endpoint. Never
+    raises; fails closed; found only for an account whose username is the one asked."""
 
     async def igid_for_username(self, *, username: str) -> UsernameLookup: ...
 
@@ -1157,15 +1152,16 @@ class SocialSource(Protocol):
 @runtime_checkable
 class LinkPreviewSource(Protocol):
     """Read OpenGraph metadata without raising. None leaves the original message
-    deliverable."""
+    deliverable. An implementation inherits an SSRF obligation: Nora's own network fetches
+    this URL, unlike a search provider's fetch."""
 
     async def preview_for(self, *, url: str) -> LinkPreview | None: ...
 
 
 @runtime_checkable
 class ExternalFilesSource(Protocol):
-    """Read-only file provider. Recognition runs during ingest and must be local and
-    non-throwing."""
+    """Read-only file provider. Recognition runs during ingest and must be local and non-throwing.
+    The source file is never changed; only bytes leave the adapter, never the credential."""
 
     name: str
 
@@ -1197,6 +1193,7 @@ class Proposal:
     """Validated write proposal with provenance from the producing adaptor."""
 
     payload: object
+    # Digest of what was actually sent to the model, read per run, never cached.
     instruction_sha256: str
     model: str
     established_by: str
@@ -1214,16 +1211,19 @@ class ResolvedTrack:
     """Playback and queue metadata for a resolved track."""
 
     title: str
+    # The host's short-lived CDN address, never persisted; empty for an unresolved listing.
     stream_url: str
     duration_seconds: int | None
     source: str
     source_id: str
+    # Never empty: handed back to resolve(), it re-derives this exact track.
     locator: str
 
 
 @runtime_checkable
 class TrackSource(Protocol):
-    """Resolve a query or URL to tracks. Return an empty sequence for no matches."""
+    """Resolve a query or URL to tracks. Return an empty sequence for no matches. Never raises. The
+    implementation enforces its own source allowlist because the input is untrusted."""
 
     async def resolve(self, *, query_or_url: str) -> Sequence[ResolvedTrack]: ...
 
@@ -1233,14 +1233,14 @@ class TrackSource(Protocol):
 
     async def refresh_session(self) -> None:
         """Discard source session state so the next resolve negotiates a fresh
-        session."""
+        session: CDN addresses are bound to the session that produced them, and a stale
+        one is answered 403. Never raises."""
         ...
 
 
 @dataclass(frozen=True)
 class MusicToolOutcome:
-    """Distinguish successful playback actions, no match and an unavailable music
-    service."""
+    """Distinguish successful playback actions, no match and an unavailable music service."""
 
     status: Literal["ok", "nothing_found", "unavailable"]
     title: str | None = None
@@ -1252,7 +1252,8 @@ class MusicToolOutcome:
 @runtime_checkable
 class MusicToolBridge(Protocol):
     """Control Discord music without introducing a Discord client dependency into
-    the agent."""
+    the agent. Never raises; off Discord or outside a voice channel it answers
+    unavailable or nothing_found, never a guessed channel."""
 
     async def play(
         self, *, conversation_id: str, sender_ids: frozenset[str], query_or_url: str,
@@ -1311,15 +1312,13 @@ class DiscordPresenceSource(Protocol):
 
 @dataclass(frozen=True)
 class ImageReference:
-    """Accept a held conversation marker only, never a URL or raw input. On a local
-    miss the operator's canonical self portrait alone may resolve across rooms by
-    full SHA-256."""
+    """Accept a held conversation marker only, never a URL or raw input. On a local miss the
+    operator's canonical self portrait alone may resolve across rooms by full SHA-256."""
 
     marker_code: str
 
 
-# Supply the resolver per turn to confine ordinary lookups to the caller's
-# conversation.
+# Supply the resolver per turn to confine ordinary lookups to the caller's conversation.
 ReferenceResolver = Callable[[str], Awaitable[bytes | None]]
 
 
@@ -1333,12 +1332,12 @@ class ImageSize:
 
 @dataclass(frozen=True)
 class ImageResult:
-    """Image generation result distinguishing no output from provider
-    unavailability."""
+    """Image generation result distinguishing no output from provider unavailability."""
 
     status: Literal["ok", "nothing_found", "unavailable"]
     artifact: str | None = None
     provider: str = ""
+    # Never guessed as quota or auth from a 403 status alone.
     reason: str = ""
     raw: bytes | None = None
     media_type: str = ""
@@ -1346,7 +1345,8 @@ class ImageResult:
 
 @runtime_checkable
 class ImageGenerator(Protocol):
-    """Map shared image requests to provider-specific generation options."""
+    """Map shared image requests to provider-specific generation options. Never raises.
+    Reference images are custody handles only; an external URL is refused."""
 
     @property
     def max_reference_images(self) -> int: ...
@@ -1389,7 +1389,7 @@ class DecisionLogStore(Protocol):
 
     async def append(self, *, row: DecisionRow) -> None:
         """Append at turn completion so the decision reflects the actual outcome.
-        Duplicate IDs raise."""
+        Duplicate IDs raise. A record, not a lock: it does not close a mid-turn race."""
         ...
 
     async def recent(

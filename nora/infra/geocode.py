@@ -1,5 +1,6 @@
 """Resolve coordinates to human-readable places without interrupting collection. None means no
-usable address.
+usable address. This egress is the collector's alone, never the model's: the resolved name
+reaches Nora, never the coordinate.
 """
 
 from __future__ import annotations

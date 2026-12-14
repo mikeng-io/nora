@@ -1,5 +1,6 @@
 """Append unit lesson revisions without separate row history because the chain itself preserves
-earlier versions.
+earlier versions. append takes the next seq inside one transaction, and uq_lesson_revision_seq
+decides a race.
 """
 
 from __future__ import annotations

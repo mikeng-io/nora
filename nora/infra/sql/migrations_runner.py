@@ -111,7 +111,8 @@ def _preparation_revision(url: str) -> str | None:
 
 
 def revision_is_known(revision: str) -> bool:
-    """Check revision membership against local scripts without touching the source database."""
+    """Check revision membership against local scripts without touching the source database.
+    The chain is linear, so a known revision is an ancestor of head or head itself."""
     script = ScriptDirectory(str(_MIGRATIONS))
     try:
         return script.get_revision(revision) is not None

@@ -1,5 +1,6 @@
 """Hydrate once at startup because awaiting a read between admission and enqueue would let
-concurrent tags see the same queue depth. Persist only allowed tags.
+concurrent tags see the same queue depth. Persist only allowed tags. Times are epoch ms on the
+wall clock: a monotonic value has a per-process epoch, so a stored one is not a time.
 """
 
 from __future__ import annotations

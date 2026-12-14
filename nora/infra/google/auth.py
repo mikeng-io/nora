@@ -1,5 +1,6 @@
 """Refresh scoped access tokens from one Google grant. Keep short-lived tokens in memory only
-until expiry.
+until expiry. Each refresh carries an explicit scope= subset, so a consumer's token holds only
+its scopes. Neither the secret, the refresh token nor an access token is ever logged.
 """
 
 from __future__ import annotations

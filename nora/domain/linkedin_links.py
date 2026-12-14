@@ -1,5 +1,6 @@
 """Validate LinkedIn hosts exactly, including supported country subdomains, because substring
-matches admit unrelated hosts. Reject credentials and ports.
+matches admit unrelated hosts. Reject credentials and ports. The query and the fragment are
+dropped: only the validated id or slug leaves.
 """
 
 from __future__ import annotations

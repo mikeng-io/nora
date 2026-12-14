@@ -246,8 +246,7 @@ class SqlNoteStore:
         # 03's retained lane). Validated by the writer against the shown
         # objects; stored as head state like the anchors.
         object_refs: tuple[SourceRef, ...] = (),
-        # A direct tag can lack instruction provenance. Preserve it when supplied by
-        # Cognition.
+        # A direct tag can lack instruction provenance. Preserve it when supplied by Cognition.
         instruction_sha256: str | None = None,
         model: str | None = None,
         # Called with (conn, note) inside this write's transaction: the
@@ -778,6 +777,7 @@ class SqlNoteStore:
         on_reminder_outcome: Callable[[str], None] | None,
     ) -> None:
         """Check both chains for staleness before choosing. Never cancel an in-flight send."""
+        # Cancel before re-point, never the reverse: the unique index is not deferrable.
         rows = (await conn.execute(
             sa.select(
                 REMINDERS.c.id, REMINDERS.c.state, REMINDERS.c.due_at,

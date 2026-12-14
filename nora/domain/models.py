@@ -41,6 +41,7 @@ class Quote:
     """
 
     author_id: str
+    # Carried for the ingest policies that need it; never rendered to the model.
     text: str
     quoted_ts: int
 
@@ -70,8 +71,10 @@ class Touch:
 
     kind: TouchKind
     target: EditTarget
+    # Used only to prefer that author when two rows share a Signal timestamp.
     target_author: str = ""
     emoji: str = ""
+    # A take-back is its own appended row, never a delete of the earlier one.
     removed: bool = False
 
 
@@ -393,7 +396,7 @@ class EditedMessage:
 
 def mentions_json(mentions: frozenset[str]) -> str:
     """Serialize sorted mention ids consistently for messages and edits across independent
-    stores.
+    stores. An empty set is "[]", never NULL: NULL means stored before the column existed.
     """
     return json.dumps(sorted(mentions))
 
@@ -493,7 +496,7 @@ class DailyForecast:
 @dataclass(frozen=True)
 class WeatherObservation:
     """Include warnings and typhoon signals in every weather answer because current conditions
-    alone can conceal danger.
+    alone can conceal danger. Never carries a coordinate.
     """
 
     as_of: str                                      # provider timestamp, ISO-8601

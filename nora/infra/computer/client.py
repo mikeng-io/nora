@@ -1,5 +1,6 @@
 """Convert computerd failures into typed outcomes so connection errors and timeouts cannot
-escape into a turn.
+escape into a turn. `fetch` hashes what it received, which must equal the digest computerd sent;
+a mismatch is unavailable, never a success.
 """
 
 from __future__ import annotations

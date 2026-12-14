@@ -1,5 +1,6 @@
 """Decide when pending stimuli warrant a Cognition session from a supplied unit view and clock.
-Preserve trigger priority across readers.
+Preserve trigger priority across readers. The watermark is the newest wake row and only grows;
+a restart recomputes everything from the rows, and nothing lives only in memory.
 """
 
 from __future__ import annotations
