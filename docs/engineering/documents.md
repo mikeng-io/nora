@@ -45,7 +45,9 @@ describes only its own directory and links design and operations for everything 
   issue or PR.
 - **Present tense, no history**, in design, decision, guide, operations, engineering and instruction.
   There are no dates, no "amended", no "was X, now Y", and no superseded or deprecated banners. Git
-  and the ADRs hold the history.
+  and the ADRs hold the history. The one retained exception is
+  [Conventions rationale](conventions-rationale.md), the historical reasoning behind the current
+  rules; it is read for why, never as a current rule.
 - **Policy is runtime-neutral.** Engineering files name no vendor, runtime or model. How a runtime
   performs a step is in `.agents/runtimes/`, and who does which job is in `.agents/lanes.md`.
 
@@ -64,7 +66,8 @@ also adds an ADR.
 
 ## Frontmatter
 
-Every Markdown file under `docs/` starts with:
+Every Markdown file under `docs/` starts with the block below, except the three generated views
+named after it and the archived release records under `docs/releases/`:
 
 ```yaml
 ---
@@ -81,9 +84,9 @@ plain: {term: word}      # guide only: the plain word the guide uses for an owne
 ```
 
 Dates are not frontmatter; git holds them. `docs/README.md` (the map of `docs/`),
-`docs/design/README.md` (the bundle map) and `docs/glossary.md` (every owned term, with its
-one-sentence definition, its plain word and its owner) are **generated** from frontmatter and never
-edited by hand.
+`docs/design/README.md` (the bundle map) and `docs/glossary.md` (every owned term with its owner,
+and its one-sentence definition and plain word where the owner supplies them) are **generated** from
+frontmatter and never edited by hand.
 
 ## Design tree
 
@@ -102,8 +105,8 @@ procedure, so they are plain files (`docs/operations/runbook.md`), with no bundl
 
 ## Provenance
 
-Every commit carries three trailers, and every PR's «Produced by» section lists every builder and
-reviewer with the same three fields:
+Every authored commit carries three trailers, and every authored PR's «Produced by» section lists
+every builder and reviewer with the same three fields:
 
 ```
 Environment: <the ADE or IDE>
@@ -111,23 +114,30 @@ Agent: <the coding agent>
 Model: <the exact model id>, with the effort when one is set
 ```
 
-The trailers are git trailers, the message's last paragraph. No author is exempt: a local hook
-cannot authenticate one, and release automation and the dependency bot commit on GitHub, where the
-hooks do not run.
+The trailers are git trailers, the message's last paragraph. No human or agent author is exempt,
+because a local hook cannot authenticate one. Release automation and the dependency bot commit on
+GitHub, where the hooks do not run; their commits and PRs carry their generator's own format, which
+the PR content check verifies instead.
 
 ## Checks
 
-`scripts/check_documents.py` judges the documents a change touches: the staged files in the
-pre-commit hook, and a PR's changed files in CI. An untouched file is not judged, and an exact move
-is not new content. It fails on:
+`scripts/check_documents.py` judges the documents a change adds or modifies under `docs/`, and
+root Markdown files it adds; a modified root file is judged by
+`test_root_docs_are_instructions` instead. An untouched file is not judged, and an exact move is
+not new content. The installed pre-commit hook runs it on the staged files when `uv` is present.
+In CI it runs on a PR's changed files only in the `python` job, which a docs-only PR does not
+select, so run `uv run python -m scripts.check_documents --base origin/master` yourself for such a
+change; a passing architecture test is no proof that this checker passed. It fails on:
 - a missing or invalid frontmatter field;
 - a `subject` or `owns` entry claimed twice;
-- a link to a path that does not exist;
+- a frontmatter `links` entry to a path that does not exist (backticked paths in the body are
+  checked by `test_doc_references_resolve`);
 - a file in the wrong home for its class;
 - a new root document not listed above;
 - a numbered or dated file name;
 - a bundle file over budget;
 - a vendor name in an engineering file.
 
-The commit-msg and pre-push hooks refuse a commit without provenance, and the PR content check
-refuses a PR without «Produced by».
+The commit-msg and pre-push hooks refuse an authored commit without provenance; the PR content
+check judges commit subjects and bodies but not trailers, and refuses an authored PR without
+«Produced by».

@@ -40,9 +40,10 @@ phantom drift that made the CLI unusable here does not come back with it.
 If it reports a phantom contract failure that doesn't reproduce after a clean
 checkout, delete that directory before spending time on it.
 
-There is no longer a module-size gate. Spec §10's 300-line hard cap was
-deleted 2026-08-06 — see the Conventions section below for why, and prefer
-counting a module's responsibilities to counting its lines.
+Spec §10's 300-line module cap was deleted 2026-08-06 — see the Conventions
+section below for why. The size gate that holds now is a different one: the
+800-line file and 120-line function budget in
+[code standards](code-standards.md#documents-and-comments).
 
 **What "types clean" actually covers.** The `typecheck` target in the
 `Makefile` is the list: 13 packages, and the strict override in
@@ -905,8 +906,9 @@ operationally valuable text in it. Losing any of these wastes an afternoon.
 
 ### Contract database scope
 
-- **A contract suite scopes its database to the MODULE, not the test.** The
-  shared `pg_url` fixture is function-scoped: `CREATE DATABASE` + the full
+- **The reasoning behind sharing a database across a contract module.** The
+  fixture to use now is chosen in `tests/README.md` (*Disposable PostgreSQL
+  reuse*); this records why. The shared `pg_url` fixture is function-scoped: `CREATE DATABASE` + the full
   migration chain + `DROP`, every test. At ~30 database-backed tests that
   degrades the container enough to fail an unrelated wall-clock test in another
   directory — the cost lands nowhere near its cause. Build once per file and

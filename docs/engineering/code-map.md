@@ -45,11 +45,12 @@ another only through its root. New code goes to its area.
 `skills/`, `dreamer/`, `subagent/`, `web/` (portal API), `obs/`, `infra/`, `presence/`,
 `analytics/`, `subject/`, `testing/`, and `domain/`, the shared kernel. The top-level modules
 are `config.py`, `config_identity.py`, `config_reload.py`, `secret.py`, `access.py` (the
-identity and access facade), `memory_routing.py`, `tag.py`, `persons.py`, `persons_file.py`
+identity and access facade), `tag.py`, `persons.py`, `persons_file.py`
 and `policy.py`. `persons.py`, `persons_file.py` and `policy.py` (`people`) are area code still
 to move.
 
 Outside `nora/`: the portal in `app/`, and the services in `deploy/`.
 
-`tests/test_architecture_doc.py` keeps this map connected to the tree: every package and
-top-level module under `nora/` appears here.
+`tests/test_architecture_doc.py` keeps this map connected to the tree in one direction: every
+package and top-level module under `nora/` appears here. A name this map lists that no longer
+exists is not caught; remove it when its code goes.
