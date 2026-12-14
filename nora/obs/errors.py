@@ -1,6 +1,7 @@
 """Group exceptions without capturing locals. Leave tracing to Langfuse because a second pipeline
 would assign incompatible IDs. Sentry needs a release to identify new errors since deployment.
-Failures returned as unavailable remain visible through counters."""
+Failures returned as unavailable remain visible through counters. Never load-bearing: a missing
+DSN, unreachable Sentry or failed import costs only error reporting."""
 
 from __future__ import annotations
 
@@ -18,7 +19,8 @@ log = logging.getLogger("nora.errors")
 
 def otel_span_processor() -> SpanProcessor | None:
     """Attach the span processor to our provider because OTel instrumentation alone lets sentry-sdk
-    2.44.0 assign an unrelated trace ID."""
+    2.44.0 assign an unrelated trace ID. None when the SDK is absent, uninitialised or not
+    otel-instrumented."""
     try:
         import sentry_sdk
         from sentry_sdk.integrations.opentelemetry import SentrySpanProcessor
@@ -77,8 +79,8 @@ def setup_errors(
             integrations=[
                 LoggingIntegration(level=logging.WARNING, event_level=logging.ERROR),
             ],
-            # Disable automatic integrations because transitive dependencies can silently enable
-            # unrelated capture.
+            # Disable auto-enabled integrations: one whose optional dependency is absent makes
+            # `init` raise and takes the reporter down. The one needed is passed explicitly.
             auto_enabling_integrations=False,
             # Disable frame locals separately because the SDK includes them even with default PII
             # disabled.

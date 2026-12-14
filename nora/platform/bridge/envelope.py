@@ -77,7 +77,8 @@ class Envelope:
     admission_rev: int | None = None
 
     def version(self) -> int:
-        """Use v2 for observation sidecars and kinds a v1 consumer cannot interpret."""
+        """Use v2 for observation sidecars and kinds a v1 consumer cannot interpret, so an old app
+        keeps accepting ordinary messages during a mixed-version rollout."""
         if self.observation is not None or self.kind not in V1_KINDS:
             return 2
         return 1
@@ -108,7 +109,8 @@ class Envelope:
 
     @classmethod
     def from_fields(cls, fields: dict[str, Any]) -> Envelope:
-        """Accept every emitted version to keep older journals replayable after upgrades."""
+        """Accept every emitted version to keep older journals replayable after upgrades. Any other
+        version is a retained failure at the boundary, never a best-effort parse."""
         v = fields.get("v")
         if v == 1:
             if fields.get("observation") is not None:

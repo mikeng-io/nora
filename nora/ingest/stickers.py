@@ -109,7 +109,8 @@ class StickerReader:
                 "content",
             )
 
-        # Skip identity writes on hits because the row already points at the resolved blob.
+        # Skip identity writes on hits because the row already points at the resolved blob. An
+        # empty description indexes identity only; `remember` keeps any description already there.
         if level == "content":
             await self._descriptions.remember(
                 platform=platform, token=ref.fetch_token, blob=blob,

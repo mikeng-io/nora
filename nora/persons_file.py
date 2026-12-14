@@ -78,18 +78,20 @@ class _PersonEntry(BaseModel):
     # Keep conversational aliases out of the identity index so nicknames cannot authenticate
     # accounts.
     aliases: list[str] = Field(default_factory=list)
-    # Fold prior IDs into one subject so renaming cannot fragment presence history.
+    # Fold prior IDs into one subject so renaming cannot fragment presence history. Declared by
+    # the operator, never inferred.
     former_person_ids: list[str] = Field(default_factory=list)
     # False excludes every account from social polling across networks.
     social: bool = True
     suspended: bool = Field(default=False, strict=True)
     # One block represents one account and its identifier kinds. Labels never participate in
-    # matching.
+    # matching. The leaf stays `str | int` so a list value fails at startup, not as a dead key.
     signal: list[dict[str, str | int]] | None = None
     telegram: list[dict[str, str | int]] | None = None
     discord: list[dict[str, str | int]] | None = None
     whatsapp: list[dict[str, str | int]] | None = None
-    # Distinguish messaging fbid from public igid even when both identify one account.
+    # Distinguish messaging fbid from public igid even when both identify one account. `username`
+    # is metadata, never matchable, because a handle can be renamed.
     instagram: list[dict[str, str | int]] | None = None
     # Keep Life360 member identity separate from the circle it belongs to.
     life360: list[dict[str, str | int]] | None = None

@@ -1,4 +1,6 @@
-"""Acquire bytes before audit so stored media handles promise retrievable content."""
+"""Acquire bytes before audit so stored media handles promise retrievable content. A failed
+attachment keeps the parser's bare label, counted, never claimed. The body carries only a label and
+a handle; descriptions and transcripts join at render, where the identifier screen runs."""
 
 from __future__ import annotations
 
@@ -39,8 +41,8 @@ async def run(
     person: PersonRef | None = None,
     language: str = "",
 ) -> NormalizedMessage:
-    """Retain the message on attachment failures. Missing custody dependencies count as
-    not_configured."""
+    """Retain the message on attachment failures; never raises. Missing custody dependencies count
+    as not_configured. A voice transcript is stored even when comprehension is off."""
     if not message.media:
         return message
     for ref in message.media:
@@ -82,10 +84,11 @@ async def run(
                                 platform=message.platform)
             blob = taken[0] if taken is not None else None
             raw = ""
-            # Transcribe voice notes before audit because the words are part of the message.
+            # Transcribe voice notes before audit because the words are part of the message. The
+            # parser's voice-note flag gates it, not audio/*, so a song stays a bare handle.
             if taken is not None and ref.voice_note and transcriber is not None:
-                # Reuse custody plaintext to avoid fetching the same bytes again for speech
-                # recognition.
+                # Reuse custody plaintext: no second fetch, and no store re-read that could fail on
+                # a disk or decrypt error.
                 blob, plaintext = taken
                 # Count local speech recognition separately from model generations. The summary pass
                 # owns the model trace.

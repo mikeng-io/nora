@@ -1,4 +1,6 @@
-"""Emit redacted JSON lines and periodic ingest heartbeats."""
+"""Emit redacted JSON lines and periodic ingest heartbeats. Every stdlib logger, ours and
+third-party, renders through structlog's foreign_pre_chain; `tag_id` rides contextvars across
+awaits."""
 
 from __future__ import annotations
 
@@ -64,7 +66,8 @@ def _make_redactor(secrets: list[str]) -> _Processor:
     return redact
 
 
-# Use numeric OTel severity because alphabetical level order does not reflect urgency.
+# Use numeric OTel severity because alphabetical level order does not reflect urgency. Each level
+# emits its band's base; `level` stays for human greps and saved queries.
 SEVERITY_NUMBERS: dict[str, int] = {
     "DEBUG": 5,
     "INFO": 9,
@@ -209,7 +212,8 @@ def setup_logging(*, level: str, format: str, secrets: list[str]) -> None:
     for h in root.handlers[:]:
         root.removeHandler(h)
         h.close()
-    # Use standard output so container logs capture events without separate file rotation.
+    # Use standard output so container logs capture events without separate file rotation; stdout,
+    # not the stderr default, because these are events, not diagnostics.
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(formatter)
     root.addHandler(handler)
@@ -217,7 +221,8 @@ def setup_logging(*, level: str, format: str, secrets: list[str]) -> None:
 
 
 async def heartbeat(metrics: Any, *, interval: float = 60.0) -> None:
-    """Log moving ingest counters at INFO and idle heartbeats at DEBUG."""
+    """Log moving ingest counters at INFO and idle heartbeats at DEBUG. An idle process logs
+    nothing at the default level, so use /health to tell idle from dead."""
     log = logging.getLogger("nora.heartbeat")
     previous: tuple[Any, ...] | None = None
     while True:

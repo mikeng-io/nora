@@ -351,7 +351,8 @@ def _member_record(m: object) -> bool:
 
 
 class BridgeRoster:
-    """Read platform-specific group identifiers through the bridge roster operation."""
+    """Read platform-specific group identifiers through the bridge roster operation. Fails closed:
+    an unlisted group or malformed member is unavailable."""
 
     def __init__(self, platform: str, endpoint: BridgeEndpoint) -> None:
         self.platform = platform

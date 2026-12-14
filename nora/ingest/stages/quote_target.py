@@ -1,5 +1,6 @@
 """Rewrite Signal revision timestamps before resolving quotes because the transcript keeps edits
-under the original timestamp. A lookup failure can lose threading but must not lose the reply."""
+under the original timestamp. An exact match is never moved. A lookup failure can lose threading
+but must not lose the reply."""
 
 from __future__ import annotations
 

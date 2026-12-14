@@ -1,5 +1,6 @@
 """Share one determination between mirror and log. Keep only its shape at INFO because the draft and
-transcript tail belong at DEBUG."""
+transcript tail belong at DEBUG. Imports nothing from nora, so the caller supplies the rendered
+window."""
 
 from __future__ import annotations
 
@@ -14,7 +15,8 @@ WINDOW_BODY_CHARS = 120
 
 Verdict = Literal["spoke", "silent"]
 
-# Derive the ledger disposition from the same four outcomes the mirror describes.
+# Derive the ledger disposition from the same four outcomes the mirror describes, never passed in,
+# so a caller cannot label a determination against its own fields.
 Disposition = Literal["spoke", "held_shadow", "held_cooldown", "declined"]
 
 
@@ -23,7 +25,8 @@ class WindowRow:
     """Keep only mirror fields. An unmapped sender has sender_name=None."""
 
     sender_name: str | None
-    # Collapse line breaks so a body cannot forge another window row.
+    # One line already: `window_from`, the only constructor, collapses breaks so a body cannot
+    # forge another window row.
     body: str | None
 
 

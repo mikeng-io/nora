@@ -76,8 +76,9 @@ def build_health_app(
     from nora.obs.tracing import instrument_aiohttp_app
     instrument_aiohttp_app(app)
     app["adapter"] = adapter
-    # Keep Signal's sse health contract. An explicit empty platform map means no platforms, while
-    # None falls back to the adapter.
+    # `adapter` stays Signal's because `sse` is a pinned contract; the per-platform map keeps a
+    # wedged second platform from leaving /health at 200. An empty map means no platforms; None
+    # falls back to `adapter`.
     if adapters is not None:
         app["adapters"] = dict(adapters)
     else:

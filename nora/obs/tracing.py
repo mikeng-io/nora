@@ -1,5 +1,6 @@
 """Keep OpenTelemetry sampling, spans and context here. The composition root passes the sampler to
-the agent layer because importing the SDK setup from here would reverse the dependency."""
+the agent layer because importing the SDK setup from here would reverse the dependency. Pure
+OpenTelemetry: no strands import, which only nora/agent may make."""
 
 from __future__ import annotations
 
@@ -49,7 +50,9 @@ def record_eval_event(name: str, attributes: dict[str, str]) -> None:
 #: silently (langfuse.com/docs/observability/features/sessions).
 _SESSION_ID_MAX = 200
 
-# Use the conversation attribute supplied at span creation for room identity.
+# Use the conversation attribute supplied at span creation for room identity. Strands spans set
+# theirs after start, so they inherit from the parent. A Cognition session keys on its own id, so a
+# multi-room session is not forced into one room.
 _CONVERSATION_KEYS = (
     "nora.conversation_id",
     "nora.cognition.session_id",
@@ -85,7 +88,8 @@ def _valid_session_id(value: str) -> str | None:
 
 
 class TraceIdentityProcessor(SpanProcessor):
-    """Stamp conversation and observation type centrally so SDK spans inherit trace identity."""
+    """Stamp conversation and observation type centrally so SDK spans inherit trace identity. A
+    failure costs the stamp, never the span or the turn."""
 
     def on_start(self, span: Any, parent_context: Any = None) -> None:
         try:
@@ -113,7 +117,9 @@ class TraceIdentityProcessor(SpanProcessor):
 
 
 
-# Derive the permitted root kinds from one closed type.
+# A retention hint the collector reads once the outcome is known. generation: a model call may run
+# under the root, always kept. plumbing: no model call, dropped unless it errored. queue: a bounded
+# bridge operation linked to its producer, kept.
 TraceKind = Literal["generation", "plumbing", "queue"]
 
 #: The attribute name itself, `nora.` prefixed like every other attribute this
@@ -154,7 +160,8 @@ class _EveryRootIsRecorded(Sampler):
 
 
 def build_sampler() -> Sampler:
-    """Build the shared production sampling rule."""
+    """Build the shared production sampling rule, so a test provider exports what production
+    does."""
     return ParentBased(root=_EveryRootIsRecorded())
 
 
@@ -267,7 +274,8 @@ def _safe_attributes(attributes: dict[str, object]) -> dict[str, str | bool | in
 
 
 def annotate(**attributes: object) -> None:
-    """Attach facts learned after span creation without propagating telemetry errors."""
+    """Attach facts learned after span creation without propagating telemetry errors. A no-op on
+    an ended span, so annotate the per-turn span, never a queued tag's closed dispatch root."""
     try:
         sp = trace.get_current_span()
         for key, value in attributes.items():
@@ -290,7 +298,8 @@ def current_span_ids() -> tuple[str, str]:
 
 
 def current_trace_id() -> str | None:
-    """Return the 32-digit hexadecimal trace ID or None when no span is recording."""
+    """Return the 32-digit hexadecimal trace ID or None when no span is recording, never the
+    all-zero id of a non-recording span. Never raises."""
     try:
         context = trace.get_current_span().get_span_context()
         if not context.is_valid:
@@ -321,7 +330,8 @@ async def traced_read(
     *, count: Callable[[T], int | None] | None = None,
 ) -> T:
     """Record duration in milliseconds and a meaningful row count on success. Let read failures
-    escape the span for error recording before annotation."""
+    escape the span for error recording before annotation. `count` replaces the default row count
+    for a result it cannot read."""
     started = time.perf_counter()
     with span(f"store.{store}.{method}"):
         result = await coro
@@ -376,7 +386,8 @@ def resolve_otlp_headers(
     headers_env: str, credentials: dict[str, str] | None = None,
 ) -> dict[str, str] | None:
     """Resolve OTLP headers through the named environment variable without inline values or
-    interpolation."""
+    interpolation. The value is OTEL_EXPORTER_OTLP_HEADERS' comma-separated key=value form; an
+    empty name or value sends no auth header, not an error."""
     if not headers_env:
         return None
     values = resolve(Path("secret.toml")) if credentials is None else credentials

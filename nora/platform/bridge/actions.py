@@ -1,7 +1,8 @@
 """Verify authority in the reservation transaction. Require matching target, generation and a live
 database-clock lease for work because expired owners cannot authorize actions. Only a journaled
 receipt intent authorizes internal receipts. Redact stored codes but hash the full request so
-distinct codes stay fenced."""
+distinct codes stay fenced. An owner kind outside the closed set is a parse error; an authority
+reference that does not resolve is a deny."""
 
 from __future__ import annotations
 
@@ -68,7 +69,8 @@ async def validate_owner(
     target_id: str, receipt_intents: frozenset[str] = frozenset(),
 ) -> OwnerVerdict:
     """Validate ownership in the reservation transaction against durable evidence, including
-    journaled receipt intents."""
+    journaled receipt intents. A denied owner answers ok=False, never raises; a store failure still
+    raises so the route can answer unavailable."""
     oid = owner.id
     if owner.kind == "work":
         if not (oid.startswith("w-") and oid[2:].isdigit()):

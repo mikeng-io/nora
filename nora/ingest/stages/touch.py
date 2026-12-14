@@ -1,7 +1,8 @@
 """Attach reactions and withdrawals to existing messages without starting a turn. For Signal
 timestamp ties prefer the target author over the reactor. Reject mismatched authors on author-only
 deletes to prevent forgery. Leave unknown actors empty. Withdrawal hides the target from future
-transcripts and memory feeds without revisiting derived data."""
+transcripts and memory feeds without revisiting derived data. A touch of an unrecorded message or
+a failed write is dropped and counted, never raised."""
 
 from __future__ import annotations
 

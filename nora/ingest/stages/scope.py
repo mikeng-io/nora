@@ -1,5 +1,6 @@
 """Check room admission before audit because storing denied messages would defeat the policy. Check
-senders afterward because unknown senders in allowed rooms must remain visible for adoption."""
+senders afterward because unknown senders in allowed rooms must remain visible for adoption. A
+direct message is in scope only from a person in identity.toml. Every denial is counted."""
 
 from __future__ import annotations
 

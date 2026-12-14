@@ -1,4 +1,5 @@
-"""Index each person's accounts and each account's identifiers independently."""
+"""Index each person's accounts and each account's identifiers independently. Every presented id
+resolves to one person; a parallel account view answers which account an id names."""
 
 from __future__ import annotations
 
@@ -26,7 +27,8 @@ class PersonsError(Exception):
 
 @dataclass(frozen=True)
 class Life360Membership:
-    """Match Life360 members by member ID and retain circle membership as metadata."""
+    """Match Life360 members by member ID and retain circle membership as metadata. A block with
+    no circle_id is valid identity but uncollectable; presence refuses to start on one."""
 
     person_id: str
     member_id: str
@@ -93,13 +95,14 @@ class Persons:
     # Every person's Life360 membership(s), the source the presence collector
     # derives its circles from — so config.toml carries no ids.
     life360: tuple[Life360Membership, ...] = ()
-    # Unlisted IDs resolve to themselves.
+    # Former person_id to current; unlisted IDs resolve to themselves.
     _subject_aliases: dict[str, str] = field(default_factory=dict)
     # Pair each messaging ID only with the username recorded on its own account.
     _instagram_handles: dict[str, str] = field(default_factory=dict)
     # Keep public IDs separately because the reverse index drops identifier kinds.
     _instagram_igids: dict[str, frozenset[str]] = field(default_factory=dict)
-    # Preserve every owner of a case-folded username so the caller can resolve ambiguity.
+    # Preserve every owner of a case-folded username so the caller can resolve ambiguity. Never
+    # matched against a sender, who resolves by platform id only.
     _instagram_usernames: dict[str, frozenset[str]] = field(default_factory=dict)
     # Every person_id whose block sets `social = false`: the social stream
     # reads nothing of theirs.
@@ -128,7 +131,8 @@ class Persons:
         return self.by_person[person_id] if person_id else None
 
     def platform_ids(self, platform: str, person_id: str) -> frozenset[str]:
-        """Reverse the same index as resolve so both directions agree."""
+        """Reverse the same index as resolve so both directions agree. An unknown person or
+        platform is an empty set, never a KeyError; the caller picks the form to send."""
         return frozenset(
             value for (plat, value), pid in self.index.items()
             if plat == platform and pid == person_id
@@ -352,7 +356,8 @@ def load_persons(path: Path, *, source: bytes | None = None) -> Persons:
                     key = (platform, str(id_value))
 
                     # Catch duplicate blocks separately because cross-person checks cannot detect
-                    # duplicates owned by one person.
+                    # duplicates owned by one person. A Life360 member_id key also carries
+                    # circle_id, since one account legitimately repeats across circles.
                     dedup_key: tuple[str, ...] = key
                     if platform == "life360" and kind == "member_id":
                         circle = account.get("circle_id")
