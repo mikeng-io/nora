@@ -25,5 +25,6 @@ the original request. Continue any authorized work that remains. A missing
 measurement leaves that claim open.
 
 On handoff, give the next owner the branch and commit, evidence, outstanding
-work, next action and any active holds. Update the existing issue if applicable.
+work, next action and any active holds. A delegated worker returns this payload
+to the orchestrator; only the orchestrator updates the existing Linear issue.
 On resume, verify the checkout and current result against the handoff.
