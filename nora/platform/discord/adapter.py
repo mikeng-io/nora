@@ -249,7 +249,7 @@ class DiscordAdapter(DegradeLatch):
         return dispatch
 
     def current_client(self) -> discord.Client | None:
-        """Return None before and between connection attempts; tools treat that as unavailable."""
+        """Return None with no live connection attempt; a tool must read that as unavailable."""
         return self._current_client
 
     @property
