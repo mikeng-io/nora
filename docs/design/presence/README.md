@@ -138,8 +138,9 @@ That audience is recorded as it changes, so a past time can be read through it
   served as unavailable.
 - The collector, analytics and the platform bridges load the same files but decide
   no audience, so their loads are not this record.
-- A room's roster is recorded whenever a read sees a different membership. A roster
-  that could not be read is recorded as unreadable, never as empty.
+- A room's roster is recorded whenever a read sees a different membership or a
+  member listed under different names. A roster that could not be read is recorded as
+  unreadable, never as empty.
 - A past-time read takes circles only from a recorded source: where the identity
   backend in force at τ keeps its circles outside this record, they are
   unavailable.

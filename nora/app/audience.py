@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.agent.whereis import circles_from_persons
 from nora.config_identity import IdentityBackendConfig
 from nora.domain.ports import Roster, RosterSource
-from nora.infra.sql.room_roster import SqlRoomRosterStore, canonical_members
+from nora.infra.sql.room_roster import RosterState, SqlRoomRosterStore, roster_state
 from nora.infra.sql.schema import REVISION_BLOB
 from nora.infra.sql.snapshot_at import InstructionLoad, in_force
 from nora.obs.metrics import Metrics
@@ -36,9 +36,9 @@ T = TypeVar("T")
 
 
 class RecordingRoster:
-    """A `RosterSource` recording each membership that differs from the room's
-    last recorded one. A read whose record fails is served as unavailable,
-    counted (`kind="roster"`) and retried on the room's next read."""
+    """A `RosterSource` recording each membership or member names that differ
+    from the room's last recorded ones. A read whose record fails is served as
+    unavailable, counted (`kind="roster"`) and retried on the room's next read."""
 
     def __init__(
         self, source: RosterSource, *, store: SqlRoomRosterStore, metrics: Metrics,
@@ -49,11 +49,11 @@ class RecordingRoster:
         self._store = store
         self._metrics = metrics
         self._clock = clock
-        self._recorded: dict[str, object] = {}
+        self._recorded: dict[str, RosterState] = {}
 
     async def roster(self, *, conversation_id: str) -> Roster:
         roster = await self.source.roster(conversation_id=conversation_id)
-        state = canonical_members(roster.members) if roster.available else None
+        state = roster_state(roster)
         if conversation_id in self._recorded and self._recorded[conversation_id] == state:
             return roster
         try:

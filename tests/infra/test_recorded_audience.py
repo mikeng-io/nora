@@ -1,7 +1,7 @@
 """The audience presence is read through is recorded, and read back as of τ.
 
-A roster read is appended to `room_roster` only when its membership changes,
-an unreadable read is recorded as unreadable, and `audience_at` answers the
+A roster read is appended to `room_roster` only when its membership or its
+members' names change, an unreadable read is recorded as unreadable, and `audience_at` answers the
 location setting, roster and circles in effect at τ from those rows and the
 recorded config loads, or `unavailable` before any record.
 """
@@ -95,6 +95,52 @@ async def test_an_unchanged_roster_records_nothing(engine: Any) -> None:
     await same.roster(conversation_id=ROOM)
     await same.roster(conversation_id=ROOM)
     assert await _rows(engine) == [("ok", [sorted(MILES)])]
+
+
+async def _names_at(engine: Any, at: datetime) -> Roster | None:
+    async with engine.connect() as conn:
+        return await SqlRoomRosterStore.roster_at(
+            conn, platform="signal", conversation_id=ROOM, at=at)
+
+
+async def test_a_name_change_alone_records_a_new_snapshot(engine: Any) -> None:
+    source = FakeRosterSource(groups={ROOM: (MILES,)},
+                              names={"aci-miles": ("Nick One", "miles")})
+    roster = _recording(engine, source)
+    await roster.roster(conversation_id=ROOM)
+    await roster.roster(conversation_id=ROOM)  # unchanged: nothing
+    source.names = {"aci-miles": ("Nick Two", "miles")}
+    await roster.roster(conversation_id=ROOM)
+    assert await _rows(engine) == [("ok", [sorted(MILES)]), ("ok", [sorted(MILES)])]
+    held = await _names_at(engine, datetime.now(UTC))
+    assert held is not None and held.member_names == {"aci-miles": ("Nick Two", "miles")}
+
+
+async def test_a_failed_read_between_name_changes_records_unreadable_then_recovers(
+    engine: Any,
+) -> None:
+    source = FakeRosterSource(groups={ROOM: (MILES,)}, names={"aci-miles": ("Nick One",)})
+    roster = _recording(engine, source)
+    await roster.roster(conversation_id=ROOM)
+    source.fail = True
+    await roster.roster(conversation_id=ROOM)
+    assert await _rows(engine) == [("ok", [sorted(MILES)]), ("unreadable", None)]
+    source.fail, source.names = False, {"aci-miles": ("Nick Two",)}
+    await roster.roster(conversation_id=ROOM)
+    assert [status for status, _ in await _rows(engine)] == ["ok", "unreadable", "ok"]
+    held = await _names_at(engine, datetime.now(UTC))
+    assert held == Roster(available=True, members=(MILES,),
+                          member_names={"aci-miles": ("Nick Two",)})
+
+
+async def test_a_row_recorded_without_names_reads_back_with_no_names(engine: Any) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(
+            "INSERT INTO room_roster (platform, conversation_id, status, members, observed_at) "
+            "VALUES ('signal', :room, 'ok', CAST(:members AS jsonb), :at)"
+        ), {"room": ROOM, "members": '[["+85200000002"]]', "at": T1})
+    held = await _names_at(engine, T2)
+    assert held is not None and held.members == (ADA,) and held.member_names == {}
 
 
 async def test_an_unreadable_roster_is_recorded_unreadable_not_empty(engine: Any) -> None:
@@ -198,5 +244,5 @@ async def test_no_message_body_or_position_reaches_a_roster_row(engine: Any) -> 
         ))).scalars())
         row = (await conn.execute(sa.text("SELECT * FROM room_roster"))).mappings().one()
     assert columns == {"id", "platform", "conversation_id", "status", "members",
-                       "observed_at", "recorded_at"}
+                       "member_names", "observed_at", "recorded_at"}
     assert row["members"] == [sorted(MILES)]

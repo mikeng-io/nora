@@ -614,16 +614,19 @@ class FakeRosterSource:
         *,
         groups: dict[str, tuple[frozenset[str], ...]] | None = None,
         fail: bool = False,
+        names: dict[str, tuple[str, ...]] | None = None,
     ) -> None:
         self.groups = groups or {}
         self.fail = fail
+        self.names = names or {}
         self.calls: list[str] = []
 
     async def roster(self, *, conversation_id: str) -> Roster:
         self.calls.append(conversation_id)
         if self.fail or conversation_id not in self.groups:
             return Roster(available=False)
-        return Roster(available=True, members=tuple(self.groups[conversation_id]))
+        return Roster(available=True, members=tuple(self.groups[conversation_id]),
+                      member_names=dict(self.names))
 
 
 class FakeAdapter(DegradeLatch):

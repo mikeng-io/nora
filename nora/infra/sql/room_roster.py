@@ -6,7 +6,6 @@ at T is the room's newest row observed at or before T."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from datetime import datetime
 from typing import Literal
 
@@ -18,10 +17,11 @@ from nora.domain.ports import Roster
 from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.metadata import METADATA
 
-__all__ = ["ROOM_ROSTER", "SqlRoomRosterStore", "canonical_members"]
+__all__ = ["ROOM_ROSTER", "RosterState", "SqlRoomRosterStore", "roster_state"]
 
 #: `members` is each member's id forms, canonically sorted; SQL NULL exactly
 #: when the read could not see the room, which is never an empty room.
+#: `member_names` maps an id to the names the platform listed, in its order.
 ROOM_ROSTER = sa.Table(
     "room_roster",
     METADATA,
@@ -30,6 +30,7 @@ ROOM_ROSTER = sa.Table(
     sa.Column("conversation_id", sa.Text, nullable=False),
     sa.Column("status", sa.Text, nullable=False),
     sa.Column("members", pg.JSONB(none_as_null=True), nullable=True),
+    sa.Column("member_names", pg.JSONB(none_as_null=True), nullable=True),
     sa.Column("observed_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=False,
               server_default=sa.text("clock_timestamp()")),
@@ -37,22 +38,26 @@ ROOM_ROSTER = sa.Table(
     sa.CheckConstraint(
         "(status = 'ok') = (members IS NOT NULL)", name="room_roster_members_check",
     ),
+    sa.CheckConstraint(
+        "status = 'ok' OR member_names IS NULL", name="room_roster_member_names_check",
+    ),
     sa.Index("idx_room_roster_room_observed", "platform", "conversation_id", "observed_at"),
 )
 
 Members = list[list[str]]
+Names = dict[str, list[str]]
+RosterState = tuple[Literal["ok", "unreadable"], Members | None, Names | None]
 
 
-def canonical_members(members: Iterable[frozenset[str]]) -> Members:
-    """Each member's id forms sorted, the members sorted: one value per
-    membership, whatever order the platform listed it in."""
-    return sorted(sorted(account) for account in members)
-
-
-def _state(roster: Roster) -> tuple[Literal["ok", "unreadable"], Members | None]:
+def roster_state(roster: Roster) -> RosterState:
+    """One value per membership and its names, whatever order the platform
+    listed the members in; names stay in the platform's order."""
     if not roster.available:
-        return "unreadable", None
-    return "ok", canonical_members(roster.members)
+        return "unreadable", None, None
+    members = sorted(sorted(account) for account in roster.members)
+    names = {id_: list(roster.member_names[id_]) for account in members for id_ in account
+             if roster.member_names.get(id_)}
+    return "ok", members, names or None
 
 
 class SqlRoomRosterStore:
@@ -67,24 +72,26 @@ class SqlRoomRosterStore:
         """Append `roster` unless the room's newest row already holds the same
         state. Returns whether a row was written. Serialised per room, so two
         reads of one change write one row."""
-        status, members = _state(roster)
+        state = roster_state(roster)
+        status, members, names = state
         async with self._engine.begin() as conn:
             await conn.execute(
                 sa.text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
                 {"key": f"room_roster:{platform}:{conversation_id}"},
             )
             last = (await conn.execute(
-                sa.select(ROOM_ROSTER.c.status, ROOM_ROSTER.c.members)
+                sa.select(ROOM_ROSTER.c.status, ROOM_ROSTER.c.members,
+                          ROOM_ROSTER.c.member_names)
                 .where(ROOM_ROSTER.c.platform == platform,
                        ROOM_ROSTER.c.conversation_id == conversation_id)
                 .order_by(ROOM_ROSTER.c.observed_at.desc(), ROOM_ROSTER.c.id.desc())
                 .limit(1)
             )).one_or_none()
-            if last is not None and (last.status, last.members) == (status, members):
+            if last is not None and tuple(last) == state:
                 return False
             await conn.execute(sa.insert(ROOM_ROSTER).values(
                 platform=platform, conversation_id=conversation_id, status=status,
-                members=members, observed_at=sql_clock(conn, observed_at),
+                members=members, member_names=names, observed_at=sql_clock(conn, observed_at),
             ))
         return True
 
@@ -96,7 +103,7 @@ class SqlRoomRosterStore:
         read was recorded by then, which is unavailable, never an empty room.
         A recorded unreadable read is `Roster(available=False)`."""
         row = (await conn.execute(
-            sa.select(ROOM_ROSTER.c.status, ROOM_ROSTER.c.members)
+            sa.select(ROOM_ROSTER.c.status, ROOM_ROSTER.c.members, ROOM_ROSTER.c.member_names)
             .where(ROOM_ROSTER.c.platform == platform,
                    ROOM_ROSTER.c.conversation_id == conversation_id,
                    ROOM_ROSTER.c.observed_at <= at)
@@ -107,4 +114,7 @@ class SqlRoomRosterStore:
             return None
         if row.status != "ok":
             return Roster(available=False)
-        return Roster(available=True, members=tuple(frozenset(m) for m in row.members))
+        return Roster(
+            available=True, members=tuple(frozenset(m) for m in row.members),
+            member_names={id_: tuple(n) for id_, n in (row.member_names or {}).items()},
+        )
