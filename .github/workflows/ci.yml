@@ -66,11 +66,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-python-env
       - run: make lint typecheck imports
-      - name: Changed documents follow docs/engineering/documents.md
-        if: github.event_name == 'pull_request'
-        run: |
-          git fetch --no-tags --depth=1 origin ${{ github.event.pull_request.base.sha }}
-          uv run python -m scripts.check_documents --base ${{ github.event.pull_request.base.sha }}
 
   contracts:
     needs: classify
@@ -100,6 +95,11 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: uv run python -m scripts.check_comments --base "$BASE_SHA" --base-ref "$BASE_REF"
+      - name: Changed documents follow docs/engineering/documents.md
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: uv run python -m scripts.check_documents --base "$BASE_SHA"
       - name: Architecture and documentation contracts
         if: github.event_name == 'workflow_dispatch' && needs.classify.outputs.readers != '"ALL"' && needs.classify.outputs.docs_only != 'true' && needs.classify.result == 'success'
         run: >-
