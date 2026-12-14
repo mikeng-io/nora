@@ -45,7 +45,7 @@ both ways (a one-line fix must not be delegated, a multi-file feature must).
   ([the worker design](../design/subagents/worker.md)).
 - **Positive:** from inside the VM, a model call through the relay with a
   live session token succeeds, and with a revoked or forged token it is
-  refused. This gates step 4.
+  refused. This gates the Pi adapter.
 - **Wrapped shell operations:** `curl -T` to a public test host and a
   `git push` inside a shell script each run, and the record shows what
   actually happened. A read of another unit's scope is refused by the OS.
@@ -56,20 +56,20 @@ both ways (a one-line fix must not be delegated, a multi-file feature must).
   `state` shows nothing left running.
 - A claim of success with a failing check reports failure.
 
-## 4. Steps
+## 4. Which check gates which part
 
-| step | ships | gate |
-|---|---|---|
-| **1. `spawn`** | the verb in the port, computerd's websocket, the content-manifest read for `files_changed`, the fake, the contract suite | the contract suite on the fake and on computerd |
-| **2. Pi spike** | no production code: the four questions of [the worker design](../design/subagents/worker.md) answered for Pi, inside the VM | a written read-back |
-| **3. The relay** | the per-session token relay behind the host's public HTTPS entry, its model allowlist and budget; no egress rule changes | the key negatives and the **positive relay call** (§3) |
-| **4. The Pi adapter and the tool** | the adapter behind a `[subagent]` flag, `coding_task_run` on the sub-agent's surface, the permission policy | the adapter contract; the task corpus (§1); `tool_selection` (§2) |
-| **5. The ACP adapter** | one adapter, enabled per harness after its four questions are answered | the adapter contract per harness; the task corpus for any harness offered as a default |
-| **6. Citable worker records** | the worker session as a turn-record occasion; `turn(...)` citation of it | depends on the standing ledger's record view, citation validation and reader ([context](../design/cognition/context.md)); its per-item disclosure rules |
+| part | gate |
+|---|---|
+| **`spawn`**: the verb in the port, computerd's websocket, the content-manifest read for `files_changed`, the fake, the contract suite | the contract suite on the fake and on computerd |
+| **Pi spike** (no production code): the four questions of [the worker design](../design/subagents/worker.md) answered for Pi, inside the VM | a written read-back |
+| **The relay**: the per-session token relay behind the host's public HTTPS entry, its model allowlist and budget; no egress rule changes | the key negatives and the **positive relay call** (§3) |
+| **The Pi adapter and the tool**: the adapter behind a `[subagent]` flag, `coding_task_run` on the sub-agent's surface, the permission policy | the adapter contract; the task corpus (§1); `tool_selection` (§2) |
+| **An ACP adapter**, enabled per harness after its four questions are answered | the adapter contract per harness; the task corpus for any harness offered as a default |
+| **Citable worker records**: the worker session as a turn-record occasion; `turn(...)` citation of it | depends on the standing ledger's record view, citation validation and reader ([context](../design/cognition/context.md)); its per-item disclosure rules |
 
-Steps 1 to 5 ship without step 6: until then, worker records are kept but not citable.
+Worker records are kept before they are citable; citation needs its own gate.
 
-The VM provider adapters are not steps of this bundle; [the worker design](../design/subagents/worker.md)
+The VM provider adapters are not parts of this guide; [the worker design](../design/subagents/worker.md)
 §3 is the contract they will meet.
 
 ## Open
@@ -77,4 +77,4 @@ The VM provider adapters are not steps of this bundle; [the worker design](../de
 | question | who decides |
 |---|---|
 | which models the relay allows a worker, and their budget | the operator |
-| whether a worker session may outlive one sub-agent job (resume a workspace's session later) | measured after step 4 |
+| whether a worker session may outlive one sub-agent job (resume a workspace's session later) | measured once the Pi adapter runs |

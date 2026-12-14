@@ -33,17 +33,25 @@ Read what Nora received and what she produced. Show Mike the output before
 building any harness, answer key or scorer. Keep private data on the host and
 share only what is safe to disclose. Build only what the run shows is missing.
 
-For a small fix, run only the tests for what it touched. CI runs the full
-suite. The automatic PR checks are a fast baseline, so use the hosted full
-run in [nora-land](../../.agents/skills/nora-land/SKILL.md) for complete results.
-Run the full suite locally only at the end of a phase.
+For a small fix, run only the tests for what it touched; hosted runs cover the
+rest. [Test selection](test-selection.md) owns which hosted run covers what, and
+[nora-land](../../.agents/skills/nora-land/SKILL.md) dispatches the full run for
+complete results. Run the full suite locally only at the end of a phase.
 
 ## Review once before merging
 
 At the end, review the whole change once against the request and the evidence.
 Use a fresh reviewer from a different vendor than every author, including
 any orchestrator who committed. Choose the reviewer and any qualifying fallback
-from [lanes](../../.agents/lanes.md). The lane list does not add review rounds.
+from [lanes](../../.agents/lanes.md). A lane row selects who fills a role when
+this workflow calls for it; it does not add a review round.
+
+Security review is adaptive. The orchestrator triages each change first. A
+separate security review round runs only when triage finds the change touches a
+security surface: egress, disclosure or exposure, credentials or secrets, auth, or
+another trust boundary. Otherwise the review above covers security. The
+security-reviewer lane names who takes that round when triage calls for it.
+
 Check the [findings](review.md), fix blockers and verify repairs. Merge the
 same PR once the review and required checks pass. Report what was verified
 and what remains unknown.

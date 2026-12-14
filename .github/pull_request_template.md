@@ -26,8 +26,9 @@
 
 <!-- One row per builder and per reviewer: role (builder or reviewer), the ADE or
      IDE, the coding agent and the exact model id with its effort when set. A
-     human writes `human` as the agent and `none` as the model. Builder and
-     reviewer differ by vendor (docs/engineering/documents.md «Provenance»).
+     human writes `human` as the agent and `none` as the model. Fields:
+     docs/engineering/documents.md «Provenance»; the reviewer's vendor differs
+     from every author's: docs/engineering/orchestration.md «Review once before merging».
      A row reads, for example: | builder | <ADE> | <agent> | <model> (effort high) | -->
 
 | role | Environment | Agent | Model |
