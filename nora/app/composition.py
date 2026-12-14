@@ -150,9 +150,8 @@ class Dependencies:
     config_reload: ReloadFiles
     managed_services: Any
     managed_session: Any  # the managed backend's owned Ory session, closed at shutdown
-    # The ONE media join, so `__main__` can hand the same
-    # instance to lazy adoption and the session readers — the transcript
-    # builders this module does not construct itself.
+    # The ONE media join, so `__main__` can hand the same instance to lazy adoption and the session
+    # readers — the transcript builders this module does not construct itself.
     media_join: MediaJoin
     metrics: Metrics
     policy: EngagePolicy

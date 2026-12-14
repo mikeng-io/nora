@@ -53,8 +53,7 @@ class _DiscordAttachment(Protocol):
 
 
 class _DiscordMessageReference(Protocol):
-    # `resolved` is `Message | DeletedReferencedMessage | None` on the real
-    # type; only the two attributes read below are used, structurally.
+    # `resolved` is `Message | DeletedReferencedMessage | None`; only two attributes are read.
     resolved: object
 
 
@@ -73,8 +72,7 @@ class _DiscordMessage(Protocol):
 
 
 def _media_ref(att: _DiscordAttachment) -> MediaRef:
-    # Preserve the CDN URL because it cannot be reconstructed from the attachment ID. Validate its
-    # host before retrieval.
+    # Keep the CDN URL: an attachment ID cannot rebuild it. Its host is validated before fetching.
     return MediaRef(
         platform_id=str(att.id),
         media_type=att.content_type or "",
@@ -181,8 +179,7 @@ def parse_discord_message(
         if not parts:
             return None  # no usable body
 
-        # Keep the parent as the room because threads, including forum posts, belong to that
-        # channel. Retain the thread for replies.
+        # The room is the parent channel, forum posts included; the thread is kept for replies.
         parent_id = getattr(message.channel, "parent_id", None)
         room_id = parent_id if parent_id is not None else message.channel.id
         return NormalizedMessage(
@@ -847,8 +844,7 @@ def _scheduled_event_fields(
     end = _ev_ms(getattr(ev, "end_time", None))
     if end is not None:
         fields["end_ms"] = end
-    # Read location directly because discord.py flattens metadata. Channel resolution depends on the
-    # guild cache.
+    # discord.py flattens metadata, so read location directly; channel needs the guild cache.
     loc = getattr(ev, "location", None)
     if isinstance(loc, str) and loc:
         fields["location_name"] = loc
@@ -903,16 +899,14 @@ def parse_discord_scheduled_event(
         else:
             gaps.append("interested_count")
         if operation == "revise":
-            # The after object is complete, so absent covered fields require an explicit None to
-            # clear them.
+            # `after` is complete: a covered field it omits is cleared with an explicit None.
             metadata = {k: v for k, v in metadata.items() if v != ""}
             for key in ("name", "status", "entity_type", "description",
                         "location_name", "start_time_s", "end_time_s"):
                 if key not in metadata:
                     metadata[key] = None
-            # `channel` resolves through the guild cache: an uncached
-            # channel is UNKNOWN (a gap), never a clear — only a declared
-            # `external` entity proves the event has no channel.
+            # `channel` resolves through the guild cache: an uncached channel is UNKNOWN (a gap),
+            # never a clear — only a declared `external` entity proves the event has no channel.
             if "channel_name" not in metadata:
                 if entity_type == "external":
                     metadata["channel_name"] = None

@@ -217,9 +217,8 @@ def build_tool_specs(
     # Continue the room's open session or start one. None disables session tracking.
     computer_sessions: ComputerSessionStore | None = None,
     computer_leases: ComputerLeases | None = None,
-    # `computer_export`: its record of what left
-    # the computer. `None` answers the destinations that need it
-    # `unavailable`.
+    # `computer_export`: its record of what left the computer. `None` answers the destinations that
+    # need it `unavailable`.
     computer_exports: ComputerExportStore | None = None,
     # Browser runners are withheld by the registry when unwired.
     browser: BrowserRunner | None = None,

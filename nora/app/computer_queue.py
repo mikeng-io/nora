@@ -548,9 +548,8 @@ class ComputerAdmission:
             return row
         executor = self.executors.executor(task_id)
         if executor is None:
-            # No executor on this side: the GUEST's own quiet is the only
-            # proof its command stopped. Busy or unreadable stays `running`
-            # and the scope stays excluded.
+            # No executor on this side: the GUEST's own quiet is the only proof its command stopped.
+            # Busy or unreadable stays `running` and the scope stays excluded.
             if await _guest_quiet(self._reconcile, row.scope, seconds=DRAIN_SECONDS) \
                     and not await _persist_pending(
                         executors=self.executors, tasks=self._tasks,
@@ -805,9 +804,8 @@ class ComputerQueueRunner:
                         verdict = await self._reconcile_scope(task.scope)
                 if verdict != "quiet":
                     continue  # busy or unreadable: never closed on age alone
-                # A retained outcome persists first: the row closes with
-                # the segment's REAL result, `interrupted` only when the
-                # owner left nothing behind.
+                # A retained outcome persists first: the row closes with the segment's REAL result,
+                # `interrupted` only when the owner left nothing behind.
                 if not await _persist_pending(
                         executors=self._executors, tasks=self._tasks,
                         clock=self._clock, task_id=task.id) \

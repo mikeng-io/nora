@@ -318,8 +318,7 @@ class Whereis:
                 "blaming anyone's sharing settings."
             )
         if unnamed_blocks or not subset_ok:
-            # WHICH condition fired, so a refusal is diagnosable from the
-            # trace/metric.
+            # WHICH condition fired, so a refusal is diagnosable from the trace/metric.
             reason = "unnamed" if unnamed_blocks else "not_subset"
             if self._metrics is not None:
                 self._metrics.inc(

@@ -207,9 +207,8 @@ class ToolRegistry:
         computer: SandboxRuntime | None = None,
         computer_events: ComputerEventStore | None = None,
         computer_settings: ComputerToolSettings | None = None,
-        # Sessions and leases: the session store and the process's ONE
-        # `ComputerLeases`, shared by every turn this registry builds tools
-        # for, which is what makes an in-process lock a lock.
+        # Sessions and leases: the session store and the process's ONE `ComputerLeases`, shared by
+        # every turn this registry builds tools for, which is what makes an in-process lock a lock.
         computer_sessions: ComputerSessionStore | None = None,
         computer_leases: ComputerLeases | None = None,
         # `computer_export`'s record of what left the computer (always built
@@ -335,8 +334,7 @@ class ToolRegistry:
         self._blobs = blobs
         # Share descriptions by content hash across turns. None keeps the cache memory-only.
         self._vision_cache = VisionCache(store=descriptions)
-        # `media_fetch`'s VIDEO reading cache; None leaves every video read
-        # uncached.
+        # `media_fetch`'s VIDEO reading cache; None leaves every video read uncached.
         self._video_readings = video_readings
         # Require an injected search backend so disabled deployments never make implicit requests.
         # No SSRF gate: Tavily fetches from its own servers, never Nora's.

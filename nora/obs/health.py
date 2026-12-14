@@ -121,9 +121,8 @@ def build_health_app(
                 entry = {
                     "connected": plat_health.connected,
                     "last_event_age_seconds": plat_health.last_event_age_seconds,
-                    # A degraded adapter is registered, answers no sends and
-                    # emits no events; without this field it is
-                    # indistinguishable from a quiet room.
+                    # A degraded adapter is registered, answers no sends and emits no events;
+                    # without this field it is indistinguishable from a quiet room.
                     "degraded": plat_health.degraded,
                     "detail": plat_health.detail,
                 }

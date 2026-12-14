@@ -681,7 +681,7 @@ class SocialPoller:
     # -- tagged places -----------------------------------------------------------
 
     async def _follow_places(self, items: Sequence[SocialItem]) -> None:
-        """Ignore unknown locations and place-less reads; neither proves the author dropped the tag."""
+        """Skip unknown locations and place-less reads; neither proves the author dropped it."""
         known = [i for i in items if i.location_known]
         if not known:
             return

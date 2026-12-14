@@ -106,9 +106,8 @@ MAX_SPEECH_BYTES = 24 * 1024 * 1024
 # accept anyway is not journaled bytes here.
 MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024
 
-#: Cap on the wire-provenance fingerprint table — beyond it the buffer is
-#: cleared wholesale (provenance falls to the durable ledger) rather than
-#: grown without bound.
+#: Cap on the wire-provenance fingerprint table — beyond it the buffer is cleared wholesale
+#: (provenance falls to the durable ledger) rather than grown without bound.
 _MAX_FRAME_FINGERPRINTS = 4096
 
 
@@ -217,9 +216,8 @@ def _frame_key(t: str, d: Mapping[str, Any]) -> tuple[str, ...] | None:
         oid = str(d.get("id") or "")
         if not oid:
             return None
-        # State-bearing like the other updates: fold the AFTER fields so a
-        # dispatch the SDK cache dropped is never claimed by a different
-        # update to the same event.
+        # State-bearing like the other updates: fold the AFTER fields so a dispatch the SDK cache
+        # dropped is never claimed by a different update to the same event.
         return (t, oid,
                 str(d.get("name") or ""),
                 str(d.get("status") or ""),
@@ -588,9 +586,8 @@ class DiscordBridge:
 
     async def _capture_message(self, raw: Any) -> None:
         msg = parse_discord_message(raw, own_id=self.self_id)
-        # Message-carried observations ride the utterance's own envelope —
-        # ONE durable source obligation, one wake: a poll created as a
-        # message, a forward's origin metadata.
+        # Message-carried observations ride the utterance's own envelope — ONE durable source
+        # obligation, one wake: a poll created as a message, a forward's origin metadata.
         carried: list[Any] = []
         if msg is not None:
             poll_obs = parse_discord_poll_definition(
@@ -791,9 +788,8 @@ class DiscordBridge:
                 "reason": reason,
             }
         if msg.edit_of is not None:
-            # `parse_discord_edit` proves `edited_at` exists (it drops
-            # updates that carry none) — target + upstream edit timestamp
-            # is a real revision identity.
+            # `parse_discord_edit` proves `edited_at` exists (it drops updates that carry none) —
+            # target + upstream edit timestamp is a real revision identity.
             return f"e:{msg.edit_of.message_id}:{msg.timestamp}", None
         return msg.message_id or f"{msg.sender_id}:{msg.timestamp}", None
 
@@ -862,9 +858,8 @@ class DiscordBridge:
             ok = (await self._capture_sink.capture(
                 env, transition=transition) if transition is not None
                 else await self._capture_sink.capture(env))
-            # The envelope's message slot is taken — further observations
-            # this ONE source event produced travel obs-only under
-            # deterministic sub-keys of the event's proven identity.
+            # The envelope's message slot is taken — further observations this ONE source event
+            # produced travel obs-only under deterministic sub-keys of the event's proven identity.
             for i, obs in enumerate(carried[1:], start=1):
                 await self._emit_observation(
                     obs, upstream=f"{upstream}:obs:{i}",

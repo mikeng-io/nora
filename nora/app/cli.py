@@ -224,9 +224,8 @@ def add_subcommands(
     )
     run_nightly.set_defaults(func=cmd_assess_run_nightly)
 
-    # `config` — the operator's safe config mutation surface (deploy
-    # convention §4.5). See config_cli.py for the atomic-write and
-    # double-validation guarantees.
+    # `config` — the operator's safe config mutation surface (deploy convention §4.5). See
+    # config_cli.py for the atomic-write and double-validation guarantees.
     config_cli.add_config_subcommands(subparsers, parent)
 
     # OAuth bootstrap writers; current chains remain in state/.

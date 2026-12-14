@@ -154,9 +154,8 @@ class Deliverer:
         self._delivered_count = 0
         self._reaction_delivered = False
         self.send_unresolved = 0  # wire-admitted sends with no recorded outcome
-        # Every message actually SENT this turn, recorded with a fire turn's
-        # determination. Populated only on a successful send, so a
-        # refused/failed message is never recorded.
+        # Every message actually SENT this turn, recorded with a fire turn's determination.
+        # Populated only on a successful send, so a refused/failed message is never recorded.
         self._sent_texts: list[str] = []
         # A false result alone cannot distinguish guard refusal from a failed platform send.
         self._last_outcome = ""
@@ -350,9 +349,8 @@ class Deliverer:
             # Recorded GIF captions must match the links the room saw.
             record_text = self._links.scrub(record_text)
         stripped_before, documents_before = self._links.stripped, self._links.documents_added
-        # A message the turn ends on may carry the not-saved note after a catalog
-        # read alone; a `reply_send` may be a progress message, so it does not
-        # (`LinkCarry.apply`).
+        # A message the turn ends on may carry the not-saved note after a catalog read alone; a
+        # `reply_send` may be a progress message, so it does not (`LinkCarry.apply`).
         text, carried = self._links.apply(text, final=source != "tool")
         documents = self._links.documents_added - documents_before
         if carried - documents > 0:
@@ -519,9 +517,8 @@ class Deliverer:
             # Fallback is settled too: it was delivered, and a lingering indicator would misreport.
             self._on_delivered.settle()
         elif getattr(result, "uncertain", False):
-            # Not a proven non-send: its own status and reason, never folded
-            # into `failed` — and still a possible silent failure, so the
-            # counter keeps it visible under the honest reason.
+            # Not a proven non-send: its own status and reason, never folded into `failed`, and
+            # still a possible silent failure, so the counter keeps it under the honest reason.
             self._metrics.inc("nora_replies_total", status="uncertain",
                               platform=self._target.platform)
             self._metrics.inc(
@@ -540,8 +537,7 @@ class Deliverer:
             if carried_media:
                 self._links.media_sent()
                 self._metrics.inc("nora_reply_links_carried_total", outcome="media_attached")
-        # Resolve uncertain sends explicitly because leaving the audit pending keeps bridge
-        # authority alive.
+        # Resolve uncertain sends explicitly: a pending audit row keeps bridge authority alive.
         self._last_outcome = act_refusal or (
             "sent" if result.ok else "send_uncertain"
             if getattr(result, "uncertain", False) else "send_failed"
@@ -723,8 +719,7 @@ class ReplyGuard(HookProvider):
         self._forced_first_tool = forced_first_tool
         # Count completions because the SDK fires the before hook on every retry.
         self._model_calls = 0
-        # An admitted, uncancelled call not yet counted: a retry must not advance the count, and a
-        # cancelled call's synthesized response must not count as an answer.
+        # Admitted, uncancelled, uncounted: a retry must not recount; a cancelled call is no answer.
         self._model_call_in_flight = False
         # Use callable signatures for accepted input names. None disables the check instead of
         # marking every parameter unknown.
@@ -813,9 +808,8 @@ class ReplyGuard(HookProvider):
                 )
             spec = NATIVE_TOOLS.get(tool_name)
             if spec is not None and not spec.read_only:
-                # A write tool's earlier calls may all have failed, so "you have
-                # that context" is false and "answer" invites a claim it did not
-                # earn.
+                # A write tool's earlier calls may all have failed, so "you have that context" is
+                # false and "answer" invites a claim it did not earn.
                 return self._veto(
                     "R-7", f"You already called {tool_name} {spent} time(s), which is the "
                            "limit, and no more will run. Only a call that returned ok did "

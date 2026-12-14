@@ -139,9 +139,8 @@ class Relay:
                 "unknown_source", "I can't tell which room I'm in well enough to do that."
             )
 
-        # Scoped to the SOURCE's unit from the start: a room belonging to
-        # another group is never a candidate, so there is no way to name it and
-        # be told no. It does not exist from here.
+        # Scoped to the SOURCE's unit from the start: a room belonging to another group is never a
+        # candidate, so there is no way to name it and be told no. It does not exist from here.
         matches = self._find(
             room, unit=source.unit,
         )

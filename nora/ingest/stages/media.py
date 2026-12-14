@@ -53,9 +53,8 @@ async def run(
         )
     source = sources.for_platform(message.platform) if sources is not None else None
     if source is None or blobs is None:
-        # `not_configured` when custody is off entirely; `not_supported` when
-        # custody is on but THIS platform brought no fetcher. Two different
-        # things to go fix, so two labels.
+        # `not_configured` when custody is off entirely; `not_supported` when custody is on but THIS
+        # platform brought no fetcher. Two different things to go fix, so two labels.
         status = "not_configured" if sources is None or blobs is None else "not_supported"
         _count(metrics, platform=message.platform, status=status, n=len(message.media))
         return message

@@ -159,9 +159,8 @@ class App:
 
     async def run(self) -> None:
         deps = self.deps
-        # Shared with register_web_routes below so /health's uptime and
-        # /app/v1/status's uptime never disagree about when this process
-        # started.
+        # Shared with register_web_routes below so /health's uptime and /app/v1/status's uptime
+        # never disagree about when this process started.
         started_at = time.time()
         health_app = self.health_app(started_at=started_at)
         register_web_routes(

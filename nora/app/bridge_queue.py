@@ -179,8 +179,7 @@ class BridgeRuntime:
         try:
             await asyncio.gather(*children)
         except BaseException:
-            # WorkRunner.run's drain contract: never re-cancel a child that is
-            # already unwinding.
+            # WorkRunner.run's drain contract: never re-cancel a child that is already unwinding.
             self._stop.set()
             for child in children:
                 if not child.done() and child.cancelling() == 0:
