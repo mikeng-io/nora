@@ -120,7 +120,7 @@ check judges the subject and body of every commit of a PR by the same rules, so
 `--no-verify` does not get past review; it skips only the merge commits GitHub's
 Update branch button writes. The provenance trailers
 ([Provenance](docs/engineering/documents.md#provenance)) are checked by the local
-`commit-msg` hook only. If you bypass hooks with `--no-verify`, name the reason
+`commit-msg` and `pre-push` hooks only. If you bypass hooks with `--no-verify`, name the reason
 in the commit body.
 
 There is no release fragment: commit subjects are the release notes.
