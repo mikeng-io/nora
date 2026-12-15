@@ -38,7 +38,7 @@ chooses or widens its authority.
 
 | authority | reads | for |
 |---|---|---|
-| **audience** | what one room may see | engagement passes, the debrief and their read tools |
+| **audience** | what one room may see | engagement passes and their read tools |
 | **unit** | every room of one unit, except what is sealed in a direct room | the reflection loop: the wake, the review and their read tools |
 | **subject** | what is held about one person, for that person | the portal and the service API |
 | **mechanical** | across the rooms of one unit | verify, condition matching, admission, delivery arbitration, waking and the clock |
