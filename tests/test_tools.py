@@ -35,14 +35,9 @@ from tests.test_doctrine_loader import write
 
 TARGET = ConversationTarget("signal", "g1", "group")
 
-# `transit_read` is the one tool here with a collaborator outside the host, and
-# these fixtures are not about it. A real `TransitClient` aimed at a closed port
-# is used rather than a stand-in object: CLAUDE.md forbids a port gaining a
-# second implementation without a shared contract suite, and a one-method stub
-# here would be exactly that. Pointed at `127.0.0.1:1` it refuses immediately
-# and the tool degrades to `unavailable`, which is real behaviour rather than a
-# fake agreeing with whatever it is asked. `tests/test_transit.py` exercises it
-# against a server that behaves like the two real operators.
+# `transit_read` is the one tool with a collaborator outside the host. A real `TransitClient` aimed at
+# `127.0.0.1:1` refuses immediately, so the tool degrades to `unavailable` as real behaviour; a one-method stub
+# would be a second port implementation without a shared contract suite. A transit test uses a realistic server.
 UNREACHABLE_TRANSIT = TransitClient(
     kmb_base_url="http://127.0.0.1:1",
     mtr_schedule_url="http://127.0.0.1:1/getSchedule",
@@ -162,8 +157,7 @@ def test_every_declared_tool_is_built(wiring):
         "location_query",
         # Where someone usually is, from the Tier 4 forecast.
         "routine_read",
-        # Live digital activity (online / playing /
-        # voice) — exercised in tests/unit/test_activity_read.py.
+        # Live digital activity (online / playing / voice).
         "activity_read",
         "media_fetch",
         # A shared file link, read as text.
@@ -264,9 +258,8 @@ def test_exactly_these_tools_are_cacheable():
         # instagram_search: free text in,
         # public accounts out, no roster or Tier 0 decision in the answer.
         "instagram_search",
-        # location_query is deliberately NOT cacheable: its R-31
-        # gate runs against the live roster, and the recall log replays
-        # verbatim with no guard re-check.
+        # location_query is deliberately NOT cacheable: its disclosure gate runs against the live
+        # roster, and the recall log replays verbatim with no guard re-check.
     }
 
 
@@ -332,18 +325,10 @@ def _flat(name: str) -> str:
 
 
 def test_the_three_reply_defects_live_in_the_doctrine_not_the_reply_send_schema(wiring):
-    """DEC-92's tool-surface half: `reply_send`'s schema carries no style block.
+    """`reply_send`'s schema carries no style block: voice, conduct and the link line live in the files owning their kind.
 
-    How she sounds is `voice.md`'s, what she does is `conduct.md`'s, and the
-    description carries delivery and its result contract (ADR 0015 §3, Level 3).
-    This pins both halves: every rule (length, the chatbot tail, caving on a
-    fact, with DEC-89's link line beside them) is stated in the file that owns
-    its kind, and the schema carries no second copy of any of them.
-
-    NOT a claim that it works. Whether the rules hold from the system prompt
-    alone, without an at-the-moment restatement, is unmeasured and is the
-    reversal condition.
-    """
+    Pins both halves (each rule is stated once in its owning file, and the schema holds no copy). NOT a claim that it
+    works from the system prompt alone: that is unmeasured and is the reversal condition."""
     voice = _flat("voice")
     # The law lines live in rooms/constraints.md, and the capability rule there
     # states its must-hold fact while keeping DEC-90's concrete examples.
@@ -415,23 +400,15 @@ async def test_transcript_read_reads_the_bound_conversation_and_nothing_else(wir
 
 async def test_transcript_read_returns_only_model_relevant_fields(wiring):
     rows = (await _call(wiring["tools"]["transcript_read"], limit=40))["messages"]
-    # No raw_json, no ids. `reply_to` is absent rather than null on an
-    # unthreaded row — see test_transcript_read_omits_reply_to_* below.
-    # `when`, never the raw `ts`: the epoch integer is unreadable as a time and
-    # is a handle R-18 keeps off the wire.
+    # No raw_json, no ids; `reply_to` is absent, not null, on an unthreaded row. `when`, never the raw `ts`:
+    # the epoch integer is unreadable as a time and is a handle that must stay off the wire.
     assert set(rows[0]) == {"sender", "body", "when"}
 
 
 async def test_transcript_read_names_speakers_the_same_way_the_prefill_does(wiring):
-    """DEC-80's THIRD renderer. `store.recent` hands back rows with
-    `person_name` unset, so without the projection this tool renders the
-    self-set Signal profile name while the prefill, `member_list` and
-    `member_search` all render the identity one.
+    """`transcript_read` names speakers as the prefill does: `store.recent` leaves `person_name` unset.
 
-    That reproduces the two-names defect INSIDE ONE CONTEXT WINDOW, on the path that
-    exists precisely for looking further back than the prefill: one prompt would
-    hold 「Miles」 in the prefilled lines and 「陳志明 Chi Ming」 in these rows.
-
+    Without the projection one prompt would hold 「Miles」 in prefilled lines and 「陳志明 Chi Ming」 in these rows.
     Delete the `name_transcript` call in `transcript_read` and this reds."""
     store = wiring["store"]
     # Same account as the fixture's rows (+852111 → "Miles" in identity.toml),
@@ -460,11 +437,8 @@ async def test_transcript_read_keeps_the_profile_name_for_an_unmapped_speaker(wi
 
 
 async def test_transcript_read_marks_a_reply_with_the_name_it_answers(wiring):
-    """If the prefilled transcript teaches `[A ↳ B]` and
-    `transcript_read` returns un-threaded rows, the older messages look
-    structurally different and the model reads a missing arrow as «not a
-    reply». JSON, not the arrow — a tool returns data; the arrow is prompt
-    syntax."""
+    """If the prefilled transcript teaches `[A ↳ B]` and `transcript_read` returns un-threaded rows, older messages
+    read as «not a reply». JSON, not the arrow: a tool returns data, the arrow is prompt syntax."""
     store = wiring["store"]
     await store.append(message=NormalizedMessage(
         "signal", "g1", "group", "+852333", "Tyler", 9, "你屋企", {},
@@ -523,13 +497,9 @@ def _watch_transcript_limits(store, monkeypatch):
 
 
 async def test_transcript_read_clamps_a_hostile_limit(wiring, monkeypatch):
-    """`limit` is a model-supplied argument. SQLite renders `LIMIT -1`
-    as unbounded rather than zero — a full-conversation dump into context — and
-    Postgres rejects a negative LIMIT outright; either way the
-    clamp owns the bound, and `limit=0` is equally meaningless. This
-    asserts what `transcript_read` actually sends downstream — independent of
-    whatever the store itself does with a non-positive limit — so it fails if
-    the tool-level clamp regresses even though the store has its own guard."""
+    """`limit` is model-supplied: SQLite renders `LIMIT -1` as unbounded and Postgres rejects it, so the clamp owns the bound.
+
+    Asserts what `transcript_read` sends downstream, independent of the store's own guard, so the tool-level clamp cannot regress."""
     seen = _watch_transcript_limits(wiring["store"], monkeypatch)
     for hostile in (-1, 0):
         rows = (await _call(wiring["tools"]["transcript_read"], limit=hostile))["messages"]
@@ -540,15 +510,9 @@ async def test_transcript_read_clamps_a_hostile_limit(wiring, monkeypatch):
 
 
 async def test_transcript_read_clamps_the_top_end_to_the_declared_ceiling(wiring, monkeypatch):
-    """The other end of the same clamp, and the expensive one (R-24).
+    """The top end of the `limit` clamp, the expensive one: a `transcript_read(200)` costs thousands of tokens that stay in context.
 
-    `limit` is MODEL-supplied and nothing downstream bounds it — `store.recent`
-    serves whatever it is handed. A `transcript_read(200)` call costs thousands
-    of tokens and stays in context for every later call of the loop, and the
-    tool's budget multiplies that. This asserts what actually
-    reaches the store, not what the tool returns, so it fails even on a
-    conversation too short to notice the difference.
-    """
+    `limit` is MODEL-supplied and `store.recent` serves whatever it gets, so this asserts what reaches the store, even on a short conversation."""
     seen = _watch_transcript_limits(wiring["store"], monkeypatch)
     for greedy in (TRANSCRIPT_READ_MAX + 1, 200, 10_000):
         await _call(wiring["tools"]["transcript_read"], limit=greedy)
@@ -626,28 +590,10 @@ OTHER_ACI = "0f8ab3c1-7d22-4e10-8b41-9c5e6f7a8b90"
 async def test_the_tag_form_the_model_is_told_to_write_is_the_one_the_composer_resolves(
     wiring,
 ):
-    """DEC-88. The @-mention MECHANISM (DEC-86) and the model's knowledge that it
-    exists are two things; this is the join between them, and the join is what
-    can rot silently.
+    """The @-mention mechanism and the model's knowledge of it are joined, and the join can rot silently.
 
-    Two halves, asserted against EACH OTHER rather than each against a literal:
-
-    1. `reply_send`'s SCHEMA, the string Strands actually sends, must carry a
-       worked `@handle` example. It is on the `text` argument, as what the
-       tool does with an @ in its input: DEC-147 keeps handles out of the
-       doctrine, and DEC-78/DEC-82 found that a maxim in the doctrine does not
-       move behaviour and the matched surface does, so an affordance the schema
-       never shows is an affordance the model never has.
-    2. `nora.agent.outbound.OutboundComposer` must RESOLVE that exact written
-       form. The example is lifted OUT of the description and driven through
-       the real composer, so `@[Jordan]`, `<@jordan>`, `@ Jordan`, or a parser whose
-       boundary rule stops matching a bare `@Name` mid-sentence all turn this
-       red — rather than shipping an instruction the machinery ignores.
-
-    The negative half is what stops the fake from agreeing with everything: the
-    SAME line, composed against a room this person is not in, yields no mention
-    at all. One roster class, two answers, decided by who it was told is there.
-    """
+    `reply_send`'s SCHEMA must carry a worked `@handle` example (a maxim in doctrine does not move behaviour; a matched surface does),
+    and `OutboundComposer` must RESOLVE that exact form, driven through the real composer; the same line against a room the person is not in yields no mention."""
     description = (wiring["tools"]["message_send"].tool_spec["inputSchema"]["json"]
                    ["properties"]["text"]["description"])
     handles = re.findall(r"@\w+", description)
@@ -698,21 +644,10 @@ async def test_the_tag_form_the_model_is_told_to_write_is_the_one_the_composer_r
 
 
 def test_a_second_message_must_earn_its_place():
-    """A second message must have a purpose: one inbound message must not
-    produce several `reply_send` calls restating the same point in different
-    wordings (not DEC-95's reaction/hit/twist burst).
+    """A second message must have a purpose: one inbound message must not yield several `reply_send` calls restating a point.
 
-    The budget is not the defect: `ReplyGuard._before_model` already relaxes
-    `tool_choice` to `auto` after the first send, so the model can stop. What it
-    needs is to be told what a SECOND message is FOR; otherwise it spends the
-    budget it has on rephrasing.
-
-    The judgement lives in `conduct.md`, not in `reply_send`'s schema: how many
-    messages a reply becomes is what she does, which `voice.md`'s `not_here`
-    sends to conduct. This does not measure whether the wording changes
-    behaviour; it pins that the judgement is stated, in the section about the
-    shape of a reply, so an edit cannot silently drop it.
-    """
+    The budget is not the defect (`ReplyGuard._before_model` relaxes `tool_choice` after the first send); the model must be
+    told what a SECOND message is FOR. That judgement lives in `conduct.md`, not the schema, and this pins that it is stated."""
     section = " ".join(
         (_DOCTRINE / "rooms" / "conduct.md").read_text()
         .split("# Choose a contribution", 1)[1].split("\n# ", 1)[0].split()
@@ -743,10 +678,8 @@ async def test_a_tool_never_raises_into_the_agent_loop(wiring, monkeypatch):
 
 
 async def test_the_tools_without_a_counter_of_their_own_now_have_one(wiring):
-    """`nora_room_lookups_total{tool,status}` covers two of them; these use the
-    same `{tool, status}` shape rather than bespoke series, so "did she ever
-    call transcript_read" is answerable from `/metrics` as well as from the
-    log."""
+    """The tools lacking a counter use the same `{tool, status}` shape as `nora_room_lookups_total`
+    rather than bespoke series, so "did she ever call transcript_read" is answerable from `/metrics`."""
     tools, metrics = wiring["tools"], wiring["metrics"]
     await _call(tools["clock_read"])
     await _call(tools["transcript_read"], limit=40)
@@ -756,10 +689,8 @@ async def test_the_tools_without_a_counter_of_their_own_now_have_one(wiring):
 
 
 async def test_the_new_counter_never_double_counts_a_room_scoped_tool(wiring):
-    """Metric names are append-only and `nora_room_lookups_total` is already
-    alerted on (R-22), so the two tools with that counter keep exactly
-    the one they have. A tool appearing in both series would silently double every
-    dashboard that sums tool volume."""
+    """Metric names are append-only and `nora_room_lookups_total` is alerted on, so its two tools keep
+    exactly that counter: a tool in both series would double every dashboard summing tool volume."""
     tools, metrics = wiring["tools"], wiring["metrics"]
     await _call(tools["member_list"])
     await _call(tools["member_search"], name="Miles")
@@ -771,10 +702,8 @@ async def test_the_new_counter_never_double_counts_a_room_scoped_tool(wiring):
 async def test_a_tool_that_could_not_answer_is_counted_apart_from_one_that_did(
     wiring, monkeypatch,
 ):
-    """R-22's distinction, applied to the tools counted in
-    `nora_tool_calls_total`. A counter that reported `ok` for a `transcript_read`
-    whose store was down would be the `peer_card` failure again — a green series
-    over a dead path."""
+    """The counted tools distinguish a down store from `ok`: a green `nora_tool_calls_total` over a
+    dead `transcript_read` would be the `peer_card` failure again."""
     metrics = wiring["metrics"]
 
     async def boom(*a, **kw):
@@ -789,12 +718,9 @@ async def test_a_tool_that_could_not_answer_is_counted_apart_from_one_that_did(
 
 
 async def test_a_refused_send_is_not_counted_as_a_sent_one(wiring):
-    """Multi-message (DEC-42): deliveries up to the cap succeed; the one past it
-    is refused by the latch and reaches nothing. Counting a refusal as `ok` would
-    make `reply_send` volume look like reply volume.
+    """Deliveries up to the cap succeed; the one past it is refused by the latch and reaches nothing.
 
-    The cap is read from the registry (DEC-10/DEC-32 keep exactly one copy of
-    that number) — a literal here would rot the next time the cap moves."""
+    Counting a refusal as `ok` would inflate `reply_send` volume. The cap is read from the registry, not a literal, so it cannot rot."""
     from nora.agent.registry import ToolRegistry
 
     tools, metrics = wiring["tools"], wiring["metrics"]
@@ -909,10 +835,8 @@ async def test_a_math_run_ok_note_appears_only_with_a_split(wiring):
 
 
 async def test_weather_read_is_unavailable_without_a_provider(wiring):
-    """The wiring path: this fixture wires no `weather_source`
-    (the offline/`[weather]` off shape), so the closure must answer `unavailable`
-    — never crash, never a bare empty — the same inert-by-config state keyless
-    `route_search` gives (R-5)."""
+    """This fixture wires no `weather_source` (`[weather]` off), so the closure answers `unavailable`: never
+    a crash or a bare empty, the same inert-by-config state keyless `route_search` gives."""
     out = await _call(wiring["tools"]["weather_read"])
     assert out["status"] == "unavailable"
     assert "note" in out
@@ -1125,7 +1049,7 @@ async def test_a_fire_turn_never_asks_the_picker(wiring):
     assert picker.asked == [] and wiring["sink"].sent_attachments == [()]
 
 
-# ---- image_create (DEC-137) -------------------------
+# ---- image_create -------------------------
 
 
 class _ImageGenerator:

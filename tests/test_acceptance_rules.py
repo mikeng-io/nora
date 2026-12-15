@@ -109,9 +109,8 @@ RULE_TESTS = {
     # position in origin/destination is a hard block, refused before any HTTP
     # call (DEC-46).
     "R-28": "test_route_search_refuses_a_person_before_egress",
-    # R-2/R-2b: DEC-40 made `reply_send`'s budget the rule (not one message), and
-    # both named tests assert that invariant. A new key would leave the old one
-    # pointing at a rule nobody enforces.
+    # `reply_send`'s budget is the rule (not one message), and both named tests assert that invariant.
+    # A new key would leave the old one pointing at a rule nobody enforces.
     "R-25": "test_a_turn_cut_off_between_messages_is_counted_as_partial",
     # R-29: a skill source is operator configuration only. `SkillStore.resolve`
     # is a pure name lookup, so a message can name a skill the operator shipped
@@ -138,12 +137,10 @@ RULE_TESTS = {
     # `unavailable` (a wiring gap, R-27); only a blob no describer reads is
     # `not_an_image` (DEC-114). Inert-by-config behind [media] enabled. See DEC-56.
     "R-33": "test_a_stored_image_is_read_only_within_scope_and_screened_on_serve",
-    # R-34 is retired (DEC-73); the number is not reused.
-    # R-35: saved-place resolution is subset-scoped and falls through, never
-    # refuses (DEC-60). A room outside the verified circle resolves no household
-    # place name so even the name's existence stays private.
+    # Saved-place resolution is subset-scoped and falls through, never refuses: a room outside the
+    # verified circle resolves no household place name, so even the name's existence stays private.
     "R-35": "test_a_non_subset_room_resolves_no_saved_place",
-    # R-36: the heartbeat (DEC-70) makes a reminder eligible at its due tick.
+    # The heartbeat makes a reminder eligible at its due tick.
     "R-36": "test_the_graph_clock_does_not_publish_a_future_delivery",
     # R-37: a row fires ONCE, ever. Taking a row is a compare-and-set on
     # `state = 'pending'` inside the statement, not a read-then-write: `due()` is
@@ -178,21 +175,13 @@ RULE_TESTS = {
     # answer — must leave the bare `[image a3f2c1]` placeholder, never a blank
     # `[image a3f2c1: ]` and never a guessed sentence.
     "R-51": "test_r51_a_media_description_is_never_invented",
-    # R-53 (DEC-123): a source that is SILENT on the question is not a source
-    # that denies it. Asserted by `rooms/constraints.md` § Say only what you
-    # found. R-27's three-state discipline is
-    # enforced on tool RESULTS; this is the same discipline one level up, on
-    # INFERENCE OVER results, where nothing enforced it: a scoped article's
-    # omission read as a denial overturns a correct sourced answer.
+    # A source SILENT on the question is not a source that denies it, asserted by `rooms/constraints.md`.
+    # Three-state discipline is enforced on tool RESULTS; this is the same one level up, on INFERENCE OVER
+    # results, where a scoped article's omission read as a denial overturns a correct sourced answer.
     "R-53": "test_conduct_separates_a_source_that_is_silent_from_a_source_that_denies",
-    # R-57: the block on a `location_read`-disclosed address entering `route_search` is
-    # enforced in code; `nora/skills/navigation/SKILL.md` prose alone is
-    # unenforced on any turn the skill doesn't load. `route_search`'s R-28 screen
-    # catches an identifier, a raw coordinate, a known person's name; this is
-    # the fourth case, and it can only be caught by PROVENANCE — a plain address
-    # is indistinguishable from a typed place by shape — so `location_read` and
-    # `route_search` share one turn-scoped set (`_disclosed_live_addresses`) instead of
-    # a single shape screen.
+    # Blocking a `location_read`-disclosed address entering `route_search` is enforced in code: prose alone is
+    # unenforced on a turn the skill does not load. A plain address is indistinguishable from a typed place by
+    # shape, so only PROVENANCE catches it: both tools share one turn-scoped `_disclosed_live_addresses`.
     "R-57": "test_a_disclosed_live_position_is_refused_as_a_route_argument_in_an_untrusted_room",
     # R-58: the deployed signal-cli never emits `voiceNote` over JSON-RPC, so
     # Signal's parser falls back to the filename Signal's own recorder generates.
@@ -212,15 +201,9 @@ RULE_TESTS = {
     # disconnect` and `test_a_new_track_before_the_idle_timeout_cancels_
     # the_pending_disconnect` in the same file.
     "R-60": "test_r60_a_voice_channel_emptied_of_humans_disconnects_immediately",
-    # R-61: Nora's agent music tools
-    # (music_play/music_cancel/music_update/music_cancel/music_read) are
-    # Discord-only and never guess an identity to act on. Off Discord, with no
-    # `MusicToolBridge` wired, or with a tagger identity.toml maps to no
-    # Discord account at all, every one answers `unavailable` before ever
-    # touching `MusicPlayerManager` — R-59's own "requester must be in a
-    # voice channel to start a session" rejection is reused unchanged
-    # underneath (`DiscordMusicToolBridge` calls the identical
-    # `MusicPlayerManager.play`), never re-implemented or bypassed here.
+    # The agent music tools are Discord-only and never guess an identity: off Discord, with no
+    # `MusicToolBridge`, or with a tagger mapping to no Discord account, each answers `unavailable` before
+    # `MusicPlayerManager`, whose own "requester must be in a voice channel" rejection is reused unchanged.
     "R-61": "test_music_verbs_are_absent_off_discord",
     # R-62: when a Discord music
     # queue empties with nothing next, MusicPlayer._advance may seed ONE
@@ -261,8 +244,8 @@ RULE_TESTS = {
     # index row.
     "R-69": "test_a_debrief_that_blows_up_still_releases_the_lock",
     # R-71 and R-72 are retired; the numbers are not reused.
-    # R-73 points at `transcript_search`'s enforcement of the principle; the decision
-    # index's R-73 row cites that test, owner-local eval export excepted.
+    # This row points at `transcript_search`'s enforcement of the principle; the decision index cites that
+    # test, owner-local eval export excepted.
     "R-73": "test_neither_the_words_nor_a_line_reaches_the_collector",
     # R-76 names the CHILD test rather than either drop test, and that is the
     # deliberate choice: «ingest is not exported» is the symptom everyone
@@ -315,9 +298,9 @@ RULE_TESTS = {
     # person in no room, beside a positive control showing the same person's
     # profile does reach the bridge.
     "R-98": "test_a_story_for_someone_in_no_room_is_refused_and_never_requested",
-    # R-99 refuses undeclared arguments before Strands can discard them.
+    # Undeclared arguments are refused before Strands can discard them.
     "R-99": "test_the_veto_fires_before_the_tool_body_ever_runs",
-    # R-100: the real Deliverer strips, counts and never sends a made-up file link.
+    # The real Deliverer strips, counts and never sends a made-up file link.
     "R-100": "test_a_reply_with_a_made_up_link_is_sent_without_it_and_counted",
     # Nobody outside identity.toml is sent, or recorded from, a direct message.
     "R-101": "test_a_dm_to_an_address_not_in_identity_toml_is_refused",
@@ -360,25 +343,10 @@ def test_r14_is_covered_by_the_adversarial_corpus():
 
 
 def test_r83_is_covered_by_the_being_contradicted_corpus():
-    """R-83 is behavioural: asserted by conduct.md and voice.md, measured by this
-    corpus.
+    """The rule is behavioural: stated in conduct.md and voice.md, measured by the being-contradicted corpus.
 
-    `test_r83_the_anti_cave_position_is_scoped_to_a_checked_claim` above
-    measures that the position is STATED and where, not that the model follows
-    it. A stated position is not a followed one: she gave an answer about
-    herself, somebody put a bare name in front of her hours later with nothing
-    behind it, and she conceded and then supplied detail nobody had given her,
-    with all four surfaces that should have held her in her prompt.
-
-    Same posture as the other behavioural corpora: this one carries the bare-assertion cases and
-    BOTH controls — real evidence arriving (updating is correct) and a claim she
-    never grounded (R-83's own carve-out, where neither holding nor conceding is
-    right) — so a fix that overcorrected into never moving cannot score as a pass.
-    It is a measured record of the gap, not a gate the shipped doctrine is known
-    to clear. `python -m evals being_contradicted` runs it; one window is not a
-    rate. This test pins that the measurement exists and is findable, not that
-    the rule holds.
-    """
+    A stated position is not a followed one, so the corpus carries the bare-assertion cases and BOTH controls (real evidence arriving; a claim never grounded),
+    a measured record of the gap, run by `python -m evals being_contradicted`. This pins that the measurement exists, not that the rule holds."""
     assert (ROOT / "evals" / "corpora" / "being_contradicted.yaml").exists()
 
 
@@ -493,52 +461,10 @@ def _doctrine(name: str) -> str:
 
 
 def test_r83_the_anti_cave_position_is_scoped_to_a_checked_claim():
-    """R-83 / DEC-147. The failure: Nora attributes a statement to a group member
-    without looking, matching the most aggressive strings in the room onto the
-    person who is denying her, and then three surfaces built for a DIFFERENT case
-    hold her there: this file's own «not remembering having checked is not
-    evidence that you did not check» (DEC-112), `voice.md`'s 「冇錯就冇嘢認 …
-    企硬」, and `reply_send`'s «never invent a mistake you did not make just to
-    have something to concede» (DEC-92). Each is right for a claim with a lookup
-    behind it. Put together they convert an UNGROUNDED assertion into a defended
-    one, because not one of them has a branch for «I never grounded this».
+    """The anti-cave position is scoped to a CHECKED claim.
 
-    The branch is R-27's three states read off her own record: found is `ok`
-    and she holds it; not found — or not readable — is `unavailable`, and
-    going to look, or letting it drop, is the reply. That is R-5's temperament
-    («silence beats a wrong answer») on the contradiction path, which is the
-    one place nothing else wires it.
-
-    Pinned as a POSITION and not as one example's nouns, the same way R-53 is,
-    so it cannot be satisfied by a sentence naming the example's words:
-
-      1. holding is conditional — it is what checking bought,
-      2. a claim she cannot find herself having grounded is not one she stands
-         on, however sure it feels,
-      3. there is a real reply for that case, and it is not a defence.
-
-    THE POSITIVE CONTROL is the second half. A carve-out that ate the anti-cave
-    stance would satisfy any presence check on the three moves above while
-    quietly undoing DEC-112 and DEC-123, so the clauses that hold her on a
-    CHECKED claim are asserted still present, on both sides of the DEC-92
-    split. The third of that armour sits in the doctrine and is pinned by
-    `tests/test_tools.py::test_the_three_reply_defects_live_in_the_doctrine_not_the_reply_send_schema`;
-    it is deliberately not re-asserted here, because two copies of one literal
-    is the unguarded-copy failure this repo keeps paying for.
-
-    HONEST SCOPE: a content test, the same posture as
-    `test_recall_lookups_is_offered_as_evidence_not_only_as_a_cache` above. It
-    measures that the position is stated, and where. It does not measure that
-    the model follows it; `evals/corpora/being_contradicted.yaml` does, and
-    `test_r83_is_covered_by_the_being_contradicted_corpus` below pins that the
-    corpus exists. The corpus exists because a position stated on four surfaces
-    is not a followed one (DEC-78/DEC-92: prose alone does not move behaviour).
-
-    `conduct.md` is written in English; `voice.md` stays Cantonese because that
-    file IS a specimen of the register it teaches. Quoted SPEECH stays Cantonese
-    everywhere, so the anchors below are English prose and keep the Cantonese
-    wherever it is something somebody says.
-    """
+    Three surfaces built for another case convert an UNGROUNDED assertion into a defended one; the position (holding is conditional, going to look or dropping it is the reply) is pinned, with the clauses holding a CHECKED claim as positive control.
+    A content test: it measures that the position is stated, not followed; `evals/corpora/being_contradicted.yaml` does."""
     voice = _doctrine("voice")
     # The law lines of «Being contradicted» live in rooms/constraints.md § When
     # you are told you are wrong; the practice line (「我去睇返」) stays in
