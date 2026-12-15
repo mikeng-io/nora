@@ -19,11 +19,13 @@ The orchestrator is whichever coding agent holds the operator-facing session;
 how each runtime does a step is in [.agents/runtimes/](../../.agents/runtimes/README.md). It owns the outcome: scope, do or
 delegate, reconcile evidence, triage, land and report.
 
-- **Do small changes yourself**: documentation, agent-skill wording, comments,
-  one- or two-line fixes and bounded edits across a few files.
-- **Delegate only for a reason**: a worker's capability outweighs the briefing
-  cost and lost context, or the operator asks; file count alone is not one. Any
-  delegation mechanism follows the same brief and read-back rules.
+- **Do it yourself**: small changes, and unmapped work (a hotfix, a debug-and-fix
+  loop, a failing test or eval, no settled brief): investigate, fix, test the
+  real thing, repeat. A worker would split the context and has no brief to meet.
+- **Delegate mapped work** (a brief settles Done-when), parallel work or an operator
+  hand-off, when capability outweighs the briefing cost, by the brief rules.
+- **Review by what can break**: in a fix loop, add a reviewer only for an
+  architectural change or a full trigger; the test showing the fix is the check.
 - **Lanes are the operator's table.** Which model orchestrates, builds and
   reviews, its fallbacks and the standing authorities: [.agents/lanes.md](../../.agents/lanes.md).
 - One committing agent per isolated worktree; reviews run read-only in their

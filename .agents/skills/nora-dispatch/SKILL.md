@@ -80,6 +80,8 @@ the budget), take it; never end a turn on "next I will…". A goal-driven outcom
 runs its checkpoint loop instead of handoff PRs (lifecycle «Goal-driven track»).
 
 For direct work, load `nora-land` and the relevant specialist procedure.
+A hotfix or debug-and-fix loop without a settled brief is direct work: the
+orchestrator runs it, not a worker (`docs/engineering/orchestration.md`).
 For delegation, follow the policy's worker selection. Link the work brief and
 add only execution context: base/head, prepared checkout, allowed area, skills,
 named checks and the shared stop conditions. Respect dependent bases; do not silently
