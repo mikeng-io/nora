@@ -77,7 +77,9 @@ message read as two pieces of evidence.
   run opens with a fixed number of messages before that room's oldest claimed
   change, as many as a called pass is shown, and ends at the pass instant. A
   room that cannot be read says so and never hides the others. A claimed message carries the graph ID
-  to cite. A message without one is context: earlier, Nora's own, or not
+  to cite, and so does each send of Nora's the run shows as delivered, so a
+  judgement about what she did cites the send itself; her sends still never
+  wake a pass. A message without one is context: earlier, undelivered, or not
   claimed by this wake.
 - **The agenda is every claimed change the transcript did not render** — an
   attachment, a reaction, an edit, a post, an arrival or departure, a clock or

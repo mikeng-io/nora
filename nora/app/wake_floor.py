@@ -19,6 +19,7 @@ from nora.domain.documents import DocumentAuthority
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import LiveRoom, room_key, split_room
 from nora.domain.media_join import MediaJoin
+from nora.domain.models import DeliveryStatus
 from nora.domain.ports import Roster
 from nora.domain.presence import PresenceFix, recent_fix
 from nora.domain.presence_circles import CircleUnavailableError
@@ -208,6 +209,7 @@ class WakeRoomFloor:
         lines: list[TranscriptLine] = []
         unavailable: list[str] = []
         shown: set[str] = set()
+        delivered: set[str] = set()
         exclusions: set[str] = set()
         more = withheld = older = 0
         for key, task in views.items():
@@ -222,12 +224,15 @@ class WakeRoomFloor:
             lines.extend(rows)
             more += extra
             withheld += hidden
-            shown.update(line.item for line in rows if line.item is not None)
+            for line in rows:
+                if line.item is not None:
+                    (delivered if line.row.is_nora else shown).add(line.item)
             exclusions.update(excluded)
-        handles = graph_handles(shown)
+        handles = graph_handles(shown | delivered)
         lines = [replace(line, item=handles[line.item]) if line.item is not None else line
                  for line in lines]
-        seed_pass_shown((), exclusions)
+        # Her sends are never claimed, so the floor is what makes them citable.
+        seed_pass_shown(delivered, exclusions)
         transcript = render_transcript(
             (), display_name=self._display_name, now=now, not_listed=more, withheld=withheld,
             read_limited=older,
@@ -403,7 +408,10 @@ class WakeRoomFloor:
         lines = tuple(
             TranscriptLine(
                 row, room.label or room_key(room.platform, id_),
-                item=hit.graph_id if not row.is_nora and hit.graph_id in message_claims else None,
+                item=hit.graph_id if (
+                    row.delivery_status is DeliveryStatus.SENT if row.is_nora
+                    else hit.graph_id in message_claims
+                ) else None,
                 platform=hit.platform, conversation_id=hit.conversation_id,
             )
             for row, hit in visible

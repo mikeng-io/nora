@@ -198,7 +198,10 @@ async def test_a_wake_shows_each_claimed_message_once(scenario):
     ) == WakeClosed()
 
     agenda = _block(model.prompt(), "agenda").partition(">")[2].strip()
-    assert agenda == "The transcript has 2 new messages marked with `item` as the graph ID to cite."
+    assert agenda == (
+        "The transcript has 2 new messages marked with `item` as the graph ID to cite."
+        " Delivered sends by nora carry `item` too."
+    )
     transcript = _block(model.prompt(), "transcript")
     assert transcript.count(' item="') == 2
     assert dict(re.findall(r'<m [^>]*item="([^"]+)"[^>]*>([^<]+)</m>', transcript)) == {

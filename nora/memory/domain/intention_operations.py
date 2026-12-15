@@ -1,8 +1,10 @@
 """Parse the intention operations shared by engagement and debrief."""
 
 from collections.abc import Mapping
-from typing import Literal, NotRequired, TypedDict
+from typing import Literal, NotRequired
 from uuid import uuid4
+
+from typing_extensions import TypedDict
 
 from nora.domain.lineage import split_room
 from nora.domain.reminders import Recurrence
@@ -17,7 +19,7 @@ from nora.memory.domain.admission_proposals import (
     Revise,
     Scope,
 )
-from nora.memory.domain.conditions import Scalar, decode_condition
+from nora.memory.domain.conditions import Scalar, condition_trigger_field, decode_condition
 from nora.memory.domain.graph import DeliveryMode, IntentionForm
 from nora.memory.domain.operation_fields import (
     AboutInput,
@@ -135,34 +137,44 @@ class IntentionFields(TypedDict):
     citations: NotRequired[list[str]]
 
 
-class OpenOperation(IntentionFields):
+class _OpenFields(IntentionFields):
     op: Literal["open"]
     rooms: NotRequired[list[str]]
 
 
-class ReviseOperation(IntentionFields):
+class _ReviseFields(IntentionFields):
     op: Literal["revise"]
     base: str
 
 
-class DropOperation(TypedDict):
+# Each operation is closed: it publishes exactly the keys the parser accepts.
+class OpenOperation(_OpenFields, closed=True):
+    pass
+
+
+class ReviseOperation(_ReviseFields, closed=True):
+    """A revise restates the whole intention, content included, and never takes rooms."""
+
+
+class DropOperation(TypedDict, closed=True):
     op: Literal["drop"]
     base: str
     citations: NotRequired[list[str]]
     ending: NotRequired[Literal["dropped"]]
 
 
-class CloseOperation(TypedDict):
+class CloseOperation(TypedDict, closed=True):
     op: Literal["close"]
     base: str
     witness: str
 
 
-class WakeOpenOperation(OpenOperation):
+class WakeOpenOperation(_OpenFields, closed=True):
     about: NotRequired[list[AboutInput]]
 
 
-class WakeReviseOperation(ReviseOperation):
+class WakeReviseOperation(_ReviseFields, closed=True):
+    """A revise restates the whole intention, content included, and never takes rooms."""
     about: NotRequired[list[AboutInput]]
 
 
@@ -244,13 +256,10 @@ def _intention(
     mode, trigger = raw.get("delivery"), raw.get("trigger")
     if mode not in ("when_it_comes_up", "choose_moment"):
         raise InvalidFieldError("delivery")
-    has_trigger = (
-        isinstance(trigger, Mapping) and trigger.get("kind") == "condition"
-    ) or decode_time_trigger(trigger) is not None
-    if (mode == "choose_moment" and not has_trigger) or (
-        mode == "when_it_comes_up" and "trigger" in raw
-    ):
+    if (mode == "when_it_comes_up") == ("trigger" in raw):
         raise InvalidFieldError("trigger")
+    if mode == "choose_moment" and (field := _trigger_field(trigger)) is not None:
+        raise InvalidFieldError(field)
     if "rooms" in raw and (not rooms or mode != "choose_moment"):
         raise InvalidFieldError("rooms")
     owner, owed_to = _string(raw, "owner"), _string(raw, "owed_to")
@@ -273,6 +282,19 @@ def _intention(
 
 def _id() -> str:
     return f"intention:{uuid4().hex}"
+
+
+def _trigger_field(trigger: object) -> str | None:
+    """Name the trigger field the model must repair, or None when it decodes."""
+    if not isinstance(trigger, Mapping):
+        return "trigger"
+    if trigger.get("kind") == "time":
+        if decode_time_trigger(trigger) is not None:
+            return None
+        return "trigger.at" if aware_instant(trigger.get("at")) is None else "trigger"
+    if trigger.get("kind") != "condition":
+        return "trigger.kind"
+    return condition_trigger_field(trigger)
 
 
 def _condition(raw: object, field: str, *, rooms: tuple[str, ...] = ()) -> Condition:

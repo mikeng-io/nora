@@ -155,18 +155,21 @@ async def test_a_predicate_trigger_is_admitted_through_the_tool(engine):
     )
 
 
-@pytest.mark.parametrize("trigger", (
-    {**_TRIGGER, "value": {"graph_id": "generated-aggregate"}},
-    {"kind": "condition", "form": "deadline", "value": {"at": "2029-01-01T12:00:00Z"}},
-    {"kind": "condition", "form": "untyped", "value": "When the generated work starts."},
+@pytest.mark.parametrize(("trigger", "field", "repair"), (
+    ({**_TRIGGER, "value": {"graph_id": "generated-aggregate"}}, "trigger.value.path",
+     "named field"),
+    ({"kind": "condition", "form": "deadline", "value": {"at": "2029-01-01T12:00:00Z"}},
+     "trigger.form", "predicate"),
+    ({"kind": "condition", "form": "untyped", "value": "When the generated work starts."},
+     "trigger.form", "predicate"),
 ), ids=("undecodable", "deadline", "untyped"))
-async def test_admission_refuses_an_invalid_condition_trigger(engine, trigger):
+async def test_admission_refuses_an_invalid_condition_trigger(engine, trigger, field, repair):
     with _pass("item-1"):
         result = await _tool(engine)([_open(delivery="choose_moment", trigger=trigger)])
     assert result["status"] == "refused"
     [refusal] = result["operations"]
-    assert (refusal["reason"], refusal["field"]) == ("invalid_field", "trigger")
-    assert "predicate" in refusal["note"]
+    assert (refusal["reason"], refusal["field"]) == ("invalid_field", field)
+    assert repair in refusal["note"]
     assert await _rows(engine, INTENTION) == {}
 
 
