@@ -18,7 +18,6 @@ from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import TagContext
 from nora.domain.quote_window import first_by_ts
 from nora.memory import (
-    AmbientInput,
     AnchorItem,
     AssembledPass,
     CalledInput,
@@ -32,9 +31,7 @@ from nora.obs.tracing import annotate, span
 
 log = logging.getLogger(__name__)
 
-EngagementPass = Literal["called", "ambient", "proactive"]
-_CALLED: EngagementPass = "called"
-_AMBIENT: EngagementPass = "ambient"
+EngagementPass = Literal["called", "proactive"]
 _PROACTIVE: EngagementPass = "proactive"
 
 
@@ -116,26 +113,18 @@ class EngagementGraph:
                     if pass_name == _PROACTIVE:
                         data = ProactiveInput(None, event)
                     else:
-                        data = CalledInput(event) if pass_name == _CALLED else AmbientInput(())
+                        data = CalledInput(event)
                 return await self._assembler.assemble(pass_name, data, floor, scope, now)
         except TimeoutError:
             return _unavailable(floor, "graph_read_timeout")
 
     async def _inputs(
         self, pass_name: EngagementPass, ctx: TagContext, scope: PassScope, row_id: int | None,
-    ) -> CalledInput | AmbientInput | ProactiveInput:
+    ) -> CalledInput | ProactiveInput:
         msg = ctx.message
         if pass_name == _PROACTIVE:
             actor = (ctx.tagger.person_id,) if ctx.tagger is not None else ()
             return ProactiveInput(None, AnchorItem(None, msg.body, actor))
-        if pass_name == _AMBIENT:
-            ids = await self._read_ids(scope, tuple(row.id for row in ctx.transcript))
-            return AmbientInput(tuple(
-                AnchorItem(ids.get(row.id), row.body or "", tuple(dict.fromkeys(
-                    ((row.person_id,) if row.person_id else ()) + row.mention_persons
-                )))
-                for row in ctx.transcript
-            ))
         if row_id is None:
             candidates = trigger_message_ids(
                 ctx.transcript, sender_id=msg.sender_id, timestamp=msg.timestamp,

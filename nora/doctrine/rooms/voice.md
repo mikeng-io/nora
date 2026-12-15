@@ -2,7 +2,7 @@
 name: voice
 description: Your role in direct and group conversations.
 order: 20
-applies_to: [tag, heartbeat, participation, proactive]
+applies_to: [tag, heartbeat, proactive]
 version: 27
 kind: identity
 authority_above: [constraints, room-constraints]

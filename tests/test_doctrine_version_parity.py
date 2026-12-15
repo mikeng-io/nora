@@ -28,10 +28,10 @@ DOCTRINE_DIR = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 # no sha.
 PINNED: dict[str, tuple[int, str]] = {
     "identity": (21, "696f13a4dd5f2b15667eea0da6e38f4eddfadb99273a43221b830b8deae9ae56"),
-    "constraints": (19, "9760c94915a06d6c66116717f17a338eabf589b543ce0fcf0193bba894b74f50"),
+    "constraints": (20, "20eb6081337d747bc1b81b0fb8589a74e1c5b6e122533f9da74b308acb50f8f4"),
     "voice": (27, "817f5dc64dfc706e870187a5c88ba8936a2c47ca45a3ce1f3944066b760143f1"),
-    "conduct": (57, "381934f3741dc0614928f58973f4befa5a56b7abacb98990ae6db10b6a0dd258"),
-    "room-constraints": (7, "e02ca9991fe34689b72a692bd13777fd81845fc51879918e31135152021c864e"),
+    "conduct": (58, "c8d05fbd84b87f643429b01c8018072a9b9867036e3a5d3f80e7d99adac424c5"),
+    "room-constraints": (8, "8cedef08443cd51999404213b300c8de239ecee830358491a8b5fbccd33fdbac"),
     "reaction": (7, "34b87ba59346fa4c99b76bf6348647153b9114171476c629474b6c612c34a836"),
     "speech-format": (3, "103e7e6c28572f48cc372fec47164ee9ff8cb8491167443134088a0e6db4d2de"),
     # The public summons files: loaded only on `applies_to="summons"`.

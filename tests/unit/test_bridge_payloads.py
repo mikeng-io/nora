@@ -5,10 +5,9 @@ from nora.domain.ports import EngageDecision
 
 
 @pytest.mark.parametrize(("grant", "ambient"), [
-    ({"relevance_gate": True}, True),
-    ({"relevance_gate": False}, False),
     ({"ambient": True}, True),
-    ({"relevance_gate": True, "ambient": False}, False),
+    ({"ambient": False}, False),
+    ({}, False),
 ])
 def test_a_queued_decision_preserves_its_ambient_grant(grant, ambient):
     payload = {"engage": False, "reason": "untagged", **grant}

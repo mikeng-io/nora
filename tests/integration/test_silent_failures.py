@@ -1,6 +1,5 @@
 import pytest
 
-from nora.app.fire import SENT, SILENT, participation_occasion
 from nora.testing import ScriptedTurn, group_event
 
 FORBIDDEN = ("error", "sorry", "exception", "traceback", "failed", "unavailable",
@@ -61,47 +60,3 @@ async def test_a_broken_doctrine_edit_uses_the_last_good_doctrine(harness_factor
     await h.drain()
     assert len(h.sink.sent) == 1
     assert h.doctrine_store.reload_failures == 1
-
-
-# An ambient turn can decline the offered floor.
-
-async def test_participation_silence_is_healthy_not_a_silent_failure(harness_factory):
-    h = await harness_factory(
-        participation_script=[ScriptedTurn(final_text="")],   # declines the floor
-    )
-    await h.handler.on_event(group_event(body="did anyone book the table?"))
-    await h.handler.on_event(group_event(body="not yet"))
-    await h.drain()
-
-    assert h.sink.sent == []
-    assert h.agents_constructed == 0
-
-    assert h.fire_path is not None
-    assert await h.fire_path.speak(participation_occasion(
-        platform="signal", conversation_id="g1",
-    )) == SILENT
-    assert h.sink.sent == []
-    assert h.metrics.get("nora_participation_silence_total", platform="signal") == 1
-    # The load-bearing part (docs/operations/runbook.md): a quiet participation turn is
-    # NEVER charged to the tag audience's silent-failure budget.
-    assert h.metrics.get("nora_silent_failures_total", audience="participation") == 0
-    assert h.metrics.get("nora_silent_failures_total", audience="tag") == 0
-
-
-async def test_participation_speaks_through_the_fire_path_when_it_has_value(harness_factory):
-    """The other half of may-speak, end to end: a determination with grounded
-    value delivers through `deliver.build` — the send path R-1b pins — and
-    moves the spoke counter, never the silence one."""
-    h = await harness_factory(
-        participation_script=_script("聽日三點，我頭先啱啱訂咗"),
-    )
-    await h.handler.on_event(group_event(body="so are we meeting tomorrow?"))
-    await h.drain()
-
-    assert h.fire_path is not None
-    assert await h.fire_path.speak(participation_occasion(
-        platform="signal", conversation_id="g1",
-    )) == SENT
-    assert h.sink.texts == ["聽日三點，我頭先啱啱訂咗"]
-    assert h.metrics.get("nora_participation_spoke_total", platform="signal") == 1
-    assert h.metrics.get("nora_participation_silence_total") == 0

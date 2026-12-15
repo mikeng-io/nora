@@ -329,7 +329,7 @@ def test_the_image_skill_is_not_in_the_assembled_doctrine():
     from nora.obs.metrics import Metrics
 
     store = DoctrineStore(ROOT / "nora" / "doctrine", canary="C", metrics=Metrics())
-    for audience in ("tag", "heartbeat", "participation", "proactive"):
+    for audience in ("tag", "heartbeat", "proactive"):
         text = store.get(applies_to=audience).doctrine_text
         assert "Eight anchors" not in text
         assert "[image 535e4da5" not in text

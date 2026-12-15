@@ -1,28 +1,5 @@
-"""The config an eval subject composes: the DEPLOYMENT'S Nora, not a fresh install.
-
-`nora/subject/obtain.py` builds the subject from this config rather than
-from `config.example.toml`, whose job is to be a safe template for a NEW
-deployment — so it ships with almost everything off, and with a different
-`llm.model`, `llm.reasoning_effort`, and `participation`,
-`standing`, `culture`, `notes`, `dreamer`, `search`, `online`, `weather_read`,
-`route_search` and `preview` disabled. A case run against the template would measure
-a different model, at a different reasoning effort, with most of Nora switched
-off.
-
-The rule "nothing reaches the model that the deployment would not send"
-constrains the PROMPT; this module constrains the READER.
-
-GENERATED PER RUN, NEVER VENDORED. The output carries the deployment's real
-values — the doctrine canary, room ids, internal endpoints — which is exactly
-what `.gitignore` keeps `config.toml` untracked for. Committing a pre-generated
-copy would re-publish them under a new name. So this module is the tracked
-artefact and its OUTPUT is ignored.
-
-`build()` is PURE — text in, text out — so the rules below are testable against
-fixtures without reaching the deployment. That is deliberate: a guard that
-needed the real config could only skip when it was absent, and a skipping guard
-is the vacuous pass this whole layer exists to refuse.
-"""
+"""Build the eval reader from deployment settings while enforcing sandbox overrides.
+Generated configuration can contain private values and must remain untracked."""
 
 from __future__ import annotations
 
@@ -52,6 +29,8 @@ from nora.subject.config_schema import (
 )
 
 CUTOVER_REMOVED = (
+    "participation",
+    "relevance_gate",
     "honcho",
     "memory.graph",
     "memory.profile",

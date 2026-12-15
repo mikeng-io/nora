@@ -75,7 +75,7 @@ def test_non_engagement_refuses_every_executor_a_person_could_notice(occasion):
                 _declare(executor)
 
 
-@pytest.mark.parametrize("occasion", ["called", "ambient", "proactive"])
+@pytest.mark.parametrize("occasion", ["called", "proactive"])
 def test_engagement_admits_every_executor(occasion):
     authority = _authority(occasion)
     with act_event("pass-1", authority):

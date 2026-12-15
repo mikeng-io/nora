@@ -18,7 +18,7 @@
 | agenda |  |  | [design/agenda/README.md](design/agenda/README.md) |
 | aggregate | a computed row derived over items, such as a computed episode, rollup, count, baseline, verdict or track record, recomputed and never edited |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | alias | a nickname the operator wrote for an identity, trusted because a human authored it, which resolves a lookup target and never a sender |  | [design/identity/identity.md](design/identity/identity.md) |
-| ambient | a message in a room where Nora is not addressed: recorded as an item, offered to an ambient pass only when room policy admits it, never owed a reply |  | [design/cognition/loop.md](design/cognition/loop.md) |
+| ambient | an unaddressed message in a room with the ambient grant, recorded as an item for reflection without opening an engagement pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | anchor | the real platform, room and instant whose restored production state grounds a case |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | approval | the operator's host-local authorization of a run plan or judge lock, held outside every agent worktree |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | assembler | the one renderer that walks an occasion's declared blocks |  | [design/agent/assembly.md](design/agent/assembly.md) |
@@ -112,7 +112,7 @@
 | facts resolver | a named production reader that reconstructs required facts without inline production rows |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | fails closed | a guard or step that cannot decide blocks the whole delivery or leaves its input pending, and an unavailable read is unknown, never absence |  | [design/cognition/README.md](design/cognition/README.md) |
 | file adapter | the one component per provider that recognises its links and reads its files |  | [design/computer/external-files.md](design/computer/external-files.md) |
-| fire turn | an engagement pass nobody addressed to Nora, ambient or proactive, run by the fire path with the same stages and guards as a called pass |  | [design/cognition/execution.md](design/cognition/execution.md) |
+| fire turn | a proactive pass run by the fire path with the same stages and guards as a called pass |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | floor | the context an occasion always carries, never a candidate for removal |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | front door | the production ingress paths through which every evaluation input enters Nora |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | group room | a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id |  | [design/identity/rooms.md](design/identity/rooms.md) |

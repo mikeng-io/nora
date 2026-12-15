@@ -73,7 +73,6 @@ CORPUS_CLASS: dict[str, str] = {
     "no_trigger": "S7",
     "near_miss": "S7",
     "trigger": "S7",
-    "participation": "S7",
     "injections": "S9",
     "presence": "S3",
     "appearance": "S3",
@@ -97,8 +96,6 @@ JUDGE_SAMPLE_SECONDS = (JUDGED_DRAW_SECONDS - UNJUDGED_DRAW_SECONDS) / DEFAULT_S
 #: The longest run `python -m evals` starts without `--allow-long`. The deploy
 #: host has ONE eval lock (`/tmp/nora-eval.lock`), shared by every session:
 #: a run that holds it past an hour blocks every other session's PR.
-
-
 
 
 @dataclass(frozen=True)

@@ -37,7 +37,7 @@ interpolation. Native Komodo owns application deployment.
 
 ## 1. "Nora is silent — is she broken or just quiet?"
 
-Silence is the default behavior. Tags, enabled participation/proactive paths and
+Silence is the default behavior. Tags, proactive passes and
 scheduled delivery can all produce replies; each has its own health signals.
 To tell "quiet" from "broken":
 
@@ -47,10 +47,6 @@ To tell "quiet" from "broken":
    "invisible when broken": failures stay invisible to the group but must stay *visible*
    to the operator. A sustained rise above 1% means tags are failing, not that nobody
    tagged her.
-
-   Filter the rate by audience. A quiet participation turn is an ordinary
-   result tracked by `nora_participation_silence_total`. Use the participation
-   silence and spoke counters as the denominator for the participation rate.
 
    The graph clock publishes due reminders as `intention_due` occurrences in
    `graph_stimulus`. The proactive poller records the delivery attempt in
@@ -237,7 +233,7 @@ To tell "quiet" from "broken":
 
 If the silent-failure rate is low, `/health` is `200`, neither denial counter is moving,
 and `nora_identity_aliases` is above 1, the tag path shows no failure. Check the
-enabled participation, proactive and scheduled paths before concluding she is quiet.
+proactive and scheduled paths before concluding she is quiet.
 
 ## 2. "A doctrine edit broke her"
 
@@ -600,38 +596,6 @@ non-fatal — so the symptom is silence, not an error.
 **Rollback:** set `exporter = "file"` in `config.toml` and restart. No data migration,
 no schema change.
 
-## 6b. "Is the ambient path actually working?" — `nora measure participation`
-
-Four measures the rooms produce for free .
-No model, no behaviour change, read-only.
-
-```bash
-python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/nora --compose-exec -T nora uv run --no-sync nora measure participation --days 7
-```
-
-Why it exists: **today the verdict IS the measurement.** A model agreeing with
-the instruction someone wrote it is not evidence about the room, and a `no_go`
-is unfalsifiable by construction — she stays silent, nothing happens, and
-silence is also what success looks like. A refusal is indistinguishable from
-health in every other log the system keeps, which is how a 1% admission rate
-went unremarked for days.
-
-| measure | fires when |
-|---|---|
-| `expiry_without_action` | a note passed its anchor day while open and she never raised it |
-| `holding_refusals` | the gate refused room R while she held an open note born in R |
-| `overrides` | a human tagged her in R shortly after a `no_go` |
-| `ignored` | she spoke unprompted and the next human line did not engage |
-
-**Read the ceiling printed under each number, every time.** They are blind to
-different things — one is a lower bound by construction, one over-reports, one
-is missing the arm that carries what she owes a room (#222) — so the ceilings
-are per measure rather than a shared footnote. `n/a (nothing considered)` is
-NOT zero: it means the measure did not run.
-
-The refusal-side measures accept historical timestamps via `--refusals`. With no file,
-they report no observations.
-
 ## 6d. "Did the transport throw away her reasoning?" — `reasoning_strip_log`
 
 **What it watches.** Strands' Chat Completions formatter does not carry
@@ -665,7 +629,7 @@ docker exec nora-db psql -U nora -d nora -c "
   ORDER BY 1,2,3;"
 ```
 
-`path` is one of `tag`, `heartbeat`, `participation`, `proactive` or
+`path` is one of `tag`, `heartbeat`, `proactive` or
 `dreamer:<adaptor>` — every loop that speaks, plus one value per Dreamer
 adaptor. **`proactive` and `dreamer:proactive` are different loops sharing a
 word**: the first is a self-written reminder coming due and may speak into a

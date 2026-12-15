@@ -52,7 +52,7 @@ async def test_a_wildcard_room_document_is_read_by_its_creator_alone() -> None:
 
 
 async def test_a_wildcard_room_document_is_not_read_without_a_requester() -> None:
-    """The participation and fire turns that name nobody read nothing from a wildcard room
+    """Fire turns that name nobody read nothing from a wildcard room
     by room membership, and the model-facing read has no requester to check."""
     svc, _ = _service()
     made = await _publish(svc, _doc(title="ken only"), room=WILD)

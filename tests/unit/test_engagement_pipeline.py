@@ -2778,19 +2778,7 @@ def _decision_recorder(store=None, *, metrics=None):
 
 
 async def test_a_tag_turn_that_replies_is_written_to_the_decision_log():
-    """**The writer.** The tag path is the one decider never in doubt about
-    whether it should speak — somebody addressed her — so it reads nothing from
-    the log and only writes. What it writes is what the other two could not
-    see: a tag turn one second behind a participation answer would
-    re-derive it from scratch.
-
-    `reason` is the disposition `real_outcome` already derived, reused rather
-    than derived a second way — a second derivation is a third place the two
-    can disagree.
-
-    Falsification: delete the `self._decisions.record(...)` call in
-    `EngagementPipeline.run`.
-    """
+    """A delivered reply must be visible to later decisions in the room."""
     store = InMemoryDecisionLogStore()
     pipeline, _, _, background = _build_pipeline(
         runner=ScriptedRunner(_reply_turns()),
@@ -2866,20 +2854,7 @@ async def test_a_decision_log_that_is_down_never_fails_a_tag_reply():
 
 
 async def test_a_tag_turn_that_faults_is_written_too():
-    """A tag turn that DIES after participation just answered still logs a row.
-    The write beside `check_outcome` never runs for such a turn — the fault
-    lands in the pipeline's `except BaseException` — so without a row there, the
-    log says nothing happened in that room and misses the very turn it exists to
-    make visible.
-
-    Written even though the TRACE is deliberately dropped on the same branch,
-    and the two are not in tension: the trace is dropped because that branch
-    cannot know what reached the group, so any outcome it wrote would be a
-    guess. The log's claim is narrower and certain — this turn faulted.
-
-    Falsification: delete the `record` call in `EngagementPipeline.run`'s
-    `except BaseException` and this goes red.
-    """
+    """Even an exception before outcome checking leaves a decision row."""
     class _ExplodingAssembler:
         """Raises INSIDE the pipeline's own try. A runner that raises is not
         enough — `invoke.run` catches that and answers `llm_error`, which is a

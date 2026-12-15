@@ -106,9 +106,7 @@ def test_cognition_session_stamps_conversation_identity():
 
 
 def test_vision_recorder_produces_a_span_per_call():
-    """The injected seam: `RawSpanRecorder.start/finish` are the same
-    `start_raw_model_span`/`end_raw_model_span` pair the relevance gate uses —
-    the vision client now has model telemetry without importing `nora.agent`."""
+    """The vision client records model telemetry through the raw span recorder."""
     rec = RawSpanRecorder()
     span = rec.start(
         messages=[{"role": "user", "content": [{"text": "describe"}]}],

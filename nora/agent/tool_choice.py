@@ -32,7 +32,7 @@ def force(model: Any, tool_name: str) -> bool:
 
 def require(model: Any) -> bool:
     """Release a routing pin to the model's original choice, which can differ across callers: a
-    participation turn is built with `auto`, and `required` would take away its silence."""
+    proactive turn is built with `auto`, and `required` would take away its silence."""
     if model is None:
         return False
     initial = getattr(model, "_nora_initial_tool_choice", None)

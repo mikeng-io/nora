@@ -5,7 +5,6 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from nora.memory.domain.pass_inputs import (
-    AmbientInput,
     CalledInput,
     DebriefInput,
     PassInput,
@@ -15,7 +14,7 @@ from nora.memory.domain.pass_inputs import (
 )
 from nora.memory.domain.retrieval import RetrievalBounds
 
-PassName = Literal["called", "ambient", "proactive", "debrief", "wake", "wake_history", "review"]
+PassName = Literal["called", "proactive", "debrief", "wake", "wake_history", "review"]
 Presentation = Literal["profile", "standing", "lessons", "related"]
 
 
@@ -50,7 +49,6 @@ _PRESENTATIONS: tuple[Presentation, ...] = (
 )
 _DECLARATIONS: dict[PassName, PassDeclaration] = {
     "called": PassDeclaration(CalledInput, _PRESENTATIONS, ("read",), _ENGAGEMENT),
-    "ambient": PassDeclaration(AmbientInput, _PRESENTATIONS, ("read",), _ENGAGEMENT),
     "proactive": PassDeclaration(ProactiveInput, _PRESENTATIONS, ("read",), _ENGAGEMENT),
     "debrief": PassDeclaration(DebriefInput, ("standing",), (), _DEBRIEF),
     "wake": PassDeclaration(WakeInput, _PRESENTATIONS, ("read",), _WAKE),

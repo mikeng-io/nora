@@ -10,7 +10,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.domain.decision_log import RECENT_LIMIT, DecisionRow
+from nora.domain.decision_log import RECENT_LIMIT, WRITERS, DecisionRow
 from nora.infra.sql.schema import DECISION_LOG
 
 
@@ -70,8 +70,9 @@ class SqlDecisionLogStore:
         writers: Sequence[str] = (),
     ) -> tuple[DecisionRow, ...]:
         where = [scope, DECISION_LOG.c.ts >= since_ms]
-        if writers:
-            where.append(DECISION_LOG.c.writer.in_(tuple(writers)))
+        # Retired writers may still have historical rows in the append-only log.
+        visible = tuple(w for w in WRITERS if not writers or w in writers)
+        where.append(DECISION_LOG.c.writer.in_(visible))
         stmt = (
             sa.select(DECISION_LOG)
             .where(*where)

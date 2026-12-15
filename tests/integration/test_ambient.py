@@ -9,14 +9,18 @@ async def test_every_message_is_appended_to_the_audit(harness):
     assert len(await harness.store.recent(conversation_id="g1", limit=100)) == 10
 
 
-async def test_untagged_ambient_traffic_is_recorded_without_a_turn(harness):
-    """Ingress records untagged ambient traffic without opening a tag turn."""
+async def test_untagged_ambient_traffic_is_recorded_without_a_turn(harness_factory):
+    """The same room opens a turn only when addressed."""
+    harness = await harness_factory(script=[ScriptedTurn()])
     for i in range(10):
         await harness.handler.on_event(group_event(body=f"m{i}"))
     await harness.drain()
     assert len(await harness.store.recent(conversation_id="g1", limit=10)) == 10
     assert harness.agents_constructed == 0
     assert harness.sink.sent == []
+    await harness.handler.on_event(group_event(body="nora.000 hello"))
+    await harness.drain()
+    assert harness.agents_constructed == 1
 
 
 async def test_unmapped_senders_are_still_audited(harness):

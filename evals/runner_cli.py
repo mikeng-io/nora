@@ -38,7 +38,6 @@ from evals.outcome import ERROR
 from evals.plan import (
     CORPORA,
     REPO,
-    SUBJECT_PINS,
     Plan,
     RestoreCheck,
     SourceCut,
@@ -170,8 +169,6 @@ class OfflineRun:
         digest = hashlib.sha256(data).hexdigest()
         require_approval("plan", digest, path=self.approvals_path)
         plan = Plan.read(data)
-        if plan.subject_pins != SUBJECT_PINS:
-            raise ValueError("subject pins changed")
         lock = load_lock(self.lock_path)
         if lock_hash(lock) != plan.lock_hash:
             raise ValueError("judge lock hash changed")

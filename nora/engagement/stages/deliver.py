@@ -56,7 +56,6 @@ def build(
     tool_call_log_store: Any = None,
     reasoning_strip_store: Any = None,
     send_permitted: bool | Callable[[], Awaitable[bool]] = True,
-    lookups: Collection[str] | None = None,
     param_names: Mapping[str, frozenset[str]] | None = None,
     intent: str | None = None,
     content_checks: bool = True,
@@ -87,7 +86,7 @@ def build(
     guard = ReplyGuard(
         conversation_id=conversation_id, budgets=budgets, terminal=terminal,
         deliverer=deliverer, metrics=metrics, forced_first_tool=forced_first_tool,
-        lookups=lookups, param_names=param_names,
+        param_names=param_names,
     )
     tool_call_log = ToolCallLog(
         conversation_id=conversation_id, conversation_type=target.conversation_type,
@@ -134,7 +133,7 @@ def check_outcome(
 ) -> bool:
     """Distinguish actual delivery from attempts. Require the stop reason because Strands can return
     normally at a cap, making termination look like chosen silence. Require the audience to keep
-    participation failures out of the tag budget."""
+    fire failures out of the tag budget."""
     # Use the last outcome to separate intentional silence, local refusal and platform failure. An
     # empty string means no call.
     with span(

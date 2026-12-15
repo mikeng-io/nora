@@ -14,7 +14,6 @@ from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
 from nora.agent.toolkit.rooms import ROOM_ACTIVITY_WINDOW_HOURS
 from nora.agent.tools import build_tools
-from nora.app.fire_engagement import AmbientEngagement
 from nora.domain.blocks import ContextBlock
 from nora.domain.events import Event
 from nora.domain.lineage import ROW, Lineage, message
@@ -480,10 +479,10 @@ async def test_fire_prefill_uses_the_room_unit_person_and_nora_profiles(
         doctrine_store=doctrine_store, persons=scenario.persons, metrics=Metrics(),
         runner=FakeAgentRunner(_send_turns("Done."), on_call=calls.append),
         policy=scenario.policy, clock=lambda: NOW,
-        ambient=AmbientEngagement(EngagementGraph(
+        graph=EngagementGraph(
             IdentityAccess.for_files(scenario.persons, scenario.policy),
             assembler=_assembler(scenario),
-        )),
+        ),
     )
     outcome = await fire.speak(Event(
         "reminder", "signal", alias, "group", PERSON, "Fixture reminder",
@@ -529,11 +528,11 @@ async def test_fire_prefill_keeps_profiles_after_the_standing_deadline(
         doctrine_store=doctrine_store, persons=scenario.persons, metrics=Metrics(),
         runner=FakeAgentRunner(_send_turns("Done."), on_call=calls.append),
         policy=scenario.policy,
-        ambient=AmbientEngagement(EngagementGraph(
+        graph=EngagementGraph(
             IdentityAccess.for_files(scenario.persons, scenario.policy),
             assembler=PassAssembler(reader(scenario), retrieval),
             timeout=retrieval_clock.timeout,
-        )),
+        ),
         clock=lambda: NOW,
     )
     outcome = await fire.speak(Event(

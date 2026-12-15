@@ -25,21 +25,15 @@ from nora.agent.lineage import (
     LineagePolicy,
 )
 from nora.agent.outbound import OutboundComposer
+from nora.agent.prefill import engagement_floor
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.toolkit.results import send_message_text
-from nora.app.fire_engagement import AmbientEngagement
 from nora.doctrine.loader import DoctrineStore
 from nora.domain import audience as audience_names
-from nora.domain.blocks import RowStyle, render_rows
 from nora.domain.cognition_remind import INTENTS
 from nora.domain.compute import ComputeJob, DocumentReadBack
-from nora.domain.computer_context import ComputerView
-from nora.domain.decision_log import (
-    DecisionLogRecorder,
-    DecisionWriter,
-)
-from nora.domain.documents_context import DocumentsView
+from nora.domain.decision_log import DecisionLogRecorder
 from nora.domain.events import Event, EventFactory
 from nora.domain.external_files import render_file_links
 from nora.domain.framing import (
@@ -47,7 +41,6 @@ from nora.domain.framing import (
     ComputeHeader,
     LostJobBody,
     LostJobHeader,
-    ParticipationHeader,
     ProactiveHeader,
     RelayHeader,
     RequestBody,
@@ -57,7 +50,6 @@ from nora.domain.management import Scope, ScopeKind
 from nora.domain.media import MediaBlob
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import (
-    ConversationTarget,
     NormalizedMessage,
     PersonRef,
     TagContext,
@@ -86,23 +78,19 @@ from nora.domain.turn_record import (
     TurnCapture,
     capture_turn,
 )
-from nora.engagement.computer_context import ComputerContextReader
-from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.mentions import MentionRenderer
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.stages import deliver
 from nora.engagement.stages.invoke import AgentRunner
 from nora.memory import (
-    active_act_authority,
     record_pass_silence,
+    seed_pass_shown,
 )
 from nora.obs.determination import (
-    WINDOW_BODY_CHARS,
     Determination,
     Verdict,
     log_determination,
-    render_mirror,
     window_from,
 )
 from nora.obs.logging import bind_tag_id, clear_tag_id
@@ -125,10 +113,6 @@ FAILED_TIMEOUT = "failed_timeout"
 
 FAILED_ERROR = "failed_error"
 
-# Participation can decline the floor. Separate its doctrine and failure budget from
-# required deliveries.
-PARTICIPATION_AUDIENCE = audience_names.PARTICIPATION
-# Chosen silence is a healthy outcome: counted as participation silence, never a silent failure.
 SILENT = "silent"
 
 # Check pending and firing actions alongside recorded decisions before acting. Any of them
@@ -137,11 +121,6 @@ _REQUIRED_ACTION_SOURCES = ("acts", "turns", "sends")
 
 # Keep proactive decisions separate because a due intention can be declined.
 PROACTIVE_AUDIENCE = audience_names.PROACTIVE
-
-# Only undecided occasions need prior decisions. Shadow sends use a separate audience
-# so operator traffic cannot count as live speech.
-SHADOW_AUDIENCE = audience_names.SHADOW
-
 
 def proactive_occasion(rows: Sequence[Reminder]) -> Event:
     """Reconsider a due proactive intention in the current room before acting."""
@@ -237,39 +216,6 @@ def lost_job_occasion(job: ComputeJob) -> Event:
     )
 
 
-def participation_occasion(
-    *, platform: str, conversation_id: str, conversation_type: str = "group",
-) -> Event:
-    """Offer the floor in a quiet room without inventing a requester or stored
-    event."""
-    return Event(
-        platform=platform,
-        conversation_id=conversation_id,
-        conversation_type=conversation_type,
-        person_id=None,
-        body="",
-        header=lambda tagger, now: ParticipationHeader().render(),
-        kind="participation",
-    )
-
-
-#: The window in a participation review message: `- Grant: …`, clipped.
-_MIRROR_STYLE = RowStyle(handle="bullet")
-
-
-def _mirror_window(d: Determination) -> str:
-    """Render here to keep observability independent of engagement types."""
-    if not d.window:
-        return ""
-    return render_rows(
-        d.window, style=_MIRROR_STYLE,
-        speaker=lambda r: r.sender_name or "",
-        body=lambda r: (r.body or "")[:WINDOW_BODY_CHARS],
-        # Clipped before rendering; under markup=True escaping could expand 120 `&` to 600 chars.
-        markup=False,
-    )
-
-
 class FirePath:
     """Assemble and deliver one fire turn with an injected clock."""
 
@@ -301,21 +247,12 @@ class FirePath:
         reasoning_strip_store: Any = None,
         event_registry: Mapping[str, EventFactory] | None = None,
         standing_store_timeout_seconds: float = DEFAULT_STANDING_STORE_TIMEOUT_SECONDS,
-        ambient: AmbientEngagement | None = None,
+        graph: EngagementGraph | None = None,
         policy: Policy | None = None,
-        participation_runner: AgentRunner | None = None,
         proactive_runner: AgentRunner | None = None,
-        shadow_channel: str | None = None,
-        shadow_platform: str = "discord",
         decisions: DecisionLogRecorder | None = None,
         presence: PresenceReader | None = None,
         lineage: LineagePolicy | None = None,
-        # `<computer>`: the SAME reader the tag
-        # path's assembler holds. `None` while `[computer]` is off.
-        computer: ComputerContextReader | None = None,
-        # `<documents>`: the SAME reader the tag path's assembler
-        # holds. `None` while `[documents]` is off.
-        documents: DocumentsContextReader | None = None,
         tag_trace_store: Any = None,
         # Share unit state with tag turns so both paths see the same evidence.
         shared: Callable[..., Awaitable[SharedView]] | None = None,
@@ -323,8 +260,6 @@ class FirePath:
     ) -> None:
         self._tag_trace_store = tag_trace_store
         self._shared_reader = shared
-        self._computer = computer
-        self._documents = documents
         # Bound storage waits because the heartbeat holds the conversation slot throughout the turn.
         self._standing_store_timeout_seconds = standing_store_timeout_seconds
         # Apply the tag path's lineage policy so a different occasion cannot widen disclosure.
@@ -332,7 +267,7 @@ class FirePath:
         self._lineage = lineage
         self._persons = persons
         self._access = access or IdentityAccess.for_files(persons, policy)
-        self._ambient = ambient or AmbientEngagement(EngagementGraph(self._access))
+        self._graph = graph or EngagementGraph(self._access)
         self._records = records
         # Without a quote resolver, keep the plain transcript window.
         self._quote_window = quote_window
@@ -374,14 +309,7 @@ class FirePath:
         self._tool_call_log_store = tool_call_log_store
         # Without a store, reasoning removal has no durable record.
         self._reasoning_strip_store = reasoning_strip_store
-        # Participation needs automatic tool choice so declining the floor remains possible.
-        self._participation_runner = participation_runner
-        # Proactive acts may also decline a stale intention.
         self._proactive_runner = proactive_runner
-        # A configured mirror holds participation sends out of the live room.
-        self._shadow_channel = shadow_channel
-        self._shadow_platform = shadow_platform
-        # Gate decisions and participation drafts can require different operator channels.
         self._decisions = decisions
         # Apply the same presence disclosure policy to every occasion.
         self._presence = presence
@@ -420,16 +348,6 @@ class FirePath:
         if self._media_join is not None:
             transcript = await self._media_join.enrich(transcript, path="fire")
 
-        if occasion.kind == "participation":
-            return await self._ambient.floor(
-                TagContext(
-                    tag_id=uuid.uuid4().hex, message=_synthetic_message(occasion, ref), tagger=ref,
-                    transcript=transcript, started_at=time.perf_counter(),
-                ),
-                presence=self._read_presence(occasion), computer=self._read_computer(occasion),
-                documents=self._read_documents(occasion), members=self._room_members(occasion),
-            )
-
         presence, members, shared = await asyncio.gather(
             self._read_presence(occasion),
             self._room_members(occasion),
@@ -467,24 +385,6 @@ class FirePath:
             return ()
         return await self._access.room_refs(
             occasion.platform, occasion.conversation_id)
-
-    async def _read_computer(self, occasion: Event) -> ComputerView | None:
-        """Read current computer state when the room has access."""
-        if self._computer is None:
-            return None
-        return await self._computer.read(
-            platform=occasion.platform, conversation_id=occasion.conversation_id,
-            conversation_type=occasion.conversation_type,
-        )
-
-    async def _read_documents(self, occasion: Event) -> DocumentsView | None:
-        """Omit the document block on missing, empty or failed reads."""
-        if self._documents is None:
-            return None
-        return await self._documents.read(
-            platform=occasion.platform, conversation_id=occasion.conversation_id,
-            person_id=occasion.person_id,
-        )
 
     async def _read_presence(self, occasion: Event) -> Presence | None:
         """Read room-scoped presence at turn time without propagating failures."""
@@ -543,14 +443,10 @@ class FirePath:
         return await self.speak(factory(rows))
 
     async def speak(
-        self, occasion: Event, *, send_permitted: bool = True,
+        self, occasion: Event, *,
         adapter: PlatformAdapter | None = None,
     ) -> str:
         """Run an occasion inside its caller's slot and return its reply outcome."""
-        if occasion.kind == "participation":
-            await self._ambient.retry(
-                self._unit_for(occasion), occasion.platform, occasion.conversation_id,
-            )
         ctx = await self.build_context(occasion)
         # Every log line for the rest of this turn — across every stage it calls
         # into — carries the tag id without naming it (nora.obs.logging's
@@ -581,10 +477,6 @@ class FirePath:
                     platform=occasion.platform,
                 )
                 return "failed_error"
-        # Block delivery at the send boundary so only the operator mirror can receive a
-        # shadow draft.
-        if occasion.kind == "participation" and self._shadow_channel is not None:
-            send_permitted = False
         try:
             # Group all stage spans under a single root per occasion.
             with span(
@@ -593,16 +485,10 @@ class FirePath:
                    "nora.platform": occasion.platform,
                    "nora.conversation_id": occasion.conversation_id,
                    "nora.occasion": occasion.kind,
-                   # Meaningful only for participation, and False elsewhere rather than absent — an
-                   # attribute that appears on some roots and not others cannot be filtered on.
-                   "nora.shadow": (
-                       occasion.kind == "participation"
-                       and self._shadow_channel is not None
-                   ),
                 },
             ):
                 outcome = await self._turn(
-                    occasion, ctx, send_permitted=send_permitted,
+                    occasion, ctx,
                     adapter=adapter,
                 )
                 annotate(**{"nora.outcome": outcome})
@@ -621,7 +507,7 @@ class FirePath:
             ) from None
 
     async def _turn(
-        self, occasion: Event, ctx: TagContext, *, send_permitted: bool = True,
+        self, occasion: Event, ctx: TagContext, *,
         adapter: PlatformAdapter | None = None,
     ) -> str:
         """Run the fire turn and let shutdown cancellation reach its caller."""
@@ -629,14 +515,8 @@ class FirePath:
         handle = None
         stop_reason: str | None = None
         completed = False
-        # Quiet participation and proactive turns are successful outcomes.
-        participation = occasion.kind == "participation"
         proactive = occasion.kind == "proactive"
-        audience = (
-            PARTICIPATION_AUDIENCE if participation
-            else PROACTIVE_AUDIENCE if proactive
-            else AUDIENCE
-        )
+        audience = PROACTIVE_AUDIENCE if proactive else AUDIENCE
         act_scope = ExitStack()
         try:
             tagger = ctx.tagger
@@ -669,13 +549,10 @@ class FirePath:
             doctrine = self._doctrine_store.get(applies_to=audience)
             acts = getattr(self._records, "delivery_acts", None)
             if acts is not None:
-                runner = (
-                    self._participation_runner if participation else
-                    self._proactive_runner if proactive else self._runner
-                )
+                runner = self._proactive_runner if proactive else self._runner
                 if runner is not None:
                     act_scope.enter_context(acts.pass_scope(
-                        ctx, "ambient" if participation else "proactive",
+                        ctx, "proactive",
                         getattr(runner, "model_id", ""), doctrine.sha256,
                     ))
             log.info(
@@ -703,13 +580,6 @@ class FirePath:
                 cacheable_tools=self._registry.cacheable_tools(),
                 tool_call_log_store=self._tool_call_log_store,
                 reasoning_strip_store=self._reasoning_strip_store,
-                # Only unsolicited participation observes a send cooldown.
-                send_permitted=send_permitted,
-                # Apply the false-speak guard only to participation. Requested
-                # deliveries can owe an explicit unavailable answer.
-                lookups=(
-                    self._registry.lookup_tools() if participation else None
-                ),
                 # Route fire messages through the same outbound decoration as direct replies.
                 composer=OutboundComposer(
                     platform=occasion.platform, conversation_id=occasion.conversation_id,
@@ -727,12 +597,9 @@ class FirePath:
                 # when nobody asked.
                 tagger=tagger, self_ids=self_ids,
             )
-            # Shadow-held participation stays strict because the draft goes
-            # to the review channel, outside the room the location check reads.
             fire_convo = (
                 self._policy.conversation(occasion.platform, occasion.conversation_id)
                 if self._policy is not None
-                and not (occasion.kind == "participation" and self._shadow_channel is not None)
                 else None
             )
             surface = self._registry.surface(
@@ -740,7 +607,7 @@ class FirePath:
                 defer=self._defer_tools,
                 occasion=turn_occasion(voice=ctx.message.voice),
                 engagement=True,
-                commit_intentions=participation or occasion.commit_intentions,
+                commit_intentions=occasion.commit_intentions,
                 store=self._records, conversation_id=occasion.conversation_id,
                 conversation_type=occasion.conversation_type, persons=self._persons,
                 deliverer=handle.deliverer, room=room,
@@ -769,15 +636,19 @@ class FirePath:
             now = self._clock().astimezone()
             speaker = tagger.name if tagger is not None else occasion.speaker
             header = occasion.header(tagger, now)
-            pre_fill, tag_message = await self._ambient.prompt(
-                ctx, unit=self._unit_for(occasion), display_name=self._display_name,
-                speaker=speaker, context_window=self._context_window,
-                now=now, catalogue=surface.prompt_catalogue, header=header, room=room,
-                proactive_event=not participation,
-                show_nora_profile=participation or bool(self._policy and self._policy.shows_self_in(
+            floor = engagement_floor(
+                ctx, display_name=self._display_name, tagger_name=speaker,
+                context_window=self._context_window, now=now, catalogue=surface.prompt_catalogue,
+                proactive_event=True,
+            )
+            pre_fill, tag_message, shown = await self._graph.prompt(
+                "proactive", ctx, floor=floor, unit=self._unit_for(occasion),
+                display_name=self._display_name, now=now, header=header, room=room,
+                show_nora_profile=bool(self._policy and self._policy.shows_self_in(
                     occasion.platform, occasion.conversation_id,
                 )),
             )
+            seed_pass_shown(shown)
 
             failure, stop_reason, final_text = await self._invoke(
                 doctrine=doctrine, tools=surface.tools, limits=surface.limits(self._limits),
@@ -787,7 +658,7 @@ class FirePath:
                 reasoning_watch=handle.reasoning_watch,
                 tag_message=tag_message, ctx=ctx,
                 platform=occasion.platform, deliverer=handle.deliverer,
-                participation=participation, proactive=proactive,
+                proactive=proactive,
                 audience=audience,
             )
             # Capture invocation completion now because a timeout after delivery still
@@ -796,30 +667,6 @@ class FirePath:
             if not handle.deliverer.delivered:
                 if failure is not None:
                     return failure
-                if participation:
-                    # Distinguish a genuine decline from a drafted message held at
-                    # delivery. The length goes to INFO without putting group speech in
-                    # the log; the prose itself is DEBUG.
-                    if final_text.strip():
-                        log.info(
-                            "participation turn declined the floor holding %d "
-                            "chars of unrouted prose (tag=%s)",
-                            len(final_text), ctx.tag_id,
-                        )
-                        log.debug(
-                            "unrouted participation prose (tag=%s): %s",
-                            ctx.tag_id, final_text,
-                        )
-                    # A completed participation turn may intentionally leave the room silent.
-                    await self._determined(
-                        occasion, ctx, doctrine, verdict="silent",
-                        texts=handle.deliverer.held_texts or (
-                            (final_text,) if final_text.strip() else ()
-                        ),
-                        held=bool(handle.deliverer.held_texts),
-                        stop_reason=stop_reason,
-                    )
-                    return SILENT
                 if proactive:
                     # A fresh check can invalidate an earlier intention. Declining it
                     # is healthy.
@@ -828,12 +675,10 @@ class FirePath:
                             "proactive turn declined holding %d chars of "
                             "unrouted prose (tag=%s)", len(final_text), ctx.tag_id,
                         )
-                    # Proactive decisions have no cooldown or mirror but still belong
-                    # in the log.
                     await self._determined(
-                        occasion, ctx, doctrine, verdict="silent",
+                        occasion, ctx, verdict="silent",
                         texts=(final_text,) if final_text.strip() else (),
-                        held=False, stop_reason=stop_reason,
+                        stop_reason=stop_reason,
                     )
                     return SILENT
                 return FAILED_ERROR
@@ -847,17 +692,8 @@ class FirePath:
                     "nora_proactive_spoke_total", platform=occasion.platform,
                 )
                 await self._determined(
-                    occasion, ctx, doctrine, verdict="spoke",
-                    texts=handle.deliverer.sent_texts, held=False,
-                    stop_reason=stop_reason,
-                )
-            if participation:
-                self._metrics.inc(
-                    "nora_participation_spoke_total", platform=occasion.platform,
-                )
-                await self._determined(
-                    occasion, ctx, doctrine, verdict="spoke",
-                    texts=handle.deliverer.sent_texts, held=False,
+                    occasion, ctx, verdict="spoke",
+                    texts=handle.deliverer.sent_texts,
                     stop_reason=stop_reason,
                 )
             return SENT
@@ -874,17 +710,13 @@ class FirePath:
             return FAILED_ERROR
         finally:
             try:
-                if ((participation or completed) and handle is not None
-                        and not handle.deliverer.delivered
-                        and (participation or not handle.deliverer.called)):
+                if (completed and handle is not None and not handle.deliverer.delivered
+                        and not handle.deliverer.called):
                     await record_pass_silence()
             except Exception:
                 log.exception("fire silence item could not be written (tag=%s)", ctx.tag_id)
             finally:
-                authority = active_act_authority()
                 act_scope.close()
-            if participation:
-                await self._ambient.close(authority, ctx)
             if stop_reason is not None:
                 annotate(**{"nora.stop_reason": stop_reason})
             messages = handle.deliverer.delivered_count if handle is not None else 0
@@ -917,7 +749,6 @@ class FirePath:
         ctx: TagContext,
         platform: str,
         deliverer: Any,
-        participation: bool = False,
         proactive: bool = False,
         audience: str = AUDIENCE,
     ) -> tuple[str | None, str | None, str]:
@@ -929,17 +760,7 @@ class FirePath:
         failure: str | None = None
         # Use automatic tool choice for optional speech so silence remains possible.
         runner = self._runner
-        if participation:
-            if self._participation_runner is None:
-                raise RuntimeError(
-                    "a participation occasion arrived but no participation_runner "
-                    "is composed — [participation] enabled = true requires the "
-                    "composition root to build one"
-                )
-            runner = self._participation_runner
         if proactive:
-            # Same shape, same reason, its own parameter: a proactive act turn must be able to end
-            # in silence, and the tag runner's `required` pin would demand a send.
             if self._proactive_runner is None:
                 raise RuntimeError(
                     "a proactive occasion arrived but no proactive_runner is "
@@ -994,13 +815,9 @@ class FirePath:
             self._metrics.inc(
                 "nora_llm_stop_reason_total", reason=stop_reason, audience=audience,
             )
-        # Recover eligible completed prose before counting a missing send. Never on
-        # participation: prose under auto tool choice is the model declining the floor.
+        # A proactive turn may deliberately end without sending.
         if (
-            not participation
-            # NEVER on the proactive occasion either, for the same reason:
-            # prose under `tool_choice="auto"` IS the decline.
-            and not proactive
+            not proactive
             and failure is None
             and stop_reason == "end_turn"
             # Cancelled calls contain guard text. Recovering it would expose the veto
@@ -1019,15 +836,7 @@ class FirePath:
         # A refused reply still called the tool. Keep that distinct from an omitted
         # call.
         if failure is None and not deliverer.delivered and not deliverer.called:
-            if participation and stop_reason not in deliver.BUDGET_STOP_REASONS:
-                # Count a voluntary decline only after a completed invocation.
-                self._metrics.inc(
-                    "nora_participation_silence_total", platform=platform,
-                )
-            elif proactive and stop_reason not in deliver.BUDGET_STOP_REASONS:
-                # The same healthy default for the proactive act turn: she read
-                # the room again and declined her own earlier intention. Its
-                # own series, same budget-cut exclusion.
+            if proactive and stop_reason not in deliver.BUDGET_STOP_REASONS:
                 self._metrics.inc(
                     "nora_proactive_silence_total", platform=platform,
                 )
@@ -1056,7 +865,7 @@ class FirePath:
             )
             trace = replace(
                 trace, outcome=outcome, transcript=ctx.transcript, platform=platform,
-                occasion="participation" if participation else "fire",
+                occasion="fire",
                 unit=convo.unit if convo else None,
                 bound_rooms=(platform + ":" + ctx.message.conversation_id,),
                 sent_message_ids=deliverer.sent_message_ids,
@@ -1070,113 +879,27 @@ class FirePath:
         return failure, stop_reason, final_text
 
     async def _determined(
-        self, occasion: Event, ctx: TagContext, doctrine: Any, *,
-        verdict: Verdict, texts: Sequence[str], held: bool,
+        self, occasion: Event, ctx: TagContext, *,
+        verdict: Verdict, texts: Sequence[str],
         stop_reason: str | None,
     ) -> None:
-        """Log all determinations and mirror only configured participation decisions."""
         d = Determination(
             occasion=occasion.kind,
             platform=occasion.platform,
             conversation_id=occasion.conversation_id,
             verdict=verdict,
             texts=tuple(texts),
-            held=held,
-            shadow_hold=(
-                occasion.kind == "participation" and self._shadow_channel is not None
-            ),
             stop_reason=stop_reason,
             window=window_from(ctx.transcript),
         )
         log_determination(log, d)
-        await self._log_decision(occasion, d)
-        if occasion.kind == "participation":
-            await self._mirror(occasion, ctx, doctrine, d)
+        if self._decisions is not None:
+            await self._decisions.record(
+                writer="proactive_act", platform=occasion.platform,
+                conversation_id=occasion.conversation_id,
+                verdict=d.verdict, reason=d.disposition,
+            )
 
-    async def _log_decision(self, occasion: Event, d: Determination) -> None:
-        """Share each determination with other deciders independently of mirror delivery."""
-        if self._decisions is None:
-            return
-        writer: DecisionWriter | None = (
-            "participation" if occasion.kind == "participation"
-            else "proactive_act" if occasion.kind == "proactive"
-            else None
-        )
-        if writer is None:
-            return
-        # The disposition label, never her words, so the row can reach a gate call without egress.
-        await self._decisions.record(
-            writer=writer, platform=occasion.platform,
-            conversation_id=occasion.conversation_id,
-            verdict=d.verdict, reason=d.disposition,
-        )
-
-    async def _mirror(
-        self, occasion: Event, ctx: TagContext, doctrine: Any,
-        d: Determination,
-    ) -> None:
-        """Send participation decisions, including silence, only to the operator channel."""
-        if self._shadow_channel is None:
-            return
-        try:
-            adapter = self._adapters.get(self._shadow_platform)
-            if adapter is None:
-                raise KeyError(
-                    f"no platform adapter is wired for the shadow platform "
-                    f"{self._shadow_platform!r} — wired: {sorted(self._adapters)}"
-                )
-            identity = await adapter.resolve_identity()
-            handle = deliver.build(
-                store=self._records, adapter=adapter,
-                target=ConversationTarget(
-                    platform=self._shadow_platform,
-                    conversation_id=self._shadow_channel,
-                    # The mirror channel is operator-facing; `group` keeps the
-                    # audit row's conversation_type honest without a platform
-                    # round-trip to classify it.
-                    conversation_type="group",
-                ),
-                doctrine=doctrine, canary=self._canary, tag_id=ctx.tag_id,
-                nora_sender_id=identity.primary,
-                conversation_id=self._shadow_channel,
-                budgets=self._registry.budgets(),
-                terminal=self._registry.terminal_tools(), metrics=self._metrics,
-                param_names=self._registry.tool_param_names(),
-                audience=SHADOW_AUDIENCE,
-                # Plain operator-facing text: no roster, no mention composer —
-                # `None` is `deliver.build`'s documented inert value, and the
-                # keyword has no default there precisely so this is a decision.
-                composer=None,
-                cacheable_tools=self._registry.cacheable_tools(),
-                tool_call_log_store=self._tool_call_log_store,
-                reasoning_strip_store=self._reasoning_strip_store,
-                # The mirror is not subject to the room's participation
-                # cooldown — it is how a cooldown-HELD message is reviewed at
-                # all, so holding the mirror too would hide exactly that case.
-                send_permitted=True,
-                content_checks=self._registry.content_checks,
-            )
-            # A configured mirror implies that live delivery was held.
-            mirrored = await handle.deliverer.deliver(
-                render_mirror(d, window=_mirror_window(d)), source="shadow",
-            )
-            if not mirrored:
-                # A guard can refuse delivery without raising. Count that refusal as a
-                # mirror failure.
-                log.error(
-                    "participation shadow mirror not delivered: %s (tag=%s)",
-                    handle.deliverer.last_outcome or "unknown", ctx.tag_id,
-                )
-                self._metrics.inc(
-                    "nora_errors_total", stage="participation_shadow",
-                    platform=occasion.platform,
-                )
-        except Exception:
-            log.exception("participation shadow mirror failed (tag=%s)", ctx.tag_id)
-            self._metrics.inc(
-                "nora_errors_total", stage="participation_shadow",
-                platform=occasion.platform,
-            )
 
 def _synthetic_message(
     occasion: Event, ref: PersonRef | None,

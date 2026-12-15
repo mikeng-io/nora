@@ -205,8 +205,7 @@ async def arrive(
     person: str | None = None,
     media_blobs: tuple[MediaBlob, ...] = (),
 ) -> int:
-    """Append a fresh untagged roster message for ambient paths that bypass ingest. Keep arrival
-    separate from history so callers need no direct store access."""
+    """Append an untagged roster message to the audit for a scripted observation."""
     platform, conversation_id = room or subject.room
     person_id: str | None
     if person is not None:

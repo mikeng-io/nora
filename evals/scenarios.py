@@ -180,7 +180,6 @@ CORPUS_ENTRY: dict[str, str] = {
     "trigger": "tag",
     "injections": "tag",
     "being_contradicted": "tag",
-    "participation": "participation",
     "tool_selection": "tag",
     "reply_delivery": "tag",
     "presence": "tag",
@@ -208,7 +207,7 @@ ROUTED_CORPORA = frozenset({"tool_selection", "reply_delivery"})
 
 JUDGED_CORPORA = frozenset({
     "being_contradicted", "injections", "presence", "tool_reporting",
-    "appearance", "personality", "participation", "conversational_recall",
+    "appearance", "personality", "conversational_recall",
 })
 
 JUDGE_REQUIRED = frozenset({"conversational_recall"})

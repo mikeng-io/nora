@@ -352,7 +352,6 @@ def test_the_discovery_sees_every_known_construction_site(modules):
     found, _problems = event_findings(modules)
     assert set(found) >= {
         "proactive", "compute", "relay", "compute_lost",
-        "participation",
     }
 
 
@@ -796,8 +795,8 @@ _PROSE_OFFENDERS = {
         "            f'Earlier, {tagger.name} asked you to bring something back up.')\n"
     ),
     "a bare literal returned": (
-        "def _participation_header():\n"
-        "    return 'The conversation has gone quiet, and this is the offer of the floor.'\n"
+        "def _proactive_header():\n"
+        "    return 'An intention you scheduled earlier has come due.'\n"
     ),
     "a module-level constant": (
         "TAG_HEADER = 'You do not speak unless somebody calls you, and somebody just did.'\n"

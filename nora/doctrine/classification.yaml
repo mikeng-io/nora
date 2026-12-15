@@ -70,7 +70,7 @@ files:
     Where you speak:
       bucket: law
       reason: Destination and relay authority.
-      sha: 1a916f450320
+      sha: 7b5575e6f1c6
     Other people stay private:
       parts:
       - starts: What one identity tells you
@@ -121,10 +121,10 @@ files:
         bucket: practice
         reason: Choose depth, medium and timing by need.
         sha: b7afbbb4a891
-    When nobody called you:
+    When work comes due:
       bucket: practice
-      reason: Decide whether an unprompted contribution helps.
-      sha: 43bbbec62160
+      reason: Recheck whether due work still needs a reply.
+      sha: b7da03e85a1c
     Carry what you accepted:
       bucket: practice
       reason: Follow through and report progress.
@@ -173,7 +173,7 @@ files:
     Your one memory write:
       bucket: law
       reason: Only admitted intentions and confirmed outcomes.
-      sha: b3ddba5aed8f
+      sha: 10f5af397992
     What you can do:
       bucket: law
       reason: No promises or completion beyond capability.

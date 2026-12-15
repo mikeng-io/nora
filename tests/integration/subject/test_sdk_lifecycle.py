@@ -131,7 +131,6 @@ async def test_native_sdk_report_and_error_result_retain_lifecycle_custody(
     overrides = {
         "platforms.signal.enabled": True,
         "platforms.signal.mode": "bridge",
-        "participation.enabled": True,
     }
     cfg = build_config(SubjectSpec(
         database_url=clean_pg_url,

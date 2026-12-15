@@ -12,9 +12,9 @@ from nora.obs.metrics import Metrics
 DOCTRINE_DIR = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 
 EXPECTED = {
-    "identity": ("identity", 10, ("tag", "heartbeat", "participation", "proactive", "summons")),
-    "voice": ("identity", 20, ("tag", "heartbeat", "participation", "proactive")),
-    "conduct": ("conduct", 30, ("tag", "heartbeat", "participation", "proactive")),
+    "identity": ("identity", 10, ("tag", "heartbeat", "proactive", "summons")),
+    "voice": ("identity", 20, ("tag", "heartbeat", "proactive")),
+    "conduct": ("conduct", 30, ("tag", "heartbeat", "proactive")),
     # NOT hers: the gate's system prompt, isolated on its own audience.
     # NOT hers either: the reaction picker's instruction (`nora.agent.reaction`),
     # read after she has written a reply and never shown to her.
@@ -24,7 +24,7 @@ EXPECTED = {
     # copy only.
     "speech-format": ("instrument", 7, ("speech_format",)),
     "constraints": (
-        "constraint", 40, ("tag", "heartbeat", "participation", "proactive", "summons"),
+        "constraint", 40, ("tag", "heartbeat", "proactive", "summons"),
     ),
     # The public surface: a summons under an Instagram post, read by strangers.
     # Exactly `summons` and nothing else, so none of it reaches a room.
@@ -34,7 +34,7 @@ EXPECTED = {
     # The room law, kept apart from practice and character so a later cut of
     # those cannot take a rule with it. Every room occasion, and order 42 puts it
     # right after constraints, last in each of them.
-    "room-constraints": ("constraint", 42, ("tag", "heartbeat", "participation", "proactive")),
+    "room-constraints": ("constraint", 42, ("tag", "heartbeat", "proactive")),
 }
 
 
@@ -176,14 +176,14 @@ def test_identity_names_no_registered_tool():
     )
 
 
-@pytest.mark.parametrize("audience", ["tag", "heartbeat", "participation", "proactive"])
+@pytest.mark.parametrize("audience", ["tag", "heartbeat", "proactive"])
 def test_room_prompt_follows_the_conversation_without_personal_defaults(audience):
     from nora.agent.prefill import TAG_HEADER, engagement_prefill
-    from nora.domain.framing import ComputeHeader, ParticipationHeader, ProactiveHeader
+    from nora.domain.framing import ComputeHeader, ProactiveHeader
     from tests.test_prefill import _full_prefill_body
 
     doctrine = _shipped(language_hint="fr-CA").get(applies_to=audience)
-    header = {"tag": TAG_HEADER, "participation": ParticipationHeader().render(),
+    header = {"tag": TAG_HEADER,
               "heartbeat": ComputeHeader(None).render(), "proactive": ProactiveHeader(()).render()}
     messages = engagement_prefill(header[audience])
     default = _shipped().get(applies_to=audience)
@@ -329,7 +329,6 @@ def test_constraints_covers_every_occasion_it_is_served_to():
     assert "this room, this turn, and nowhere else" in text
     # And every way a turn opens is named, so none of them reads as forbidden.
     assert "coming due" in text          # heartbeat
-    assert "offer of the floor" in text  # participation
     assert "on your own pass" in text     # proactive
 
 
@@ -345,6 +344,6 @@ def test_records_never_leave_as_data_and_location_follows_the_tools():
     assert "even to the subject" in body
     assert "Only location tools may authorise" in body
     assert "If they refuse, never disclose it another way" in body
-    for audience in ("tag", "participation", "proactive", "heartbeat", "summons"):
+    for audience in ("tag", "proactive", "heartbeat", "summons"):
         text = " ".join(_shipped().get(applies_to=audience).text.split())
         assert "Nothing you hold about people leaves you as data." in text, audience

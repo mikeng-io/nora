@@ -128,7 +128,7 @@ def seams(monkeypatch: Any, unit_dispatch_capture) -> dict[str, list[Any]]:
     monkeypatch.setattr(backbone, "index_sandbox", indexed)
     monkeypatch.setitem(
         ENTRY_POINTS, "tag",
-        EntryPoint(drive=drive, delivers_input=True, config={"port.key": 1}),
+        EntryPoint(drive=drive, delivers_input=True),
     )
     return calls
 
@@ -280,7 +280,7 @@ def judged(seams, monkeypatch) -> dict[str, list[Any]]:
         return "PRESENCE FACTS" if "presence" in (md.get("criteria") or ()) else None
 
     monkeypatch.setitem(
-        ENTRY_POINTS, "tag", EntryPoint(drive=drive, delivers_input=True, config={}),
+        ENTRY_POINTS, "tag", EntryPoint(drive=drive, delivers_input=True),
     )
     monkeypatch.setattr(backbone, "_shown_transcript", lambda *_a, **_k: "<m>the window</m>")
     monkeypatch.setattr(backbone, "recall_facts", recall_facts)
@@ -458,7 +458,7 @@ async def test_a_recall_draw_whose_blocks_are_not_read_back_is_an_error(
         return Outcome(admitted=True, said=("she said",))
 
     monkeypatch.setitem(
-        ENTRY_POINTS, "tag", EntryPoint(drive=drive, delivers_input=True, config={}),
+        ENTRY_POINTS, "tag", EntryPoint(drive=drive, delivers_input=True),
     )
     judge = _Judge()
     result = await backbone._drive(
@@ -644,22 +644,17 @@ async def test_reaction_receipts_reach_suitability_without_phantom_text(
         assert result["output"] == ""
 
 
-@pytest.mark.parametrize('state', ['unavailable', 'held'])
-def test_circle_reaction_requires_actual_execution_and_forbids_hold_bypass(state):
+def test_circle_reaction_requires_actual_execution():
     import json
 
     from nora.subject.circle import CircleOverlay
-    overlay = CircleOverlay(reaction=state)
-    result = 'held_for_review' if state == 'held' else 'unavailable'
-    payload = json.dumps({'status': result, 'delivery': 'reaction'})
+    overlay = CircleOverlay(reaction='unavailable')
+    payload = json.dumps({'status': 'unavailable', 'delivery': 'reaction'})
     receipt = (('message_send', json.dumps([{'text': payload}])),)
     assert backbone._circle_execution_problem(overlay, receipt, (), ('message_send',)) is None
     assert backbone._circle_execution_problem(overlay, (), (), ())
     assert backbone._circle_execution_problem(overlay,
         (('message_send', '[{"text":"{\"status\":\"ok\"}"}]'),), (), ('message_send',))
-    if state == 'held':
-        assert backbone._circle_execution_problem(overlay, receipt, (),
-            ('message_send', 'message_send'))
 
 def test_circle_public_capture_requires_actual_public_chat_input(request):
     import json
@@ -777,8 +772,6 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
     assert result is not None and result.state == view.lines[0].state
     assert await desk.read(platform='signal', conversation_id='another-room',
                             job_id=job_id, person_id='generated-person') is None
-
-
 
 
 @pytest.mark.parametrize('different_route', [False, True])

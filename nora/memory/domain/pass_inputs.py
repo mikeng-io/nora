@@ -38,11 +38,6 @@ class CalledInput:
 
 
 @dataclass(frozen=True, slots=True)
-class AmbientInput:
-    items: tuple[AnchorItem, ...]
-
-
-@dataclass(frozen=True, slots=True)
 class ProactiveInput:
     intention: str | None
     event: AnchorItem | None = None
@@ -81,7 +76,7 @@ class ReviewInput:
     guesses: tuple[str, ...] | None = None
 
 
-PassInput = CalledInput | AmbientInput | ProactiveInput | WakeInput | DebriefInput | ReviewInput
+PassInput = CalledInput | ProactiveInput | WakeInput | DebriefInput | ReviewInput
 
 
 @dataclass(frozen=True, slots=True)

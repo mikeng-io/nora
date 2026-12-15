@@ -471,15 +471,7 @@ def test_shown_transcript_is_none_when_no_call_carried_the_block():
 
 
 def test_shown_transcript_is_scoped_to_the_turns_own_agent():
-    """The relevance gate renders its OWN
-    `<transcript>` (`nora/ingest/relevance_gate.py`, a raw model call —
-    "never constructs an agent") on a `chat` span that can land BEFORE the
-    turn's own reply call in the same drive (`[participation]` and
-    `[relevance_gate]` are one subsystem). Unscoped, "earliest chat span
-    first" picks the gate's window. `agent=` (`_under_agent`, the same
-    mechanism `_model_calls(..., agent=...)` already uses for spend) must
-    pick the span reachable from the NAMED agent's `invoke_agent` span, never
-    the gate's — which has no `invoke_agent` ancestor to match at all."""
+    """Ignore an unrelated raw call that precedes the named agent's own chat span."""
     from types import SimpleNamespace
 
     from evals.backbone import _shown_transcript
@@ -491,9 +483,9 @@ def test_shown_transcript_is_scoped_to_the_turns_own_agent():
             events=[SimpleNamespace(name="gen_ai.user.message", attributes={"content": text})],
         )
 
-    gate_block = (
+    other_block = (
         '<transcript window="40" description="d">\n'
-        '<m n="1" age="just now" from="Miles">the gate\'s own window</m>\n'
+        '<m n="1" age="just now" from="Miles">another window</m>\n'
         '</transcript>'
     )
     turn_block = (
@@ -502,9 +494,8 @@ def test_shown_transcript_is_scoped_to_the_turns_own_agent():
         '</transcript>'
     )
     spans = [
-        # The gate's raw call: earlier, and a `chat` span like any other, but
-        # with NO parent at all — "never constructs an agent".
-        chat(1, None, gate_block),
+        # The earlier raw call has no agent parent.
+        chat(1, None, other_block),
         # The turn's `invoke_agent` root, named "nora" — never a `chat`
         # span itself, so it carries no transcript text of its own.
         SimpleNamespace(
@@ -531,13 +522,13 @@ def test_shown_transcript_is_scoped_to_the_turns_own_agent():
             return spans
 
     unscoped = _shown_transcript(_Exporter())
-    assert "the gate's own window" in unscoped, (
-        "sanity: with no scope, earliest-first really does find the gate's block"
+    assert "another window" in unscoped, (
+        "sanity: with no scope, earliest-first really does find the unrelated block"
     )
 
     scoped = _shown_transcript(_Exporter(), agent="nora")
     assert "the turn's own window" in scoped
-    assert "the gate's own window" not in scoped
+    assert "another window" not in scoped
 
 
 def test_shown_transcript_decodes_the_real_strands_serialized_span():

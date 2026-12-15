@@ -6,9 +6,9 @@ import re
 import pytest
 
 from nora.doctrine.loader import DoctrineStore
-from nora.domain.framing import ParticipationHeader, ProactiveHeader
+from nora.domain.framing import ProactiveHeader
 
-# All four room audiences share the same rules.
+# All room audiences share the same rules.
 AUTHORED = (
     "identity", "voice", "conduct", "constraints", "room-constraints",
 )
@@ -17,7 +17,6 @@ AUTHORED = (
 HER_AUDIENCES: dict[str, tuple[str, ...]] = {
     "tag": AUTHORED,
     "heartbeat": AUTHORED,
-    "participation": AUTHORED,
     "proactive": AUTHORED,
     # Public replies cannot inherit a room relationship.
     "summons": (
@@ -126,30 +125,13 @@ def test_no_audience_of_hers_is_degenerate(doctrine_store, audience: str):
         )
 
 
-def test_the_right_to_stay_silent_comes_with_the_offered_turn(doctrine_store):
-    """A participation turn and a proactive one are OFFERED: silence answers them.
-    A heartbeat turn is OBLIGED to speak, so the may-speak claim is false there.
-
-    What a turn IS belongs with the turn, so the claim lives only in
-    `ParticipationHeader` and `ProactiveHeader`, and no doctrine any audience
-    reads may carry it, or it reaches the heartbeat, which assembles from the
-    same authored files."""
-    for header in (ParticipationHeader(), ProactiveHeader(rows=())):
-        text = " ".join(header.render().split())
-        assert "silence is a complete answer here, not a failure" in text, header
-    # The base rate is the proactive turn's only (ParticipationHeader's
-    # docstring says why).
-    assert "most turns like this one end that way" in ProactiveHeader(rows=()).render()
-    assert "most turns" not in ParticipationHeader().render()
-    for audience in ("tag", "heartbeat", "participation", "proactive"):
+def test_a_proactive_turn_can_stay_silent(doctrine_store):
+    text = " ".join(ProactiveHeader(rows=()).render().split())
+    assert "silence is a complete answer here, not a failure" in text
+    assert "most turns like this one end that way" in text
+    for audience in ("tag", "heartbeat", "proactive"):
         assert 'name="silence"' not in doctrine_store.get(applies_to=audience).text
         assert SILENCE not in _bodies(doctrine_store, audience), audience
-
-
-def test_the_gate_instrument_is_not_in_the_participation_audience(doctrine_store):
-    text = doctrine_store.get(applies_to="participation").text
-    assert "When nobody called you" in text
-    assert 'name="participation"' not in text
 
 
 def test_the_multi_message_rule_survives_in_both_audiences(doctrine_store):
@@ -185,7 +167,7 @@ def test_the_summons_is_told_no_language_and_every_room_occasion_still_is(doctri
     assert not [line for line in summons.text.splitlines() if line.startswith("language:")]
     assert "language:" not in summons.runtime_context
     assert "canary: test-canary" in summons.runtime_context
-    for audience in ("tag", "heartbeat", "participation", "proactive"):
+    for audience in ("tag", "heartbeat", "proactive"):
         doctrine = doctrine_store.get(applies_to=audience)
         assert doctrine.runtime_context == _ROOM_RUNTIME_CONTEXT, audience
         assert doctrine.text.endswith(_ROOM_RUNTIME_CONTEXT), audience
@@ -197,7 +179,7 @@ def test_the_summons_carries_no_room_media_mechanics(doctrine_store):
     assert "Pictures, clips and voice notes" not in summons
     assert "transcript" not in summons
     assert "[image a3f2c1" not in summons
-    for audience in ("tag", "heartbeat", "participation", "proactive"):
+    for audience in ("tag", "heartbeat", "proactive"):
         doctrine = doctrine_store.get(applies_to=audience)
         assert "# Pictures, clips and voice notes" in doctrine.text, audience
         assert "[image a3f2c1" in doctrine.text, audience

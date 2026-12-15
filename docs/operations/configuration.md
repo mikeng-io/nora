@@ -159,7 +159,7 @@ OmniRoute remains supported through legacy llm base_url/api_key_env or a named
 provider. There is no fallback routing. `anthropic-messages`, `openai-responses`
 and `openresponses` are inactive format examples, not supported transports.
 
-Route purposes: tag, participation, proactive, summons, browse, vision,
+Route purposes: tag, proactive, summons, browse, vision,
 speech_format, reaction, standing, lesson_check, dreamer,
 subagent, eval_judge. Image generation keeps its
 existing OAuth provider lanes. Media describers may select a named provider;

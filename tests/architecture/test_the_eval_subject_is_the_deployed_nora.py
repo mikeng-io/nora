@@ -1,18 +1,4 @@
-"""The subject an eval composes IS the deployment's Nora, not a fresh install.
-
-`nora/subject/obtain.py` must not build an eval subject from
-`config.example.toml`, whose job is to be a SAFE TEMPLATE for a new deployment
-— it ships with almost everything off, and differs from the deployment in
-`llm.model`, `llm.reasoning_effort`, and `participation`,
-`standing`, `culture`, `notes`, `dreamer`, `search`, `online`, `weather_read`,
-`route_search` and `preview` all DISABLED. Cases would measure a different model, at a
-different reasoning effort, with most of Nora switched off.
-
-**No case could catch that, and that is the point of pinning it here.** The
-rule "nothing reaches the model that the deployment would not send" constrains
-the PROMPT, and the prompt would be fine. What differs is the reader. These
-tests hold the other half.
-"""
+"""Eval subjects must inherit deployment settings except for declared sandbox changes."""
 
 from __future__ import annotations
 
@@ -82,8 +68,6 @@ language_hint = "yue-Hant-HK"
 reload = "mtime"
 strict = true
 canary = "A-REAL-CANARY-VALUE"
-[participation]
-enabled = true
 [standing]
 max_slot_hold_seconds = 150.0
 reasoning_effort = "none"
@@ -423,7 +407,7 @@ def test_the_gate_looks_at_keys_the_deployment_never_states():
     # — the generated config must not carry it at all.
     drifted = example.replace('reasoning_effort = "none"', 'reasoning_effort = "high"', 1)
     generated = build(drifted, _DEPLOYMENT_FIXTURE)
-    assert "participation.reasoning_effort" not in dict(
+    assert "reaction.reasoning_effort" not in dict(
         _flat(tomllib.loads(generated))), (
         "a deployment-silent key is omitted: the subject takes the schema "
         "default production resolves, never the example's line"
@@ -453,7 +437,7 @@ def test_a_key_whose_default_cannot_be_resolved_is_not_silently_passed():
     assert config_default("dreamer.budgets.culture.turns") is UNRESOLVED, (
         "a runtime-keyed container has no static default to compare against"
     )
-    assert config_default("participation.reasoning_effort") == "none"
+    assert config_default("reaction.reasoning_effort") == "none"
     assert config_default("store.prompt_window") is None, (
         "a nullable default is a resolved answer, not an unresolvable path"
     )

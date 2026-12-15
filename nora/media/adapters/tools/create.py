@@ -209,7 +209,7 @@ def _make_image_create(deps):
 
         `status` is one of:
         - `ok`: made, and posted here unless the result carries a `url`.
-        - `held_for_review`: made, and held by review or this room's cooldown.
+        - `held_for_review`: made and held before delivery.
         - `nothing_found`: the prompt was refused, or a reference is not a photo held here.
         - `unavailable`: it cannot be made or sent right now.
         Every result carries a `note` saying how to report it.
@@ -511,11 +511,7 @@ async def _image_create__store_blob(c):
             None,
             {
                 "status": "held_for_review",
-                "note": (
-                    "I made the image and my part "
-                    "is DONE. A review mode or this room's cooldown held the send. Do not make it "
-                    "again."
-                ),
+                "note": "The image is ready. Delivery is on hold. Do not make it again.",
             },
         )
     if not c.sent:
