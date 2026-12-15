@@ -6,7 +6,7 @@ owns:
   - engagement loop: "Nora in a room, in the foreground: it reads understanding, composes, delivers or stays silent, and leaves what it did not settle to the reflection loop; the only loop that delivers"
   - reflection loop: "Nora between conversations, in the background: it forms and revises understanding, learns and keeps concerns, and never delivers"
   - pass: "one run of a loop's stages, started by one trigger that supplies its input"
-  - leftovers: "what an engagement pass leaves besides its reply's promises and the intention it delivered: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on; code carries them to the reflection loop in one urgent stimulus"
+  - leftovers: "what an engagement pass leaves besides its reply's promises and the intention it delivered: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on; code carries them to the reflection loop in one stimulus, urgent only when a pass nobody called ended on something it could not hold"
   - tag: "a message that addresses Nora by mention, reply or trigger text and opens one called pass"
   - turn: "one engagement pass from admission to reply, made of several model calls that each re-send every retained tool result"
   - ambient: "a message in a room where Nora is not addressed: recorded as an item, offered to an ambient pass only when room policy admits it, never owed a reply"
@@ -167,10 +167,15 @@ through the graph, and each kind of write has one writer:
   what Nora expressed (drafts and conclusions she wrote, never hidden
   reasoning), tool calls and results, sends and the recorded outcome. Code
   cannot tell a finding from noise, so it judges by form: a pass whose items
-  hold anything besides the message it answered and its reply, or whose
-  outcome is a veto or a timeout, left something, and stimulate emits one
-  urgent stimulus to the unit carrying the pass's item refs. The engagement
-  loop writes nothing for it.
+  hold anything besides the message it answered and its reply left something,
+  and stimulate emits one stimulus to the unit carrying the pass's item refs.
+  The engagement loop writes nothing for it.
+- **Carrying is not urgency.** The leftovers stimulus is ordinary: it rides
+  the next wake. A called pass needs no more, because the message that called
+  Nora addresses her, so its wake is already prompt and claims the leftovers
+  with it. The stimulus is urgent only when the pass was not called (ambient
+  or proactive) and ended on something Nora tried to hold and could not: a
+  veto, a timeout or a refused commit.
 - **The reflection loop re-judges** rather than appending: a wake reads the
   pass's items with the unit's open intentions, including what the pass
   itself committed, and keeps, revises or drops each one they touch.
@@ -195,8 +200,9 @@ model call inside the room's slot ([execution](execution.md#settlement-and-failu
 A second, tools-less model reviewing each pass before the slot is released
 was rejected: it re-judged intentions the reflection loop also re-judges, two
 writers for one judgement, and saw neither the unit's other rooms nor its
-tools. The urgent stimulus brings the reflection loop to the pass soon after,
-under its ordinary brakes.
+tools. The leftovers stimulus brings the reflection loop to the pass at its
+next wake — promptly when the pass was called or ended on what it could not
+hold — under its ordinary brakes.
 
 Admission is code: a call is admitted deterministically; an ambient offer is
 admitted by room policy and may never suppress a call; a proactive pass is

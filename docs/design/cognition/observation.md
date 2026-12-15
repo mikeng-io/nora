@@ -144,7 +144,9 @@ it from structure, never from words, so it holds in every language:
 
 - a message that addresses Nora: in a direct room, by mention, or as a reply
   to her message;
-- a pass's [leftovers](loop.md#what-a-pass-leaves);
+- a pass's [leftovers](loop.md#what-a-pass-leaves), only when the pass was
+  not called and ended in a veto, a timeout or a refused commit; a called
+  pass's leftovers ride the prompt wake its message already starts;
 - a new item that bears on an open intention. How code decides that an item
   bears on one without reading its meaning is an open design point.
 
