@@ -27,11 +27,9 @@ from evals.scenarios import CASE_KEYS, CORPUS_ENTRY, SNAPSHOT_KEYS, census, load
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CORPORA = sorted(CORPUS_ENTRY)
 
-#: The rooms the deployment's `policy.toml` names, by platform. The ids are
-#: already in the corpora; this is the closed set a `snapshot:` may name.
-#: Discord and WhatsApp rooms are listed because an eval case may
-#: anchor there; a `mention: true` case may not (the adapters are off in the
-#: sandbox), and that is pinned below.
+#: The rooms the deployment's `policy.toml` names, by platform: the closed set a `snapshot:` may name.
+#: Discord and WhatsApp rooms are listed because an eval case may anchor there; a `mention: true`
+#: case may not (the adapters are off in the sandbox), pinned below.
 KNOWN_ROOMS = {
     ("instagram", "room_d"),
     ("signal", "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="),
@@ -120,12 +118,8 @@ def test_a_mention_case_anchors_where_a_mention_can_fire(name: str) -> None:
 def test_a_case_that_speaks_anchors_where_an_adapter_is_wired(name: str) -> None:
     """A turn case anchors where an adapter is wired, or it fails with a `KeyError`.
 
-    `FirePath._turn` resolves the room's own adapter before she says anything
-    — speaking into a room on a platform she is not on is worse than staying
-    quiet — and the sandbox composes no Discord adapter (a declared
-    divergence). So a turn case anchored there cannot run, whatever the model
-    would have said. The rule reads `drives_a_turn` rather than a list of
-    corpora.
+    `FirePath._turn` resolves the room's own adapter before she speaks and the sandbox composes no
+    Discord adapter, so a case anchored there cannot run. The rule reads `drives_a_turn`, not a corpus list.
     """
     from evals.rebuilt.entry import ENTRY_POINTS
 

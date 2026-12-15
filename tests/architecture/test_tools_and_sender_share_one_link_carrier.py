@@ -1,32 +1,9 @@
-"""DEC-89: a sending path that builds tools must hand them the carrier it kept.
+"""A sending path that builds tools must hand them the carrier it kept.
 
-WHY THIS TEST EXISTS
---------------------
-The link carry has two halves in two different modules, and either half alone
-is silent. `place_read` offering a url into a `LinkCarry` that no `Deliverer`
-ever reads collects perfectly and appends nothing; a `Deliverer` holding an
-empty carrier sends exactly the message it sent before the feature existed.
-Neither raises, neither logs, neither moves a counter — the whole feature is
-present, wired, and inert.
-
-That is not a hypothetical failure mode in this repo, it is the recorded one.
-DEC-42 found multi-message replies structurally dead for a release because a
-number nobody had edited was doing the refusing, and `deliver.build`'s
-`composer` parameter has no default *for this exact reason*: the seam both
-senders pass through is where a decision gets forced. `links` cannot use the
-same trick — it is minted inside `build`, not passed to it — so the forcing
-happens here instead.
-
-WHAT IT PINS
-------------
-For every module that calls `deliver.build` (the closed set pinned by
-`test_only_two_paths_can_send.py`), every
-`ToolRegistry.build(...)` call in that module passes `links=`. The pairing is
-what matters: a module that sends AND builds tools has both halves in scope, so
-there is no honest reason for it to wire only one.
-
-AST, not grep, for the reason the sibling test gives — `build` is an extremely
-common method name and only the keyword shape identifies these two calls.
+The link carry has two halves in two modules, and either alone is silent: `place_read` offering a url
+into a `LinkCarry` no `Deliverer` reads, or a `Deliverer` holding an empty carrier, raises, logs and
+counts nothing. For every module calling `deliver.build` (the closed set of senders), each
+`ToolRegistry.build(...)` call must pass `links=`. AST, not grep: `build` is far too common a name.
 """
 
 from __future__ import annotations

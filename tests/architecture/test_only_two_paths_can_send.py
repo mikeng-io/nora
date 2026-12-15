@@ -1,40 +1,9 @@
-"""R-1b: every sending path follows the declared delivery chain.
+"""Every sending path follows the declared delivery chain, and no undeclared caller opens another.
 
-WHY THIS TEST EXISTS
---------------------
-R-1 says *"Only the tagging path may cause a send; ambient traffic never
-reaches the agent"*. `test_untagged_ambient_traffic_is_recorded_without_a_turn`
-(`tests/integration/test_ambient.py`) asserts the ambient clause, but only
-over AMBIENT input: a reminders fire path never enters its harness. This test
-pins the closed set of callers in `CALLERS`: the tag and fire paths, public
-summons staging, fixed one-time codes, and controlled evaluation seeding.
-An undeclared caller fails rather than silently opening another send path.
-Participation still speaks through `FirePath.speak`.
-
-WHAT IT PINS, AND WHY THESE THREE FACTS
----------------------------------------
-Sending is a three-link chain, and each link is checked because breaking any
-one of them alone would open a path:
-
-1. **`Deliverer` is the only caller of `adapter.send`.** That is the claim
-   `nora/agent/guards.py` and `nora/engagement/stages/indicate.py` both already
-   make in prose; here it is a fact. Every guard that stands between a model and
-   the wire — R-2's latch, R-4's empty-reply check, R-6's leak scan, R-18's
-   egress scan, A9's audit-first write — lives inside `Deliverer.deliver`, so a
-   direct `adapter.send` elsewhere would bypass all five at once.
-2. **`Deliverer` is constructed in exactly one place**, `deliver.build`, which
-   is what makes (1) enforceable: a second construction site is a second set of
-   arguments, and `audience` (which labels every silent-failure counter) has no
-   default precisely so it cannot be forgotten there.
-3. **`deliver.build` has only the callers enumerated in `CALLERS`.** Adding a
-   caller requires amending the rule; unprompted speech remains a capability
-   this repo adds carefully.
-
-AST, NOT GREP. `nora/platform/signal/adapter.py` contains `self._sender.send(...)`
-— the adapter's OWN implementation of the port, delegating to its transport,
-which is not a *caller* of `PlatformAdapter.send` at all. A grep for `.send(`
-cannot tell the two apart; matching the keyword shape `send(target=..., text=...)`
-can, and that shape is the port's signature.
+Sending is a three-link chain, each checked because breaking one alone opens a path: `Deliverer` is the
+only caller of `adapter.send`; it is built in exactly one place (`deliver.build`, whose `audience` has no
+default); and `deliver.build` has only the `CALLERS`. Matching is by AST, not grep: an adapter's own
+`self._sender.send(...)` is not a caller; the keyword shape `send(target=..., text=...)` is the port's signature.
 """
 
 from __future__ import annotations

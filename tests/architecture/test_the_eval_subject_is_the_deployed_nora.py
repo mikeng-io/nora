@@ -1,17 +1,8 @@
 """The subject an eval composes IS the deployment's Nora, not a fresh install.
 
-`nora/subject/obtain.py` must not build an eval subject from
-`config.example.toml`, whose job is to be a SAFE TEMPLATE for a new deployment
-— it ships with almost everything off, and differs from the deployment in
-`llm.model`, `llm.reasoning_effort`, and `participation`,
-`standing`, `culture`, `notes`, `dreamer`, `search`, `online`, `weather_read`,
-`route_search` and `preview` all DISABLED. Cases would measure a different model, at a
-different reasoning effort, with most of Nora switched off.
-
-**No case could catch that, and that is the point of pinning it here.** The
-rule "nothing reaches the model that the deployment would not send" constrains
-the PROMPT, and the prompt would be fine. What differs is the reader. These
-tests hold the other half.
+`config.example.toml` is a SAFE TEMPLATE shipping most features off with a different model and reasoning
+effort, so building the subject from it would measure a different Nora. No case catches that: the
+prompt would be fine, and what differs is the reader. These tests hold the other half.
 """
 
 from __future__ import annotations

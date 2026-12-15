@@ -1,4 +1,4 @@
-"""ADR 0042: every tool Nora defines uses the canonical name shape."""
+"""Every tool Nora defines uses the canonical name shape."""
 
 from __future__ import annotations
 
@@ -16,16 +16,9 @@ from nora.agent.catalog.model import NativeTool
 #: conservative intersection, so a name works under any provider.
 _CHARSET = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
-#: The verbs, as ADR 0015 §1 delegates them to this constant. `read` takes a
-#: known subject, `fetch` a URL, `search` free text, `list` enumerates; the rest
-#: act. A new verb is added HERE, in a PR that states why it is not one of these.
-#:
-#: `query` (`record_query`): a filtered read over an interval. Not `read` (it
-#: names no one subject), not `search` (its free text is optional; «what was said
-#: on Saturday» has none), not `list` (it filters by time, author and words, and
-#: enumerates nothing fixed).
-#:
-#: `rsvp` records a person's own response with an appended transition.
+#: The verbs: `read` takes a known subject, `fetch` a URL, `search` free text, `list` enumerates; the rest
+#: act. A new verb is added HERE, in a PR that states why it is not one of these. `query` is a filtered
+#: read over an interval (no one subject, optional free text, enumerates nothing fixed); `rsvp` records a response.
 VERBS: tuple[str, ...] = (
     "read", "fetch", "search", "list", "create", "update", "cancel", "send",
     "query", "propose", "revise", "set_status", "rsvp",
@@ -48,10 +41,8 @@ VERBS: tuple[str, ...] = (
     # `export`, and `create`/`write` name the file, not its crossing of the VM
     # boundary. The pair is Claude Code's own words for the two directions.
     "export", "import",
-    # `conclude` records an explicit producer conclusion into the turn's own
-    # Record — the shared-state producer contract (design/cognition-loop/data.md).
-    # `conclude` writes only the call itself, which the turn trace retains and the shared view
-    # projects to every later read. Neither `write` nor `create` names that.
+    # `conclude` records an explicit producer conclusion into the turn's own Record; it writes only the
+    # call itself, which the trace retains and the shared view projects. Neither `write` nor `create` says so.
     "conclude",
     # Documents (ADR 0020): `publish` makes a written piece readable in the web
     # app AND is how it is revised, one act with two outcomes (a new document, or

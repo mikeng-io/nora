@@ -197,21 +197,10 @@ def test_every_decoration_comes_from_that_same_object():
 
 
 def test_the_audited_body_is_the_composed_text_or_an_explicit_override():
-    """A9 stores what she SENT. A row holding a different string from the one
-    the wire carried makes the transcript a record of a message that never
-    existed — and `MentionRenderer` cannot repair one of Nora's own rows (her
-    `raw` is tag bookkeeping, not an envelope), so nothing downstream would
-    ever notice.
+    """The audited body is the composed text, or an explicit `record_text`: no third string.
 
-    There is ONE DELIBERATE EXCEPTION, and this test admits exactly it and
-    nothing else. `media_send` audits `"<caption> [GIF: <reaction>]"` while the
-    wire carries the caption alone, because the row has to record that a GIF
-    was sent — the bytes are not in the transcript and the caption by itself
-    would read as a bare remark. So the body is `<composed>.text` UNLESS the
-    caller passed an explicit `record_text`.
-
-    The shape is pinned rather than loosened: both branches are checked, so a
-    THIRD string cannot appear here."""
+    The audit row must hold what the wire carried (`MentionRenderer` cannot repair Nora's own rows),
+    except `media_send`, which audits `"<caption> [GIF: <reaction>]"` to record that a GIF was sent."""
     fn = _deliver()
     composed = _compose_target(fn)
     for node in ast.walk(fn):

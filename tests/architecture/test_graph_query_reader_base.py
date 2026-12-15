@@ -1,10 +1,8 @@
 """Which approved baseline the reader census compares a PR base against.
 
-A base with the pins file is compared against that file. A base without it is
-the bootstrap case only when it descends from the bootstrap commit and no commit
-in its history ever held a pins file, so a base branch that moved forward for an
-unrelated merge keeps the bootstrap inventory, while an unrelated base, or one
-that carried the pins and dropped them, cannot launder the census.
+A base with the pins file is compared against it. One without is the bootstrap case only if it
+descends from the bootstrap commit and never held a pins file, so a base that dropped the pins,
+or an unrelated one, cannot launder the census.
 """
 
 from __future__ import annotations

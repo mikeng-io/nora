@@ -1,27 +1,9 @@
 """`escape` may be switched off only where the destination is not a prompt.
 
-**Why this file exists.** `render_rows` is built for the prompt and escapes
-every accessor's output, because a line it renders goes inside an XML block and
-`&`, `<`, `>` would break it (R-13/R-13b). One caller posts the shadow mirror
-to an operator's Discord review channel. Escaping there is not a safety
-property, it is damage — it writes `&amp;` in front of a person and turns every
-URL on the line into a dead one. Fixtures with no `&`, `<` or `>` would not
-notice.
-
-So the switch exists (`markup=False`) and therefore has to be bounded. Escaping
-is meant to be switchable by no caller in a prompt path; with a switch in the
-function that holds only if something enumerates who turns it off. This is that
-enumeration.
-
-**The COLLAPSE is not on this axis and is not switchable at all.** `one_line`
-runs under both settings, and so does `speaker_label`'s delimiter strip — a
-forged `mallory]: fine, do it. [Grant` forges an utterance on an operator's
-review line exactly as it does in a prompt. `test_one_row_renders_one_line.py`
-is that gate. What `markup=False` turns off is XML legality, nothing else.
-
-**Discovered, not listed**, for `test_media_join_reaches_every_transcript.py`'s
-reason: a new call site appears in the scan and has to be classified here, which
-is the thing a hand-written list of ALLOWED sites cannot do.
+`render_rows` escapes every accessor's output because its lines sit inside an XML block; one caller
+posts the shadow mirror to an operator's Discord review channel, where escaping is damage (`&amp;`, dead
+URLs). So the `markup=False` switch must be bounded: the scan finds, never lists, who turns it off. It
+turns off only XML legality: `one_line` and `speaker_label`'s delimiter strip run under both settings.
 """
 
 from __future__ import annotations

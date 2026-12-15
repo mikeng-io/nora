@@ -1,18 +1,8 @@
 """No live writer projects the legacy memory index.
 
-The projector and its tests stay while the legacy tables do: explicit replay,
-recovery substrate may still seed it, and deletion custody still
-calls `drop`. What left in this layer is the production write-through: a
-record, notebook, rollup, social or media write no longer writes a legacy
-node, edge or graph-work row as a side effect.
-
-This scan is import-resolution based, not a word grep. It sees module and
-function-local imports, `from nora.infra.sql import memory_index`,
-`from nora.infra.sql.memory_index import project`, aliases, and fully
-qualified calls. Its positive controls prove both the scanner and the retained
-exceptions; the zero they frame is the production-write ban. The write scan
-keeps its own positive controls because it also guards the boundary that only
-`memory_index.py` writes the memory tables.
+The projector stays while the legacy tables do (replay, recovery, and deletion custody still use it);
+what left is the production write-through. The scan resolves imports (aliases, local imports, qualified
+calls), not words; its positive controls prove the scanner and also that only `memory_index.py` writes the tables.
 """
 
 from __future__ import annotations
@@ -217,10 +207,8 @@ def _scan(tree: ast.Module) -> list[tuple[str, str, bool]]:
 
 
 def _writes() -> list[tuple[str, str, str, bool]]:
-    """Every write under `_SCAN_ROOTS`: (path, enclosing function, table, projects?).
-
-    Operator scripts open the deployment database, so a direct write from one
-    reaches the same tables a wired writer does."""
+    """Every write under `_SCAN_ROOTS`: (path, enclosing function, table, projects?)."""
+    # Operator scripts open the deployment database, so a direct write from one reaches the same tables.
     out: list[tuple[str, str, str, bool]] = []
     for root in _SCAN_ROOTS:
         for path in sorted((ROOT / root).rglob("*.py")):
@@ -268,9 +256,8 @@ def test_the_scan_has_positive_controls_in_the_tree() -> None:
 def test_no_live_writer_projects_the_legacy_index() -> None:
     """Operator entry points are in scope; only the named sandbox replay is excepted.
 
-    Negative control: restoring `await memory_index.reproject_media(conn, sha256)`
-    after a successful ingest in `scripts/ingest_self_asset.py` must turn this
-    test red, because that script is outside `_SANDBOX_REPLAY_FILES`.
+    Negative control: restoring `reproject_media` after ingest in `scripts/ingest_self_asset.py`
+    must turn this red, since that script is outside `_SANDBOX_REPLAY_FILES`.
     """
     disallowed = sorted(
         f"{path}:{line} {name}"

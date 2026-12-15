@@ -1,29 +1,9 @@
 """Every renderer names a speaker the same way, and none of them names one by id.
 
-**DEC-80's missing half.** That decision unified the name space — the transcript
-labels a speaker by their `identity.toml` name, not their self-set platform
-profile name — so that one prompt never holds `member_list: ["Grant Carver"]`
-while every transcript line reads `陳志明 Chi Ming`.
-
-Its named tests each go through ONE consumer. So a renderer ending the chain in
-`row.sender_id` instead of `"unknown"` turns nothing red — and that is two
-defects in one expression:
-
-* **A third name for one person in one prompt**, which is DEC-80's own bug. The
-  `<notes>` index renders beside these lines.
-* **A raw platform identifier on the wire to the model provider** — an E.164 or
-  an ACI — which is the egress R-18 exists to keep closed. On the Deliverer
-  path R-18 refuses the whole post; a prompt has no Deliverer, so a renderer
-  feeding one has no such backstop.
-
-DEC-80's own row records the shape this file exists for: *"the first pass unified
-two of THREE renderers"*, and *"the claim «both context assemblers call it, so the
-two paths cannot drift» was true and incomplete: the count was three."* A
-per-consumer test cannot answer «was anything forgotten».
-
-**Discovered, not listed** — listing the renderers catches a rename and misses
-the one that was never listed. A shared renderer would remove the need for this
-gate rather than adding another one.
+The transcript labels a speaker by their `identity.toml` name, not their self-set platform name. A
+renderer ending its chain in `row.sender_id` instead of `"unknown"` turns nothing red yet gives a third
+name for one person and puts a raw E.164/ACI on the wire (the Deliverer's egress refusal does not cover
+a prompt). Renderers are DISCOVERED, not listed: a per-consumer test cannot say «was anything forgotten».
 """
 
 from __future__ import annotations
@@ -121,10 +101,8 @@ def test_a_speaker_label_with_another_fallback_is_caught():
 
 
 def test_the_projection_is_preferred_over_the_profile_name():
-    """`person_name` FIRST, always. Reversing the order is DEC-80 undone while
-    every other assertion here stays green: the label would resolve, carry no
-    identifier, and still be the spoofable self-set platform name that the
-    roster and `member_list` do not use."""
+    """`person_name` FIRST, always: reversing it resolves, carries no id, and is still the
+    spoofable self-set platform name that the roster and `member_list` do not use."""
     for site, chain in _speaker_chains().items():
         parts = [p.strip() for p in chain.split(" or ")]
         assert parts[0].endswith(".person_name"), (
@@ -234,11 +212,10 @@ def _helper_call_sites() -> set[tuple[str, str]]:
 
 
 def test_the_discovered_set_covers_the_renderers_we_know_about():
-    """The non-degeneracy guard. Every assertion above passes trivially if the
-    discovery finds nothing, and a refactor that renames `person_name` or moves
-    these chains behind a helper would do exactly that — silently.
+    """The non-degeneracy guard: every assertion above passes if discovery finds nothing.
 
-    Pin the surviving transcript and room views by name.
+    A refactor that renames `person_name` or hides the chains behind a helper would do that
+    silently, so pin the surviving transcript and room views by name.
     """
     chains = set(_speaker_chains()) | _helper_call_sites()
     known = {
