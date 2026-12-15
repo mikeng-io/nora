@@ -385,9 +385,7 @@ def test_journeys_v2_loads_and_preserves_in_range_v1_obligations():
         resolve_identity=False,
     )
     assert v2.corpus == "journeys_v2"
-    assert [c.id for c in v2.cases] == [
-        "journey_v2_commitment_closure_a", "journey_v2_commitment_closure_b",
-    ]
+    assert [c.id for c in v2.cases] == ["journey_v2_commitment_closure_b"]
     for case in v2.cases:
         first = case.stimuli[0]
         assert first.window is not None and first.window.item is not None

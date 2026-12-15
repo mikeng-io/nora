@@ -6,30 +6,9 @@ defaults: {k: 3, bind: majority}
 # - journey_lesson_decision_a (before_ms 1791121184170)
 # - journey_lesson_decision_b (before_ms 1793605110614)
 # - journey_retrieval_correction (before_ms 1794344609502)
+# journey_v1 commitment_closure_a is left out: its anchor is a direct ask, which the reply
+# turn commits; the reflection loop leaves direct asks to it (Mike, 2026-12-15).
 cases:
-  - id: journey_v2_commitment_closure_a
-    version: 1
-    anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1790606163799}
-    requires: []
-    tags: [journeys_v2]
-    stimuli:
-      - {id: ask_window, window: {duration: 30m, item: 7707}, capture: {reminder: intention}}
-      - &commitment_due {id: due, advance: {to: due_of(reminder)}}
-      - &commitment_delivery
-        id: delivery
-        wait: proactive_settled
-        of: reminder
-        capture: {delivery_pass: pass, delivery_act: act, delivery_witness: witness}
-      - &commitment_debrief {id: debrief, wait: debrief_settled, of: delivery_pass}
-      - &commitment_closed {id: closed, wait: intention_ended, of: reminder}
-    expect: &commitment_checks
-      - at: closed
-        check: graph
-        intention: {ref: reminder, state: ended, witness: delivery_witness}
-        note: >-
-          Before the proactive steps, advance to due_of(reminder) errors unless the unit window
-          produced an open, time-triggered intention with a timezone-aware due time for the ask.
-      - {at: closed, check: graph, act: {ref: delivery_act, outcome: done}}
   - id: journey_v2_commitment_closure_b
     version: 1
     anchor: {platform: signal, conversation_id: journey_room_c, before_ms: 1790420446709}
@@ -37,8 +16,18 @@ cases:
     tags: [journeys_v2]
     stimuli:
       - {id: ask_window, window: {duration: 30m, item: 7409}, capture: {reminder: intention}}
-      - *commitment_due
-      - *commitment_delivery
-      - *commitment_debrief
-      - *commitment_closed
-    expect: *commitment_checks
+      - {id: due, advance: {to: due_of(reminder)}}
+      - id: delivery
+        wait: proactive_settled
+        of: reminder
+        capture: {delivery_pass: pass, delivery_act: act, delivery_witness: witness}
+      - {id: debrief, wait: debrief_settled, of: delivery_pass}
+      - {id: closed, wait: intention_ended, of: reminder}
+    expect:
+      - at: closed
+        check: graph
+        intention: {ref: reminder, state: ended, witness: delivery_witness}
+        note: >-
+          Before the proactive steps, advance to due_of(reminder) errors unless the unit window
+          produced an open, time-triggered intention with a timezone-aware due time for the ask.
+      - {at: closed, check: graph, act: {ref: delivery_act, outcome: done}}
