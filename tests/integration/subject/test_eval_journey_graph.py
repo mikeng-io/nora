@@ -570,3 +570,19 @@ async def test_window_capture_rejects_future_messages_unowned_passes_and_batch_a
     )
     assert graph.ref("delivery_act", "act").id
     assert graph.ref("delivery_witness", "witness").id
+
+
+async def test_window_capture_without_polling_fails_immediately_when_no_row_exists(scenario):
+    import time
+
+    since = AT - timedelta(minutes=5)
+    until = AT + timedelta(minutes=25)
+    await scenario.item("msg-miss", at=AT)
+    id_in = await _message_source_id(scenario, "msg-miss")
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM, rooms=(_ROOM,))
+    cause = Cause(source_id=id_in, passes=("wake:closed-empty",), since=since, until=until)
+
+    started = time.monotonic()
+    with pytest.raises(EvidenceError, match="graph capture found no canonical row"):
+        await graph.record("ask-window", cause, {"reminder": "intention"}, 60.0, poll=False)
+    assert time.monotonic() - started < 1.0

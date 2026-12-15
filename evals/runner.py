@@ -642,7 +642,7 @@ class Runner:
                         admitted = owner
                     cause = Cause.from_receipt(owner, settled)
                     captured_passes = await graph.record(
-                        stimulus.id, cause, stimulus.capture, seconds)
+                        stimulus.id, cause, stimulus.capture, seconds, poll=stimulus.window is None)
                     captured = {name: graph.ref(name).id for name in stimulus.capture}
                     if captured:
                         receipt = {**settled.receipt, "captures": captured}

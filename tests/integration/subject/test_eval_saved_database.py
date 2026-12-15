@@ -236,6 +236,29 @@ async def test_saved_database_runs_window_stimulus_end_to_end(
         assert settled[0]["receipt"]["not_replayed"] == ["aggregate_crossing", "absence"]
         assert settled[0]["receipt"]["captures"]["fact_ref"] == model.original_claim
 
+        # A settled window whose wake wrote no captured intention fails immediately (no polling).
+        import time
+
+        miss_window = Stimulus(
+            id="win_miss",
+            window=Window(duration=timedelta(minutes=30), item=msg_id),
+            capture={"reminder": "intention"},
+        )
+        miss_case = case((miss_window,), (), name="saved-window-capture-miss")
+        miss_runner = _saved_runner(
+            clean_pg_url, saved_name, GeneratedModel(), tmp_path, overrides=overrides,
+        )
+        started = time.monotonic()
+        with evidence_run(tmp_path / "win-miss") as miss_ev:
+            miss_trial = await miss_runner.run(miss_case)
+            miss_events = read_events(miss_ev.path)
+        elapsed = time.monotonic() - started
+        assert miss_trial.verdict == ERROR
+        assert miss_trial.error and "graph capture found no canonical row" in miss_trial.error
+        assert elapsed < 30.0
+        assert any(row.get("kind") == "window.wake" and row.get("state") == "closed"
+                   for row in miss_events)
+
 
 async def test_window_without_saved_database_is_refused_and_early_errors_keep_not_replayed(
     clean_pg_url, tmp_path,

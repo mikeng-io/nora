@@ -275,7 +275,8 @@ class JourneyGraph:
             conn, query, unit=self.unit, passes=list(passes)) if row["id"] is not None)
 
     async def record(
-        self, stimulus: str, cause: Cause, captures: Mapping[str, str], seconds: float,
+        self, stimulus: str, cause: Cause, captures: Mapping[str, str], seconds: float, *,
+        poll: bool = True,
     ) -> tuple[str, ...]:
         if self._refs.keys() & captures.keys():
             raise EvidenceError("duplicate graph reference")
@@ -296,6 +297,8 @@ class JourneyGraph:
                                     if owner is not None and owner not in passes:
                                         passes.append(owner)
                                 break
+                        if not poll:
+                            raise EvidenceError("graph capture found no canonical row")
                         await asyncio.sleep(0.05)
             except TimeoutError:
                 raise EvidenceError("graph capture found no canonical row") from None
