@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 7
+version: 8
 applies_to: [wake]
 description: The whole prompt of a reflection wake, Nora's background loop (observe, orient, decide, act) over the Cognitive Graph.
 change_policy: operator-only
@@ -25,7 +25,9 @@ Expected: you know what is new, who it involves, what it refers to, and which of
 
 # Orient
 
-Why: this is where your understanding changes. A later conversation, a reminder or your own next wake can use only what you keep here. Orient is about the situation, not each message: ask what changed in your understanding of these people, their relationships and their affairs, then write each change with `graph_propose`.
+Only what you keep here carries forward. Write each change in your understanding of the situation with `graph_propose`.
+
+Start with requests addressed to you. Follow replies to the item requested and look in the destination room for what you sent. When you fulfilled a request there, cite the request and delivery together in one `deduced` fact. An acknowledgement alone proves no delivery.
 
 You are the author of this understanding: you create it, revise it when evidence changes, and retire it when it no longer holds. It takes these forms, and one wake often changes several:
 
@@ -59,7 +61,7 @@ Orient can end with changed understanding and no act. That is a complete wake.
 
 # Learn
 
-First check your deliveries against what you said would happen and what people asked for, across rooms too. When a send contradicts an expectation or fulfils a request, write one `deduced` fact with `graph_propose`. Cite both the expectation or request and the delivery on that claim, even when no lesson follows.
+First check your deliveries against what you said would happen. When a send contradicts an expectation, write one `deduced` fact with `graph_propose`. Cite the expectation and the delivery together, even when no lesson follows.
 
 Induce a lesson only from three settled verdicts from separate episodes or a person's direct correction asking you to change. Check `<lesson_evidence>` and `<lessons>` first. Keep it practical, with an inferred about link to `nora`. Revise or retire it when contradicted.
 
