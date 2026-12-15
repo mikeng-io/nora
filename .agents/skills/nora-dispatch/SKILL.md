@@ -22,7 +22,9 @@ Linear, use the [existing issue](../../../docs/engineering/conventions.md#linear
 Read the diff and check results at the reported commit. Integrate the change
 on the working branch, check affected interactions and compare the result with
 the original request. Continue any authorized work that remains. A missing
-measurement leaves that claim open.
+measurement leaves that claim open. Send review findings to the builder's
+running conversation and the re-check to the same reviewer's
+([workflow](../../../docs/engineering/orchestration.md#review-once-before-merging)).
 
 On handoff, give the next owner the branch and commit, evidence, outstanding
 work, next action and any active holds. A delegated worker returns this payload

@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.53](https://github.com/mikeng-io/nora/compare/v7.21.52...v7.21.53) (2026-12-14)
+
+
+### Bug Fixes
+
+* **discord:** read guild members from the gateway connection, not REST per read ([f2fa790](https://github.com/mikeng-io/nora/commit/f2fa790d58d341d69b33f229f04d5f629a4170a3))
+
 ## [7.21.52](https://github.com/mikeng-io/nora/compare/v7.21.51...v7.21.52) (2026-12-11)
 
 
