@@ -75,6 +75,10 @@ class AdmissionService:
         self._watch_kinds = watch_kinds
         self._lesson_review = lesson_review
 
+    async def confirmed(self, context: PassContext, proposal: Proposal) -> bool:
+        witness = proposal.witness if isinstance(proposal, CloseIntention) else None
+        return await self._store.confirmed(context, fields(proposal).id, witness)
+
     async def admit(
         self,
         proposals: Iterable[Proposal],

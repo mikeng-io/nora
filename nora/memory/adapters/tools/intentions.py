@@ -1,5 +1,6 @@
 """Model surface for committing intentions through admission."""
 
+import json
 from collections.abc import Awaitable, Callable, Collection
 from typing import Annotated, Any
 
@@ -11,6 +12,7 @@ from nora.memory.app.act_scope import (
     active_act_authority,
     pass_created_intentions,
     pass_shown,
+    pass_wake_writes,
     resolve_graph_handle,
 )
 from nora.memory.app.admission import AdmissionService, Unavailable
@@ -237,7 +239,10 @@ async def submit_operations(
     authority = active_act_authority()
     context = authority.pass_context if authority is not None else None
     shown = pass_shown()
+    writes = pass_wake_writes()
     if admission is None or authority is None or context is None or shown is None:
+        if writes is not None:
+            writes.pending.add(name)
         _record(metrics, name, "unavailable")
         return {
             "status": "unavailable",
@@ -253,10 +258,24 @@ async def submit_operations(
                          else "No active pass can commit intentions."),
         }
 
-    parsed = parse([resolve_operation_handles(raw) for raw in operations], context)
-    proposals = tuple(entry for entry in parsed if not isinstance(entry, Refusal))
-    admitted = await admission.admit(proposals, context, shown) if proposals else None
-    admission_outcomes = admitted.outcomes if admitted is not None else ()
+    resolved = [resolve_operation_handles(raw) for raw in operations]
+    parsed = parse(resolved, context)
+    proposals = [entry for entry in parsed if not isinstance(entry, Refusal)]
+    if writes is None:
+        admitted = await admission.admit(proposals, context, shown) if proposals else None
+        admission_outcomes = admitted.outcomes if admitted is not None else ()
+    else:
+        # A retry gets fresh graph IDs. Compare the resolved inputs, including local bindings.
+        refs = {raw["ref"]: raw for raw in resolved
+                if isinstance(raw, dict) and isinstance(raw.get("ref"), str)}
+        keys = []
+        for raw, entry in zip(resolved, parsed, strict=True):
+            if not isinstance(entry, Refusal) and isinstance(raw, dict):
+                targets = [link["target"] for link in raw.get("about", [])]
+                targets.extend((raw.get("target"), raw.get("confirmed_by")))
+                bound = {ref: refs[ref] for ref in targets if ref in refs}
+                keys.append(json.dumps((name, raw, bound), sort_keys=True))
+        admission_outcomes = await writes.submit(admission, context, shown, keys, proposals)
     if rediscover is None:
         shown.update(
             key for outcome in admission_outcomes if isinstance(outcome, Stored)

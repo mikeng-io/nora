@@ -99,20 +99,16 @@ def decide_wake(
     if history.in_flight >= policy.max_concurrent_sessions:
         return WakeDecision(brake="concurrency")
     ages = tuple((now - stimulus.eligible_at).total_seconds() for stimulus in eligible)
-    cue = any(s.kind == "strong_cue" and age > policy.cue_quiet_seconds
-              for s, age in zip(eligible, ages, strict=True))
     if history.latest_settled is not None:
         elapsed = now - history.latest_settled
-        can_cut = cue and history.latest_closed_claim is not None and (
-            history.latest_closed_claim == history.latest_claim
-        )
-        if elapsed < timedelta(seconds=policy.cooldown_seconds) and not can_cut:
+        if elapsed < timedelta(seconds=policy.cooldown_seconds):
             return WakeDecision(brake="cooldown")
         if attempts:
             backoff = _backoff(policy, attempts)
             if elapsed.total_seconds() < backoff:
                 return WakeDecision(brake="backoff")
-    if cue:
+    if any(s.kind == "strong_cue" and age >= policy.cue_quiet_seconds
+           for s, age in zip(eligible, ages, strict=True)):
         return WakeDecision(reason="strong_cue")
     enough = len(eligible) >= policy.batch_min or max(ages) > policy.sweep_seconds
     if enough and min(ages) > policy.quiet_seconds:
@@ -148,7 +144,10 @@ def next_wake(
             policy.quiet_seconds, policy.max_age_seconds, policy.sweep_seconds,
         )
         if stimulus.kind == "strong_cue":
-            delays += (policy.cue_quiet_seconds,)
+            quiet = timedelta(seconds=policy.cue_quiet_seconds)
+            if quiet.total_seconds() < policy.cue_quiet_seconds:
+                quiet += quantum
+            candidates.add(at + quiet)
         for delay in delays:
             elapsed = timedelta(seconds=delay)
             if elapsed.total_seconds() <= delay:
