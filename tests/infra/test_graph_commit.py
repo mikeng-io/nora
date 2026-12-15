@@ -507,7 +507,7 @@ async def test_an_intention_stored_without_content_can_still_end(engine, op):
 
 @pytest.mark.parametrize(("case", "field"), [
     ("text", "condition.value.text"), ("deadline", "deadline"),
-    ("maintain", "condition"), ("drop_when", "drop_when"),
+    ("maintain", "condition.form"), ("drop_when", "drop_when.form"),
 ])
 async def test_an_answer_requires_an_achieve_condition_and_deadline(engine, case, field):
     raw = _open()
@@ -531,7 +531,7 @@ async def test_an_answer_requires_an_achieve_condition_and_deadline(engine, case
     ("open", "signal:room-1", False, None),
     ("revise", "signal:room-1", False, None),
     ("open", "discord:room-1", False, "condition.value.platform"),
-    ("open", None, False, "condition.value"),
+    ("open", None, False, "condition.value.room"),
 ])
 def test_a_named_answer_room_key_is_normalized(operation, room, with_rooms, field):
     from nora.memory.domain.admission import Refusal
