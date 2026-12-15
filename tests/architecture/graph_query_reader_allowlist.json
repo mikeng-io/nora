@@ -239,7 +239,7 @@
   {
     "module": "evals.journey_graph",
     "symbol": "_rows",
-    "fingerprint": "7d6102a2e2cdc21da5d5",
+    "fingerprint": "ca6d540d90dcd546d5ca",
     "count": 1,
     "sql": "resolved",
     "tables": "chain, claim, debrief_obligation, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, seed, trigger",
@@ -250,10 +250,10 @@
   {
     "module": "evals.journey_graph",
     "symbol": "JourneyGraph._intentions",
-    "fingerprint": "e604636a75331fb19577",
+    "fingerprint": "377882283ed199643740",
     "count": 1,
-    "tables": "intention, edge, nora_act, nora_act_outcome (raw SQL)",
-    "purpose": "Intention chain heads citing named window items, with their witnessed delivery outcome, for test B",
+    "tables": "intention, edge, graph_stimulus_claim, nora_act, nora_act_outcome (raw SQL)",
+    "purpose": "Intention chain heads citing named window items, with witnessed and per-occurrence deliveries, for test B",
     "guard": "guarded"
   },
   {
@@ -4335,6 +4335,25 @@
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
     "replaces": "a6834e469c3aba9076eb"
+  },
+  {
+    "module": "nora.memory.adapters.admission_store",
+    "symbol": "SqlAdmissionStore.confirmed",
+    "fingerprint": "8d1e43db8ac9abadefa2",
+    "count": 1,
+    "tables": "edge, graph kind tables",
+    "purpose": "Confirm a write whose commit acknowledgement was lost, before the wake releases its input",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Admission's read-back of its own write: one id by unit, id, pass and occasion, or one live closed_by edge; returns only whether it exists.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Admission's read-back of its own write: one id by unit, id, pass and occasion, or one live closed_by edge; returns only whether it exists.",
+      "proof_kind": "structural-columns",
+      "owner": "651f1528806d52287206"
+    }
   },
   {
     "module": "nora.memory.adapters.condition_matcher",
