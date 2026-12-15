@@ -182,7 +182,7 @@ _QUESTION = "Where is the generated exhibit?"
 _WAKES = {
     "cognition.tick_seconds": 0.25, "cognition.quiet_seconds": 0,
     "cognition.cue_quiet_seconds": 0, "cognition.cooldown_seconds": 0,
-    "cognition.time_floors": [],
+    "cognition.time_floors": [], "cognition.batch_min": 1,
 }
 
 
@@ -328,7 +328,7 @@ async def test_wake_wait_advances_configured_quiet_and_cooldown(
         tick_seconds=0.25, quiet_seconds=120, cooldown_seconds=180,
         # The simulated cadence is under test. Leave room for hosted I/O
         # before the runner's 30-second wait for the wake to close.
-        session_timeout_seconds=20, time_floors=[],
+        session_timeout_seconds=20, time_floors=[], batch_min=1,
     )
     example_config_path.write_text(tomli_w.dumps(config))
     row = declared_case("generated-deployment-cadence")
@@ -369,7 +369,7 @@ async def test_wake_wait_runs_clock_wake_before_configured_quiet(
     config = tomllib.loads(example_config_path.read_text())
     config["cognition"].update(
         tick_seconds=0.25, quiet_seconds=600, cooldown_seconds=20,
-        session_timeout_seconds=10, time_floors=[],
+        session_timeout_seconds=10, time_floors=[], batch_min=1,
     )
     example_config_path.write_text(tomli_w.dumps(config))
     row = declared_case("generated-review-clock-wake")
