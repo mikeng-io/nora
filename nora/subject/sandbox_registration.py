@@ -35,6 +35,7 @@ from nora.infra.sql.graph_revocations import (
     RestoreRevocations,
     RevocationsUnavailableError,
     capture_restore_revocations,
+    install_revocations_in,
 )
 from nora.infra.sql.migrations_runner import current_revision, head_revision
 from nora.infra.sql.schema import MESSAGES
@@ -628,7 +629,9 @@ class RegisteredTemplates:
                 _digest(policy), _digest(identity), _digest(snapshot), overlay.digest,
                 fingerprint(model_id))
 
-    async def _overlay(self, source_url: str) -> RestoreRevocations:
+    async def _overlay(
+        self, source_url: str, *, acquisition: str = "registered_template",
+    ) -> RestoreRevocations:
         authority = require_revocation_authority(self._revocation_authority_url)
         previous = self._revocations.get(authority)
         try:
@@ -640,7 +643,7 @@ class RegisteredTemplates:
             await self._evict(source_url)
         self._revocations[authority] = overlay
         if (evidence := current()) is not None:
-            evidence.record("revocation.acquired", acquisition="registered_template",
+            evidence.record("revocation.acquired", acquisition=acquisition,
                             **overlay.mark.as_revocation_receipt())
         return overlay
 
@@ -700,6 +703,26 @@ class RegisteredTemplates:
         except RevocationsUnavailableError as exc:
             await self._evict(source_url, changed=False)
             raise EvidenceError(str(exc)) from None
+
+    async def refresh_trial_revocations(self, source_url: str, database_url: str) -> None:
+        """Install the authority's current revocations into a disposable trial clone."""
+        async with self._lock:
+            overlay = await self._overlay(source_url, acquisition="saved_database_trial")
+            target = harness_engine(database_url)
+            try:
+                async with target.begin() as conn:
+                    await install_revocations_in(conn, overlay)
+            except Exception as exc:  # noqa: BLE001 -- install failure fails closed
+                raise EvidenceError(
+                    f"trial revocation refresh failed ({type(exc).__name__})",
+                ) from None
+            finally:
+                await target.dispose()
+            if (evidence := current()) is not None:
+                evidence.record(
+                    "revocation.refreshed", digest=overlay.digest,
+                    **overlay.mark.as_revocation_receipt(),
+                )
 
     async def verify_trial(self, source_url: str, database_url: str) -> None:
         async with self._lock:

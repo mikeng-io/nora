@@ -286,3 +286,80 @@ async def test_window_without_saved_database_is_refused_and_early_errors_keep_no
     assert stopped.not_replayed == ("aggregate_crossing", "absence")
     stopped_row = _trial_row(RecordedTrial("win@1/2", "journeys_v2", window_case, stopped))
     assert stopped_row["not_replayed"] == ["aggregate_crossing", "absence"]
+
+
+async def test_saved_database_refreshes_trial_clone_revocations_without_touching_saved_db(
+    clean_pg_url, pg_template, tmp_path, monkeypatch,
+):
+    from nora.infra.sql.graph_revocations import restore_mark_in
+
+    async with sandbox_database(clean_pg_url, template=pg_template) as saved_url:
+        saved_name = make_url(saved_url).database
+        assert saved_name is not None
+        await _prepare_saved(clean_pg_url, saved_url)
+
+        saved_engine = create_sql_engine(saved_url)
+        try:
+            async with saved_engine.connect() as conn:
+                old_digest = await restore_mark_in(conn)
+        finally:
+            await saved_engine.dispose()
+        assert old_digest is not None
+
+        # Advance revocations in the authority AFTER the saved database was built.
+        auth_engine = create_sql_engine(clean_pg_url)
+        try:
+            async with auth_engine.begin() as conn:
+                await conn.execute(sa.insert(MESSAGES).values(
+                    platform=ROOM[0], conversation_id=ROOM[1], conversation_type="group",
+                    sender_id="+852111", sender_name="Miles", ts=CUT_MS + 120_000,
+                    hidden_at=CUT_MS + 125_000, body="Hidden after save.",
+                    raw_json="{}", is_nora=0,
+                ))
+        finally:
+            await auth_engine.dispose()
+        new_overlay = await capture_restore_revocations(clean_pg_url)
+        assert new_overlay.digest != old_digest
+        assert new_overlay.mark.count >= 1
+
+        model = GeneratedModel()
+        item = case((say("ask"),), (check("ask", "outcome", **{"is": "delivered"}),), name="saved")
+        eval_runner = _saved_runner(clean_pg_url, saved_name, model, tmp_path)
+        with evidence_run(tmp_path / "refresh") as evidence:
+            trial = await eval_runner.run(item)
+            events = read_events(evidence.path)
+
+        assert trial.verdict == PASS, (trial.error, trial.checks)
+        refreshed = [row for row in events if row.get("kind") == "revocation.refreshed"]
+        assert len(refreshed) == 1
+        assert refreshed[0]["digest"] == new_overlay.digest
+        assert refreshed[0]["count"] == new_overlay.mark.count
+        assert set(refreshed[0]) <= {
+            "event_id", "run_id", "order", "time_ns", "kind", "case_id",
+            "trace_id", "span_id", "digest", "revision", "count", "latest",
+        }
+        verified = [
+            row for row in events
+            if row.get("kind") == "revocation.acquired"
+            and row.get("acquisition") == "registered_trial"
+        ]
+        assert len(verified) == 1
+
+        # The saved database itself keeps its original installed revocation digest untouched.
+        check_engine = create_sql_engine(saved_url)
+        try:
+            async with check_engine.connect() as conn:
+                still_old = await restore_mark_in(conn)
+        finally:
+            await check_engine.dispose()
+        assert still_old == old_digest
+
+        # Install failure fails closed as ERROR.
+        async def _boom(*_args, **_kwargs):
+            raise RuntimeError("install broke")
+
+        monkeypatch.setattr("nora.subject.sandbox_registration.install_revocations_in", _boom)
+        with evidence_run(tmp_path / "refresh-fail"):
+            failed = await eval_runner.run(item)
+        assert failed.verdict == ERROR
+        assert failed.error is not None and "trial revocation refresh failed" in failed.error

@@ -487,6 +487,7 @@ class Runner:
                                      name=templates.database_name(self.source_url)))
                 startup = {"clone_seconds": time.monotonic() - started}
                 started = time.monotonic()
+                await templates.refresh_trial_revocations(self.source_url, url)
                 await templates.verify_trial(self.source_url, url)
                 startup["revocation_seconds"] = time.monotonic() - started
                 startup["gate_seconds"] = 0.0
