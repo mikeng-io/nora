@@ -1,9 +1,9 @@
 """`FirePath` — the turn one occasion nobody tagged becomes.
 
-`build_context` is exercised for the blank-sender trap, and `run()` for its observability contract:
-a fire turn that half-arrived, a fault before the model, and the two shared LLM series that must say
-which audience was speaking. The model side is the scripted `FakeAgentRunner` replaying against the
-REAL tools and guards, so a fire turn spends the real `reply_send` budget and the real `limits`."""
+`build_context` is exercised for the blank-sender trap, and `run()` for its observability
+contract: a fire turn that half-arrived, a fault before the model, and the two shared LLM series
+that must say which audience spoke. `FakeAgentRunner` replays against the REAL tools and guards,
+so a fire turn spends the real `message_send` budget and the real `limits`."""
 
 from __future__ import annotations
 
@@ -485,9 +485,9 @@ async def test_the_two_shared_llm_series_say_the_heartbeat_was_speaking(
 async def test_a_fault_before_the_model_is_counted_as_a_heartbeat_handler_error(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """The handler-error probe: everything between `resolve_identity` and the room floor renders
-    before any counter moves, so a wiring fault reaches `HeartbeatLoop._run_turn` as a bare
-    `failed_error` with `nora_silent_failures_total` flat, the last-resort signal missing."""
+    """The handler-error probe: the pre-model render can fault before any counter moves. A wiring
+    fault and a model error both return `failed_error`; without the handler guard only the former
+    leaves `nora_silent_failures_total` flat."""
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics,
         adapter=_FireAdapter(identity_raises=RuntimeError("signal-cli down")),
@@ -510,9 +510,9 @@ async def test_a_fault_before_the_model_is_counted_as_a_heartbeat_handler_error(
 async def test_an_occasion_whose_requester_left_identity_toml_sends_nothing(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """The fire-time identity re-check, pinned on the turn: `tagger is None` makes `_turn` return
-    `failed_policy`, nothing sent or counted, so deleting its early return cannot go unseen. It is
-    not a Nora FAILURE, so the silent-failure counter stays flat; the caller's own counter moves."""
+    """The fire-time identity re-check: a named requester who no longer resolves yields
+    `failed_policy`, nothing sent or counted as a Nora failure; person-less occasions stay
+    eligible. Pinned so deleting the early return cannot go unseen."""
     adapter = _FireAdapter()
     runner = FakeAgentRunner(_send_turns("記得食藥"))
     path = _fire_path(
@@ -1386,9 +1386,9 @@ def fire_spans(monkeypatch, request):
 async def test_a_fire_turn_produces_one_named_root_span(
     persons: Persons, doctrine_store, metrics: Metrics, fire_spans,
 ) -> None:
-    """A fire turn yields one trace whose ROOT span carries the `nora.*` attributes and the OUTCOME.
-    Without a root the spans are siblings with none of them, and an outcome like `failed_timeout`
-    would be in Postgres and nowhere in the trace; on an unprompted path no human notices."""
+    """A fire turn yields one trace whose ROOT span carries the `nora.*` attributes and the
+    OUTCOME. Without a common root the spans become separate traces and lose the turn-level
+    outcome, on a path no human watches."""
     adapter = _FireAdapter()
     fire = _fire_path(
         persons=persons, doctrine_store=doctrine_store, metrics=metrics,
@@ -1941,9 +1941,9 @@ def test_the_mirror_window_renders_through_the_shared_renderer() -> None:
 
 
 def test_a_fire_path_turn_is_never_spoken(caplog):
-    """Every fire-path occasion (reminder, proactive row, participation turn, `room_send`) goes
-    out as TEXT even for a SPOKEN request: the key is the TURN (`ConversationTarget.voice`). A
-    default nobody asserts gets "fixed"; unprompted speech is a bigger claim."""
+    """Every fire-path occasion (reminder, proactive row, participation turn, `message_send` with
+    `room`) goes out as TEXT even for a SPOKEN request: the key is the TURN
+    (`ConversationTarget.voice`). A default nobody asserts gets "fixed"."""
     message = fire_module._synthetic_message(
         Event(
             platform="discord", conversation_id="111/222",

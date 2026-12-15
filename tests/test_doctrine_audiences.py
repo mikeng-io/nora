@@ -32,9 +32,9 @@ AUTHORED = (
 # receives, not what each FILE declares: a `DoctrineStore.get` routing change, an `always` or a
 # deduped `name` can silently change it.
 
-# Exact equality catches lost audiences and accidental additions: dropping `proactive` from
-# identity/voice/constraints would leave an UNCALLED speaker with nothing, unnoticed by per-audience
-# routing tests. `tag` and `proactive` assemble byte-identically, so three assemblies stay separate.
+# Exact equality catches lost audiences and accidental additions: dropping `proactive` from a core
+# section strips an uncalled turn of its safeguards, unnoticed by per-audience routing tests. `tag`
+# and `proactive` assemble byte-identically, so three assemblies stay separate.
 HER_AUDIENCES: dict[str, tuple[str, ...]] = {
     "tag": (*AUTHORED, "engagement"),
     "heartbeat": AUTHORED,

@@ -544,8 +544,8 @@ async def test_an_undecorated_rejection_is_not_retried(aiohttp_server):
 
 
 # --- the attachment timeout ---------------------------------------------------
-# The flat 10s budget is sized for a text send; an attachment rides as a base64 `data:` URI, far
-# more to ship. A timeout on a send that still arrives is a LIE: `ok=False` reaches `reply_send`.
+# The flat 10s budget is sized for text; a base64 `data:` URI attachment is far more to ship. A
+# false timeout (`ok=False` to `message_send`) can prompt a text fallback though the image arrived.
 
 
 async def test_an_attachment_send_gets_a_longer_budget_than_a_text_send():

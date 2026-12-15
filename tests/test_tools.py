@@ -325,10 +325,10 @@ def _flat(name: str) -> str:
 
 
 def test_the_three_reply_defects_live_in_the_doctrine_not_the_reply_send_schema(wiring):
-    """`reply_send`'s schema carries no style block: voice, conduct and links live in their files.
+    """`message_send`'s schema carries no style block: voice, conduct and links live in their files.
 
-    Pins both halves (each rule stated once in its owning file, no copy in the schema). NOT a
-    claim it works from the system prompt alone: that is unmeasured, the reversal condition."""
+    Checks each rule in its owning file and excludes a copy from the schema. NOT a claim it works
+    from the system prompt alone: that is unmeasured, the reversal condition."""
     voice = _flat("voice")
     # The law lines live in rooms/constraints.md, and the capability rule there
     # states its must-hold fact while keeping DEC-90's concrete examples.
@@ -592,8 +592,8 @@ async def test_the_tag_form_the_model_is_told_to_write_is_the_one_the_composer_r
 ):
     """The @-mention mechanism and the model's knowledge of it are joined, and the join can rot.
 
-    `reply_send`'s SCHEMA must carry a worked `@handle` example (a matched surface moves
-    behaviour, a doctrine maxim does not), and `OutboundComposer` must RESOLVE that exact form."""
+    `message_send`'s SCHEMA carries a worked `@handle` on `text` (doctrine omits handles, and a
+    matched surface moves behaviour), and `OutboundComposer` must RESOLVE that exact form."""
     description = (wiring["tools"]["message_send"].tool_spec["inputSchema"]["json"]
                    ["properties"]["text"]["description"])
     handles = re.findall(r"@\w+", description)
@@ -646,8 +646,8 @@ async def test_the_tag_form_the_model_is_told_to_write_is_the_one_the_composer_r
 def test_a_second_message_must_earn_its_place():
     """A second message must have a purpose: one inbound message must not yield restated points.
 
-    The budget is not the defect; the model must be told what a SECOND message is FOR. That
-    judgement lives in `conduct.md`, not the schema, and this pins that it is stated."""
+    The guard relaxes tool choice after a send, so `conduct.md`, not the schema, must say when
+    another message earns attention."""
     section = " ".join(
         (_DOCTRINE / "rooms" / "conduct.md").read_text()
         .split("# Choose a contribution", 1)[1].split("\n# ", 1)[0].split()
@@ -720,7 +720,7 @@ async def test_a_tool_that_could_not_answer_is_counted_apart_from_one_that_did(
 async def test_a_refused_send_is_not_counted_as_a_sent_one(wiring):
     """Deliveries up to the cap succeed; the one past it is refused and reaches nothing.
 
-    A refusal counted `ok` would inflate `reply_send` volume; the cap is read, not a literal."""
+    A refusal counted `ok` would inflate reported deliveries; the cap is read, not a literal."""
     from nora.agent.registry import ToolRegistry
 
     tools, metrics = wiring["tools"], wiring["metrics"]

@@ -1,4 +1,5 @@
-"""A `reply_send` ends the turn unless `more=true`, so no extra FULL model call follows it.
+"""A `message_send` ends the turn unless `more` or `heads_up` is set, so no extra FULL model call
+follows a landed local answer.
 
 Every probe drives the REAL Strands loop with the REAL `ReplyGuard` and the registry's budgets
 and terminal set, counting model calls (the cost bounded); the model is scripted."""

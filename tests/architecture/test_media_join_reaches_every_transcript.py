@@ -249,8 +249,8 @@ def _discovered_readers(root: pathlib.Path | None = None) -> dict[str, set[str]]
 
 
 #: Every module that reads transcript rows for a model, with the read that makes it one;
-#: DERIVED-CHECKED to equal the discovered set minus `_NOT_A_BUILDER`. Its `path=` label is guarded
-#: nowhere else: a copy-pasted `path="tag"` would merge histograms whose buckets differ 100x.
+#: DERIVED-CHECKED to equal the discovered set minus `_NOT_A_BUILDER`. `path=` is guarded nowhere
+#: else: a reused label mixes tag and backfill observations in each histogram, hiding saturation.
 PATHS = {
     "nora/engagement/context.py": "tag",
     "nora/app/fire.py": "fire",

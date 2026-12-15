@@ -11,9 +11,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-// The portal's map of itself: six places for the circle, four for Nora. A phone's
-// bottom bar holds five cells (MOBILE_NAV_MAX; docs/design/appearance/README.md §7):
-// four places plus More, a sheet of the rest. A sixth would crowd 320px labels.
+// The portal's map: six places for the circle, four for Nora. A phone's bar holds five flat cells,
+// no raised centre button (MOBILE_NAV_MAX): four places plus More, a sheet of the rest. A sixth
+// would crowd 320px labels, so a new destination starts under More.
 export interface NavItem {
   key:
     | "today"

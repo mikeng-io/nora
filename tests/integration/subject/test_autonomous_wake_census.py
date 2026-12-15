@@ -1,8 +1,9 @@
 """Closed-lifecycle wake census controls for the autonomous journey.
 
 Each drives the REAL `autonomous_journey` entry over REAL wake rows written at an arranged
-instant: deterministic timing, never a model decision. A wake recorded after the last planned
-wait must invalidate the run. `prepare_effect_reads` runs DDL, so each case owns its database."""
+instant: deterministic timing, never a model decision. A wake after the last planned wait and
+before the owned shutdown completes invalidates the run. `prepare_effect_reads` runs DDL: a
+database per case."""
 
 from __future__ import annotations
 

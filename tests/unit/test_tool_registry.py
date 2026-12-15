@@ -96,9 +96,9 @@ def _surface(registry: ToolRegistry, *, defer: bool):
 
 @pytest.mark.parametrize("defer", [False, True])
 def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
-    """`[computer] enabled = false` (the shipped default) builds the registry with no runtime, so no
-    turn's tools, shelf or catalogue carries a computer tool (it could only answer `unavailable`).
-    Wired, all four are offered (deferred: on the shelf and in the catalogue)."""
+    """`[computer] enabled = false` (the shipped default) wires no runtime, so no turn carries a
+    computer tool. Fully wired, `COMPUTER_TOOLS` are offered (deferred: shelf and catalogue);
+    without a browser manager the browser verbs are withheld."""
     def catalogued(surface) -> set[str]:
         # `- name — ...` for a shelved tool, `* name — ...` for a resident one.
         return {m.group(1) for line in surface.catalogue.splitlines()
@@ -166,9 +166,9 @@ def test_the_registry_exposes_every_declared_tool():
         "place_read",
         "place_list",
         "location_read",
-        # the coordinate -> street-address fetch surface. `location_read` carries no address, so
-        # this is the ONLY tool that resolves one, and routes are screened against what it
-        # disclosed. the derived-presence history tool (where someone HAS BEEN).
+        # `location_query` reads derived location history (where someone HAS BEEN). `place_read`,
+        # not it, resolves coordinates to street addresses, and routes are screened against what
+        # that disclosed.
         "location_query",
         # the Tier 4 forecast behind location_query's own guard.
         "routine_read",
@@ -334,12 +334,12 @@ def test_budgets_match_todays_table():
         "place_read": 4,
         # 1 like member_list: a fixed per-room list, same answer if called twice.
         "place_list": 1,
-        # 8, sized by the QUESTION, not the cost: naming a spot takes location_read -> place_read,
-        # so a two-person answer is four calls. Each can block on the live refresh (~8-10s): ~80s of
-        # location_read against a 120s wall-clock; `[llm.budgets]` is the lever if a turn times out.
+        # 8, sized by the QUESTION: naming a spot takes location_read -> place_read, so two people
+        # is four calls. Each location_read can block ~8-10s on the live refresh, ~80s for eight,
+        # against a 120s wall-clock; `[llm.budgets]` is the lever.
         "location_read": 8,
-        # 4, like `transit_read`/`place_read`: cheap local SELECTs, no network, so the currency is
-        # the model round trip; one question can legitimately walk day -> places.
+        # 8: cheap local SELECTs with no network, so the currency is the model round trip, and eight
+        # reads let one turn explore a day and its places.
         "location_query": 8,
         # declared like location_query (same store, same guard).
         "routine_read": 8,
@@ -470,8 +470,8 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
         retry=factory.build_retry_policy(timeout_seconds=30.0),
     )
     # The registry BUILDS exactly its native tools: `tool_names` excludes plugin-provided `skills`
-    # (no `skills_dir`), and `tool_load` is declared but not handed over (`build` never defers). The
-    # Dreamer path: tag-only and worker-only tools never reach it.
+    # (no `skills_dir`); `tool_load` is offered only for a nonempty shelf and `build` never defers.
+    # The Dreamer path: tag-only and worker-only tools never reach it.
     assert set(agent.tool_names) == (
         set(ToolRegistry().tool_names())
         - {LOADER_TOOL, *SUBAGENT_TOOLS, *VIDEO_TOOLS, *WORKER_ONLY_TOOLS, "member_update"}
@@ -761,9 +761,9 @@ def test_build_includes_only_the_allowed_mcp_servers_tools():
 
 
 def test_a_budget_override_moves_exactly_the_named_tool():
-    """The number lives with the tool and nowhere else: `[llm.budgets]` keeps that, since the table
-    states every default beside its tool, config states a delta and `budgets()` is the one resolver.
-    Moving `reply_send` alone into config.toml would split fifteen-in-code from one-in-config."""
+    """The number lives with the tool: `[llm.budgets]` states a delta and `budgets()` resolves
+    it, so the advertised cap derives from the resolved value and an override cannot leave the
+    schema's guidance stale."""
     default = ToolRegistry().budgets()
     overridden = ToolRegistry(budget_overrides={"message_send": 9}).budgets()
 
@@ -846,9 +846,9 @@ READ_ONLY = frozenset({"document_list",
     # agent and nothing else — no store, no room, nothing outside the turn.
     "tool_load",
     "clock_read", "math_run", "transit_read", "route_search", "location_read", "place_read",
-    # `location_query` reads the derived substrate: a read everywhere (SELECT-only),
-    # Dreamer-ELIGIBLE but not granted to a Dreamer. A read verb that forgets the flag turns the
-    # classification test red by name, so it is pinned here like every other read.
+    # `location_query` reads only the derived store (SELECT-only): a read everywhere,
+    # Dreamer-ELIGIBLE but not granted; `place_read` above resolves coordinates without writing. A
+    # read verb missing the flag turns the classification test red by name.
     "location_query",
     # `routine_read` reads the same substrate through the same
     # guard; a read everywhere, room-roster-scoped, not granted to a Dreamer.

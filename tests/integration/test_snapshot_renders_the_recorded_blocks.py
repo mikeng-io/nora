@@ -1,4 +1,5 @@
-"""The snapshot gate: a tag turn's blocks rendered from a snapshot equal the blocks it was handed.
+"""The snapshot gate: a restored tag turn's blocks equal those it was handed, except `MEMORY_BLOCKS`
+and `LIVE_BLOCKS`.
 
 The production assembler renders the tagging line at T on a seeded source. After the SOURCE MOVES
 ON a render from it must differ (positive control); from a `sandbox_as_of` T it must not."""
@@ -36,8 +37,8 @@ ROOM_ENTITY = pointer_id("nora", "room", "g1")
 UNIT_ENTITY = "nora:unit:nora"
 
 #: Blocks that must be COMPARED, not merely allowed to match, or a restore rendering none would pass
-#: on an empty comparison. The named presentations are the graph's Standing and profile accounts
-#: (what `notes`, `standing`, `culture` and `unit_culture` became).
+#: on an empty comparison: the Standing and profile presentations that replace `notes`, `standing`,
+#: `culture` and `unit_culture` (docs/design/cognition/context.md).
 MUST_COMPARE = {
     "transcript", "standing", "profiles",
 }
@@ -81,7 +82,7 @@ async def _clock(engine: Any) -> datetime:
 
 
 async def _graph_knowledge(engine: Any) -> SqlCognitiveGraph:
-    """The room's knowledge as graph rows, reached by a `called` pass from its room anchor."""
+    """The called pass's Standing and profile rows in the graph, reached from its room anchor."""
     graph = SqlCognitiveGraph(engine)
     unit = "nora"
 

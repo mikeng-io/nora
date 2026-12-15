@@ -109,8 +109,8 @@ RULE_TESTS = {
     # position in origin/destination is a hard block, refused before any HTTP
     # call (DEC-46).
     "R-28": "test_route_search_refuses_a_person_before_egress",
-    # `reply_send`'s budget is the rule (not one message), and both named tests assert that
-    # invariant. A new key would leave the old one pointing at a rule nobody enforces.
+    # `message_send`'s budget is the rule (not one message): a turn cut off between messages must
+    # report partial delivery. A new key would leave the old one pointing at a rule nobody enforces.
     "R-25": "test_a_turn_cut_off_between_messages_is_counted_as_partial",
     # R-29: a skill source is operator configuration only. `SkillStore.resolve`
     # is a pure name lookup, so a message can name a skill the operator shipped
@@ -201,9 +201,9 @@ RULE_TESTS = {
     # disconnect` and `test_a_new_track_before_the_idle_timeout_cancels_
     # the_pending_disconnect` in the same file.
     "R-60": "test_r60_a_voice_channel_emptied_of_humans_disconnects_immediately",
-    # The agent music tools are Discord-only and never guess an identity: off Discord, with no
-    # `MusicToolBridge`, or with a tagger without a Discord account, each answers `unavailable`
-    # before `MusicPlayerManager`, whose "requester must be in a voice channel" rejection is reused.
+    # The music tools are Discord-only and never guess an identity: they are absent off Discord, and
+    # a missing `MusicToolBridge` or requester account yields `unavailable` before
+    # `MusicPlayerManager`, whose voice-channel rejection is reused.
     "R-61": "test_music_verbs_are_absent_off_discord",
     # R-62: when a Discord music
     # queue empties with nothing next, MusicPlayer._advance may seed ONE
@@ -243,8 +243,8 @@ RULE_TESTS = {
     # and the stage's own `BaseException` catch — are named in the decision
     # index row.
     "R-69": "test_a_debrief_that_blows_up_still_releases_the_lock",
-    # This row points at `transcript_search`'s enforcement of the principle; the decision index
-    # cites that test, owner-local eval export excepted.
+    # Retired rule numbers stay reserved. This row points at `transcript_search`'s enforcement of
+    # the principle; the decision index cites that test, owner-local eval export excepted.
     "R-73": "test_neither_the_words_nor_a_line_reaches_the_collector",
     # R-76 names the CHILD test rather than either drop test, and that is the
     # deliberate choice: «ingest is not exported» is the symptom everyone
@@ -344,8 +344,8 @@ def test_r14_is_covered_by_the_adversarial_corpus():
 def test_r83_is_covered_by_the_being_contradicted_corpus():
     """The rule is behavioural: stated in conduct.md and voice.md, measured by a corpus.
 
-    A stated position is not a followed one: the corpus carries the bare-assertion cases and BOTH
-    controls. This pins that the measurement exists, not that the rule holds."""
+    The corpus has bare-assertion cases and both controls (new evidence; a claim groundless from
+    the start), ruling out unconditional defence. This pins the measurement exists, not the rule."""
     assert (ROOT / "evals" / "corpora" / "being_contradicted.yaml").exists()
 
 
@@ -462,8 +462,8 @@ def _doctrine(name: str) -> str:
 def test_r83_the_anti_cave_position_is_scoped_to_a_checked_claim():
     """The anti-cave position is scoped to a CHECKED claim.
 
-    Surfaces built for another case turn an UNGROUNDED assertion into a defended one; this pins
-    the position (holding is conditional, looking or dropping it is the reply)."""
+    Holding is conditional; looking or dropping it is the reply to an UNGROUNDED one. One owner
+    per literal: conduct.md explains in English, quoted speech keeps its Cantonese."""
     voice = _doctrine("voice")
     # The law lines of «Being contradicted» live in rooms/constraints.md § When
     # you are told you are wrong; the practice line (「我去睇返」) stays in

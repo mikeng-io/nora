@@ -70,7 +70,8 @@ async def test_a_reply_written_with_emphasis_goes_out_styled_not_asterisked(
 
 
 async def test_a_reply_naming_someone_here_goes_out_as_a_real_mention(harness_factory):
-    """`@Grant` is prose (`reply_send` has no mentions parameter); the composer makes a real range.
+    """`@Grant` is prose (`message_send` has no mentions parameter); the composer makes a real
+    range.
 
     She should be able to say she does not know and then ASK the person who does."""
     h = await harness_factory(
@@ -123,7 +124,7 @@ async def test_a_name_that_is_not_in_this_room_is_never_tagged(harness_factory):
 
 
 async def test_a_turn_can_send_more_than_one_message(harness_factory):
-    """The mechanism end to end: `reply_send`'s budget is 3 and `tool_choice` relaxes to `auto`
+    """The mechanism end to end: `message_send`'s budget is 3 and `tool_choice` relaxes to `auto`
     after the first send, so a turn CAN answer in parts; the doctrine decides whether it should."""
     h = await harness_factory(
         script=[ScriptedTurn(

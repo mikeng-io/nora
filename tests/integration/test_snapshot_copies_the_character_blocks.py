@@ -1,4 +1,5 @@
-"""A restore copies the account claims the profiles render, each as of the instant.
+"""A restore copies the unit, self and listed-person account claims the profiles render
+(docs/design/cognition/context.md), each as of the instant.
 
 Copying only the room's rows would grade a prompt missing the account change. The source also
 holds what must not render: a later claim, an unlisted person, the same person in another unit."""

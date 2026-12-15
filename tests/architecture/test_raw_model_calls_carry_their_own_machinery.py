@@ -1,9 +1,9 @@
 """Every raw `chat.completions.create` carries what the SDK path gets for free.
 
-The lesson check and vision read call the model without Strands (no loop needed), so each must carry
-`RetryPolicy`, bounded turns and tokens, a `MaxTokensReachedException` on cut-off and `gen_ai.*`
-usage: without them a 429 is a silent `no_go`, a truncated body reaches a JSON parser (an ERROR
-reported as a PASS) and cost is invisible. Call sites are DISCOVERED, then required or exempted."""
+Calls that skip Strands need a timeout, a cut-off check and token usage: without them a slow call
+hangs, a truncated body reaches a JSON parser (an ERROR reported as a PASS) and cost is
+invisible. Call sites are DISCOVERED, then checked for their required facets or exempted with a
+reason."""
 
 from __future__ import annotations
 
@@ -252,9 +252,9 @@ def test_a_raw_call_bounds_itself(rel: str) -> None:
     "rel", sorted(r for r, facets in REQUIRED.items() if "finish_reason" in facets),
 )
 def test_a_raw_call_reads_finish_reason(rel: str) -> None:
-    """A raw completion does not raise on a cut-off as Strands' `MaxTokensReachedException` does:
-    it returns `finish_reason="length"` and a truncated body, an ERROR reported as a PASS. This
-    checks presence, not value: a hardcoded `"stop"` passes; a per-client unit test pins it."""
+    """A raw completion does not raise on a cut-off: `finish_reason="length"` can leave valid but
+    incomplete JSON that a parser accepts. A presence check only; a per-client unit test pins the
+    value."""
     for fn in _enclosing_functions_with_raw_calls()[rel]:
         assert _on_the_call_path(rel, fn, "finish_reason"), (
             f"{rel}::{fn.name} never reads `finish_reason`, so a truncated "

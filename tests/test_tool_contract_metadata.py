@@ -154,8 +154,8 @@ def test_not_applied_is_not_a_declarable_side_effect_state() -> None:
 
 
 def test_reply_send_declares_the_r2_latch_policy() -> None:
-    """The harness's first pinned example: the latch counts ATTEMPTS, not successes, and v2 has
-    no auto-retry, so a `reply_send` that times out may already have put messages in the room."""
+    """The latch counts ATTEMPTS, not successes: an interrupted `message_send` may already have
+    delivered, so automatic retry is unsafe."""
     spec = NATIVE_TOOLS["message_send"]
     assert spec.side_effect_state == "unknown"
     assert spec.idempotency == "non_idempotent"
@@ -194,7 +194,7 @@ def test_a_read_only_tool_never_declares_a_side_effect() -> None:
 
 
 def test_no_act_verb_claims_it_changes_nothing() -> None:
-    """An act verb declaring `none` would say an interrupted `room_send` wrote nothing.
+    """An act verb declaring `none` would say an interrupted `message_send` wrote nothing.
 
     `skills` is excluded as `plugin=True` (not built here), taking the fail-closed `unknown`."""
     acts = {n for n, s in NATIVE_TOOLS.items() if not s.read_only and not s.plugin}

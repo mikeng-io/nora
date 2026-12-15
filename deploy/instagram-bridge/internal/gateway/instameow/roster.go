@@ -8,7 +8,7 @@ package instameow
 // `sender_fbid` and an @-mention carry. `igid` is `User.ID`, the PUBLIC id that
 // `GetProfile` and the story read take; it is NOT a messaging address.
 
-// Neither id derives from the other (live fbids were 15 and 17 digits), so the
+// Neither id derives from the other and their shapes overlap (both can be long decimals), so the
 // wire carries both, named, and nothing downstream guesses which space a number is from.
 
 // `Users[]` DOES NOT INCLUDE SELF (measured on the live room): the viewer sits in

@@ -58,8 +58,8 @@ from nora.testing import (
 )
 
 #: The one person `_IDENTITY_TOML` maps: the `+852111` sender resolves to this REAL production id,
-#: so `--seed-production` reads its card. The eval `Circle`'s roster is exactly this, so the room is
-#: a verified subset and the disclosure gate PERMITS `location_read`/`place_list`.
+#: which the eval `Circle`'s roster also holds, so the disclosure subset check passes and
+#: `location_read`/`place_list` are PERMITTED.
 _EVAL_PERSON_ID = "miles_novak"
 
 #: The unit `nora.policy.permissive_policy()` resolves EVERY conversation
@@ -281,8 +281,8 @@ def build_eval_tool_registry(
 ) -> ToolRegistry:
     """A `ToolRegistry` with the canned eval backends (`BACKED_TOOLS`), so no fallback noise.
 
-    Presence tools clear the subset gate because the eval roster is the one eval person; without
-    the harness's `notes` store `note_read`/`note_search` answer `unavailable`."""
+    Presence tools clear the subset gate (the roster is the eval person). Observations are wired;
+    route and transit are cast, the registry wanting concrete clients."""
     extra: dict[str, Any] = {}
     if clock is not None:
         extra["clock"] = clock
@@ -303,10 +303,10 @@ def build_eval_tool_registry(
 
 @dataclass(frozen=True)
 class ProductionSeed:
-    """Read-only production-context snapshot an eval can start from.
+    """Read-only production-context snapshot (transcript, `standing`, `notes`).
 
-    `run_case(..., live=True, seed=...)` injects REAL production context (transcript, `standing`,
-    `notes` under `_EVAL_UNIT`) into the fake stores, so writes stay in the fakes."""
+    `run_case(..., seed=...)` copies only the transcript rows into the fake record store: a fixed
+    snapshot gives repeatable input, though live model responses vary."""
 
     recents: tuple[TranscriptRow, ...] = ()
     standing: Standing | None = None
@@ -318,8 +318,8 @@ async def build_production_seed(
 ) -> ProductionSeed:
     """Read a production-shaped snapshot (transcript, standing, notes) from the REAL stores.
 
-    The one place the eval path reads live stores (read-only), injected into FAKE stores. Rows
-    come from EVERY conversation, remapped to the eval room; a missing env raises."""
+    The one place the eval path reads live stores (read-only). Rows come from EVERY conversation;
+    the harness assigns the eval room. A missing env raises."""
 
     database_url = os.environ.get(cfg.store.database_url_env, "")
     if not database_url:

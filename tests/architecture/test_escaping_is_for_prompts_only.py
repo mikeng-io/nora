@@ -1,9 +1,8 @@
 """`escape` may be switched off only where the destination is not a prompt.
 
-`render_rows` escapes every accessor's output because its lines sit inside an XML block; one caller
-posts the shadow mirror to an operator's Discord review channel, where escaping is damage (`&amp;`).
-So `markup=False` must be bounded: the scan finds, never lists, who turns it off. It turns off only
-XML legality: `one_line` and `speaker_label`'s delimiter strip run under both settings."""
+`render_rows` escapes accessor output for XML blocks; the scan finds, never lists, who turns it
+off (the operator's Discord shadow mirror). Operator lines can also be forged, so row collapse
+and speaker-delimiter stripping (`one_line`, `speaker_label`) always run."""
 
 from __future__ import annotations
 

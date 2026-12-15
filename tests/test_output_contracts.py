@@ -1,8 +1,9 @@
 """The three-state result is a VALIDATED contract, in three layers.
 
 The vocabulary is pinned by value (none is added silently); declarations are read off the SOURCE
-since `output_contract=None` (NOT VALIDATED) is byte-identical once built; and `adapt()` replaces
-a malformed result with an `unavailable`. Whether a `refused` was a real veto is left to authors."""
+since an omitted contract and an explicit `None` (NOT VALIDATED) are identical once built; and
+`adapt()` replaces a malformed result with `unavailable`. Whether a `refused` was a real veto is
+left to authors."""
 
 import ast
 import logging
@@ -225,7 +226,7 @@ def test_the_structural_reader_sees_the_whole_built_table() -> None:
 def test_every_dict_returning_tool_declares_an_output_contract(tool: str) -> None:
     """Every tool returning the status axis declares a contract, action verbs included.
 
-    Derived from the RETURN TYPE: `source_tier` misses `room_send` and the events family."""
+    Derived from the RETURN TYPE: `source_tier` misses `message_send` and the events family."""
     assert NATIVE_TOOLS[tool].output_contract is not None, (
         f"{tool} returns a dict to the model and declares no output contract"
     )
@@ -245,7 +246,8 @@ def test_a_declared_contract_names_one_this_module_can_validate(tool: str) -> No
 
 
 def test_only_a_shaped_result_declares_a_contract() -> None:
-    """The other direction: `clock_read` (string) and `reply_send` (bool) have nothing to validate.
+    """The other direction: `clock_read` returns a string; it and plugin tools have no object to
+    validate.
 
     A `three_state` declaration on one would fail every success closed."""
     unshaped = {n for n, ret in BUILT.items() if ret != "dict"}
@@ -401,7 +403,7 @@ async def test_a_result_that_fails_its_contract_is_replaced(
 
 
 async def test_a_tool_declaring_no_contract_is_not_validated() -> None:
-    """`None` means NOT VALIDATED at runtime too: `reply_send` and `clock_read` must not break.
+    """`None` means NOT VALIDATED at runtime too: the value passes through unchanged.
 
     Asserted with a value that WOULD fail `three_state`, so no wrapper passes by luck."""
     tool = adapt(_adapted(None, True))

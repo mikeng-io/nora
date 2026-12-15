@@ -73,8 +73,9 @@ async def test_one_runner_drives_both(
 async def test_an_unreachable_model_is_an_error_and_never_a_verdict(
     entry, clean_pg_url, pg_template, tmp_path, monkeypatch,
 ) -> None:
-    """ERROR is never PASS on BOTH entry points: both empty outcomes look like a correct refusal,
-    so without this rule the suite would score behaviour that never happened."""
+    """ERROR is never PASS on BOTH entry points: an unreachable model yields ERROR for either
+    expectation, expected silence included, or the suite would score behaviour that never
+    happened."""
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
     result = await _driven(entry, clean_pg_url, pg_template, tmp_path)
     data = EvaluationData(

@@ -1,12 +1,13 @@
 """A store method with no production caller is pinned here, with a reason.
 
 A green contract suite shows a verb WORKS, not that it is USED; a method only its own test calls
-passes the doer's gate. Wiring a pinned method forces its row OUT. An inventory, not a to-do:
-several methods SHOULD NOT be wired, and the NEXT unwired one gets classified."""
+passes the doer's gate. Wiring a pinned method forces its row OUT. Operator-only methods stay
+outside the daemon, their `scripts/`/`evals/` callers checked separately; the NEXT unwired one
+gets classified."""
 
-# Callers are PARSED `ast.Call`s on a NAME-BOUND receiver: prose in a docstring must not vouch for a
-# method, nor `(await conn.execute(stmt)).all()` certify `.all`. A NAMESAKE is UNCHECKED, never
-# clean: `_AMBIGUOUS`, DERIVED each run. Protocol/ABC declarations are the store's own interface.
+# Parsed uses on a NAME-BOUND receiver: a method needs `ast.Call`, a property also a bare load, so
+# prose or `(await conn.execute(stmt)).all()` cannot vouch. A NAMESAKE is UNCHECKED (`_AMBIGUOUS`,
+# DERIVED each run). Protocol/ABC declarations are the store's interface.
 
 # STILL NOT SEEN: a THIRD-PARTY namesake (`count`: `sa.func.count()`; `close`: a client's) reads
 # `ok`, since only classes under `nora/` are scanned; add the name to `_AMBIGUOUS` by hand. Dynamic

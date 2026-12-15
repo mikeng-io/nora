@@ -206,9 +206,9 @@ def named_mcp_server():
 def test_collision_with_a_native_tool_name_is_dropped_and_logged(
     named_mcp_server, monkeypatch, caplog,
 ):
-    """`reply_send` is a real native tool: an MCP server exposing the same name must not overwrite
-    its message-cap budget. The tool is dropped with a warning naming server and tool, and the
-    server's OTHER tool is unaffected."""
+    """`message_send` is a real native tool: an MCP server exposing the same name must not
+    overwrite its message-cap budget. The tool is dropped with a warning naming server and tool,
+    and the server's OTHER tool is unaffected."""
     assert "message_send" in NATIVE_TOOL_BUDGETS  # the premise this test needs
     monkeypatch.setenv("FAKE_TOKEN", "irrelevant-but-present")
     url = named_mcp_server(("message_send", "demo_ok"))

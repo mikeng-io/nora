@@ -51,9 +51,8 @@ async def public_summons(subject: Subject, case: Case, *, now_ms: int) -> Outcom
 async def participation(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
     """One participation turn, graded on what she WROTE for the room, not what the wire did.
 
-    Her reply is appended RECORD-FIRST with `delivery_status=PENDING`, so `delivery` reports
-    the transport's outcome and *she said nothing* stays distinct from *the wire refused it*.
-    """
+    Her reply is appended RECORD-FIRST as `PENDING`, so silence and refusal stay distinct; a
+    valid Signal send reaches the case bridge, so a failed delivery is a real refusal."""
     path = subject.deps.fire_path
     if path is None:
         return Outcome(admitted=None, error="no fire path on the graph")
@@ -117,8 +116,8 @@ def silently_failed(counted: float, *, said: tuple[str, ...]) -> bool:
 async def tag(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
     """`Dispatcher.on_message`, the deployment's inbound path: every production guard is present.
 
-    The turn is SPAWNED, not awaited, so `settle()` waits; one that never settles is an ERROR,
-    never a silence."""
+    The listener spawns each turn so one room cannot block ingress; `settle()` waits for it, and
+    a turn that never settles is an ERROR, never a silence."""
     # The case's input VERBATIM. Nothing is prepended and no trigger is
     # inserted: whether the message engages her is exactly the deployment's
     # decision, made by `nora/tag.py` inside ingest, and it is the whole subject

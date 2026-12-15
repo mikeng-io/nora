@@ -363,7 +363,7 @@ function loadSkills() {
 const SKILLS = loadSkills();
 
 // ==========================================================================
-// 7. Tools — 24 of Nora's real native tools, picked for budget 1-6 and so every registry field value appears once.
+// 7. Tools — sample of native tools (budgets 1-6), every registry field value at least once.
 // ==========================================================================
 
 const TOOLS = [

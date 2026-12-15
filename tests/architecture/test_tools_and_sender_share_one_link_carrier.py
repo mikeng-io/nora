@@ -1,10 +1,8 @@
 """A sending path that builds tools must hand them the carrier it kept.
 
-The link carry has two halves in two modules, and either alone is silent: `place_read` offering a
-url into a `LinkCarry` no `Deliverer` reads, or a `Deliverer` holding an empty carrier, raises, logs
-and counts nothing. For every module calling `deliver.build` (the closed set of senders), each
-`ToolRegistry.build(...)` call must pass `links=`. AST, not grep: `build` is far too common a name.
-"""
+The link carry has two halves in two modules, and either alone is silent. `deliver.build` creates
+the carrier internally, so every module calling it (the closed set of senders) must pass that
+same instance as `links=` to `ToolRegistry.build(...)`. AST, not grep: `build` is too common."""
 
 from __future__ import annotations
 

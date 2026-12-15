@@ -217,9 +217,9 @@ async def test_every_tool_leaves_exactly_one_line_naming_itself(wiring):
 
 
 async def test_no_math_run_line_carries_the_expression_the_model_wrote(wiring):
-    """`_log_call` takes COUNTS and statuses, never the model's own argument.
-
-    A phone number can ride in `math_run` (`+85290000101 + 0`), and nothing scans the log."""
+    """`_log_call` takes COUNTS and statuses, never the model's argument: a phone number can ride
+    in `math_run` and nothing scans the log. The traced result, not the log, carries an
+    expression that passes the identifier screen."""
     await _call(wiring["tools"]["math_run"], expression="+85290000101 + 0")
     await _call(wiring["tools"]["math_run"], expression="1485/7")
     lines = [record for record in _tool_lines(wiring["log"])

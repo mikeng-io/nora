@@ -1,8 +1,8 @@
 """No live writer projects the legacy memory index.
 
-The projector stays while the legacy tables do (replay, recovery and deletion custody use it); what
-left is the production write-through. The scan resolves imports (aliases, local, qualified), not
-words; its positive controls prove the scanner and that only `memory_index.py` writes the tables."""
+The projector stays while the legacy tables do (replay, recovery, deletion custody); only the
+production write-through left. The scan resolves imports, not words; positive controls establish
+detection and the write scan rejects every writer outside `memory_index.py`."""
 
 from __future__ import annotations
 

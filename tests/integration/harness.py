@@ -307,8 +307,8 @@ async def build_handler(
 ) -> Harness:
     """Assemble real pipelines wired to a tmp db, a tmp COPY of the real doctrine dir and fakes.
 
-    `register` gets each finished `Harness` (restart chains included) for teardown. `script` is a
-    fake runner, `ScriptedTurn`s or `None`, so `LiveAgentRunner` is unreachable here."""
+    `register`, if given, gets each finished `Harness` for teardown. `script` is a fake runner or
+    `ScriptedTurn`s; `None` becomes an empty fake, so `LiveAgentRunner` is unreachable."""
     identity_toml = identity_toml or _DEFAULT_IDENTITY_TOML
     persons_path = tmp_path / "identity.toml"
     persons_path.write_text(identity_toml)

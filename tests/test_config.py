@@ -880,8 +880,8 @@ def test_the_dreamer_directory_resolves_against_the_config_file(toml_path):
 def test_a_config_written_before_the_dreamer_section_existed_still_loads(toml_path):
     """A config written before the `[dreamer]` section existed still loads.
 
-    `extra="forbid"` means a NEW required section breaks every older file, so it is optional and
-    fully defaulted (like `[route]`/`[presence]`/`[language]`), nested budget tables included."""
+    The section is optional and fully defaulted (like `[route]`/`[presence]`/`[language]`),
+    nested budget tables included, so configurations omitting it still load."""
     text = toml_path.read_text()
     start = text.index("\n[dreamer]")
     end = _section_end(text, start)

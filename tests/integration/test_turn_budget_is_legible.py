@@ -1,7 +1,8 @@
 """A turn that ran out of budget is never reported as one that chose not to speak.
 
-Strands ends a capped turn by yielding `stop_reason="limit_total_tokens"` and RETURNING, so
-unless it is read the turn looks like declining `reply_send`."""
+Strands ends a capped turn by yielding that limit's own stop reason (`limit_total_tokens`,
+`limit_turns`) and RETURNING, so unless read it looks like declining `message_send`. The fake
+checks scripted spend against the real limits in Strands' priority order."""
 
 from nora.engagement.pipeline import _EXHAUSTED_FALLBACK
 from nora.testing import ScriptedTurn, group_event
@@ -19,7 +20,7 @@ _PER_CYCLE = 1_024_000 // 20
 
 
 def _spent_the_budget_without_replying():
-    """A cycle that burns the whole token budget on tool calls and never reaches `reply_send`."""
+    """A cycle that burns the whole token budget on tools and never reaches `message_send`."""
     # It has to CALL something: caps are checked at the top of a cycle and another cycle needs a
     # `tool_use`, so a one-shot answer never trips a limit.
     return [

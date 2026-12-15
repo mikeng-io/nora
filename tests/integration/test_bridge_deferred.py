@@ -1,7 +1,8 @@
-"""The deferred-effect seam, driven through the production handoff (`StreamProducer.enqueue` →
+"""The deferred-effect seam through the production handoff (`StreamProducer.enqueue` →
 `StreamReader._register` → `WorkRunner._execute`) against REAL Postgres + Redis.
 
-A deferred stimulus re-checks current policy; a mid-commit kill resumes from the snapshot."""
+A committed event with no handoff snapshot, or a retired work kind, ends `failed_retained`: never
+re-admitted, dropped or run as something else."""
 
 import asyncio
 import contextlib

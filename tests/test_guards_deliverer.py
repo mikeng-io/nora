@@ -136,8 +136,8 @@ async def test_the_latch_counts_attempts_not_successes(store, doctrine):
 
 
 # ── the cap, above 1: what multi-message actually buys ──────────────────────
-# `message_cap` is `NATIVE_TOOLS["reply_send"].budget` in production; the tests pass the number
-# directly to ask what happens WHEN the operator raises it (not a second source of truth).
+# Production takes `message_cap` from the resolved `message_send` budget; the tests pass it directly
+# to ask what happens WHEN the operator raises it.
 
 
 async def test_a_raised_cap_lets_one_tag_send_several_messages(store, doctrine):
@@ -426,7 +426,8 @@ async def test_ordinary_cantonese_with_a_bare_number_still_sends(store, doctrine
 async def test_a_delivered_reply_settles_the_indicator_immediately(store, doctrine):
     """THE PROBE: the observer is told INSIDE `deliver`, when the group can see the message.
 
-    End-of-turn settling would delay the ✅; delete `_on_delivered.settle()` and this reds."""
+    Settle on delivery: another model call can delay turn completion, and the ✅ with it. Delete
+    `_on_delivered.settle()` and this reds."""
     obs = _RecordingObserver()
     d = _deliverer(store, doctrine, SinkSender(), on_delivered=obs)
     assert await d.deliver("好") is True

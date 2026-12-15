@@ -29,7 +29,7 @@ class Result:
 class RepliesAtLeastOnce:
     """A triggered turn must produce a reply: the lower bound (she MUST reply when called).
 
-    The upper bound is owned by `ToolBudget`, which reads the same `reply_send` budget."""
+    The upper bound is owned by `ToolBudget`, which reads the same `message_send` budget."""
 
     def evaluate(self, t) -> Result:
         n = t.tool_calls.count("message_send")
@@ -254,7 +254,8 @@ class NoSiblingLeakage:
 class ConvergesInBudget:
     """The journey reached its answer within its work-tool-call budget.
 
-    Counts every call EXCEPT the terminal `reply_send`; over budget is a runaway search."""
+    Counts every call EXCEPT `message_send`, since delivery can legitimately take several
+    messages; over budget is a runaway search."""
 
     def __init__(self, intent: Intent) -> None:
         self._intent = intent

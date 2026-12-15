@@ -126,7 +126,8 @@ async def test_a_disclosed_live_position_may_route_in_a_trusted_room():
 
 
 async def test_an_ordinary_place_name_is_never_screened_by_r57():
-    """A place name no live position disclosed routes normally in BOTH trust states."""
+    """A place name no disclosed position supplied routes normally in BOTH trust states; only an
+    address resolved from this turn's disclosed coordinates enters the screen."""
     for trusted in (False, True):
         _location_read, _place_read, route, client = _tools(location_trusted=trusted)
         out = await _call(route, origin="天水圍站", destination="Yoho Mall")

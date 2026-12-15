@@ -1,7 +1,8 @@
 """A story frame's bytes deleted at their bound (`StoryMediaExpiry`), driven tick by tick against
 Postgres with a `FakeBlobStore` and a movable clock.
 
-«Not before the bound», «once» and «after a restart» are state carried between ticks."""
+«Not before the bound», «once» and «after a restart» are state carried between ticks. Production
+has no per-medium embedding callback, so frames wait for the hard limit."""
 
 from __future__ import annotations
 

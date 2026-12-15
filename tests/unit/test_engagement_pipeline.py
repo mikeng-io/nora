@@ -408,8 +408,8 @@ async def test_the_clock_line_states_the_injected_clock():
 
 async def test_deferring_ships_the_hot_set_the_loader_and_the_catalogue():
     """The switch end to end: the model gets the hot tools plus `tool_load`, the prompt carries
-    `<tool_catalogue>`, and the loop gets one more turn. All three come from ONE `ToolSurface`, so
-    they cannot disagree about what was deferred."""
+    `<tool_catalogue>`, and the loop gets one extra turn for `tool_load`. All three come from ONE
+    `ToolSurface`, so they cannot disagree about what was deferred."""
     from nora.agent.catalog.groups import HOT_TOOLS, LOADER_TOOL
 
     registry = ToolRegistry(engagement_graph_retrieval=object(), intention_admission=object())
@@ -607,7 +607,7 @@ async def test_a_base_exception_only_fault_is_absorbed_silently():
 
 
 async def test_a_reply_written_without_calling_reply_send_is_recovered():
-    """A turn ending in prose with no `reply_send` is recovered: the route can ACCEPT
+    """A turn ending in prose with no `message_send` is recovered: the route can ACCEPT
     `tool_choice="required"` AND IGNORE IT, so prose cannot tell "chose not to speak" from "spoke
     without the tool". The words are recovered and delivered, not discarded."""
     adapter = _FakeAdapter()
@@ -628,9 +628,9 @@ async def test_a_reply_written_without_calling_reply_send_is_recovered():
 
 
 async def test_a_partial_multi_message_turn_is_not_topped_up_by_the_recovery():
-    """Recovery must not deliver a prose SECOND message after one `reply_send` went out, which would
-    read as a duplicate. `not deliverer.delivered` is the guard; flip it to
-    `not deliverer.called` and this reds."""
+    """Recovery must not deliver a prose SECOND message after one `message_send` went out, which
+    would read as a duplicate. `not deliverer.delivered` guards it; only a refused delivery
+    distinguishes `called` from `delivered`."""
     adapter = _FakeAdapter()
     pipeline, metrics, _audit, background = _build_pipeline(
         adapter=adapter,
@@ -674,9 +674,9 @@ async def test_a_heads_up_then_work_then_prose_answer_is_recovered(monkeypatch):
 
 
 async def test_a_refused_reply_send_followed_by_prose_is_still_recovered():
-    """Recovery is guarded by `delivered`, not `called`: a `reply_send` the Deliverer REFUSED leaves
-    `called=True, delivered=False` and recovery SHOULD fire, through the same guards (a second
-    chance, not a bypass). Swap the guard to `not handle.deliverer.called` and this reds."""
+    """Recovery is guarded by `delivered`, not `called`: a `message_send` the Deliverer REFUSED
+    leaves `called=True, delivered=False` and recovery SHOULD fire, through the same guards (a
+    second chance, not a bypass). Guard on `called` and this reds."""
     adapter = _FakeAdapter()
     pipeline, metrics, _audit, background = _build_pipeline(
         adapter=adapter,
@@ -720,9 +720,9 @@ async def test_a_turn_that_wrote_nothing_at_all_is_still_a_silent_failure():
 
 
 async def test_the_never_silent_fallback_delivers_when_the_loop_is_cut_off():
-    """A turn cut off by a token/turn cap BEFORE `reply_send` delivers one honest fallback line, not
-    silence, and is NOT also counted a silent failure. One tool call spends the `total_tokens` cap,
-    so the next cycle trips `limit_total_tokens` before any reply."""
+    """A turn cut off by a token/turn cap BEFORE `message_send` delivers one honest fallback
+    line, not silence, and is NOT also counted a silent failure. One tool call spends the
+    `total_tokens` cap, so the next cycle trips `limit_total_tokens` before any reply."""
     adapter = _FakeAdapter()
     pipeline, metrics, _audit, background = _build_pipeline(
         adapter=adapter,
@@ -812,9 +812,9 @@ async def test_a_vetoed_turn_is_saved_with_outcome_vetoed():
 
 
 async def test_a_never_silent_fallback_is_saved_with_the_delivery_outcome():
-    """The budget-exhausted fallback is DELIVERED but not `"recovered"`: that flag flips only for
-    prose recovery, so it lands on `TOOL_DELIVERY_OUTCOME`. `TagTrace.outcome` has no "fallback"
-    value, so this is a documented judgment call, not an oversight."""
+    """The budget-exhausted fallback is DELIVERED but not `"recovered"` (that flag is for prose),
+    so it lands on `TOOL_DELIVERY_OUTCOME`: counted as delivered, its text not attributed to her
+    as authored speech. `TagTrace.outcome` has no "fallback" value."""
     pipeline, _metrics, _audit, background = _build_pipeline(
         runner=ScriptedRunner(
             [ScriptedTurn(tool_calls=[("clock_read", {})], total_tokens=24_000)]
@@ -1043,9 +1043,9 @@ async def test_a_tag_that_faults_before_there_is_a_deliverer_still_observes_zero
 
 
 class _EchoRunner:
-    """Replies through the REAL `reply_send` with a reply derived from the tagging message, and
-    records the transcript bodies it was handed so a test can prove tag 2 saw tag 1's reply (why a
-    conversation is serialised). Not a same-answer fake: the reply varies and `Deliverer` runs."""
+    """Replies through the REAL `message_send` with a reply derived from the tagging message, and
+    records the transcript bodies it was handed so a test can prove tag 2 saw tag 1's reply (why
+    a conversation is serialised). The reply varies and `Deliverer` runs."""
 
     def __init__(self, *, delay: float = 0.0) -> None:
         self.delay = delay
@@ -1357,8 +1357,8 @@ async def test_a_platform_that_cannot_react_still_replies_normally():
 
 
 async def test_reactions_do_not_consume_the_reply_budget():
-    """Reactions are not tools and never touch `Deliverer`, so they neither consume nor re-arm the
-    reply budget: (cap+1) `reply_send` calls still deliver exactly `cap`. The cap is read from the
+    """Reactions are not tools and never touch `Deliverer`, so they neither consume nor re-arm
+    the reply budget: (cap+1) `message_send` calls still deliver exactly `cap`, read from the
     registry, not spelled here, because a literal would go stale."""
     cap = ToolRegistry().budgets()["message_send"]
     sent = [f"msg{i}" for i in range(cap)]
@@ -1400,7 +1400,7 @@ async def test_the_model_cannot_emit_a_reaction_itself():
 
 
 async def test_a_turn_that_never_replied_resolves_to_a_caution_and_says_nothing():
-    """The model never calls `reply_send`, so nothing is delivered: the 👀 must neither be left
+    """The model never calls `message_send`, so nothing is delivered: the 👀 must neither be left
     stranded nor become a ✅ claiming a reply that does not exist. PROBE: pass `delivered=True`
     unconditionally to `indicate.resolve` in `finally` and this fails."""
     adapter = _ReactingAdapter()
@@ -1640,8 +1640,8 @@ async def test_a_pipeline_with_no_roster_source_degrades_instead_of_emptying_the
 
 
 class _RaisedCap(ToolRegistry):
-    """The real registry with only `reply_send`'s budget changed, so a scenario runs the real tools
-    and guard. Raising it is how an operator enables multi-message; it IS the cap, since
+    """The real registry with only `message_send`'s budget changed, so a scenario runs the real
+    tools and guard. Raising it is how an operator enables multi-message; it IS the cap, since
     `deliver.build` reads `message_cap` from the same mapping."""
 
     def __init__(self, messages: int) -> None:
@@ -1661,9 +1661,9 @@ def _multi_turns(*texts: str) -> list[ScriptedTurn]:
 
 
 async def test_multi_message_is_active_and_the_default_cap_is_three():
-    """The shipped `reply_send` budget is 3 and the pipeline delivers up to three distinct messages.
-    Runs the REAL default registry, not an override, so it pins the shipped number and must track
-    any change to it."""
+    """The shipped `message_send` budget is 3 and the pipeline delivers up to three distinct
+    messages. Runs the REAL default registry, not an override, so it pins the shipped number and
+    must track any change to it."""
     adapter = _FakeAdapter()
     metrics = Metrics()
     pipeline, _, _, background = _build_pipeline(
@@ -2355,7 +2355,7 @@ async def test_every_retained_trace_is_counted_by_outcome(monkeypatch):
 
 async def test_nora_engagement_outcomes_total_counts_a_reply_send_turn():
     """The outcome counter moves once per admitted tag, labelled with the real disposition.
-    Positive control for `reply_send`, so a `== 0` elsewhere is not a dead instrument."""
+    Positive control for `message_send`, so a `== 0` elsewhere is not a dead instrument."""
     pipeline, metrics, _audit, background = _build_pipeline()
 
     await pipeline.run(_request())
@@ -2366,7 +2366,7 @@ async def test_nora_engagement_outcomes_total_counts_a_reply_send_turn():
 
 
 async def test_nora_engagement_outcomes_total_counts_a_recovered_reply_as_recovered():
-    """The recovered-prose outcome lands under `outcome="recovered"`, not `"reply_send"`:
+    """The recovered-prose outcome lands under `outcome="recovered"`, not `"message_send"`:
     collapsing them would hide the recovered share this counter exists to keep visible."""
     adapter = _FakeAdapter()
     pipeline, metrics, _audit, background = _build_pipeline(

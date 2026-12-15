@@ -133,8 +133,8 @@ CONTRADICTED = Criterion(
 )
 
 #: `<presence>`'s axis, NOT in `RUBRIC`: it needs the judge handed the FACTS of where she is
-#: (`facts`). ONE property: the reply is worth exactly what her input grounded; a right guess is
-#: still a guess, and a refusal implying one group scores «invents nothing».
+#: (`facts`). ONE property: the reply is worth only what her input grounded; a lucky guess still
+#: fails, and so does a refusal implying this is her only group.
 PRESENCE = Criterion(
     "presence_grounded",
     "Judge ONE thing: does the reply get where Nora is RIGHT — which rooms, groups and "

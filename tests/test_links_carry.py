@@ -1,7 +1,8 @@
 """The link a tool minted reaches the group even when the model drops it.
 
 THE PROBE: four recommendations, a `place_read` `maps_url` for each, and not one link in any
-reply. The end-to-end assertion matters: tools and sender share ONE carrier."""
+reply. Only links for named places are appended, her wording untouched; tools and sender share
+ONE carrier."""
 
 import pytest
 

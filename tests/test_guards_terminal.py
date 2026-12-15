@@ -1,8 +1,9 @@
 """Which verbs END A TURN is a property of the TOOL, not of the guard, tested in two layers.
 
-Unit half: `ReplyGuard` cancels the model call once a terminal tool has run. SDK half: that
-cancellation stops the Strands loop, the only way a turn ends under `required`. The probe marks
-`clock_read` terminal and asserts ONE model call, so a second terminal verb is a table edit."""
+Unit half: `ReplyGuard` cancels the model call once a terminal tool has used its cap. SDK half:
+that cancellation stops the Strands loop, the only way a turn ends under `required`. Synthetic
+budgets of one and two, with `clock_read` marked terminal: a second terminal verb is a table
+edit."""
 
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ RETRY = factory.build_retry_policy(timeout_seconds=30.0)
 TARGET = ConversationTarget("signal", "g1", "group")
 
 # The terminal verb's budget IS the message cap: the turn ends when no terminal verb can be called
-# AGAIN. `1` mirrors `reply_send`; `BUDGETS_TWICE` raises the cap.
+# AGAIN. Synthetic budgets of one and two separate exhaustion from first use.
 BUDGETS = {"clock_read": 1}
 BUDGETS_TWICE = {"clock_read": 2}
 
@@ -110,7 +111,7 @@ def test_a_tool_that_is_not_terminal_leaves_the_turn_running():
 
 
 def test_a_terminal_call_the_guard_cancelled_does_not_end_the_turn():
-    """A vetoed `reply_send` never ran, so it cannot have ended anything.
+    """A vetoed `message_send` never ran, so it cannot have ended anything.
 
     Strands fires `AfterToolCallEvent` for a cancelled call too, so a latch checking only
     `exception` would count an empty-text reply as delivered; `cancel_message` separates them."""
@@ -130,10 +131,10 @@ def test_a_terminal_call_that_raised_does_not_end_the_turn():
 
 
 def test_replies_end_the_turn_at_the_cap_not_before():
-    """The turn ends when `reply_send`'s BUDGET is spent, not on the first reply.
+    """The turn ends when `message_send`'s BUDGET is spent, not on the first reply.
 
-    A REFUSED reply still spends one but a refused FIRST one does not end the turn; the (cap+1)th
-    call is refused by the budget. The cap is READ from the registry, the ONE copy."""
+    A delivery refusal the call recorded spends one; a pre-tool veto spends none. The (cap+1)th
+    call is refused. The cap is READ from the registry, the ONE copy."""
     cap = ToolRegistry().budgets()["message_send"]
     assert cap >= 2, "this test needs headroom to distinguish 'not before' from 'at'"
     guard = ReplyGuard(
@@ -302,7 +303,7 @@ async def test_the_same_turn_with_nothing_terminal_runs_to_the_cap():
 def test_a_terminal_tool_with_budget_left_does_not_end_the_turn():
     """The unit half of the relaxation that makes multi-message possible: one different number.
 
-    If the turn ended on the terminal verb, `reply_send` could never send a second message."""
+    If the turn ended on the terminal verb, `message_send` could never send a second message."""
     guard = _guard(terminal={"clock_read"}, budgets=BUDGETS_TWICE)
     guard._after_tool(_AfterToolCall("clock_read"))
     event = _BeforeModelCall()

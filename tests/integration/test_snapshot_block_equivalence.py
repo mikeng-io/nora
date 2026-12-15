@@ -50,14 +50,14 @@ def _services(cfg: Any) -> dict[str, Any]:
     """One run's finite world — and NO model response recorded at all."""
     doc = _recording(cfg)._data
     doc["services"]["model"] = []
-    # The peer card and representation reads are gone: `peer_card` and `peer_history` are graph
-    # presentations now, read from Postgres, not Honcho. Only the workspace handshake remains.
+    # Peer card and history are now graph presentations read from Postgres, not Honcho
+    # (docs/design/cognition/context.md), so only the workspace handshake remains.
     doc["services"]["bridge"] = doc["services"]["bridge"][:1]
     return doc
 
 
 async def _graph_seed(engine: Any, unit: str, room: str, *, at_ms: int) -> None:
-    """The room's account and open position as graph rows (rendered as `profile` and `standing`)."""
+    """The room profile and Standing claims of docs/design/cognition/context.md, as graph rows."""
     graph = SqlCognitiveGraph(engine)
     room_entity = f"{unit}:room:signal:{room}"
     old = datetime.fromtimestamp((at_ms - 30 * 24 * 3_600_000) / 1000, tz=UTC)

@@ -23,13 +23,13 @@ from nora.subject import SubjectSpec
 
 ROOT = Path(__file__).resolve().parents[2]
 
-#: Everything a caller may state because it is NOT Nora, pinned both ways: adding a name claims
-#: something stopped being part of her, and a builder with a parameter per caller has each forget a
-#: different thing. `now` is the world reaching her, as a message is.
+#: Everything a caller may state because it is NOT Nora, pinned both ways: adding a name claims it
+#: stopped being part of her, and a parameter per caller has each forget a different thing. `now` is
+#: the world reaching her, as a message is: it decides what is due.
 
 #: `room` keeps cases on separate transcripts: the gate reads the newest 40 rows, the Dreamer the
-#: OLDEST 64, so a shared room grades a case on others' messages. `circle` is the controlled state
-#: of the world around her (a boundary absent, degraded or held).
+#: OLDEST 64, so a shared room grades others' messages and can omit the case's own input. `circle`
+#: is the controlled state of the world around her (a boundary absent, degraded or held).
 
 #: `signal_rpc_url` is the draw-owned `sendReaction` endpoint, so the real `SignalReactor` meets the
 #: outage. `config` is the `config.toml` in force at the case's instant (None: the eval rebuild),

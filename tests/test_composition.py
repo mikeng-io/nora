@@ -358,8 +358,8 @@ async def test_story_expiry_runs_on_custodys_store_once_turned_on(cfg, monkeypat
 async def test_an_enabled_instagram_gets_its_own_roster_even_while_degraded(cfg):
     """ONE ROSTER PER PLATFORM: Instagram's is built even for a DEGRADED adapter.
 
-    Without a roster `member_list` is `unavailable` and `location_read` refuses; a checkpoint
-    clears without a restart, so withholding at startup would stick. The READ fails closed."""
+    Without one `member_list` is `unavailable`, `location_read` refuses and mentions stay plain
+    text; a checkpoint clears without restart. The READ fails closed."""
     from nora.platform.bridge.client import BridgeRoster
     from nora.platform.instagram.roster import InstagramRoster
 

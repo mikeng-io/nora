@@ -1,8 +1,8 @@
 """No single call, and no single tool result, may spend the turn.
 
-The numbers were measured on the live deployment (a 6-call turn of 32-37k tokens, 4,952 input per
-call, `transcript_read(200)` at 6,592 in context): a violation is invisible, a budget too small
-just stops the turn early. Asserted against BOTH config files, since they drift."""
+The per-call ceiling reserves four times the 371-token reference completion. A violation is
+invisible, a budget too small just stops the turn early. Asserted against BOTH config files,
+since they drift."""
 
 from __future__ import annotations
 
@@ -82,9 +82,9 @@ def test_no_single_call_can_spend_the_whole_turn_budget(config_name):
     #    without being so large that one call could swallow the loop budget.
     assert llm["max_tokens"] >= 4 * 371, config_name
 
-    # 4. One `transcript_read` result, the only tool whose size the MODEL picks, cannot be a third
-    # of the turn. The budget RESOLVES through the registry, since `[llm.budgets]` moves it per
-    # deployment; each config is checked against ITS OWN caps.
+    # 4. All permitted `transcript_read` calls together, the only tool whose size the MODEL picks,
+    # stay under a third of the turn. The budget RESOLVES through the registry (`[llm.budgets]`
+    # moves it), so each config is checked against ITS OWN caps.
     effective = ToolRegistry(
         budget_overrides=llm.get("budgets", {})).budgets()["transcript_read"]
     worst_transcript_read = (

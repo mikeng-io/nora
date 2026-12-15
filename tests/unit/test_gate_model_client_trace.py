@@ -162,9 +162,9 @@ async def test_start_raw_model_span_swallows_its_own_failure():
 
 
 async def test_a_broken_tracer_never_costs_a_verdict_already_obtained():
-    """Tracing is never load-bearing: the gate's REAL wiring is proven by breaking the underlying
-    `strands.telemetry.tracer` singleton; the raw-span pair must swallow it. PROBE: remove either
-    `try/except` in `nora.agent.telemetry` and a broken tracer discards a verdict."""
+    """Tracing is never load-bearing: a tracer failure must preserve the verdict, or the caller
+    reports a provider failure. Breaks `strands.telemetry.tracer`; remove either `try/except` in
+    `nora.agent.telemetry` and this reds."""
     import strands.telemetry.tracer as tracer_module
 
     class _BrokenTracer:

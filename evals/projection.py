@@ -746,9 +746,8 @@ async def project(
 ) -> TrialProjection:
     """Project a settled trial, or raise EvidenceError for an invalid measurement.
 
-    The caller records `stimulus.started`/`stimulus.settled` (from its owner-bound read)
-    around the trial; `bind` names span attributes tying an unparented trace to it.
-    """
+    The caller records `stimulus.started` before ingress and settles the same id from its owner's
+    receipt; `bind` names span attributes tying in an unparented trace."""
     # The cursor precedes the trial root; the caller resolves scope and facts.
     window = evidence.since(cursor)
     spans, events = _subject_window(

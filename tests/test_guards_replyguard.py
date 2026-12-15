@@ -16,7 +16,7 @@ def _guard(metrics=None) -> ReplyGuard:
 
 
 def _send(text="hi", **extra) -> dict:
-    """A `reply_send` call as the model emits it: `{"text": ...}` plus an out-of-schema `extra`."""
+    """A `message_send` input `{"text": ...}` plus optional undeclared fields (`extra`)."""
     return {"text": text, **extra}
 
 
@@ -25,7 +25,7 @@ def test_a_first_reply_send_is_allowed():
 
 
 def test_reply_send_past_the_cap_is_cancelled():
-    """The cap is `reply_send`'s budget: calls up to it are allowed, the next is refused and
+    """The cap is `message_send`'s budget: calls up to it are allowed, the next is refused and
     reported as the latch. Derived from BUDGETS so a budget change cannot un-test it."""
     m = Metrics()
     g = _guard(m)
@@ -40,10 +40,9 @@ def test_reply_send_past_the_cap_is_cancelled():
 
 
 def test_room_send_another_conversation_cannot_escape_scope_and_is_counted():
-    """The target holds BY CONSTRUCTION, not by veto: the argument is out-of-schema.
-
-    `reply_send` never reads it (`Deliverer` is bound at construction), so a veto protects
-    nothing. It still reaches this hook (Strands validates AFTER it), so it is counted."""
+    """The target holds BY CONSTRUCTION: `conversation_id` is out-of-schema, so a veto protects
+    nothing and the model need not echo an opaque group id. The guard sees it before Strands
+    drops it, so it can count the attempt."""
     m = Metrics()
     assert _guard(m).evaluate("message_send", _send(conversation_id="g2")) is None
     assert m.get("nora_tool_scope_violations_total", tool="message_send") == 1
@@ -100,7 +99,7 @@ def test_transcript_read_to_another_conversation_is_counted_not_cancelled():
 
 def test_the_scope_counter_fires_for_any_tool_not_just_the_two_scoped_ones():
     """No tool declares a conversation, so a model naming one is a signal about the MODEL:
-    counting only `reply_send`/`transcript_read` would miss it on `clock_read`."""
+    counting only `message_send`/`transcript_read` would miss it on `clock_read`."""
     m = Metrics()
     assert _guard(m).evaluate("clock_read", {"conversation_id": "g2"}) is None
     assert m.get("nora_tool_scope_violations_total", tool="clock_read") == 1
@@ -231,7 +230,7 @@ def test_a_deliverer_capped_below_the_budget_refuses_what_the_budget_allowed():
 
 def test_the_latch_still_refuses_the_message_after_the_last_one():
     """At a raised cap the deliverer is the bound, reachable only when counts disagree (a
-    `reply_send` that raised, or was cancelled after the audit row)."""
+    `message_send` that raised, or was cancelled after the audit row)."""
     g = _guard_with(attempts=2, reply_send_budget=2)
     assert g.evaluate("message_send", _send("and one more thing")) is not None
 

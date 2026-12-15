@@ -1,8 +1,7 @@
 """The embedder client and the one formatter: production formats a query, a document and an image
 exactly; a vector comes back 2048 wide and unit length; an unavailable server and a refused input
-are two different errors; every image is decoded here, bounded and sent as a PNG; a text is cut to
-the server's micro-batch. `FakeLlamaServer` mimics llama-server where it matters (HTTP 500 for an
-over-long prompt, a foreign image marker or undecodable bytes) so a wrong client fails here too."""
+are different errors; images are decoded here, bounded, sent as PNG. `FakeLlamaServer` mimics
+llama-server b11541 (embedding can 500 while health is 200)."""
 
 from __future__ import annotations
 

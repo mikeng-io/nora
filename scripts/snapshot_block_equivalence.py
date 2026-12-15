@@ -3,9 +3,9 @@ from `nora snapshot` at its moment (`nora.subject.as_of`). Exits 0 only when eve
 compared block is byte-identical, at least one was compared, and none is `status="unavailable"`.
 """
 
-# Run ON the deploy host from a worktree at the source's migration head, against the eval clone
-# (never production) taken AFTER the turn. Save the turn's SECOND user message (clock line, blocks)
-# from Langfuse to /tmp/turn-prefill.txt: room speech, never in the repo.
+# Run ON the deploy host from a worktree at the source's migration head, on the eval clone (never
+# production) taken AFTER the turn. Save the agent generation's second user message (clock, blocks)
+# from Langfuse to /tmp/turn-prefill.txt: room speech, never in the repo or an issue.
 
 # Find the tagging row's `messages.id` in the clone, and record the external services the
 # subject and render touch into a recorded-services document (`nora.subject.recorded_services`,

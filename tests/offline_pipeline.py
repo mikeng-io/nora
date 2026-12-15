@@ -116,9 +116,9 @@ def build_offline_pipeline(
         documents=None,
         # `<subagents>` — `None`: no job store here, and `[subagent]` ships off.
         subagents=None,
-        # `<recalled>`, the pre-fetch, is `None`: no memory index here (the live subject builds the
-        # real one). The typed platform-observation Record is `None` too, the honest shape without
-        # the store; a case passes its own `FakeObservationStore`.
+        # `<recalled>` is `None`: no memory index here (the live subject builds it). Observations
+        # are `None` without a store, omitting source events and folded heads
+        # (docs/design/platform/observations.md); a case passes its own `FakeObservationStore`.
         observations=observations,
         # The wall clock, as the rest of this harness reads it.
         clock=None,
@@ -138,9 +138,9 @@ def build_offline_pipeline(
         turns=tier.limits.turns,
         total_tokens=tier.limits.total_tokens,
     )
-    # Default: a bare registry (every tool `unavailable`); the live routing gate passes one with
-    # canned backends so tools answer `ok`. `budget_overrides` is threaded so a replay runs under
-    # the SAME ceilings production does, or `[llm.budgets]` would make it a different agent.
+    # Default: a registry with no external backends; the live routing gate passes canned ones so
+    # routing is not masked by fallback. `budget_overrides` keeps production's ceilings
+    # (`[llm.budgets]`); an injected registry brings its own wiring.
     tool_registry = tool_registry if tool_registry is not None else ToolRegistry(
         display_name=cfg.doctrine.display_name,
         transit=None, parking=None, street_parking=None, budget_overrides=cfg.llm.budgets)

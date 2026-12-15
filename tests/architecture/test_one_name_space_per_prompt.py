@@ -1,9 +1,9 @@
 """Every renderer names a speaker the same way, and none of them names one by id.
 
-The transcript labels a speaker by their `identity.toml` name, not their self-set platform name.
-A renderer ending its chain in `row.sender_id` rather than `"unknown"` turns nothing red yet
-gives a third name for one person and puts a raw E.164/ACI on the wire. Renderers are DISCOVERED,
-not listed: a per-consumer test cannot say «was anything forgotten»."""
+The label is the `identity.toml` name, not the self-set one. A renderer falling back to
+`sender_id` turns nothing red, gives one person a third name and leaks an E.164/ACI into the
+prompt, outside the Deliverer's egress checks. Renderers are DISCOVERED, since a per-consumer
+test misses a forgotten one."""
 
 from __future__ import annotations
 

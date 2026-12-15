@@ -409,19 +409,19 @@ def test_no_text_after_args_is_silently_dropped(tool: str, doc: str) -> None:
 # ---- "a Level 3 status has a result `note`" -----------------
 
 # Every `ast.Return` of a Level 3 `three_state` tool's OWN closure is classified: (a) a dict literal
-# with a `note` (a dynamic `status` still needs one); (b) `dict(NAME)`/bare `NAME` of a module-level
-# constant dict; (c) `_with_note(out, NOTES)` with a verified pass-through `out`.
+# with a `note` (a dynamic `status` rejects a missing or empty one); (b) `dict(NAME)`/`NAME` of a
+# constant dict, module or builder-local; (c) `_with_note(out, NOTES)`, `out` verified.
 
 # (d) a bare `NAME` given its `note` by a DIRECT SIBLING assignment before the `return`; (e) a
-# PASS-THROUGH name bound only to awaited `*.read(...)` calls or note-bearing values, failing closed
-# otherwise; (f) `_link_redirect(...)`, trusted by CONTRACT (always `nothing_found` + a note).
+# name, or a dict spreading one, bound only to awaited `*.read(...)` or note-bearing values,
+# failing closed otherwise; (f) `_link_redirect(...)`, trusted by CONTRACT (`nothing_found` + note).
 
 # For (a)/(b)/(d)/(f) the `note` must be PROVABLY non-empty on EVERY return. For (c)/(e) the
 # REACHABLE statuses are a per-tool declaration (`_DELEGATE_REACHABLE_STATUSES`), not what an
 # unrelated return proves; the rest must be in `_backend_notes()`. A return fitting no shape FAILS.
 
 # A no-argument module-level helper is followed ONE level (a refactored literal return).
-# `reply_send` is excluded: its `output_contract` is `None` (a bare string has no `note`).
+# `message_send` is Level 2 and falls outside this Level 3 check.
 
 # NOT caught: whether `SocialBridgeClient._read` or `render._search` actually RETURN the note this
 # test trusts, a different module's flow (guarded by their own bridge-client and search-tool tests),

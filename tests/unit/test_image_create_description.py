@@ -1,9 +1,8 @@
 """`image_create`'s text, held to the tool-description standard.
 
-The docstring describes the TOOL (what it does, when to call it, parameters, statuses); the
-image-generation skill carries the JUDGEMENT (whether she is in the picture, her look, what it
-states, each model's conventions). Read from the source with `ast` and counted over what Strands
-sends: the whole docstring except its `Args:` section."""
+The docstring describes the TOOL; the image-generation skill carries the JUDGEMENT (whether she
+is in the picture, her look, each model's conventions). Counted with `ast` over what Strands 1.64
+sends: the docstring without its `Args:` section (`tools/decorator.py`)."""
 
 from __future__ import annotations
 

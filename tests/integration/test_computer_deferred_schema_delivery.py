@@ -1,7 +1,8 @@
 """Deferred computer tools reach the REAL formatted model request through a real Strands agent.
 
-A scripted `tool_load` loads shelf verbs into later requests' real schemas; a wrong name answers
-`nothing_found`. Only `httpx.MockTransport` carries requests (no paid calls)."""
+A scripted `tool_load` puts shelf verbs into later requests' real schemas; a mixed request loads
+the known tools and lists unknown names separately. Only `httpx.MockTransport` carries requests
+(no paid calls)."""
 from __future__ import annotations
 
 import asyncio

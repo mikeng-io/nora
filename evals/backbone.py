@@ -160,9 +160,9 @@ NORA_JUDGED_WHY = "nora.judged_why"
 #: share one.
 RUN_ID = new_run_id()
 
-#: One case's drive budget. `run_evaluations` can abandon the `to_thread` future while
-#: the executor's `asyncio.run` keeps going, and a drive suspended in `IsolatedServices`
-#: would hold the process-global guard forever; the bound cancels it so `__aexit__` runs.
+#: One case's drive budget. `run_evaluations` can abandon the `to_thread` future while the
+#: executor's `asyncio.run` runs on; cancelling here frees the process-global guard after at most
+#: this budget plus `IsolatedServices`' close budget.
 _DRIVE_BUDGET = 600
 
 #: The three verdicts, carried in `EvaluationOutput.label`.
@@ -721,9 +721,9 @@ def _shown_transcript(
     exporter: InMemorySpanExporter, *, agent: str | None = None,
 ) -> str | None:
     """The `<transcript>` block's body, byte-identical to `ContextBlock.render()`'s."""
-    # The window HER TURN rendered, read off the call, not re-derived from
-    # `context_window` (`Sandboxed.transcript` is unbounded: a judge could get a line
-    # she was never shown). `agent` excludes background passes; the first match wins.
+    # The window HER TURN rendered, read off the call, not re-derived from `context_window`
+    # (`Sandboxed.transcript` is unbounded). `agent` excludes background passes; a turn reuses one
+    # window on every call, so the first scoped match suffices.
     spans = exporter.get_finished_spans()
     if agent is not None:
         spans = _under_agent(spans, agent)
@@ -1183,9 +1183,9 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
             # has to make it, the production source holding none. Refused on a
             # subject with `[documents]` off, never read as a model failure.
             await seed_documents(subject, case.name, md.get("documents") or ())
-            # LAST, after every seed: the sandbox's Cognitive Graph search index,
-            # rebuilt by production's projection (`nora.subject.sandbox_index`).
-            # Built once per key, applied to the next draw seeded alike (`IndexCache`).
+            # LAST, after every seed: the sandbox's graph search index, rebuilt by production's
+            # projection. Built once per key, reused only for identical indexed input: the key
+            # includes the seeded rows' digest.
             built = await index_sandbox(
                 subject.database_url, source_url=spec.source_url,
                 revocation_authority_url=spec.revocation_authority_url,

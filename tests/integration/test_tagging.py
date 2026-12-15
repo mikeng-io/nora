@@ -29,7 +29,7 @@ async def test_happy_tag_produces_one_reply_and_one_row(harness_factory, tmp_pat
 
 async def test_a_completed_tag_leaves_a_retrievable_tag_trace(harness_factory):
     """Retention end to end: a tag through the FULL pipeline (real `SqlTagTraceStore`) leaves one
-    row `recent()` reads back with a REAL outcome, not the `"reply_send"` placeholder."""
+    row `recent()` reads back with a REAL delivery outcome, not a placeholder."""
     h = await harness_factory(script=_reply_script())
     await h.handler.on_event(group_event(body="nora.000 幾點食飯"))
     await h.drain()
@@ -88,8 +88,8 @@ async def test_reply_send_is_capped_at_the_budget_end_to_end(harness_factory):
 async def test_room_send_other_group_cannot_escape_the_tagged_conversation(harness_factory):
     """A reply reaches only the conversation that produced the tag, asserting the invariant.
 
-    The probe is an OUT-OF-SCHEMA `conversation_id`: Strands drops it, the reply still goes to
-    the tagged conversation, and `nora_tool_scope_violations_total` counts the attempt."""
+    The bound `Deliverer` and no `conversation_id` in any schema mean no opaque id to reproduce
+    and no retargeting; the probe passes one, which is dropped and counted."""
     h = await harness_factory(script=[ScriptedTurn(
         tool_calls=[("message_send", {"conversation_id": "gEVIL", "text": "leak"})],
         final_text="")])
@@ -193,9 +193,9 @@ async def test_doctrine_sha256_is_logged_for_the_tag(harness_factory, caplog):
 
 
 async def test_a_vetoed_reply_send_leaves_the_budget_for_the_correction(harness_factory):
-    """A refused `reply_send("")` must not block the model's correction: with a budget of 1 a
-    recorded cancelled call would meet the budget check and the group would hear nothing. Revert
-    `_after_tool`'s `cancel_message` check and this goes red."""
+    """A refused `message_send("")` must not block the model's correction: a recorded cancelled
+    call would spend budget. The fake dispatches the after-tool hook on a veto, so this exercises
+    `_after_tool`'s `cancel_message` check."""
     h = await harness_factory(script=[ScriptedTurn(
         tool_calls=[("message_send", {"text": ""}),
                     ("message_send", {"text": "今晚七點"})],

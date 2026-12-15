@@ -1,10 +1,9 @@
 """Every place Nora sends a prompt to a model is a declared context-assembly occasion, by DISCOVERY.
 
-No list of known violations: a module that builds a prompt must declare a non-empty `_BLOCKS` and
-call `assemble(...)`, or be a MECHANISM, RUNNER or EXEMPT occasion with a reason. The net reads
-source per module, so a call via an imported helper, hand-built text inside a RUNNER, Honcho's
-`chat`, image generation and a dead `_BLOCKS` are left to a person or a purpose-built test.
-"""
+A module building a prompt declares a non-empty `_BLOCKS` and calls `assemble(...)`, or is a
+MECHANISM, RUNNER or EXEMPT occasion with a reason. Reading source per module, it misses calls
+via an imported helper, hand-built text inside RUNNER, MECHANISM and EXEMPT modules (review
+those), Honcho's `chat`, image generation and a dead `_BLOCKS`."""
 
 from __future__ import annotations
 

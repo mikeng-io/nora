@@ -1,6 +1,6 @@
 """`nora.platform.discord.mention_resolve`: the model's '@Name' becomes a real Discord `<@id>` ping.
 
-The model only writes text (`reply_send` has no mention parameter; its transcript has no
+The model only writes text (`message_send` has no mention parameter; its transcript has no
 snowflake), so only here, against the live member list, can '@Miles Novak' become a Discord ping."""
 
 from __future__ import annotations

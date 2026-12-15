@@ -286,7 +286,8 @@ async def test_a_failure_inside_postgres_queues_and_the_projection_transaction_s
     engine, monkeypatch,
 ):
     """A real projector's failure: Postgres refuses a statement (a CHECK), aborting the
-    transaction unless a savepoint contains it; the source row stands, the queue row follows."""
+    transaction unless a savepoint contains it; the same connection must still enqueue the
+    failure and the source row stands."""
     async def _refused(conn: Any, source_id: str) -> None:
         await conn.execute(sa.insert(MEMORY_NODE).values(
             kind="not-a-kind", source_id=source_id, origin_room=_ROOM,

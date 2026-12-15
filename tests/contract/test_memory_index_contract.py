@@ -1,8 +1,9 @@
 """Shared contract for `MemoryIndexRead`: every implementation (SQL, fake) runs every test.
 
-Each read returns only in-scope nodes, a hub only as a direct neighbour. `dense` compares only
-the asked model's vectors; `exact` matches a term literally and whole; `index_state` counts
-vector coverage. Texts are whole words, where pg_trgm and the fake's containment agree."""
+Reads return only in-scope nodes, a hub only as a direct neighbour. `dense` compares only the
+asked model's vectors; `exact` matches Latin terms as whole words, other scripts by substring;
+`index_state` counts vector coverage for a given model. Texts are whole words, where pg_trgm and
+the fake agree."""
 
 from __future__ import annotations
 

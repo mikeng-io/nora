@@ -324,8 +324,9 @@ def _dream_agent(*, tools=None, guard=None):
 
 
 def test_the_dream_agent_carries_no_terminal_verb():
-    """The Dreamer may look and may not act, and every terminal verb IS an act verb, so one would
-    let a loop nobody waits on speak unprompted. Both sets are asserted non-empty."""
+    """The Dreamer may look and may not act, and every terminal verb (`message_send`) IS an act
+    verb, so one would let a loop nobody waits on speak unprompted. Both sets are asserted
+    non-empty."""
     registry = ToolRegistry()
     read_only, terminal = registry.read_only_tools(), registry.terminal_tools()
     assert read_only and terminal

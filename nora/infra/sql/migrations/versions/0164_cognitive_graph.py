@@ -1,9 +1,9 @@
 """The Cognitive Graph's tables; the generic memory-graph stores go legacy_*.
 
-Renames the six generic stores to `legacy_*` (relabelling row_history so an as-of read keeps meaning
-them) and creates `registry`, `entity`, `claim`, `intention` and `edge`. Composite keys (id, unit,
-kind) and (id, unit) stop a row lacking identity or an edge crossing units; `replaces` is unique, so
-a stale base takes a second child. Mirrors `cognitive_graph_schema.py`: change both."""
+Renames the six generic stores (relabelling row_history so an as-of read keeps meaning them) and
+creates `registry`, `entity`, `claim`, `intention`, `edge`. Keys (id, unit, kind) and (id, unit)
+stop a row lacking identity or an edge crossing units; unique `replaces` prevents a second child
+of the same base. Mirrors `cognitive_graph_schema.py`: change both."""
 
 import sqlalchemy as sa
 from alembic import op

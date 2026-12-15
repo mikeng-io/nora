@@ -1,8 +1,9 @@
 """`member_list`, `member_search`: the room-scoped tools.
 
 The model names WHAT, Nora resolves WHERE (no tool declares a conversation or phone number).
-Scope is enforced at ASSEMBLY, not egress, and a tool that cannot answer says so in its RETURN
-VALUE: «asked and nothing known» differs from «could not ask»."""
+Scope is enforced at ASSEMBLY, since a names-only roster leak passes identifier screening, and a
+tool that cannot answer says so in its RETURN VALUE: «asked and nothing known» differs from
+«could not ask»."""
 
 from __future__ import annotations
 

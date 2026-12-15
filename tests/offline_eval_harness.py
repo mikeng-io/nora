@@ -149,7 +149,7 @@ class Trajectory:
     #: `decline` verb: today a declined floor is counted, but the reason for it
     #: is not observable anywhere.
     participation_silence: int = 0
-    #: The prose she wrote and never routed through `reply_send` when the turn declined the floor.
+    #: The prose she wrote and never routed through `message_send` when the turn declined the floor.
     #: It partitions a missed speak: production counts "nothing needed saying" and "the answer never
     #: left the process" together, but their fixes differ (doctrine vs output contract).
     unrouted_prose: str = ""
@@ -215,17 +215,17 @@ def load_cases(path: Path | str) -> list[Case]:
 
 async def _drain(background) -> None:
     """Await every background task spawned so far, including those spawned by tasks in flight."""
-    # Mirrors `Harness.drain` (the `asyncio.sleep(0)` after `gather`). NOT `cancel_all()`, which
-    # cancels outstanding tasks instead of letting them finish.
+    # Mirrors `Harness.drain`: yield after `gather` so done callbacks can remove finished tasks. NOT
+    # `cancel_all()`, which cancels outstanding tasks instead of letting them finish.
     while background._tasks:
         pending = list(background._tasks)
         await asyncio.gather(*pending, return_exceptions=True)
         await asyncio.sleep(0)
 
 
-# Counters with a `tool` label read back a live call's NAME. Native tools use
-# `nora_tool_calls_total`, room tools a SEPARATE `nora_room_lookups_total`; reading only the first
-# is BLIND to them. `media_fetch` has no `tool` label, so `UNMEASURABLE_LIVE` fails closed.
+# `nora_tool_calls_total` covers native tools, `nora_room_lookups_total` room tools; reading only
+# the first is BLIND to them. `media_fetch` has no `tool` label: the intent-graph guard rejects it
+# as unmeasurable (`UNMEASURABLE_LIVE`).
 _TOOL_CALL_METRICS = ("nora_tool_calls_total", "nora_room_lookups_total")
 
 
