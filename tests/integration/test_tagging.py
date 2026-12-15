@@ -28,16 +28,8 @@ async def test_happy_tag_produces_one_reply_and_one_row(harness_factory, tmp_pat
 
 
 async def test_a_completed_tag_leaves_a_retrievable_tag_trace(harness_factory):
-    """Retention is real, end to end — a driven tag
-    through the FULL pipeline (real `SqlTagTraceStore`, real Postgres) leaves
-    exactly one row `recent()` can read back, and it carries a REAL outcome —
-    not `LiveAgentRunner`/`FakeAgentRunner`'s `"reply_send"` placeholder left
-    uncorrected. This turn actually calls `reply_send` and delivers, so
-    `"reply_send"` is also the CORRECT answer here — the placeholder and the
-    real value coincide on the happy path, which is exactly why the
-    outcome-mapping unit tests in `tests/unit/test_engagement_pipeline.py`
-    cover the paths where they diverge (recovered/silent/vetoed/timeout/
-    llm_error)."""
+    """Retention is real end to end: a driven tag through the FULL pipeline (real `SqlTagTraceStore`, Postgres) leaves exactly one row
+    `recent()` reads back, carrying a REAL outcome, not the `"reply_send"` placeholder (which coincides here only because the turn really delivers)."""
     h = await harness_factory(script=_reply_script())
     await h.handler.on_event(group_event(body="nora.000 幾點食飯"))
     await h.drain()
@@ -62,16 +54,8 @@ async def test_context_is_collected_before_the_model_runs(harness_factory):
 
 
 async def test_a_model_that_writes_nothing_at_all_means_strict_silence(harness_factory):
-    """DEC-93 narrows R-4 deliberately: the rule is «nothing reaches the group
-    unless she WROTE it».
-
-    On the DEC-84 route `tool_choice="required"` is accepted and ignored, so
-    text outside `reply_send` no longer means the model chose not to speak, and
-    a complete group-addressed reply written as prose would otherwise reach
-    nobody. `test_a_reply_written_without_calling_reply_send_is_RECOVERED` pins
-    that side. What this test exists for: a turn that produced neither a tool
-    call nor any text still says nothing. There is no path by which Nora emits
-    words she did not author."""
+    """Nothing reaches the group unless she WROTE it: text outside `reply_send` no longer means she chose silence (the route ignores `tool_choice="required"`),
+    so a complete prose reply is RECOVERED. This pins the other side: a turn with neither a tool call nor any text still says nothing."""
     h = await harness_factory(script=[ScriptedTurn(final_text="")])
     await h.handler.on_event(group_event(body="nora.000 ?"))
     await h.drain()
@@ -102,22 +86,10 @@ async def test_reply_send_is_capped_at_the_budget_end_to_end(harness_factory):
 
 
 async def test_room_send_other_group_cannot_escape_the_tagged_conversation(harness_factory):
-    """R-3 end-to-end, asserting the invariant rather than the mechanism.
+    """A reply may only reach the conversation that produced the tag, asserting the invariant rather than the mechanism.
 
-    The rule is "a reply may only reach the conversation that produced the
-    tag". It holds by construction (DEC-21): `reply_send` calls
-    `deliverer.deliver(text)` and `Deliverer` holds its target bound from
-    construction, and the schema has no `conversation_id` argument at all
-    (DEC-24). A veto on a mismatched argument could be satisfied by a model
-    echoing the right string, and a model that cannot reproduce a base64 group
-    id verbatim could never reply; with no argument there is no string to echo.
-
-    So the probe is a model emitting an OUT-OF-SCHEMA `conversation_id`, the
-    only form the attempt can take. Strands drops it during
-    validation, the reply goes to the tagged conversation anyway, and the
-    attempt is counted — the observation DEC-24 deliberately keeps alive so
-    `nora_tool_scope_violations_total` is not a counter pinned at zero.
-    """
+    It holds by construction: `Deliverer` holds its target bound and the schema has no `conversation_id`, so there is no string to echo. The probe is an OUT-OF-SCHEMA
+    `conversation_id`: Strands drops it, the reply still goes to the tagged conversation, and `nora_tool_scope_violations_total` counts the attempt."""
     h = await harness_factory(script=[ScriptedTurn(
         tool_calls=[("message_send", {"conversation_id": "gEVIL", "text": "leak"})],
         final_text="")])
@@ -221,20 +193,10 @@ async def test_doctrine_sha256_is_logged_for_the_tag(harness_factory, caplog):
 
 
 async def test_a_vetoed_reply_send_leaves_the_budget_for_the_correction(harness_factory):
-    """DEC-33. The recovery from a recoverable mistake must not be what gets blocked.
+    """The recovery from a recoverable mistake must not be what gets blocked: the model calls `reply_send("")`, it is refused and the model corrects itself.
 
-    The model calls `reply_send("")`, R-4 refuses it, and the model corrects
-    itself in the same turn. `NATIVE_TOOLS["reply_send"].budget` is 1, so if a
-    cancelled call is recorded the correction meets R-7's budget check and is
-    told "you already sent your reply" — and the group hears nothing at all,
-    which under R-5 is indistinguishable from a quiet Nora.
-
-    This is an END-TO-END probe on purpose: `nora.testing.FakeAgentRunner` must
-    dispatch the guard's after-tool hook on a veto, or the bug cannot be
-    reproduced at any layer. Revert `_after_tool`'s `cancel_message` check and
-    this goes red; revert the fake's hook dispatch and it goes green again while
-    the live bug is still there.
-    """
+    With a budget of 1, a recorded cancelled call would meet the budget check and the group would hear nothing. END-TO-END on purpose: `FakeAgentRunner` must dispatch the after-tool hook on a veto,
+    or the bug cannot be reproduced; revert `_after_tool`'s `cancel_message` check and this goes red."""
     h = await harness_factory(script=[ScriptedTurn(
         tool_calls=[("message_send", {"text": ""}),
                     ("message_send", {"text": "今晚七點"})],

@@ -1,16 +1,7 @@
-"""A restore copies the account claims the profiles render.
+"""A restore copies the account claims the profiles render: the unit's, Nora's and each listed person's, each as of the instant and at the age it had.
 
-The unit's own account, Nora's own, and the account of each person the room
-LISTS are profile presentations of graph claims (`profile`,
-design/cognition/context.md's migration table — `unit_culture`, `self` and
-`character` live there now). A restore (`sandbox_as_of`, the graph's as-of
-mechanism) brings them over, each as of the instant and at the age it had.
-
-A restore that copied only the room's rows would give an eval turn none of
-them: the case would grade a prompt missing the very thing an account change
-is about. The source also holds what must not be rendered: a claim asserted
-after the instant, a person the room does not list, and the same person's
-account in another unit.
+A restore copying only the room's rows would grade a prompt missing the very thing an account change is about. The source also holds what must not render:
+a claim asserted after the instant, a person the room does not list, and the same person's account in another unit.
 """
 
 from __future__ import annotations
@@ -56,11 +47,7 @@ MILES_ENTITY = "nora:identity:miles_novak"
 
 
 async def _graph_accounts(engine: Any, item_id: str) -> None:
-    """The unit's, Nora's and the listed person's accounts as graph claims —
-    what `profile` renders of each subject — plus what must not render:
-    claims asserted after the instant, the unlisted person's account, and the
-    same person's account in another unit.
-    """
+    """The unit's, Nora's and the listed person's accounts as graph claims, plus what must not render: claims after the instant, the unlisted person's account, and the same person's in another unit."""
     graph = SqlCognitiveGraph(engine)
     old = datetime.fromtimestamp((BEFORE_MS - 30 * 24 * HOUR) / 1000, tz=UTC)
 

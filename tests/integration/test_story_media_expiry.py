@@ -1,15 +1,7 @@
-"""A story frame's bytes deleted at their bound (`nora.app.social_expiry.
-StoryMediaExpiry`), driven tick by tick: the real Record and tombstone in
-Postgres, a `FakeBlobStore` holding the bytes, and a clock each test moves by
-hand.
+"""A story frame's bytes deleted at their bound (`StoryMediaExpiry`), driven tick by tick with the real Record and tombstone in Postgres, a `FakeBlobStore` and a clock each test moves.
 
-Every test ticks the pass on a moving clock rather than seeding a state and
-asking once: «not before the bound», «once», «after a restart» are all state
-carried from one tick to the next. Production wires no embedding callback,
-so a frame waits for the hard limit; when the bytes go once BOTH exist is
-`bytes_due`'s, `tests/unit/test_story_bytes_due.py`.
-
-Database scoped to the MODULE and truncated between tests (docs/engineering/code-standards.md).
+«Not before the bound», «once», «after a restart» are state carried between ticks. Production wires no embedding callback, so a frame waits for the hard limit;
+when bytes go once BOTH exist is `bytes_due`'s. Database scoped to the MODULE and truncated between tests.
 """
 
 from __future__ import annotations

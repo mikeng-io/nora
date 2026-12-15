@@ -1,14 +1,6 @@
-"""The social stream's projection into the memory index (docs/design/cognition/loop.md
-22 §9, the operator's rulings): one `social` node per item and one
-`social_media` node per medium, `attached_to` it, both their author's
-(`persons`, no unit, no room), and a `social_location` node for the place
-it is tagged with, `attached_to` it; seeded by explicit projection doubles
-for writes of `social_item`, `social_item_state` and `social_perception`, and
-by a reading landing on the bytes; dropped by a gone or hidden state; rebuilt
-to the same nodes; and `story_frame_embedded`, what `StoryMediaExpiry` reads.
-
-Every value here is synthetic. Module-scoped database, truncated between
-tests (`test_memory_projection_record.py`'s pattern)."""
+"""The social stream's projection into the memory index: one `social` node per item and one `social_media` per medium (both their author's, no unit or room),
+and a `social_location` node for its tag, seeded by explicit projection doubles, dropped by a gone or hidden state and rebuilt to the same nodes.
+`story_frame_embedded` is what `StoryMediaExpiry` reads. Every value is synthetic; one database per module, truncated between tests."""
 
 from __future__ import annotations
 

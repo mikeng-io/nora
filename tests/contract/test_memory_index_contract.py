@@ -1,18 +1,8 @@
-"""Shared contract for the memory index's read (`nora.domain.memory_index.
-MemoryIndexRead`). Every implementation runs every test.
+"""Shared contract for the memory index's read (`MemoryIndexRead`); every implementation (`SqlMemoryIndex`, the unit tests' `FakeMemoryIndex`) runs every test.
 
-Two implementations: `nora.infra.sql.graph_read.SqlMemoryIndex` over real
-Postgres, and `nora.testing.memory_index.FakeMemoryIndex`, which the walk's
-unit tests use. The property is the scope: each read returns only in-scope
-nodes, and a hub only as a direct neighbour. One database for the module,
-truncated between tests. Texts are whole words, where pg_trgm and the fake's
-containment agree.
-
-The seeds: `dense` compares only vectors of the asked model,
-nearest first; `exact` matches a term literally and whole (an ASCII term not
-inside a longer word, any other script as a substring); `index_state` with a
-model counts the vector coverage, leaving out nodes the worker gave up on,
-and, given a window, how many waiting nodes were projected within it.
+The property is the scope: each read returns only in-scope nodes, a hub only as a direct neighbour. `dense` compares only the asked model's vectors,
+nearest first; `exact` matches a term literally and whole; `index_state` counts vector coverage (omitting nodes the worker gave up on) and, given a window, waiting nodes projected in it.
+One database per module, truncated between tests; texts are whole words, where pg_trgm and the fake's containment agree.
 """
 
 from __future__ import annotations

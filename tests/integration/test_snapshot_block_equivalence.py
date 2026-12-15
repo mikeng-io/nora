@@ -1,19 +1,8 @@
-"""`scripts/snapshot_block_equivalence.py` run for real — the positive half
-`tests/unit/test_snapshot_block_equivalence.py` cannot reach.
+"""`scripts/snapshot_block_equivalence.py` run for real, the positive half its unit test cannot reach.
 
-A generated eval source holds what a deployment's clone holds: the three
-recorded in-force loads (written through the production `SqlRevisionStore`,
-the same table the deployment's own start records), a tag turn's transcript
-(written through `SqlRecordStore`) and the room's open position (written as
-graph claims, the rows `standing` renders), all before the snapshot
-instant. The live render runs inside the same finite recorded
-services the script then opens: `materialise` writes `in_force/`,
-`sandbox_as_of` restores as of T, `obtain` composes from the RECORDED config
-through `SubjectSpec.config` inside a case-owned environment under
-`RunEvidence`, and the rendered blocks compare EQUAL to the turn's own
-prefill. The recorded model service carries no response at all: any dispatch
-on this path is an unrecorded call and fails the environment, which is the
-assertion that none was made.
+A generated eval source holds the three recorded in-force loads, a tag turn's transcript and the room's open position (graph claims), all before the snapshot instant.
+The live render runs inside the same finite recorded services the script opens, composes from the RECORDED config, and must EQUAL the turn's own prefill; the recorded model
+service carries no response, so any dispatch is an unrecorded call that fails the environment.
 """
 
 from __future__ import annotations
@@ -62,19 +51,14 @@ def _services(cfg: Any) -> dict[str, Any]:
     """One run's finite world — and NO model response recorded at all."""
     doc = _recording(cfg)._data
     doc["services"]["model"] = []
-    # The peer card and representation reads are gone: `peer_card` and
-    # `peer_history` are graph presentations now (design/cognition/
-    # context.md's migration table), read from Postgres, not Honcho. Only
-    # the workspace handshake remains.
+    # The peer card and representation reads are gone: `peer_card` and `peer_history` are graph presentations
+    # now, read from Postgres, not Honcho. Only the workspace handshake remains.
     doc["services"]["bridge"] = doc["services"]["bridge"][:1]
     return doc
 
 
 async def _graph_seed(engine: Any, unit: str, room: str, *, at_ms: int) -> None:
-    """The room's account and its open position as graph rows — the claims a
-    `called` pass reaches from the room pointer and renders as `profile`
-    and `standing` (design/cognition/context.md's migration table).
-    """
+    """The room's account and open position as graph rows: the claims a `called` pass reaches from the room pointer and renders as `profile` and `standing`."""
     graph = SqlCognitiveGraph(engine)
     room_entity = f"{unit}:room:signal:{room}"
     old = datetime.fromtimestamp((at_ms - 30 * 24 * 3_600_000) / 1000, tz=UTC)

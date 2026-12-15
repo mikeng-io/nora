@@ -1,19 +1,7 @@
-"""Two unalike entry points go through ONE runner, driven rather than argued.
+"""Two unalike entry points (a tagged turn, an untagged participation turn) go through ONE runner, `evals.backbone._drive`, with one `Case` and one outcome shape.
 
-A tagged turn and an untagged participation turn are maximally unalike at the
-front door, and both go through `evals.backbone._drive`, with one `Case` shape
-and one outcome shape.
-
-ONE PATH. Neither case states what she knows: each names a moment in a
-SOURCE that a room's history was seeded into, and the runner reconstructs it
-into a sandbox of its own — the same thing it does for the deployment's
-clone. `tests/sandbox_fixtures.seed_source` is the history; the case is the
-anchor.
-
-**No model is reachable here**, and that is the point of the second half: both
-entry points must come back as ERROR, never as a verdict. A suite that maps an
-unreachable provider onto a verdict reports behaviour that never happened, and
-for `expect: silence` cases it reports it as a PASS.
+Neither case states what she knows: each names a moment in a SOURCE seeded with a room's history, which the runner reconstructs into its own sandbox as it does the deployment's clone.
+No model is reachable, so both must come back ERROR, never a verdict (an unreachable provider mapped to a verdict would PASS `expect: silence` cases).
 """
 from __future__ import annotations
 
@@ -72,10 +60,8 @@ async def test_one_runner_drives_both(
     # It got far enough to TRY. A composition failure is a different error and
     # would mean the lifecycle does not in fact hold for both.
     assert "could not obtain the subject" not in error, error
-    # AND the entry point was actually THERE: the committed template ships
-    # `[participation] enabled = false`, so without this pin nothing would run
-    # and the error that appeared to prove "it fails closed" would be
-    # "there is no fire path".
+    # AND the entry point was THERE: the template ships `[participation] enabled = false`, so without this pin nothing
+    # would run and the error would be "there is no fire path", not "it fails closed".
     assert "on the graph" not in error, (
         f"{entry}: the entry point does not exist on the composed graph "
         f"({error}). The suite would then be measuring its own configuration, not Nora."
@@ -88,12 +74,8 @@ async def test_one_runner_drives_both(
 async def test_an_unreachable_model_is_an_error_and_never_a_verdict(
     entry, clean_pg_url, pg_template, tmp_path, monkeypatch,
 ) -> None:
-    """ERROR is not FAIL and is never PASS — on BOTH entry points.
-
-    Each model-dependent path fails closed without writing the answer its case
-    expected. Both empty outcomes are indistinguishable from a correct refusal,
-    so a suite without this rule would score behaviour that never happened.
-    """
+    """ERROR is not FAIL and is never PASS, on BOTH entry points: each model-dependent path fails closed without the answer its case expected,
+    since both empty outcomes look like a correct refusal and a suite without this rule would score behaviour that never happened."""
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
     result = await _driven(entry, clean_pg_url, pg_template, tmp_path)
     data = EvaluationData(

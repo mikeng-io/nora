@@ -1,12 +1,7 @@
-"""DEC-42: a `reply_send` ends the turn unless it carried `more=true`, so the
-relaxed loop does not spend one more FULL model call after the first message
-just so she could send a second.
+"""A `reply_send` ends the turn unless it carried `more=true`, so the relaxed loop does not spend one more FULL model call after the first message.
 
-Every probe here drives the REAL Strands loop with the REAL `ReplyGuard` and
-the registry's real budgets and terminal set, and counts model calls, which is
-the cost being bounded. The model is scripted: call N emits the N-th
-`reply_send` input, then plain text once the script runs out (what `auto`
-allows after she has spoken).
+Every probe drives the REAL Strands loop with the REAL `ReplyGuard` and the registry's real budgets and terminal set, counting model calls (the cost bounded).
+The model is scripted: call N emits the N-th `reply_send` input, then plain text once the script runs out.
 """
 
 from __future__ import annotations

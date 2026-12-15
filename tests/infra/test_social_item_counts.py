@@ -1,11 +1,6 @@
-"""A post's or reel's counts in the Record (`social_item_count`,
-docs/design/cognition/loop.md): `record_counts` appends a row
-only where one read's counts differ from the item's latest, never writes an
-unknown as 0, writes nothing for a read that carried nothing, and keeps
-`likes` NULL while the author hides them. `items_of` serves the latest
-counts for readable items.
-
-Database scoped to the MODULE and truncated between tests (docs/engineering/code-standards.md).
+"""A post's or reel's counts in the Record (`social_item_count`): `record_counts` appends a row only where one read's counts differ from the item's latest,
+never writes an unknown as 0, writes nothing for a read that carried nothing, and keeps `likes` NULL while the author hides them. `items_of` serves the latest.
+Database scoped to the MODULE and truncated between tests.
 """
 
 from __future__ import annotations

@@ -1,14 +1,6 @@
-"""The voice utterance endpoint through the REAL wired pipeline: a POSTed
-transcript must produce the same artifacts a typed Discord message would —
-an audit row in Postgres (with the speaker resolved to their person) — and
-the route must answer 202 without waiting on any of it.
-
-Same wiring posture as `tests/integration/harness.py` (real ingest +
-dispatcher + `SqlRecordStore` against a throwaway database, fakes only at
-the edges), with a DISCORD conversation in policy because the voice path's
-`conversation_id` is Discord's flattened `"<guild>/<channel>"` — a Signal
-room id would prove nothing about the namespace the wake service sends.
-"""
+"""The voice utterance endpoint through the REAL wired pipeline: a POSTed transcript must produce the artifacts a typed Discord message would
+(an audit row, speaker resolved to their person) and the route must answer 202 without waiting on them. Real ingest + dispatcher + `SqlRecordStore`
+on a throwaway database, fakes at the edges, with a DISCORD conversation (the voice path's `conversation_id` is `"<guild>/<channel>"`; a Signal id proves nothing)."""
 
 import asyncio
 import json
@@ -45,9 +37,7 @@ TEXT = "喂 Nora 聽日天氣點"
 
 
 async def _drain(background) -> None:
-    """Await every spawned background task — work is SPAWNED off
-    the ingest path, so a 202 can (correctly) precede it. Same loop as
-    `tests/integration/harness.py`'s `drain`."""
+    """Await every spawned background task: work is SPAWNED off the ingest path, so a 202 can precede it (as the harness's `drain`)."""
     while background._tasks:
         await asyncio.gather(*list(background._tasks), return_exceptions=True)
         await asyncio.sleep(0)
