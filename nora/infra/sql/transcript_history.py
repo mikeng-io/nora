@@ -58,13 +58,15 @@ class SqlTranscriptHistory:
         as_of_ms: int,
         unit: str | None = None,
         wake_rooms: frozenset[str] | None = None,
+        direct: bool = False,
     ) -> tuple[tuple[RecordHit, ...], bool, frozenset[int]]:
         """Code-selected context read. Its dynamic limit comes from the rendered
         character budget; model-facing query retains its existing row ceiling.
+        A wake read shows only direct rows when `direct`, and only group rows otherwise.
         """
         return await self._query(
             q, as_of_ms=as_of_ms, limit=max(0, q.limit), known_before=as_of_ms, unit=unit,
-            wake_rooms=wake_rooms,
+            wake_rooms=wake_rooms, direct=direct,
         )
 
     async def _query(
@@ -76,6 +78,7 @@ class SqlTranscriptHistory:
         known_before: int | None = None,
         unit: str | None = None,
         wake_rooms: frozenset[str] | None = None,
+        direct: bool = False,
     ) -> tuple[tuple[RecordHit, ...], bool, frozenset[int]]:
         if not q.rooms or limit == 0 or q.end_ms <= q.start_ms:
             return (), False, frozenset()
@@ -86,7 +89,7 @@ class SqlTranscriptHistory:
         if unit is not None:
             in_rooms = sa.and_(in_rooms, MESSAGES.c.unit == unit)
         latest = _latest_edit(edits_before=as_of_ms, known_before=known_before)
-        fields, filters = _wake_projection(latest, wake_rooms)
+        fields, filters = _wake_projection(latest, wake_rooms, direct=direct)
         stmt = (
             transcript_select(edits_before=as_of_ms, known_before=known_before, latest=latest)
             .add_columns(
@@ -313,7 +316,7 @@ class SqlTranscriptHistory:
 
 
 def _wake_projection(
-    latest: Any, rooms: frozenset[str] | None,
+    latest: Any, rooms: frozenset[str] | None, *, direct: bool = False,
 ) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
     if rooms is None:
         return (), ()
@@ -322,7 +325,8 @@ def _wake_projection(
         latest.c.excluded_identities.label("edit_exclusions"),
         latest.c.lineage.label("edit_lineage"),
     ), (
-        MESSAGES.c.conversation_type == "group", MESSAGES.c.origin_room.in_(sorted(rooms)),
+        MESSAGES.c.conversation_type == ("dm" if direct else "group"),
+        MESSAGES.c.origin_room.in_(sorted(rooms)),
         MESSAGES.c.state == "live", MESSAGES.c.exposure != "operator",
         sa.or_(latest.c.ts.is_(None), latest.c.exposure != "operator"),
     )

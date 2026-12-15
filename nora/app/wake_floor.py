@@ -1,7 +1,7 @@
 """Read the wake floor through the room that owns the claimed set."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import datetime
 
@@ -147,6 +147,8 @@ class WakeRoomFloor:
                 self._presence.rooms(platform=platform, conversation_id=id_, direct=direct),
             )
             documents = reads.create_task(self._document_index(room, id_, scope.unit, now_ms))
+            conversation = reads.create_task(self._direct_transcript(
+                room, id_, scope.unit, since_ms, now_ms, claim, now))
         view = members.result()
         room_index = directory.result()
         rooms = []
@@ -158,6 +160,7 @@ class WakeRoomFloor:
                 platform=entry.platform, as_of_ms=now_ms,
             )
             rooms.append(RoomLine(entry, activity.last_ts))
+        transcript, shown = conversation.result()
         return (
             render_clock(now=now, last_session_ms=None, report_first_look=False),
             render_members(MembersView(label, view.people, not view.available or view.degraded,
@@ -167,11 +170,53 @@ class WakeRoomFloor:
                 if presence is None
                 else render_presence(presence.result(), room_is=room.description)
             ),
-            render_transcript((), display_name=self._display_name, now=now),
+            transcript,
             render_rooms(rooms, now=now) if room_index.rooms is not None else _unavailable("rooms"),
             render_reads(((key, label),)),
             documents.result(),
-        ), frozenset()
+        ), shown
+
+    async def _direct_transcript(
+        self, room: Conversation, id_: str, unit: str, since_ms: int, now_ms: int,
+        claim: WakeClaim, now: datetime,
+    ) -> tuple[ContextBlock, frozenset[str]]:
+        """The direct conversation's own recent exchange, read only from its own rooms."""
+        keys, direct = await self.room_keys(unit)
+        own = frozenset(ref for ref in direct if keys[ref] == room_key(room.platform, id_))
+        claims = {s.graph_id for s in claim.stimuli
+                  if s.source == "messages" and s.kind in ("new_item", "strong_cue")}
+        try:
+            lines, more, withheld, exclusions, older = await self._transcript(
+                room, id_, unit, since_ms, now_ms, claims, wake_rooms=own, direct=True,
+            )
+        except (OSError, LookupError, RuntimeError, SQLAlchemyError):
+            return _unavailable("transcript"), frozenset()
+        return self._cited(lines, exclusions, now, not_listed=more, withheld=withheld,
+                           read_limited=older)
+
+    def _cited(
+        self, lines: Iterable[TranscriptLine], exclusions: Iterable[str], now: datetime, *,
+        not_listed: int, withheld: int, read_limited: int, notices: str = "",
+    ) -> tuple[ContextBlock, frozenset[str]]:
+        """Render transcript lines with graph handles and return the claimed items it shows."""
+        lines = list(lines)
+        shown: set[str] = set()
+        delivered: set[str] = set()
+        for line in lines:
+            if line.item is not None:
+                (delivered if line.row.is_nora else shown).add(line.item)
+        handles = graph_handles(shown | delivered)
+        lines = [replace(line, item=handles[line.item]) if line.item is not None else line
+                 for line in lines]
+        # Her sends are never claimed, so the floor is what makes them citable.
+        seed_pass_shown(delivered, exclusions)
+        transcript = render_transcript(
+            (), display_name=self._display_name, now=now, not_listed=not_listed,
+            withheld=withheld, read_limited=read_limited,
+        )
+        body = transcript_rows(lines, display_name=self._display_name, now=now)
+        text = "\n".join(filter(None, (body, notices)))
+        return replace(transcript, body=compose_body(text)), frozenset(shown)
 
     async def _unit_floor(
         self, claim: WakeClaim, scope: PassScope, now: datetime,
@@ -208,8 +253,6 @@ class WakeRoomFloor:
         sections: dict[str, list[ContextBlock]] = {"members": [], "documents": []}
         lines: list[TranscriptLine] = []
         unavailable: list[str] = []
-        shown: set[str] = set()
-        delivered: set[str] = set()
         exclusions: set[str] = set()
         more = withheld = older = 0
         for key, task in views.items():
@@ -224,25 +267,12 @@ class WakeRoomFloor:
             lines.extend(rows)
             more += extra
             withheld += hidden
-            for line in rows:
-                if line.item is not None:
-                    (delivered if line.row.is_nora else shown).add(line.item)
             exclusions.update(excluded)
-        handles = graph_handles(shown | delivered)
-        lines = [replace(line, item=handles[line.item]) if line.item is not None else line
-                 for line in lines]
-        # Her sends are never claimed, so the floor is what makes them citable.
-        seed_pass_shown(delivered, exclusions)
-        transcript = render_transcript(
-            (), display_name=self._display_name, now=now, not_listed=more, withheld=withheld,
-            read_limited=older,
-        )
         notices = render_elements(unavailable, tag="room", attrs=lambda room, _: (
             ("name", room), ("status", "unavailable"),
         ), body=lambda _: "")
-        body = transcript_rows(lines, display_name=self._display_name, now=now)
-        text = "\n".join(filter(None, (body, notices)))
-        transcript = replace(transcript, body=compose_body(text))
+        transcript, shown = self._cited(lines, exclusions, now, not_listed=more,
+                                        withheld=withheld, read_limited=older, notices=notices)
         return (
             render_clock(now=now, last_session_ms=None, report_first_look=False),
             *(
@@ -259,7 +289,7 @@ class WakeRoomFloor:
                 tuple((label, label) for label in await self.shared_rooms(scope.unit)),
                 whole_unit=True,
             ),
-        ), frozenset(shown)
+        ), shown
 
     async def _unit_room(
         self, room: Conversation, view: RoomView, now: datetime, stimuli: list[GraphStimulus],
@@ -375,15 +405,16 @@ class WakeRoomFloor:
     async def _transcript(
         self, room: Conversation, id_: str, unit: str,
         since_ms: int, now_ms: int, message_claims: set[str], *, wake_rooms: frozenset[str],
+        direct: bool = False,
     ) -> TranscriptRead:
         keys = tuple((room.platform, id_) for id_ in sorted(room.ids | {id_}))
         earlier, earlier_cut, _ = await self._records.context_rows(
             RecordQuery(keys, -(2**63), since_ms, limit=self._prompt_window),
-            as_of_ms=now_ms, unit=unit, wake_rooms=wake_rooms,
+            as_of_ms=now_ms, unit=unit, wake_rooms=wake_rooms, direct=direct,
         )
         window, more, _ = await self._records.context_rows(
             RecordQuery(keys, since_ms, now_ms + 1, limit=self._record_chars),
-            as_of_ms=now_ms, unit=unit, wake_rooms=wake_rooms,
+            as_of_ms=now_ms, unit=unit, wake_rooms=wake_rooms, direct=direct,
         )
         hits = (*earlier, *window)
         rows = []
