@@ -412,6 +412,7 @@ async def _room_list__unit(c):
         try:
             act = await c.store.room_activity(
                 conversation_id=r.conversation_id, since_ts=c.since_ms, platform=r.platform,
+                as_of_ms=int(c.now.timestamp() * 1000),
             )
         except Exception:
             log.warning("room_list: activity read failed for a %s room", r.platform, exc_info=True)
