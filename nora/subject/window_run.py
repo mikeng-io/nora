@@ -223,6 +223,11 @@ def _last_poller_tick(since: datetime, until: datetime, tick_seconds: float) -> 
     return since + timedelta(microseconds=(elapsed_us // step_us) * step_us)
 
 
+def _is_poller_tick(since: datetime, at: datetime, tick_seconds: float) -> bool:
+    """Whether `at` lands on the poller tick grid anchored at `since`."""
+    return at >= since and _next_poller_tick(since, at, tick_seconds) == at
+
+
 def _next_debrief_tick(
     since: datetime, now: datetime, last_polled: datetime | None, tick_seconds: float,
 ) -> datetime:
@@ -260,12 +265,13 @@ def _step_candidates(
 async def _run_candidate(
     driver: JourneyDriver, poller: Any, clock: SemanticClock,
     advance: Callable[[datetime, str], None], at: datetime, rule: str,
+    *, poll_on_clock: bool,
 ) -> bool:
     """Execute one scheduled step; return whether `poller.poll()` ran at `at`."""
     if at > clock():
         advance(at, rule)
     await _tick_observe(driver)
-    if rule == "clock_publication":
+    if rule == "clock_publication" and not poll_on_clock:
         return False
     if rule == "proactive_due":
         proactive = getattr(driver.subject.deps, "proactive_poller", None)
@@ -358,7 +364,10 @@ async def run_window(
                     at, rule = min(
                         candidates, key=lambda v: (v[0], v[1] != "clock_publication"),
                     )
-                    if await _run_candidate(driver, poller, clock, advance, at, rule):
+                    if await _run_candidate(
+                        driver, poller, clock, advance, at, rule,
+                        poll_on_clock=_is_poller_tick(since, at, tick_seconds),
+                    ):
                         last_polled_tick = at
                     continue
                 if debrief_pending:
