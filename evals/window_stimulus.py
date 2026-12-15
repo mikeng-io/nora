@@ -2,19 +2,179 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import json
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
+
+import sqlalchemy as sa
 
 from evals.case import Case, Stimulus
 from evals.frontdoor import Settled
 from evals.journey_graph import Cause, JourneyGraph
+from evals.projection_schema import EvidenceItem
+from nora.app.documents_service import room_label
+from nora.domain.external_files import render_file_links
+from nora.domain.media import without_media_markers
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.journey import JourneyDriver
 from nora.subject.obtain import SemanticClock
 from nora.subject.window_hide import hide_clone_recorded_reminder_deliveries
 from nora.subject.window_mark import mark_window
 from nora.subject.window_run import owning_wake_passes, run_window
+
+_MEDIA_HANDLE_CHARS = 6
+_WINDOW_MESSAGES_SQL = sa.text("""
+    SELECT m.id, m.platform, m.conversation_id, m.ts, m.is_nora,
+           m.person_id, m.sender_name, m.body, m.media_json
+      FROM messages m
+     WHERE m.state = 'live'
+       AND m.hidden_at IS NULL
+       AND (m.is_nora = 0 OR m.delivery_status = 'sent')
+       AND m.conversation_id = ANY(:conversations)
+       AND NOT nora_graph_revoked(COALESCE(m.unit, :unit), m.graph_id, 'messages', m.id::text)
+       AND COALESCE(m.occurred_at, m.asserted_at, to_timestamp(m.ts / 1000.0)) > :since
+       AND COALESCE(m.occurred_at, m.asserted_at, to_timestamp(m.ts / 1000.0)) <= :until
+     ORDER BY m.ts, m.id
+""").bindparams(sa.bindparam("conversations", type_=sa.ARRAY(sa.Text)))
+_REVOKED_MEDIA_SQL = sa.text("""
+    SELECT digest
+      FROM unnest(:digests) AS digest
+     WHERE nora_media_revoked(:unit, digest)
+""").bindparams(sa.bindparam("digests", type_=sa.ARRAY(sa.Text)))
+
+
+@dataclass(frozen=True, slots=True)
+class WindowMessage:
+    """One visible room message inside a window stimulus."""
+
+    id: int
+    platform: str
+    conversation_id: str
+    ts: int
+    is_nora: bool
+    person_id: str | None
+    sender_name: str
+    body: str
+    media: tuple[tuple[str, str], ...] = ()
+
+
+def _parse_media(raw: Any) -> tuple[tuple[str, str], ...]:
+    """Decode `media_json` into `(sha256, media_type)` pairs."""
+    try:
+        items = json.loads(raw) if isinstance(raw, str) and raw else (raw or [])
+    except ValueError:
+        return ()
+    return tuple(
+        (str(entry.get("sha256") or ""), str(entry.get("media_type") or ""))
+        for entry in items if isinstance(entry, dict) and entry.get("sha256")
+    )
+
+
+def format_room_messages(
+    messages: Sequence[WindowMessage],
+    *,
+    names: Mapping[str, str],
+    display_name: str,
+    tz: ZoneInfo,
+    room_labels: Mapping[tuple[str, str], str],
+    revoked_media: frozenset[str] = frozenset(),
+) -> tuple[EvidenceItem, ...]:
+    """Render visible window messages as chronological `facts` items tagged by room."""
+    items: list[EvidenceItem] = []
+    for msg in sorted(messages, key=lambda row: (row.ts, row.id)):
+        revoked_here = tuple(sha for sha, _ in msg.media if sha in revoked_media)
+        body = (
+            without_media_markers(msg.body, revoked_here) or ""
+            if revoked_here else msg.body
+        )
+        body = render_file_links(body)
+        visible_media = tuple(pair for pair in msg.media if pair[0] not in revoked_media)
+        media = "".join(
+            f" [{kind.split('/')[0] or 'media'} {sha[:_MEDIA_HANDLE_CHARS]}]"
+            for sha, kind in visible_media
+        )
+        speaker = (
+            display_name if msg.is_nora
+            else names.get(msg.person_id or "") or msg.sender_name or "unknown"
+        )
+        label = room_labels.get((msg.platform, msg.conversation_id)) or msg.platform
+        local = datetime.fromtimestamp(msg.ts / 1000, tz=tz)
+        when = f"{local:%Y-%m-%d %H:%M} ({local:%a} {tz.key})"
+        text = f"message {msg.id}, {when}, in {label}, from {speaker}:{media} {body}".rstrip()
+        items.append(EvidenceItem(
+            citation=f"db:message:{msg.id}",
+            text=text,
+            fields=(("type", "room_message"), ("room", label), ("platform", msg.platform)),
+            at_ms=msg.ts,
+        ))
+    return tuple(items)
+
+
+def _room_labels(subject: Any, rooms: Sequence[tuple[str, str]]) -> dict[tuple[str, str], str]:
+    """Resolve safe human room labels without exposing raw account IDs."""
+    policy = subject.deps.config_reload.policy
+    persons = subject.deps.persons
+    labels: dict[tuple[str, str], str] = {}
+    for platform, conversation_id in rooms:
+        label = room_label(policy, platform, conversation_id)
+        if not label:
+            person = persons.resolve(platform, conversation_id)
+            label = f"DM with {person.name}" if person is not None else platform
+        labels[(platform, conversation_id)] = label
+    return labels
+
+
+async def window_room_messages(
+    driver: JourneyDriver,
+    rooms: Sequence[tuple[str, str]],
+    receipt: Mapping[str, Any],
+) -> tuple[EvidenceItem, ...]:
+    """Read visible messages in `(since, until]` across the trial's effect-scope rooms."""
+    if not rooms or "since_ms" not in receipt or "until_ms" not in receipt:
+        return ()
+    since = datetime.fromtimestamp(int(receipt["since_ms"]) / 1000, UTC)
+    until = datetime.fromtimestamp(int(receipt["until_ms"]) / 1000, UTC)
+    room_set = set(rooms)
+    conversations = sorted({conversation_id for _, conversation_id in room_set})
+    unit = driver.subject.unit
+    async with driver.engine.connect() as conn:
+        rows = (await conn.execute(
+            _WINDOW_MESSAGES_SQL,
+            {"conversations": conversations, "unit": unit, "since": since, "until": until},
+        )).mappings().all()
+        messages = [
+            WindowMessage(
+                id=int(row["id"]),
+                platform=str(row["platform"]),
+                conversation_id=str(row["conversation_id"]),
+                ts=int(row["ts"]),
+                is_nora=bool(row["is_nora"]),
+                person_id=row["person_id"] or None,
+                sender_name=str(row["sender_name"] or ""),
+                body=str(row["body"] or ""),
+                media=_parse_media(row["media_json"]),
+            )
+            for row in rows
+            if (str(row["platform"]), str(row["conversation_id"])) in room_set
+        ]
+        digests = list(dict.fromkeys(sha for msg in messages for sha, _ in msg.media))
+        revoked: frozenset[str] = frozenset()
+        if digests:
+            revoked = frozenset(str(d) for d in (await conn.scalars(
+                _REVOKED_MEDIA_SQL, {"digests": digests, "unit": unit},
+            )).all())
+    subject = driver.subject
+    return format_room_messages(
+        messages,
+        names={pid: ref.name for pid, ref in subject.deps.persons.by_person.items()},
+        display_name=str(subject.cfg.doctrine.display_name),
+        tz=ZoneInfo(str(subject.cfg.analytics.tz_name)),
+        room_labels=_room_labels(subject, rooms),
+        revoked_media=revoked,
+    )
 
 
 def case_window_spans(case: Case, cut: datetime) -> tuple[tuple[datetime, datetime | None], ...]:

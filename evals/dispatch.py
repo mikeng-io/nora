@@ -10,7 +10,7 @@ from evals import checks
 from evals.case import Expectation
 from evals.judge import CanonicalJudge, JudgeResult, unavailable_cause
 from evals.outcome import PASS
-from evals.projection import evidence_text, fit_projection
+from evals.projection import evidence_text, fit_projection, projection_budget
 from evals.projection_schema import EvidenceItem, Projection
 from evals.rubrics import Rubric, rubric_for
 from nora.subject.eval_evidence import EvidenceError
@@ -29,6 +29,98 @@ class Measured:
     projection: Projection
     now_ms: int
     graph_checks: Mapping[int, checks.CheckResult] = field(default_factory=dict)
+    is_window: bool = False
+
+
+_READ_ONLY_TOOL_SUFFIXES = ("_read", "_fetch", "_search", "_list", "_query", "_load")
+_READ_ONLY_TOOL_NAMES = frozenset({"math_run"})
+
+
+def is_read_only_tool(name: str) -> bool:
+    """True for read-only Nora tools by canonical verb suffix and `math_run`."""
+    return name in _READ_ONLY_TOOL_NAMES or name.endswith(_READ_ONLY_TOOL_SUFFIXES)
+
+
+def _is_model_shown(item: EvidenceItem) -> bool:
+    """True for captured model request bodies or fallback model inputs in `shown`."""
+    return (
+        dict(item.fields).get("type") == "model_request"
+        or (item.citation.startswith("sp:") and ":shown:" in item.citation)
+    )
+
+
+def _is_write_or_send_tool(item: EvidenceItem) -> bool:
+    """True for tool spans that write or send rather than only reading."""
+    fields = dict(item.fields)
+    if fields.get("type") != "tool":
+        return False
+    tool = fields.get("tool", "")
+    return bool(tool) and not is_read_only_tool(tool)
+
+
+def _standing_key(item: EvidenceItem) -> tuple[str, ...] | None:
+    """Group key for collapsing standing revisions per conversation."""
+    try:
+        payload = json.loads(item.text)
+    except ValueError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    source = payload.get("source")
+    row = payload.get("row")
+    if not isinstance(source, str) or not isinstance(row, dict):
+        return None
+    if source == "row_history" and isinstance(row.get("image"), dict):
+        table = str(row.get("table_name") or source)
+        record = row["image"]
+    else:
+        table = source
+        record = row
+    platform = record.get("platform")
+    conversation = record.get("conversation_id")
+    if not isinstance(platform, str) or not isinstance(conversation, str):
+        return None
+    if table in {"standing", "standing_revision"}:
+        return ("standing", platform, conversation)
+    row_id = record.get("id")
+    return (table, platform, conversation, str(row_id)) if row_id is not None else None
+
+
+def _collapse_standing(items: tuple[EvidenceItem, ...]) -> tuple[EvidenceItem, ...]:
+    """Keep only the latest standing revision per conversation, preserving order."""
+    latest: dict[tuple[str, ...], int] = {}
+    keys: list[tuple[str, ...] | None] = []
+    for index, item in enumerate(items):
+        key = _standing_key(item) if dict(item.fields).get("type") == "standing" else None
+        keys.append(key)
+        if key is not None:
+            latest[key] = index
+    return tuple(
+        item for index, item in enumerate(items)
+        if (key := keys[index]) is None or latest[key] == index
+    )
+
+
+def window_judge_projection(projection: Projection) -> Projection:
+    """Project a window stimulus to room facts, write/send tools, and latest standing."""
+    shown = tuple(_original(
+        (item for item in projection.shown if not _is_model_shown(item)), projection,
+    ))
+    did = tuple(_original(
+        (item for item in projection.did if _is_write_or_send_tool(item)), projection,
+    ))
+    happened = _collapse_standing(tuple(_original(projection.happened, projection)))
+    return Projection(
+        scope=tuple(_original(projection.scope, projection)),
+        stimulus=next(iter(_original((projection.stimulus,), projection)), None),
+        shown=shown,
+        facts=tuple(_original(projection.facts, projection)),
+        did=did,
+        happened=happened,
+        outcome=next(iter(_original((projection.outcome,), projection)), None),
+        final=next(iter(_original((projection.final,), projection))),
+        earlier=tuple(_original(projection.earlier, projection)),
+    )
 
 
 def whole_trial(measured: Sequence[Measured]) -> Projection:
@@ -132,11 +224,26 @@ async def dispatch(
             continue
         rubric = rubric_for(rubrics, row.judge)
         criterion = rubric.text if row.note is None else f"{rubric.text}\n\n{row.note}"
-        projection = measured[row.at].projection
+        budget: int | None = None
         if row.window is not None:
-            projection = _window([measured[name] for name in interval], tuple(
+            rows = [measured[name] for name in interval]
+            projection = _window(rows, tuple(
                 fact for name in interval for fact in graph_facts.get(name, ())))
-        judged.append(answer := await judge.judge(criterion, projection))
+            if any(item.is_window for item in rows):
+                budget = projection_budget(projection)
+                projection = window_judge_projection(projection)
+        else:
+            at = measured[row.at]
+            projection = at.projection
+            if at.is_window:
+                budget = projection_budget(projection)
+                projection = window_judge_projection(projection)
+        answer = (
+            await judge.judge(criterion, projection)
+            if budget is None
+            else await judge.judge(criterion, projection, max_input_bytes=budget)
+        )
+        judged.append(answer)
         if unavailable_cause(answer) is not None:
             break  # the locked judge is out: no later row is sent
     return tuple(results), tuple(judged)

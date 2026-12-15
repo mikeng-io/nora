@@ -164,3 +164,55 @@ def test_a_streamed_model_span_keeps_one_transport_response_per_attempt():
     assert [e["attributes"]["seq"] for e in responses] == [999]
     assert [e["name"] for e in payload["events"]] == [
         "transport_started", "transport_response", "model_response_choice", "transport_finished"]
+
+
+def test_window_room_messages_render_chronologically_with_rooms_media_handles_and_revocation():
+    from zoneinfo import ZoneInfo
+
+    from evals.judge import render_user_input
+    from evals.projection_schema import EvidenceItem, Projection
+    from evals.window_stimulus import WindowMessage, format_room_messages
+
+    visible_sha = "a1b2c3d4" * 8
+    revoked_sha = "f0e1d2c3" * 8
+    messages = [
+        WindowMessage(
+            id=20, platform="discord", conversation_id="room-b", ts=1_790_440_000_000,
+            is_nora=True, person_id=None, sender_name="", body="Reminder sent.",
+        ),
+        WindowMessage(
+            id=10, platform="signal", conversation_id="room-a", ts=1_790_430_000_000,
+            is_nora=False, person_id="p-alice", sender_name="raw-handle",
+            body=f"Photo [image {revoked_sha[:6]}] and keep",
+            media=((visible_sha, "image/jpeg"), (revoked_sha, "image/png")),
+        ),
+    ]
+    items = format_room_messages(
+        messages,
+        names={"p-alice": "Alice"},
+        display_name="Nora",
+        tz=ZoneInfo("Asia/Hong_Kong"),
+        room_labels={("signal", "room-a"): "Group A", ("discord", "room-b"): "Channel B"},
+        revoked_media=frozenset({revoked_sha}),
+    )
+    assert [item.citation for item in items] == ["db:message:10", "db:message:20"]
+    assert dict(items[0].fields) == {
+        "type": "room_message", "room": "Group A", "platform": "signal",
+    }
+    assert dict(items[1].fields) == {
+        "type": "room_message", "room": "Channel B", "platform": "discord",
+    }
+    assert f"[image {visible_sha[:6]}]" in items[0].text
+    assert revoked_sha[:6] not in items[0].text
+    assert "Alice" in items[0].text and "raw-handle" not in items[0].text
+    assert "Nora" in items[1].text
+
+    projection = Projection(
+        scope=(), stimulus=EvidenceItem("bnd:s", "{}", at_ms=1_790_420_000_000),
+        shown=(), facts=items, did=(), happened=(), outcome=None,
+        final=EvidenceItem("bnd:f", ""), earlier=(),
+    )
+    rendered = render_user_input("check room messages", projection)
+    given = rendered.message.split("<given", 1)[1].split("</given>", 1)[0]
+    assert given.index('id="db:message:10"') < given.index('id="db:message:20"')
+    assert {"db:message:10", "db:message:20"} <= rendered.citation_ids

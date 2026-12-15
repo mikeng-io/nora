@@ -239,11 +239,20 @@ class CanonicalJudge:
             **REQUEST_PARAMS,
         }, rendered
 
-    async def judge(self, expectation: str, projection: Projection) -> JudgeResult:
+    async def judge(
+        self,
+        expectation: str,
+        projection: Projection,
+        *,
+        max_input_bytes: int | None = None,
+    ) -> JudgeResult:
         body, rendered = self.request_body(expectation, projection)
         encoded = json.dumps(body, ensure_ascii=False).encode("utf-8")
-        limit = (projection_budget(projection) if self.max_input_bytes is None
-                 else self.max_input_bytes)
+        limit = (
+            self.max_input_bytes if self.max_input_bytes is not None
+            else max_input_bytes if max_input_bytes is not None
+            else projection_budget(projection)
+        )
         if len(encoded) > limit:
             return JudgeResult.failure("input_bytes_over_budget")
         request = self._client.build_request(

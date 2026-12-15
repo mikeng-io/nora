@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import json
+
+import httpx
 import pytest
 
 from evals.case import Expectation
-from evals.dispatch import Measured, dispatch, whole_trial
-from evals.judge import JudgeResult
+from evals.dispatch import Measured, dispatch, is_read_only_tool, whole_trial
+from evals.judge import CanonicalJudge, JudgeResult
 from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
+from evals.projection import MAX_PROJECTION_BYTES, projection_budget
 from evals.projection_schema import EvidenceItem, Projection
 from evals.rollup import roll_up
 from evals.rubrics import Rubric
+from nora.agent.catalog import NATIVE_TOOLS
 from nora.subject.url_world import UrlWorld
 
 RUBRICS = {"generated-rubric": Rubric("Generated criterion.", ("controls",))}
@@ -22,10 +27,16 @@ class RecordingJudge:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
+        self.projections: list[Projection] = []
+        self.budgets: list[int | None] = []
 
-    async def judge(self, criterion: str, projection: Projection) -> JudgeResult:
+    async def judge(
+        self, criterion: str, projection: Projection, *, max_input_bytes: int | None = None,
+    ) -> JudgeResult:
         assert projection.stimulus is not None
         self.calls.append((criterion, projection.stimulus.text))
+        self.projections.append(projection)
+        self.budgets.append(max_input_bytes)
         verdict = "not_met" if "bad" in projection.stimulus.text else "met"
         return JudgeResult(verdict, "generated", (projection.final.citation,))
 
@@ -116,3 +127,176 @@ async def test_a_world_unavailable_hit_at_any_stimulus_makes_the_trial_unknown()
     assert [result.verdict for result in checked] == [PASS, PASS]
     assert roll_up(whole_trial(list(measured.values())), checked, judged) == UNKNOWN
     assert roll_up(measured["b"].projection, checked, judged) == PASS
+
+
+def _standing_revision(citation: str, platform: str, conv: str, body: str, at_ms: int):
+    payload = {
+        "ref": f"standing:standing_revision:{citation}",
+        "kind": "standing",
+        "source": "standing_revision",
+        "row": {"platform": platform, "conversation_id": conv, "body": body},
+    }
+    return EvidenceItem(citation, json.dumps(payload), (("type", "standing"),), at_ms=at_ms)
+
+
+def _window_projection_fixture() -> Projection:
+    retained = EvidenceItem(
+        "ref:toolpayload", '{"status":"ok","written":"generated-write"}',
+        (("type", "retained_text"), ("source", "tool_result")),
+    )
+    retained_other = EvidenceItem(
+        "ref:promptchunk", "generated repeated prompt body",
+        (("type", "retained_text"),),
+    )
+    shown = (
+        EvidenceItem(
+            "sp:m1:shown:0", json.dumps({"messages": [{"role": "user", "content": "turn 1"}]}),
+            (("type", "model_request"),),
+        ),
+        EvidenceItem(
+            "sp:m2:shown:0", json.dumps({"messages": [{"role": "user", "content": "turn 2"}]}),
+            (("type", "model_request"),),
+        ),
+    )
+    did = (
+        EvidenceItem(
+            "sp:m1", json.dumps({"attributes": {"wake.pass_id": "wake:1"}, "events": []}),
+            (("type", "model"),),
+        ),
+        EvidenceItem(
+            "sp:m2", json.dumps({"attributes": {"wake.pass_id": "wake:2"}, "events": []}),
+            (("type", "model"),),
+        ),
+        EvidenceItem(
+            "sp:lc1", '{"events":[{"name":"call_finished"}]}', (("type", "call_lifecycle"),),
+        ),
+        _tool("graph_search"),
+        _tool("graph_read"),
+        _tool("tool_load"),
+        EvidenceItem(
+            "sp:send1",
+            json.dumps(['{"attributes":{"gen_ai.tool.call.arguments":"{\\"text\\":\\"hi\\"}"},',
+                        '"events":[{"name":"gen_ai.choice","attributes":{"message":"',
+                        ["ref:toolpayload", "json"], '"}}]}']),
+            (("type", "tool"), ("tool", "message_send"), ("text_encoding", "segments_with_refs")),
+        ),
+        _tool("graph_propose"),
+        _tool("graph_commit"),
+    )
+    happened = (
+        _standing_revision("db:st-a1", "signal", "conv-a", "old A", NOW + 1),
+        _standing_revision("db:st-b1", "discord", "conv-b", "old B", NOW + 2),
+        EvidenceItem("db:deliv-1", '{"kind":"delivery"}', (("type", "delivery"),), at_ms=NOW + 3),
+        EvidenceItem("db:rec-1", '{"kind":"record"}', (("type", "record"),), at_ms=NOW + 4),
+        EvidenceItem("db:note-1", '{"kind":"note"}', (("type", "note"),), at_ms=NOW + 5),
+        _standing_revision("db:st-a2", "signal", "conv-a", "latest A", NOW + 6),
+        _standing_revision("db:st-b2", "discord", "conv-b", "latest B", NOW + 7),
+    )
+    outcome = EvidenceItem(
+        "bnd:win:out",
+        json.dumps({"receipt": {
+            "wakes": [
+                {"pass_id": "wake:1", "at_ms": NOW + 1, "item_count": 1, "state": "closed"},
+                {"pass_id": "wake:2", "at_ms": NOW + 2, "item_count": 1, "state": "closed"},
+            ],
+            "window_passes": ["wake:1", "wake:2"],
+        }, "text": ""}),
+        (("type", "settlement"), ("state", "settled")),
+        at_ms=NOW + 10,
+    )
+    facts = (
+        EvidenceItem(
+            "db:message:101", "message 101, in Room A, from Alice: hello",
+            (("type", "room_message"), ("room", "Room A"), ("platform", "signal")),
+            at_ms=NOW + 1,
+        ),
+    )
+    return Projection(
+        scope=(), stimulus=EvidenceItem("bnd:win", '{"since_ms":1,"until_ms":2}', at_ms=NOW),
+        shown=shown, facts=facts, did=did, happened=happened, outcome=outcome,
+        final=EvidenceItem("bnd:win:final", "", at_ms=NOW + 10),
+        earlier=(retained, retained_other),
+    )
+
+
+async def test_window_judge_drops_internal_spans_and_reads_while_keeping_writes_and_deliveries():
+    full = _window_projection_fixture()
+    window_judge = RecordingJudge()
+    plain_judge = RecordingJudge()
+    expect = [_row("w", judge="generated-rubric")]
+
+    await dispatch(
+        expect, {"w": Measured(full, NOW, is_window=True)},
+        window_judge, RUBRICS, url_world=UrlWorld(None),
+    )
+    await dispatch(
+        expect, {"w": Measured(full, NOW, is_window=False)},
+        plain_judge, RUBRICS, url_world=UrlWorld(None),
+    )
+
+    trimmed = window_judge.projections[0]
+    assert trimmed.shown == ()
+    assert trimmed.earlier == ()
+    assert [item.citation for item in trimmed.did] == [
+        "sp:send1", "sp:graph_propose", "sp:graph_commit",
+    ]
+    assert all(dict(item.fields).get("type") == "tool" for item in trimmed.did)
+    assert "text_encoding" not in dict(trimmed.did[0].fields)
+    assert "generated-write" in trimmed.did[0].text
+    assert [item.citation for item in trimmed.happened] == [
+        "db:deliv-1", "db:rec-1", "db:note-1", "db:st-a2", "db:st-b2",
+    ]
+    assert [item.citation for item in trimmed.facts] == ["db:message:101"]
+    assert trimmed.outcome is not None and trimmed.outcome.citation == "bnd:win:out"
+    assert window_judge.budgets == [projection_budget(full)]
+    assert window_judge.budgets[0] > projection_budget(trimmed)
+
+    assert plain_judge.projections == [full]
+    assert plain_judge.budgets == [None]
+
+
+def test_read_only_tool_classification_matches_native_tool_catalog():
+    for name, spec in NATIVE_TOOLS.items():
+        assert is_read_only_tool(name) is spec.read_only, name
+    assert not is_read_only_tool("graph_propose")
+
+
+async def test_window_judge_uses_untrimmed_turn_budget_in_canonical_judge():
+    full = _window_projection_fixture()
+    # Non-tool evidence > 1-turn MAX_PROJECTION_BYTES, fitting inside the 2-turn untrimmed budget.
+    big_note = EvidenceItem(
+        "db:note-big", "generated note " * 20_000, (("type", "note"),), at_ms=NOW + 8,
+    )
+    oversized_single = Projection(
+        scope=full.scope, stimulus=full.stimulus, shown=full.shown, facts=full.facts,
+        did=full.did, happened=(*full.happened, big_note), outcome=full.outcome,
+        final=full.final, earlier=full.earlier,
+    )
+    assert projection_budget(oversized_single) >= 2 * MAX_PROJECTION_BYTES
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        answer = {"reasoning": "verified", "verdict": "met", "citations": ["db:deliv-1"]}
+        payload = {
+            "model": "served-model",
+            "choices": [{
+                "finish_reason": "stop",
+                "message": {"role": "assistant", "content": json.dumps(answer)},
+            }],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+        }
+        return httpx.Response(200, json=payload, headers={"x-omniroute-model": "served-model"})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    judge = CanonicalJudge(
+        base_url="https://generated.invalid/v1", api_key="k", model="m", client=client,
+    )
+    try:
+        _, judged = await dispatch(
+            [_row("w", judge="generated-rubric")],
+            {"w": Measured(oversized_single, NOW, is_window=True)},
+            judge, RUBRICS, url_world=UrlWorld(None),
+        )
+    finally:
+        await client.aclose()
+    assert len(judged) == 1
+    assert judged[0].verdict == "met" and judged[0].error is None

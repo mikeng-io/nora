@@ -50,7 +50,7 @@ from evals.receipt import (
 from evals.replay_stimulus import read_replay
 from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
-from evals.window_stimulus import hide_window_deliveries, run_window_stimulus
+from evals.window_stimulus import hide_window_deliveries, run_window_stimulus, window_room_messages
 from nora.domain.computer import is_eval_computer_scope
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 from nora.subject.bridge_stubs import BridgeStubs, GuildChannels, discord_channels
@@ -620,17 +620,15 @@ class Runner:
         measured: dict[str, Measured] = {}
         admitted: Admitted | None = None
         rooms, direct_rooms = await unit_room_scope(driver.subject)
-        graph = JourneyGraph(
-            driver.engine, driver.subject.unit, driver.subject.room,
-            rooms=rooms, direct_rooms=direct_rooms,
-        )
+        graph = JourneyGraph(driver.engine, driver.subject.unit, driver.subject.room,
+                             rooms=rooms, direct_rooms=direct_rooms)
         async with driver:
             scope = effect_scope(driver.subject)
             trial_cursor = evidence.cursor()
             for index, stimulus in enumerate(case.stimuli):
+                is_window = stimulus.window is not None
                 seconds = (wait_bound(driver.subject, stimulus.wait) if stimulus.wait
-                           else wait_bound(driver.subject, "window")
-                           if stimulus.window is not None
+                           else wait_bound(driver.subject, "window") if is_window
                            else self.wait_seconds)
                 cursor = (seed_cursor if index == 0 and seed_cursor is not None
                           else evidence.cursor())
@@ -642,11 +640,10 @@ class Runner:
                         admitted = owner
                     cause = Cause.from_receipt(owner, settled)
                     captured_passes = await graph.record(
-                        stimulus.id, cause, stimulus.capture, seconds, poll=stimulus.window is None)
-                    captured = {name: graph.ref(name).id for name in stimulus.capture}
-                    if captured:
-                        receipt = {**settled.receipt, "captures": captured}
-                        settled = replace(settled, receipt=receipt)
+                        stimulus.id, cause, stimulus.capture, seconds, poll=not is_window)
+                    if captured := {name: graph.ref(name).id for name in stimulus.capture}:
+                        settled = replace(
+                            settled, receipt={**settled.receipt, "captures": captured})
                     self._record_settled(driver, stimulus, settled)
                     checks = {number: await graph_check(graph, row.spec)
                               for number, row in enumerate(case.expect)
@@ -654,10 +651,13 @@ class Runner:
                 tags = binding(owner, settled)
                 if captured_passes:
                     tags["nora.tag_id"] = tags["wake.pass_id"] = captured_passes
+                room_facts = (await window_room_messages(driver, scope.rooms, settled.receipt)
+                              if is_window else ())
                 projection = await self._project(
-                    driver, cursor, span.get_span_context(), boundary, scope, facts,
+                    driver, cursor, span.get_span_context(), boundary, scope, facts + room_facts,
                     tags, trial_cursor if stimulus.wait in OWNER_WAITS else None, seconds=seconds)
-                measured[stimulus.id] = Measured(projection, driver.semantic_now_ms(), checks)
+                measured[stimulus.id] = Measured(
+                    projection, driver.semantic_now_ms(), checks, is_window=is_window)
         return measured
 
     async def _project(
