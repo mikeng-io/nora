@@ -21,9 +21,12 @@ for CI checks. Push fixes to that branch and keep working between checks.
 The eval host tracks the same branch. Verify its commit before using a result.
 Production follows releases through [deployment](../../.agents/skills/nora-deploy/SKILL.md).
 
-The orchestrator owns the whole outcome. Do small changes directly. If others
+The orchestrator owns the whole outcome. Do small changes and unmapped work
+(a hotfix, a debug-and-fix loop, a failing test or eval, no settled brief)
+directly; delegate only mapped work whose brief settles Done-when. If others
 help, give each a separate checkout and a clear boundary, then integrate their
-work on the working branch. Keep one writer per checkout. See
+work on the working branch. A fix loop adds a reviewer only on an architectural,
+full or security trigger; otherwise the fix's test checks each round. Keep one writer per checkout. See
 [handoffs](../../.agents/skills/nora-dispatch/SKILL.md).
 
 ## Run the real thing first

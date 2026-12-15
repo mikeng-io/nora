@@ -10,6 +10,8 @@ Linear, use the [existing issue](../../../docs/engineering/conventions.md#linear
 
 ## Assign work
 
+- A hotfix or debug-and-fix loop without a settled brief is done by the
+  orchestrator, not delegated ([workflow](../../../docs/engineering/orchestration.md)).
 - Give the builder the request, what will prove it, the base commit, permitted
   changes and where to stop. Include any holds, spending limits and checks.
 - For shared code, check who is already editing it and sequence overlapping
