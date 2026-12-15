@@ -544,12 +544,8 @@ async def test_an_undecorated_rejection_is_not_retried(aiohttp_server):
 
 
 # --- the attachment timeout ---------------------------------------------------
-#
-# The flat 10s budget is sized for a text send; an attachment rides as a base64
-# `data:` URI in the JSON-RPC body, so a megabyte-scale picture is two orders of
-# magnitude more to serialize and ship. A timeout on a send that still arrives
-# is a LIE: `ok=False` reaches `reply_send`, and Nora tells the room the path
-# was broken and describes the image in words instead.
+# The flat 10s budget is sized for a text send; an attachment rides as a base64 `data:` URI, so a megabyte picture is far more to ship.
+# A timeout on a send that still arrives is a LIE: `ok=False` reaches `reply_send` and she describes the image in words instead.
 
 
 async def test_an_attachment_send_gets_a_longer_budget_than_a_text_send():

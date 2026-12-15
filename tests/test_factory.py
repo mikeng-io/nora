@@ -324,14 +324,8 @@ def _dream_agent(*, tools=None, guard=None):
 
 
 def test_the_dream_agent_carries_no_terminal_verb():
-    """The hard line: the Dreamer may look and may not act, and every terminal
-    verb IS an act verb (`reply_send`, `media_send`). A terminal verb in front of
-    this model would give a loop with nobody waiting on it a way to speak to the
-    group unprompted.
-
-    The ceiling is asserted first and both halves are asserted non-empty: a
-    `read_only_tools()` that returned nothing, or a `terminal_tools()` that did,
-    would make the disjointness below trivially true and this test decorative."""
+    """The hard line: the Dreamer may look and may not act, and every terminal verb IS an act verb (`reply_send`, `media_send`),
+    so a terminal verb would let a loop nobody waits on speak unprompted. Both halves are asserted non-empty, or the disjointness would be trivial."""
     registry = ToolRegistry()
     read_only, terminal = registry.read_only_tools(), registry.terminal_tools()
     assert read_only and terminal
@@ -612,15 +606,8 @@ async def test_invoke_catches_max_tokens_and_carries_the_partial_text():
 
 
 async def test_invoke_carries_an_empty_partial_when_only_tool_use_blocks():
-    """A cut-off THAT STRANDS RECOVERED has nothing to salvage.
-
-    Before appending the partial, Strands replaces EVERY tool-use block with
-    a fixed English notice — `recover_message_on_max_tokens_reached` at
-    event_loop.py:601 — so a cut-off mid-reply_send leaves a message whose
-    ONLY text blocks are that canned sentence. That is SDK machinery, not
-    the model's words: `partial_text` must be empty and the turn stays
-    silent (R-5). The fake reproduces the POST-recovery shape the SDK
-    actually appends (recovered = text blocks, no toolUse)."""
+    """A cut-off THAT STRANDS RECOVERED has nothing to salvage: Strands replaces EVERY tool-use block with a fixed English notice
+    before appending the partial, so `partial_text` must be empty and the turn stays silent. The fake reproduces the POST-recovery shape (text blocks, no toolUse)."""
     from strands.types.exceptions import MaxTokensReachedException
 
     from nora.domain.errors import PartialReplyError

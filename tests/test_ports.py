@@ -69,10 +69,8 @@ def test_ports_are_runtime_checkable_protocols():
 
 
 def test_every_port_is_enumerated():
-    """A sanity check on `_all_ports()` itself: it must find at least the four ports
-    named explicitly below, so a bug in the enumeration (e.g. an
-    import that shadows `_is_protocol`) fails loudly instead of silently covering
-    fewer ports than intended."""
+    """A sanity check on `_all_ports()`: it must find at least the four ports named below, so an enumeration bug
+    (e.g. an import shadowing `_is_protocol`) fails loudly instead of covering fewer ports."""
     found = {p.__name__ for p in _all_ports()}
     expected = {"PlatformAdapter", "RecordStore", "EngagePolicy", "ContextAssembler"}
     assert expected <= found, f"expected ports missing from enumeration: {expected - found}"

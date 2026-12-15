@@ -41,10 +41,8 @@ from nora.domain.models import NormalizedMessage, TagContext
 from nora.obs.metrics import Metrics
 
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
-# `clock_read` is the terminal verb here, with room for two calls: the guard relaxes
-# after the first (she has spoken) and cancels after the second (the terminal
-# budget is spent), so one tag produces exactly the two-element sequence
-# `required, auto` — which is the whole mechanism, expressed as a list.
+# `clock_read` is the terminal verb here, with room for two calls: the guard relaxes after the first and cancels after
+# the second, so one tag yields exactly `required, auto`, the whole mechanism as a list.
 BUDGETS = {"clock_read": 2}
 TERMINAL = frozenset({"clock_read"})
 LIMITS = {"turns": 6, "output_tokens": 12_000, "total_tokens": 64_000}
