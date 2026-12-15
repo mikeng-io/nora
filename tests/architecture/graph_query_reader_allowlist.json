@@ -6891,7 +6891,7 @@
     "symbol": "_head_keys",
     "fingerprint": "85e248b3bf6137b66cbe",
     "count": 1,
-    "owner": "f97f6bb64a4e7219d0a7",
+    "owner": "c3e048f8a5a97f58c614",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -6902,11 +6902,22 @@
     "symbol": "rewind_saved_state",
     "fingerprint": "0d5dcbf128fe999f8c69",
     "count": 1,
-    "owner": "400c158939d12e70d2a7",
+    "owner": "7199b5a42b3d3fdbf82b",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
     "proof": "The catalog predicates delete future runtime state on the disposable clone before composition. No record leaves the transaction."
+  },
+  {
+    "module": "nora.subject.saved_state",
+    "symbol": "rewind_saved_state",
+    "fingerprint": "c0cb4a2faf043edee7bf",
+    "count": 1,
+    "owner": "7199b5a42b3d3fdbf82b",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "The same catalog predicate selects only event IDs for dependent deletes inside the disposable clone. No record leaves the transaction."
   },
   {
     "module": "nora.subject.sandbox_trial",
