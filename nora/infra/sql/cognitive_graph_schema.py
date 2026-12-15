@@ -477,6 +477,7 @@ NORA_ACT = sa.Table(
     sa.Column("destination", sa.Text, nullable=False),
     sa.Column("authority_identity", sa.Text),
     sa.Column("authority_intention", sa.Text),
+    sa.Column("fulfils", sa.Boolean),
     sa.Column("guarantee", sa.Text, nullable=False),
     sa.Column("idempotency_key", sa.Text),
     sa.CheckConstraint("ordinal >= 0", name="ck_nora_act_ordinal"),

@@ -79,7 +79,7 @@ class Delivery:
             authority = ActAuthority(UNIT, intention=claim.due.intention, room=ROOM,
                                      pass_context=context)
             act = Act(ActIdentity("platform.reply", claim.pass_id, 0), "delivery",
-                      f"signal:{ROOM}", authority, "unknown")
+                      f"signal:{ROOM}", authority, "unknown", fulfils=True)
             await self.acts.perform(
                 act, lambda: self.sender.send(target, "Generated reply"),
                 lambda result: Outcome("done" if result.ok else "failed"),

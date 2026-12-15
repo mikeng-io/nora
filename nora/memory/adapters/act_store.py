@@ -53,7 +53,7 @@ class SqlActStore:
             row = (await conn.execute(sa.select(
                 act.executor, act.trigger_id, act.ordinal, act.act_kind, act.destination,
                 act.unit, act.authority_identity, act.authority_intention, act.origin_room,
-                act.guarantee, act.idempotency_key,
+                act.guarantee, act.idempotency_key, act.fulfils,
             ).where(act.executor == executor, predicate),
             )).mappings().one_or_none()
         if row is None:
@@ -63,7 +63,7 @@ class SqlActStore:
             cast(ActKind, row["act_kind"]), row["destination"],
             ActAuthority(row["unit"], row["authority_identity"], row["authority_intention"],
                          row["origin_room"]),
-            cast(Guarantee, row["guarantee"]), row["idempotency_key"],
+            cast(Guarantee, row["guarantee"]), row["idempotency_key"], row["fulfils"],
         )
 
     async def reserve(self, act: Act) -> bool:
@@ -72,7 +72,7 @@ class SqlActStore:
             id=identity.id, executor=identity.executor, trigger_id=identity.trigger_id,
             ordinal=identity.ordinal, act_kind=act.kind, destination=act.destination,
             authority_identity=authority.identity, authority_intention=authority.intention,
-            guarantee=act.guarantee, idempotency_key=act.key,
+            guarantee=act.guarantee, idempotency_key=act.key, fulfils=act.fulfils,
         ).on_conflict_do_nothing(index_elements=[ACT.c.id])
         async with self._engine.begin() as conn, conn.begin_nested() as attempt:
             if not await _current_claim(conn, authority):

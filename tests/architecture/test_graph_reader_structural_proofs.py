@@ -24,6 +24,21 @@ from tests.architecture.test_graph_restore_copy_boundary import (
     require_trusted_restore_copy_boundary,
 )
 
+_REPLY_COLUMNS = {"id", "unit", "pass", "act_id", "act_kind", "verdict", "fulfils"}
+DELIVERY_PROJECTIONS = {
+    Site("nora.memory.adapters.proactive_claims", "_reply_recorded", key): _REPLY_COLUMNS
+    for key in ("b0a8f0f9306decc1daa2", "af434516e1acc4f41902")
+} | {
+    Site("nora.memory.adapters.delivery_arbitration", "_acts", "005dcf0eecfca9beb270"): {
+        "id", "unit", "act_id", "act_kind", "verdict", "authority_intention", "destination",
+        "asserted_at", "fulfils",
+    },
+    Site("nora.memory.adapters.act_store", "SqlActStore._find", "39b6b014eac3c33c63df"): {
+        "executor", "destination", "authority_identity", "authority_intention", "trigger_id",
+        "origin_room", "guarantee", "unit", "act_kind", "ordinal", "idempotency_key", "fulfils",
+    },
+}
+
 HELD_BUILD_IMAGE = Site("nora.subject.evidence", "_current_build", "7ada7aea428178ac338f")
 
 _DEBRIEF = "nora.memory.adapters.debrief_store"
@@ -93,7 +108,7 @@ _SCOPED_COLUMNS = {
         "op", "row_key",
     },
     ("nora.memory.adapters.delivery_arbitration", "_acts"): {
-        "act_id", "authority_intention", "destination",
+        "act_id", "authority_intention", "destination", "fulfils",
     },
     ("nora.memory.adapters.delivery_arbitration", "_heads"): {
         "child", "edge_id", "parent", "pointer_kind", "target",
@@ -105,7 +120,7 @@ _SCOPED_COLUMNS = {
     ("nora.memory.adapters.debrief_store", "SqlDebriefStore.take_oldest"): {"attempts", "occasion"},
     ("nora.memory.adapters.delivery_arbitration", "_include_authorities"): {"owed_to"},
     ("nora.memory.adapters.intention_lineage", "intention_lineages"): {"head"},
-    ("nora.memory.adapters.proactive_claims", "_reply_recorded"): {"act_id"},
+    ("nora.memory.adapters.proactive_claims", "_reply_recorded"): {"act_id", "fulfils"},
     ("nora.memory.adapters.proactive_claims", "_silence"): {"output_kind", "silence_reason"},
     ("nora.memory.adapters.verify", "_Batch.window"): {"head"},
 }

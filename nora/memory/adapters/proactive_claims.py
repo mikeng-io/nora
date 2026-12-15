@@ -43,7 +43,7 @@ def _reply_recorded(unit: sa.ColumnElement, pass_id: sa.ColumnElement) -> sa.Col
     return sa.or_(
         _silence(unit, pass_id, P.silence_reason.is_distinct_from(RECHECK_UNAVAILABLE)),
         sa.exists(sa.select(1).where(A.unit == unit, A["pass"] == pass_id,
-                                     A.act_kind == "delivery",
+                                     A.act_kind == "delivery", A.fulfils.is_not(False),
                                      sa.func.coalesce(latest, "uncertain") != "failed")),
     )
 

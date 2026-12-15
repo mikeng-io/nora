@@ -315,7 +315,7 @@ class Deliverer:
         return True
 
     async def deliver(
-        self, text: str, *, source: str = "tool",
+        self, text: str, *, source: str = "tool", fulfils: bool = True,
         attachments: tuple[OutboundAttachment, ...] = (),
         record_text: str | None = None,
         record_metadata: Mapping[str, Any] | None = None,
@@ -477,7 +477,7 @@ class Deliverer:
                 result = (await self._delivery_acts.run(
                     "platform.otp" if otp else "platform.reply",
                     self._target, self._tag_id.removeprefix("otp-") if otp else self._tag_id,
-                    self._attempts - 1, send, from_pass=not otp,
+                    self._attempts - 1, send, from_pass=not otp, fulfils=fulfils and not otp,
                     author=self._target.conversation_id if otp else None,
                 )) or SendResult(ok=False)
         except ActRefused as refusal:

@@ -37,7 +37,7 @@ class _Deliverer(SinkSender):
         super().__init__()
         self.quotes: list = []
 
-    async def deliver(self, text, *, source, quote=None):
+    async def deliver(self, text, *, source, quote=None, fulfils=True):
         self.quotes.append(quote)
         return True
 

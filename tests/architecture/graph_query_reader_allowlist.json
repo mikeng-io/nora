@@ -4123,15 +4123,15 @@
   {
     "module": "nora.memory.adapters.act_store",
     "symbol": "SqlActStore._find",
-    "fingerprint": "39b6b014eac3c33c63df",
+    "fingerprint": "840451e1aab048a0644e",
     "count": 1,
     "tables": "nora_act",
     "purpose": "Latest by executor/key or destination; duplicate check. **Cross-unit workflow.** Prefer trusted act/executor ownership unit. Where the caller legitimately coordinates units, seek the native key independently in each authorized unit and refuse ambiguous ownership.",
     "guard": "excused",
     "reachable_from": null,
     "proof": "The exact act key projects only control identity, authority and destination for callback arbitration.",
-    "replaces": "3795c83b9883b896ff69",
-    "replacement_reason": "The exact act key projects only control identity, authority and destination for callback arbitration.",
+    "replaces": "39b6b014eac3c33c63df",
+    "replacement_reason": "Reconstruct the original fulfilment declaration on an exact act lookup.",
     "excuse": "operational-metadata"
   },
   {
@@ -4720,11 +4720,10 @@
   {
     "module": "nora.memory.adapters.delivery_arbitration",
     "symbol": "_acts",
-    "fingerprint": "005dcf0eecfca9beb270",
+    "fingerprint": "23159095f83348cba73d",
     "count": 1,
     "tables": "nora_act, nora_act_outcome, intention",
     "purpose": "Prior sends by authority/executor; unit-scale without semantic key path",
-    "approved_rewrite": "delivery-arbitration-revocations",
     "guard": "excused",
     "proof": "Delivery arbitration combines authority identity, mechanical destination and outcome verdict/lifecycle with the revocation bit.",
     "reachable_from": null,
@@ -4733,9 +4732,11 @@
       "to": "excused",
       "reason": "Delivery arbitration combines authority identity, mechanical destination and outcome verdict/lifecycle with the revocation bit.",
       "proof_kind": "structural-columns",
-      "owner": "1b7a0af83ac4630bc53d"
+      "owner": "394daac76b0950941fb2"
     },
-    "excuse": "operational-metadata"
+    "excuse": "operational-metadata",
+    "replacement_reason": "Exclude non-answers and treat legacy success as uncertain for duplicate arbitration.",
+    "replaces": "005dcf0eecfca9beb270"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -4752,7 +4753,7 @@
       "to": "excused",
       "reason": "The lateral prior-outcome read selects only verdict and assertion lifecycle by exact act and unit.",
       "proof_kind": "structural-columns",
-      "owner": "1b7a0af83ac4630bc53d"
+      "owner": "394daac76b0950941fb2"
     },
     "excuse": "operational-metadata"
   },
@@ -5559,7 +5560,7 @@
     "symbol": "_reply_recorded",
     "fingerprint": "02d6b6cc562fb64892f3",
     "count": 1,
-    "tables": "nora_pass_output",
+    "tables": "nora_act, nora_act_outcome",
     "purpose": "Pass-keyed persisted reply check, also in settle update",
     "guard": "excused",
     "proof": "Wake settlement reads the verdict of the exact owning act's latest outcome.",
@@ -5569,16 +5570,16 @@
       "to": "excused",
       "reason": "Wake settlement reads the verdict of the exact owning act's latest outcome.",
       "proof_kind": "structural-columns",
-      "owner": "cbd49d8084667f03ca01"
+      "owner": "293abf0a91dd77dce775"
     },
     "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
     "symbol": "_reply_recorded",
-    "fingerprint": "af434516e1acc4f41902",
+    "fingerprint": "2b24c221650410f29233",
     "count": 1,
-    "tables": "nora_pass_output",
+    "tables": "nora_act, nora_act_outcome",
     "purpose": "Pass-keyed persisted reply check, also in settle update",
     "guard": "excused",
     "proof": "Wake settlement projects a constant for an accepted outcome of the exact owning pass.",
@@ -5588,16 +5589,18 @@
       "to": "excused",
       "reason": "Wake settlement projects a constant for an accepted outcome of the exact owning pass.",
       "proof_kind": "structural-columns",
-      "owner": "cbd49d8084667f03ca01"
+      "owner": "293abf0a91dd77dce775"
     },
-    "excuse": "operational-metadata"
+    "excuse": "operational-metadata",
+    "replacement_reason": "Only an answer can settle the owed delivery for this pass.",
+    "replaces": "af434516e1acc4f41902"
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
     "symbol": "_reply_recorded",
-    "fingerprint": "b0a8f0f9306decc1daa2",
+    "fingerprint": "b4c97e6d70ba2056ba43",
     "count": 1,
-    "tables": "nora_pass_output",
+    "tables": "nora_act, nora_act_outcome",
     "purpose": "Pass-keyed persisted reply check, also in settle update",
     "guard": "excused",
     "proof": "Wake settlement tests only whether the exact owning pass has a nonfailed reply.",
@@ -5607,9 +5610,11 @@
       "to": "excused",
       "reason": "Wake settlement tests only whether the exact owning pass has a nonfailed reply.",
       "proof_kind": "structural-columns",
-      "owner": "cbd49d8084667f03ca01"
+      "owner": "293abf0a91dd77dce775"
     },
-    "excuse": "operational-metadata"
+    "excuse": "operational-metadata",
+    "replacement_reason": "Only an answer can settle the owed delivery for this pass.",
+    "replaces": "b0a8f0f9306decc1daa2"
   },
   {
     "module": "nora.memory.adapters.proactive_claims",

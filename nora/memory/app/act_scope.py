@@ -199,7 +199,7 @@ def active_act_authority() -> ActAuthority | None:
 def declare_act(
     executor: str, destination: str, *,
     event: str, authority: ActAuthority, ordinal: int = 0, key: str | None = None,
-    from_pass: bool = True, request_id: str | None = None,
+    from_pass: bool = True, request_id: str | None = None, fulfils: bool = False,
 ) -> Act:
     spec = EXECUTORS[executor]
     active = _active_pass.get() if from_pass else None
@@ -220,4 +220,4 @@ def declare_act(
             if request is not None:
                 active.requests[request] = ordinal
     return Act(ActIdentity(executor, event, ordinal), spec.kind, destination, authority,
-               spec.guarantee, key)
+               spec.guarantee, key, fulfils)

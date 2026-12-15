@@ -131,7 +131,7 @@ def _duplicate(entry, expected):
     )
 
 
-async def _act(engine, graph_id, verdict=None, *, destination=_A):
+async def _act(engine, graph_id, verdict=None, *, destination=_A, fulfils=True):
     registration = SqlItemRegistration(RegistrationScope(_policy(), _people()), _Revisions())
     acts = SqlActStore(engine, registration)
     act = Act(
@@ -139,7 +139,7 @@ async def _act(engine, graph_id, verdict=None, *, destination=_A):
         ActAuthority(
             PASS.unit, PERSON.person_id, graph_id, destination, replace(PASS, pass_id=graph_id),
         ),
-        "unknown",
+        "unknown", fulfils=fulfils,
     )
     assert await acts.reserve(act)
     if verdict is not None:
@@ -435,17 +435,20 @@ async def test_superseded_revision_is_withheld(engine):
     assert (await _recheck(engine, base)).reason == "not_current"
 
 
-@pytest.mark.parametrize(("verdict", "reason"), [
-    ("done", "already_delivered"), ("uncertain", "uncertain_prior"),
+@pytest.mark.parametrize(("verdict", "fulfils", "reason"), [
+    ("done", True, "already_delivered"), ("uncertain", True, "uncertain_prior"),
+    ("done", None, "uncertain_prior"),
 ])
-async def test_recorded_prior_outcome_of_the_same_identity_withholds(engine, verdict, reason):
+async def test_recorded_prior_outcome_of_the_same_identity_withholds(
+    engine, verdict, fulfils, reason,
+):
     tool = _tool(engine)
     parent = await _opened(tool)
     previous = await _opened(tool, _scheduled(parent), shown=(parent,))
     await _drop(tool, previous)
     current = await _opened(tool, _scheduled(parent), shown=(parent,))
     assert (await _recheck(engine, current)).status == "deliver"
-    await _act(engine, previous, verdict)
+    await _act(engine, previous, verdict, fulfils=fulfils)
     result = await _recheck(engine, current)
     assert (result.status, result.reason) == ("withhold", reason)
 
