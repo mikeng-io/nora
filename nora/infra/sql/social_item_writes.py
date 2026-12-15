@@ -26,6 +26,7 @@ from nora.domain.social_stream import (
     counts_changed,
 )
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration
@@ -69,11 +70,17 @@ def held_place(item: sa.FromClause) -> sa.ColumnElement[bool]:
     )
 
 
-def social_item_hidden(network: Any, item_id: Any) -> sa.ColumnElement[bool]:
+def social_item_hidden(
+    network: Any, item_id: Any, *, at: datetime | None = None,
+) -> sa.ColumnElement[bool]:
     """A source removal applies across the copies of one logical post."""
     st = SOCIAL_ITEM_STATE.c
-    return sa.exists().where(st.network == network, st.item_id == item_id,
-                             st.source_state.in_(HIDING_STATES))
+    where: list[Any] = [
+        st.network == network, st.item_id == item_id, st.source_state.in_(HIDING_STATES),
+    ]
+    if at is not None:
+        where.append(sa.func.coalesce(st.occurred_at, st.recorded_at) <= at)
+    return sa.exists().where(*where)
 
 
 class SocialItemWrites:
@@ -235,16 +242,20 @@ class SocialItemWrites:
 
     async def _raise_reading(
         self, conn: AsyncConnection, network: str, item_id: str, landed: datetime,
+        *, unit: str | None = None,
     ) -> None:
         i, r = SOCIAL_ITEM.c, REGISTRY.c
+        clock_now = sql_clock(conn, None)
         placements = sa.select(i.unit, i.graph_id, i.person).join_from(
             SOCIAL_ITEM, REGISTRY, sa.and_(r.unit == i.unit, r.id == i.graph_id),
         ).where(
             i.network == network, i.item_id == item_id, i.state == "live", r.state == "live",
             r.kind == "item", r.table_name == SOCIAL_ITEM.name, graph_visible(SOCIAL_ITEM),
-            ~social_item_hidden(i.network, i.item_id),
+            ~social_item_hidden(i.network, i.item_id, at=clock_now),
             i.person.not_in(sorted(self._opted_out)),
         ).order_by(i.unit)
+        if unit is not None:
+            placements = placements.where(i.unit == unit)
         for unit, graph_id, person in await conn.execute(placements):
             await SqlGraphStimuli.append_in(conn, GraphStimulus(
                 unit, "new_item", graph_id, landed, SOCIAL_ITEM.name, identity=person,

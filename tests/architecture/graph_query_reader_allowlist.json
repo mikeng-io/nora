@@ -34,18 +34,20 @@
       "to": "excused",
       "reason": "Mechanical capture resolves only act IDs or witness IDs for the named unit and owned passes.",
       "proof_kind": "structural-statement",
-      "owner": "590ed4c1a52ecad29a67"
+      "owner": "10dc5986b9661512d5a3"
     }
   },
   {
     "module": "evals.journey_graph",
     "symbol": "JourneyGraph._capture_ids",
-    "fingerprint": "940268b692322553d0a7",
+    "fingerprint": "13e5111c12e28d1982d9",
     "count": 1,
     "tables": "claim, E, intention, nora_act, nora_act_outcome (raw SQL)",
     "purpose": "Whole sandbox unit baseline, grows with history",
     "approved_rewrite": "observation-and-journey-revocations",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "940268b692322553d0a7",
+    "replacement_reason": "Bind strict captures to both the causing item and owning pass with direct-room isolation."
   },
   {
     "module": "evals.journey_graph",
@@ -95,7 +97,7 @@
       "to": "excused",
       "reason": "Exact unit and intention lifecycle, ending time and closed-by edge for the journey receipt.",
       "proof_kind": "structural-statement",
-      "owner": "ecc099a1426310d65134"
+      "owner": "977a73a87caca9f59dc5"
     }
   },
   {
@@ -114,7 +116,7 @@
       "to": "excused",
       "reason": "Named unit and intention IDs resolve pass ownership, state and attempt coordinates.",
       "proof_kind": "structural-statement",
-      "owner": "ecc099a1426310d65134"
+      "owner": "977a73a87caca9f59dc5"
     }
   },
   {
@@ -133,7 +135,7 @@
       "to": "excused",
       "reason": "Unit, pass and room resolve the debrief ownership lifecycle and attempt clocks.",
       "proof_kind": "structural-statement",
-      "owner": "ecc099a1426310d65134"
+      "owner": "977a73a87caca9f59dc5"
     }
   },
   {
@@ -225,24 +227,27 @@
   {
     "module": "evals.journey_graph",
     "symbol": "JourneyGraph.message_id",
-    "fingerprint": "309a17b9f1eea318a48e",
+    "fingerprint": "9412a33f14f5bf1c46d2",
     "count": 1,
     "tables": "messages (raw SQL)",
     "purpose": "Exact unit/native target plus graph id",
     "approved_rewrite": "lesson-eval-revocations",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "309a17b9f1eea318a48e",
+    "replacement_reason": "Resolve admitted messages and window items across the unit's scoped rooms with direct-room isolation and window/clock time bounds."
   },
   {
     "module": "evals.journey_graph",
     "symbol": "_rows",
-    "fingerprint": "dd02a770d20add729831",
+    "fingerprint": "6923ec649665cfd34651",
     "count": 1,
     "sql": "resolved",
     "tables": "claim, debrief_obligation, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, trigger",
     "purpose": "SQL execution site found by the round-one scanner expansion",
     "guard": "guarded",
     "proof": "Pass-through helper: each caller statement is its own pinned site, six guarded and nine proven structural; the call-boundary proof fails on any new or escaping call.",
-    "replaces": "98522d64dac75b3fd323"
+    "replaces": "dd02a770d20add729831",
+    "replacement_reason": "Caller SQL predicates updated for unit room scope and strict item-and-pass capture binding."
   },
   {
     "module": "evals.replay_stimulus",
@@ -1207,19 +1212,21 @@
   {
     "module": "nora.infra.sql.cognitive_graph_store",
     "symbol": "dependent_claims",
-    "fingerprint": "b991555c70937067daa4",
+    "fingerprint": "bfda94fe252ffa62a208",
     "count": 1,
     "tables": "E",
     "purpose": "Outgoing dependents of one base",
     "guard": "excused",
     "proof": "Exact unit and base graph identity select only the endpoints of live dependency edges for the graph mutation.",
     "reachable_from": null,
+    "replaces": "b991555c70937067daa4",
+    "replacement_reason": "Bound dependency edges to the active semantic clock when one is set; unclocked live queries stay unchanged.",
     "reclassification": {
       "from": "open",
       "to": "excused",
       "reason": "Exact unit and base graph identity select only the endpoints of live dependency edges for the graph mutation.",
       "proof_kind": "structural-columns",
-      "owner": "8d9df2fc42f804569c7d"
+      "owner": "7b66ce7a1952e5e46508"
     },
     "excuse": "operational-metadata"
   },
@@ -4345,12 +4352,14 @@
   {
     "module": "nora.memory.adapters.condition_matcher",
     "symbol": "SqlIntentionBatch._healthy",
-    "fingerprint": "5b51d519c90ca6fe6b8b",
+    "fingerprint": "becd9826c513103aba49",
     "count": 1,
     "tables": "source_health",
     "purpose": "Latest sample by unit/source/scope; unhealthy or missing fails closed",
     "approved_rewrite": "condition-witness-revocations",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "5b51d519c90ca6fe6b8b",
+    "replacement_reason": "bound source health check by semantic clock when set"
   },
   {
     "module": "nora.memory.adapters.condition_matcher",
@@ -4377,7 +4386,7 @@
       "to": "excused",
       "reason": "Exact unit, intention and occurrence identity check whether the stimulus has already been published.",
       "proof_kind": "structural-columns",
-      "owner": "0ecb8e58bb1417689d18"
+      "owner": "5f45217ed6c5648b8272"
     },
     "excuse": "operational-metadata"
   },
@@ -4396,7 +4405,7 @@
       "to": "excused",
       "reason": "The identity event condition receives only the exact unit and identity's expiry-gap bit.",
       "proof_kind": "structural-columns",
-      "owner": "0ecb8e58bb1417689d18"
+      "owner": "5f45217ed6c5648b8272"
     },
     "excuse": "operational-metadata"
   },

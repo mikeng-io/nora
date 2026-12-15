@@ -165,4 +165,35 @@ WRITE_SQL_OWNERS = {
         "SqlExchanges._refresh_room", "SqlExchanges._refold", "SqlExchanges._retire",
         "SqlExchanges._messages", "_write_edges",
     )
+} | {
+    # Window stimulus marking reads stored source keys to raise GraphStimulus rows; no model read.
+    ("nora.subject.window_mark", name)
+    for name in (
+        "_reject_unknown_sources", "_mark_messages", "_mark_media_items", "_mark_edits",
+        "_mark_touches", "_mark_plain_source", "_mark_social_items", "_mark_disputes",
+        "_mark_watch_results", "_mark_failed_acts",
+    )
+} | {
+    ("nora.subject.window_presence", name)
+    for name in (
+        "_current_build", "_episode_floor_ms", "_observation_time", "_require_proof_inputs",
+        "_load_unit_episodes", "mark_presence_events",
+    )
+} | {
+    # Window poller scheduling reads wake/proactive/debrief operational states; no model read.
+    ("nora.memory.adapters.review_anchors", "SqlReviewTargets.upcoming_guesses"),
+    ("nora.memory.adapters.wake_claims", "SqlWakeClaims.next_window_step"),
+    ("nora.subject.window_run", "_opening_state"),
+    ("nora.subject.window_run", "_debrief_state"),
+    ("nora.subject.window_run", "_proactive_state"),
+    ("nora.subject.window_run", "_recorded_wakes"),
+    ("nora.subject.window_run", "owning_wake_passes"),
 }
+
+# Unit scope and capture binding changed sibling code; these reads are unchanged.
+UNCHANGED_SIBLING_SITES = frozenset({
+    ("evals.journey_graph", "JourneyGraph._capture_ids", "78cb9ac63674376e4874"),
+    ("evals.journey_graph", "JourneyGraph._read_owner", "0bb9a6a3709f5f167e74"),
+    ("evals.journey_graph", "JourneyGraph._read_owner", "a58a3ea4334196e360d5"),
+    ("evals.journey_graph", "JourneyGraph._read_owner", "c550e0083c1710603d26"),
+})

@@ -18,6 +18,7 @@ from evals.plan import Plan, canonical_bytes, case_version
 from evals.receipt_integrity import receipt_content_id
 from evals.rollup import execution_error, unresolved_world_response
 from nora.subject.sandbox_index import COVERAGE_FLOOR
+from nora.subject.window_mark import NOT_REPLAYED_KINDS
 
 if TYPE_CHECKING:
     from evals.runner import Trial
@@ -57,6 +58,23 @@ def index_coverage(events: Sequence[dict[str, Any]]) -> IndexCoverage | None:
     found = [row["kinds"] for row in events
              if row["kind"] == "index.restored" and isinstance(row.get("kinds"), dict)]
     return found[-1] if found else None
+
+
+def not_replayed_kinds(events: Sequence[dict[str, Any]]) -> tuple[str, ...]:
+    """Stimulus kinds a window run recorded as not replayed, in stable first-seen order."""
+    seen: list[str] = []
+    for row in events:
+        raw = (
+            row.get("not_replayed") if row.get("kind") == "window.marked"
+            else (row.get("receipt") or {}).get("not_replayed")
+            if row.get("kind") == "stimulus.settled" and isinstance(row.get("receipt"), dict)
+            else None
+        )
+        if isinstance(raw, list):
+            for kind in raw:
+                if isinstance(kind, str) and kind and kind not in seen:
+                    seen.append(kind)
+    return tuple(seen)
 
 
 def uses_media_search(case: Case) -> bool:
@@ -173,6 +191,14 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
         }
     if trial.replays:
         row["replays"] = list(trial.replays)
+    declared = (
+        NOT_REPLAYED_KINDS
+        if record.case is not None and any(s.window is not None for s in record.case.stimuli)
+        else ()
+    )
+    not_replayed = tuple(dict.fromkeys((*declared, *trial.not_replayed)))
+    if not_replayed:
+        row["not_replayed"] = list(not_replayed)
     return row
 
 

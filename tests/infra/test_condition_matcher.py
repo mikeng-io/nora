@@ -78,11 +78,15 @@ async def _intention(
     })
 
 
-async def _health(engine, source, outcome, unit=_UNIT, scope="", *, at=_AT, event="transition"):
+async def _health(
+    engine, source, outcome, unit=_UNIT, scope="", *,
+    at=_AT, recorded_at=None, event="transition",
+):
     async with engine.begin() as conn:
         values = {
             "source": source, "scope": scope, "event": event, "outcome": outcome,
-            "detail": "", "at_ms": int(at.timestamp() * 1000), "recorded_at": at,
+            "detail": "", "at_ms": int(at.timestamp() * 1000),
+            "recorded_at": at if recorded_at is None else recorded_at,
         }
         planes = await _registration().planes(
             conn, SOURCE_HEALTH, unit=unit, occurred_at=at,
@@ -578,3 +582,103 @@ async def test_an_answer_closes_only_when_named(engine, case):
     assert (await _endings(engine))[key] == ("achieved" if accepted else None)
     if accepted:
         assert (await _edges(engine))[key]["dst_id"] == witness
+
+
+async def test_later_answer_does_not_close_intention_before_semantic_clock(engine):
+    text = "I accept the generated option."
+    opened = _AT
+    mid = _AT + timedelta(minutes=5)
+    later = _AT + timedelta(minutes=10)
+    write_clock = later
+    registration = _registration(clock=lambda: write_clock)
+    writer = _Writer(engine, registration)
+    store = SqlRecordStore(engine, registration=registration)
+    await _intention(engine, "waiting", "identity_event", {
+        "identity_id": _PERSON, "platform": "signal", "room": _ROOM, "text": text,
+    }, asserted_at=opened)
+    await _health(engine, "signal", "up", at=opened)
+    message = replace(writer._message(), body=text, timestamp=int(later.timestamp() * 1000))
+    matching = await store.append(message=message, person_id=_PERSON)
+
+    now = mid
+    engine.update_execution_options(semantic_clock=lambda: now)
+    matcher = condition_matcher(engine)
+    await matcher.run_once()
+    assert await _endings(engine) == {"waiting": None}
+    assert await _edges(engine) == {}
+
+    now = later
+    await matcher.run_once()
+    assert await _endings(engine) == {"waiting": "achieved"}
+    assert (await _edges(engine))["waiting"]["dst_id"] == (
+        await _rows(engine, MESSAGES)
+    )[matching]["graph_id"]
+
+
+async def test_future_source_health_does_not_make_source_healthy_before_clock(engine):
+    text = "I accept the generated option."
+    opened = _AT
+    answer_at = _AT + timedelta(minutes=1)
+    mid = _AT + timedelta(minutes=5)
+    recovery = _AT + timedelta(minutes=10)
+    registration = _registration(clock=lambda: answer_at)
+    writer = _Writer(engine, registration)
+    store = SqlRecordStore(engine, registration=registration)
+    await _intention(engine, "waiting", "identity_event", {
+        "identity_id": _PERSON, "platform": "signal", "room": _ROOM, "text": text,
+    }, asserted_at=opened)
+    await _health(engine, "signal", "down", at=opened)
+    await _health(engine, "signal", "up", at=recovery)
+    message = replace(writer._message(), body=text, timestamp=int(answer_at.timestamp() * 1000))
+    await store.append(message=message, person_id=_PERSON)
+
+    now = mid
+    engine.update_execution_options(semantic_clock=lambda: now)
+    matcher = condition_matcher(engine)
+    await matcher.run_once()
+    assert await _endings(engine) == {"waiting": None}
+
+    now = recovery
+    await matcher.run_once()
+    assert await _endings(engine) == {"waiting": "achieved"}
+
+
+async def test_late_recorded_source_health_does_not_affect_earlier_clock(engine):
+    text = "I accept the generated option."
+    opened = _AT
+    answer_at = _AT + timedelta(minutes=1)
+    recovery_at = _AT + timedelta(minutes=2)
+    mid = _AT + timedelta(minutes=5)
+    recorded_late = _AT + timedelta(minutes=10)
+    registration = _registration(clock=lambda: answer_at)
+    writer = _Writer(engine, registration)
+    store = SqlRecordStore(engine, registration=registration)
+    await _intention(engine, "waiting", "identity_event", {
+        "identity_id": _PERSON, "platform": "signal", "room": _ROOM, "text": text,
+    }, asserted_at=opened)
+    await _health(engine, "signal", "down", at=opened, recorded_at=opened)
+    await _health(engine, "signal", "up", at=recovery_at, recorded_at=recorded_late)
+    message = replace(writer._message(), body=text, timestamp=int(answer_at.timestamp() * 1000))
+    await store.append(message=message, person_id=_PERSON)
+
+    now = mid
+    engine.update_execution_options(semantic_clock=lambda: now)
+    matcher = condition_matcher(engine)
+    await matcher.run_once()
+    assert await _endings(engine) == {"waiting": None}
+
+    # Live unclocked matcher sees the late-recorded recovery unchanged.
+    unclocked = engine.execution_options(semantic_clock=None)
+    await condition_matcher(unclocked).run_once()
+    assert await _endings(engine) == {"waiting": "achieved"}
+
+    # Clocked matcher sees the recovery once the clock reaches its recording time.
+    await _intention(engine, "waiting-clocked", "identity_event", {
+        "identity_id": _PERSON, "platform": "signal", "room": _ROOM, "text": text,
+    }, asserted_at=opened)
+    now = mid
+    await matcher.run_once()
+    assert (await _endings(engine))["waiting-clocked"] is None
+    now = recorded_late
+    await matcher.run_once()
+    assert (await _endings(engine))["waiting-clocked"] == "achieved"

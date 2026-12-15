@@ -8,7 +8,15 @@ from typing import Protocol
 
 from nora.app.wake_pass import wake_lane
 from nora.config import CognitionConfig
-from nora.memory import WakeClaim, WakeFailed, WakeGroup, WakeOutcome, WakePass, WakePolicy
+from nora.memory import (
+    WakeClaim,
+    WakeFailed,
+    WakeGroup,
+    WakeOutcome,
+    WakePass,
+    WakePolicy,
+    WindowStep,
+)
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import TRACE_KIND, annotate, root_span
@@ -36,6 +44,10 @@ class WakeClaimStore(Protocol):
         self, unit: str, target: str, clock: Callable[[], datetime], policy: WakePolicy,
         advance: Callable[[datetime, str], None],
     ) -> bool: ...
+    async def next_window_step(
+        self, unit: str, now: datetime, until: datetime, policy: WakePolicy, *,
+        ignore_parked: frozenset[tuple[str, str, str]] = frozenset(),
+    ) -> WindowStep: ...
 
 
 class DebriefRetry(Protocol):
@@ -93,6 +105,24 @@ class WakePoller:
         advance: Callable[[datetime, str], None],
     ) -> bool:
         return await self._store.advance_to_admission(unit, target, clock, self._admission, advance)
+
+    async def next_window_step(
+        self, unit: str, now: datetime, until: datetime, *,
+        ignore_parked: frozenset[tuple[str, str, str]] = frozenset(),
+    ) -> WindowStep:
+        return await self._store.next_window_step(
+            unit, now, until, self._admission, ignore_parked=ignore_parked,
+        )
+
+    async def next_review_step(
+        self, unit: str, now: datetime, until: datetime,
+    ) -> tuple[datetime, str] | None:
+        if self._review is None:
+            return None
+        fn = getattr(self._review, "next_admission", None)
+        if fn is None:
+            return None
+        return await fn(unit, now, until)
 
     async def _recover_at(self, now: datetime) -> None:
         await self._store.recover(now, timedelta(seconds=self._timeout))

@@ -26,6 +26,7 @@ from nora.domain.presence_events import (
 )
 from nora.domain.rollup import HealthRow, lineage_json, presence_lineage
 from nora.infra.sql.cognitive_graph_schema import EDGE, PRESENCE_EVENT, REGISTRY
+from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.fix_admission import admitted_fix
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli, queue_replay_input
@@ -61,23 +62,30 @@ async def _proof(
     conn: AsyncConnection, event: PresenceEvent, *, observed_ms: int, gap_ms: int,
 ) -> tuple[tuple[int, int], bool]:
     f, h, m = PRESENCE_FIXES.c, SOURCE_HEALTH.c, PRESENCE_MEMBER_STATE.c
+    clocked = sql_clock(conn, None) is not None
     # The fold's own admission and read: fixes of this person, from every circle.
-    person = (f.person_id == event.person_id, admitted_fix(), graph_visible(PRESENCE_FIXES))
+    person = (
+        f.person_id == event.person_id, admitted_fix(), graph_visible(PRESENCE_FIXES),
+        *((f.ts <= observed_ms, f.recorded_at <= observed_ms) if clocked else ()),
+    )
     previous = await conn.scalar(sa.select(sa.func.max(f.ts)).where(*person, f.ts < event.at_ts))
     following = await conn.scalar(sa.select(sa.func.min(f.ts)).where(*person, f.ts > event.at_ts))
     low, high = proof_interval(
         event.kind, event.at_ts, previous_fix=previous, next_fix=following,
     )
+    observed_at = datetime.fromtimestamp(observed_ms / 1000, UTC)
     polls = [
         HealthRow("presence", row.scope, "poll", row.outcome, row.at_ms)
         for row in await conn.execute(sa.select(h.scope, h.outcome, h.at_ms).where(
             h.source == "presence", h.event == "poll", h.scope == event.circle_id,
             h.at_ms.between(low - gap_ms, min(high + gap_ms, observed_ms)),
+            *((h.recorded_at <= observed_at,) if clocked else ()),
             graph_visible(SOURCE_HEALTH),
         ).distinct())
     ]
     member = sa.select(m.state, m.at_ms).where(
         m.circle_id == event.circle_id, m.person_id == event.person_id,
+        *((m.at_ms <= observed_ms, m.recorded_at <= observed_at) if clocked else ()),
     )
     entering = member.where(m.at_ms <= low).order_by(m.at_ms.desc(), m.id.desc()).limit(1)
     states = [
@@ -92,9 +100,21 @@ async def _proof(
     return (low, high), healthy
 
 
+async def raise_presence_stimulus(
+    conn: AsyncConnection, *, unit: str, graph_id: str, at: datetime,
+    subject_id: str, kind: str,
+) -> None:
+    """Raise the presence-change stimulus for one proved presence event."""
+    await SqlGraphStimuli.append_in(conn, GraphStimulus(
+        unit, "presence_change", graph_id, at, PRESENCE_EVENT.name,
+        identity=subject_id, cues=(kind,),
+    ))
+
+
 async def record_presence_events(
     conn: AsyncConnection, registration: SqlItemRegistration,
     events: Sequence[PresenceEvent], *, observed_ms: int, gap_ms: int, stimulate: bool,
+    eligible_ms: int | None = None,
 ) -> None:
     """Record each event once per observing unit of its person. A healthy event raises a
     presence change when `stimulate` (live) and is a replay input either way; an
@@ -105,6 +125,7 @@ async def record_presence_events(
             continue
         (low, high), healthy = await _proof(conn, event, observed_ms=observed_ms, gap_ms=gap_ms)
         at = datetime.fromtimestamp(event.at_ts / 1000, UTC)
+        stim_at = at if eligible_ms is None else datetime.fromtimestamp(eligible_ms / 1000, UTC)
         for unit in units[event.subject_id]:
             exists = await conn.scalar(sa.select(E.graph_id).where(
                 E.unit == unit, E.subject_id == event.subject_id, E.event == event.kind,
@@ -127,13 +148,13 @@ async def record_presence_events(
             if not healthy:
                 continue
             if stimulate:
-                await SqlGraphStimuli.append_in(conn, GraphStimulus(
-                    unit, "presence_change", graph_id, at, PRESENCE_EVENT.name,
-                    identity=event.subject_id, cues=(event.kind,),
-                ))
+                await raise_presence_stimulus(
+                    conn, unit=unit, graph_id=graph_id, at=stim_at,
+                    subject_id=event.subject_id, kind=event.kind,
+                )
             else:
                 await queue_replay_input(conn, GraphStimulus(
-                    unit, "presence_change", graph_id, at, PRESENCE_EVENT.name,
+                    unit, "presence_change", graph_id, stim_at, PRESENCE_EVENT.name,
                 ))
 
 

@@ -108,6 +108,9 @@ def binding(admitted: Admitted | None, settled: Settled) -> dict[str, str | tupl
     if "wake" in settled.receipt:
         # `nora.tag_id` is the wake trace root's pass id, `wake.pass_id` its agent span's.
         bound["nora.tag_id"] = bound["wake.pass_id"] = str(settled.receipt["wake"])
+    if window_passes := settled.receipt.get("window_passes"):
+        passes = tuple(str(pass_id) for pass_id in window_passes)
+        bound["nora.tag_id"] = bound["wake.pass_id"] = passes
     if "pass" in settled.receipt:
         bound["nora.tag_id"] = (
             str(settled.receipt["pass"]), *settled.receipt.get("retry_passes", ()))

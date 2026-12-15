@@ -207,3 +207,13 @@ class ReplayCoverage:
     unavailable_inputs: dict[str, int] = field(default_factory=dict)
     # Unprovable inputs outside the replay's bounds: reported, never a reason to stop.
     unavailable_outside: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class WindowStep:
+    """Next real wake or clock-publication admission inside a bounded unit window."""
+
+    status: Literal["advance", "busy", "done", "parked", "stranded", "unplaced"]
+    at: datetime | None = None
+    rule: str | None = None
+    unclaimed_context: int = 0

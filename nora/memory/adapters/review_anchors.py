@@ -5,8 +5,13 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.memory.adapters.query_engine import open_mechanical_graph
-from nora.memory.adapters.query_engine_review import audience_guess_ids, lesson_evidence_ids
+from nora.memory.adapters.query_engine_review import (
+    audience_guess_ids,
+    due_guesses,
+    lesson_evidence_ids,
+)
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import ReviewCursor, ReviewInput, ReviewTarget
@@ -26,6 +31,21 @@ class SqlReviewTargets:
         budget = GraphReadBudget(128, 128, 1, 1, 128, 12)
         async with open_mechanical_graph(self._engine, unit, GraphReadTime(now), budget) as graph:
             return tuple([target async for page in graph.review_targets() for target in page])
+
+    async def upcoming_guesses(
+        self, unit: str, after: datetime, until: datetime,
+    ) -> tuple[tuple[datetime, str | None], ...]:
+        """Guesses whose review window closes in `(after, until]`."""
+        c = CLAIM.c
+        statement = (
+            due_guesses(unit, until)
+            .with_only_columns(c.window_end, c.origin_room)
+            .where(c.window_end > after)
+            .order_by(c.window_end, c.id)
+        )
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(statement)).all()
+        return tuple((row.window_end, row.origin_room) for row in rows)
 
 
 @dataclass(frozen=True, slots=True)

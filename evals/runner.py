@@ -43,12 +43,14 @@ from evals.receipt import (
     ReplaySource,
     index_coverage,
     media_gap,
+    not_replayed_kinds,
     replay_sources,
     wire_usage,
 )
 from evals.replay_stimulus import read_replay
 from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
+from evals.window_stimulus import run_window_stimulus
 from nora.domain.computer import is_eval_computer_scope
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 from nora.subject.bridge_stubs import BridgeStubs, GuildChannels, discord_channels
@@ -77,10 +79,16 @@ from nora.subject.obtain import (
 from nora.subject.run_budget_transport import bounded_http_client
 from nora.subject.sandbox import sandbox_database
 from nora.subject.sandbox_index import IndexCache, index_sandbox
-from nora.subject.sandbox_registration import RegisteredTemplates, require_file_identity
+from nora.subject.sandbox_registration import (
+    RegisteredTemplates,
+    require_file_identity,
+    verify_saved_database_revision,
+)
 from nora.subject.sandbox_trial import verify_trial_cut
 from nora.subject.seed import seed_compute_job, seed_document
 from nora.subject.transport import held_states
+from nora.subject.window_mark import NOT_REPLAYED_KINDS
+from nora.subject.window_run import unit_room_scope
 from nora.subject.write_clock import prepare_trial_write_clock
 
 _LOG = logging.getLogger(__name__)
@@ -121,6 +129,12 @@ class Trial:
     unmeasured: str | None = None
     #: The trial's graph-search index coverage per `table_name` (`index.restored`).
     index_coverage: IndexCoverage | None = None
+    #: Stimulus kinds omitted from window replay (never reported as PASS).
+    not_replayed: tuple[str, ...] = ()
+
+
+def _declared_not_replayed(case: Case) -> tuple[str, ...]:
+    return NOT_REPLAYED_KINDS if any(s.window is not None for s in case.stimuli) else ()
 
 
 def _judge_unavailable(judged: tuple[JudgeResult, ...]) -> str | None:
@@ -303,11 +317,16 @@ class Runner:
         registered_templates: RegisteredTemplates | None = None,
         moments: tuple[datetime, ...] = (),
         revocation_authority_url: str | None = None,
+        saved_database: str | None = None,
     ) -> None:
+        if saved_database is not None and (not saved_database.strip()
+                                           or saved_database != saved_database.strip()):
+            raise ValueError("saved_database must be a non-empty database name")
         self.source_url = source_url
         self._template_cut = template_cut
         self._moments = tuple(sorted(set(moments), reverse=True))
         self._revocation_authority_url = revocation_authority_url
+        self.saved_database = saved_database
         self.spec = subject
         self.model = model
         self.judge_model = judge_model
@@ -338,6 +357,15 @@ class Runner:
 
     async def prepare_moments(self, case: Case) -> None:
         """Prepare a plan's templates before opening any trial evidence."""
+        if self.saved_database is None and any(s.window is not None for s in case.stimuli):
+            self._preparation_error = EvidenceError("window stimuli require a saved database")
+            return
+        if self.saved_database is not None:
+            try:
+                await verify_saved_database_revision(self.source_url, self.saved_database)
+            except Exception as exc:  # noqa: BLE001 -- the trials report the preparation error
+                self._preparation_error = exc
+            return
         templates = self._registered_templates
         assert templates is not None
         cut = datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC)
@@ -373,11 +401,12 @@ class Runner:
 
         After an unavailable judge, no trial of its case starts: each is UNKNOWN.
         """
+        declared_skipped = _declared_not_replayed(case)
         if (stopped := self._judge_stops.get(self._judge_scope)) is not None:
-            return Trial(UNKNOWN, unmeasured=stopped)
+            return Trial(UNKNOWN, unmeasured=stopped, not_replayed=declared_skipped)
         evidence = current()
         if evidence is None:
-            return Trial(ERROR, error="no evidence run is capturing")
+            return Trial(ERROR, error="no evidence run is capturing", not_replayed=declared_skipped)
         cursor = evidence.cursor()
         token = active_run_budget.set(self.budget)
         try:
@@ -415,14 +444,20 @@ class Runner:
                 if (trial.verdict != ERROR and trial.unmeasured is None
                         and media_gap(case, coverage)):
                     trial = replace(trial, verdict=UNKNOWN, unmeasured=MEDIA_INPUT_UNREACHABLE)
-                trial = replace(trial, index_coverage=coverage)
-                evidence.result({"verdict": trial.verdict, "error": trial.error})
+                skipped = tuple(dict.fromkeys((*declared_skipped, *not_replayed_kinds(events))))
+                trial = replace(trial, index_coverage=coverage, not_replayed=skipped)
+                result_payload: dict[str, Any] = {"verdict": trial.verdict, "error": trial.error}
+                if skipped:
+                    result_payload["not_replayed"] = list(skipped)
+                evidence.result(result_payload)
                 return replace(trial, usage=wire_usage(events), replays=replay_sources(events),
                                subject_served_models=tuple(sorted(m for m in served if m)))
         finally:
             active_run_budget.reset(token)
 
     async def _restore(self, case: Case) -> Trial:
+        if self.saved_database is None and any(s.window is not None for s in case.stimuli):
+            raise EvidenceError("window stimuli require a saved database")
         if "computer" in case.requires and not is_eval_computer_scope(self.computer_scope or ""):
             raise EvidenceError("case requires a reserved eval computer scope")
         if case.seed is not None and case.counterfactual is None:
@@ -443,30 +478,46 @@ class Runner:
         async with AsyncExitStack() as stack:
             templates = self._registered_templates or RegisteredTemplates(
                 stack, revocation_authority_url=self._revocation_authority_url)
-            moments = self._prepared_moments
-            if moments is None:
-                moments = await self._moment_templates(templates, case, cut)
-            if cut not in moments:
-                raise EvidenceError("trial moment is missing from the template plan")
-            template = moments[cut]
-            started = time.monotonic()
-            url = await stack.enter_async_context(
-                sandbox_database(self.source_url, template=template,
-                                 name=templates.database_name(self.source_url)))
-            startup = {"clone_seconds": time.monotonic() - started}
-            started = time.monotonic()
-            await templates.verify_trial(self.source_url, url)
-            startup["revocation_seconds"] = time.monotonic() - started
-            started = time.monotonic()
-            if templates.moment_verified_at_build(
-                self.source_url, template, cut, self._template_cut,
-            ):
+            if self.saved_database is not None:
+                revision = await verify_saved_database_revision(
+                    self.source_url, self.saved_database)
+                started = time.monotonic()
+                url = await stack.enter_async_context(
+                    sandbox_database(self.source_url, template=self.saved_database,
+                                     name=templates.database_name(self.source_url)))
+                startup = {"clone_seconds": time.monotonic() - started}
+                started = time.monotonic()
+                await templates.verify_trial(self.source_url, url)
+                startup["revocation_seconds"] = time.monotonic() - started
+                startup["gate_seconds"] = 0.0
                 if (evidence := current()) is not None:
-                    evidence.record("trial.cut", status="PASS", template=template,
-                                    verification="verified at template build")
+                    evidence.record("trial.saved_database", database=self.saved_database,
+                                    revision=revision)
             else:
-                await verify_trial_cut(url, case.anchor.before_ms, self._template_cut)
-            startup["gate_seconds"] = time.monotonic() - started
+                moments = self._prepared_moments
+                if moments is None:
+                    moments = await self._moment_templates(templates, case, cut)
+                if cut not in moments:
+                    raise EvidenceError("trial moment is missing from the template plan")
+                template = moments[cut]
+                started = time.monotonic()
+                url = await stack.enter_async_context(
+                    sandbox_database(self.source_url, template=template,
+                                     name=templates.database_name(self.source_url)))
+                startup = {"clone_seconds": time.monotonic() - started}
+                started = time.monotonic()
+                await templates.verify_trial(self.source_url, url)
+                startup["revocation_seconds"] = time.monotonic() - started
+                started = time.monotonic()
+                if templates.moment_verified_at_build(
+                    self.source_url, template, cut, self._template_cut,
+                ):
+                    if (evidence := current()) is not None:
+                        evidence.record("trial.cut", status="PASS", template=template,
+                                        verification="verified at template build")
+                else:
+                    await verify_trial_cut(url, case.anchor.before_ms, self._template_cut)
+                startup["gate_seconds"] = time.monotonic() - started
             workdir = stack.enter_context(TemporaryDirectory(prefix="nora-eval-trial-"))
             pins = SUBJECT_PINS.overrides()
             overrides = {key: value for key, value in (self.spec.overrides or {}).items()
@@ -567,7 +618,11 @@ class Runner:
         tracer = trace.get_tracer(__name__)
         measured: dict[str, Measured] = {}
         admitted: Admitted | None = None
-        graph = JourneyGraph(driver.engine, driver.subject.unit, driver.subject.room)
+        rooms, direct_rooms = await unit_room_scope(driver.subject)
+        graph = JourneyGraph(
+            driver.engine, driver.subject.unit, driver.subject.room,
+            rooms=rooms, direct_rooms=direct_rooms,
+        )
         async with driver:
             scope = effect_scope(driver.subject)
             trial_cursor = evidence.cursor()
@@ -649,6 +704,14 @@ class Runner:
             except (OverflowError, ValueError) as exc:
                 raise EvidenceError("invalid or backward semantic advance") from exc
             return None, Settled("settled", {"advanced_to": instant.isoformat()})
+        if stimulus.window is not None:
+            if self.saved_database is None:
+                raise EvidenceError("window stimuli require a saved database")
+            advance_fn = partial(_record_cadence_advance, clock, stimulus.id)
+            return None, await run_window_stimulus(
+                case, driver, stimulus, index, graph, clock,
+                advance=advance_fn, timeout_seconds=seconds,
+            )
         if stimulus.message is not None:
             return await self._admit(case, driver, stimulus, index, clock)
         wait = str(stimulus.wait)

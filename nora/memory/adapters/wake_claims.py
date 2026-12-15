@@ -19,6 +19,7 @@ from nora.memory.domain.wake import (
     WakeHistory,
     WakeOutcome,
     WakePolicy,
+    WindowStep,
     decide_wake,
     next_wake,
 )
@@ -127,6 +128,54 @@ class SqlWakeClaims:
             if at > now:
                 advance(at, rule)
             return False
+
+    async def next_window_step(
+        self, unit: str, now: datetime, until: datetime, policy: WakePolicy, *,
+        ignore_parked: frozenset[tuple[str, str, str]] = frozenset(),
+    ) -> WindowStep:
+        """Find the earliest wake or clock publication at or before `until` for `unit`."""
+        async with self._engine.begin() as conn:
+            await _lock_claims(conn, unit)
+            parked = (await conn.execute(sa.select(C.kind, C.graph_id, C.occurrence).where(
+                C.unit == unit, C.claimant == "wake", C.state == "parked",
+            ))).all()
+            if any((r.kind, r.graph_id, r.occurrence) not in ignore_parked for r in parked):
+                return WindowStep("parked")
+            history = await _history(conn, unit)
+            if history.unit_in_flight or history.in_flight >= policy.max_concurrent_sessions:
+                return WindowStep("busy")
+            publication = await next_clock_publication(conn, unit)
+            if publication is not None and publication > until:
+                publication = None
+            rows = (await conn.execute(
+                _available(None, S.unit == unit, S.eligible_at <= until)
+                .add_columns(C.state.label("claim_state"))
+                .order_by(*_ORDER),
+            )).all()
+            _, keys, direct = await self._access.unit_room_index(unit)
+            pending: dict[str | None, list[tuple[GraphStimulus, int]]] = defaultdict(list)
+            for row in rows:
+                if row.room is not None and row.room not in keys:
+                    return WindowStep("unplaced")
+                lane = keys[row.room] if row.room in direct else None
+                if lane is None or row.kind != "aggregate_crossing":
+                    pending[lane].append((_stimulus(row), row.attempts or 0))
+            admissions = tuple(
+                value for batch in pending.values()
+                if (value := next_wake(batch, history, now, policy, target=None)) is not None
+                and value[0] <= until
+            )
+            if admissions:
+                at, rule = min(admissions, key=lambda value: value[0])
+                if publication is not None and publication <= at:
+                    at, rule = publication, "clock_publication"
+                return WindowStep("advance", at=at, rule=rule)
+            if publication is not None:
+                return WindowStep("advance", at=publication, rule="clock_publication")
+            if any(row.claim_state == "released" for row in rows):
+                return WindowStep("stranded")
+            unclaimed = sum(len(batch) for batch in pending.values())
+            return WindowStep("done", unclaimed_context=unclaimed)
 
     async def groups(self, now: datetime) -> tuple[tuple[WakeGroup, ...], int]:
         first = sa.func.min(S.eligible_at).filter(S.kind != "aggregate_crossing")

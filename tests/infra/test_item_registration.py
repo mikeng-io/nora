@@ -586,3 +586,141 @@ async def test_observe_resolves_repeated_stable_source_keys_to_one_entity(engine
             EDGE.c.unit == _UNIT, EDGE.c.type == "about", EDGE.c.dst_id == entity,
         ))).tuples())
         assert targets == {(item["graph_id"], entity) for item in items}
+
+
+async def test_old_position_recorded_after_clock_does_not_change_earlier_proof(
+    engine: AsyncEngine,
+) -> None:
+    from nora.infra.sql.cognitive_graph_schema import PRESENCE_EVENT
+    from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
+
+    reg = _registration()
+    fixes = PresenceStore(engine, registration=reg)
+    health = SqlSourceHealthLog(engine, registration=reg)
+    # Gap between T-180s and T-30s makes the proof unhealthy unless the late fix at T-10s is read.
+    at_ms = _MS
+    gap_ms = 60_000
+    await fixes.record_fix(fix=PresenceFix(
+        _CIRCLE, _PERSON, at_ms - 180_000, 1.0, 2.0, WireState.LIVE, at_ms - 180_000,
+        accuracy_m=10.0,
+    ))
+    await fixes.record_fix(fix=PresenceFix(
+        _CIRCLE, _PERSON, at_ms - 10_000, 1.0, 2.0, WireState.LIVE, at_ms + 30_000,
+        accuracy_m=10.0,
+    ))
+    for poll_ms in (at_ms - 200_000, at_ms - 30_000, at_ms):
+        await health.record(
+            source="presence", scope=_CIRCLE, event="poll", outcome="ok", at_ms=poll_ms,
+        )
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE source_health SET recorded_at = to_timestamp(at_ms / 1000.0)",
+        ))
+        await conn.execute(sa.insert(PRESENCE_MEMBER_STATE).values(
+            circle_id=_CIRCLE, person_id=_PERSON, state="live", at_ms=at_ms - 200_000,
+            recorded_at=datetime.fromtimestamp((at_ms - 200_000) / 1000, UTC),
+        ))
+        clocked = await conn.execution_options(
+            semantic_clock=lambda: datetime.fromtimestamp(at_ms / 1000, UTC),
+        )
+        event = PresenceEvent(_PERSON, _PERSON, _CIRCLE, "stay_began", at_ms, at_ms)
+        await record_presence_events(
+            clocked, reg, (event,), observed_ms=at_ms, gap_ms=gap_ms, stimulate=True,
+        )
+        row = (await conn.execute(sa.select(PRESENCE_EVENT))).mappings().one()
+    assert row["proof_from_ts"] == at_ms - 180_000
+    assert row["source_healthy"] is False
+
+    # Without a semantic clock (live path), the late-recorded fix is still seen as before.
+    async with engine.begin() as conn:
+        event_live = PresenceEvent(_PERSON, _PERSON, _CIRCLE, "trip_began", at_ms, at_ms)
+        await record_presence_events(
+            conn, reg, (event_live,), observed_ms=at_ms, gap_ms=gap_ms, stimulate=True,
+        )
+        row_live = (await conn.execute(sa.select(PRESENCE_EVENT).where(
+            PRESENCE_EVENT.c.event == "trip_began",
+        ))).mappings().one()
+    assert row_live["proof_from_ts"] == at_ms - 10_000
+    assert row_live["source_healthy"] is True
+
+    # Clocked proof after the late-recorded fix arrives sees it and turns healthy.
+    async with engine.begin() as conn:
+        clocked2 = await conn.execution_options(
+            semantic_clock=lambda: datetime.fromtimestamp((at_ms + 30_000) / 1000, UTC),
+        )
+        event2 = PresenceEvent(_PERSON, _PERSON, _CIRCLE, "stay_began", at_ms + 1, at_ms)
+        await record_presence_events(
+            clocked2, reg, (event2,), observed_ms=at_ms + 30_000, gap_ms=gap_ms, stimulate=True,
+        )
+        row2 = (await conn.execute(sa.select(PRESENCE_EVENT).where(
+            PRESENCE_EVENT.c.episode_ts == at_ms + 1,
+        ))).mappings().one()
+    assert row2["proof_from_ts"] == at_ms - 10_000
+    assert row2["source_healthy"] is True
+
+
+async def test_late_recorded_member_state_does_not_change_earlier_proof(
+    engine: AsyncEngine,
+) -> None:
+    from nora.infra.sql.cognitive_graph_schema import PRESENCE_EVENT
+    from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
+
+    reg = _registration()
+    fixes = PresenceStore(engine, registration=reg)
+    health = SqlSourceHealthLog(engine, registration=reg)
+    at_ms = _MS
+    gap_ms = 60_000
+    await fixes.record_fix(fix=PresenceFix(
+        _CIRCLE, _PERSON, at_ms - 10_000, 1.0, 2.0, WireState.LIVE, at_ms - 10_000,
+        accuracy_m=10.0,
+    ))
+    for poll_ms in (at_ms - 20_000, at_ms):
+        await health.record(
+            source="presence", scope=_CIRCLE, event="poll", outcome="ok", at_ms=poll_ms,
+        )
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE source_health SET recorded_at = to_timestamp(at_ms / 1000.0)",
+        ))
+        # Sharing state has an earlier `at_ms` but is recorded AFTER `at_ms`.
+        await conn.execute(sa.insert(PRESENCE_MEMBER_STATE).values(
+            circle_id=_CIRCLE, person_id=_PERSON, state="live", at_ms=at_ms - 200_000,
+            recorded_at=datetime.fromtimestamp((at_ms + 30_000) / 1000, UTC),
+        ))
+        clocked = await conn.execution_options(
+            semantic_clock=lambda: datetime.fromtimestamp(at_ms / 1000, UTC),
+        )
+        await record_presence_events(
+            clocked, reg, (PresenceEvent(_PERSON, _PERSON, _CIRCLE, "stay_began", at_ms, at_ms),),
+            observed_ms=at_ms, gap_ms=gap_ms, stimulate=True,
+        )
+        early = (await conn.execute(sa.select(PRESENCE_EVENT).where(
+            PRESENCE_EVENT.c.event == "stay_began",
+        ))).mappings().one()
+    assert early["source_healthy"] is False
+
+    # Live unclocked proof still reads the member state unchanged.
+    async with engine.begin() as conn:
+        await record_presence_events(
+            conn, reg, (PresenceEvent(_PERSON, _PERSON, _CIRCLE, "trip_began", at_ms, at_ms),),
+            observed_ms=at_ms, gap_ms=gap_ms, stimulate=True,
+        )
+        live = (await conn.execute(sa.select(PRESENCE_EVENT).where(
+            PRESENCE_EVENT.c.event == "trip_began",
+        ))).mappings().one()
+    assert live["source_healthy"] is True
+
+    # Clocked proof once the clock reaches `recorded_at` sees it and turns healthy.
+    async with engine.begin() as conn:
+        clocked_after = await conn.execution_options(
+            semantic_clock=lambda: datetime.fromtimestamp((at_ms + 30_000) / 1000, UTC),
+        )
+        await record_presence_events(
+            clocked_after, reg,
+            (PresenceEvent(_PERSON, _PERSON, _CIRCLE, "stay_began", at_ms + 1, at_ms),),
+            observed_ms=at_ms + 30_000, gap_ms=gap_ms, stimulate=True,
+        )
+        after = (await conn.execute(sa.select(PRESENCE_EVENT).where(
+            PRESENCE_EVENT.c.episode_ts == at_ms + 1,
+        ))).mappings().one()
+    assert after["source_healthy"] is True

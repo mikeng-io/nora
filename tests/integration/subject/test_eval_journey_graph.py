@@ -1,12 +1,13 @@
 """Fail-closed owner waits and graph predicates on generated Postgres rows."""
 
 from dataclasses import replace
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
 
-from evals.frontdoor import Admitted
+from evals.frontdoor import Admitted, Settled
 from evals.journey_graph import Cause, JourneyGraph
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
 from nora.infra.sql.engine import create_sql_engine
@@ -386,3 +387,186 @@ async def test_failed_act_check_rejects_an_intention_that_ended(scenario):
         await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == "promised").values(
             state="ended", ending="achieved", ended_at=AT))
     assert not await graph.matches("act", spec)
+
+
+async def _message_source_id(scenario, graph_id: str) -> int:
+    async with scenario.engine.connect() as conn:
+        row_id = await conn.scalar(sa.select(MESSAGES.c.id).where(MESSAGES.c.graph_id == graph_id))
+    assert row_id is not None
+    return int(row_id)
+
+
+async def test_unit_scope_reads_shared_rooms_and_isolates_direct_rooms(scenario):
+    shared_b = ("discord", "shared-b")
+    direct = ("signal", "dm-only")
+    await scenario.item("in-shared-b", room=shared_b[1])
+    async with scenario.engine.begin() as conn:
+        await conn.execute(
+            sa.update(MESSAGES).where(MESSAGES.c.graph_id == "in-shared-b")
+            .values(platform=shared_b[0]),
+        )
+    await scenario.item("in-direct", room=direct[1], dm=True)
+    id_shared = await _message_source_id(scenario, "in-shared-b")
+    id_direct = await _message_source_id(scenario, "in-direct")
+
+    debrief, _ = wiring(scenario)
+    ob_shared = DebriefObligation(
+        UNIT, "discord:shared-b", "pass-shared", "proactive", None, AT, None, None,
+    )
+    ob_direct = DebriefObligation(
+        UNIT, "signal:dm-only", "pass-direct", "proactive", None, AT, None, None,
+    )
+    assert await debrief.store.begin(ob_shared)
+    await debrief.store.settle(ob_shared, AT)
+    assert await debrief.store.begin(ob_direct)
+    await debrief.store.settle(ob_direct, AT)
+
+    all_rooms = (_ROOM, shared_b, direct)
+    direct_refs = frozenset({"signal:dm-only", "dm-only"})
+
+    shared_graph = JourneyGraph(
+        scenario.engine, UNIT, _ROOM, rooms=all_rooms, direct_rooms=direct_refs,
+    )
+    async with scenario.engine.connect() as conn:
+        assert await shared_graph.message_id(conn, Cause(source_id=id_shared)) == "in-shared-b"
+        assert await shared_graph.message_id(conn, Cause(source_id=id_direct)) is None
+    await shared_graph.record("shared-p", Cause(passes=("pass-shared",)), {"sp": "pass"}, 1)
+    await shared_graph.record("direct-p", Cause(passes=("pass-direct",)), {"dp": "pass"}, 1)
+    settled = await shared_graph.wait(_DRIVER, "debrief_settled", "sp", 1)
+    assert settled.receipt["pass"] == ob_shared.pass_id
+    with pytest.raises(EvidenceError, match="debrief_obligation no matching row"):
+        await shared_graph.wait(_DRIVER, "debrief_settled", "dp", 0.15)
+
+    direct_graph = JourneyGraph(
+        scenario.engine, UNIT, direct, rooms=all_rooms, direct_rooms=direct_refs,
+    )
+    async with scenario.engine.connect() as conn:
+        assert await direct_graph.message_id(conn, Cause(source_id=id_direct)) == "in-direct"
+        assert await direct_graph.message_id(conn, Cause(source_id=id_shared)) is None
+    await direct_graph.record("direct-p", Cause(passes=("pass-direct",)), {"dp": "pass"}, 1)
+    await direct_graph.record("shared-p", Cause(passes=("pass-shared",)), {"sp": "pass"}, 1)
+    settled_dm = await direct_graph.wait(_DRIVER, "debrief_settled", "dp", 1)
+    assert settled_dm.receipt["pass"] == ob_direct.pass_id
+    with pytest.raises(EvidenceError, match="debrief_obligation no matching row"):
+        await direct_graph.wait(_DRIVER, "debrief_settled", "sp", 0.15)
+
+
+async def test_capture_binds_to_causing_item_and_owning_pass_and_errors_when_ambiguous(scenario):
+    await scenario.item("msg-a")
+    await scenario.item("msg-b")
+    id_a = await _message_source_id(scenario, "msg-a")
+    await seed_due(scenario, "intent-a", **{"pass": "p1"})
+    await seed_due(scenario, "intent-b", **{"pass": "p1"})
+    await seed_due(scenario, "intent-other-pass", **{"pass": "p2"})
+    await write_edge(scenario, "intent-a", "msg-a", "cites")
+    await write_edge(scenario, "intent-b", "msg-b", "cites")
+    await write_edge(scenario, "intent-other-pass", "msg-a", "cites")
+
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM, rooms=(_ROOM,))
+    cause_a = Cause(source_id=id_a, passes=("p1",), strict_bind=True)
+    await graph.record("win-a", cause_a, {"rem": "intention"}, 1)
+    assert graph.ref("rem", "intention").id == "intent-a"
+
+    with pytest.raises(EvidenceError, match="graph capture found no canonical row"):
+        await graph.record(
+            "win-no-pass", Cause(source_id=id_a, passes=(), strict_bind=True),
+            {"missing": "intention"}, 0.15,
+        )
+
+    await seed_due(scenario, "intent-a2", **{"pass": "p1"})
+    await write_edge(scenario, "intent-a2", "msg-a", "cites")
+    with pytest.raises(EvidenceError, match="ambiguous graph capture"):
+        await graph.record("win-ambig", cause_a, {"dup": "intention"}, 1)
+
+
+async def test_unit_scope_graph_checks_resolve_citations_across_rooms(scenario):
+    shared_b = ("discord", "shared-b")
+    await scenario.claim("fact-v1", **{"pass": "p1"})
+    await scenario.graph.revise(CLAIM, claim_values("fact-v2", replaces="fact-v1"))
+    await scenario.item("correction-b", room=shared_b[1])
+    async with scenario.engine.begin() as conn:
+        await conn.execute(
+            sa.update(MESSAGES).where(MESSAGES.c.graph_id == "correction-b")
+            .values(platform=shared_b[0]),
+        )
+    await write_edge(scenario, "fact-v2", "correction-b", "cites")
+    id_b = await _message_source_id(scenario, "correction-b")
+
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM, rooms=(_ROOM, shared_b))
+    await graph.record("first", Cause(passes=("p1",)), {"fact": "claim"}, 1)
+    await graph.record("corr", Cause(source_id=id_b, passes=("p2",), strict_bind=True), {}, 1)
+    assert await graph.matches("claim", {"ref": "fact", "current_cites": "corr"})
+
+
+async def test_window_capture_rejects_future_messages_unowned_passes_and_batch_acts(scenario):
+    since = AT
+    until = AT + timedelta(minutes=5)
+    t_in = AT + timedelta(minutes=2)
+    t_future = AT + timedelta(minutes=10)
+    await scenario.item("msg-in", at=t_in)
+    await scenario.item("msg-future", at=t_future)
+    id_in = await _message_source_id(scenario, "msg-in")
+    id_future = await _message_source_id(scenario, "msg-future")
+
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM, rooms=(_ROOM,))
+    async with scenario.engine.connect() as conn:
+        assert await graph.message_id(
+            conn, Cause(source_id=id_in, since=since, until=until),
+        ) == "msg-in"
+        assert await graph.message_id(
+            conn, Cause(source_id=id_future, since=since, until=until),
+        ) is None
+        clocked = await conn.execution_options(semantic_clock=lambda: until)
+        assert await graph.message_id(clocked, Cause(source_id=id_future)) is None
+
+    # Strict message capture without an owning pass fails closed.
+    with pytest.raises(EvidenceError, match="graph capture found no canonical row"):
+        await graph.record(
+            "unowned",
+            Cause(source_id=id_in, passes=(), strict_bind=True, since=since, until=until),
+            {"m": "message"}, 0.15,
+        )
+
+    # Batch act/witness captures fail closed rather than matching another item's act in the pass.
+    await seed_due(scenario, "promised")
+    batch_id = "batch-p1"
+    context = replace(CONTEXT, pass_id=batch_id, occasion="wake")
+    authority = ActAuthority(UNIT, intention="promised", room=ROOM, pass_context=context)
+    act = Act(
+        ActIdentity("platform.reply", context.pass_id, 0), "delivery",
+        f"signal:{ROOM}", authority, "unknown",
+    )
+    _, store = wiring(scenario)
+    assert await store.reserve(act)
+    await store.observe(act, Outcome("done"))
+    batch_cause = Cause(
+        source_id=id_in, passes=(batch_id,), strict_bind=True, since=since, until=until,
+    )
+    with pytest.raises(EvidenceError, match="act capture requires causal item evidence"):
+        await graph.record("batch-act", batch_cause, {"a": "act"}, 0.15)
+    with pytest.raises(EvidenceError, match="witness capture requires causal item evidence"):
+        await graph.record("batch-witness", batch_cause, {"w": "witness"}, 0.15)
+    with pytest.raises(EvidenceError, match="window capture requires causal item evidence"):
+        await graph.record(
+            "itemless-window",
+            Cause(passes=(batch_id,), since=since, until=until),
+            {"c": "claim"}, 0.15,
+        )
+
+    # Ordinary strict single-message wake (v1) still captures act and witness unchanged.
+    single_msg_cause = Cause(
+        await _admitted(scenario, "msg-in"), passes=(batch_id,), strict_bind=True,
+    )
+    await graph.record(
+        "v1-wake", single_msg_cause, {"v1_act": "act", "v1_witness": "witness"}, 1,
+    )
+    assert graph.ref("v1_act", "act").id
+    assert graph.ref("v1_witness", "witness").id
+
+    # Proactive settlement (journeys_v2 delivery step) is single-intention and still captures both.
+    pro_cause = Cause.from_receipt(None, Settled("delivered", {"pass": batch_id}))
+    await graph.record(
+        "pro-delivery", pro_cause, {"delivery_act": "act", "delivery_witness": "witness"}, 1,
+    )
+    assert graph.ref("delivery_act", "act").id
+    assert graph.ref("delivery_witness", "witness").id

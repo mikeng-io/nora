@@ -13,6 +13,7 @@ from strands_evals.types.evaluation import EvaluationData, EvaluationOutput
 from evals.case import Case
 from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
 from evals.runner import Runner, Trial
+from nora.subject.window_mark import NOT_REPLAYED_KINDS
 
 
 class TrialVerdict(Evaluator):
@@ -52,10 +53,12 @@ async def run_experiment(
     )
 
     async def task(sample: SDKCase) -> str:
+        case = trials[sample.input][0]
         try:
-            trial = await runner.run(trials[sample.input][0])
+            trial = await runner.run(case)
         except Exception as exc:  # noqa: BLE001 -- see the docstring above
-            trial = Trial(ERROR, error=type(exc).__name__)
+            skipped = NOT_REPLAYED_KINDS if any(s.window is not None for s in case.stimuli) else ()
+            trial = Trial(ERROR, error=type(exc).__name__, not_replayed=skipped)
         results.append(trial)
         return trial.verdict
 

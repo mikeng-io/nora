@@ -1,0 +1,445 @@
+"""Run a bounded unit window through the real wake poller and Observe loop."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
+from nora.app.graph_observe import graph_observe
+from nora.app.review_pass import ReviewPass
+from nora.app.wake_poller import WakePoller
+from nora.config import CognitionConfig
+from nora.domain.graph_stimuli import GraphStimulus
+from nora.infra.sql.cognitive_graph_schema import INTENTION
+from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.memory import (
+    AssembledPass,
+    PassScope,
+    ReadingRoom,
+    ReviewCursor,
+    WakeClaim,
+    WakeClosed,
+    WakeFailed,
+    WakeOutcome,
+    wire,
+)
+from nora.obs.metrics import Metrics
+from nora.subject.eval_evidence import EvidenceError
+from nora.subject.obtain import moving_semantic_clock
+from nora.subject.window_run import run_window
+from nora.testing.room_slots import FakeRoomSlots
+from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT, write_edge
+from tests.infra.test_retrieval_scope import scenario as scenario
+
+
+class _ScriptedWakePass:
+    """Returns declared outcomes in order while recording each claimed batch."""
+
+    def __init__(self, outcomes: Sequence[WakeOutcome]) -> None:
+        self._outcomes = list(outcomes)
+        self.claimed: list[WakeClaim] = []
+
+    async def run(self, claimed: WakeClaim) -> WakeOutcome:
+        self.claimed.append(claimed)
+        return self._outcomes.pop(0) if self._outcomes else WakeClosed()
+
+
+class _NoopDebrief:
+    async def poll(self) -> None:
+        return None
+
+
+def _driver(
+    scenario: Any, clock: Any, runner: _ScriptedWakePass, *, config: CognitionConfig,
+    review: Any = None,
+) -> Any:
+    access = IdentityAccess.for_files(scenario.persons, scenario.policy)
+    lineage = LineagePolicy.from_policy(scenario.policy)
+    claims = wire.wake_claims(scenario.engine, access, lineage)
+    poller = WakePoller(
+        claims, runner, _NoopDebrief(), Metrics(), clock, config=config, review=review,
+    )
+    observe = graph_observe(scenario.engine, clock, Metrics(), room_slots=FakeRoomSlots({}))
+    deps = SimpleNamespace(
+        wake_poller=poller,
+        graph_observe=observe,
+        proactive_poller=None,
+    )
+    cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False, tick_seconds=0.1))
+    subject = SimpleNamespace(unit=UNIT, deps=deps, cfg=cfg)
+    return SimpleNamespace(
+        subject=subject,
+        engine=scenario.engine,
+        _require_running=lambda: None,
+    )
+
+
+def _config() -> CognitionConfig:
+    return CognitionConfig(
+        tick_seconds=0.05, quiet_seconds=60, cue_quiet_seconds=10,
+        batch_min=1, batch_max=50, max_age_seconds=300,
+        cooldown_seconds=120, backoff_max_seconds=600,
+        max_concurrent_sessions=1, session_timeout_seconds=10,
+    )
+
+
+async def test_window_needing_two_wakes_records_two_and_rides_aggregate_crossing(scenario):
+    since = AT
+    until = AT + timedelta(minutes=20)
+    t1 = AT + timedelta(minutes=1)
+    t2 = AT + timedelta(minutes=10)
+    await scenario.item("first", at=t1)
+    await scenario.item("second", at=t2)
+    await scenario.item("crossing", at=t1)
+    stimuli = SqlGraphStimuli(scenario.engine)
+    await stimuli.append(GraphStimulus(UNIT, "new_item", "first", t1, "messages", room=ROOM))
+    await stimuli.append(
+        GraphStimulus(UNIT, "aggregate_crossing", "crossing", t1, "presence_stays"),
+    )
+    await stimuli.append(GraphStimulus(UNIT, "new_item", "second", t2, "messages", room=ROOM))
+
+    clock = moving_semantic_clock(since)
+    advances: list[tuple[datetime, str]] = []
+
+    def advance(at: datetime, rule: str) -> None:
+        clock.advance_to(at)
+        advances.append((at, rule))
+
+    wake_pass = _ScriptedWakePass([WakeClosed(), WakeClosed()])
+    driver = _driver(scenario, clock, wake_pass, config=_config())
+    result = await run_window(driver, clock, since=since, until=until, advance=advance)
+
+    assert len(result.wakes) == 2
+    assert [w.state for w in result.wakes] == ["closed", "closed"]
+    # First wake claims `first` plus the riding `aggregate_crossing`; second claims `second`.
+    assert [w.item_count for w in result.wakes] == [2, 1]
+    assert result.unclaimed_context == 0
+    assert clock() >= until
+    assert any(rule == "settled" for _, rule in advances)
+
+
+async def test_window_retries_released_claim_and_fails_on_parked(scenario):
+    since = AT
+    until = AT + timedelta(minutes=20)
+    t1 = AT + timedelta(minutes=1)
+    await scenario.item("retry-item", at=t1)
+    await SqlGraphStimuli(scenario.engine).append(
+        GraphStimulus(UNIT, "new_item", "retry-item", t1, "messages", room=ROOM),
+    )
+
+    clock = moving_semantic_clock(since)
+    advances: list[tuple[datetime, str]] = []
+    cfg = CognitionConfig(
+        tick_seconds=0.05, quiet_seconds=60, cue_quiet_seconds=10,
+        batch_min=1, batch_max=50, max_age_seconds=300,
+        cooldown_seconds=10, backoff_max_seconds=600,
+        max_concurrent_sessions=1, session_timeout_seconds=10,
+    )
+    wake_pass = _ScriptedWakePass([WakeFailed("error"), WakeFailed("error"), WakeClosed()])
+    driver = _driver(scenario, clock, wake_pass, config=cfg)
+    result = await run_window(
+        driver, clock, since=since, until=until,
+        advance=lambda at, rule: (clock.advance_to(at), advances.append((at, rule))),
+    )
+
+    assert [w.state for w in result.wakes] == ["released", "released", "closed"]
+    assert [w.item_count for w in result.wakes] == [1, 1, 1]
+    assert any(rule == "backoff" for _, rule in advances)
+
+    # Three consecutive failures park the claim and fail closed.
+    t2 = AT + timedelta(minutes=21)
+    await scenario.item("park-item", at=t2)
+    await SqlGraphStimuli(scenario.engine).append(
+        GraphStimulus(UNIT, "new_item", "park-item", t2, "messages", room=ROOM),
+    )
+    failing_pass = _ScriptedWakePass([
+        WakeFailed("error"), WakeFailed("error"), WakeFailed("error"),
+    ])
+    driver2 = _driver(scenario, clock, failing_pass, config=_config())
+    with pytest.raises(EvidenceError, match="parked"):
+        await run_window(
+            driver2, clock, since=until, until=until + timedelta(hours=1),
+            advance=lambda at, _r: clock.advance_to(at),
+        )
+
+
+async def test_clock_only_window_publishes_and_runs_wake_without_message_target(scenario):
+    since = AT
+    review_at = AT + timedelta(minutes=5)
+    until = AT + timedelta(minutes=15)
+    await scenario.graph.create(INTENTION, {
+        "id": "review-intent", "unit": UNIT, "kind": "intention", "basis": "committed",
+        "state": "open", "writer": "fixture", "exposure": "internal",
+        "origin_room": ROOM, "owner": "generated-nora", "owed_to": PERSON,
+        "form": "achieve", "done_when_form": "predicate", "done_when": {"kind": "x"},
+        "asserted_at": since, "delivery_mode": "when_it_comes_up",
+        "review_time": review_at,
+    })
+
+    clock = moving_semantic_clock(since)
+    advances: list[tuple[datetime, str]] = []
+    wake_pass = _ScriptedWakePass([WakeClosed()])
+    driver = _driver(scenario, clock, wake_pass, config=_config())
+    result = await run_window(
+        driver, clock, since=since, until=until,
+        advance=lambda at, rule: (clock.advance_to(at), advances.append((at, rule))),
+    )
+
+    assert len(result.wakes) == 1
+    assert result.wakes[0].state == "closed"
+    assert result.wakes[0].item_count == 1
+    assert any(rule == "clock_publication" for _, rule in advances)
+    assert wake_pass.claimed[0].stimuli[0].kind == "review_time"
+
+
+async def test_window_overrunning_step_bound_fails_closed(scenario):
+    since = AT
+    until = AT + timedelta(minutes=10)
+    t1 = AT + timedelta(minutes=1)
+    await scenario.item("bound-item", at=t1)
+    await SqlGraphStimuli(scenario.engine).append(
+        GraphStimulus(UNIT, "new_item", "bound-item", t1, "messages", room=ROOM),
+    )
+    clock = moving_semantic_clock(since)
+    driver = _driver(scenario, clock, _ScriptedWakePass([WakeClosed()]), config=_config())
+    with pytest.raises(EvidenceError, match="bound"):
+        await run_window(
+            driver, clock, since=since, until=until,
+            advance=lambda at, _r: clock.advance_to(at), max_steps=0,
+        )
+
+
+async def test_window_fails_closed_on_stranded_released_claim_but_allows_unclaimed_context(
+    scenario,
+):
+    since = AT
+    until = AT + timedelta(minutes=2)
+    t1 = AT + timedelta(seconds=30)
+    await scenario.item("waiting-item", at=t1)
+    await SqlGraphStimuli(scenario.engine).append(
+        GraphStimulus(UNIT, "new_item", "waiting-item", t1, "messages", room=ROOM),
+    )
+
+    # Fresh item below batch_min is legitimate unclaimed context (never claimed or released).
+    cfg_waiting = CognitionConfig(
+        tick_seconds=0.05, quiet_seconds=300, cue_quiet_seconds=10,
+        batch_min=2, batch_max=50, max_age_seconds=600,
+        cooldown_seconds=120, backoff_max_seconds=600,
+        max_concurrent_sessions=1, session_timeout_seconds=10,
+    )
+    clock = moving_semantic_clock(since)
+    driver = _driver(scenario, clock, _ScriptedWakePass([]), config=cfg_waiting)
+    ok = await run_window(
+        driver, clock, since=since, until=until, advance=lambda at, _r: clock.advance_to(at),
+    )
+    assert ok.wakes == ()
+    assert ok.unclaimed_context == 1
+
+    # A failed wake whose backoff expires after `until` is stranded work, not unclaimed context.
+    clock2 = moving_semantic_clock(since)
+    cfg_stranded = CognitionConfig(
+        tick_seconds=0.05, quiet_seconds=10, cue_quiet_seconds=10,
+        batch_min=1, batch_max=50, max_age_seconds=300,
+        cooldown_seconds=300, backoff_max_seconds=600,
+        max_concurrent_sessions=1, session_timeout_seconds=10,
+    )
+    driver2 = _driver(
+        scenario, clock2, _ScriptedWakePass([WakeFailed("error")]), config=cfg_stranded,
+    )
+    with pytest.raises(EvidenceError, match="stranded released wake claim"):
+        await run_window(
+            driver2, clock2, since=since, until=until,
+            advance=lambda at, _r: clock2.advance_to(at),
+        )
+
+
+class _StubReviewRooms:
+    def __init__(self, access: IdentityAccess, lineage: LineagePolicy) -> None:
+        self._retrieval = wire.RetrievalAccess(access, lineage)
+
+    async def room_keys(self, unit: str) -> tuple[dict[str, str], frozenset[str]]:
+        _, keys, direct = await self._retrieval.unit_room_index(unit)
+        return keys, direct
+
+    async def scope_for(self, unit: str, reading_room: str | None) -> tuple[PassScope, bool]:
+        del reading_room
+        return PassScope(unit, ReadingRoom("", "", whole_unit=True, expected_unit=unit)), False
+
+
+class _GradingReviewAssembler:
+    def __init__(self, scenario: Any, *, fail: bool = False) -> None:
+        self._scenario = scenario
+        self._fail = fail
+        self.reviewed_at: list[datetime] = []
+
+    async def assemble(self, pass_name, data, floor, scope, now):
+        del pass_name, floor, scope
+        self.reviewed_at.append(now)
+        due = tuple((gid, AT) for gid in data.guesses)
+        cursor = ReviewCursor((1, data.guesses[0])) if data.guesses else None
+        return AssembledPass(
+            "ok", (), frozenset(data.guesses), frozenset(),
+            review_due=due, review_next=cursor,
+        )
+
+
+async def test_window_advances_to_due_guess_window_end_between_wakes(scenario):
+    since = AT
+    review_at = AT + timedelta(minutes=5)
+    until = AT + timedelta(minutes=15)
+    t1 = AT + timedelta(minutes=1)
+    t2 = AT + timedelta(minutes=10)
+    await scenario.item("first", at=t1)
+    await scenario.item("second", at=t2)
+    await scenario.claim(
+        "due-guess", part="guess", prediction="Generated prediction",
+        asserted_at=since, window_end=review_at,
+    )
+    stimuli = SqlGraphStimuli(scenario.engine)
+    await stimuli.append(GraphStimulus(UNIT, "new_item", "first", t1, "messages", room=ROOM))
+    await stimuli.append(GraphStimulus(UNIT, "new_item", "second", t2, "messages", room=ROOM))
+
+    clock = moving_semantic_clock(since)
+    access = IdentityAccess.for_files(scenario.persons, scenario.policy)
+    lineage = LineagePolicy.from_policy(scenario.policy)
+    assembler = _GradingReviewAssembler(scenario)
+
+    class _RecordingReview(ReviewPass):
+        async def _judge(self, scope, direct, assembled, now, handles):
+            del scope, direct, handles
+            for target, _rev in assembled.review_due:
+                gid = f"grade-{target}"
+                await scenario.claim(gid, part="grade", grade="confirmed", asserted_at=now)
+                await write_edge(scenario, gid, target, "grades")
+            return True
+
+    review = _RecordingReview(
+        targets=wire.SqlReviewTargets(scenario.engine),
+        rooms=_StubReviewRooms(access, lineage),
+        assembler=assembler,
+        surface=SimpleNamespace(),
+        admission=SimpleNamespace(),
+        agent=SimpleNamespace(),
+        instructions=SimpleNamespace(),
+        budget=SimpleNamespace(),
+        model="stub",
+        revisions=dict,
+        policy=scenario.policy,
+        clock=clock,
+    )
+    advances: list[tuple[datetime, str]] = []
+    wake_pass = _ScriptedWakePass([WakeClosed(), WakeClosed()])
+    driver = _driver(scenario, clock, wake_pass, config=_config(), review=review)
+    result = await run_window(
+        driver, clock, since=since, until=until,
+        advance=lambda at, rule: (clock.advance_to(at), advances.append((at, rule))),
+    )
+
+    assert len(result.wakes) == 2
+    assert len(assembler.reviewed_at) == 1
+    assert review_at <= assembler.reviewed_at[0] < review_at + timedelta(seconds=1)
+    assert (review_at, "review_due") in advances
+    assert result.wakes[0].claimed_at < assembler.reviewed_at[0] < result.wakes[1].claimed_at
+
+
+async def test_window_fails_closed_when_review_returns_without_admitting_grades(scenario):
+    since = AT
+    review_at = AT + timedelta(minutes=2)
+    until = AT + timedelta(minutes=4)
+    await scenario.claim(
+        "ungraded-guess", part="guess", prediction="Generated prediction",
+        asserted_at=since, window_end=review_at,
+    )
+    clock = moving_semantic_clock(since)
+    access = IdentityAccess.for_files(scenario.persons, scenario.policy)
+    lineage = LineagePolicy.from_policy(scenario.policy)
+
+    class _NoAdmitReview(ReviewPass):
+        async def _judge(self, scope, direct, assembled, now, handles):
+            del scope, direct, assembled, now, handles
+            return False
+
+    review = _NoAdmitReview(
+        targets=wire.SqlReviewTargets(scenario.engine),
+        rooms=_StubReviewRooms(access, lineage),
+        assembler=_GradingReviewAssembler(scenario),
+        surface=SimpleNamespace(),
+        admission=SimpleNamespace(),
+        agent=SimpleNamespace(),
+        instructions=SimpleNamespace(),
+        budget=SimpleNamespace(),
+        model="stub",
+        revisions=dict,
+        policy=scenario.policy,
+        clock=clock,
+    )
+    driver = _driver(scenario, clock, _ScriptedWakePass([]), config=_config(), review=review)
+    with pytest.raises(EvidenceError, match="failed scheduled review"):
+        await run_window(
+            driver, clock, since=since, until=until,
+            advance=lambda at, _r: clock.advance_to(at),
+        )
+
+
+async def test_failed_review_survives_cooldown_poll_and_stays_stranded_at_until(scenario):
+    since = AT
+    review_at = AT + timedelta(minutes=2)
+    wake_at = AT + timedelta(minutes=3)
+    until = AT + timedelta(minutes=4)
+    await scenario.claim(
+        "stranded-guess", part="guess", prediction="Generated prediction",
+        asserted_at=since, window_end=review_at,
+    )
+    await scenario.item("later-msg", at=wake_at)
+    await SqlGraphStimuli(scenario.engine).append(
+        GraphStimulus(UNIT, "new_item", "later-msg", wake_at, "messages", room=ROOM),
+    )
+    clock = moving_semantic_clock(since)
+    access = IdentityAccess.for_files(scenario.persons, scenario.policy)
+    lineage = LineagePolicy.from_policy(scenario.policy)
+
+    class _NoAdmitReview(ReviewPass):
+        async def _judge(self, scope, direct, assembled, now, handles):
+            del scope, direct, assembled, now, handles
+            return False
+
+    review = _NoAdmitReview(
+        targets=wire.SqlReviewTargets(scenario.engine),
+        rooms=_StubReviewRooms(access, lineage),
+        assembler=_GradingReviewAssembler(scenario),
+        surface=SimpleNamespace(),
+        admission=SimpleNamespace(),
+        agent=SimpleNamespace(),
+        instructions=SimpleNamespace(),
+        budget=SimpleNamespace(),
+        model="stub",
+        revisions=dict,
+        policy=scenario.policy,
+        clock=clock,
+    )
+    # A wake at `wake_at` polls ReviewPass again during cooldown; failure must stay stranded.
+    driver = _driver(
+        scenario, clock, _ScriptedWakePass([WakeClosed()]), config=_config(), review=review,
+    )
+    with pytest.raises(EvidenceError, match="failed scheduled review"):
+        await run_window(
+            driver, clock, since=since, until=until,
+            advance=lambda at, _r: clock.advance_to(at),
+        )
+    # Direct cooldown poll confirms `_failed` persists until the obligation disappears.
+    mid = review_at + timedelta(seconds=30)
+    review.poll(mid)
+    await review.drain()
+    step = await review.next_admission(UNIT, mid, until)
+    assert step is not None and step[1] == "review_stranded"
+    await scenario.claim("grade-done", part="grade", grade="confirmed", asserted_at=mid)
+    await write_edge(scenario, "grade-done", "stranded-guess", "grades")
+    review.poll(mid)
+    await review.drain()
+    assert await review.next_admission(UNIT, mid, until) is None

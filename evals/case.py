@@ -91,11 +91,20 @@ class Advance:
 
 
 @dataclass(frozen=True, slots=True)
+class Window:
+    since_ms: int | None = None
+    until_ms: int | None = None
+    duration: timedelta | None = None
+    item: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Stimulus:
     id: str
     message: Message | Replay | None = None
     wait: str | None = None
     advance: Advance | None = None
+    window: Window | None = None
     of: str | None = None
     capture: Mapping[str, str] = field(default_factory=dict)
 
@@ -313,6 +322,14 @@ def _graph_spec(spec: dict[str, Any]) -> None:
         raise ValueError("unknown intention state")
 
 
+def _duration(value: Any, label: str) -> timedelta:
+    duration = _name(value, label)
+    amount, unit = duration[:-1], duration[-1]
+    if unit not in _DURATION_UNITS or not amount.removeprefix("-").isdecimal():
+        raise ValueError(f"{label} requires an integer and s, m, h or d")
+    return timedelta(**{_DURATION_UNITS[unit]: int(amount)})
+
+
 def _advance(value: Any) -> Advance:
     row = _mapping(value, "advance", allowed={"by", "to"})
     if len(row) != 1:
@@ -322,22 +339,33 @@ def _advance(value: Any) -> Advance:
         if not target.startswith("due_of(") or not target.endswith(")"):
             raise ValueError("advance.to requires due_of(ref)")
         return Advance(due_of=_name(target[7:-1], "advance ref"))
-    duration = _name(row["by"], "advance.by")
-    amount, unit = duration[:-1], duration[-1]
-    if unit not in _DURATION_UNITS or not amount.removeprefix("-").isdecimal():
-        raise ValueError("advance.by requires an integer and s, m, h or d")
-    return Advance(by=timedelta(**{_DURATION_UNITS[unit]: int(amount)}))
+    return Advance(by=_duration(row["by"], "advance.by"))
+
+
+def _window(value: Any) -> Window:
+    row = _mapping(value, "window", allowed={"since_ms", "until_ms", "duration", "item"})
+    if ("until_ms" in row) == ("duration" in row):
+        raise ValueError("window requires exactly one of until_ms or duration")
+    since_ms = _positive_int(row["since_ms"], "window.since_ms") if "since_ms" in row else None
+    until_ms = _positive_int(row["until_ms"], "window.until_ms") if "until_ms" in row else None
+    if since_ms is not None and until_ms is not None and until_ms <= since_ms:
+        raise ValueError("window.until_ms must exceed window.since_ms")
+    duration = _duration(row["duration"], "window.duration") if "duration" in row else None
+    if duration is not None and duration <= timedelta(0):
+        raise ValueError("window.duration must be positive")
+    item = _positive_int(row["item"], "window.item") if "item" in row else None
+    return Window(since_ms=since_ms, until_ms=until_ms, duration=duration, item=item)
 
 
 def _stimulus(
     value: Any, anchor: Anchor, trigger: str, resolve: Callable[[str, str], PersonRef],
     default_member: Callable[[Anchor], PersonRef],
 ) -> Stimulus:
-    actions = {"message", "wait", "advance"}
+    actions = {"message", "wait", "advance", "window"}
     row = _mapping(value, "stimulus", required={"id"}, allowed=actions | {"id", "capture", "of"})
     identifier = _name(row["id"], "stimulus.id")
     if len(actions & row.keys()) != 1:
-        raise ValueError("expected exactly one message, advance or wait")
+        raise ValueError("expected exactly one message, advance, wait or window")
     capture = _string_map(row.get("capture", {}), "capture")
     if set(capture.values()) - CAPTURE_KINDS:
         raise ValueError("unknown capture kind")
@@ -345,6 +373,13 @@ def _stimulus(
         raise ValueError("only an owner wait requires of")
     if "advance" in row:
         return Stimulus(identifier, advance=_advance(row["advance"]), capture=capture)
+    if "window" in row:
+        window = _window(row["window"])
+        if capture and window.item is None:
+            raise ValueError("window capture requires window.item")
+        if set(capture.values()) & {"act", "witness"}:
+            raise ValueError("window capture does not support act or witness")
+        return Stimulus(identifier, window=window, capture=capture)
     if "wait" in row:
         wait = _name(row["wait"], "stimulus.wait")
         if wait not in _WAITS | OWNER_WAITS:

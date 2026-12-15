@@ -52,6 +52,21 @@ def stimulates_graph_item(source: str, *, own: bool = False, failed: bool = Fals
     return failed or (not own and source not in _OWN_ITEMS | _CONTEXT_ITEMS)
 
 
+async def raise_item_stimulus(
+    conn: AsyncConnection, source: str, *, unit: str, graph_id: str, at: datetime,
+    room: str | None = None, identity: str | None = None,
+    cues: tuple[str, ...] = (), own: bool = False, failed: bool = False,
+) -> bool:
+    """Raise the arrival stimulus for one registered item when it stimulates."""
+    if not stimulates_graph_item(source, own=own, failed=failed):
+        return False
+    await SqlGraphStimuli.append_in(conn, GraphStimulus(
+        unit, "failed_act" if failed else "strong_cue" if cues else "new_item",
+        graph_id, at, source, room, identity, cues,
+    ))
+    return True
+
+
 def epoch_ms(value: int | None) -> datetime | None:
     return None if value is None else _EPOCH + timedelta(milliseconds=value)
 
@@ -522,10 +537,11 @@ class SqlItemRegistration:
             if at is None:
                 at = (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one()
                 values["asserted_at"] = at
-            await SqlGraphStimuli.append_in(conn, GraphStimulus(
-                unit, "failed_act" if failed else "strong_cue" if cues else "new_item",
-                graph_id, at, table.name, room, next(iter(people), None), cues,
-            ))
+            await raise_item_stimulus(
+                conn, table.name, unit=unit, graph_id=graph_id, at=at,
+                room=room, identity=next(iter(people), None), cues=cues,
+                own=own, failed=failed,
+            )
         return values
 
 

@@ -334,3 +334,65 @@ def test_identity_is_required_for_nonstructural_loading(tmp_path):
     assert load_corpus(path, trigger="Nora", identity_path=None, resolve_identity=False).cases
     with pytest.raises(ValueError, match="identity is required"):
         load_corpus(path, trigger="Nora", identity_path=None)
+
+
+def test_window_stimulus_parses_and_rejects_invalid_bounds(tmp_path):
+    case = _case("generated.window", 1, [])
+    case["stimuli"] = [
+        {"id": "w1", "window": {"duration": "30m", "item": 42}, "capture": {"rem": "intention"}},
+        {"id": "w2", "window": {"since_ms": 2000, "until_ms": 5000}},
+    ]
+    case["expect"] = []
+    loaded = _load(tmp_path / "window.yaml", _corpus("generated", case)).cases[0]
+    w1, w2 = loaded.stimuli
+    assert w1.window is not None and w1.window.item == 42
+    assert w1.window.duration is not None and w1.window.duration.total_seconds() == 1800
+    assert w2.window is not None and (w2.window.since_ms, w2.window.until_ms) == (2000, 5000)
+
+    itemless_capture = _case("generated.window.itemless", 1, [])
+    itemless_capture["stimuli"] = [
+        {"id": "w1", "window": {"duration": "30m"}, "capture": {"c": "claim"}},
+    ]
+    itemless_capture["expect"] = []
+    with pytest.raises(ValueError, match=r"window capture requires window\.item"):
+        _load(tmp_path / "itemless.yaml", _corpus("generated", itemless_capture))
+
+    act_capture = _case("generated.window.act", 1, [])
+    act_capture["stimuli"] = [
+        {"id": "w1", "window": {"duration": "30m", "item": 42}, "capture": {"a": "act"}},
+    ]
+    act_capture["expect"] = []
+    with pytest.raises(ValueError, match="window capture does not support act or witness"):
+        _load(tmp_path / "act.yaml", _corpus("generated", act_capture))
+
+    for bad, match in (
+        ({"until_ms": 5000, "duration": "10m"}, "exactly one of until_ms or duration"),
+        ({}, "exactly one of until_ms or duration"),
+        ({"since_ms": 5000, "until_ms": 5000}, "until_ms must exceed"),
+        ({"duration": "-5m"}, "must be positive"),
+    ):
+        broken = _case("generated.bad_window", 1, [])
+        broken["stimuli"] = [{"id": "w", "window": bad}]
+        broken["expect"] = []
+        with pytest.raises(ValueError, match=match):
+            _load(tmp_path / "bad.yaml", _corpus("generated", broken))
+
+
+def test_journeys_v2_loads_and_preserves_in_range_v1_obligations():
+    corpora_dir = Path(__file__).resolve().parents[2] / "evals" / "corpora"
+    v2 = load_corpus(
+        corpora_dir / "journeys_v2.yaml", trigger="Nora", identity_path=None,
+        resolve_identity=False,
+    )
+    assert v2.corpus == "journeys_v2"
+    assert [c.id for c in v2.cases] == [
+        "journey_v2_commitment_closure_a", "journey_v2_commitment_closure_b",
+    ]
+    for case in v2.cases:
+        first = case.stimuli[0]
+        assert first.window is not None and first.window.item is not None
+        assert first.capture == {"reminder": "intention"}
+        assert [s.id for s in case.stimuli] == [
+            "ask_window", "due", "delivery", "debrief", "closed",
+        ]
+        assert len(case.expect) == 2

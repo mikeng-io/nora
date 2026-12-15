@@ -40,6 +40,21 @@ class ForgetResult:
     blocked: tuple[BlockedTarget, ...]
 
 
+async def raise_dispute_dependency(
+    conn: AsyncConnection, *, unit: str, claim_id: str, dispute_id: str,
+    at: datetime, room: str | None,
+) -> bool:
+    """Raise the dependency stimulus when a disputed claim has live dependents."""
+    dependents = await dependent_claims(conn, unit, claim_id)
+    if not dependents:
+        return False
+    await SqlGraphStimuli.append_in(conn, GraphStimulus(
+        unit, "dependency", claim_id, at, "dispute",
+        room=room, revision_id=dispute_id, dependents=dependents, occurrence=dispute_id,
+    ))
+    return True
+
+
 class SqlMemoryIntake:
     def __init__(
         self, engine: AsyncEngine, registration: SqlItemRegistration, graph: SqlCognitiveGraph,
@@ -135,12 +150,10 @@ class SqlMemoryIntake:
                 await conn.execute(sa.update(CLAIM).where(
                     CLAIM.c.id == claim_id, CLAIM.c.unit == unit,
                 ).values(state="hidden" if author in claim["identities"] else "awaiting_weighing"))
-            if dependents := await dependent_claims(conn, unit, claim_id):
-                await SqlGraphStimuli.append_in(conn, GraphStimulus(
-                    unit, "dependency", claim_id, at, "dispute",
-                    room=claim["origin_room"], revision_id=dispute_id,
-                    dependents=dependents, occurrence=dispute_id,
-                ))
+            await raise_dispute_dependency(
+                conn, unit=unit, claim_id=claim_id, dispute_id=dispute_id,
+                at=at, room=claim["origin_room"],
+            )
         return dispute_id
 
     async def _try_delete(
