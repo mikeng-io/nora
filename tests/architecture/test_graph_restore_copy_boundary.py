@@ -101,7 +101,7 @@ _COPY_BODIES = {
     "nora.subject.sandbox_trial._trim": "de072099e6ebe1622220",
     "evals.runner.Runner.prepare_moments": "014c0ac23c44529887fc",
     "evals.runner.Runner._moment_templates": "156dc93a135a873dc56d",
-    "evals.runner.Runner._restore": "e8e2efa0cfc74b36b10b",
+    "evals.runner.Runner._restore": "149e87ae45e931301598",
     _AS_OF: "04e4cf33f9945aea1ded",
     _APPEND_ONLY: "b8c9489274fe981f2964",
     _BUILDER: "55b7635e8c9ed562012b",

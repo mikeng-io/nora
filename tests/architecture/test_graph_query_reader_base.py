@@ -15,7 +15,11 @@ import subprocess
 import pytest
 
 from tests.architecture import test_graph_query_reader_allowlist as census
-from tests.architecture.graph_reader_sources import bootstrap_fallback
+from tests.architecture.graph_reader_sources import (
+    GRAPH_SCHEMA,
+    bootstrap_fallback,
+    first_landing,
+)
 from tests.architecture.test_graph_query_reader_allowlist import (
     _BOOTSTRAP,
     _CENSUS_MERGE,
@@ -103,3 +107,49 @@ def test_a_base_that_dropped_its_pins_has_no_baseline(history, monkeypatch):
     monkeypatch.setattr(census, "_BOOTSTRAP", bootstrap)
     with pytest.raises(AssertionError, match="no approved graph query reader baseline"):
         _base_pins.__wrapped__(dropped, root / _PINNED[0])
+
+
+@pytest.fixture
+def landing(tmp_path):
+    """A pre-graph base, a base that held the graph schema, the head that adds the pins,
+    and an unrelated root."""
+    def git(*args: str) -> str:
+        return subprocess.run(  # noqa: S603 — fixed Git commands in a temporary repository.
+            ["git", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
+            cwd=tmp_path, capture_output=True, text=True, timeout=10, check=True,
+        ).stdout.strip()
+
+    def commit(name: str, path: str = "generated.txt", body: str | None = None) -> str:
+        target = tmp_path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body or name)
+        git("add", "-A")
+        git("commit", "-q", "-m", name)
+        return git("rev-parse", "HEAD")
+
+    git("init", "-q")
+    git("config", "user.email", "fixture@example.invalid")
+    git("config", "user.name", "Fixture")
+    base = commit("pre-graph")
+    graph = commit("graph", GRAPH_SCHEMA)
+    head = commit("pinned", _PINNED[0], "[]")
+    empty = git("hash-object", "-t", "tree", "/dev/null")
+    unrelated = git("commit-tree", empty, "-m", "unrelated")
+    return tmp_path, base, graph, head, unrelated
+
+
+def test_only_a_pre_graph_ancestor_is_a_first_landing(landing):
+    root, base, graph, head, unrelated = landing
+    markers = (*_PINNED, GRAPH_SCHEMA)
+    assert first_landing(base, markers, head, root)
+    assert not first_landing(graph, markers, head, root)
+    assert not first_landing(unrelated, markers, head, root)
+
+
+def test_a_first_landing_takes_the_heads_own_pins(landing, monkeypatch):
+    root, base, graph, head, _ = landing
+    monkeypatch.setattr(census, "_ROOT", root)
+    monkeypatch.setattr(census, "_BOOTSTRAP", head)
+    assert _base_pins.__wrapped__(base, root / _PINNED[0]) == "[]"
+    with pytest.raises(AssertionError, match="no approved graph query reader baseline"):
+        _base_pins.__wrapped__(graph, root / _PINNED[0])

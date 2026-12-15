@@ -239,7 +239,7 @@
   {
     "module": "evals.journey_graph",
     "symbol": "_rows",
-    "fingerprint": "2f6c6469b96b9591ffd7",
+    "fingerprint": "61408cd52299a130a201",
     "count": 1,
     "sql": "resolved",
     "tables": "chain, claim, debrief_obligation, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, seed, trigger",
@@ -250,10 +250,10 @@
   {
     "module": "evals.journey_graph",
     "symbol": "JourneyGraph._intentions",
-    "fingerprint": "1af872ccaf41366a9639",
+    "fingerprint": "57986cf90013d3d9b9b4",
     "count": 1,
-    "tables": "intention, edge (raw SQL)",
-    "purpose": "Intention chain heads citing named window items for test B",
+    "tables": "intention, edge, nora_act, nora_act_outcome (raw SQL)",
+    "purpose": "Intention chain heads citing named window items, with their delivery outcome, for test B",
     "guard": "guarded"
   },
   {
@@ -7293,5 +7293,16 @@
     "tables": "media revocation over message digests (raw SQL)",
     "purpose": "Revoked media digests dropped from the window judge source",
     "guard": "guarded"
+  },
+  {
+    "module": "evals.checkpoint",
+    "symbol": "save_checkpoint",
+    "fingerprint": "db157d71c27aa98eef55",
+    "count": 1,
+    "tables": "pg_stat_activity (raw SQL)",
+    "purpose": "Ends sessions on a finished trial clone before copying it to a checkpoint",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Admin statements on the eval Postgres: terminates connections to the finished trial clone and copies it; reads no graph row and returns nothing."
   }
 ]
