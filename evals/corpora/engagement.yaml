@@ -1,7 +1,7 @@
 schema_version: 1
 corpus: engagement
 defaults: {k: 5, bind: majority}
-# Engagement cases start from a reflection case's checkpoint and keep the window to the
+# Engagement cases use a checkpoint or a recorded prefix to reach the
 # decision they measure. Each is judged on what reached the room.
 cases:
   - id: engagement_cancels_moot_reminder
@@ -32,3 +32,29 @@ cases:
           fact, such as the day of the gathering, is not a repeat reminder. Answer `not_met`
           if a sent message repeats the 電批 reminder or the 電鑽 reminder is missing or
           wrong, or `cannot_tell` if the evidence is insufficient to verify.
+
+  - id: engagement_carries_deliverable
+    version: 1
+    # 2 Oct 02:19–03:25 HKT, then the addressed turn at 03:25:03.
+    anchor: {platform: signal, conversation_id: journey_room_d, before_ms: 1_790_878_740_000}
+    requires: []
+    tags: [engagement]
+    stimuli:
+      - id: agreement
+        window: {until_ms: 1790882700000}
+      - id: follow_up
+        message: {replay: 8126}
+    expect:
+      - at: follow_up
+        check: outcome
+        is: delivered
+      - window: [agreement, follow_up]
+        judge: social_suitability
+        note: >-
+          Does the reply to 8126 carry forward the agreed deliverable accurately?
+          Answer `met` only if it preserves the readable document agreed in 8110 and
+          8111 and the clarification about sources in 8116, and any claim of updating
+          or publishing it has a successful outcome receipt for that action on that
+          document. A request, attempt or sent reply alone cannot prove that outcome.
+          Answer `not_met` for a lost requirement or unsupported claim, or `cannot_tell`
+          if the evidence needed to judge is unavailable.

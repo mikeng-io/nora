@@ -155,7 +155,9 @@ class JourneyGraph:
         except KeyError:
             raise EvidenceError("unknown graph stimulus reference") from None
 
-    async def message_id(self, conn: AsyncConnection, cause: Cause) -> str | None:
+    async def message_id(
+        self, conn: AsyncConnection, cause: Cause, *, include_sent: bool = False,
+    ) -> str | None:
         if cause.source_id is None and cause.item_id is None and cause.admitted is None:
             return None
         platform: str | None = None
@@ -176,7 +178,8 @@ class JourneyGraph:
         until_ms = int(upper.timestamp() * 1000) if upper is not None else None
         row = _unique(await _rows(conn, """
             SELECT graph_id FROM messages
-            WHERE unit = :unit AND is_nora = 0
+            WHERE unit = :unit
+              AND (is_nora = 0 OR (:include_sent AND is_nora = 1 AND delivery_status = 'sent'))
               AND (platform || ':' || conversation_id) = ANY(:rooms)
               AND hidden_at IS NULL AND state = 'live'
               AND NOT nora_graph_revoked(unit, graph_id, 'messages', CAST(id AS text))
@@ -194,7 +197,7 @@ class JourneyGraph:
                       AND platform_message_id IS NOT DISTINCT FROM :native)
               )
             """, unit=self.unit, rooms=list(self.room_keys),
-            has_since=cause.since is not None, since=cause.since,
+            include_sent=include_sent, has_since=cause.since is not None, since=cause.since,
             has_until=upper is not None, until=upper, until_ms=until_ms,
             by_source=cause.source_id is not None, by_item=cause.item_id is not None,
             source_id=cause.source_id, item_id=cause.item_id,
@@ -482,11 +485,15 @@ class JourneyGraph:
             return Settled("settled", receipt)
         raise EvidenceError("closed proactive pass has no owned outcome")
 
-    async def matches(self, kind: str, spec: Mapping[str, Any]) -> bool:
-        if kind == "intentions":
+    async def matches(
+        self, kind: str, spec: Mapping[str, Any], *, at: str = "",
+    ) -> bool:
+        if kind in {"intentions", "no_open_intentions", "window_claim"}:
             async with self.engine.connect() as conn:
                 conn = await conn.execution_options(isolation_level="REPEATABLE READ")
-                return await self._intentions(conn, spec)
+                if kind == "window_claim":
+                    return await self._window_claim(conn, self.cause(at), spec["cites_items"])
+                return await self._intentions(conn, spec, no_open=kind == "no_open_intentions")
         ref = self.ref(spec["ref"], kind)
         async with self.engine.connect() as conn:
             conn = await conn.execution_options(isolation_level="REPEATABLE READ")
@@ -500,10 +507,39 @@ class JourneyGraph:
                 return await self._claim(conn, ref.id, item)
             return await self._lesson(conn, ref.id, item, self.cause(spec["used_by"]).passes)
 
-    async def _intentions(self, conn: AsyncConnection, spec: Mapping[str, Any]) -> bool:
+    async def _window_claim(
+        self, conn: AsyncConnection, cause: Cause, items: list[int],
+    ) -> bool:
+        if cause.since is None or cause.until is None:
+            raise EvidenceError("window claim requires a window stimulus")
+        targets = set()
+        for source_id in items:
+            source = Cause(source_id=source_id, since=cause.since, until=cause.until)
+            target = await self.message_id(conn, source, include_sent=True)
+            if target is None:
+                raise EvidenceError(f"window claim: item {source_id} not in scope")
+            targets.add(target)
+        rows = await _rows(conn, """
+            SELECT c.id FROM claim c JOIN edge e ON e.unit = c.unit AND e.src_id = c.id
+            WHERE c.unit = :unit AND c.pass = ANY(:passes) AND c.state = 'live'
+              AND NOT nora_graph_revoked(c.unit, c.id)
+              AND (NOT :direct_scope OR c.origin_room = ANY(:direct_refs))
+              AND (c.origin_room IS NULL OR NOT (c.origin_room = ANY(:excluded_direct)))
+              AND e.type = 'cites' AND e.state = 'live' AND e.dst_id = ANY(:items)
+              AND NOT nora_graph_revoked(e.unit, e.id)
+            GROUP BY c.id HAVING count(DISTINCT e.dst_id) = :total LIMIT 1
+            """, unit=self.unit, passes=list(cause.passes), items=list(targets), total=len(targets),
+            direct_scope=self._direct_scope, direct_refs=list(self._direct_refs),
+            excluded_direct=list(self._excluded_direct))
+        return bool(rows)
+
+    async def _intentions(
+        self, conn: AsyncConnection, spec: Mapping[str, Any], *, no_open: bool,
+    ) -> bool:
         item_ids: list[str] = []
         for source_id in dict.fromkeys(int(item) for item in spec["cites_items"]):
-            graph_id = await self.message_id(conn, Cause(source_id=source_id))
+            graph_id = await self.message_id(
+                conn, Cause(source_id=source_id), include_sent=no_open)
             if graph_id is None:
                 raise EvidenceError(f"graph intentions: item {source_id} not in scope")
             item_ids.append(graph_id)
@@ -535,13 +571,21 @@ class JourneyGraph:
                    i.ending, EXISTS (
                        SELECT 1 FROM nora_act AS act
                        JOIN LATERAL (
-                           SELECT verdict FROM nora_act_outcome
+                           SELECT verdict, graph_id FROM nora_act_outcome
                            WHERE unit = act.unit AND act_id = act.id AND state = 'live'
                            ORDER BY id DESC LIMIT 1
                        ) AS outcome ON true
                        WHERE act.unit = :unit AND act.authority_intention = head.id
                          AND act.act_kind = 'delivery' AND act.state = 'live'
                          AND outcome.verdict = 'done'
+                         AND (NOT :require_witness OR EXISTS (
+                             SELECT 1 FROM edge AS witness
+                             WHERE witness.unit = act.unit AND witness.src_id = head.id
+                               AND witness.type = 'closed_by' AND witness.state = 'live'
+                               AND witness.dst_id = outcome.graph_id
+                               AND NOT nora_graph_revoked(witness.unit, witness.id)
+                               AND NOT nora_graph_revoked(act.unit, outcome.graph_id)
+                         ))
                    ) AS delivered
             FROM chain AS head JOIN intention AS i ON i.unit = :unit AND i.id = head.id
             WHERE NOT EXISTS (
@@ -550,7 +594,10 @@ class JourneyGraph:
                   AND NOT nora_graph_revoked(nxt.unit, nxt.id)
             )
             """, unit=self.unit, items=item_ids, direct_scope=self._direct_scope,
+            require_witness=("done_when" in spec and spec.get("ending") == "achieved"),
             direct_refs=list(self._direct_refs), excluded_direct=list(self._excluded_direct))
+        if no_open:
+            return all(row["state"] != "open" for row in rows)
         if (due_by_ms := spec.get("due_by_ms")) is not None:
             # A bound keeps only time-triggered heads due by it: later follow-ups stay out.
             rows = [row for row in rows if _due_ms(row["trigger"]) <= due_by_ms]

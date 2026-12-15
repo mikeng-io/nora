@@ -30,12 +30,15 @@ restore the sandboxed production subject as of the case's moment
 | [Subject and sandbox](evaluation-subject.md) | the restored production subject, semantic time, the front door, isolation and world responses |
 | [Scenario coverage](evaluation-coverage.md) | the case format, the population admitted to the suite, check order and the case lifecycle |
 | [Measurement and verdicts](evaluation-measurement.md) | the trace projection, durable record, judge contract, calibration, approvals, comparability and verdicts |
-| [Cognition journeys](evaluation-cognition-loop.md) | cross-wake cases whose continuity arises only through production admission, timers and cognition |
+| [Loop suites](evaluation-cognition-loop.md) | the reflection and engagement suites, mechanics checks and behaviour cases, the unit window and checkpoints |
 
 ## End state
 
-The suite is one case model, one runner, one projection, deterministic checks,
-one judge surface, calibration and a command surface. Its subject boundary is
+The evaluation is one tool (one case model, one runner, one projection,
+deterministic checks, one judge surface, calibration and a command surface)
+holding two suites, one per production loop. Each suite runs mechanics checks
+offline on recorded runs and behaviour cases live from saved cuts or replay
+checkpoints. Its subject boundary is
 one consolidated production subject: sandbox and restoration, the semantic
 clock, the isolated world and bridge stubs, the front door and evidence. Those
 are parts of one measurement path, not alternative runtimes.
@@ -53,7 +56,8 @@ equivalence reports that limit; it does not license a smaller subject.
   the production path.
 - Settlement is positive evidence bound by the owner of the work. Empty action
   inventory is never settlement.
-- The model gateway is the only live external dependency. Every other effect
+- The model gateway is the only live external dependency; a mechanics check
+  replays a recorded run in its place. Every other effect
   stays inside the declared world, and an undeclared crossing is an ERROR.
 - Real production rows stay on the host. Fixtures are generated, and case ids
   are pseudonyms resolved only there.
@@ -61,6 +65,9 @@ equivalence reports that limit; it does not license a smaller subject.
   record holds only what no span carries.
 - Deterministic checks run before semantic judgement. A failed check skips
   the judge.
+- A case measures one loop's decision and belongs to that loop's suite.
+- A replayed recorded run is a mechanics check, never a behaviour sample.
+  Behaviour is a rate over live trials.
 - Execution, measurement validity and behaviour are separate axes. Success or
   failure on one axis neither proves nor erases another.
 - Missing evidence, unavailable history and instrument failure remain unknown

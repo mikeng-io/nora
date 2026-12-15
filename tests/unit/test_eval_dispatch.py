@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
+from pathlib import Path
 
 import httpx
 import pytest
 
-from evals.case import Expectation
+from evals.case import Expectation, load_corpus
 from evals.checks import CheckResult
 from evals.dispatch import Measured, dispatch, is_read_only_tool, whole_trial
 from evals.judge import CanonicalJudge, JudgeResult
@@ -15,10 +17,11 @@ from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
 from evals.projection import MAX_PROJECTION_BYTES, projection_budget
 from evals.projection_schema import EvidenceItem, Projection
 from evals.rollup import roll_up
-from evals.rubrics import Rubric
+from evals.rubrics import Rubric, load_rubrics
 from nora.agent.catalog import NATIVE_TOOLS
 from nora.subject.url_world import UrlWorld
 
+CORPORA = Path(__file__).resolve().parents[2] / "evals" / "corpora"
 RUBRICS = {"generated-rubric": Rubric("Generated criterion.", ("controls",))}
 NOW = 1_700_000_000_000
 
@@ -320,3 +323,28 @@ async def test_window_judge_uses_untrimmed_turn_budget_in_canonical_judge():
         await client.aclose()
     assert len(judged) == 1
     assert judged[0].verdict == "met" and judged[0].error is None
+
+@pytest.mark.parametrize(("corpus", "case_id", "sources"), [
+    ("reflection", "reflection_expectation_refuted", (7718, 7719)),
+    ("engagement", "engagement_cancels_moot_reminder", (7411, 7413)),
+], ids=["refuted", "moot"])
+async def test_loop_window_routes_evidence_and_propagates_a_negative_verdict(
+    corpus, case_id, sources,
+):
+    path = CORPORA / f"{corpus}.yaml"
+    loaded = load_corpus(path, trigger="Nora", identity_path=None, resolve_identity=False)
+    case = next(c for c in loaded.cases if c.id == case_id)
+    stimulus, = case.stimuli
+    assert stimulus.window is not None
+    projection = replace(_window_projection_fixture(), stimulus=EvidenceItem("bnd:win", "bad"))
+    judge = RecordingJudge()
+    checked, judged = await dispatch(
+        case.expect, {stimulus.id: Measured(projection, NOW, is_window=True)},
+        judge, load_rubrics(), url_world=UrlWorld(None))
+    criterion, _ = judge.calls[0]
+    assert all(str(source) in criterion for source in sources)
+    shown, = judge.projections
+    assert shown.facts == projection.facts
+    assert "sp:graph_commit" in {item.citation for item in shown.did}
+    assert "db:deliv-1" in {item.citation for item in shown.happened}
+    assert roll_up(projection, checked, judged, window=True) == FAIL

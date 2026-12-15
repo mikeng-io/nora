@@ -267,7 +267,8 @@ required state.
 
 World input is separate from Nora's effects. A case retains candidate state
 between stimuli; it does not copy production's intervening replies or derived
-state over candidate decisions. A counterfactual varies an explicitly named
+state over candidate decisions. A [unit window](evaluation-cognition-loop.md#the-unit-window)
+keeps Nora's recorded replies, since it does not replay reply turns. A counterfactual varies an explicitly named
 input or experimental condition and is reported separately from anchored
 reconstruction. Missing prerequisites remain unfinished work, never a reason
 to omit a block or an active case quietly.
