@@ -94,27 +94,42 @@ def decode_condition_trigger(trigger: object) -> ConditionValue | None:
     return condition
 
 
-#: The value fields each condition trigger form needs, in the order a refusal names them.
-_TRIGGER_VALUE = {
-    "act_event": ("act_id",),
-    "identity_event": ("identity_id", "platform", "room", "text"),
-    "predicate": ("graph_id", "path", "equals"),
+#: The text fields each form's value needs, in the order a refusal names them.
+_TEXT_FIELDS = {
+    "identity_event": ("identity_id", "platform", "room"),
+    "predicate": ("graph_id",),
 }
 
 
-def condition_trigger_field(trigger: Mapping[str, object]) -> str | None:
-    """Name the field that keeps a condition trigger from decoding, or None when it decodes."""
-    if decode_condition_trigger(trigger) is not None:
+def condition_value_field(form: str, value: object, *, said: bool = False) -> str | None:
+    """Name the leaf under `value` that keeps this form from decoding, or None when it decodes."""
+    decoded = decode_condition(form, value)
+    unsaid = said and isinstance(decoded, IdentityEvent) and not decoded.text
+    if decoded is not None and not unsaid:
         return None
-    form, value = trigger.get("form"), trigger.get("value")
-    if not isinstance(form, str) or form not in _TRIGGER_VALUE:
-        return "trigger.form"
     if not isinstance(value, Mapping):
-        return "trigger.value"
-    if form == "act_event" and "own_delivery" in value:
-        return "trigger.value.own_delivery"
-    missing = next((key for key in _TRIGGER_VALUE[form] if key not in value), None)
-    return f"trigger.value.{missing}" if missing else "trigger.value"
+        return "value"
+    if form == "act_event":
+        return "value.own_delivery" if "own_delivery" in value else "value.act_id"
+    texts = (*_TEXT_FIELDS.get(form, ()), *(("text",) if said else ()))
+    blank = next((key for key in texts if not _strings(value, key)), None)
+    if blank is not None:
+        return f"value.{blank}"
+    if form == "predicate":
+        path = value.get("path")
+        if not (isinstance(path, list) and path and all(isinstance(k, str) and k for k in path)):
+            return "value.path"
+        return "value.equals"
+    return "value"
+
+
+def condition_trigger_field(trigger: Mapping[str, object]) -> str | None:
+    """Name the leaf that keeps a condition trigger from decoding, or None when it decodes."""
+    form = trigger.get("form")
+    if form not in ("act_event", "identity_event", "predicate"):
+        return "trigger.form"
+    leaf = condition_value_field(str(form), trigger.get("value"), said=form == "identity_event")
+    return None if leaf is None else f"trigger.{leaf}"
 
 
 def ending_for(

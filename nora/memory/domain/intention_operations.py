@@ -7,7 +7,6 @@ from uuid import uuid4
 from typing_extensions import TypedDict
 
 from nora.domain.lineage import split_room
-from nora.domain.reminders import Recurrence
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import (
     CloseIntention,
@@ -19,8 +18,12 @@ from nora.memory.domain.admission_proposals import (
     Revise,
     Scope,
 )
-from nora.memory.domain.conditions import Scalar, condition_trigger_field, decode_condition
-from nora.memory.domain.graph import DeliveryMode, IntentionForm
+from nora.memory.domain.conditions import (
+    Scalar,
+    condition_trigger_field,
+    condition_value_field,
+)
+from nora.memory.domain.graph import DeliveryMode
 from nora.memory.domain.operation_fields import (
     AboutInput,
     InvalidFieldError,
@@ -29,7 +32,7 @@ from nora.memory.domain.operation_fields import (
     _string,
     about_links,
 )
-from nora.memory.domain.time_trigger import aware_instant, decode_time_trigger
+from nora.memory.domain.time_trigger import aware_instant, time_trigger_field
 
 
 class ActById(TypedDict):
@@ -45,10 +48,10 @@ class ActEventInput(TypedDict):
     value: ActById | DeliveryOfThisIntention
 
 
-class IdentityEventValue(TypedDict):
+class IdentityEventValue(TypedDict, closed=True):
     identity_id: str
     platform: str
-    room: NotRequired[str]
+    room: str
 
 
 class IdentityEventInput(TypedDict):
@@ -81,11 +84,16 @@ class UntypedInput(TypedDict):
     value: str
 
 
-ConditionInput = ActEventInput | IdentityEventInput | PredicateInput | DeadlineInput | UntypedInput
+# The published condition forms are those admission accepts in each place.
+DoneWhenInput = ActEventInput | IdentityEventInput | PredicateInput | UntypedInput
+HoldsWhileInput = ActEventInput | PredicateInput | DeadlineInput | UntypedInput
+DropWhenInput = DeadlineInput | ActEventInput | PredicateInput | UntypedInput
+#: The repeating units: `none` is a one-shot reminder, which a trigger without recurrence states.
+RepeatUnit = Literal["minutely", "hourly", "daily", "weekly", "monthly", "yearly"]
 
 
 class RecurrenceInput(TypedDict):
-    every: Recurrence
+    every: RepeatUnit
     count: int
     interval: NotRequired[int]
     until: NotRequired[str]
@@ -119,11 +127,9 @@ class PredicateTriggerInput(PredicateInput):
     kind: Literal["condition"]
 
 
-class IntentionFields(TypedDict):
-    form: IntentionForm
+class _IntentionFields(TypedDict):
     content: str
-    condition: ConditionInput
-    drop_when: NotRequired[ConditionInput]
+    drop_when: NotRequired[DropWhenInput]
     deadline: NotRequired[str]
     review_time: NotRequired[str]
     delivery: DeliveryMode
@@ -137,22 +143,44 @@ class IntentionFields(TypedDict):
     citations: NotRequired[list[str]]
 
 
-class _OpenFields(IntentionFields):
+class _Achieve(_IntentionFields):
+    form: Literal["achieve"]
+    condition: DoneWhenInput
+
+
+class _Maintain(_IntentionFields):
+    form: Literal["maintain"]
+    condition: HoldsWhileInput
+
+
+class _Open(TypedDict):
     op: Literal["open"]
     rooms: NotRequired[list[str]]
 
 
-class _ReviseFields(IntentionFields):
+class _Revise(TypedDict):
     op: Literal["revise"]
     base: str
 
 
+class _About(TypedDict):
+    about: NotRequired[list[AboutInput]]
+
+
 # Each operation is closed: it publishes exactly the keys the parser accepts.
-class OpenOperation(_OpenFields, closed=True):
+class OpenAchieve(_Achieve, _Open, closed=True):
     pass
 
 
-class ReviseOperation(_ReviseFields, closed=True):
+class OpenMaintain(_Maintain, _Open, closed=True):
+    pass
+
+
+class ReviseAchieve(_Achieve, _Revise, closed=True):
+    """A revise restates the whole intention, content included, and never takes rooms."""
+
+
+class ReviseMaintain(_Maintain, _Revise, closed=True):
     """A revise restates the whole intention, content included, and never takes rooms."""
 
 
@@ -169,22 +197,34 @@ class CloseOperation(TypedDict, closed=True):
     witness: str
 
 
-class WakeOpenOperation(_OpenFields, closed=True):
-    about: NotRequired[list[AboutInput]]
+class WakeOpenAchieve(_Achieve, _Open, _About, closed=True):
+    pass
 
 
-class WakeReviseOperation(_ReviseFields, closed=True):
+class WakeOpenMaintain(_Maintain, _Open, _About, closed=True):
+    pass
+
+
+class WakeReviseAchieve(_Achieve, _Revise, _About, closed=True):
     """A revise restates the whole intention, content included, and never takes rooms."""
-    about: NotRequired[list[AboutInput]]
 
 
-IntentionOperation = OpenOperation | ReviseOperation | DropOperation | CloseOperation
-WakeIntentionOperation = WakeOpenOperation | WakeReviseOperation | DropOperation | CloseOperation
+class WakeReviseMaintain(_Maintain, _Revise, _About, closed=True):
+    """A revise restates the whole intention, content included, and never takes rooms."""
+
+
+IntentionOperation = (
+    OpenAchieve | OpenMaintain | ReviseAchieve | ReviseMaintain | DropOperation | CloseOperation
+)
+WakeIntentionOperation = (
+    WakeOpenAchieve | WakeOpenMaintain | WakeReviseAchieve | WakeReviseMaintain
+    | DropOperation | CloseOperation
+)
 IntentionProposal = CreateIntention | Revise | Retire | CloseIntention
 
 _KEYS = {
-    "open": frozenset(OpenOperation.__annotations__),
-    "revise": frozenset(ReviseOperation.__annotations__),
+    "open": frozenset(OpenAchieve.__annotations__),
+    "revise": frozenset(ReviseAchieve.__annotations__),
     "drop": frozenset(DropOperation.__annotations__),
     "close": frozenset(CloseOperation.__annotations__),
 }
@@ -289,9 +329,7 @@ def _trigger_field(trigger: object) -> str | None:
     if not isinstance(trigger, Mapping):
         return "trigger"
     if trigger.get("kind") == "time":
-        if decode_time_trigger(trigger) is not None:
-            return None
-        return "trigger.at" if aware_instant(trigger.get("at")) is None else "trigger"
+        return time_trigger_field(trigger)
     if trigger.get("kind") != "condition":
         return "trigger.kind"
     return condition_trigger_field(trigger)
@@ -318,11 +356,12 @@ def _condition(raw: object, field: str, *, rooms: tuple[str, ...] = ()) -> Condi
                 raise InvalidFieldError(f"{field}.value.room")
             value = {**value, "room": room}
     if form in ("act_event", "identity_event", "predicate"):
-        if decode_condition(form, value) is None:
-            raise InvalidFieldError(f"{field}.value")
+        if (leaf := condition_value_field(str(form), value)) is not None:
+            raise InvalidFieldError(f"{field}.{leaf}")
     elif form == "deadline":
-        if aware_instant(value.get("at") if isinstance(value, Mapping) else value) is None:
-            raise InvalidFieldError(f"{field}.value")
+        at, leaf = (value.get("at"), "value.at") if isinstance(value, Mapping) else (value, "value")
+        if aware_instant(at) is None:
+            raise InvalidFieldError(f"{field}.{leaf}")
     elif form == "untyped":
         if not isinstance(value, str) or not value.strip():
             raise InvalidFieldError(f"{field}.value")

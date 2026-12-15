@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -37,11 +38,14 @@ _WINDOW_MESSAGES_SQL = sa.text("""
        AND m.hidden_at IS NULL
        AND (m.is_nora = 0 OR m.delivery_status = 'sent')
        AND m.conversation_id = ANY(:conversations)
+       AND COALESCE(m.unit, :unit) = :unit
        AND NOT nora_graph_revoked(COALESCE(m.unit, :unit), m.graph_id, 'messages', m.id::text)
-       AND COALESCE(m.occurred_at, m.asserted_at, to_timestamp(m.ts / 1000.0)) > :since
+       AND (m.id = ANY(:ids) OR
+            COALESCE(m.occurred_at, m.asserted_at, to_timestamp(m.ts / 1000.0)) > :since)
        AND COALESCE(m.occurred_at, m.asserted_at, to_timestamp(m.ts / 1000.0)) <= :until
      ORDER BY m.ts, m.id
-""").bindparams(sa.bindparam("conversations", type_=sa.ARRAY(sa.Text)))
+""").bindparams(sa.bindparam("conversations", type_=sa.ARRAY(sa.Text)),
+                sa.bindparam("ids", type_=sa.ARRAY(sa.Integer)))
 _REVOKED_MEDIA_SQL = sa.text("""
     SELECT digest
       FROM unnest(:digests) AS digest
@@ -51,7 +55,7 @@ _REVOKED_MEDIA_SQL = sa.text("""
 
 @dataclass(frozen=True, slots=True)
 class WindowMessage:
-    """One visible room message inside a window stimulus."""
+    """One visible room message in the trial database."""
 
     id: int
     platform: str
@@ -133,20 +137,21 @@ def _room_labels(subject: Any, rooms: Sequence[tuple[str, str]]) -> dict[tuple[s
 async def window_room_messages(
     driver: JourneyDriver,
     rooms: Sequence[tuple[str, str]],
-    receipt: Mapping[str, Any],
+    *, until_ms: int, since_ms: int | None = None, ids: Sequence[int] = (),
 ) -> tuple[EvidenceItem, ...]:
-    """Read visible messages in `(since, until]` across the trial's effect-scope rooms."""
-    if not rooms or "since_ms" not in receipt or "until_ms" not in receipt:
+    """Read visible room messages at or before the cutoff, by id or in (since, until]."""
+    if not rooms or (since_ms is None and not ids):
         return ()
-    since = datetime.fromtimestamp(int(receipt["since_ms"]) / 1000, UTC)
-    until = datetime.fromtimestamp(int(receipt["until_ms"]) / 1000, UTC)
+    since = datetime.fromtimestamp(since_ms / 1000, UTC) if since_ms is not None else None
+    until = datetime.fromtimestamp(until_ms / 1000, UTC)
     room_set = set(rooms)
     conversations = sorted({conversation_id for _, conversation_id in room_set})
     unit = driver.subject.unit
     async with driver.engine.connect() as conn:
         rows = (await conn.execute(
             _WINDOW_MESSAGES_SQL,
-            {"conversations": conversations, "unit": unit, "since": since, "until": until},
+            {"conversations": conversations, "unit": unit, "since": since, "until": until,
+             "ids": list(ids)},
         )).mappings().all()
         messages = [
             WindowMessage(
@@ -178,6 +183,34 @@ async def window_room_messages(
         room_labels=_room_labels(subject, rooms),
         revoked_media=revoked,
     )
+
+
+# Only explicit message references can pull history into a judgement. Bare numbers
+# in dates, times and other criteria are not evidence requests.
+_MESSAGE_ID = r"#?[1-9][0-9]{0,9}\b(?![-:/.]\d)"
+_MESSAGE_REFS = re.compile(
+    rf"\bmessages?(?:\s+ids?)?\s+({_MESSAGE_ID}(?:(?:,\s*(?:and\s+)?|\s+and\s+){_MESSAGE_ID})*)",
+    re.IGNORECASE,
+)
+
+
+def note_message_ids(note: str) -> tuple[int, ...]:
+    """Read 'message 12' or 'messages 12, 13 and 14' in first-mention order."""
+    ids = (int(value) for group in _MESSAGE_REFS.findall(note)
+           for value in re.findall(r"[0-9]+", group))
+    return tuple(dict.fromkeys(i for i in ids if i <= 2**31 - 1))
+
+
+async def judge_message_facts(
+    driver: JourneyDriver, rooms: Sequence[tuple[str, str]], case: Case, at: str, until_ms: int,
+) -> dict[int, tuple[EvidenceItem, ...]]:
+    """Resolve each note against its own settled clone, including checkpoint history."""
+    facts = {}
+    for index, row in enumerate(case.expect):
+        if row.at == at and row.judge and (ids := note_message_ids(row.note or "")):
+            facts[index] = await window_room_messages(
+                driver, rooms, until_ms=until_ms, ids=ids)
+    return facts
 
 
 def case_window_spans(case: Case, cut: datetime) -> tuple[tuple[datetime, datetime | None], ...]:

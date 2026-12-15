@@ -604,10 +604,10 @@ async def test_timed_out_turn_closes_the_in_flight_record(
     monkeypatch.setattr(GraphReadTools, "read", stall)
     wait_admission = subject_journey.settled_event
 
-    async def wait_while_in_flight(engine, canonical, task):
+    async def wait_while_in_flight(engine, canonical, task, *, cfg):
         await asyncio.wait_for(entered.wait(), timeout=30)
         async with asyncio.timeout(0.25):
-            return await wait_admission(engine, canonical, task)
+            return await wait_admission(engine, canonical, task, cfg=cfg)
 
     monkeypatch.setattr(subject_journey, "settled_event", wait_while_in_flight)
     row = declared_case("generated-stalled-turn")

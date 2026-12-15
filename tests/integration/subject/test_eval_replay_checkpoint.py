@@ -6,6 +6,7 @@ import asyncio
 import tomllib
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -25,10 +26,23 @@ from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import CLAIM, REGISTRY
 from nora.infra.sql.graph_revocations import capture_restore_revocations, install_revocations_in
 from nora.infra.sql.schema import MESSAGES
+from nora.subject import journey
 from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.sandbox import _maintenance, _sibling, sandbox_database
-from tests.integration.subject.eval_runner_support import CUT_MS, ROOM, case, check, evidence_run
+from tests.integration.subject.eval_runner_support import (
+    CUT_MS,
+    JUDGE,
+    ROOM,
+    GeneratedModel,
+    case,
+    check,
+    evidence_run,
+    judged,
+)
 from tests.integration.subject.eval_runner_support import inputs_for as inputs_for
+from tests.integration.subject.eval_runner_support import (
+    runner as generated_runner,
+)
 from tests.integration.subject.test_eval_journey_runner import (
     _FACT,
     _WAKES,
@@ -312,3 +326,99 @@ async def test_plan_refuses_before_first_poll_and_accepts_at_the_tick(
     assert not inputs.plan.exists()
     assert await plan(first) == 0
     assert inputs.plan.exists()
+
+
+async def test_called_replay_can_use_the_configured_turn_and_slot_budget(
+    clean_pg_url, pg_template, tmp_path, monkeypatch,
+):
+    source = await _source_message(clean_pg_url)
+    invocation, slot = 370, 155
+    deadlines = []
+
+    def deadline(seconds):
+        timer = asyncio.timeout(seconds)
+        deadlines.append(timer)
+        return timer
+
+    # Advance only the harness clock while the real bridge is waiting for a reply.
+    harness_time = SimpleNamespace(**(vars(asyncio) | {"timeout": deadline}))
+    monkeypatch.setattr(journey, "asyncio", harness_time)
+    model = GeneratedModel()
+
+    async def respond(request):
+        if not model.requests:
+            timer = deadlines[-1]
+            timer.reschedule(timer.when() - invocation - slot)
+        return await model(request)
+
+    run = generated_runner(clean_pg_url, pg_template, respond, tmp_path, overrides={
+        "llm.timeout_seconds": invocation, "standing.max_slot_hold_seconds": slot,
+    })
+    replay = case((Stimulus("ask", message=Replay(source)),), (
+        check("ask", "tools", all=["message_send"]),))
+    with evidence_run(tmp_path):
+        trial = await run.run(replay)
+    assert trial.verdict == PASS, trial.error
+
+
+async def test_judge_gets_only_its_visible_named_checkpoint_messages(
+    clean_pg_url, saved, name, tmp_path,
+):
+    saved_name, item = saved
+    prefix = _runner(clean_pg_url, saved_name, _CognitionModel(), tmp_path, "generated-build")
+    with evidence_run(tmp_path / "prefix"):
+        assert (await prefix.run(_prefix(name, item))).verdict == PASS
+
+    engine = create_sql_engine(_sibling(clean_pg_url, checkpoint_database(name)))
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == item).values(
+                sender_name="Recorded alias"))
+            foreign = "item:019c0000-0000-7000-8000-000000000003"
+            await conn.execute(sa.insert(REGISTRY).values(
+                id=foreign, unit="another-unit", kind="item", table_name="messages"))
+            controls = []
+            for offset, changes in enumerate((
+                {},  # Visible and named.
+                {"hidden_at": CUT_MS}, {"conversation_id": "another-room"},
+                {"unit": "another-unit", "graph_id": foreign}, {"platform": "another-platform"},
+                {"ts": _UNTIL_MS + 600_000}, {"is_nora": 1, "delivery_status": "failed"},
+                {},  # Revoked on the authority after this checkpoint was saved.
+                {},  # Visible but never named.
+            )):
+                values = {
+                    "platform": ROOM[0], "conversation_id": ROOM[1], "conversation_type": "group",
+                    "sender_id": "+852111", "ts": CUT_MS + offset, "body": "Generated control.",
+                }
+                stamp = datetime.fromtimestamp(changes.get("ts", values["ts"]) / 1000, UTC)
+                values.update(occurred_at=stamp, asserted_at=stamp)
+                controls.append(await conn.scalar(sa.insert(MESSAGES).values(
+                    **(values | changes)).returning(MESSAGES.c.id)))
+    finally:
+        await engine.dispose()
+
+    authority = create_sql_engine(clean_pg_url)
+    try:
+        async with authority.begin() as conn:
+            await conn.execute(sa.insert(MESSAGES).values(
+                id=controls[-2], platform=ROOM[0], conversation_id=ROOM[1],
+                conversation_type="group", sender_id="+852111", ts=CUT_MS, hidden_at=CUT_MS + 1))
+    finally:
+        await authority.dispose()
+
+    model = _CognitionModel()
+    follower = _runner(clean_pg_url, saved_name, model, tmp_path, "generated-build")
+    note = f"Who sent messages {item} and {controls[0]}? " + " ".join(
+        f"See message {i}." for i in controls[1:-1])
+    after = replace(_follower(name), expect=(
+        judged("after", note=note), judged("after", note="Check just this window."),
+    ))
+    with evidence_run(tmp_path / "after"):
+        trial = await follower.run(after)
+    assert trial.verdict == PASS, trial.error
+    named, other = [r["messages"][-1]["content"] for r in model.requests if r["model"] == JUDGE]
+    assert named.count(f'id="db:message:{item}" part="facts"') == 1
+    assert f"from Miles: {_FACT}" in named
+    assert f'id="db:message:{controls[0]}" part="facts"' in named
+    assert all(f'id="db:message:{i}"' not in named for i in controls[1:])
+    assert f'id="db:message:{item}"' not in other

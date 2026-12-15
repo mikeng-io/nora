@@ -144,7 +144,7 @@ async def test_real_app_bridge_admission_settles_before_cancellation(
             producer = StreamProducer(runtime.redis, reader.stream)
             stream_id, canonical = await producer.enqueue(incoming)
             assert canonical == incoming.event_id and stream_id
-            event, work = await settled_event(engine, canonical, task)
+            event, work = await settled_event(engine, canonical, task, cfg=subject.cfg)
             async with engine.connect() as conn:
                 recorded = (await conn.execute(sa.select(MESSAGES).where(
                     MESSAGES.c.platform_message_id == str(incoming.sent_ms)))).mappings().all()

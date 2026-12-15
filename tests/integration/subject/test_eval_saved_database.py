@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -21,8 +22,15 @@ from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, INTENTION, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_revocations import capture_restore_revocations, install_revocations_in
-from nora.infra.sql.schema import MESSAGES, ROW_HISTORY, TAG_DEBOUNCE_STATE
-from nora.subject.eval_evidence import read_events
+from nora.infra.sql.schema import (
+    EVENT_REVISION,
+    EVENT_RSVPS,
+    EVENTS,
+    MESSAGES,
+    ROW_HISTORY,
+    TAG_DEBOUNCE_STATE,
+)
+from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.obtain import SubjectSpec
 from nora.subject.sandbox import _maintenance, sandbox_database
 from nora.subject.saved_state import rewind_saved_state
@@ -652,3 +660,64 @@ async def test_saved_database_window_keeps_presence_not_replayed_on_later_circle
         assert case_results[-1]["result"]["not_replayed"] == list(expected_skipped)
         row = _trial_row(RecordedTrial("win@1/1", "journeys_v2", item, trial))
         assert row["not_replayed"] == list(expected_skipped)
+
+
+@pytest.mark.parametrize("birth", ["prior", "future", "future_without_history"])
+async def test_saved_event_rewind_keeps_only_the_family_at_the_anchor(
+    clean_pg_url, pg_template, birth,
+):
+    cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
+    prior, later = cut - timedelta(days=1), cut + timedelta(days=1)
+    created = prior if birth == "prior" else later
+    event = uuid4()
+    async with sandbox_database(clean_pg_url, template=pg_template) as clone:
+        engine = create_sql_engine(clone)
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(sa.insert(EVENTS).values(
+                    id=event, conversation_id=ROOM[1], title="Generated", created_by="fixture",
+                    created_at=created, when=later, status="confirmed", venue_text="requested",
+                    venue_name="resolved later", venue_resolved_at=later))
+                history = ROW_HISTORY.c.table_name == "events"
+                if birth == "future_without_history":
+                    await conn.execute(sa.delete(ROW_HISTORY).where(history))
+                else:
+                    await conn.execute(sa.update(ROW_HISTORY).where(history).values(
+                        op="backfill", recorded_at=created))
+                # An imported child's own clock can predate the parent in the saved copy.
+                for at in (prior, later):
+                    await conn.execute(sa.insert(EVENT_REVISION).values(
+                        event_id=event, status="confirmed", title="Generated",
+                        written_at=at, recorded_at=at))
+                    await conn.execute(sa.insert(EVENT_RSVPS).values(
+                        event_id=event, person_id="fixture", response="yes",
+                        responded_at=at, recorded_at=at))
+            await rewind_saved_state(clone, CUT_MS)
+            async with engine.connect() as conn:
+                assert (await conn.execute(sa.select(
+                    EVENTS.c.id, EVENTS.c.when, EVENTS.c.venue_text,
+                    EVENTS.c.venue_name, EVENTS.c.venue_resolved_at,
+                ))).all() == ([(event, later, "requested", None, None)] if created == prior else [])
+                for child in (EVENT_REVISION, EVENT_RSVPS):
+                    assert (await conn.execute(sa.select(
+                        child.c.event_id, child.c.recorded_at,
+                    ))).all() == ([(event, prior)] if created == prior else [])
+        finally:
+            await engine.dispose()
+
+
+async def test_saved_rewind_still_refuses_an_unhandled_foreign_key(clean_pg_url, pg_template):
+    async with sandbox_database(clean_pg_url, template=pg_template) as clone:
+        engine = create_sql_engine(clone)
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(sa.text(
+                    "CREATE TABLE generated_probe (event_id uuid REFERENCES events(id))"))
+                await conn.execute(sa.insert(EVENTS).values(
+                    id=uuid4(), conversation_id=ROOM[1], title="Generated", created_by="fixture",
+                    status="confirmed", created_at=datetime.fromtimestamp(CUT_MS / 1000 + 1, UTC)))
+                await conn.execute(sa.text("INSERT INTO generated_probe SELECT id FROM events"))
+            with pytest.raises(EvidenceError, match=r"trial FK gate: .*generated_probe"):
+                await rewind_saved_state(clone, CUT_MS)
+        finally:
+            await engine.dispose()
