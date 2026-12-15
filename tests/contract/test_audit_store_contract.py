@@ -1127,6 +1127,18 @@ async def test_by_ids_folds_the_newest_edit_as_recent_does(store):
     assert found[target].edit.was == "first words"
 
 
+async def _received_when_sent(store) -> None:
+    """The SQL store stamps receipt at insert; these rows were received when they were sent."""
+    if not isinstance(store, SqlRecordStore):
+        return
+    async with store._engine.begin() as conn:
+        for table in ("messages", "message_edit"):
+            await conn.execute(sa.text(
+                f"UPDATE {table} SET created_at = to_timestamp(ts / 1000.0)::text"))  # noqa: S608
+        await conn.execute(sa.text(
+            "UPDATE message_edit SET recorded_at = to_timestamp(ts / 1000.0)"))
+
+
 async def test_filtered_room_transcript_record_store_contract(store):
     for ts in (100, 200, 300, 400, 500):
         row_id = await store.append(message=dataclasses.replace(
@@ -1139,6 +1151,7 @@ async def test_filtered_room_transcript_record_store_contract(store):
     await store.append(message=_with_media(conv="g2", ts=350))
     for ts in range(310, 355):
         await store.append(message=_msg(body="newer text", ts=ts))
+    await _received_when_sent(store)
     page = await store.recent(conversation_id="g1", as_of_ms=450, kind="image", limit=2)
     assert [row.ts for row in page] == [200, 300]
     older = await store.recent_before(
@@ -1149,6 +1162,7 @@ async def test_filtered_room_transcript_record_store_contract(store):
     audio = MediaBlob(sha256="cd" * 32, media_type=" AUDIO/OGG; codecs=opus", size=4)
     await store.append(message=dataclasses.replace(_msg(body="[audio cdcdcd]", ts=110),
                                                    media_blobs=(audio,)))
+    await _received_when_sent(store)
 
     async def reads(kind, at):
         return await store.recent(conversation_id="g1", kind=kind, as_of_ms=at, limit=9)

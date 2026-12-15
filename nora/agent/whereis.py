@@ -25,13 +25,14 @@ class PresenceReader(Protocol):
     against «the latest fix for this member», not the whole store."""
 
     async def latest_fix(
-        self, *, circle_id: str, person_id: str
+        self, *, circle_id: str, person_id: str, as_of_ms: int | None = None,
     ) -> PresenceFix | None: ...
 
     async def places_for(self, *, circle_id: str, unit: str | None = None) -> list[SavedPlace]: ...
 
     async def window(
-        self, *, circle_id: str, person_id: str, since_ts: int, until_ts: int
+        self, *, circle_id: str, person_id: str, since_ts: int, until_ts: int,
+        as_of_ms: int | None = None,
     ) -> list[PresenceFix]: ...
 
 
@@ -264,8 +265,11 @@ class Whereis:
         location_trusted: bool = False,
         metrics: Any = None,
         content_checks: bool = True,
+        as_of: bool = False,
     ) -> None:
         self._content_checks = content_checks
+        # Read the store as of `now`: only fixes taken and recorded by then (a replayed pass).
+        self._as_of = as_of
         self._room = room
         self._circle = circle
         self._presence = presence
@@ -371,9 +375,10 @@ class Whereis:
         refreshed = False
         if self._refresher is not None:
             refreshed = await self._refresher.refresh(person_id=ref.person_id)
+        known = {"as_of_ms": now} if self._as_of else {}
         try:
             fix = await self._presence.latest_fix(
-                circle_id=self._circle.circle_id, person_id=ref.person_id
+                circle_id=self._circle.circle_id, person_id=ref.person_id, **known,
             )
         except Exception:
             # A failed read cannot establish an empty position.
@@ -405,7 +410,7 @@ class Whereis:
             if place_name is None:
                 recent = await self._presence.window(
                     circle_id=self._circle.circle_id, person_id=ref.person_id,
-                    since_ts=now - _MOVEMENT_WINDOW_MS, until_ts=now,
+                    since_ts=now - _MOVEMENT_WINDOW_MS, until_ts=now, **known,
                 )
                 movement = movement_view(recent, places)
         except Exception:

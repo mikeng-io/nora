@@ -46,13 +46,13 @@ def world():
     return {"store": FakeRecordStore(), "media": FakeMediaObjectStore()}
 
 
-def _tool(persons, world, room_id: str = ROOM_B, platform: str = "signal"):
+def _tool(persons, world, room_id: str = ROOM_B, platform: str = "signal", **extra):
     specs = build_tool_specs(
         store=world["store"], conversation_id=room_id, conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
         room=Room(platform=platform, conversation_id=room_id,
                   roster_source=FakeRosterSource(groups={}), persons=persons),
-        transit_source=None, media_store=world["media"], clock=lambda: NOW,
+        transit_source=None, media_store=world["media"], clock=lambda: NOW, **extra,
     )
     return next(s for s in specs if s.name == "media_search").call
 
@@ -168,6 +168,19 @@ async def test_the_library_scope_honours_days(persons, world):
     assert out["results"] == []
     out = await _tool(persons, world)(query="card", days=30)
     assert [r["handle"] for r in out["results"]] == [OWN[:6]]
+
+
+async def test_a_replayed_library_search_leaves_out_media_made_after_its_instant(
+    persons, world,
+):
+    for sha, at in ((OWN, NOW_MS - DAY), (PARK, NOW_MS + DAY)):
+        world["media"].objs[sha] = MediaObject(
+            sha256=sha, media_type="image/png", size=4, source="generated",
+            description="a card", provenance={}, created_at_ms=at)
+    live = await _tool(persons, world)(query="card")
+    assert {r["handle"] for r in live["results"]} == {OWN[:6], PARK[:6]}
+    replayed = await _tool(persons, world, historical=True)(query="card")
+    assert [r["handle"] for r in replayed["results"]] == [OWN[:6]]
 
 
 async def test_only_pictures_and_clips_people_sent_are_returned(persons, world):

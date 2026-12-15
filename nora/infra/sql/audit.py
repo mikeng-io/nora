@@ -174,9 +174,13 @@ async def reaction_states(
     in_obs = sa.and_(obs.c.source_kind == "reaction", obs.c.target_message_id.in_(message_ids),
                      graph_visible(obs))
     if before_ms is not None:
-        in_targets = sa.and_(in_targets, MESSAGE_REACTION.c.ts <= before_ms)
+        # As of `before_ms`: sent by then and also received by then.
+        received = sa.cast(MESSAGE_REACTION.c.created_at, sa.DateTime(timezone=True))
+        in_targets = sa.and_(in_targets, MESSAGE_REACTION.c.ts <= before_ms,
+                             received <= datetime.fromtimestamp(before_ms / 1000, UTC))
         in_obs = sa.and_(
-            in_obs, sa.func.coalesce(obs.c.occurred_ms, obs.c.received_ms) <= before_ms)
+            in_obs, sa.func.coalesce(obs.c.occurred_ms, obs.c.received_ms) <= before_ms,
+            obs.c.received_ms <= before_ms)
     meta = (
         sa.select(
             MESSAGE_REACTION.c.message_id,
@@ -458,7 +462,7 @@ class SqlRecordStore:
         if as_of_ms is not None:
             where.append(MESSAGES.c.ts < as_of_ms + 1)
         stmt = (
-            transcript_select(edits_before=as_of_ms)
+            transcript_select(edits_before=as_of_ms, known_before=as_of_ms)
             .where(*where)
             .order_by(MESSAGES.c.ts.desc(), MESSAGES.c.id.desc())
             .limit(limit)
@@ -485,7 +489,7 @@ class SqlRecordStore:
         if as_of_ms is not None:
             where.append(MESSAGES.c.ts < as_of_ms + 1)
         stmt = (
-            transcript_select(edits_before=as_of_ms)
+            transcript_select(edits_before=as_of_ms, known_before=as_of_ms)
             .where(*where)
             .order_by(MESSAGES.c.ts.desc(), MESSAGES.c.id.desc())
             .limit(limit)
@@ -506,7 +510,7 @@ class SqlRecordStore:
         if not wanted:
             return {}, frozenset()
         stmt = (
-            transcript_select(edits_before=as_of_ms)
+            transcript_select(edits_before=as_of_ms, known_before=as_of_ms)
             .where(
                 MESSAGES.c.platform == platform,
                 MESSAGES.c.conversation_id == conversation_id,
@@ -553,7 +557,7 @@ class SqlRecordStore:
         if as_of_ms is not None:
             where.append(MESSAGES.c.ts < as_of_ms + 1)
         stmt = (
-            transcript_select(edits_before=as_of_ms, kind=kind)
+            transcript_select(edits_before=as_of_ms, known_before=as_of_ms, kind=kind)
             .where(*where)
             .order_by(MESSAGES.c.ts.desc(), MESSAGES.c.id.desc())
             # Fetch one extra row because a full transcript window alone cannot prove clipping.

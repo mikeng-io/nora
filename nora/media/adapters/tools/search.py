@@ -99,7 +99,8 @@ def _make_media_search(deps):
                 "prompt": obj.prompt,
                 "created_at_ms": obj.created_at_ms,
             }
-            for obj in [o for o in found.objects.values() if _in_library(o)][:10]
+            for obj in [o for o in found.objects.values() if _in_library(o)
+                        and (not deps.historical or o.created_at_ms <= _now_ms())][:10]
         ]
         # Adapt reporting guidance to whether anything matched.
         return {

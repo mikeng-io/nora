@@ -378,8 +378,11 @@ async def run_window(
                 )
                 if debrief_parked:
                     raise EvidenceError("window debrief obligation parked")
-                proactive_busy, proactive_parked, proactive_due = await _proactive_state(
-                    engine, unit, until, opening_proactive,
+                # Heartbeat off: nothing here claims proactive work, so none is waited on;
+                # a claim a dead process left is the backfill's finalize to settle.
+                proactive_busy, proactive_parked, proactive_due = (
+                    await _proactive_state(engine, unit, until, opening_proactive)
+                    if heartbeat_on else (False, False, None)
                 )
                 if proactive_parked:
                     raise EvidenceError("window proactive claim parked")

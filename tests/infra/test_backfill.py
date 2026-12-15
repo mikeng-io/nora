@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -15,7 +17,7 @@ import sqlalchemy as sa
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.memory import WakeClaim, WakeClosed, WakeFailed, WakeOutcome
+from nora.memory import ActAuthority, WakeClaim, WakeClosed, WakeFailed, WakeOutcome, act_pass
 from nora.subject import backfill_state as state
 from nora.subject.backfill import (
     EXIT_DONE,
@@ -24,10 +26,14 @@ from nora.subject.backfill import (
     SUBJECT_OVERRIDES,
     Checkpoints,
     Walk,
+    finalize,
     walk,
     windows,
 )
 from nora.subject.obtain import moving_semantic_clock
+from tests.infra.test_cognitive_graph_admission import PASS
+from tests.infra.test_cognitive_graph_admission import engine as engine
+from tests.infra.test_graph_commit import _CONTEXT, _WITNESS, _open, _opened, _tool, _witness
 from tests.infra.test_retrieval_scope import AT, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_window_run import (
@@ -45,7 +51,8 @@ ITEMS = {"first": AT + timedelta(minutes=1), "second": AT + timedelta(minutes=10
          "third": AT + timedelta(minutes=25)}
 SIZE = timedelta(minutes=20)
 UNTIL = AT + timedelta(minutes=40)
-AFFILIATE_PASS, ORPHANED_FIRE = "wake:affiliate", "proactive:orphaned"
+AFFILIATE_PASS, ORPHANED_FIRE, KILLED_PASS = (
+    "wake:affiliate", "proactive:orphaned", "wake:killed")
 #: The final wake set an uninterrupted run reaches: one closed wake per input.
 FINAL = [("first", "closed"), ("second", "closed"), ("third", "closed")]
 
@@ -78,7 +85,7 @@ async def _final(engine: Any, unit: str = UNIT) -> list[tuple[str, str]]:
 
 async def _walk(
     scenario: Any, tmp_path: Path, wake_pass: Any, *, until: datetime = UNTIL,
-    items: Mapping[str, Any] = ITEMS, **plan: Any,
+    items: Mapping[str, Any] = ITEMS, stop: Any = lambda: False, **plan: Any,
 ) -> int:
     """One process: resume from the clone, compose the driver, walk; as `_run` does."""
     await state.ensure_state(scenario.engine)
@@ -90,7 +97,7 @@ async def _walk(
     return await walk(driver, clock,
                       Walk(AT, windows(boundary, until, SIZE), window_timeout=30, **plan),
                       mark=_mark(scenario, items), log=Checkpoints(tmp_path / f"{UNIT}.jsonl"),
-                      stop=lambda: False, usage=lambda: (0, 0, 0))
+                      stop=stop, usage=lambda: (0, 0, 0))
 
 
 def _events(tmp_path: Path, event: str | None = None) -> list[dict[str, Any]]:
@@ -213,6 +220,21 @@ async def test_proactive_fire_never_runs(scenario, tmp_path):
                mark=_mark(scenario), log=Checkpoints(tmp_path / "log.jsonl"),
                stop=lambda: False, usage=lambda: (0, 0, 0))
     assert spy.polls == 0
+
+
+async def test_an_orphaned_proactive_claim_never_holds_up_a_window(scenario, tmp_path):
+    await _seed(scenario)
+    await _create_intention(scenario, "reminder", AT)
+    due = ITEMS["first"]
+    await SqlGraphStimuli(scenario.engine).append(GraphStimulus(
+        UNIT, "intention_due", "reminder", due, "clock", ROOM, occurrence=due.isoformat()))
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(GRAPH_STIMULUS_CLAIM).values(
+            unit=UNIT, kind="intention_due", graph_id="reminder", occurrence=due.isoformat(),
+            claimant="proactive", state="claimed", claimed=due, pass_id=ORPHANED_FIRE))
+
+    assert await _walk(scenario, tmp_path, _ScriptedWakePass([])) == EXIT_DONE
+    assert await _final(scenario.engine) == FINAL
 
 
 async def test_another_units_stimulus_is_never_claimed(scenario, tmp_path):
@@ -341,24 +363,79 @@ async def test_a_rerun_ruling_runs_the_partial_wakes_stimuli_again(scenario, tmp
     assert await _final(scenario.engine) == FINAL
 
 
+class _TimesOutAfterAWrite(_ScriptedWakePass):
+    def __init__(self, scenario: Any) -> None:
+        super().__init__([])
+        self._scenario = scenario
+
+    async def run(self, claimed: WakeClaim) -> WakeOutcome:
+        self.claimed.append(claimed)
+        if len(self.claimed) == 1:
+            await self._scenario.claim(f"claim-{claimed.pass_id}", **{"pass": claimed.pass_id})
+            return WakeFailed("timeout")
+        return WakeClosed()
+
+
 async def test_a_failed_pass_that_wrote_stops_the_run_and_is_recorded(scenario, tmp_path):
     await _seed(scenario)
-
-    class _TimesOutAfterAWrite(_ScriptedWakePass):
-        async def run(self, claimed: WakeClaim) -> WakeOutcome:
-            self.claimed.append(claimed)
-            if len(self.claimed) == 1:
-                await scenario.claim(f"claim-{claimed.pass_id}", **{"pass": claimed.pass_id})
-                return WakeFailed("timeout")
-            return WakeClosed()
-
-    wake_pass = _TimesOutAfterAWrite([])
+    wake_pass = _TimesOutAfterAWrite(scenario)
     assert await _walk(scenario, tmp_path, wake_pass) == EXIT_PARTIAL
     assert len(wake_pass.claimed) == 1
     stop = _events(tmp_path)[-1]
     assert [(p["pass_id"], p["cause"]) for p in stop["partial"]] == [
         (wake_pass.claimed[0].pass_id, "timeout")]
     assert ("first", "parked") in await _final(scenario.engine)
+
+
+@contextmanager
+def _as_pass(pass_id: str, *shown: str) -> Iterator[None]:
+    context = replace(_CONTEXT, pass_id=pass_id)
+    with act_pass(ActAuthority(PASS.unit, pass_context=context), shown=frozenset(shown)):
+        yield
+
+
+@pytest.mark.parametrize("op", ["close", "revise"])
+async def test_a_wake_killed_after_an_intention_commit_is_a_partial(engine, op):
+    tool = _tool(engine)
+    base = await _opened(tool)
+    await _witness(engine)
+    # The claim a `kill -9` leaves: claimed by a pass nobody runs, never settled.
+    await SqlGraphStimuli(engine).append(
+        GraphStimulus(PASS.unit, "new_item", _WITNESS, AT, "messages"))
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(GRAPH_STIMULUS_CLAIM).values(
+            unit=PASS.unit, kind="new_item", graph_id=_WITNESS, occurrence="",
+            claimant="wake", state="claimed", claimed=AT, pass_id=KILLED_PASS))
+    write = ({"op": "close", "base": base, "witness": _WITNESS} if op == "close"
+             else _open(op="revise", base=base))
+    with _as_pass(KILLED_PASS, base, _WITNESS, "item-1"):
+        assert (await tool([write]))["status"] == "ok"
+
+    await state.ensure_state(engine)
+    assert await state.recover(engine, PASS.unit, AT + timedelta(days=1)) == state.Recovered(
+        partial=1, released=0, unparked=0)
+    assert [(p["pass_id"], p["cause"]) for p in await state.unresolved(engine, PASS.unit)] == [
+        (KILLED_PASS, "killed")]
+
+
+async def test_a_signal_stop_after_a_written_timeout_exits_partial(scenario, tmp_path):
+    await _seed(scenario)
+    wake_pass = _TimesOutAfterAWrite(scenario)
+    assert await _walk(scenario, tmp_path, wake_pass,
+                       stop=lambda: bool(wake_pass.claimed)) == EXIT_PARTIAL
+    stop = _events(tmp_path)[-1]
+    assert (stop["event"], stop["reason"]) == ("partial", "signal")
+    assert [p["cause"] for p in stop["partial"]] == ["timeout"]
+
+
+async def test_finalize_refuses_while_a_partial_wake_waits_on_a_ruling(scenario, tmp_path):
+    await _seed(scenario)
+    assert await _walk(scenario, tmp_path, _TimesOutAfterAWrite(scenario)) == EXIT_PARTIAL
+    cut = AT + timedelta(days=1)
+    assert await finalize(scenario.engine, UNIT, cut) == EXIT_PARTIAL
+    (partial,) = await state.unresolved(scenario.engine, UNIT)
+    await state.resolve(scenario.engine, UNIT, accept=(partial["pass_id"],), rerun=(), now=cut)
+    assert await finalize(scenario.engine, UNIT, cut) == EXIT_DONE
 
 
 async def test_finalize_settles_past_reminders_as_history_and_keeps_future_ones(scenario):

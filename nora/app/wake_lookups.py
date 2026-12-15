@@ -29,14 +29,13 @@ NOT_OFFERED = frozenset({
     "graph_search", "graph_read", "tool_load", "document_list", "document_read",
     "gif_search", "linkedin_read", "linkedin_search", "subagent_list", "subagent_read",
 })
-#: Reads a replayed pass is not given: each can return rows later than the pass instant or
-#: reads the live world (the wake read audit on the backfill PR lists the evidence).
+#: Reads a replayed pass is not given, each with no as-of path: the live world (a call would
+#: leave the network guard), derived location builds, current-state social items and media bytes.
 NOT_REPLAYED = frozenset({
-    "media_search", "media_fetch", "poll_list", "poll_read", "observation_query",
-    "social_read", "location_read", "location_query", "routine_read", "place_list",
-    "parking_search", "parking_read", "route_search", "place_read", "transit_read",
-    "weather_read", "activity_read", "web_search", "web_fetch", "x_read", "x_search",
-    "instagram_read", "instagram_search", "file_fetch", "music_read", "web_browse",
+    "web_browse", "web_search", "web_fetch", "x_read", "x_search", "instagram_read",
+    "instagram_search", "weather_read", "parking_read", "parking_search", "transit_read",
+    "route_search", "place_read", "activity_read", "file_fetch", "music_read",
+    "location_query", "routine_read", "place_list", "social_read", "media_fetch",
 })
 #: Answers that are the same from every room of the unit.
 SAME_FROM_ANY_ROOM = frozenset({
@@ -55,6 +54,7 @@ class WakeLookups:
         self._source = source
         self._rooms = rooms
         self._documents = documents
+        self._replaying = replaying
         self._withheld = NOT_OFFERED | (NOT_REPLAYED if replaying else frozenset())
 
     async def bind(self, scope: PassScope, now: datetime) -> list[Any]:
@@ -73,10 +73,11 @@ class WakeLookups:
         })]
 
     def _build(self, room: Conversation, names: frozenset[str], now: datetime) -> list[Any]:
-        # Every lookup reads as of the pass instant, not the clock while the pass runs.
+        # A replayed pass reads as of its own instant; a live one reads the running clock.
         return self._source.build(
             key=room.primary_id, names=names, adaptor=COGNITION_ADAPTOR,
-            grant=AdaptorGrant(home_room=True, acts=PRIVATE_ACTS), clock=lambda: now,
+            grant=AdaptorGrant(home_room=True, acts=PRIVATE_ACTS),
+            clock=(lambda: now) if self._replaying else None,
         )
 
     def _document_read(self, room: Conversation, now: datetime) -> list[Any]:

@@ -377,6 +377,7 @@ class ToolRegistry:
         self._browser = browser
         self._artifact_link_base = artifact_link_base
         self._clock = clock
+        self._historical = False
         # Budget, specification and execution all use the caller's same MCP allowlist.
         self._mcp_tools = dict(mcp_tools) if mcp_tools is not None else {}
         self._mcp_act_envelope = mcp_act_envelope
@@ -427,11 +428,13 @@ class ToolRegistry:
     def with_clock(self, clock: Callable[[], datetime]) -> ToolRegistry:
         """This registry with the one injected clock swapped, for an occasion
         whose reads must see a fixed instant rather than the process's wall
-        clock (the historical lane's evidence time)."""
+        clock (the historical lane's evidence time): reads as of it, no live refresh."""
         from copy import copy
 
         scoped = copy(self)
         scoped._clock = clock
+        scoped._historical = True
+        scoped._refresher = None
         return scoped
 
     def withheld_tools(self) -> frozenset[str]:
@@ -625,7 +628,7 @@ class ToolRegistry:
             dream_adaptor=dream_adaptor,
             subagent_job=subagent_job, checkpoint_sink=checkpoint_sink,
             grant=grant,
-            clock=self._clock,
+            clock=self._clock, historical=self._historical,
             unit_for=self._unit_for,
             supplied_unit=supplied_unit,
             links=links,

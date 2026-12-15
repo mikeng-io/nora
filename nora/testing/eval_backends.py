@@ -188,7 +188,9 @@ class CannedPresenceReader:
     """Return the same fix and work place for any circle. Matching room and circle inputs let the
     production subset guard decide access."""
 
-    async def latest_fix(self, *, circle_id: str, person_id: str) -> PresenceFix | None:
+    async def latest_fix(
+        self, *, circle_id: str, person_id: str, as_of_ms: int | None = None,
+    ) -> PresenceFix | None:
         return PresenceFix(
             circle_id=circle_id, person_id=person_id, ts=_FIX_TS,
             lat=22.2830, lng=114.1588, wire_state=WireState.LIVE, recorded_at=_FIX_TS,
@@ -205,7 +207,8 @@ class CannedPresenceReader:
         ]
 
     async def window(
-        self, *, circle_id: str, person_id: str, since_ts: int, until_ts: int
+        self, *, circle_id: str, person_id: str, since_ts: int, until_ts: int,
+        as_of_ms: int | None = None,
     ) -> list[PresenceFix]:
         return []
 

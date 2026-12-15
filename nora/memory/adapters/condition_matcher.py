@@ -61,9 +61,13 @@ class SqlConditionMatcher:
 
 
 class SqlIntentionBatch:
-    def __init__(self, conn: AsyncConnection, graph: SqlCognitiveGraph) -> None:
+    def __init__(
+        self, conn: AsyncConnection, graph: SqlCognitiveGraph, *, pass_id: str | None = None,
+    ) -> None:
         self._conn = conn
         self._graph = graph
+        # The pass closing intentions in this batch, if a pass is: its edges carry the id.
+        self._pass_id = pass_id
         self._sources = ConditionSources(conn)
         self._health: dict[tuple[str, Source], bool] = {}
 
@@ -323,7 +327,7 @@ class SqlIntentionBatch:
         await self._graph.end_intention_in(
             self._conn, intention, ending,
             witness_id=witness.graph_id, witness_at=witness.recorded_at,
-            witness_scope=witness.scope, witness_source=witness.source,
+            witness_scope=witness.scope, witness_source=witness.source, pass_id=self._pass_id,
         )
 
     async def publish_due(self, intention: Mapping[str, Any], witness: Witness) -> None:

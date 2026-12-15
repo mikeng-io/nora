@@ -165,6 +165,24 @@ async def _partial_stop(engine: AsyncEngine, unit: str, log: Checkpoints, **fiel
     return EXIT_PARTIAL
 
 
+async def _stopped(engine: AsyncEngine, unit: str, log: Checkpoints, **fields: Any) -> int:
+    """A signal stop: 0 unless a wake that wrote is waiting on a ruling, then 3."""
+    if await state.unresolved(engine, unit):
+        return await _partial_stop(engine, unit, log, reason="signal", **fields)
+    log.write("stopped", unit=unit, reason="signal", **fields)
+    return EXIT_DONE
+
+
+async def finalize(engine: AsyncEngine, unit: str, at: datetime) -> int:
+    """Run `state.finalize` at the cutover unless a wake that wrote is waiting on a ruling."""
+    await state.recover(engine, unit, at)
+    if open_ := await state.unresolved(engine, unit):
+        print(json.dumps({"partial": open_}, default=_iso))
+        return EXIT_PARTIAL
+    print(json.dumps(await state.finalize(engine, unit, at)))
+    return EXIT_DONE
+
+
 async def walk(
     driver: Any, clock: Any, plan: Walk, *, mark: Mark, log: Checkpoints,
     stop: Callable[[], bool], usage: Callable[[], tuple[int, int, int]],
@@ -200,9 +218,7 @@ async def walk(
                 )
                 wakes = [w.pass_id for w in run.wakes]
             except WindowStopped:
-                log.write("stopped", unit=unit, since=since, until=until, reason="signal",
-                          **spent())
-                return EXIT_DONE
+                return await _stopped(engine, unit, log, since=since, until=until, **spent())
             except EvidenceError as exc:
                 reason = str(exc)
                 if await state.unresolved(engine, unit):
@@ -227,8 +243,7 @@ async def walk(
                       wakes=len(wakes), pass_ids=wakes, carried=carried, **spent())
             break
         if stop():
-            log.write("stopped", unit=unit, until=until, reason="signal")
-            return EXIT_DONE
+            return await _stopped(engine, unit, log, until=until)
     log.write("done", unit=unit, partial=await state.partials(engine, unit))
     return EXIT_DONE
 
@@ -298,8 +313,7 @@ async def _run(args: argparse.Namespace) -> int:
             if others := await state.other_units_work(engine, args.unit):
                 raise SystemExit(f"refusing: one unit per clone, it holds work for {others}")
             if args.finalize_at is not None:
-                print(json.dumps(await state.finalize(engine, args.unit, args.finalize_at)))
-                return EXIT_DONE
+                return await finalize(engine, args.unit, args.finalize_at)
             return await _compose_and_walk(args, url, engine)
     finally:
         await engine.dispose()
