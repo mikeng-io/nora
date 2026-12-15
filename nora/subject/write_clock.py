@@ -65,7 +65,7 @@ async def prepare_backfill_write_clock(url: str) -> bool:
     try:
         async with engine.connect() as conn:
             installed = await conn.scalar(sa.text(
-                "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'nora_eval_clock')"))
+                "SELECT to_regprocedure('nora_eval_clock.clock_timestamp()') IS NOT NULL"))
     finally:
         await engine.dispose()
     if installed:

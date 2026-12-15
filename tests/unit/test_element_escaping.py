@@ -29,7 +29,7 @@ class _Store:
     def __init__(self):
         self.recovered = []
 
-    async def recover(self, now, bound):
+    async def recover(self, now, bound, running=frozenset()):
         self.recovered.append(bound.total_seconds())
 
 

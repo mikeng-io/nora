@@ -327,7 +327,7 @@ async def _run_candidate(
             await asyncio.sleep(min(driver.subject.cfg.heartbeat.tick_seconds, 0.05))
         await _tick_observe(driver)
         return False
-    await poller.poll()
+    await poller.poll(driver.subject.unit)
     await _drain_poller(driver, poller)
     await _tick_observe(driver)
     return True
@@ -429,7 +429,7 @@ async def run_window(
                     advance(until, "window_end")
                     await _tick_observe(driver)
                     if until == last_tick and last_polled_tick != until:
-                        await poller.poll()
+                        await poller.poll(unit)
                         last_polled_tick = until
                         await _drain_poller(driver, poller)
                         await _tick_observe(driver)

@@ -21,7 +21,9 @@ from nora.subject.backfill import (
     EXIT_RESUMABLE,
     SUBJECT_OVERRIDES,
     Checkpoints,
+    PartialSettle,
     Walk,
+    finalize,
     resume,
     walk,
     windows,
@@ -29,7 +31,15 @@ from nora.subject.backfill import (
 from nora.subject.obtain import moving_semantic_clock
 from tests.infra.test_retrieval_scope import AT, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
-from tests.infra.test_window_run import _config, _driver, _ScriptedWakePass
+from tests.infra.test_window_run import (
+    _config,
+    _create_intention,
+    _driver,
+    _ScriptedWakePass,
+)
+
+#: The cursor table lives in its own schema, so each case owns a dedicated database.
+pytestmark = pytest.mark.fresh_database
 
 #: Three inputs: two in the first 20-minute window, one in the second.
 ITEMS = {"first": AT + timedelta(minutes=1), "second": AT + timedelta(minutes=10),
@@ -39,15 +49,15 @@ GRID = windows(AT, AT + timedelta(minutes=40), timedelta(minutes=20))
 FINAL = [("first", "closed"), ("second", "closed"), ("third", "closed")]
 
 
-async def _seed(scenario: Any) -> None:
-    for graph_id, at in ITEMS.items():
+async def _seed(scenario: Any, items: Mapping[str, datetime] = ITEMS) -> None:
+    for graph_id, at in items.items():
         await scenario.item(graph_id, at=at)
 
 
-def _mark(scenario: Any) -> Any:
+def _mark(scenario: Any, items: Mapping[str, datetime] = ITEMS) -> Any:
     async def mark(since: datetime, until: datetime) -> Mapping[str, int]:
         count = 0
-        for graph_id, at in ITEMS.items():
+        for graph_id, at in items.items():
             if since < at <= until:
                 await SqlGraphStimuli(scenario.engine).append(
                     GraphStimulus(UNIT, "new_item", graph_id, at, "messages", room=ROOM))
@@ -56,55 +66,75 @@ def _mark(scenario: Any) -> Any:
     return mark
 
 
-async def _final(engine: Any) -> list[tuple[str, str]]:
+async def _final(engine: Any, unit: str = UNIT) -> list[tuple[str, str]]:
     c = GRAPH_STIMULUS_CLAIM.c
     async with engine.connect() as conn:
         rows = await conn.execute(sa.select(c.graph_id, c.state).where(
-            c.unit == UNIT, c.claimant == "wake").order_by(c.graph_id))
+            c.unit == unit, c.claimant == "wake").order_by(c.graph_id))
         return sorted((r.graph_id, r.state) for r in rows)
 
 
-async def _walk(scenario: Any, tmp_path: Path, wake_pass: Any, **plan: Any) -> tuple[int, Any]:
-    start, begin = await resume(scenario.engine, UNIT, GRID)
+async def _walk(
+    scenario: Any, tmp_path: Path, wake_pass: Any, *, grid: Any = GRID,
+    items: Mapping[str, datetime] = ITEMS, **plan: Any,
+) -> tuple[int, Any]:
+    """One process: resume from the clone, compose the driver, walk; as `_run` does."""
+    start, begin = await resume(scenario.engine, UNIT, grid)
     clock = moving_semantic_clock(begin)
     driver = _driver(scenario, clock, wake_pass, config=_config())
+    settle = driver.subject.deps.wake_poller.wrap_store(
+        lambda store: PartialSettle(store, scenario.engine))
     log = Checkpoints(tmp_path / f"{UNIT}.jsonl")
-    code = await walk(driver, clock, Walk(GRID, start, window_timeout=30, **plan),
-                      mark=_mark(scenario), log=log, stop=lambda: False,
-                      usage=lambda: (0, 0, 0))
+    code = await walk(driver, clock, Walk(grid, start, window_timeout=30, **plan),
+                      mark=_mark(scenario, items), log=log, stop=lambda: False,
+                      usage=lambda: (0, 0, 0), partial=settle.partial)
     return code, driver
 
 
-def _events(tmp_path: Path) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in (tmp_path / f"{UNIT}.jsonl").read_text().splitlines()]
+def _events(tmp_path: Path, event: str | None = None) -> list[dict[str, Any]]:
+    rows = [json.loads(line) for line in (tmp_path / f"{UNIT}.jsonl").read_text().splitlines()]
+    return [row for row in rows if event is None or row["event"] == event]
 
 
 async def test_two_windows_run_through_the_wake_poller_and_checkpoint(scenario, tmp_path):
     await _seed(scenario)
-    wake_pass = _ScriptedWakePass([])
-    code, _ = await _walk(scenario, tmp_path, wake_pass)
+    code, _ = await _walk(scenario, tmp_path, _ScriptedWakePass([]))
 
     assert code == EXIT_DONE
     assert await _final(scenario.engine) == FINAL
-    closed = [e for e in _events(tmp_path) if e["event"] == "closed"]
-    assert [(e["marked"]["messages"], e["wakes"]) for e in closed] == [(2, 2), (1, 1)]
+    assert [(e["marked"]["messages"], e["wakes"]) for e in _events(tmp_path, "closed")] == [
+        (2, 2), (1, 1)]
     assert _events(tmp_path)[-1]["event"] == "done"
 
 
 async def test_second_start_continues_after_the_last_closed_window(scenario, tmp_path):
     await _seed(scenario)
-    first = _ScriptedWakePass([])
-    assert (await _walk(scenario, tmp_path, first, max_windows=1))[0] == EXIT_DONE
+    assert (await _walk(scenario, tmp_path, _ScriptedWakePass([]), max_windows=1))[0] == 0
     assert _events(tmp_path)[-1]["event"] == "paused"
 
     second = _ScriptedWakePass([])
     assert (await _walk(scenario, tmp_path, second))[0] == EXIT_DONE
 
-    # The marked window is re-entered and finds nothing left; only the next one wakes.
-    closed = [e for e in _events(tmp_path) if e["event"] == "closed"]
-    assert [e["wakes"] for e in closed] == [2, 0, 1]
+    # The cursor in the clone names window 0 closed: the second start begins at window 1.
+    assert [e["since"] for e in _events(tmp_path, "closed")] == [
+        GRID[0][0].isoformat(), GRID[1][0].isoformat()]
     assert [c.stimuli[0].graph_id for c in second.claimed] == ["third"]
     assert await _final(scenario.engine) == FINAL
+
+
+async def test_windows_without_inputs_still_advance_one_slice_at_a_time(scenario, tmp_path):
+    grid = windows(AT, AT + timedelta(minutes=60), timedelta(minutes=20))
+    items = {"only": AT + timedelta(minutes=1)}
+    await _seed(scenario, items)
+    for _ in range(3):
+        code, _ = await _walk(scenario, tmp_path, _ScriptedWakePass([]), grid=grid,
+                              items=items, max_windows=1)
+        assert code == EXIT_DONE
+    assert [e["until"] for e in _events(tmp_path, "closed")] == [
+        hi.isoformat() for _lo, hi in grid]
+    await _walk(scenario, tmp_path, _ScriptedWakePass([]), grid=grid, items=items)
+    assert _events(tmp_path)[-1]["event"] == "done"
+    assert len(_events(tmp_path, "closed")) == 3
 
 
 async def test_parked_wake_stops_resumably_and_records_why(scenario, tmp_path):
@@ -124,8 +154,22 @@ async def test_parked_wake_retries_after_backoff_then_continues(scenario, tmp_pa
     code, _ = await _walk(scenario, tmp_path, flaky, retries=1, backoff_seconds=0)
 
     assert code == EXIT_DONE
-    assert [e["event"] for e in _events(tmp_path)].count("retry") == 1
+    assert len(_events(tmp_path, "retry")) == 1
     assert await _final(scenario.engine) == FINAL
+
+
+async def test_a_retry_due_after_the_last_tick_carries_into_the_next_window(scenario, tmp_path):
+    items = {"late": GRID[0][1] - timedelta(seconds=61), "third": ITEMS["third"]}
+    await _seed(scenario, items)
+    once = _ScriptedWakePass([WakeFailed("error")])
+    code, _ = await _walk(scenario, tmp_path, once, items=items)
+
+    assert code == EXIT_DONE
+    first, second = _events(tmp_path, "closed")
+    assert first["carried"] == "window ended with stranded released wake claim"
+    assert second["carried"] is None
+    assert [c.stimuli[0].graph_id for c in once.claimed][:2] == ["late", "late"]
+    assert await _final(scenario.engine) == [("late", "closed"), ("third", "closed")]
 
 
 async def test_proactive_fire_never_runs(scenario, tmp_path):
@@ -148,66 +192,118 @@ async def test_proactive_fire_never_runs(scenario, tmp_path):
     assert spy.polls == 0
 
 
-class _KilledOnSecond(_ScriptedWakePass):
-    """The second wake never returns, as a process killed mid-wake never settles it."""
+async def test_another_units_stimulus_is_never_claimed(scenario, tmp_path):
+    await _seed(scenario)
+    await scenario.item("elsewhere", unit="affiliate", at=ITEMS["first"])
+    await SqlGraphStimuli(scenario.engine).append(GraphStimulus(
+        "affiliate", "new_item", "elsewhere", ITEMS["first"], "messages"))
+    await _walk(scenario, tmp_path, _ScriptedWakePass([]))
 
-    def __init__(self, writes: Any = None) -> None:
+    assert await _final(scenario.engine) == FINAL
+    assert await _final(scenario.engine, "affiliate") == []
+
+
+async def test_a_running_pass_is_never_recovered_when_the_clock_jumps(scenario, tmp_path):
+    await _seed(scenario, {"first": ITEMS["first"]})
+    await _mark(scenario, {"first": ITEMS["first"]})(AT, GRID[0][1])
+    release, started = asyncio.Event(), asyncio.Event()
+
+    class _Slow(_ScriptedWakePass):
+        async def run(self, claimed: WakeClaim) -> WakeOutcome:
+            self.claimed.append(claimed)
+            started.set()
+            await release.wait()
+            return WakeClosed()
+
+    clock = moving_semantic_clock(AT + timedelta(minutes=5))
+    slow = _Slow([])
+    poller = _driver(scenario, clock, slow, config=_config()).subject.deps.wake_poller
+    await poller.poll(UNIT)
+    await asyncio.wait_for(started.wait(), 10)
+    clock.advance(timedelta(days=1))
+    await poller.poll(UNIT)  # recovery runs with a semantic now far past the session bound
+    assert await _final(scenario.engine) == [("first", "claimed")]
+    release.set()
+    await poller.drain()
+    assert len(slow.claimed) == 1
+    assert await _final(scenario.engine) == [("first", "closed")]
+
+
+class _KilledOnSecond(_ScriptedWakePass):
+    """The second wake commits one proposal, then never returns: a process killed between two."""
+
+    def __init__(self, scenario: Any) -> None:
         super().__init__([])
         self.in_flight = asyncio.Event()
-        self._writes = writes
+        self._scenario = scenario
 
     async def run(self, claimed: WakeClaim) -> WakeOutcome:
         self.claimed.append(claimed)
         if len(self.claimed) == 2:
-            if self._writes is not None:
-                await self._writes(claimed.pass_id)
+            await self._scenario.claim(f"claim-{claimed.pass_id}", **{"pass": claimed.pass_id})
             self.in_flight.set()
             await asyncio.Event().wait()
         return WakeClosed()
 
 
-async def _kill_mid_window(scenario: Any, tmp_path: Path, wake_pass: _KilledOnSecond) -> str:
-    task = asyncio.create_task(_walk(scenario, tmp_path, wake_pass))
-    await asyncio.wait_for(wake_pass.in_flight.wait(), 30)
+async def test_kill_between_two_proposals_closes_the_wake_instead_of_running_it_twice(
+    scenario, tmp_path,
+):
+    await _seed(scenario)
+    killed = _KilledOnSecond(scenario)
+    task = asyncio.create_task(_walk(scenario, tmp_path, killed))
+    await asyncio.wait_for(killed.in_flight.wait(), 30)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
     # Cancellation lets the poller settle the wake; a dead process never does. Put the
     # claim back as `kill -9` leaves it: still claimed by a pass nobody runs.
-    pass_id = wake_pass.claimed[1].pass_id
     c = GRAPH_STIMULUS_CLAIM.c
     async with scenario.engine.begin() as conn:
-        await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(c.pass_id == pass_id)
-                           .values(state="claimed", attempts=0, settled=None))
-    return pass_id
+        await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
+            c.pass_id == killed.claimed[1].pass_id).values(
+            state="claimed", attempts=0, settled=None))
 
-
-async def test_kill_mid_wake_resumes_to_the_uninterrupted_wake_set(scenario, tmp_path):
-    await _seed(scenario)
-    killed = await _kill_mid_window(scenario, tmp_path, _KilledOnSecond())
-
-    resumed = _ScriptedWakePass([])
-    code, _ = await _walk(scenario, tmp_path, resumed)
-
-    assert code == EXIT_DONE
-    assert await _final(scenario.engine) == FINAL
-    # The killed wake wrote nothing, so it runs again under a new pass; nothing else repeats.
-    assert [c.stimuli[0].graph_id for c in resumed.claimed] == ["second", "third"]
-    assert killed not in {c.pass_id for c in resumed.claimed}
-    assert _events(tmp_path)[-2]["event"] == "closed"
-
-
-async def test_kill_after_a_wake_wrote_closes_it_instead_of_running_it_twice(scenario, tmp_path):
-    await _seed(scenario)
-
-    async def wrote(pass_id: str) -> None:
-        await scenario.claim(f"claim-{pass_id}", **{"pass": pass_id})
-
-    await _kill_mid_window(scenario, tmp_path, _KilledOnSecond(wrote))
     resumed = _ScriptedWakePass([])
     assert (await _walk(scenario, tmp_path, resumed))[0] == EXIT_DONE
 
     assert await _final(scenario.engine) == FINAL
     assert [c.stimuli[0].graph_id for c in resumed.claimed] == ["third"]
-    start = next(e for e in reversed(_events(tmp_path)) if e["event"] == "start")
+    start = _events(tmp_path, "start")[-1]
     assert start["recovered"] == {"closed": 1, "released": 0, "unparked": 0}
+
+
+async def test_a_failed_pass_that_wrote_is_closed_not_run_again(scenario, tmp_path):
+    await _seed(scenario)
+
+    class _TimesOutAfterAWrite(_ScriptedWakePass):
+        async def run(self, claimed: WakeClaim) -> WakeOutcome:
+            self.claimed.append(claimed)
+            if len(self.claimed) == 1:
+                await scenario.claim(f"claim-{claimed.pass_id}", **{"pass": claimed.pass_id})
+                return WakeFailed("timeout")
+            return WakeClosed()
+
+    wake_pass = _TimesOutAfterAWrite([])
+    assert (await _walk(scenario, tmp_path, wake_pass))[0] == EXIT_DONE
+
+    assert await _final(scenario.engine) == FINAL
+    assert [c.stimuli[0].graph_id for c in wake_pass.claimed] == ["first", "second", "third"]
+    assert _events(tmp_path, "closed")[0]["partial"] == [wake_pass.claimed[0].pass_id]
+
+
+async def test_finalize_settles_past_reminders_as_history_and_keeps_future_ones(scenario):
+    cut = AT + timedelta(days=45)
+    await _create_intention(scenario, "reminder", AT)
+    stimuli = SqlGraphStimuli(scenario.engine)
+    for at in (AT + timedelta(days=1), AT + timedelta(days=2), cut + timedelta(days=1)):
+        await stimuli.append(GraphStimulus(
+            UNIT, "intention_due", "reminder", at, "clock", ROOM, occurrence=at.isoformat()))
+
+    assert await finalize(scenario.engine, cut) == {"closed_as_history": 2, "kept_future": 1}
+    c = GRAPH_STIMULUS_CLAIM.c
+    async with scenario.engine.connect() as conn:
+        rows = (await conn.execute(sa.select(c.occurrence, c.state).where(
+            c.claimant == "proactive").order_by(c.occurrence))).all()
+    assert [r.state for r in rows] == ["closed", "closed"]
+    assert await finalize(scenario.engine, cut) == {"closed_as_history": 0, "kept_future": 1}

@@ -549,7 +549,8 @@ class Runner:
             seed_cursor = await _write_seed(case, subject, cut)
             with clock.held():
                 await self._index_restored(subject, custody)
-            driver = JourneyDriver(subject)
+            # A case of window stimuli is scheduled by `run_window` alone, like a backfill.
+            driver = JourneyDriver(subject, driven=all(s.window is not None for s in case.stimuli))
             bridge.wire_actions(driver.runtime, driver.semantic_now_ms, case.world.actions)
             facts = await _facts(case, subject, cut, policy)
             base_url, api_key, model = (

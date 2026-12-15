@@ -101,10 +101,14 @@ async def build_app(config_path: Path) -> App:
 
 
 class App:
-    def __init__(self, *, cfg, deps: Dependencies, config_path: Path | None = None) -> None:
+    def __init__(self, *, cfg, deps: Dependencies, config_path: Path | None = None,
+                 driven: bool = False) -> None:
         self.cfg = cfg
         self.deps = deps
         self.config_path = config_path
+        # A window driver (eval window, backfill) is the only scheduler: no wake or observe
+        # loop, and no maintenance worker that writes on its own clock.
+        self.driven = driven
         self._health_runner: AppRunner | None = None
 
     # Convenience accessors: tests and the health app read these directly
@@ -216,7 +220,8 @@ class App:
         deps.background.spawn(self._update_last_event_age())
         # Spawned, not awaited: it writes to the record store the ingest path audits through, and a
         # slow or failing backfill must not delay the adapters coming up.
-        deps.background.spawn(self._adopt_pending())
+        if not self.driven:
+            deps.background.spawn(self._adopt_pending())
         horizons = self.cfg.memory.retention.horizon_days.keys() - {"fetched_pages"}
         if self.cfg.store.prune_enabled or horizons:
             deps.background.spawn(runtime.prune_loop(
@@ -230,7 +235,7 @@ class App:
                 interval_seconds=self.cfg.memory.index.refresh_seconds,
             ))
         # Eval subjects compose the graph without starting its wake poller.
-        if deps.wake_poller is not None:
+        if deps.wake_poller is not None and not self.driven:
             await deps.wake_poller.recover()
             deps.background.spawn(deps.wake_poller.run())
         else:
@@ -241,14 +246,14 @@ class App:
             deps.oauth_keepalive.start(deps.background.spawn)
         # None disables polling. Start here because evals share composition and must never use the
         # deployment's Instagram login.
-        if deps.social_poller is not None:
+        if deps.social_poller is not None and not self.driven:
             deps.background.spawn(deps.social_poller.run())
             if deps.social_perception is not None:
                 deps.background.spawn(deps.social_perception.run())
         else:
             log.info("social poller disabled ([social.poll] enabled = false)")
         # A story frame's bytes go at their bound even with the poller off.
-        if deps.story_expiry is not None:
+        if deps.story_expiry is not None and not self.driven:
             deps.background.spawn(deps.story_expiry.run())
         else:
             log.info("story media expiry off ([social] story_expiry_enabled = false)")
@@ -311,7 +316,7 @@ class App:
     def _start_clocks(self) -> None:
         deps = self.deps
         deps.background.spawn(heartbeat(deps.metrics))
-        if deps.graph_observe is not None:
+        if deps.graph_observe is not None and not self.driven:
             deps.background.spawn(deps.graph_observe.run())
 
     async def _adopt_pending(self) -> None:
