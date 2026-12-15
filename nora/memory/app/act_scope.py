@@ -7,12 +7,58 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.domain.act_executors import EXECUTORS
 from nora.memory.domain.acts import Act, ActAuthority, ActIdentity
-from nora.memory.domain.admission_proposals import PassContext
+from nora.memory.domain.admission import Refusal
+from nora.memory.domain.admission_ports import Stored, Unavailable
+from nora.memory.domain.admission_proposals import PassContext, Proposal
+
+if TYPE_CHECKING:
+    from nora.memory.app.admission import AdmissionService
+
+
+@dataclass(slots=True)
+class WakeWrites:
+    pending: set[str] = field(default_factory=set)
+    uncertain: dict[str, Unavailable] = field(default_factory=dict)
+    receipts: list[tuple[AdmissionService, PassContext, Proposal]] = field(default_factory=list)
+
+    async def submit(
+        self, admission: AdmissionService, context: PassContext, shown: set[str],
+        keys: list[str], proposals: list[Proposal],
+    ) -> tuple[Stored | Refusal | Unavailable, ...]:
+        # A lost acknowledgement must be read back, never retried with a new ID.
+        held = dict(self.uncertain)
+        fresh = [op for key, op in zip(keys, proposals, strict=True) if key not in held]
+        try:
+            admitted = await admission.admit(fresh, context, shown) if fresh else None
+        except Exception:
+            self.pending.update(keys)
+            raise
+        results = iter(admitted.outcomes if admitted is not None else ())
+        outcomes = tuple(held[key] if key in held else next(results) for key in keys)
+        for key, outcome in zip(keys, outcomes, strict=True):
+            if isinstance(outcome, Stored) or (isinstance(outcome, Unavailable)
+                                               and outcome.commit_uncertain):
+                self.pending.discard(key)
+        for key, proposal, outcome in zip(keys, proposals, outcomes, strict=True):
+            if not isinstance(outcome, Unavailable) or key in held:
+                continue
+            if outcome.commit_uncertain:
+                self.uncertain[key] = outcome
+                self.receipts.append((admission, context, proposal))
+            else:
+                self.pending.add(key)
+        return outcomes
+
+    async def confirmed(self) -> bool:
+        for admission, context, proposal in self.receipts:
+            if not await admission.confirmed(context, proposal):
+                return False
+        return not self.pending
 
 
 @dataclass(slots=True)
@@ -26,6 +72,7 @@ class ActPass:
     shown_exclusions: set[str] = field(default_factory=set)
     handles: dict[str, str] = field(default_factory=dict)
     created_intentions: set[str] = field(default_factory=set)
+    wake_writes: WakeWrites | None = None
     internal: set[str] = field(default_factory=set)
     running_tools: dict[str, dict[str, Any]] = field(default_factory=dict)
 
@@ -61,6 +108,8 @@ def act_event(
     *, shown: frozenset[str] = frozenset(), handles: Mapping[str, str] | None = None,
 ) -> Iterator[ActPass]:
     active = ActPass(authority, trigger_id, envelope, shown=set(shown), handles=dict(handles or {}))
+    if authority.pass_context and authority.pass_context.occasion in ("wake", "wake_history"):
+        active.wake_writes = WakeWrites()
     token = _active_pass.set(active)
     try:
         yield active
@@ -76,6 +125,11 @@ def act_pass(
     if context is None:
         raise ValueError("pass authority requires its provenance")
     return act_event(context.pass_id, authority, envelope, shown=shown, handles=handles)
+
+
+def pass_wake_writes() -> WakeWrites | None:
+    active = _active_pass.get()
+    return active.wake_writes if active is not None else None
 
 
 def pass_shown() -> set[str] | None:

@@ -61,6 +61,10 @@ class AdmissionStore(Protocol):
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]: ...
 
+    async def confirmed(
+        self, context: PassContext, graph_id: str, witness: str | None,
+    ) -> bool: ...
+
     async def close(
         self, intention: str, witness: str, context: PassContext,
     ) -> Stored | Refusal: ...
