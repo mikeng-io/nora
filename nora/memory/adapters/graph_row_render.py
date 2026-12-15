@@ -9,8 +9,7 @@ from nora.agent.egress import LOCATION_WITHHELD, mask_coordinates, text_fragment
 from nora.domain.blocks import RowStyle, render_rows
 from nora.domain.graph_registration import may_disclose
 from nora.domain.lineage import RoomFacts
-from nora.domain.prompt import HKT as _HKT
-from nora.domain.prompt import age, stamp
+from nora.domain.prompt import escape, evidence_time
 from nora.memory.app.act_scope import graph_handles, remember_internal
 from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.presentations import OpenIntention
@@ -19,14 +18,9 @@ from nora.memory.domain.retrieval import RetrievedRow
 from nora.memory.domain.time_trigger import aware_instant
 
 
-def _age(at: datetime | None, now: datetime) -> str:
-    return "unknown" if at is None else age(int(at.timestamp() * 1000), now)
-
-
 def when(at: datetime | None, now: datetime) -> str:
-    """The calendar day as well as the age, as the transcript shows it: a reply
-    that dates a row must not do the arithmetic from «23d ago» itself."""
-    return "unknown" if at is None else stamp(int(at.timestamp() * 1000), now.astimezone(_HKT))
+    """A fixed event date so a later read of the same evidence reuses its prefix."""
+    return "unknown" if at is None else evidence_time(at, now)
 
 
 _COORD_KEYS = frozenset({"lat", "lng", "latitude", "longitude", "lon"})
@@ -50,7 +44,7 @@ def render_graph_content(value: object) -> str:
         return ""
     if isinstance(value, str):
         return value
-    return json.dumps(_without_coordinates(value), ensure_ascii=False, default=str)
+    return json.dumps(_without_coordinates(value), ensure_ascii=False, default=str, sort_keys=True)
 
 
 def _item(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
@@ -61,7 +55,7 @@ def _claim(row: RetrievedRow, now: datetime) -> tuple[str, ...]:
     support = row.support
     evidence = (
         "support=unknown" if support is None else
-        f"support={support.count}, last evidenced={_age(support.last_evidenced_at, now)}"
+        f"support={support.count}, last evidenced={when(support.last_evidenced_at, now)}"
     )
     if row.part == "lesson":
         tally = row.lesson_tally
@@ -86,14 +80,34 @@ def _claim(row: RetrievedRow, now: datetime) -> tuple[str, ...]:
     )
 
 
+def _condition(value: object, now: datetime) -> str:
+    if isinstance(value, Mapping):
+        if value == {"own_delivery": True}:
+            return "your delivery"
+        if (value.get("kind") == "time" and aware_instant(value.get("at"))
+                and not value.get("recurrence")):
+            value = {k: v for k, v in value.items() if k not in ("kind", "zone")}
+        return ", ".join(
+            f"{key.replace('_', ' ')} {_condition(member, now)}"
+            for key, member in sorted(value.items()) if member is not None
+        ) or "unknown"
+    if isinstance(value, (list, tuple)):
+        return ", ".join(_condition(entry, now) for entry in value) or "unknown"
+    if at := aware_instant(value):
+        return evidence_time(at, now)
+    return str(value)
+
+
 def _intention(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
-    conditions = {
-        key: f"{at.astimezone(_HKT):%Y-%m-%d %a %H:%M}" if (at := aware_instant(value)) else value
-        for key, value in row.close_when.items() if value is not None
-    }
+    labels = {"done_when": "closes when", "holds_while": "holds while",
+              "drop_when": "drop when", "trigger": "trigger"}
+    conditions = tuple(
+        f"{labels.get(key, key.replace('_', ' '))}: {_condition(_without_coordinates(value), _now)}"
+        for key, value in sorted(row.close_when.items()) if value is not None
+    )
     return (
         f"content={render_graph_content(row.content) or 'unknown'}",
-        f"close when={render_graph_content(conditions) or 'unknown'}",
+        *(conditions or ("closes when: unknown",)),
     )
 
 
@@ -151,22 +165,22 @@ def _line(
     )
     people = ", ".join(
         f"{identity.role}={names.get(identity.id, identity.id) if identity.id else 'unknown'}"
-        for identity in row.identities
+        for identity in sorted(row.identities, key=lambda i: (i.role, i.id or ""))
     )
     edges = ", ".join(
         f"{edge.type} to {handles[edge.target]}" if edge.source == row.graph_id
         else f"{edge.type} from {handles[edge.source]}"
-        for edge in row.edges
+        for edge in sorted(row.edges, key=lambda e: (e.type, e.source, e.target))
         if not (edge.type == "rests_on" and edge.source == row.graph_id and row.state == "ended")
     )
     citations = ", ".join(
         f"{handles[handle.graph_id]} (deleted-source)" if handle.deleted_source
         else handles[handle.graph_id]
-        for handle in row.evidence
+        for handle in sorted(row.evidence, key=lambda h: h.graph_id)
     )
     details = _DETAILS[row.kind](row, now)
     references = []
-    for ref in row.references:
+    for ref in sorted(row.references, key=lambda r: (r.label, r.graph_id or "")):
         if ref.withheld:
             references.append(f"{ref.label}=withheld")
         elif ref.graph_id is None:
@@ -196,10 +210,10 @@ def _line(
         "exposure=internal" if internal else "",
         "due" if row.graph_id in due else "",
         f"distance={row.distance}" if show_distance else "",
+        origin_marker(row, room, dm_rooms),
         people,
         f"edges={edges}" if edges else "",
         f"citations={citations}" if citations else "",
-        origin_marker(row, room, dm_rooms),
         f"unavailable={row.unavailable}" if row.unavailable else "",
         *details,
         *references,
@@ -224,7 +238,7 @@ def render_graph_rows(
     names: Mapping[str, str] | None = None,
     handles: Mapping[str, str] | None = None, citable: Set[str] | None = None,
 ) -> str:
-    """Render the rows selected for the reading room, with ages against the pass clock."""
+    """Render the rows selected for the reading room, in the reader's time zone."""
     labels = row_handles(rows) if handles is None else handles
     if citable is not None:
         labels = {
@@ -269,12 +283,37 @@ def render_open_intention(
     )
 
 
+# The shortest measured aggregate fits intact. Longer rows retain their scoped read handle.
+_RELATED_AGGREGATE_CHARS = 280
+
+
+def aggregate_preview(line: str, handle: str) -> str:
+    if len(line) <= _RELATED_AGGREGATE_CHARS:
+        return line
+    suffix = f"… [full text: graph_read(id={escape(handle)})]"
+    prefix = line[:max(0, _RELATED_AGGREGATE_CHARS - len(suffix))]
+    if prefix.rfind("&") > prefix.rfind(";"):
+        prefix = prefix.rsplit("&", 1)[0]
+    return prefix + suffix
+
+
 def render_related_rows(
     rows: Sequence[RetrievedRow], *, now: datetime, reading_room: RoomFacts, dm_rooms: Set[str],
-    names: Mapping[str, str] | None = None,
+    names: Mapping[str, str] | None = None, previewed: set[str] | None = None,
 ) -> str:
-    """Render each related row with its distance from an anchor."""
-    return render_graph_rows(
+    """Shorten only engagement previews, after masking and escaping the complete row."""
+    handles = row_handles(rows)
+    rendered = render_graph_rows(
         rows, now=now, reading_room=reading_room, dm_rooms=dm_rooms,
-        show_distance=True, names=names,
+        show_distance=True, names=names, handles=handles,
     )
+    if previewed is None or not rows:
+        return rendered
+    lines = rendered.split("\n")
+    for i, row in enumerate(rows):
+        if row.kind == "aggregate":
+            preview = aggregate_preview(lines[i], handles[row.graph_id])
+            if preview != lines[i]:
+                previewed.add(row.graph_id)
+                lines[i] = preview
+    return "\n".join(lines)

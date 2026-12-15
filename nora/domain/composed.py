@@ -10,7 +10,6 @@ from types import FrameType
 COMPOSERS = frozenset(
     {
         "nora.memory.adapters.presentation_blocks:_graph_block",
-        "nora.app.proactive_fire:_floor",
         "nora.language.context_render:render_clock",
         "nora.language.context_render:render_reads",
         "nora.language.catalogue_render:render_tool_catalogue",

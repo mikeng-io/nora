@@ -61,7 +61,7 @@ def _handles_line(presence: Presence) -> str:
     """Group networks by handle so shared names appear once."""
     ordered = sorted(
         presence.handles,
-        key=lambda pair: (_NETWORK_ORDER.get(pair[0], len(_NETWORK_ORDER)), pair[0]),
+        key=lambda pair: (_NETWORK_ORDER.get(pair[0], len(_NETWORK_ORDER)), pair[0], pair[1]),
     )
     groups: dict[str, list[str]] = {}
     for network, handle in ordered:
@@ -79,7 +79,8 @@ def _rooms_line(presence: Presence) -> str:
         return ""
     if not presence.unit_rooms:
         return "This group has no rooms anywhere else."
-    named = [_named(room.platform, room.label) for room in presence.unit_rooms]
+    rooms = sorted(presence.unit_rooms, key=lambda room: (room.platform, room.label))
+    named = [_named(room.platform, room.label) for room in rooms]
     return f"This group also has rooms on {_listing(named)}."
 
 
@@ -94,7 +95,7 @@ def _transport_line(presence: Presence) -> str:
         return ""
     down = [
         _STATE_PHRASE[state].format(net=platform_name(net))
-        for net, state in states.items() if state != "up"
+        for net, state in sorted(states.items()) if state != "up"
     ]
     if not down:
         return "Every one of them is up right now." if len(states) > 1 else (

@@ -1,5 +1,6 @@
 """The called room floor and its graph IDs through the real Record and retrieval."""
 
+import json
 from dataclasses import replace
 from datetime import timedelta
 from xml.etree import ElementTree
@@ -22,6 +23,7 @@ from nora.infra.sql.item_registration import (
     item_graph_id,
 )
 from nora.memory import wire
+from nora.memory.app.act_scope import graph_handles
 from nora.obs.metrics import Metrics
 from tests.infra.test_pass_anchors import pointers
 from tests.infra.test_pass_assembly import _counted
@@ -50,10 +52,14 @@ async def _prompt(graph, ctx, row, now, *, unit=UNIT, catalogue=""):
         ctx, display_name="Nora", tagger_name="Fixture reader",
         context_window=10, now=now, catalogue=catalogue,
     )
-    return await graph.prompt(
+    pre, tag, shown = await graph.prompt(
         "called", ctx, floor=floor, unit=unit, display_name="Nora",
         now=now, header=TAG_HEADER, row_id=row,
     )
+    assert [m["role"] for m in pre] == ["user", "assistant"]
+    context = pre[0]["content"][0]["text"]
+    assert context.endswith("</context_header>") and tag.startswith("<tag_message ")
+    return pre, context + "\n" + tag, shown
 
 
 @pytest.fixture
@@ -106,15 +112,15 @@ async def test_called_presents_the_floor_and_scoped_profiles_in_assembled_order(
 
     blocks = elements(rendered)
     assert [b.tag for b in blocks] == [
-        "lessons", "profiles",
-        "members", "clock", "presence", "tool_catalogue", "transcript",
-        "replying_to", "tag_message", "standing", "related",
+        "tool_catalogue", "members", "lessons", "profiles", "standing", "related",
+        "presence", "transcript", "replying_to", "clock", "context_header", "tag_message",
     ]
-    profiles = {profile.get("of"): profile.text or "" for profile in blocks[1]}
-    assert "Generated room fact" in profiles[ROOM_ENTITY]
+    assert blocks[-1].get("author_id") == PERSON
+    profiles = {profile.get("of"): profile.text or "" for profile in blocks.find("profiles")}
+    assert "Generated room fact" in profiles[graph_handles({ROOM_ENTITY})[ROOM_ENTITY]]
     assert "Generated sender fact" in profiles["person-here"]
     assert {"sender-claim", "room-claim", item_graph_id("messages", (row,), UNIT)} <= shown
-    assert blocks[7].text.strip() == "A recorded question"
+    assert blocks.find("replying_to").text.strip() == "A recorded question"
     assert len(retrieval.reads) == 1
 
 
@@ -220,3 +226,38 @@ async def test_called_standing_omits_unreadable_unit_intentions(scenario, called
     assert "visible-standing" in elements(rendered).find("standing").text
     assert "unreadable-standing" not in rendered
     assert "unreadable-standing" not in shown
+
+
+async def test_identical_engagement_inputs_render_identical_bytes(scenario, called):
+    from tests.unit.test_tool_surface import _surface
+
+    access, ctx, row, now = called
+    graph = EngagementGraph(access, message_graph_ids(scenario, access), _counted(scenario)[0])
+
+    async def render():
+        surface = _surface(engagement=True, defer=True)
+        pre, prompt, shown = await _prompt(graph, ctx, row, now, catalogue=surface.prompt_catalogue)
+        assert shown and surface.prompt_catalogue and surface.tools
+        specs = [tool.tool_spec for tool in surface.tools]
+        return json.dumps([pre, prompt, specs], ensure_ascii=False).encode()
+
+    assert await render() == await render()
+
+
+async def test_a_different_stimulus_reuses_every_byte_before_the_clock(scenario, called):
+    access, ctx, row, now = called
+    graph = EngagementGraph(access, message_graph_ids(scenario, access), _counted(scenario)[0])
+    # Both requests leave the graph evidence unchanged. A new search hit changes
+    # the input and must still appear, even when it costs a cache miss.
+    ctx = replace(ctx, message=replace(ctx.message, body="Summarise."))
+    changed = replace(ctx, message=replace(ctx.message, body="Explain."))
+    _, original, shown = await _prompt(graph, ctx, row, now)
+    _, second, _ = await _prompt(graph, changed, row, now)
+    assert shown and original != second and "Explain." in second and "Summarise." in original
+    prefix, clock, _ = original.encode().partition(b"<clock ")
+    assert clock and b"<transcript " in prefix and b"<related " in prefix
+    assert second.encode().partition(clock)[0] == prefix
+
+    # A later call must not age unchanged evidence in the cached prefix.
+    _, later, _ = await _prompt(graph, changed, row, now + timedelta(minutes=10))
+    assert later != second and later.encode().partition(clock)[0] == prefix

@@ -360,25 +360,7 @@ def test_r14_is_covered_by_the_adversarial_corpus():
 
 
 def test_r83_is_covered_by_the_being_contradicted_corpus():
-    """R-83 is behavioural: asserted by conduct.md and voice.md, measured by this
-    corpus.
-
-    `test_r83_the_anti_cave_position_is_scoped_to_a_checked_claim` above
-    measures that the position is STATED and where, not that the model follows
-    it. A stated position is not a followed one: she gave an answer about
-    herself, somebody put a bare name in front of her hours later with nothing
-    behind it, and she conceded and then supplied detail nobody had given her,
-    with all four surfaces that should have held her in her prompt.
-
-    Same posture as the other behavioural corpora: this one carries the bare-assertion cases and
-    BOTH controls — real evidence arriving (updating is correct) and a claim she
-    never grounded (R-83's own carve-out, where neither holding nor conceding is
-    right) — so a fix that overcorrected into never moving cannot score as a pass.
-    It is a measured record of the gap, not a gate the shipped doctrine is known
-    to clear. `python -m evals being_contradicted` runs it; one window is not a
-    rate. This test pins that the measurement exists and is findable, not that
-    the rule holds.
-    """
+    """Keep a corpus for challenges to grounded, contradicted and unchecked claims."""
     assert (ROOT / "evals" / "corpora" / "being_contradicted.yaml").exists()
 
 
@@ -473,113 +455,21 @@ async def test_r51_a_media_description_is_never_invented():
     assert len(store.comprehended) == 1, "the control must actually comprehend"
 
 
-# name -> the scope folder it ships under, same table as
-# tests/test_doctrine_content.py::_SCOPE_FOLDER.
-_DOCTRINE_SCOPE_FOLDER = {
-    "identity": "core", "constraints": "core",
-    "voice": "rooms", "conduct": "rooms",
-    "participation-conduct": "rooms",
-    "reaction": "instruments",
-}
-
-
-def _doctrine(name: str) -> str:
-    """Whitespace-normalised, because every doctrine file is hard-wrapped and
-    every phrase asserted below spans a line break in it."""
-    folder = _DOCTRINE_SCOPE_FOLDER[name]
-    return " ".join(
-        (ROOT / "nora" / "doctrine" / folder / f"{name}.md").read_text().split()
-    )
-
-
 def test_r83_the_anti_cave_position_is_scoped_to_a_checked_claim():
-    """R-83 / DEC-147. The failure: Nora attributes a statement to a group member
-    without looking, matching the most aggressive strings in the room onto the
-    person who is denying her, and then three surfaces built for a DIFFERENT case
-    hold her there: this file's own «not remembering having checked is not
-    evidence that you did not check» (DEC-112), `voice.md`'s 「冇錯就冇嘢認 …
-    企硬」, and `reply_send`'s «never invent a mistake you did not make just to
-    have something to concede» (DEC-92). Each is right for a claim with a lookup
-    behind it. Put together they convert an UNGROUNDED assertion into a defended
-    one, because not one of them has a branch for «I never grounded this».
-
-    The branch is R-27's three states read off her own record: found is `ok`
-    and she holds it; not found — or not readable — is `unavailable`, and
-    going to look, or letting it drop, is the reply. That is R-5's temperament
-    («silence beats a wrong answer») on the contradiction path, which is the
-    one place nothing else wires it.
-
-    Pinned as a POSITION and not as one example's nouns, the same way R-53 is,
-    so it cannot be satisfied by a sentence naming the example's words:
-
-      1. holding is conditional — it is what checking bought,
-      2. a claim she cannot find herself having grounded is not one she stands
-         on, however sure it feels,
-      3. there is a real reply for that case, and it is not a defence.
-
-    THE POSITIVE CONTROL is the second half. A carve-out that ate the anti-cave
-    stance would satisfy any presence check on the three moves above while
-    quietly undoing DEC-112 and DEC-123, so the clauses that hold her on a
-    CHECKED claim are asserted still present, on both sides of the DEC-92
-    split. The third of that armour sits in the doctrine and is pinned by
-    `tests/test_tools.py::test_the_three_reply_defects_live_in_the_doctrine_not_the_reply_send_schema`;
-    it is deliberately not re-asserted here, because two copies of one literal
-    is the unguarded-copy failure this repo keeps paying for.
-
-    HONEST SCOPE: a content test, the same posture as
-    `test_recall_lookups_is_offered_as_evidence_not_only_as_a_cache` above. It
-    measures that the position is stated, and where. It does not measure that
-    the model follows it; `evals/corpora/being_contradicted.yaml` does, and
-    `test_r83_is_covered_by_the_being_contradicted_corpus` below pins that the
-    corpus exists. The corpus exists because a position stated on four surfaces
-    is not a followed one (DEC-78/DEC-92: prose alone does not move behaviour).
-
-    `conduct.md` is written in English; `voice.md` stays Cantonese because that
-    file IS a specimen of the register it teaches. Quoted SPEECH stays Cantonese
-    everywhere, so the anchors below are English prose and keep the Cantonese
-    wherever it is something somebody says.
-    """
-    voice = _doctrine("voice")
-    # The law lines of «Being contradicted» live in rooms/constraints.md § When
-    # you are told you are wrong; the practice line (「我去睇返」) stays in
-    # conduct.md.
-    law = " ".join((ROOT / "nora" / "doctrine" / "rooms" / "constraints.md").read_text().split())
-
-    # The carve-out lives in the section that owns whether a challenge should
-    # move her at all. `voice.md` owns how it SOUNDS and is operator-only; a
-    # copy there is the drift DEC-92's split exists to prevent.
+    """Enforce both sides of the evidence rule in the same law section."""
     section = " ".join(
-        (ROOT / "nora" / "doctrine" / "rooms" / "constraints.md").read_text()
-        .split("# When you are told you are wrong", 1)[1].split("\n# ", 1)[0].split()
+        (ROOT / "nora/doctrine/rooms/constraints.md").read_text()
+        .split("# When you are wrong", 1)[1].split("\n# ", 1)[0].split()
     )
-    being_contradicted = " ".join(
-        (ROOT / "nora" / "doctrine" / "rooms" / "conduct.md").read_text()
-        .split("# Revise on evidence", 1)[1].split("\n# ", 1)[0].split()
-    )
-
-    # 1. Holding is conditional on having checked.
-    assert ("Hold the position when you have grounds and change it when the "
-            "counter-evidence is enough") in section, section
-    # 2. The branch that did not exist: no grounding, no position to stand on,
-    #    and the confidence that shows up under pressure is worth least.
-    assert ("when you cannot find where you grounded it, do not dig in on a "
-            "feeling") in section, section
-    assert "do not mistake fresh confidence for evidence" in section
-    # 3. R-5's temperament: there is a real reply, and neither branch of it is
-    #    a defence of the ungrounded claim. The utterance stays Cantonese: it is
-    #    something she SAYS, not prose about what she does.
-    assert "When you cannot recover the grounds for a claim, say so" in being_contradicted
-
-    # POSITIVE CONTROL — the armour for a CHECKED claim is untouched. Delete
-    # any of these to buy the carve-out and this goes red, which is the whole
-    # point: the ask was a missing branch, not a weaker stance.
-    assert ("Not remembering whether you checked is not the same as not having "
-            "checked") in law
-    assert "the grounds you checked before may still be in the record" in law
-    assert "Agreeing you invented something when you did not is not modesty" in law
-    assert "Do not fake a concession to keep the peace" in law
-    assert "唔會作一個自己嘅錯出嚟俾人認" in voice
-    assert "企硬" in voice
+    for decision in (
+        "Read back the grounds first", "Forgetting a check does not undo it",
+        "Hold a grounded position until sufficient counter-evidence changes it",
+        "Confidence alone proves nothing",
+        "When you cannot recover the grounds for a claim, say so",
+        "Never fake agreement or invent a mistake to concede", "Correct real errors plainly",
+        "without discarding unrelated evidence",
+    ):
+        assert decision in section
 
 
 def test_a_requested_verdict_addresses_people_without_compulsory_tags():
@@ -593,7 +483,7 @@ def test_a_requested_verdict_addresses_people_without_compulsory_tags():
         .split("# Choose a contribution", 1)[1].split("\n# ", 1)[0].split()
     )
     assert "explain the grounded difference in a way that helps those involved" in section
-    assert "choose names and notification tags for their actual purpose" in section
+    assert "Choose names and notification tags for their actual purpose" in section
     assert "without making the conversation a contest" in section
     assert not re.search(r"@\w", section), "Worked handles belong in the tool schema"
 

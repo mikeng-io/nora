@@ -49,16 +49,16 @@ async def test_ambient_presents_window_people_and_the_room_floor_in_assembled_or
     assert await path.speak(_participation(ROOM)) == "silent"
 
     (call,) = runner_calls
-    blocks = elements(call["tag_message"])
+    context = call["pre_fill"][0]["content"][0]["text"]
+    blocks = elements(context + "\n" + call["tag_message"])
     assert [b.tag for b in blocks] == [
-        "lessons", "profiles",
-        "members", "clock", "presence", "tool_catalogue", "subagents", "transcript",
-        "tag_message", "standing", "related",
+        "tool_catalogue", "members", "lessons", "profiles", "standing", "related",
+        "subagents", "presence", "transcript", "clock", "context_header", "tag_message",
     ]
     assert blocks.find("subagents") is not None
-    assert "Generated task in this room" in call["tag_message"]
-    assert "Generated task in another room" not in call["tag_message"]
-    profiles = {profile.get("of"): profile.text or "" for profile in blocks[1]}
+    assert "Generated task in this room" in context
+    assert "Generated task in another room" not in context
+    profiles = {profile.get("of"): profile.text or "" for profile in blocks.find("profiles")}
     assert "Generated sender fact" in profiles["person-here"]
-    assert blocks[1].get("cause") is None
+    assert blocks.find("profiles").get("cause") is None
     assert len(retrieval.reads) == 1

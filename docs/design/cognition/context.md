@@ -44,9 +44,18 @@ occasion and read tool result.
 before the items they cite ([retrieval](retrieval.md#rules)), then distance
 from the anchor, then state (due, then open, then closed), then recency.
 
-**Order between blocks** follows how often they change: steady blocks (lessons,
-the profiles from Nora's to the people's, members) first, so the cached prefix
-holds; Standing and related last. A wake reads in its own order: the rooms, their
+**Order between blocks.** In engagement the stimulus is the last block.
+The deferred tool catalogue and member identities precede lessons and profiles.
+Standing and related evidence precede working context, presence and conversation.
+Event dates belong to the evidence. Only the clock and stimulus carry the
+time of this call or relative ages. Unchanged inputs keep the same bytes,
+including row order, tool schemas and the catalogue.
+The local clock and occasion framing sit beside the request or due intention so the model can judge
+what still needs an answer. A due intention appears once, with its closing
+condition and basis. Long related aggregates show a preview and a handle for
+reading the full row under the same scope.
+
+A wake reads in its own order: the rooms, their
 people and what is known of them; what she already holds; what changed and what it
 connects to; what she can use.
 
@@ -54,7 +63,7 @@ connects to; what she can use.
 
 | | called, ambient | proactive | debrief | wake | review |
 |---|---|---|---|---|---|
-| floor | doctrine; the message and what it quotes, or the room window; transcript; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; transcript; members; clock and presence | the pass's items and recorded outcome; the room's messages since the last debrief | doctrine; the agenda; clock; the members and presence of each room with a claimed change; the transcript; rooms; read scope; the agenda rooms' document index; lesson evidence: corrections and closed response episodes past the lessons cursor | the rows due for verification or grading, their current revisions, later evidence and source health |
+| floor | doctrine; the message and what it quotes, or the room window; transcript; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; transcript; members; clock and presence; the tool catalogue | the pass's items and recorded outcome; the room's messages since the last debrief | doctrine; the agenda; clock; the members and presence of each room with a claimed change; the transcript; rooms; read scope; the agenda rooms' document index; lesson evidence: corrections and closed response episodes past the lessons cursor | the rows due for verification or grading, their current revisions, later evidence and source health |
 | presentations | profile per subject, Standing, lessons, related | profile per subject, Standing, lessons, related | Standing | profile per subject, Standing, lessons with their handles, related | none |
 | pull | read tools | read tools | none | read tools | read tools |
 | settles on | its reply outcome; then the debrief | its reply outcome; then the debrief | its admitted operations | its own commits | its grades and verdicts |

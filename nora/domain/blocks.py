@@ -21,7 +21,7 @@ from nora.domain.blocks_declared import (
 )
 from nora.domain.composed import Composed, compose_body
 from nora.domain.external_files import render_file_links
-from nora.domain.prompt import age, escape, escape_attr, one_line, stamp
+from nora.domain.prompt import age, escape, escape_attr, event_time, one_line, stamp
 
 # Accessors let unrelated record types share rendering without requiring a common base.
 Row = TypeVar("Row")
@@ -119,8 +119,16 @@ class ContextBlock:
     def annotation(self) -> str:
         """Describe this type's fields in the block itself so their meanings travel
         with the data."""
+        return self._fields(shared=False)
+
+    def _fields(self, *, shared: bool) -> str:
         pairs = BLOCK_TYPES[self.name].annotations
-        if any(k == "status" for k, _ in self.attrs):
+        if shared:
+            pairs = tuple(pair for pair in pairs if pair[0] not in ("cause", "limit"))
+        elif self.name == "lessons":
+            pairs += (("status", "for all graph reads: empty found none, partial may omit "
+                       "rows, unavailable could not check"),)
+        elif any(k == "status" for k, _ in self.attrs):
             pairs += (("status", "unavailable means the read failed; empty means a successful read "
                        "held none; partial means the read stopped at a limit and more may exist"),)
         if not pairs:
@@ -141,7 +149,7 @@ class ContextBlock:
                 "of is the thing that registry exists to prevent."
             ) from None
 
-    def render(self) -> str:
+    def render(self, *, shared: bool = False) -> str:
         """Render the block through a single boundary for escaping and type-owned
         metadata."""
         parts = [self.name]
@@ -153,8 +161,8 @@ class ContextBlock:
         # differently.
         if self.description:
             parts.append(f'description="{escape_attr(self.description)}"')
-            if self.annotation:
-                parts.append(f'fields="{escape_attr(self.annotation)}"')
+            if fields := self._fields(shared=shared):
+                parts.append(f'fields="{escape_attr(fields)}"')
         opening = f"<{' '.join(parts)}"
         if not self.body:
             # Only an opted-in empty block gets here through `assemble`; a
@@ -178,9 +186,20 @@ def assemble(blocks: Sequence[ContextBlock], *, sep: str | None = None) -> str:
     """Assemble in declared order, applying each block's empty-body policy before
     joining."""
     chosen = sorted((b for b in blocks if b.body or b.when_empty != "drop"), key=lambda b: b.order)
+    legend = any(b.name == "lessons" for b in chosen)
+    rendered = (b.render(shared=legend and b.name in {"profiles", "standing", "related", "due"})
+                for b in chosen)
     if sep is None:
-        return "".join(b.render() + "\n" for b in chosen)
-    return sep.join(b.render() for b in chosen)
+        return "".join(text + "\n" for text in rendered)
+    return sep.join(rendered)
+
+
+def engagement_order(blocks: Sequence[ContextBlock]) -> tuple[ContextBlock, ...]:
+    """Place graph evidence before the volatile floor, including when reads fail."""
+    prefix = ("tool_catalogue", "members", "lessons", "profiles", "standing", "related")
+    return tuple(sorted(blocks, key=lambda b: (
+        prefix.index(b.name) if b.name in prefix else len(prefix)
+    )))
 
 
 @overload
@@ -369,10 +388,13 @@ def render_messages(
     reactions_observed: Callable[[Row], str | None] = lambda _: None,
     extra: Callable[[Row], Sequence[tuple[str, str | None]]] = lambda _: (),
     start: int = 1,
+    stable: bool = False,
 ) -> str:
     """Delimit messages with escaped elements so embedded newlines cannot forge
     another message."""
     clock = now or datetime.now().astimezone()
+    sent_at = event_time if stable else stamp
+    edited_at = event_time if stable else age
     stamps = [timestamp(r) for r in rows]
 
     def _edited_after(i: int, changed: int) -> str | None:
@@ -387,11 +409,11 @@ def render_messages(
         changed = edited(row)
         return (
             ("n", str(i)),
-            ("at", stamp(ts, clock) if ts is not None else None),
+            ("at", sent_at(ts, clock) if ts is not None else None),
             ("from", one_line(speaker(row))),
             ("turn", turn(row)),
             ("replying_to", None if parent is None else str(parent)),
-            ("edited", age(changed, clock) if changed is not None else None),
+            ("edited", edited_at(changed, clock) if changed is not None else None),
             ("edited_after", _edited_after(i, changed) if changed is not None else None),
             ("was", was(row) if changed is not None else None),
             ("reactions", reactions(row)),

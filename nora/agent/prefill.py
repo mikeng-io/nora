@@ -12,11 +12,13 @@ from nora.domain.composed import Composed, compose_body, legacy_composed
 from ..domain.blocks import (
     BlockKey,
     ContextBlock,
+    EmptyBody,
     assemble,
     render_elements,
     restamp,
     speaker_name,
 )
+from ..domain.computer_context import ComputerView
 from ..domain.external_files import render_file_links
 from ..domain.framing import (
     CLOSING_LINE,
@@ -26,7 +28,7 @@ from ..domain.framing import (
     ContextHeader,
 )
 from ..domain.models import TagContext, TranscriptRow
-from ..domain.prompt import age, escape
+from ..domain.prompt import escape, event_time
 from ..domain.quote_window import first_by_ts
 from ..domain.self_presence import Presence
 from ..language.catalogue_render import render_tool_catalogue
@@ -43,10 +45,14 @@ def _message(role: str, text: str) -> dict:
     return {"role": role, "content": [{"text": text}]}
 
 
-def _now_line(now: datetime | None) -> str:
+def _now_line(now: datetime | None, view: ComputerView | None = None) -> str:
     """Supply local time every turn so relative dates need no optional tool call."""
     if now is None:
         now = local_now()
+    if view and view.instance:
+        read_at = (view.state_at.astimezone(now.tzinfo).isoformat(timespec="seconds")
+                   if view.state_at else "unavailable")
+        return ClockLine(state_time(now), view.revision, read_at).render()
     return ClockLine(state_time(now)).render()
 
 
@@ -67,17 +73,18 @@ _ROW: dict[str, tuple[int, BlockKey]] = {
 
 def _block(
     name: str, *, body: Composed, attrs: tuple[tuple[str, str], ...] = (),
+    when_empty: EmptyBody = "drop",
 ) -> ContextBlock:
     """Read block descriptions by name so renderers cannot supply their own definitions."""
     order, key = _ROW[name]
     return ContextBlock(
         name=name, order=order, key=key,
-        body=body, attrs=attrs,
+        body=body, attrs=attrs, when_empty=when_empty,
     )
 
 
 def _context_header(header: str = TAG_HEADER) -> str:
-    """Keep the occasion's framing in a stable prefix."""
+    """Frame the occasion immediately before the closing line and stimulus."""
     block = _block("context_header", body=legacy_composed(ContextHeader(header).render()))
     return assemble((block,), sep="")
 
@@ -106,22 +113,23 @@ def _parent_of(
 
 def render_transcript(
     transcript: Sequence[TranscriptRow], *, display_name: str, now: datetime,
+    stable: bool = False,
 ) -> str:
     """Render the same visible message elements for prompt and transcript consumers."""
     from nora.domain.context_data import TranscriptLine
     from nora.language.context_render import transcript_rows
 
     return transcript_rows(tuple(TranscriptLine(row, "") for row in transcript),
-                           display_name=display_name, now=now)
+                           display_name=display_name, now=now, stable=stable)
 
 
 def _transcript_block(
-    ctx: TagContext, display_name: str, now: datetime, context_window: int,
+    ctx: TagContext, display_name: str, now: datetime, context_window: int, *, due: bool = False,
 ) -> ContextBlock:
     """Use per-render indices so replies cannot name unseen rows or expose storage IDs."""
     # Each message is its own `<m>` element so a body keeps its newlines yet cannot forge a row;
     # never collapse the body with `one_line`.
-    rows = render_transcript(ctx.transcript, display_name=display_name, now=now)
+    rows = render_transcript(ctx.transcript, display_name=display_name, now=now, stable=True)
     # Interleave events by time. Give them no reply handles because they are not messages.
     index_of = {row.id: i for i, row in enumerate(ctx.transcript, 1)}
 
@@ -134,14 +142,14 @@ def _transcript_block(
                 ("kind", ev.kind), ("op", ev.operation),
                 # Keep receipt time separate so missing source time never becomes a fabricated
                 # timestamp.
-                ("at", age(ev.at_ms, now)
+                ("at", event_time(ev.at_ms, now)
                         if ev.at_ms > 0 and ev.time_quality != "unknown"
                         else None),
                 ("actor", ev.actor or (
                     "anonymous" if ev.actor_status == "anonymous" else None)),
                 ("time", ev.time_quality if ev.time_quality != "upstream"
                         else None),
-                ("received", age(ev.received_ms, now)
+                ("received", event_time(ev.received_ms, now)
                         if ev.received_ms and ev.time_quality != "upstream"
                         else None),
                 ("rev", ev.revision or None),
@@ -150,10 +158,10 @@ def _transcript_block(
                 ("on", (f"{index_of[ev.target_message_id]}"
                         if ev.target_message_id in index_of else None)),
                 ("target_author", ev.target.author if shown else None),
-                ("target_at", age(ev.target.at_ms, now)
+                ("target_at", event_time(ev.target.at_ms, now)
                         if shown and ev.target.at_ms > 0 else None),
                 ("target_text", ev.target.text if shown else None),
-                ("target_edited", age(ev.target.edited_ms, now)
+                ("target_edited", event_time(ev.target.edited_ms, now)
                         if shown and ev.target.edited_ms else None),
                 ("target_was", ev.target.was if shown else None),
                 ("target_deleted", "yes"
@@ -194,7 +202,7 @@ def _transcript_block(
         attrs=(("window", str(len(ctx.transcript))),
                ("source_more", str(ctx.source_events_more)))
         if ctx.source_events_more else (("window", str(len(ctx.transcript))),),
-        body=compose_body(rows),
+        body=compose_body(rows), when_empty="self_close" if due else "drop",
     )
 
 
@@ -239,11 +247,13 @@ def _replying_to_block(ctx: TagContext, display_name: str) -> ContextBlock | Non
 
 def _tag_block(ctx: TagContext, tagger_name: str, quote: str = "") -> ContextBlock:
     tagger = ctx.tagger
-    # Tag and fire turns share this block. Its contents do not establish a
+    # Tags and proactive events share this block. Its contents do not establish a
     # direct call; the occasion header says why the turn opened.
-    attrs: tuple[tuple[str, str], ...] = (("from", tagger_name),)
+    attrs: tuple[tuple[str, str], ...] = (
+        ("from", tagger_name), ("author_id", tagger.person_id if tagger else "unknown"),
+    )
     if tagger is not None and tagger.aliases:
-        attrs += (("also_known_as", ", ".join(tagger.aliases)),)
+        attrs += (("also_known_as", ", ".join(sorted(tagger.aliases))),)
     return ContextBlock(
         name="tag_message", attrs=attrs,
         # Use the canonical warning because the framing gate cannot recognize paraphrases.
@@ -254,28 +264,29 @@ def _tag_block(ctx: TagContext, tagger_name: str, quote: str = "") -> ContextBlo
 
 def engagement_floor(
     ctx: TagContext, *, display_name: str, tagger_name: str, context_window: int,
-    now: datetime, catalogue: str, proactive_event: bool = False,
+    now: datetime, catalogue: str, proactive_event: bool = False, due: bool = False,
 ) -> tuple[ContextBlock, ...]:
     """The declared room context for engagement passes."""
+    clock = _now_line(now, None if proactive_event else ctx.computer).strip()
     blocks = (
-        _room_members_block(ctx),
-        ContextBlock("clock", compose_body(_now_line(now).strip()),
-                     attrs=(("as_of", now.isoformat()),)),
-        _presence_block(ctx),
         render_tool_catalogue(catalogue) if catalogue else None,
+        _room_members_block(ctx),
         render_computer(ctx.computer) if not proactive_event else None,
         render_documents(ctx.documents) if not proactive_event else None,
         render_subagents(ctx.subagents) if not proactive_event else None,
-        _transcript_block(ctx, display_name, now, context_window),
-        _spoken_turn_block(ctx) if not proactive_event else None,
+        _presence_block(ctx),
+        _transcript_block(ctx, display_name, now, context_window, due=due),
         _replying_to_block(ctx, display_name) if not proactive_event else None,
-        _tag_block(ctx, tagger_name),
+        _spoken_turn_block(ctx) if not proactive_event else None,
+        ContextBlock("clock", compose_body(clock),
+                     attrs=(("as_of", now.isoformat(timespec="seconds")),)),
+        None if due else _tag_block(ctx, tagger_name),
     )
     return tuple(b for b in blocks if b is not None)
 
 
-def engagement_prefill(header: str) -> list[dict]:
+def engagement_prefill(header: str, *, context: str = "") -> list[dict]:
     return [
-        _message("user", _context_header(header)),
+        _message("user", context + _context_header(header)),
         _message("assistant", CLOSING_LINE),
     ]

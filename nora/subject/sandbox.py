@@ -550,7 +550,7 @@ def judge_source(
     Nora's configured name and profile then unknown for unmapped speakers. Never expose account
     IDs to judges. Refuse split rows to prevent shifted attribution."""
     named = persons.name_transcript(rows, platform=platform)
-    rendered = render_transcript(named, display_name=display_name, now=now)
+    rendered = render_transcript(named, display_name=display_name, now=now, stable=True)
     elements = tuple(_NEXT_MESSAGE.split(rendered)) if rendered else ()
     if len(elements) != len(rows):
         raise ValueError(

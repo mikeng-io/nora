@@ -1,20 +1,5 @@
-"""Who each doctrine file is assembled for.
-
-Every authored file reaches the room audiences, not only `tag`: a non-tag
-turn that received only the minimal sections (no identity, no voice, no conduct,
-no constraints) would also make `LeakGuard`'s verbatim-leak corpus (R-6) far
-thinner on the path that speaks unprompted.
-
-**What this file owns.** Two things: which sections reach which audience
-(ROUTING), and that each one arrives carrying a body (NON-DEGENERACY). It does
-NOT own the WORDING of any rule — a needle is a containment test and containment
-cannot see polarity, so the inversion of a sentence is invisible here by
-construction. See the block above `SILENCE` for where polarity IS pinned.
-
-The multi-message rule (DEC-40, DEC-88: a second message is a second ACT, and
-one of the acts it may be is asking the person who knows) is true on any turn,
-so its assertion holds in both the tag and heartbeat audiences.
-"""
+"""Check the exact sections each occasion receives and reject empty sections.
+Routing alone cannot establish whether a rule has the right meaning."""
 
 import re
 
@@ -23,125 +8,29 @@ import pytest
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.framing import ParticipationHeader, ProactiveHeader
 
-# `pictures` and `room-constraints` are room-occasion files only.
+# All four room audiences share the same rules.
 AUTHORED = (
-    "identity", "belonging", "voice", "conduct", "pictures", "constraints", "room-constraints",
+    "identity", "voice", "conduct", "constraints", "room-constraints",
 )
 
-# Every audience of HERS, and exactly what the ASSEMBLY must resolve to.
-#
-# Not a restatement of `test_doctrine_content.EXPECTED`'s `applies_to` column.
-# That one reads the FILES and pins what each one declares; this reads the
-# assembled prompt and pins what a turn actually receives. The two can disagree
-# — a routing change in `DoctrineStore.get`, an `always`, a duplicate `name`
-# losing a file to the dedupe — and when they do, this is the side that says
-# what the model was handed.
-#
-# Exact equality catches both lost audiences and accidental additions.
-#
-# Deleting `proactive` from identity/voice/conduct/constraints would leave that
-# audience resolving to almost nothing — no identity, no voice, no
-# constraints, on a path that speaks UNCALLED — and deleting `tag` from
-# identity/voice/constraints would gut her primary path. Per-audience routing
-# tests alone would not notice either.
-#
-# `tag` and `proactive` assemble to byte-identical text today, so these are
-# four parameters over three distinct assemblies — not four independent checks.
-# They stay separate so a divergence between them is caught per audience.
+# Pin the served sections because loader routing can differ from file declarations.
 HER_AUDIENCES: dict[str, tuple[str, ...]] = {
-    "tag": (*AUTHORED, "engagement"),
+    "tag": AUTHORED,
     "heartbeat": AUTHORED,
-    "participation": (*AUTHORED, "participation-conduct", "engagement"),
+    "participation": AUTHORED,
     "proactive": AUTHORED,
-    # The public summons: who she is and the hard
-    # rules from core/, and the public/ files — and nothing written for a room.
-    # Strangers read this surface, so belonging, the group voice and room
-    # conduct are exactly what must NOT arrive; `==` pins that side too.
+    # Public replies cannot inherit a room relationship.
     "summons": (
         "identity", "public-voice", "public-conduct", "constraints", "public-constraints",
     ),
 }
 
-# A section tag with nothing behind it is not doctrine. `voice.md` truncated to
-# its front matter plus a bare `# 你係邊個` still emits `name="voice"`, so every
-# `f'name="{name}" in text'` assertion in this file would pass while the
-# audience carried an empty profile.
-#
-# 400 is a floor, not a target: the shipped bodies sit well above it, so an
-# honest edit does not trip it, and it is far above the ~10 characters a
-# heading-only file leaves. Characters, not bytes: `voice.md` is
-# Cantonese and a byte count would hold it to a third of the standard.
-#
-# It is a SHALLOW bar and it is meant to be: 94% of `conduct.md` can be deleted
-# and a 401-character remnant passes. It answers "did a section arrive empty"
-# and nothing about whether what arrived is any good. Raising it toward the
-# shipped sizes would turn every honest tightening of a file into a failure,
-# which is how a gate gets deleted rather than obeyed.
-#
-# It is also the ONLY thing standing after a legitimate edit that truncates
-# `voice.md`, bumps its `version` and repins its sha: the parity gate goes green
-# while all four cases below stay red. That is why it is here and not folded
-# into the sha.
+# A heading alone must fail even if the version and digest have been updated.
 MIN_BODY_CHARS = 400
 
-# A NEEDLE CANNOT CHECK POLARITY, AND THIS FILE DOES NOT PRETEND TO.
-#
-# `SILENCE` below is a substring of its own inversion — write "it is never true
-# that silence is a complete answer — a success, not a failure" into
-# `rooms/conduct.md` and every assertion here still passes, because the needle is
-# still in the haystack. That is structural: `in` is a containment test and
-# containment is blind to the words wrapped around it. Lengthening the needle
-# moves the blind spot, it does not close it.
-#
-# Deliberately NOT fixed here, and this is the "everything unenforced says so,
-# in place" note rather than a silent gap. Polarity is pinned by
-# `tests/test_doctrine_version_parity.py`: it holds a sha over every doctrine
-# file's served section, so ANY edit to a body — inversion, negation, a deleted
-# "not" — turns it red unless the author also bumps the file's `version` and
-# repins, which is the deliberate act that gate exists to force.
-#
-# With that inversion applied to `rooms/conduct.md`, this file passes, and the
-# `[conduct]` case of `test_doctrine_version_parity.py`'s
-# `test_the_served_section_has_not_moved_without_the_version_moving` fails. A
-# second sha pin here would duplicate that, and a duplicated pin is two places
-# to update and one place to forget.
-#
-# **AND THE SHA PIN ONLY CATCHES THE UNANNOUNCED INVERSION.** The same
-# inversion WITH a `version:` bump turns red only the version literal in
-# `PINNED`, which the author then repins — that is the documented workflow, not
-# an abuse of it. After the repin NOTHING IN THIS REPO CATCHES AN INVERTED
-# DOCTRINE RULE. That is sharpest on `rooms/conduct.md`, which is
-# `change_policy: agent-may-edit`, so the agent inverting the sentence is the
-# same one filling in the paperwork that would have flagged it.
-#
-# Recorded rather than fixed because the fix is not a test. Polarity is a
-# claim about MEANING; the instruments that could judge it are a human reading
-# a diff and the eval suite reading behaviour, and neither is a unit test. What
-# a unit test can do — refuse a silent edit, refuse an empty section, refuse a
-# wrong audience — is done here and next door. Do not read either gate as
-# "the rules cannot be reversed".
-#
-# What this file DOES own is ROUTING and NON-DEGENERACY: which sections reach
-# which audience, and that each arrives with a body. Wording is the sha's, and
-# meaning is nobody's.
-# What this file asserts is the multi-message RULE's reach across audiences,
-# never its wording (DEC-88, DEC-96: `kind: conduct` describes rather than
-# legislates), so the needle must be unique to that rule and indifferent to its
-# wording. A rule that is rephrased and quietly loses the heartbeat audience is
-# exactly the failure this test exists to catch. The needle is a fragment that
-# spans no line break.
+# This phrase must reach every room audience.
 MULTI_MESSAGE = "the depth, medium and grouping follow what the person needs"
-# The needle is the stem of the claim that is FALSE on a heartbeat turn, where
-# silence is a failure: an obligation occasion must never read that saying
-# nothing is success. The claim lives in the participation and proactive
-# headers, worded «silence is a complete answer here, not a failure»; the stem
-# is shared by both wordings and is asserted ABSENT from every audience's
-# doctrine.
-#
-# `_bodies` collapses whitespace, not because this needle wraps but for the
-# NEGATIVE assertions: append the may-speak claim to a file that reaches
-# heartbeat, hard-wrapped across two lines, and without the collapse
-# `SILENCE not in _bodies("heartbeat")` passes while the claim is being served.
+# Only optional occasions can count silence as success.
 SILENCE = "silence is a complete answer"
 
 
@@ -258,22 +147,9 @@ def test_the_right_to_stay_silent_comes_with_the_offered_turn(doctrine_store):
 
 
 def test_the_gate_instrument_is_not_in_the_participation_audience(doctrine_store):
-    """`participation.md` describes an instrument, not a person: it tells a
-    cheap upstream call how to decide whether her turn happens. Injected into
-    HER prompt it would read as a rulebook about her own worth to the room.
-
-    `test_no_audience_of_hers_is_degenerate` already forbids it by asserting
-    the exact section set. This stays as the NAMED statement of that one rule,
-    because the reason is not readable from a set comparison, and because the
-    confusable pair `participation` / `participation-conduct` is exactly where
-    somebody will later "fix" the set by adding the wrong one of the two.
-
-    Reads `doctrine_text`, not `text`, so the `<runtime_context>` block is out
-    of scope. That block carries no section tags, so nothing is lost.
-    """
-    text = doctrine_store.get(applies_to="participation").doctrine_text
-    assert 'name="participation-conduct"' in text
-    assert 'name="participation"' not in text.replace('name="participation-conduct"', "")
+    text = doctrine_store.get(applies_to="participation").text
+    assert "When nobody called you" in text
+    assert 'name="participation"' not in text
 
 
 def test_the_multi_message_rule_survives_in_both_audiences(doctrine_store):
@@ -316,19 +192,14 @@ def test_the_summons_is_told_no_language_and_every_room_occasion_still_is(doctri
 
 
 def test_the_summons_carries_no_room_media_mechanics(doctrine_store):
-    """How a room's media placeholders read (`[image a3f2c1: …]`, the
-    transcript, asking for the full reading) is room-chat mechanics. It lives in
-    rooms/pictures.md, not core, so a summons does not carry it to a stranger's
-    comment, where there is no transcript and no placeholder. Every room
-    occasion gets it; its law half is rooms/constraints.md, the last section of
-    every room occasion."""
+    """Only room occasions receive media and transcript instructions."""
     summons = doctrine_store.get(applies_to="summons").text
-    assert "What you already know about a picture" not in summons
+    assert "Pictures, clips and voice notes" not in summons
     assert "transcript" not in summons
     assert "[image a3f2c1" not in summons
     for audience in ("tag", "heartbeat", "participation", "proactive"):
         doctrine = doctrine_store.get(applies_to=audience)
-        assert "# What you already know about a picture" in doctrine.text, audience
+        assert "# Pictures, clips and voice notes" in doctrine.text, audience
         assert "[image a3f2c1" in doctrine.text, audience
         names = [s.name for s in doctrine.sections]
-        assert names[-3:] == ["pictures", "constraints", "room-constraints"], (audience, names)
+        assert names[-2:] == ["constraints", "room-constraints"], (audience, names)

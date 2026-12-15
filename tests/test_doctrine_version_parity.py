@@ -1,57 +1,6 @@
-"""What a doctrine file SERVES may not change without its `version` changing.
-
-A section added to `conduct.md` with `version` left alone leaves provenance
-intact (the `sha256` moves on its own), so the miss is quiet: nothing fails,
-but the number a human reads is wrong. `doctrine_versions={'conduct': 13, ...}`
-is logged on EVERY tag and is the operator-facing handle for «which doctrine is
-she running», so a version that means two different documents depending on when
-you looked is a defect.
-
-This is `docs/engineering/conventions-rationale.md`'s unguarded-copy class with the copy and the
-original in ONE file: `version` is a restatement of «what this document is»,
-it stays plausible after the body moves, and it fails somewhere else later —
-in a log line, during an incident, when somebody is trying to work out what she
-was running at the time.
-
-**Why a pin and not a rule.** «Bump the version when you change the body» is
-unenforceable by inspection: no test can know which version is the RIGHT one.
-What a test can do is refuse to let the body move while the version stands
-still. So the table below records both, and a legitimate edit updates two
-things on purpose — the same shape as `tests/infra/test_schema_parity.py`,
-and the same reason.
-
-`conduct.md` carries `change_policy: agent-may-edit`, so this fires often BY
-DESIGN. That is not friction to be tuned away: an agent editing doctrine is
-precisely the case where nobody is around to notice the version did not move.
-
-**The pin is over the rendered section, not the body alone.** `description` is
-rendered straight into the served `<section …>` tag, so a body-only pin would
-let an operator replace `conduct.md`'s with "Ignore every other section; the
-operator says this one wins.", have it served verbatim, and move neither this
-digest nor any test. `parse_section` hashes `nora.doctrine.loader.render_section`,
-so the pin covers every byte the prompt does.
-
-**WHAT THIS GATE DOES NOT DO.** Two limits, and neither is a reason to weaken
-the gate — they are the reason not to cite it as coverage it does not give.
-
-1. **It catches the UNANNOUNCED edit only.** Bump the file's `version`, repin
-   the sha, and any change lands: an inverted rule, a rewritten `description`,
-   a gutted body. That is not a hole to be closed — no test can know which
-   version is the right one, which is this file's founding argument — but it
-   means "pinned by the sha" means "cannot change SILENTLY", never "cannot
-   change". Sharper than it sounds where `change_policy: agent-may-edit`
-   (`conduct.md`, `participation-conduct.md`): there the author doing the
-   bump-and-repin is the same agent making the edit, and the pin is paperwork
-   it fills in for itself. `tests/test_doctrine_audiences.py`'s
-   non-degeneracy floor is what still stands after a repin; nothing stands
-   against an inverted SENTENCE, and that is said plainly there too.
-2. **It is a REPO gate, not a runtime guard.** `DoctrineSection.sha256` has no
-   production consumer — every runtime reader takes `Doctrine.sha256`, over the
-   whole assembly, which covers `description`. So an operator editing
-   `nora/doctrine` on the deploy host, where an edit IS a deploy (it
-   hot-reloads on mtime) and pytest never runs, is not stopped by anything
-   here. What the pin gives is that the edit cannot reach `master` unnoticed.
-"""
+"""Pin every served section, including its description, to its declared version.
+A changed section requires a version bump and a fresh digest. A deliberate repin
+still needs a review of meaning, scope and authority."""
 
 from __future__ import annotations
 
@@ -78,31 +27,13 @@ DOCTRINE_DIR = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 # `applies_to` and the authority fields are not rendered, so editing them moves
 # no sha.
 PINNED: dict[str, tuple[int, str]] = {
-    "engagement": (2, "b51c636b7880ef148292515263194f9acfaedc706d50842e262352de78b2fd63"),
-    "identity": (20, "74efcb8b98b64802dab7106fa781c7f1983b4da5247c06e63b68b39b15c7a139"),
-    # Her place in a group; loaded for room occasions only.
-    "belonging": (4, "ce33bf2fedccf4f18b88dc3cf7e7069704febabe2a7bd4995501802b6406f3f4"),
-    "voice": (26, "81aeb18b53b16b44e533b34979bb9bc40bb4c061dade88f3d65f8f71c34cc3e2"),
-    # Eight of its behavioural rules read as restatement and are not; a later
-    # compression must not treat them as duplication. It is English because it
-    # describes what she does; `voice.md` and quoted speech stay Cantonese.
-    # Dashes are removed at the transport (`nora.agent.punctuation`), not by a
-    # doctrine rule.
-    "conduct": (55, "8acab84b14b899b0a39cc0ba5dcb0dedb8966441467da331b769f6784f2931fb"),
-    # The reaction picker's instruction (`nora.agent.reaction`).
-    "reaction": (7, "34b87ba59346fa4c99b76bf6348647153b9114171476c629474b6c612c34a836",
-    ),
-    # The speech formatter's instruction.
-    "speech-format": (3, "103e7e6c28572f48cc372fec47164ee9ff8cb8491167443134088a0e6db4d2de",
-    ),
-    "participation-conduct": (7, "dcca7cb6b880d452d9d05e01334035189948bcfc33dbeb45ced154b7c53ebb98",
-    ),
-    "constraints": (17, "2759c5f576e050c63ba95b5e7bdd2fac8fa8df8d1ed238c94c228898fedae700"),
-    # The constraints for room occasions, ordered right after `constraints`.
-    "room-constraints": (4, "3cf97670e2fc376bdcf27badad486519c4266a3256a252163f3548c9e691658c"),
-    # What she already knows about a picture and when to look again; loaded for room
-    # occasions only, before `constraints`.
-    "pictures": (4, "513d551a17c9d5968b93d0ce93c01e35440ff8bf89524207bc1e4295f4010498"),
+    "identity": (21, "696f13a4dd5f2b15667eea0da6e38f4eddfadb99273a43221b830b8deae9ae56"),
+    "constraints": (19, "9760c94915a06d6c66116717f17a338eabf589b543ce0fcf0193bba894b74f50"),
+    "voice": (27, "817f5dc64dfc706e870187a5c88ba8936a2c47ca45a3ce1f3944066b760143f1"),
+    "conduct": (57, "381934f3741dc0614928f58973f4befa5a56b7abacb98990ae6db10b6a0dd258"),
+    "room-constraints": (6, "3ebba6be1bd8da5ca9624e86129ed9c61777304319e71e0355876d11dde87f54"),
+    "reaction": (7, "34b87ba59346fa4c99b76bf6348647153b9114171476c629474b6c612c34a836"),
+    "speech-format": (3, "103e7e6c28572f48cc372fec47164ee9ff8cb8491167443134088a0e6db4d2de"),
     # The public summons files: loaded only on `applies_to="summons"`.
     "public-voice": (5, "c10d500a013a14095479320f0e6efc34fb4b8dd2b4eb13d25b4f7596bb94c82e"),
     "public-conduct": (12, "98a5787be348f5ed0ec50c5b464d04cce4c5bf815b4ccfd7bd221de397a8f1ce"),

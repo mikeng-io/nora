@@ -16,16 +16,17 @@ from nora.domain.blocks import (
 from nora.domain.composed import compose_body
 from nora.domain.context_data import MembersView, RoomLine, TranscriptLine
 from nora.domain.models import DeliveryStatus, TranscriptRow
-from nora.domain.prompt import age, ago, stamp
+from nora.domain.prompt import age, ago, event_time, stamp
 from nora.domain.quote_window import first_by_ts
 
 
 def render_members(view: MembersView, *, now: datetime | None = None) -> ContextBlock:
     people = render_elements(
-        () if view.unavailable else view.people,
+        () if view.unavailable else sorted(view.people, key=lambda p: p.person_id),
         tag="person",
         attrs=lambda p, _: (
-            ("id", p.person_id), ("name", p.name), ("aliases", ", ".join(p.aliases) or None),
+            ("id", p.person_id), ("name", p.name),
+            ("aliases", ", ".join(sorted(p.aliases)) or None),
         ),
         body=lambda _: "",
     )
@@ -87,7 +88,9 @@ def transcript_rows(
     *,
     display_name: str,
     now: datetime,
+    stable: bool = False,
 ) -> str:
+    observed = event_time if stable else age
     # A quote timestamp is meaningful within its source room only.
     def room_scope(line: TranscriptLine) -> str:
         return f"{line.platform}:{line.conversation_id}" if line.platform else line.room
@@ -117,7 +120,7 @@ def transcript_rows(
     def messages(group: Sequence[TranscriptLine], start: int) -> str:
         return render_messages(
             group,
-            start=start,
+            start=start, stable=stable,
             speaker=lambda x: (
                 display_name if x.row.is_nora
                 else speaker_name(x.row.person_name, x.row.sender_name)
@@ -131,7 +134,7 @@ def transcript_rows(
             turn=lambda x: x.row.turn_handle,
             reactions=lambda x: x.row.reactions.label if x.row.reactions else None,
             reactions_observed=lambda x: (
-                f"{x.row.reactions.coverage} {age(x.row.reactions.observed_at, now)}"
+                f"{x.row.reactions.coverage} {observed(x.row.reactions.observed_at, now)}"
                 if x.row.reactions is not None and x.row.reactions.observed_at is not None
                 else None
             ),

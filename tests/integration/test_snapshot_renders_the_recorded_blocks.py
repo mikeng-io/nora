@@ -436,8 +436,8 @@ async def test_the_snapshot_render_forwards_the_row_and_a_recorded_roster(
                           room_members=frozenset(), tag_id="t")
     monkeypatch.setattr("nora.subject.as_of.engagement_floor",
                         lambda *a, **k: ())
-    prompt = AsyncMock(
-        return_value=([], "<transcript>\nx\n</transcript>", frozenset()))
+    context = {"role": "user", "content": [{"text": "<transcript>\nx\n</transcript>"}]}
+    prompt = AsyncMock(return_value=([context], "<tag_message>\ny\n</tag_message>", frozenset()))
     subject = SimpleNamespace(
         database_url="postgresql:///snap",
         cfg=SimpleNamespace(doctrine=SimpleNamespace(display_name="nora"),

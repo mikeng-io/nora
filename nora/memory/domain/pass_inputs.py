@@ -45,6 +45,7 @@ class AmbientInput:
 class ProactiveInput:
     intention: str | None
     event: AnchorItem | None = None
+    eligible_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

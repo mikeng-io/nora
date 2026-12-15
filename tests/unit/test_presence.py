@@ -373,8 +373,8 @@ def test_the_block_is_situation_never_capability():
 def test_the_description_says_generated_and_to_trust_it_over_memory():
     rendered = render_presence(Presence.minimal("signal")).render()
 
-    assert "Generated each turn" in rendered
-    assert "trust it over any memory that disagrees" in rendered
+    assert "live connections" in rendered
+    assert "override memory" in rendered
 
 
 def test_presence_is_a_room_floor_block():
@@ -383,16 +383,14 @@ def test_presence_is_a_room_floor_block():
 
 
 def test_presence_reaches_the_turn_through_assemble_not_a_bare_string():
-    """A block with an opening tag, first after the clock — not a sentence
-    concatenated in front of `assemble`."""
+    """Live presence precedes the clock and the addressing message."""
     text = _turn_text(_ctx(platform="discord", presence=Presence(
         platform="discord", label="Zone 42", here_state="up",
         unit_rooms=(), other_groups=False,
     )))
-    after_clock = text.split("</clock>\n", 1)[1]
-
-    assert "<presence " in after_clock
-    assert "You are in «Zone 42» on Discord." in after_clock
+    assert text.index("<presence ") < text.index("<clock ") < text.index("<tag_message ")
+    block = text.split("<presence ", 1)[1].split("</presence>", 1)[0]
+    assert "You are in «Zone 42» on Discord." in block
 
 
 def test_a_context_with_no_reader_still_says_which_network():
@@ -440,4 +438,4 @@ def test_a_tag_turn_pays_for_no_field_it_never_carries():
     opening = rendered.split(">", 1)[0]
 
     assert "fields=" not in opening
-    assert "A this_room_is, where there is one" in opening
+    assert "this_room_is comes from the operator" in opening

@@ -1,6 +1,7 @@
 """The proactive occasion through the real graph, tool surface and debrief."""
 
 import contextlib
+import json
 import re
 from dataclasses import replace
 from datetime import timedelta
@@ -96,7 +97,7 @@ class ScriptedRunner:
 
 def setup(
     scenario, runner, *answers, proactive=True, sender=None, now=NOW, room_slots=None,
-    roster=None, circles=(),
+    roster=None, circles=(), defer_tools=False,
 ):
     def unbounded_timeout(_seconds: float):
         runner.fire_timeouts = getattr(runner, "fire_timeouts", 0) + 1
@@ -131,7 +132,7 @@ def setup(
     )
     agent = FireAgent(
         runner, registry, DoctrineStore(Path("nora/doctrine"), metrics=metrics),
-        "fixture-canary", "Nora", 16, {}, False, 4, metrics, debrief.revisions, None, None,
+        "fixture-canary", "Nora", 16, {}, defer_tools, 4, metrics, debrief.revisions, None, None,
         timeout=unbounded_timeout, wait_for=immediate_wait_for,
     )
     assembler = wire.pass_assembler(scenario.engine, access, lineage, FakeQueryEmbedder(), None)
@@ -142,6 +143,37 @@ def setup(
     poller = ProactivePoller(claims, shared_slots, landing, turn, lambda: now,
                              tick_seconds=1, timeout_seconds=4)
     return poller, sender, debrief
+
+
+async def test_retrying_the_same_due_intention_renders_identical_bytes(scenario):
+    class RetryOnce(ScriptedRunner):
+        async def invoke(self, **call):
+            if not self.calls:
+                self.calls.append(call)
+                raise TimeoutError("release the claim before any act")
+            return await super().invoke(**call)
+
+    await seed_due(scenario)
+    await scenario.item("stable-basis", body="Generated room text")
+    runner = RetryOnce(())
+    poller, _, _ = setup(scenario, runner, [], defer_tools=True)
+    await poller.poll()
+    await poller.poll()
+
+    first, second = runner.calls
+    assert first["ctx"].tag_id != second["ctx"].tag_id
+    assert all(part in first["tag_message"] for part in (
+        "<tool_catalogue ", "Generated room text", "<due ", "intention: scheduled |",
+    ))
+
+    def rendered(call):
+        specs = [tool.tool_spec for tool in call["tools"]]
+        assert specs
+        return json.dumps([
+            call["doctrine"].text, call["pre_fill"], call["tag_message"], specs,
+        ], ensure_ascii=False).encode()
+
+    assert rendered(first) == rendered(second)
 
 
 async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_memory(scenario):
@@ -157,18 +189,24 @@ async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_me
 
     [request] = runner.calls
     prompt = request["tag_message"]
-    order = ("<due_intention", "scheduled", "Generated claim body", "<why_now", DUE.isoformat(),
-             "<transcript", "Generated room text", "<members", "<clock", "<presence")
+
+    order = ("<members", "<lessons", "<profiles", "<standing", "<related",
+             "<presence", "<transcript",
+             "Generated room text", "<clock", "<due ", f"{DUE.astimezone():%Y-%m-%d %a %H:%M}",
+             "scheduled", "Generated claim body")
     offsets = []
     for part in order:
         offsets.append(prompt.index(part, offsets[-1] + 1 if offsets else 0))
     for block in ("<peer_card", "<notes", "<past_facts", "<peer_history"):
         assert block not in prompt
-    # `standing` names the graph's block, so pin it to the graph's description and due intention.
-    assert len(re.findall(r"<standing\b", prompt)) == 1
-    [standing] = re.findall(r"<standing\b[^>]*>.*?</standing>", prompt, re.S)
-    assert BLOCK_TYPES["standing"].description in standing
-    assert re.search(r"(?m)^intention: scheduled \|", standing)
+    assert prompt.rstrip().endswith("</due>")
+    assert prompt.count("<standing ") == 1
+    assert BLOCK_TYPES["standing"].description in prompt
+    assert len(re.findall(r"(?m)^intention: scheduled \|", prompt)) == 1
+    assert "intention: scheduled |" in prompt.split("<due ", 1)[1]
+    assert prompt.count("for all graph reads") == 1
+    assert "Nobody called you" in prompt and "otherwise stay silent" in prompt
+    assert "<tag_message" not in prompt
     assert request["doctrine"].sha256
 
 
@@ -250,7 +288,7 @@ async def test_the_proactive_surface_moves_its_trigger_with_a_shown_item(scenari
     assert outcome["status"] == "ok", outcome
     intentions = await _rows(scenario.engine, INTENTION)
     [new] = [row for row in intentions.values() if row["replaces"] == "scheduled"]
-    assert new["trigger"] == trigger
+    assert new["trigger"] == {**trigger, "at": "2099-11-01T12:00:00+00:00"}
 
 
 @pytest.mark.parametrize("sends", [True, False], ids=["send", "silence"])
