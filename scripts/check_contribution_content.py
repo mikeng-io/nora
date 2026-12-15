@@ -115,8 +115,10 @@ def substantive(text: str) -> bool:
 # label change re-runs this check, which must still recognise the PR as the release PR.
 RELEASE_LABELS = frozenset({"autorelease: pending", "autorelease: tagged"})
 
-# GitHub's own "Update branch" button writes this subject; no local hook can see it.
-UPDATE_BRANCH_RE = re.compile(r"^Merge branch '[^']+' into \S+$")
+# GitHub writes these subjects itself: the "Update branch" button, and the merge of a
+# reviewed PR into a stacked base. No local hook sees them; the merged PR's own commits were
+# judged when it was open.
+UPDATE_BRANCH_RE = re.compile(r"^Merge (branch '[^']+' into \S+|pull request #\d+ from \S+)$")
 MAX_COMMIT_ERRORS = 5
 
 
