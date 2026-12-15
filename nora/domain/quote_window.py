@@ -70,11 +70,12 @@ class QuoteWindow:
         context_window: int,
         platform: str,
         stage: str,
+        as_of_ms: int | None = None,
     ) -> tuple[TranscriptRow, ...]:
         """Fetch first because a fire turn has no single triggering message. Chase only the
-        latest unresolved quote, one hop.
+        latest unresolved quote, one hop. `as_of_ms` stops the read at the pass clock.
         """
-        base = await self._fetch(conversation_id, context_window, platform, stage)
+        base = await self._fetch(conversation_id, context_window, platform, stage, as_of_ms)
         if not base:
             return base
         seen_ts = {row.ts for row in base}
@@ -90,7 +91,7 @@ class QuoteWindow:
         )
         if limit == context_window:
             return base
-        return await self._fetch(conversation_id, limit, platform, stage)
+        return await self._fetch(conversation_id, limit, platform, stage, as_of_ms)
 
     async def _grown_limit(
         self, *, conversation_id: str, context_window: int, quoted_ts: int,
@@ -111,10 +112,11 @@ class QuoteWindow:
 
     async def _fetch(
         self, conversation_id: str, limit: int, platform: str, stage: str,
+        as_of_ms: int | None = None,
     ) -> tuple[TranscriptRow, ...]:
         try:
             return tuple(await self._audit.recent(
-                conversation_id=conversation_id, limit=limit,
+                conversation_id=conversation_id, limit=limit, as_of_ms=as_of_ms,
             ))
         except Exception:
             log.exception("context collection failed; continuing with an empty transcript")

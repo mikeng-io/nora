@@ -255,6 +255,7 @@ class ProactiveFire:
         transcript = await room.quote_window.recent_for_window(
             conversation_id=room_id, context_window=agent.context_window,
             platform=platform, stage="fire_context",
+            as_of_ms=int(self._clock().timestamp() * 1000),
         )
         message = NormalizedMessage(
             platform, room_id, target.conversation_type, "", None, 0, "", {},
