@@ -7312,7 +7312,7 @@
   {
     "module": "evals.window_stimulus",
     "symbol": "<module>",
-    "fingerprint": "88ddcfc02354bfd3968c",
+    "fingerprint": "121fe8cb16051fb751ce",
     "count": 1,
     "tables": "messages (raw SQL)",
     "purpose": "Visible room messages in a replay window for the judge source",
@@ -7321,10 +7321,10 @@
   {
     "module": "evals.window_stimulus",
     "symbol": "window_room_messages",
-    "fingerprint": "00c7c5f12ec9b32913d8",
+    "fingerprint": "99b3be808990c008faf0",
     "count": 1,
     "tables": "messages (raw SQL)",
-    "purpose": "Executes the visible window message read for the judge source",
+    "purpose": "Executes the visible message read for the judge source: the window, or messages a judge note names",
     "guard": "guarded"
   },
   {

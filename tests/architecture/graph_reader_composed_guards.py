@@ -111,11 +111,11 @@ _COMPOSITIONS = (
     ),
     (
         # The window judge source reads visible rows, then drops revoked media.
-        _sites(_WINDOW, ("window_room_messages", "00c7c5f12ec9b32913d8"),
+        _sites(_WINDOW, ("window_room_messages", "99b3be808990c008faf0"),
                ("window_room_messages", "ad16d0aa489909ca6a0c")),
-        _nodes(_WINDOW, window_room_messages="bdc63c5acac9768f1df1",
+        _nodes(_WINDOW, window_room_messages="d01d150e6634a46b02c9",
                format_room_messages="80b1f3dc39dd931c7052",
-               _WINDOW_MESSAGES_SQL="2bc068232858da648959",
+               _WINDOW_MESSAGES_SQL="eef1ced8762219d024ce",
                _REVOKED_MEDIA_SQL="379ea393dcb0d0d37b43")
         | _nodes("nora.domain.media", without_media_markers="cc64f3d2ffa7cb7c9222"),
     ),
