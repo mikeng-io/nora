@@ -5,6 +5,7 @@ custody or message ingestion.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
@@ -18,6 +19,15 @@ from nora.infra.sql.graph_revocations import visible_media
 from nora.infra.sql.schema import MEDIA_OBJECTS
 
 log = logging.getLogger("nora.infra.sql.media_objects")
+#: The reading fields a word search matches.
+_SEARCHED = ("title", "content", "description", "provenance")
+
+
+def _pass_ceiling() -> datetime | None:
+    """The running pass's read ceiling; None live."""
+    authority = memory.active_act_authority()
+    context = authority.pass_context if authority is not None else None
+    return context.ceiling if context is not None else None
 
 
 class SqlMediaObjectStore:
@@ -145,47 +155,38 @@ class SqlMediaObjectStore:
         recent objects. Empty sources include every source, so the caller chooses the permitted
         scope.
         """
-        words = [w for w in query.split() if w]
-        conditions = []
-        if words:
-            # Require every word because matching any word admits unrelated items from a
-            # multiword query.
-            conditions.append(
-                sa.and_(
-                    *[
-                        sa.or_(
-                            # Search title, description and content together because legible
-                            # text may appear only in content.
-                            MEDIA_OBJECTS.c.title.ilike(f"%{w}%"),
-                            MEDIA_OBJECTS.c.content.ilike(f"%{w}%"),
-                            MEDIA_OBJECTS.c.description.ilike(f"%{w}%"),
-                            # provenance::text — cast, not `.astext` (which
-                            # raises on SQLAlchemy 2.x JSONB columns).
-                            sa.cast(
-                                MEDIA_OBJECTS.c.provenance, sa.Text
-                            ).ilike(f"%{w}%"),
-                        )
-                        for w in words
-                    ]
-                )
-            )
+        m = MEDIA_OBJECTS.c
+        ceiling = _pass_ceiling()
+        if ceiling is None:
+            stmt, text = self._readable_media(), lambda field: m[field]
+        else:
+            # A replayed pass matches each reading as held at its ceiling, under current
+            # revocations; an object first recorded after it holds no reading and drops out.
+            held = memory.wire.held_media(m.sha256, ceiling).lateral()
+            stmt = sa.select(held.c.image).select_from(MEDIA_OBJECTS.join(held, sa.true())).where(
+                visible_media(unit=self._unit), held.c.image.is_not(None))
+            text = held.c.image.op("->>")
+        # Require every word because matching any word admits unrelated items from a
+        # multiword query. Title, description and content are searched together because
+        # legible text may appear only in content; provenance as text, not `.astext`.
+        conditions = [
+            sa.or_(*(sa.cast(text(field), sa.Text).ilike(f"%{w}%") for field in _SEARCHED))
+            for w in query.split() if w
+        ]
         if sources:
-            conditions.append(MEDIA_OBJECTS.c.source.in_(sources))
+            conditions.append(m.source.in_(sources))
         if since_ms > 0:
-            conditions.append(MEDIA_OBJECTS.c.created_at_ms >= since_ms)
-        stmt = self._readable_media()
-        if conditions:
-            stmt = stmt.where(sa.and_(*conditions))
-        stmt = stmt.order_by(MEDIA_OBJECTS.c.created_at_ms.desc()).limit(limit)
+            conditions.append(m.created_at_ms >= since_ms)
+        stmt = stmt.where(*conditions).order_by(m.created_at_ms.desc()).limit(limit)
         try:
             async with self._engine.connect() as conn:
                 rows = (await conn.execute(stmt)).all()
         except Exception:
             log.exception("media_objects search failed; the index cannot read")
             return MediaLookup(available=False, reason="store")
-        return MediaLookup(
-            available=True, objects={r.sha256: _row_to_object(r) for r in rows},
-        )
+        objects = ([_row_to_object(r) for r in rows] if ceiling is None
+                   else [MediaObject(**r.image) for r in rows])
+        return MediaLookup(available=True, objects={o.sha256: o for o in objects})
 
     async def get(self, *, sha256: str) -> MediaObject | None:
         stmt = self._readable_media().where(
@@ -210,9 +211,7 @@ class SqlMediaObjectStore:
         decisions = sa.select(
             keyed.c.requested, visible_media(keyed.c.requested, unit=self._unit).label("visible"),
         ).cte("media_decisions").prefix_with("MATERIALIZED", dialect="postgresql")
-        authority = memory.active_act_authority()
-        context = authority.pass_context if authority is not None else None
-        ceiling = context.ceiling if context is not None else None
+        ceiling = _pass_ceiling()
         if ceiling is None:
             stmt = sa.select(decisions, MEDIA_OBJECTS).select_from(
                 decisions.outerjoin(MEDIA_OBJECTS, sa.and_(
