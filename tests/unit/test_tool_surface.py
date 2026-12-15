@@ -1,9 +1,9 @@
 """`ToolRegistry.surface()` — the one builder every loop takes its tools from.
 
-Pinned: `defer=False` is byte-for-byte the plain build (same tools, no loader); the catalogue, resident
-set and shelf derive from ONE admitted set, so the catalogue cannot advertise a tool the turn cannot
-reach; `tool_load` works inside a Strands loop (absent from the first call's `tools`, present in the
-next, dispatches), run against the real SDK rather than asserted from reading it."""
+Pinned: `defer=False` is byte-for-byte the plain build (same tools, no loader); the catalogue,
+resident set and shelf derive from ONE admitted set, so the catalogue cannot advertise a tool the
+turn cannot reach; `tool_load` works inside a Strands loop (absent from the first call's `tools`,
+present in the next, dispatches), run against the real SDK rather than asserted from reading it."""
 
 from __future__ import annotations
 
@@ -289,9 +289,9 @@ class _LoadThenCall(Model):
 
 
 async def test_a_shelved_tool_is_absent_then_loaded_then_dispatched():
-    """End to end against the real Strands SDK: the loader registers onto the running agent, the NEXT
-    call carries the tool and the executor dispatches it. Revert `adapt()`'s `context=` and the loader
-    gets no agent; drop the registration and call 2 is not offered `math_run`."""
+    """End to end against the real Strands SDK: the loader registers onto the running agent, the
+    NEXT call carries the tool and the executor dispatches it. Revert `adapt()`'s `context=` and the
+    loader gets no agent; drop the registration and call 2 is not offered `math_run`."""
     surface = _surface(defer=True)
     assert "math_run" in surface.shelf.names()
     model = _LoadThenCall()
@@ -309,9 +309,9 @@ async def test_a_shelved_tool_is_absent_then_loaded_then_dispatched():
 
 
 def test_a_loaded_schema_is_never_a_lookup_for_r97():
-    """`tool_load` is read-only AND `three_state`, which is what `lookup_tools()` derives a lookup from;
-    a successful load answering «yes» would let the false-speak rule silence a reply after a lookup
-    that found nothing."""
+    """`tool_load` is read-only AND `three_state`, which is what `lookup_tools()` derives a lookup
+    from; a successful load answering «yes» would let the false-speak rule silence a reply after a
+    lookup that found nothing."""
     lookups = ToolRegistry().lookup_tools()
     assert LOADER_TOOL not in lookups
     assert "web_search" in lookups  # positive control: the derivation still runs
@@ -327,9 +327,9 @@ class _CallDirectly(_LoadThenCall):
 
 
 async def test_a_shelved_tool_called_by_name_runs_on_the_first_call():
-    """She calls `math_run` from its catalogue line without loading it: Strands would answer «Unknown
-    tool» and cost a round trip to load and retry, so `ShelfLoader` registers it at the call. Drop
-    `surface.hooks` from the agent and the turn's first result is an error instead of 42."""
+    """She calls `math_run` from its catalogue line without loading it: Strands would answer
+    «Unknown tool», costing a round trip to load and retry, so `ShelfLoader` registers it at the
+    call. Drop `surface.hooks` and the turn's first result is an error, not 42."""
     surface = _surface(defer=True)
     model = _CallDirectly()
     agent = Agent(model=model, tools=surface.tools, hooks=list(surface.hooks),
@@ -403,9 +403,9 @@ _VOICE_MEASURED = frozenset({
     "music_play", "music_update", "music_cancel", "music_read",
 })
 
-#: Schema tokens (cl100k, `json.dumps(tool_spec)`) a voice turn carries on top of a text turn's resident
-#: set, on every model call. It is 658 (play 218, volume 118, top 158, status 84, stop 80); the ceiling
-#: holds one more small verb. A new `hot_on` member that does not fit re-sets it with its own count.
+#: Schema tokens (cl100k, `json.dumps(tool_spec)`) a voice turn carries on top of a text turn's
+#: resident set, on every call: 658 (play 218, volume 118, top 158, status 84, stop 80); the ceiling
+#: holds one more small verb. A `hot_on` member that overflows re-sets it with its own count.
 _VOICE_EXTRA_TOKEN_CEILING = 750
 
 

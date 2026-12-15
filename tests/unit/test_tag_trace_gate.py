@@ -34,9 +34,9 @@ REASONING_TEXT = "let me work out today's dinner slot before I answer"
 
 
 class _ReasoningCapturingRunner(FakeAgentRunner):
-    """`FakeAgentRunner` with a REAL `TagTrace`: the scripted double returns a BLANK one, so this builds a
-    reasoningContent-shaped `agent.messages` and runs the REAL `extract_tag_trace` over it. Tool
-    execution and guard dispatch still go through `super().invoke`; only the TRACE is replaced."""
+    """`FakeAgentRunner` with a REAL `TagTrace`: the scripted double returns a BLANK one, so this
+    builds a reasoningContent-shaped `agent.messages` and runs the REAL `extract_tag_trace` on it.
+    Tool execution and guard dispatch go through `super().invoke`; only the TRACE is replaced."""
 
     async def invoke(self, **kwargs):
         stop_reason, final_text, _blank_trace = await super().invoke(**kwargs)

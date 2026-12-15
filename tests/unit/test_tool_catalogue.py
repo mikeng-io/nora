@@ -50,7 +50,7 @@ TAG_PLATFORMS = ("signal", "discord", "whatsapp", "instagram")
 
 # The per-line ceiling. Lines carry the tokens that discriminate neighbours (`create_event` «a NEW
 # gathering» against `update_event` «ALREADY proposed»), so a tighter cap removes the line's reason.
-# Set where it catches a line that became a description (100+ tokens; nothing legitimate is near 40).
+# Set where it catches a line that became a description (100+ tokens; nothing legitimate nears 40).
 LINE_CEILING = 40
 # A when-clause costs ~8-12 tokens and every line carries one.
 MEAN_CEILING = 33
@@ -61,7 +61,7 @@ def _lines() -> list[str]:
 
 
 def _tag_catalogue(platform: str, *, graph: bool = False) -> list[str]:
-    """The catalogue lines a TAG turn on `platform` is shown (scope-admitted, graph-pass-only tools excluded)."""
+    """Catalogue lines a TAG turn on `platform` sees (scope-admitted; graph-pass-only excluded)."""
     scope = ToolScope(platform=platform, dreamer=False)
     return [
         line for line in _lines()
@@ -134,9 +134,9 @@ def test_no_single_line_has_become_a_description():
 
 
 def test_confusable_pairs_are_discriminated_in_the_catalogue_itself():
-    """The whole risk of a one-line catalogue is selection between neighbours, so they are pinned HERE,
-    not left to a model eval. `location_read`/`location_query` is the pair most easily confused unless
-    `location_read` says RIGHT NOW; the others are pinned so a docstring edit cannot remove the distinction."""
+    """The whole risk of a one-line catalogue is selection between neighbours, so they are pinned
+    HERE, not in a model eval. `location_read`/`location_query` is the pair most easily confused
+    unless `location_read` says RIGHT NOW; the rest keep docstring edits from blurring it."""
     by_name = {line.split(" — ")[0][2:]: line for line in _lines()}
 
     assert "RIGHT NOW" in by_name["location_read"]
@@ -163,6 +163,6 @@ def test_the_hot_set_is_marked_and_matches_the_one_declaration():
 
 def test_reply_send_is_resident_whatever_its_usage_share():
     """Structural, not measured: `reply_send` is the terminal verb (the turn ends by `ReplyGuard`
-    observing it), so a turn that had to fetch it first can fail to end. Re-deriving the hot set from
-    fresh call counts must never drop it."""
+    observing it), so a turn that had to fetch it first can fail to end. Re-deriving the hot set
+    from fresh call counts must never drop it."""
     assert "message_send" in HOT_TOOLS

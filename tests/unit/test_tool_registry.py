@@ -129,7 +129,7 @@ def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
 
 
 def _built_tools(registry: ToolRegistry, *, dream_adaptor: str = "proactive") -> list:
-    """The DECLARED surface; the default `dream_adaptor` is a name so Dreamer-only tools are included."""
+    """The DECLARED surface; the default `dream_adaptor` is a name, so Dreamer-only tools count."""
     return registry.build(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), deliverer=_deliverer(),
@@ -166,9 +166,9 @@ def test_the_registry_exposes_every_declared_tool():
         "place_read",
         "place_list",
         "location_read",
-        # the coordinate -> street-address fetch surface. `location_read` carries no address, so this
-        # is the ONLY tool that resolves one, and routes are screened against what it disclosed.
-        # the derived-presence history tool (where someone HAS BEEN).
+        # the coordinate -> street-address fetch surface. `location_read` carries no address, so
+        # this is the ONLY tool that resolves one, and routes are screened against what it
+        # disclosed. the derived-presence history tool (where someone HAS BEEN).
         "location_query",
         # the Tier 4 forecast behind location_query's own guard.
         "routine_read",
@@ -334,12 +334,12 @@ def test_budgets_match_todays_table():
         "place_read": 4,
         # 1 like member_list: a fixed per-room list, same answer if called twice.
         "place_list": 1,
-        # 8, sized by the QUESTION, not the cost: naming a spot takes location_read -> place_read, so
-        # a two-person answer is four calls. Each can block on the live refresh (~8-10s): ~80s of
+        # 8, sized by the QUESTION, not the cost: naming a spot takes location_read -> place_read,
+        # so a two-person answer is four calls. Each can block on the live refresh (~8-10s): ~80s of
         # location_read against a 120s wall-clock; `[llm.budgets]` is the lever if a turn times out.
         "location_read": 8,
-        # 4, sized like `transit_read`/`place_read`: cheap local SELECTs, no network, so the currency
-        # is the model round trip, and one question can legitimately walk day -> places in a turn.
+        # 4, like `transit_read`/`place_read`: cheap local SELECTs, no network, so the currency is
+        # the model round trip; one question can legitimately walk day -> places.
         "location_query": 8,
         # declared like location_query (same store, same guard).
         "routine_read": 8,
@@ -469,9 +469,9 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
         trace_attributes={},
         retry=factory.build_retry_policy(timeout_seconds=30.0),
     )
-    # The registry BUILDS exactly its native tools: `tool_names` excludes the plugin-provided `skills`
-    # (this agent has no `skills_dir`), and `tool_load` is declared but not handed over (`build` never
-    # defers). This is the Dreamer path, so tag-only and worker-only tools never reach it.
+    # The registry BUILDS exactly its native tools: `tool_names` excludes plugin-provided `skills`
+    # (no `skills_dir`), and `tool_load` is declared but not handed over (`build` never defers). The
+    # Dreamer path: tag-only and worker-only tools never reach it.
     assert set(agent.tool_names) == (
         set(ToolRegistry().tool_names())
         - {LOADER_TOOL, *SUBAGENT_TOOLS, *VIDEO_TOOLS, *WORKER_ONLY_TOOLS, "member_update"}
@@ -846,16 +846,16 @@ READ_ONLY = frozenset({"document_list",
     # agent and nothing else — no store, no room, nothing outside the turn.
     "tool_load",
     "clock_read", "math_run", "transit_read", "route_search", "location_read", "place_read",
-    # `location_query` reads the derived substrate: a read everywhere (SELECT-only), Dreamer-ELIGIBLE
-    # but not granted to a Dreamer. A read verb that forgets the flag turns the classification test
-    # red by name, so it is pinned here like every other read.
+    # `location_query` reads the derived substrate: a read everywhere (SELECT-only),
+    # Dreamer-ELIGIBLE but not granted to a Dreamer. A read verb that forgets the flag turns the
+    # classification test red by name, so it is pinned here like every other read.
     "location_query",
     # `routine_read` reads the same substrate through the same
     # guard; a read everywhere, room-roster-scoped, not granted to a Dreamer.
     "routine_read",
-    # `activity_read` is a pure read at every layer (one batched Steam call and the Discord gateway's
-    # voice cache, no writes). Dreamer-ELIGIBLE (the proactive decide turn holds it) but NOT in
-    # `UNIT_SAFE_TOOLS`: it is room-roster-scoped, same as location_query.
+    # `activity_read` is a pure read at every layer (one batched Steam call and the Discord
+    # gateway's voice cache, no writes). Dreamer-ELIGIBLE (the proactive decide turn holds it) but
+    # NOT in `UNIT_SAFE_TOOLS`: it is room-roster-scoped, same as location_query.
     "activity_read",
     # the room tools read policy, health, rosters
     # and stored messages, and write nothing.
