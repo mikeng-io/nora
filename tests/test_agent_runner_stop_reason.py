@@ -47,28 +47,9 @@ def _tool():
 
 
 class _StubModel(Model):
-    """A model that answers like the real one, including its usage accounting.
+    """A model that answers like the real one, usage accounting included, so Strands' own `_reached_own_limit` decides the cap.
 
-    Not a stub that returns a fixed `stop_reason`: it emits a `toolUse` and a
-    per-call `totalTokens` in a `metadata` event, exactly as the OpenAI
-    provider does under `tool_choice="required"`, and lets Strands' own
-    `_reached_own_limit` decide whether a cap was crossed. That is the whole point
-    — the value under test is one the SDK computes, and a double that handed
-    it over directly would assert nothing about the SDK at all.
-
-    **It has to call a tool for a cap to bind at all**, and that is a real
-    property of the SDK worth writing down: the limit check
-    (`_reached_own_limit`) runs at the TOP of an event-loop cycle, and the loop
-    only reaches a second cycle when the
-    previous one ended in `tool_use`. A turn that answers in one shot can
-    never trip a limit. Nora's turns always use tools — `reply_send` IS a tool
-    and `tool_choice="required"` forces one (DEC-21) — so every real turn has
-    the shape reproduced here.
-
-    `tool_use_calls` bounds how many cycles it asks for before settling on
-    `end_turn`, so the control case below can finish naturally rather than
-    looping forever.
-    """
+    It must call a tool for a cap to bind: the check runs at the TOP of a cycle and a second cycle needs a `tool_use`."""
 
     def __init__(self, *, tokens_per_call: int, tool_use_calls: int = 1) -> None:
         self._tokens = tokens_per_call
@@ -368,14 +349,10 @@ async def test_an_exhausted_loop_drafts_an_answer_from_what_it_already_had():
 
 
 async def test_the_draft_runs_with_tools_off_and_puts_the_pin_back():
-    """`tool_choice="required"` (DEC-21) is what makes her reach for
-    `reply_send` instead of answering in prose. During the draft prose is
-    exactly what is wanted, and leaving the pin on would force another tool
-    call — the one thing there is no budget for.
+    """The draft runs with tools OFF and the `tool_choice="required"` pin comes back.
 
-    Both directions asserted: OFF for the drafting stream, RESTORED after. The
-    second matters less (the agent is discarded) but a flip that never
-    reverses is the kind of thing that becomes load-bearing elsewhere later.
+    The pin makes her reach for `reply_send`, but a draft wants prose and a pinned tool call has no budget.
+    Both directions are asserted: a flip that never reverses becomes load-bearing elsewhere.
     """
     _stop, _text, model = await _run_recording(tokens_per_call=5_000, limits=_CUT_OFF)
     assert model.params_at_call[0]["tool_choice"] == "required"   # the loop

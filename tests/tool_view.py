@@ -1,8 +1,6 @@
-"""AST view of a tool's callable for the surface-policy checks: after the
-area split the closure lives in `nora/<area>/adapters/tools*.py` as
-a generated factory plus `__` steps; `_tool_view` rebuilds the single nested
-shape the checks were written against. Shared by
-`tests/test_tool_surface_policy.py` and `tests/unit/test_image_create_description.py`.
+"""AST view of a tool's callable for the surface-policy checks: after the area split the closure
+lives in `nora/<area>/adapters/tools*.py` as a generated factory plus `__` steps, and `_tool_view`
+rebuilds the single nested shape the checks were written against. Shared by the tool-surface tests.
 """
 
 import ast

@@ -878,13 +878,10 @@ def test_the_dreamer_directory_resolves_against_the_config_file(toml_path):
 
 
 def test_a_config_written_before_the_dreamer_section_existed_still_loads(toml_path):
-    """`extra="forbid"` cuts both ways: a NEW required section breaks every
-    config file that predates it. The whole section is optional and every field
-    defaulted for exactly that reason — the `[route]`/`[presence]`/`[language]`
-    shape.
+    """A config written before the `[dreamer]` section existed still loads.
 
-    Removing the section also removes its nested budget tables. The loader
-    accepts the old shape, and an undeclared adaptor still gets class defaults."""
+    `extra="forbid"` means a NEW required section breaks every older file, so the section is optional
+    and fully defaulted (like `[route]`/`[presence]`/`[language]`); its nested budget tables vanish with it."""
     text = toml_path.read_text()
     start = text.index("\n[dreamer]")
     end = _section_end(text, start)
@@ -893,12 +890,8 @@ def test_a_config_written_before_the_dreamer_section_existed_still_loads(toml_pa
     assert cfg.dreamer.reload == "mtime"
     assert cfg.dreamer.strict is True
     assert cfg.dreamer.dir == (toml_path.parent / "nora" / "dreamer").resolve()
-    # The runtime half, absent from the file entirely: OFF, no model pinned,
-    # no budget declared — and still bounded.
-    # The CLASS default, not the shipped file's value: this test deletes the
-    # section, so what it measures is what a config predating it gets. Empty
-    # still means "fall back to [llm].model", which is why that fallback stays
-    # wired even though config.toml states the model outright.
+    # The runtime half, absent from the file: OFF, no model pinned, no budget declared, still bounded. This is
+    # the CLASS default (the test deletes the section): empty still falls back to `[llm].model`, which stays wired.
     assert cfg.dreamer.model == ""
     assert cfg.dreamer_model() == cfg.llm.model
     # `0` is the inherit sentinel, so a config predating

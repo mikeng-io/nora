@@ -140,18 +140,9 @@ def _imported_dotted_modules(path: Path) -> set[str]:
 
 
 EVALS_DIR = ROOT / "evals"
-#: `subject` is the ONE way `evals/` obtains the composed graph, and the point
-#: of it is that no caller assembles one. THIS TEST IS THE GATE THAT BINDS — the
-#: import-linter contract "evals may only reach nora.app and nora.testing"
-#: reports KEPT while `evals/` imports a package its own name forbids, because
-#: `allow_indirect_imports` is load-bearing there (pyproject.toml, that
-#: contract's own comment).
-#:
-#: `domain` is allowed because `nora/domain/__init__.py`'s own docstring is
-#: "framework-free contracts,
-#: imports only the standard library" — pure types and pure functions, not a
-#: collaborator or an assembly seam, so it does not reopen the "no caller
-#: assembles a Nora" property `subject` exists to hold.
+#: `subject` is the ONE way `evals/` obtains the composed graph, so no caller assembles one. THIS TEST BINDS:
+#: the import-linter contract reports KEPT while `evals/` imports a forbidden package (`allow_indirect_imports`).
+#: `domain` is allowed: framework-free types and pure functions, no collaborator or assembly seam.
 EVALS_ALLOWED_NORA_PACKAGES = {"app", "testing", "subject", "domain"}
 
 
