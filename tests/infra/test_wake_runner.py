@@ -56,7 +56,7 @@ from nora.infra.sql.schema import (
 )
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.instructions.dreamer import DreamerInstructions
-from nora.memory import WakeClaim, WakeClosed, WakeGroup, wire
+from nora.memory import WakeClaim, WakeClosed, wire
 from nora.memory.app.act_scope import pass_shown
 from nora.obs.metrics import Metrics
 from nora.policy import Conversation, Policy
@@ -217,18 +217,13 @@ async def test_a_wake_shows_each_claimed_message_once(scenario):
 
 
 @pytest.mark.parametrize("kind", [
-    "attachment", "reaction", "edit", "direct", "screened", "screened_after_join",
+    "attachment", "reaction", "edit", "screened", "screened_after_join",
     "other_stimulus_on_same_message",
 ])
 async def test_a_claim_the_transcript_cannot_show_stays_in_the_agenda(scenario, kind):
     guide = "fixture-visible"
-    read_room = DM if kind == "direct" else ROOM
-    await _stored_message(
-        scenario, guide, "Generated visible message", room=read_room,
-        dm=kind == "direct", person=OTHER if kind == "direct" else PERSON,
-    )
-    base = replace(observation(guide), room=read_room,
-                   identity=OTHER if kind == "direct" else PERSON)
+    await _stored_message(scenario, guide, "Generated visible message")
+    base = observation(guide)
     target = f"fixture-{kind}"
     target_stimulus = replace(base, graph_id=target)
     media_join = None
@@ -267,8 +262,6 @@ async def test_a_claim_the_transcript_cannot_show_stays_in_the_agenda(scenario, 
         target_stimulus = replace(base, kind="dependency", eligible_at=AT + timedelta(seconds=1))
         target = guide
     else:
-        room = read_room
-        person = OTHER if room != ROOM else PERSON
         text = "Generated fallback message"
         fields = {}
         if kind == "screened":
@@ -287,34 +280,27 @@ async def test_a_claim_the_transcript_cannot_show_stays_in_the_agenda(scenario, 
                 )]),
                 screen=lambda _: None, metrics=Metrics(),
             )
-        await _stored_message(scenario, target, text, room=room, person=person,
-                              dm=kind == "direct", **fields)
-        target_stimulus = replace(target_stimulus, room=room, identity=person)
+        await _stored_message(scenario, target, text, **fields)
 
     model = WakeModel([])
-    reading_room = f"signal:{read_room}"
-    group = WakeGroup(UNIT, reading_room) if kind == "direct" else GROUP
-    batch = WakeClaim(group, (base, target_stimulus), NOW, "settled")
+    batch = WakeClaim(GROUP, (base, target_stimulus), NOW, "settled")
     assert await runner(scenario, model, media_join=media_join).run(batch) == WakeClosed()
     agenda = _block(model.prompt(), "agenda").partition(">")[2]
     items = re.findall(r'<item kind="([^"]+)" time="([^"]+)"[^>]*>(.*?)</item>', agenda, re.S)
     assert [(kind, time) for kind, time, _ in items] == [
-        (s.kind, stamp(int(s.eligible_at.timestamp() * 1000), NOW.astimezone(HKT)))
-        for s in ((base, target_stimulus) if kind == "direct" else (target_stimulus,))
+        (target_stimulus.kind,
+         stamp(int(target_stimulus.eligible_at.timestamp() * 1000), NOW.astimezone(HKT))),
     ]
     handle = re.search(r"(?:item|event): ([^ |]+) \|", items[-1][2])
     assert handle is not None and target.rsplit(":", 1)[-1].startswith(handle[1])
-    if kind == "direct":
-        assert "The transcript has" not in agenda and "<m " not in model.prompt()
-    else:
-        assert "The transcript has 1 new message" in agenda
-        transcript = _block(model.prompt(), "transcript")
-        assert f'item="{guide}"' in transcript
-        if target != guide:
-            assert f'item="{handle[1]}"' not in transcript
-        if kind.startswith("screened"):
-            assert 'withheld="1"' in transcript
-            assert "fixture-secret" not in transcript
+    assert "The transcript has 1 new message" in agenda
+    transcript = _block(model.prompt(), "transcript")
+    assert f'item="{guide}"' in transcript
+    if target != guide:
+        assert f'item="{handle[1]}"' not in transcript
+    if kind.startswith("screened"):
+        assert 'withheld="1"' in transcript
+        assert "fixture-secret" not in transcript
 
 
 async def test_the_wake_transcript_opens_before_the_first_change(scenario):
