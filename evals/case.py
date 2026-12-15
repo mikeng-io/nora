@@ -464,11 +464,12 @@ def _case(
 def load_corpus(
     path: Path, *, trigger: str, identity_path: Path | None,
     default_member: Callable[[Anchor], PersonRef] | None = None, resolve_identity: bool = True,
+    raw_text: str | None = None,
 ) -> Corpus:
     """Load a v1 corpus using the host trigger, identity and room-member lookup."""
     keys = {"schema_version", "corpus", "defaults", "cases"}
-    document = _mapping(yaml.safe_load(path.read_text(encoding="utf-8")), "corpus",
-                        required=keys, allowed=keys)
+    text = path.read_text(encoding="utf-8") if raw_text is None else raw_text
+    document = _mapping(yaml.safe_load(text), "corpus", required=keys, allowed=keys)
     if type(document["schema_version"]) is not int or document["schema_version"] != 1:
         raise ValueError("expected schema_version: 1")
     defaults = _mapping(document["defaults"], "defaults", required={"k", "bind"},

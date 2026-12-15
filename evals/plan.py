@@ -92,6 +92,7 @@ class PlannedCorpus(_PlanRecord):
     k: Positive
     bind: Bind
     cases: Annotated[list[str], Field(min_length=1)]
+    sha256: Digest | None = None
 
 
 class RestoreCheck(_PlanRecord):
@@ -141,7 +142,11 @@ class Plan(_PlanRecord):
     def canonical(self) -> bytes:
         omitted = {name for name in ("embedder", "revocation_authority")
                    if getattr(self, name) is None}
-        return canonical_bytes(self.model_dump(exclude=omitted))
+        payload = self.model_dump(exclude=omitted)
+        for entry in payload["corpora"]:
+            if entry["sha256"] is None:
+                entry.pop("sha256")
+        return canonical_bytes(payload)
 
     def verify_revocation_authority(self, url: str | None) -> str:
         authority = require_revocation_authority(url)
@@ -247,27 +252,57 @@ def restore_inputs(argv: Sequence[str]) -> dict[str, str]:
     return inputs
 
 
-def discover_corpora(
+def is_repo_corpus(path: Path, root: Path) -> bool:
+    """True when a corpus file lives inside the checkout and is tracked by git."""
+    resolved_root = root.resolve()
+    resolved_path = path.resolve()
+    if not resolved_path.is_relative_to(resolved_root):
+        return False
+    rel = resolved_path.relative_to(resolved_root)
+    result = subprocess.run(  # noqa: S603
+        ["git", "-C", str(resolved_root), "ls-files", "--error-unmatch", "--", str(rel)],  # noqa: S607
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+    )
+    return result.returncode == 0
+
+
+def discover_corpus_files(
     directory: Path, *, identity_path: Path | None = None, trigger: str = "nora",
     default_member: Callable[[Anchor], PersonRef] | None = None,
     names: set[str] | None = None,
-) -> list[Corpus]:
-    corpora: dict[str, Corpus] = {}
+) -> dict[str, tuple[Corpus, Path, str]]:
+    corpora: dict[str, tuple[Corpus, Path, str]] = {}
     for path in sorted(directory.glob("*.yaml")):
-        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw = path.read_bytes()
+        text = raw.decode("utf-8")
+        document = yaml.safe_load(text)
         version = document.get("schema_version") if isinstance(document, dict) else None
         if type(version) is not int or version != 1:
             continue
         if names is not None and document.get("corpus") not in names:
             continue
         corpus = load_corpus(path, trigger=trigger, identity_path=identity_path,
-                             default_member=default_member, resolve_identity=names is not None)
+                             default_member=default_member, resolve_identity=names is not None,
+                             raw_text=text)
         if corpus.corpus in corpora:
             raise ValueError("duplicate v1 corpus name")
-        corpora[corpus.corpus] = corpus
+        corpora[corpus.corpus] = (corpus, path, hashlib.sha256(raw).hexdigest())
     if not corpora:
         raise ValueError("no v1 corpus found")
-    return list(corpora.values())
+    return corpora
+
+
+def discover_corpora(
+    directory: Path, *, identity_path: Path | None = None, trigger: str = "nora",
+    default_member: Callable[[Anchor], PersonRef] | None = None,
+    names: set[str] | None = None,
+) -> list[Corpus]:
+    return [
+        corpus for corpus, _, _ in discover_corpus_files(
+            directory, identity_path=identity_path, trigger=trigger,
+            default_member=default_member, names=names,
+        ).values()
+    ]
 
 
 def case_version(case: Case) -> str:
@@ -275,8 +310,13 @@ def case_version(case: Case) -> str:
 
 
 def _selection(
-    selector: str, corpora: list[Corpus], exclude: Sequence[str] = (),
+    selector: str,
+    discovered: dict[str, tuple[Corpus, Path, str]],
+    exclude: Sequence[str] = (),
+    *,
+    root: Path = REPO,
 ) -> tuple[list[PlannedCorpus], int]:
+    corpora = [corpus for corpus, _, _ in discovered.values()]
     suites = load_suites()
     selected = {id(case) for case, _ in select_cases(selector, corpora, suites=suites)}
     for name in exclude:
@@ -292,8 +332,10 @@ def _selection(
         cases = [case for case in corpus.cases if id(case) in selected]
         if cases:
             k = corpus.defaults.k
+            _, path, digest = discovered[corpus.corpus]
+            file_sha = None if is_repo_corpus(path, root) else digest
             planned.append(PlannedCorpus(corpus=corpus.corpus, k=k, bind=corpus.defaults.bind,
-                                         cases=sorted(map(case_version, cases))))
+                                         cases=sorted(map(case_version, cases)), sha256=file_sha))
             estimate += k * sum(sum(stimulus.message is not None or stimulus.advance is not None
                                     for stimulus in case.stimuli)
                                 + sum(row.judge is not None for row in case.expect)
@@ -335,7 +377,9 @@ def plan_main(
         if args.live and args.max_requests is None:
             raise ValueError("--live requires an explicit --max-requests")
         sha = clean_head(root)
-        planned, estimate = _selection(args.selector, discover_corpora(args.corpora), args.exclude)
+        planned, estimate = _selection(
+            args.selector, discover_corpus_files(args.corpora), args.exclude, root=root,
+        )
         lock = load_lock(lock_path) if lock_path is not None else load_lock()
         cfg = read_eval_model_config(args.config, lock.subject_model)
         gateway = live_gateway(cfg, lock) if args.live else None

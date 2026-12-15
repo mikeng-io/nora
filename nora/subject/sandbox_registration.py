@@ -720,8 +720,10 @@ class RegisteredTemplates:
                 await target.dispose()
             if (evidence := current()) is not None:
                 evidence.record(
-                    "revocation.refreshed", digest=overlay.digest,
-                    **overlay.mark.as_revocation_receipt(),
+                    "revocation.refreshed",
+                    digest=overlay.digest,
+                    count=overlay.mark.count,
+                    revision=overlay.mark.revision,
                 )
 
     async def verify_trial(self, source_url: str, database_url: str) -> None:

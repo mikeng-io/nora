@@ -45,7 +45,8 @@ from evals.plan import (
     case_version,
     clean_head,
     config_option,
-    discover_corpora,
+    discover_corpus_files,
+    is_repo_corpus,
     live_gateway,
     read_source_cut,
     source_option,
@@ -216,14 +217,21 @@ class OfflineRun:
             return member(anchor.platform, anchor.conversation_id)
 
         names = {row.corpus for row in plan.corpora}
-        corpora = {row.corpus: row for row in discover_corpora(
+        discovered = discover_corpus_files(
             self.corpora, identity_path=identity, default_member=default_member,
-            trigger=trigger, names=names)}
-        if set(corpora) != names or len(names) != len(plan.corpora):
+            trigger=trigger, names=names)
+        if set(discovered) != names or len(names) != len(plan.corpora):
             raise ValueError("plan names missing or duplicate corpora")
         trials: list[tuple[str, Case, int]] = []
         for row in plan.corpora:
-            corpus = corpora[row.corpus]
+            corpus, path, digest = discovered[row.corpus]
+            if row.sha256 is not None:
+                if digest != row.sha256:
+                    raise ValueError(f"corpus {row.corpus!r} changed after plan approval")
+            elif not is_repo_corpus(path, self.root):
+                raise ValueError(
+                    f"corpus {row.corpus!r} is outside the repo without a plan digest"
+                )
             if (row.k, row.bind) != (corpus.defaults.k, corpus.defaults.bind):
                 raise ValueError("plan corpus defaults changed")
             versions = {case_version(case): case for case in corpus.cases}

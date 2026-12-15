@@ -129,8 +129,10 @@ def test_plan_is_canonical_and_keeps_the_corpus_without_dispatch(tmp_path, input
     assert AUTHORITY_SENTINEL.encode() not in data
     assert plan["budget"] == {
         "estimated_requests": 6, "max_requests": 6, "max_output_tokens": 40_000}
-    assert plan["corpora"] == [{"corpus": "generated", "k": 2, "bind": "pass@k",
-                               "cases": ["a@1", "z@1"]}]
+    assert plan["corpora"] == [{
+        "corpus": "generated", "k": 2, "bind": "pass@k", "cases": ["a@1", "z@1"],
+        "sha256": hashlib.sha256((inputs.corpora / "generated.yaml").read_bytes()).hexdigest(),
+    }]
     preview = capsys.readouterr().out
     assert hashlib.sha256(data).hexdigest() in preview
     assert SOURCE not in preview and AUTHORITY_SENTINEL not in preview

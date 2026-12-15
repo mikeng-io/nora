@@ -334,9 +334,11 @@ async def test_saved_database_refreshes_trial_clone_revocations_without_touching
         assert len(refreshed) == 1
         assert refreshed[0]["digest"] == new_overlay.digest
         assert refreshed[0]["count"] == new_overlay.mark.count
+        assert refreshed[0]["revision"] == new_overlay.mark.revision
+        assert "latest" not in refreshed[0]
         assert set(refreshed[0]) <= {
             "event_id", "run_id", "order", "time_ns", "kind", "case_id",
-            "trace_id", "span_id", "digest", "revision", "count", "latest",
+            "trace_id", "span_id", "digest", "revision", "count",
         }
         verified = [
             row for row in events
