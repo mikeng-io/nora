@@ -17,6 +17,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequenc
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -213,6 +214,12 @@ async def _pause(seconds: float, stop: Callable[[], bool],
         waited += 1.0
 
 
+def _spent(usage: Callable[[], tuple[int, int, int]], before: tuple[int, int, int],
+           ) -> dict[str, int]:
+    delta = [now - then for now, then in zip(usage(), before, strict=True)]
+    return dict(zip(("requests", "input_tokens", "output_tokens"), delta, strict=True))
+
+
 async def walk(
     driver: Any, clock: Any, plan: Walk, *, mark: Mark, log: Checkpoints,
     stop: Callable[[], bool], usage: Callable[[], tuple[int, int, int]],
@@ -227,6 +234,7 @@ async def walk(
             log.write("paused", unit=unit, reason="max_windows", next=since)
             return EXIT_DONE
         before, attempt = usage(), 0
+        spent = partial(_spent, usage, before)
         while True:
             try:
                 with clock.held():
@@ -238,7 +246,8 @@ async def walk(
                     max_wakes=_MAX_WAKES, stop=stop,
                 )
             except WindowStopped:
-                log.write("stopped", unit=unit, since=since, until=until, reason="signal")
+                log.write("stopped", unit=unit, since=since, until=until, reason="signal",
+                          **spent())
                 return EXIT_DONE
             except EvidenceError as exc:
                 reason = str(exc)
@@ -251,13 +260,11 @@ async def walk(
                     continue
                 retryable = reason in RETRYABLE
                 log.write("stopped" if retryable else "failed", unit=unit, since=since,
-                          until=until, reason=reason)
+                          until=until, reason=reason, **spent())
                 return EXIT_RESUMABLE if retryable else EXIT_FAILED
-            spent = [now - then for now, then in zip(usage(), before, strict=True)]
             log.write("closed", unit=unit, since=since, until=until, marked=dict(marked),
                       wakes=len(run.wakes), pass_ids=[w.pass_id for w in run.wakes],
-                      states=sorted({w.state for w in run.wakes}),
-                      requests=spent[0], input_tokens=spent[1], output_tokens=spent[2])
+                      states=sorted({w.state for w in run.wakes}), **spent())
             break
     log.write("done", unit=unit)
     return EXIT_DONE
