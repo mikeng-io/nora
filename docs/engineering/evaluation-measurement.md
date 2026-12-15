@@ -64,7 +64,9 @@ The **trial roll-up** is ordered and feeds behaviour only:
 1. ERROR if execution, a check or a judge call erred.
 2. Else UNKNOWN if the world returned an unavailable response. A `fetched`
    failure takes precedence over the unavailable response caused by the
-   same off-set attempt. An unrelated unavailable response still yields UNKNOWN.
+   same off-set attempt. An unrelated unavailable response still yields UNKNOWN,
+   except in a [unit window](evaluation-cognition-loop.md#the-unit-window), whose
+   judge input is also trimmed there.
 3. Else FAIL if any check failed or any expectation is `not_met`.
 4. Else UNKNOWN if any expectation is `cannot_tell`.
 5. Else PASS.

@@ -142,7 +142,7 @@
 | engineering | [engineering/conventions-rationale.md](engineering/conventions-rationale.md) | why the repository conventions are shaped the way they are |
 | engineering | [engineering/conventions.md](engineering/conventions.md) | the repository conventions for branches, commits, PRs and merges |
 | engineering | [engineering/documents.md](engineering/documents.md) | how every document in the repository is classified, placed, linked, named and checked |
-| engineering | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) | how cognition is measured across wakes and turns as causal journeys |
+| engineering | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) | how the reflection and engagement loops are measured, by two suites and two modes |
 | engineering | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) | what the evaluation suite covers and what it does not |
 | engineering | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) | what a measurement is and how a verdict is reached |
 | engineering | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) | the isolated subject an evaluation runs against |

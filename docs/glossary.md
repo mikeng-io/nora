@@ -29,6 +29,7 @@
 | autoplay |  |  | [design/voice/music.md](design/voice/music.md) |
 | avatar reading | the items Nora attaches to a person's avatar from what she holds about them in this unit, which that person may hide |  | [design/web/world.md](design/web/world.md) |
 | basis | the first axis of every row and edge, how it is proven (authored, observed, computed, inferred or committed), which decides who may write it and how it is checked |  | [design/cognition/graph.md](design/cognition/graph.md) |
+| behaviour case | a live case that measures one loop decision from a checkpoint, repeated for a rate |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | bilateral consent |  |  | [design/identity/linking.md](design/identity/linking.md) |
 | block | one declared unit of a pass's context, with a type, an order and a scope |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | block placement | whether a declared block sits in the cached header or the part rebuilt every turn; one volatile byte in the header ends the prefix-cache hit for everything after it |  | [design/agent/assembly.md](design/agent/assembly.md) |
@@ -54,7 +55,6 @@
 | claim | an inferred row, a belief about an entity or relation, supported or contradicted by the observed and computed rows it cites |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | clasp emblem | the project's mark, Nora's five-petal Bauhinia clasp with one copper thread tied off, never drawn as her |  | [design/appearance/identity.md](design/appearance/identity.md) |
 | cognition | the Cognitive Graph worked by its two loops; the graph alone neither thinks nor acts |  | [design/cognition/README.md](design/cognition/README.md) |
-| cognition journey | a canonical case whose front-door stimuli and production timers measure continuity across engagement and reflection |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | Cognitive Graph | Nora's one cognitive state and only memory: rows and edges, each with a basis, a scope and provenance |  | [design/cognition/README.md](design/cognition/README.md) |
 | comment and docstring standard | limits and content rules for comments and docstrings a change adds or edits |  | [engineering/comments.md](engineering/comments.md) |
 | comparability keys | the case versions, judge lock, k and source cut that must be equal across compared runs, together with each arm's subject SHA bound to its own approved plan |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
@@ -144,8 +144,10 @@
 | live policy change |  |  | [design/identity/access.md](design/identity/access.md) |
 | live structured data |  |  | [design/location/README.md](design/location/README.md) |
 | location reads |  |  | [design/location/README.md](design/location/README.md) |
+| loop suite | the cases that measure one production loop's own decisions: the reflection suite or the engagement suite |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | management operation |  |  | [design/identity/access.md](design/identity/access.md) |
 | many accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
+| mechanics check | a deterministic check of a loop's plumbing that replays a recorded run's model outputs and calls no live model |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | media for her, not an inventory | shared media is not retold to the person who shared it |  | [design/media/presentation.md](design/media/presentation.md) |
 | media handle | the short prefix of an item's hash that a transcript cites it by |  | [design/media/custody.md](design/media/custody.md) |
 | media item | a held image, sticker, GIF, voice note, audio or video, named by the hash of its bytes |  | [design/media/README.md](design/media/README.md) |
@@ -201,10 +203,12 @@
 | Real-Text Rule | every word on the stage is live text in the document, even when a scene draws it over WebGL |  | [design/appearance/typography.md](design/appearance/typography.md) |
 | reasoning | how an inferred row was reached, told, deduced, induced or abduced, held at low, medium or high confidence |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | recognition anchors | the features that must survive in every image of her |  | [design/appearance/identity.md](design/appearance/identity.md) |
+| recorded run | the model outputs of one live trial, kept so the same trial can be replayed deterministically |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | recorded social stream | the background observation of listed, opted-in members' own posts and stories |  | [design/social/instagram.md](design/social/instagram.md) |
 | RecordStore | the store port over the message record; SqlRecordStore is its Postgres implementation and FakeRecordStore its shared test fake |  | [engineering/code-standards.md](engineering/code-standards.md) |
 | reflection loop | Nora between conversations, in the background: it forms and revises understanding, learns and keeps concerns, and never delivers |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | reminder | the scheduled delivery of an intention to its person or room, put to Nora as a request when it comes due and never a stored message replayed |  | [design/agenda/README.md](design/agenda/README.md) |
+| replay checkpoint | a saved snapshot of a trial's database copy at a decision point, from which behaviour cases start |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | requires | the deployment features a case needs, whose absence makes the trial ERROR, never a skip |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | resolve within scope | a lookup resolves only among what its scope may see, so a row outside it reads exactly as one that does not exist, and is never resolved then filtered |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | resolved quote | quoted text shown to the model is the stored parent's text, or nothing |  | [design/conversation/README.md](design/conversation/README.md) |
@@ -280,6 +284,7 @@
 | unavailable world response | a typed unavailable result for a declared response with unknown history or a URL fetch with no matching world response |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | undeclared config-path dependency | a configured dependency call without a case binding or a declared route, making the trial ERROR |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | unit | the boundary of what is read and shared by a group of people reachable in more than one room; rooms of one unit share state, rooms of different units never do, and one unit is primary while the rest are affiliates |  | [design/identity/resources.md](design/identity/resources.md) |
+| unit window | a span of recorded history replayed through a unit's production wake and proactive paths on a saved database copy |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | unlink |  |  | [design/identity/linking.md](design/identity/linking.md) |
 | unmapped sender | an account no identity holds, reported as a count and never an id, so its item stays unresolved with no person behind it |  | [design/identity/identity.md](design/identity/identity.md) |
 | venue | the world's first building, where people sing or listen together over audio Nora's own connections carry |  | [design/web/venue.md](design/web/venue.md) |
