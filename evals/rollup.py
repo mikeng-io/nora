@@ -32,7 +32,7 @@ def roll_up(
     needs the missing answer still says cannot_tell."""
     deterministic, semantic = tuple(checks), tuple(judged)
     if (projection is None or call_error
-            or any(result.verdict not in {PASS, FAIL} for result in deterministic)
+            or any(result.verdict not in {PASS, FAIL, UNKNOWN} for result in deterministic)
             or any(result.error or result.verdict not in {"met", "not_met", "cannot_tell"}
                    for result in semantic)
             or any(execution_error(item) for item in projection.did)):
@@ -46,6 +46,7 @@ def roll_up(
     if (any(result.verdict == FAIL for result in deterministic)
             or any(result.verdict == "not_met" for result in semantic)):
         return FAIL
-    if any(result.verdict == "cannot_tell" for result in semantic):
+    if (any(result.verdict == UNKNOWN for result in deterministic)
+            or any(result.verdict == "cannot_tell" for result in semantic)):
         return UNKNOWN
     return PASS

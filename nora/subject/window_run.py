@@ -13,6 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 import nora.memory as memory
 from nora.agent.lineage import LineagePolicy
+from nora.app.wake_poller import wake_policy
+from nora.config import CognitionConfig
+from nora.infra.sql import create_readonly_sql_engine
 from nora.infra.sql.cognitive_graph_schema import (
     DEBRIEF_OBLIGATION,
     GRAPH_STIMULUS,
@@ -21,10 +24,12 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.engine import sql_clock
-from nora.infra.sql.schema import ROW_HISTORY
+from nora.infra.sql.graph_revocations import visible_message_parent
+from nora.infra.sql.schema import MESSAGES, ROW_HISTORY
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.journey import JourneyDriver
 from nora.subject.obtain import SemanticClock
+from nora.subject.window_mark import chat_stimuli
 
 
 def connection_clock(conn: AsyncConnection) -> datetime | None:
@@ -210,6 +215,43 @@ def _next_poller_tick(since: datetime, at: datetime, tick_seconds: float) -> dat
     elapsed_us = (at - since) // timedelta(microseconds=1)
     ticks = (elapsed_us + step_us - 1) // step_us
     return since + timedelta(microseconds=ticks * step_us)
+
+
+async def first_chat_wake(
+    url: str, *, platform: str, room: str, since: datetime, until: datetime,
+    config: CognitionConfig, self_ids: Callable[[str], frozenset[str]],
+) -> datetime | None:
+    """Find the first admissible poll, looking through the sweep for short-window diagnostics."""
+    policy = wake_policy(config)
+    engine = create_readonly_sql_engine(url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text(
+                "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+            m = MESSAGES.c
+            units = (await conn.scalars(sa.select(m.unit).distinct().where(
+                m.platform == platform, m.conversation_id == room, m.unit.is_not(None),
+                visible_message_parent(),
+            ))).all()
+            if len(units) != 1:
+                raise EvidenceError("reflection anchor must resolve to one saved unit")
+            unit = units[0]
+            history = await memory.wire.wake_history(conn, unit)
+            stimuli = await chat_stimuli(
+                conn, unit=unit, since=since, self_ids=self_ids,
+                until=max(until, since + timedelta(seconds=policy.sweep_seconds)),
+            )
+    finally:
+        await engine.dispose()
+    pending = [(s, 0) for s in stimuli]
+    now = since
+    while step := memory.next_wake(pending, history, now, policy, target=None):
+        tick = _next_poller_tick(since, step[0], config.tick_seconds)
+        if tick == step[0]:
+            return tick
+        # An arrival before the poll can restart the quiet period.
+        now = tick
+    return None
 
 
 def _last_poller_tick(since: datetime, until: datetime, tick_seconds: float) -> datetime:

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Set
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Callable, Mapping, Set
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
@@ -15,6 +15,7 @@ from nora.analytics.composition import _subjects_from_identity, _units_from_poli
 from nora.analytics.units import PersonScope
 from nora.config import AnalyticsConfig
 from nora.domain.cues import graph_item_cues
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.models import NormalizedMessage, Quote, parse_mentions_json
 from nora.infra.sql.cognitive_graph_schema import (
     DISPUTE,
@@ -25,8 +26,10 @@ from nora.infra.sql.cognitive_graph_schema import (
     WATCH_RESULT,
 )
 from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
+from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import (
     SqlItemRegistration,
+    item_stimulus,
     message_graph_cues,
     raise_item_stimulus,
 )
@@ -95,10 +98,10 @@ async def _reject_unknown_sources(conn: AsyncConnection, unit: str) -> None:
         raise EvidenceError(f"unsupported window input source: {', '.join(unknown)}")
 
 
-async def _mark_messages(
+async def _messages(
     conn: AsyncConnection, *, unit: str, since: datetime, until: datetime,
     self_ids: Callable[[str], frozenset[str]],
-) -> int:
+) -> AsyncIterator[tuple[int, GraphStimulus]]:
     m = MESSAGES.c
     rows = (await conn.execute(sa.select(
         m.id, m.graph_id, m.platform, m.conversation_id, m.conversation_type,
@@ -107,7 +110,6 @@ async def _mark_messages(
     ).where(
         m.unit == unit, visible_message_parent(), _in_window(MESSAGES, since, until),
     ).order_by(_event_time(MESSAGES), m.id))).all()
-    count = 0
     for row in rows:
         if row.graph_id is None:
             raise EvidenceError("messages: live window row is missing graph_id")
@@ -119,32 +121,30 @@ async def _mark_messages(
             quote=quote, mentions=parse_mentions_json(row.mentions_json) or frozenset(),
         )
         cues = () if own else await message_graph_cues(conn, msg, self_ids(row.platform))
-        if await raise_item_stimulus(
-            conn, MESSAGES.name, unit=unit, graph_id=row.graph_id, at=row.at,
+        stimulus = item_stimulus(
+            MESSAGES.name, unit=unit, graph_id=row.graph_id, at=row.at,
             room=row.origin_room or row.conversation_id, identity=row.person_id,
             cues=cues, own=own,
-        ):
-            count += 1
-    return count
+        )
+        if stimulus is not None:
+            yield row.id, stimulus
 
 
-async def _mark_media_items(
+async def _media_rows(
     conn: AsyncConnection, *, unit: str, since: datetime, until: datetime,
-) -> int:
+) -> list[Any]:
     mi = MEDIA_ITEM.c
     rows = (await conn.execute(sa.select(mi.message_id, mi.unit, mi.graph_id).where(
         mi.unit == unit, mi.state == "live", mi.graph_id.is_not(None),
         graph_visible(MEDIA_ITEM), _in_window(MEDIA_ITEM, since, until),
     ).order_by(_event_time(MEDIA_ITEM), mi.message_id, mi.graph_id))).all()
-    if rows:
-        await raise_media_stimuli(conn, rows)
-    return len(rows)
+    return list(rows)
 
 
-async def _mark_edits(
+async def _edits(
     conn: AsyncConnection, *, unit: str, since: datetime, until: datetime,
     self_ids: Callable[[str], frozenset[str]],
-) -> int:
+) -> AsyncIterator[tuple[int, GraphStimulus]]:
     e, m = MESSAGE_EDIT.c, MESSAGES.c
     rows = (await conn.execute(sa.select(
         e.id, e.graph_id, e.body, e.mentions_json, e.ts, e.origin_room,
@@ -155,7 +155,6 @@ async def _mark_edits(
         e.unit == unit, e.state == "live", graph_visible(MESSAGE_EDIT),
         _in_window(MESSAGE_EDIT, since, until),
     ).order_by(_event_time(MESSAGE_EDIT), e.id))).all()
-    count = 0
     for row in rows:
         if row.graph_id is None or row.parent_id is None:
             raise EvidenceError("message_edit: window row is missing graph_id or parent message")
@@ -166,19 +165,19 @@ async def _mark_edits(
             mentions=parse_mentions_json(row.mentions_json) or frozenset(),
         )
         cues = () if own else await message_graph_cues(conn, msg, self_ids(row.platform))
-        if await raise_item_stimulus(
-            conn, MESSAGE_EDIT.name, unit=unit, graph_id=row.graph_id, at=row.at,
+        stimulus = item_stimulus(
+            MESSAGE_EDIT.name, unit=unit, graph_id=row.graph_id, at=row.at,
             room=row.origin_room or row.conversation_id, identity=row.person_id,
             cues=cues, own=own,
-        ):
-            count += 1
-    return count
+        )
+        if stimulus is not None:
+            yield row.id, stimulus
 
 
-async def _mark_touches(
+async def _touches(
     conn: AsyncConnection, table: sa.Table, *, unit: str, since: datetime, until: datetime,
     self_ids: Callable[[str], frozenset[str]],
-) -> int:
+) -> AsyncIterator[tuple[int, GraphStimulus]]:
     t, m = table.c, MESSAGES.c
     rows = (await conn.execute(sa.select(
         t.id, t.graph_id, t.sender_id, t.person_id, t.origin_room,
@@ -188,19 +187,47 @@ async def _mark_touches(
         t.unit == unit, t.state == "live", graph_visible(table),
         _in_window(table, since, until),
     ).order_by(_event_time(table), t.id))).all()
-    count = 0
     for row in rows:
         if row.graph_id is None or row.parent_id is None:
             raise EvidenceError(f"{table.name}: window row is missing graph_id or parent message")
         own = row.sender_id in self_ids(row.platform)
         cues = graph_item_cues(None, addressed=(row.conversation_type == "dm"))
-        if await raise_item_stimulus(
-            conn, table.name, unit=unit, graph_id=row.graph_id, at=row.at,
+        stimulus = item_stimulus(
+            table.name, unit=unit, graph_id=row.graph_id, at=row.at,
             room=row.origin_room or row.conversation_id, identity=row.person_id,
             cues=cues, own=own,
-        ):
-            count += 1
-    return count
+        )
+        if stimulus is not None:
+            yield row.id, stimulus
+
+
+async def _chat_inputs(
+    conn: AsyncConnection, *, unit: str, since: datetime, until: datetime,
+    self_ids: Callable[[str], frozenset[str]],
+) -> AsyncIterator[tuple[str, list[tuple[int, GraphStimulus]]]]:
+    args: dict[str, Any] = {"unit": unit, "since": since, "until": until, "self_ids": self_ids}
+    yield MESSAGES.name, [row async for row in _messages(conn, **args)]
+    yield MESSAGE_EDIT.name, [row async for row in _edits(conn, **args)]
+    for table in (MESSAGE_REACTION, MESSAGE_DELETE):
+        yield table.name, [row async for row in _touches(conn, table, **args)]
+
+
+async def chat_stimuli(
+    conn: AsyncConnection, *, unit: str, since: datetime, until: datetime,
+    self_ids: Callable[[str], frozenset[str]],
+) -> list[GraphStimulus]:
+    """Preview chat stimuli without writes. Media inherit the parent message's cue and clock."""
+    pending: list[GraphStimulus] = []
+    async for source, inputs in _chat_inputs(
+        conn, unit=unit, since=since, until=until, self_ids=self_ids,
+    ):
+        pending.extend(stimulus for _, stimulus in inputs)
+        if source == MESSAGES.name:
+            parents = dict(inputs)
+            for row in await _media_rows(conn, unit=unit, since=since, until=until):
+                if parent := parents.get(row.message_id):
+                    pending.append(replace(parent, source=MEDIA_ITEM.name, graph_id=row.graph_id))
+    return pending
 
 
 async def _mark_plain_source(
@@ -360,21 +387,15 @@ async def mark_unit_window(
     counts: dict[str, int] = {}
     async with engine.begin() as conn:
         await _reject_unknown_sources(conn, unit)
-        counts["messages"] = await _mark_messages(
+        async for source, inputs in _chat_inputs(
             conn, unit=unit, since=since, until=until, self_ids=self_ids,
-        )
-        counts["media_item"] = await _mark_media_items(
-            conn, unit=unit, since=since, until=until,
-        )
-        counts["message_edit"] = await _mark_edits(
-            conn, unit=unit, since=since, until=until, self_ids=self_ids,
-        )
-        counts["message_reaction"] = await _mark_touches(
-            conn, MESSAGE_REACTION, unit=unit, since=since, until=until, self_ids=self_ids,
-        )
-        counts["message_delete"] = await _mark_touches(
-            conn, MESSAGE_DELETE, unit=unit, since=since, until=until, self_ids=self_ids,
-        )
+        ):
+            counts[source] = len(inputs)
+            for _, stimulus in inputs:
+                await SqlGraphStimuli.append_in(conn, stimulus)
+        media = await _media_rows(conn, unit=unit, since=since, until=until)
+        await raise_media_stimuli(conn, media)
+        counts["media_item"] = len(media)
         counts["platform_observation"] = await _mark_plain_source(
             conn, PLATFORM_OBSERVATION, unit=unit, since=since, until=until,
         )

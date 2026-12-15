@@ -2,19 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
+import tomllib
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
+import tomli_w
+import yaml
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from evals.case import Anchor, Stimulus, Window
+from evals.case import Anchor, Replay, Stimulus, Window, World
 from evals.checkpoint import checkpoint_database, read_checkpoint
-from evals.outcome import ERROR, PASS
-from evals.receipt import RecordedTrial, _trial_row
+from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
+from evals.plan import SourceCut, plan_main
+from evals.receipt import RecordedTrial, _trial_row, unmeasured
 from nora.domain.lineage import ROW, Lineage, message
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import CLAIM, REGISTRY
@@ -23,7 +28,14 @@ from nora.infra.sql.schema import MESSAGES
 from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.sandbox import _maintenance, _sibling, sandbox_database
 from tests.integration.subject.eval_runner_support import CUT_MS, ROOM, case, check, evidence_run
-from tests.integration.subject.test_eval_journey_runner import _FACT, _WAKES, _CognitionModel
+from tests.integration.subject.eval_runner_support import inputs_for as inputs_for
+from tests.integration.subject.test_eval_journey_runner import (
+    _FACT,
+    _WAKES,
+    _CognitionModel,
+    _receipt,
+    _source_message,
+)
 from tests.integration.subject.test_eval_saved_database import _saved_runner
 
 pytestmark = pytest.mark.fresh_database
@@ -192,3 +204,111 @@ async def test_a_prefix_trial_that_does_not_pass_saves_no_checkpoint(
         assert (await runner.run(failing)).verdict != PASS
     with pytest.raises(EvidenceError, match="not found"):
         await read_checkpoint(clean_pg_url, name)
+
+
+async def test_window_without_wakes_or_turns_measures_neither_graph_success_nor_failure(
+    clean_pg_url, saved, tmp_path,
+):
+    saved_name, item = saved
+    runner = _runner(clean_pg_url, saved_name, _CognitionModel(), tmp_path, "generated-build")
+    short = case((Stimulus("quiet", window=Window(until_ms=CUT_MS + 61_000)),), (
+        check("quiet", "graph", intentions={"cites_items": [item], "states": ["open"]}),
+        check("quiet", "graph", no_open_intentions={"cites_items": [item]}),
+    ))
+    with evidence_run(tmp_path / "run"):
+        trial = await runner.run(short)
+    assert [row.verdict for row in trial.checks] == [UNKNOWN, UNKNOWN]
+    assert trial.verdict == UNKNOWN
+    assert unmeasured(trial.unmeasured)
+    assert _trial_row(RecordedTrial("test", "generated", short, trial))["validity"] == UNKNOWN
+
+
+async def test_called_replay_replaces_recorded_pair_and_binds_new_message(
+    clean_pg_url, saved, tmp_path,
+):
+    saved_name, item = saved
+    source = await _source_message(clean_pg_url, stamp=CUT_MS + 60_000)
+    assert source == item
+    url = _sibling(clean_pg_url, saved_name)
+    engine = create_sql_engine(url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == item).values(
+                mentions_json='["generated-self"]', platform_message_id=str(CUT_MS + 60_000)))
+            graph_id = "item:019c0000-0000-7000-8000-000000000002"
+            await conn.execute(sa.insert(REGISTRY).values(
+                id=graph_id, unit="generated-unit", kind="item", table_name="messages"))
+            at = datetime.fromtimestamp((CUT_MS + 65_000) / 1000, UTC)
+            reply = await conn.scalar(sa.insert(MESSAGES).values(
+                graph_id=graph_id, origin_room=ROOM[1], occurred_at=at, asserted_at=at,
+                valid_from=at, created_at=at.isoformat(),
+                lineage=Lineage.of({ROW: (message(f"{ROOM[0]}:{ROOM[1]}"),)}).to_json(),
+                platform=ROOM[0], conversation_id=ROOM[1], conversation_type="group",
+                sender_id="generated-self", ts=CUT_MS + 65_000, body="Generated old reply.",
+                unit="generated-unit", is_nora=1, delivery_status="sent",
+            ).returning(MESSAGES.c.id))
+    finally:
+        await engine.dispose()
+    model = _CognitionModel()
+    runner = _saved_runner(clean_pg_url, saved_name, model, tmp_path)
+    replay = case((
+        Stimulus("ask", message=Replay(item, replace_reply=reply)),
+        Stimulus("debrief", wait="debrief_settled", of="ask"),
+    ), (check("debrief", "graph", intentions={"cites": "ask", "states": ["open"]}),),
+        world=World({}, {}, {}, {}))
+    with evidence_run(tmp_path / "run"):
+        trial = await runner.run(replay)
+    # The generated debrief makes no intention. A missing or ambiguous citation would error.
+    assert trial.verdict == FAIL, trial.error
+    assert _receipt(trial.projections[-1])["state"] == "settled"
+    assert await _scalar(url, sa.select(sa.func.count()).select_from(MESSAGES)) == 2
+
+
+@pytest.mark.parametrize(("settings", "mention", "seconds"), [
+    ({"batch_min": 1, "quiet_seconds": 60}, False, 150),
+    ({"batch_min": 1, "max_age_seconds": 35}, False, 120),
+    ({"batch_min": 10, "cue_quiet_seconds": 15}, True, 90),
+])
+async def test_plan_refuses_before_first_poll_and_accepts_at_the_tick(
+    clean_pg_url, saved, inputs_for, capsys, monkeypatch, settings, mention, seconds,
+):
+    saved_name, item = saved
+    if mention:
+        engine = create_sql_engine(_sibling(clean_pg_url, saved_name))
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == item).values(
+                    mentions_json='["eval-self-signal"]'))
+        finally:
+            await engine.dispose()
+    inputs = inputs_for()
+    config = tomllib.loads(inputs.config.read_text())
+    config["cognition"] = {**settings, "tick_seconds": 30}
+    inputs.config.write_text(tomli_w.dumps(config))
+    monkeypatch.setenv("NORA_EVAL_REVOCATION_AUTHORITY_URL", clean_pg_url)
+
+    async def cut(url):
+        return SourceCut(source="generated", alembic_head="test", watermark_ms=CUT_MS)
+
+    async def plan(until):
+        scenario = {
+            "id": "generated_wake", "version": 1,
+            "anchor": {"platform": ROOM[0], "conversation_id": ROOM[1], "before_ms": CUT_MS},
+            "stimuli": [{"id": "observe", "window": {"until_ms": until}}], "expect": [],
+        }
+        (inputs.corpora / "generated.yaml").write_text(yaml.safe_dump({
+            "schema_version": 1, "corpus": "reflection", "defaults": {"k": 1, "bind": "pass^k"},
+            "cases": [scenario],
+        }))
+        return await asyncio.to_thread(plan_main, [
+            scenario["id"], "--source-url", clean_pg_url, "--saved-database", saved_name,
+            "--config", str(inputs.config), "--out", str(inputs.plan),
+        ], root=inputs.root, corpora=inputs.corpora, lock_path=inputs.lock_path, read_cut=cut)
+
+    # One message at +60s, strictly beyond the configured age, then the next 30s tick.
+    first = CUT_MS + seconds * 1000
+    assert await plan(first - 1) == 2
+    assert f"until_ms must be at least {first}" in capsys.readouterr().err
+    assert not inputs.plan.exists()
+    assert await plan(first) == 0
+    assert inputs.plan.exists()

@@ -153,6 +153,12 @@ account. Agents sharing that account must leave approval to the operator.
      --prefill "$PRIVATE_PREFILL" --services "$PRIVATE_SERVICES"
    ```
 
+   For reflection windows, pass the same `--saved-database NAME` to plan and run,
+   before `--restore-check`. Planning reads the saved unit's chat inputs and the
+   subject's wake policy without starting the subject. If a window ends too soon,
+   the refusal gives the first eligible poll. Without this option the planner
+   reads the source database. The runner requires a saved database for windows.
+
    Set `NORA_EVAL_SOURCE_URL` and the required `NORA_EVAL_REVOCATION_AUTHORITY_URL`
    privately for plan, template builds, and run. The plan records the authority's
    driver, host, port, and database. Keep that identity consistent for build and run.
