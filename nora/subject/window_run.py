@@ -200,10 +200,13 @@ async def _drain_poller(driver: JourneyDriver, poller: Any) -> None:
     driver._require_running()
 
 
+DEFAULT_MAX_WAKES = 100
+
+
 async def run_window(
     driver: JourneyDriver, clock: SemanticClock, *, since: datetime, until: datetime,
     advance: Callable[[datetime, str], None],
-    timeout_seconds: float = 300.0, max_steps: int = 200, max_wakes: int = 100,
+    timeout_seconds: float = 300.0, max_steps: int = 200, max_wakes: int = DEFAULT_MAX_WAKES,
 ) -> WindowRun:
     """Advance `(since, until]` admission-by-admission through the real wake poller."""
     if since.utcoffset() is None or until.utcoffset() is None or until <= since:

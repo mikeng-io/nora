@@ -628,7 +628,8 @@ class Runner:
             trial_cursor = evidence.cursor()
             for index, stimulus in enumerate(case.stimuli):
                 seconds = (wait_bound(driver.subject, stimulus.wait) if stimulus.wait
-                           else max(self.wait_seconds, 600.0) if stimulus.window is not None
+                           else wait_bound(driver.subject, "window")
+                           if stimulus.window is not None
                            else self.wait_seconds)
                 cursor = (seed_cursor if index == 0 and seed_cursor is not None
                           else evidence.cursor())

@@ -18,7 +18,7 @@ from nora.domain.ticks import TICK_SECONDS, due_tick_of_at, tick_start_ms
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import JourneyDriver, message_from_dict
 from nora.subject.obtain import SemanticClock, Subject
-from nora.subject.window_run import connection_clock
+from nora.subject.window_run import DEFAULT_MAX_WAKES, connection_clock
 
 _PROACTIVE_TERMINAL = {"closed", "parked"}
 _DEBRIEF_TERMINAL = {"settled", "parked"}
@@ -35,6 +35,8 @@ def wait_bound(subject: Subject, wait: str) -> float:
     if wait == "wake_closed":
         # Allow one Observe poll before the configured cognition tick and session.
         return TICK_SECONDS + cfg.cognition.tick_seconds + cfg.cognition.session_timeout_seconds
+    if wait == "window":
+        return DEFAULT_MAX_WAKES * wait_bound(subject, "wake_closed")
     if wait == "proactive_settled":
         # Observe publishes the occurrence, then heartbeat runs and settles it.
         return (TICK_SECONDS + cfg.heartbeat.tick_seconds + 2 * cfg.heartbeat.timeout_seconds

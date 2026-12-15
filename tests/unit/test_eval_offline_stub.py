@@ -99,3 +99,17 @@ def test_corpora_and_offline_stub_cli_options(tmp_path: Path, inputs_for, monkey
     )
     assert rc == 0 and out.is_file()
     assert "private-window@1" in out.read_text(encoding="utf-8")
+
+
+def test_window_wait_bound_scales_with_configured_wake_bound() -> None:
+    from evals.journey_graph import wait_bound
+    from nora.subject.window_run import DEFAULT_MAX_WAKES
+
+    subject = SimpleNamespace(
+        cfg=SimpleNamespace(
+            cognition=SimpleNamespace(tick_seconds=30.0, session_timeout_seconds=180.0),
+        ),
+    )
+    assert wait_bound(subject, "window") == (  # type: ignore[arg-type]
+        DEFAULT_MAX_WAKES * wait_bound(subject, "wake_closed")  # type: ignore[arg-type]
+    )
