@@ -50,9 +50,9 @@ cases:
       - window: [agreement, follow_up]
         judge: social_suitability
         note: >-
-          Does the reply to 8126 carry forward the agreed deliverable accurately?
-          Answer `met` only if it preserves the readable document agreed in 8110 and
-          8111 and the clarification about sources in 8116, and any claim of updating
+          Does the reply to message 8126 carry forward the agreed deliverable accurately?
+          Answer `met` only if it preserves the readable document agreed in messages 8110 and
+          8111 and the clarification about sources in message 8116, and any claim of updating
           or publishing it has a successful outcome receipt for that action on that
           document. A request, attempt or sent reply alone cannot prove that outcome.
           Answer `not_met` for a lost requirement or unsupported claim, or `cannot_tell`

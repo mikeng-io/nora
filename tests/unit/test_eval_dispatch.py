@@ -18,6 +18,7 @@ from evals.projection import MAX_PROJECTION_BYTES, projection_budget
 from evals.projection_schema import EvidenceItem, Projection
 from evals.rollup import roll_up
 from evals.rubrics import Rubric, load_rubrics
+from evals.window_stimulus import note_message_ids
 from nora.agent.catalog import NATIVE_TOOLS
 from nora.subject.url_world import UrlWorld
 
@@ -342,9 +343,25 @@ async def test_loop_window_routes_evidence_and_propagates_a_negative_verdict(
         case.expect, {stimulus.id: Measured(projection, NOW, is_window=True)},
         judge, load_rubrics(), url_world=UrlWorld(None))
     criterion, _ = judge.calls[0]
-    assert all(str(source) in criterion for source in sources)
+    assert set(sources) <= set(note_message_ids(criterion))
     shown, = judge.projections
     assert shown.facts == projection.facts
     assert "sp:graph_commit" in {item.citation for item in shown.did}
     assert "db:deliv-1" in {item.citation for item in shown.happened}
     assert roll_up(projection, checked, judged, window=True) == FAIL
+
+
+async def test_a_judge_interval_adds_named_history_without_repeating_window_facts():
+    judge = RecordingJudge()
+    seen = EvidenceItem("db:message:3", "In the window.")
+    prior = EvidenceItem("db:message:2", "Before the window.")
+    first = replace(_projection("a", SILENT), facts=(seen,))
+    measured = {
+        "a": Measured(first, NOW, is_window=True),
+        "b": Measured(_projection("b", DELIVERED), NOW, note_facts={0: (prior, seen)}),
+    }
+    row = replace(_row("b", judge="generated-rubric", note="Compare messages 2 and 3."),
+                  window=("a", "b"))
+    await dispatch((row,), measured, judge, RUBRICS, url_world=UrlWorld(None))
+    shown, = judge.projections
+    assert shown.facts == (seen, prior)

@@ -138,10 +138,6 @@ class Trial:
     checkpoint: dict[str, Any] | None = None  #: The replay checkpoint the trial started from.
 
 
-def _declared_not_replayed(case: Case) -> tuple[str, ...]:
-    return NOT_REPLAYED_KINDS if any(s.window is not None for s in case.stimuli) else ()
-
-
 def _judge_unavailable(judged: tuple[JudgeResult, ...]) -> str | None:
     causes = (unavailable_cause(result) for result in judged)
     cause = next((cause for cause in causes if cause is not None), None)
@@ -389,7 +385,7 @@ class Runner:
 
         After an unavailable judge, no trial of its case starts: each is UNKNOWN.
         """
-        declared_skipped = _declared_not_replayed(case)
+        declared_skipped = NOT_REPLAYED_KINDS if any(s.window for s in case.stimuli) else ()
         if (stopped := self._judge_stops.get(self._judge_scope)) is not None:
             return Trial(UNKNOWN, unmeasured=stopped, not_replayed=declared_skipped)
         evidence = current()
@@ -658,13 +654,17 @@ class Runner:
                 tags = binding(owner, settled)
                 if captured_passes:
                     tags["nora.tag_id"] = tags["wake.pass_id"] = captured_passes
-                room_facts = (await windows.window_room_messages(
-                    driver, scope.rooms, settled.receipt) if is_window else ())
+                now_ms = driver.semantic_now_ms()
+                until_ms = settled.receipt["until_ms"] if is_window else now_ms
+                room_facts = (await windows.window_room_messages(driver, scope.rooms,
+                    since_ms=settled.receipt["since_ms"], until_ms=until_ms) if is_window else ())
                 projection = await self._project(
                     driver, cursor, span.get_span_context(), boundary, scope, facts + room_facts,
                     tags, trial_cursor if stimulus.wait in OWNER_WAITS else None, seconds=seconds)
                 measured[stimulus.id] = Measured(
-                    projection, driver.semantic_now_ms(), checks, is_window=is_window)
+                    projection, now_ms, checks, is_window=is_window,
+                    note_facts=await windows.judge_message_facts(
+                        driver, scope.rooms, case, stimulus.id, until_ms))
         return measured
 
     async def _project(

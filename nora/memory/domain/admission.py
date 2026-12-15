@@ -522,22 +522,24 @@ class _Admission:
         if data.form not in get_args(graph.IntentionForm):
             raise _RefusalError("invalid_field", "form")
         forms = graph.DoneWhenForm if data.form == "achieve" else graph.ConditionForm
-        if data.condition.form not in get_args(forms) or data.condition.value is None:
-            raise _RefusalError("invalid_field", "condition")
-        if data.drop_when and (
-            data.drop_when.form not in get_args(graph.ConditionForm) or data.drop_when.value is None
-        ):
-            raise _RefusalError("invalid_field", "drop_when")
+        if data.condition.form not in get_args(forms) or (
+                data.condition.form == "identity_event" and data.form != "achieve"):
+            raise _RefusalError("invalid_field", "condition.form")
+        if data.condition.value is None:
+            raise _RefusalError("invalid_field", "condition.value")
+        if data.drop_when and (data.drop_when.form not in get_args(graph.ConditionForm)
+                               or data.drop_when.form == "identity_event"):
+            raise _RefusalError("invalid_field", "drop_when.form")
+        if data.drop_when and data.drop_when.value is None:
+            raise _RefusalError("invalid_field", "drop_when.value")
         if data.condition.form == "identity_event":
             event = decode_condition(data.condition.form, data.condition.value)
-            if not isinstance(event, IdentityEvent) or data.form != "achieve":
-                raise _RefusalError("invalid_field", "condition")
+            if not isinstance(event, IdentityEvent):
+                raise _RefusalError("invalid_field", "condition.value")
             if event.text is not None:
                 raise _RefusalError("invalid_field", "condition.value.text")
             if data.deadline is None:
                 raise _RefusalError("invalid_field", "deadline")
-        if data.drop_when and data.drop_when.form == "identity_event":
-            raise _RefusalError("invalid_field", "drop_when")
         if data.condition.form == "untyped":
             if data.form == "achieve" and data.deadline is None:
                 raise _RefusalError("invalid_field", "deadline")

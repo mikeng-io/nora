@@ -30,6 +30,7 @@ class Measured:
     now_ms: int
     graph_checks: Mapping[int, checks.CheckResult] = field(default_factory=dict)
     is_window: bool = False
+    note_facts: Mapping[int, tuple[EvidenceItem, ...]] = field(default_factory=dict)
 
 
 _READ_ONLY_TOOL_SUFFIXES = ("_read", "_fetch", "_search", "_list", "_query", "_load")
@@ -215,7 +216,7 @@ async def dispatch(
                 if result.verdict != PASS:
                     unmet.add(stimulus)
     judged = []
-    for row in expect:
+    for index, row in enumerate(expect):
         if row.judge is None:
             continue
         interval = _interval(row, measured)
@@ -237,6 +238,10 @@ async def dispatch(
             if at.is_window:
                 budget = projection_budget(projection)
                 projection = window_judge_projection(projection)
+        if named := measured[row.at].note_facts.get(index):
+            existing = {item.citation for item in projection.facts}
+            projection = replace(projection, facts=projection.facts + tuple(
+                item for item in named if item.citation not in existing))
         answer = (
             await judge.judge(criterion, projection)
             if budget is None
