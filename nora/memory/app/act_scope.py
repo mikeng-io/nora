@@ -7,27 +7,32 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import Any, Protocol
 
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.domain.act_executors import EXECUTORS
 from nora.memory.domain.acts import Act, ActAuthority, ActIdentity
 from nora.memory.domain.admission import Refusal
-from nora.memory.domain.admission_ports import Stored, Unavailable
+from nora.memory.domain.admission_ports import AdmissionResult, Stored, Unavailable
 from nora.memory.domain.admission_proposals import PassContext, Proposal
 
-if TYPE_CHECKING:
-    from nora.memory.app.admission import AdmissionService
+
+class _WakeAdmission(Protocol):
+    async def admit(
+        self, proposals: Iterable[Proposal], context: PassContext, shown: Iterable[str],
+    ) -> AdmissionResult: ...
+
+    async def confirmed(self, context: PassContext, proposal: Proposal) -> bool: ...
 
 
 @dataclass(slots=True)
 class WakeWrites:
     pending: set[str] = field(default_factory=set)
     uncertain: dict[str, Unavailable] = field(default_factory=dict)
-    receipts: list[tuple[AdmissionService, PassContext, Proposal]] = field(default_factory=list)
+    receipts: list[tuple[_WakeAdmission, PassContext, Proposal]] = field(default_factory=list)
 
     async def submit(
-        self, admission: AdmissionService, context: PassContext, shown: set[str],
+        self, admission: _WakeAdmission, context: PassContext, shown: set[str],
         keys: list[str], proposals: list[Proposal],
     ) -> tuple[Stored | Refusal | Unavailable, ...]:
         # A lost acknowledgement must be read back, never retried with a new ID.
