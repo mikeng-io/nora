@@ -61,9 +61,9 @@ connects to; what she can use.
 
 ## Per pass
 
-| | called, ambient | proactive | wake | review |
+| | called | proactive | wake | review |
 |---|---|---|---|---|
-| floor | doctrine; the message and what it quotes, or the room window; transcript; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; transcript; members; clock and presence; the tool catalogue | doctrine; the agenda; clock; the members and presence of each room with a claimed change; the transcript; rooms; read scope; the agenda rooms' document index; lesson evidence: corrections and closed response episodes past the lessons cursor | the rows due for verification or grading, their current revisions, later evidence and source health |
+| floor | doctrine; the message and what it quotes; transcript; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; transcript; members; clock and presence; the tool catalogue | doctrine; the agenda; clock; the members and presence of each room with a claimed change; the transcript; rooms; read scope; the agenda rooms' document index; lesson evidence: corrections and closed response episodes past the lessons cursor | the rows due for verification or grading, their current revisions, later evidence and source health |
 | presentations | profile per subject, Standing, lessons, related | profile per subject, Standing, lessons, related | profile per subject, Standing, lessons with their handles, related | none |
 | pull | read tools | read tools | read tools | read tools |
 | settles on | its reply outcome | its reply outcome | its own commits | its grades and verdicts |

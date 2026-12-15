@@ -27,7 +27,6 @@ from nora.memory.adapters.review_anchors import review_anchors
 from nora.memory.domain.graph import PointerKind
 from nora.memory.domain.pass_declarations import PassDeclaration
 from nora.memory.domain.pass_inputs import (
-    AmbientInput,
     CalledInput,
     DebriefInput,
     PassInput,
@@ -186,7 +185,7 @@ class SqlPassAnchors:
                 rooms = tuple(dict.fromkeys(
                     authority.room_keys[ref] for ref in seeds.rooms if ref in authority.room_keys))
                 standing_limit = 0
-                if isinstance(data, (CalledInput, AmbientInput, ProactiveInput, WakeInput)):
+                if isinstance(data, (CalledInput, ProactiveInput, WakeInput)):
                     standing_limit = declaration.window[2] + 1
                 elif isinstance(data, DebriefInput):
                     standing_limit = _ANCHOR_BUDGET.rows
@@ -314,8 +313,6 @@ class _AnchorQueries:
         match data:
             case CalledInput():
                 return self.called(data)
-            case AmbientInput():
-                return self.ambient(data)
             case ProactiveInput():
                 return await self.proactive(data)
             case WakeInput():
@@ -328,14 +325,6 @@ class _AnchorQueries:
     def called(self, data: CalledInput) -> _Seeds:
         ids = tuple(ref for ref in (data.item.id, data.quotes) if ref is not None)
         return _Seeds(ids, (self._scope.room,), data.item.people, data.item.text)
-
-    def ambient(self, data: AmbientInput) -> _Seeds:
-        return _Seeds(
-            tuple(item.id for item in data.items if item.id is not None),
-            (self._scope.room,),
-            tuple(person for item in data.items for person in item.people),
-            "\n".join(item.text for item in data.items),
-        )
 
     async def proactive(self, data: ProactiveInput) -> _Seeds:
         if data.event is not None:

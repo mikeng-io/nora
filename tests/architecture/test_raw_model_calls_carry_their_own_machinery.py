@@ -1,31 +1,5 @@
-"""Every raw `chat.completions.create` carries what the SDK path gets for free.
-
-**Two paths in this repo call the model without Strands**: the lesson
-check and the vision read. That is a deliberate architecture: `03-no-agent-loop.md`
-argues a tools-less adaptor is «a completion wearing an agent's construction»,
-and such an adaptor's inputs are all knowable before the call, so there is no
-loop to justify.
-
-A raw client must therefore carry for itself what the Strands path gets for
-free: a declared `RetryPolicy`, bounded turns and tokens (`build_limits`),
-`MaxTokensReachedException` on a cut-off, and `gen_ai.*` instrumentation — all
-from `nora/agent/factory.py`. A raw call gets none of it, and without a gate
-each client carries a different subset.
-
-The gaps are not cosmetic. No retry means one transient 429 is a fail-closed
-`no_go` nobody sees. No `finish_reason` check means a truncated body reaching a
-JSON parser — the R-27 substitution, an ERROR reported as a PASS. No usage
-means the cost of the highest-frequency model call in the system is invisible.
-
-The lesson check and vision read use raw completion clients.
-
-**A STATIC read, and an INVERTED allowlist.** The question is «was a raw call
-forgotten», and a hand-written list cannot answer that about a
-fifth. `test_media_join_reaches_every_transcript.py` uses the same shape —
-«never listed» is the failure mode a hand-written list cannot catch — so the
-call sites are DISCOVERED and each one is either required to carry the
-machinery or exempted with its reason.
-"""
+"""Discover raw model calls and check their retry, timeout, truncation and telemetry handling.
+Clients outside the agent loop must supply those controls themselves."""
 
 from __future__ import annotations
 
@@ -285,11 +259,7 @@ def _uses_asyncio_timeout(node: ast.AST) -> bool:
     "rel", sorted(r for r, facets in REQUIRED.items() if "timeout" in facets),
 )
 def test_a_raw_call_bounds_itself(rel: str) -> None:
-    """A bound on the call path.
-
-    The bare `AsyncOpenAI` default is 600s x retries. On the gate that runs
-    while the conversation's slot is HELD, so an unbounded one is not a slow
-    background job — it is a room that stops answering."""
+    """An unbounded model call can block other work in the same room."""
     for fn in _enclosing_functions_with_raw_calls()[rel]:
         assert _on_the_call_path(rel, fn, "wait_for"), (
             f"{rel}::{fn.name} calls the model with no bound on its path"
@@ -300,21 +270,8 @@ def test_a_raw_call_bounds_itself(rel: str) -> None:
     "rel", sorted(r for r, facets in REQUIRED.items() if "finish_reason" in facets),
 )
 def test_a_raw_call_reads_finish_reason(rel: str) -> None:
-    """A raw completion does not raise on a cut-off the way a Strands agent's
-    `MaxTokensReachedException` does — it returns `finish_reason="length"` and
-    a silently truncated body, which can still parse as JSON into something
-    shorter and wrong. That is an ERROR reported as a PASS.
-
-    **This is a presence check, not a value check, and the difference is real.**
-    Replacing the gate's `finish_reason=choice.finish_reason or ""` with a
-    literal `finish_reason="stop"` leaves every test in this file green: the
-    token still appears, and what it appears in is no longer the provider's
-    answer. Closing that here would mean dataflow analysis in an AST gate;
-    what closes it instead is a unit test per client that makes the provider
-    report a cut-off and asserts it comes back —
-    `tests/unit/test_gate_model_client_trace.py::test_the_gate_reports_the_providers_own_finish_reason`.
-    So read this file as «the machinery is wired», never as «the machinery is
-    correct»; the second claim is one layer up and is made per call site."""
+    """A truncated body can still parse as JSON. Confirm the client checks the finish reason.
+    Each client must separately test that the value comes from the provider."""
     for fn in _enclosing_functions_with_raw_calls()[rel]:
         assert _on_the_call_path(rel, fn, "finish_reason"), (
             f"{rel}::{fn.name} never reads `finish_reason`, so a truncated "

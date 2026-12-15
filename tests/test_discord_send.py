@@ -436,18 +436,7 @@ async def rest_server_405(aiohttp_server):
 
 
 async def test_send_refuses_a_conversation_id_that_names_no_channel(rest_server_405):
-    """A bare channel snowflake — no guild half — is REFUSED before the wire.
-
-    `partition("/")` puts the whole id in `guild_id` and leaves `channel_id`
-    empty, so the POST would go to `/channels//messages`: a route that does
-    not exist, which Discord answers **405**. A config holding
-    `shadow_channel = "<channel id>"` with no guild reaches this path.
-
-    Refusing here is worth more than the 405: the status says «this route
-    rejects POST», the log line says which value is wrong. The assertion is
-    that NO request is made — with the guard removed this same fixture records
-    the `/channels//messages` attempt and the test goes red.
-    """
+    """A bare channel ID must be rejected before posting to an empty channel path."""
     bare = ConversationTarget("discord", "2", "group")
     sender = DiscordSender("tok", base_url=str(rest_server_405.make_url("")).rstrip("/"))
 

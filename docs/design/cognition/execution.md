@@ -3,7 +3,7 @@ class: design
 subject: "executors, tool calls and their wait window, waking, replay, time and settlement"
 owns:
   - Dreamer: "the reflection loop's runtime for wake passes: admission, single-flight per unit, global concurrency, cancellation, budgets and the model call; never a data layer"
-  - fire turn: "an engagement pass nobody addressed to Nora, ambient or proactive, run by the fire path with the same stages and guards as a called pass"
+  - fire turn: "a proactive pass run by the fire path with the same stages and guards as a called pass"
   - conversation slot: "the one in-flight engagement pass per room, shared by every path, so a reminder and a tag never run at once in one room"
   - tick: "a logical position on a stable UTC grid, never a count of passes"
 area: cognition
@@ -26,7 +26,7 @@ settles.
 | **wake evaluator** | claiming stimuli and admitting a wake pass, with no model call |
 | **Dreamer runtime** | the reflection loop's wake pass (the reflection session): admission, single-flight per unit, global concurrency, cancellation, the model call, budgets |
 | **tag pipeline** | the engagement loop's called pass for one room |
-| **fire path** | the engagement loop's ambient and proactive passes for one room |
+| **fire path** | the proactive pass for a due intention and delivery of compute results, lost job notices and relays |
 | **bridge work runner** | durable intake from transport bridges: owns each event before acknowledging it, and launches the pass |
 | **job executors** | delegated work: sub-agent jobs, computer and browser tasks, handed-over tool calls ([acts](acts.md)) |
 | **verifier** | study's verify and report |

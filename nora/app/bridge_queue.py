@@ -84,9 +84,9 @@ _STATE_EVENT: dict[str, bt.LifecycleEvent] = {
 _COMPREHEND_KINDS = frozenset({
     # `memory_feed` is no longer enqueued; a row persisted before it left
     # still claims here and ends `failed_retained` at `_dispatch`'s unhandled-kind branch.
-    "ingest", "stimulus", "memory_feed", "participation", "receipt",
+    "ingest", "stimulus", "memory_feed", "receipt",
 })
-_SPEAK_KINDS = frozenset({"turn", "trace_debrief", "participation_fire"})
+_SPEAK_KINDS = frozenset({"turn", "trace_debrief"})
 
 #: (kinds, workers): two of each — one suspended turn can occupy at most one
 #: speak worker, and one slow ingest at most one comprehend worker.

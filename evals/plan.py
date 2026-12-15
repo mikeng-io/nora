@@ -114,22 +114,9 @@ class RestoreCheck(_PlanRecord):
         raise ValueError("restore check inputs changed or are unreadable")
 
 
-class SubjectPins(_PlanRecord):
-    model_config = ConfigDict(frozen=True)
-
-    participation: bool
-
-    def overrides(self) -> dict[str, bool]:
-        return {f"{name}.enabled": value for name, value in self}
-
-
-SUBJECT_PINS = SubjectPins(participation=False)
-
-
 class Plan(_PlanRecord):
     schema_version: Literal[2]
     subject_sha: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
-    subject_pins: SubjectPins
     lock_hash: Digest
     source_cut: SourceCut
     budget: Budget
@@ -189,7 +176,6 @@ def live_model_names(cfg: Any, lock: JudgeLock) -> tuple[str, list[str]]:
     dream = cfg.dreamer_model()
     tag = cfg.endpoint("tag", tier)
     routes = [
-        ("participation", tier),
         ("proactive", tier),
         ("summons", tier),
         ("summons", tag[2]),  # public_summons uses the composed tag model
@@ -461,7 +447,7 @@ def plan_main(
         restore = (RestoreCheck(argv=args.restore_check, inputs=restore_inputs(args.restore_check))
                    if args.restore_check is not None else None)
         plan = Plan(
-            schema_version=2, subject_sha=sha, subject_pins=SUBJECT_PINS,
+            schema_version=2, subject_sha=sha,
             lock_hash=lock_hash(lock), source_cut=cut,
             revocation_authority=RevocationAuthority.from_url(authority),
             budget=Budget(estimated_requests=estimate,

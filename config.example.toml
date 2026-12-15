@@ -96,13 +96,6 @@ enabled = true
 text = "nora"
 min_interval_seconds = 5
 
-[participation]
-enabled = false
-reasoning_effort = "none"
-shadow = false
-# shadow_channel = "1234567890123456789/9876543210987654321"  # required when shadow = true
-# shadow_platform = "discord"              # the mirror's platform
-
 [proactive]
 reasoning_effort = "low"
 max_tokens = 20000

@@ -238,13 +238,10 @@ def _routing_services(tmp_path, upstream, label):
     return path, load_services(path)
 
 
-
-
 def _overrides(upstream, *, search=False):
     overrides = {
         "platforms.signal.enabled": True,
         "platforms.signal.mode": "bridge",
-        "participation.enabled": False,
         "llm.base_url": upstream.url,
         "llm.model": MODEL,
         "llm.defer_tools": False,
@@ -365,8 +362,6 @@ async def test_tool_selection_behavioral_route_crosses_the_bound_gateway(
     assert verdict.label == "ERROR"
     retained = json.dumps((evidence.path / "events.jsonl").read_text())
     assert "external_dependency_not_isolated" in retained
-
-
 
 
 async def _run_cli_draw(tmp_path, clean_pg_url, upstream, label, *, budget_text, search=False):

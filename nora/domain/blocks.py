@@ -247,13 +247,11 @@ _LOOKALIKE_DELIMITERS = (
 _SPEAKER_DELIMITERS = _ASCII_DELIMITERS + _LOOKALIKE_DELIMITERS
 
 
-def speaker_label(name: object, *, markup: bool = True) -> str:
+def speaker_label(name: object) -> str:
     """Neutralize speaker delimiters and look-alikes in untrusted profile names. XML
     escaping and newline removal alone still allow a name to impersonate another
     speaker."""
-    bare = plain_speaker_label(name)
-    # Strip, then escape, so the strip never lands inside an entity; it survives markup=False.
-    return escape(bare) if markup else bare
+    return escape(plain_speaker_label(name))
 
 
 def plain_speaker_label(name: object) -> str:
@@ -275,12 +273,9 @@ def render_rows(
     trailing: Callable[[Row], str] | None = None,
     now: datetime | None = None,
     tz: tzinfo | None = None,
-    markup: bool = True,
 ) -> str:
     """Render one record per line. Collapse every accessor's output so no field can
     introduce an apparent second record."""
-    def _mark(text: str) -> str:
-        return escape(text) if markup else text
     out = []
     for i, row in enumerate(rows, 1):
         head = _handle(style.handle, index=i, row_id=row_id(row))
@@ -288,7 +283,7 @@ def render_rows(
         who = style.self_name if (style.self_name and is_self(row)) else speaker(row)
         # Collapse even pre-escaped reply markers. Escaping alone leaves line breaks
         # intact.
-        who = speaker_label(who, markup=markup)
+        who = speaker_label(who)
         # The SEPARATOR is the renderer's, not the accessor's — `one_line`
         # strips, so a caller carrying its own leading space would silently lose
         # it. Same contract as `suffix` below, for the same reason.
@@ -298,21 +293,20 @@ def render_rows(
         if suffix is not None:
             # The suffix sits inside the speaker field. A colon in a room label could
             # end it early.
-            tail = speaker_label(suffix(row), markup=markup)
+            tail = speaker_label(suffix(row))
             if tail:
                 who += f" {tail}"
         if style.bracket_speaker:
             who = f"[{who}]"
         # Render a shared file handle because the raw provider URL may contain a
-        # key-shaped ID. Not under markup=False: the operator's review channel needs a
-        # clickable link.
-        text = render_file_links(body(row) or "") if markup else (body(row) or "")
+        # key-shaped ID.
+        text = render_file_links(body(row) or "")
         # Collapse before escaping: a collapse after it can land inside an entity and emit `&am`.
-        line = f"{head}{when}{who}: {_mark(one_line(text))}"
+        line = f"{head}{when}{who}: {escape(one_line(text))}"
         if trailing is not None:
             # ESCAPED LIKE EVERY OTHER ACCESSOR: an accessor's output is
             # caller-supplied text by contract, whatever today's caller hands it.
-            tail_text = _mark(one_line(trailing(row)))
+            tail_text = escape(one_line(trailing(row)))
             if tail_text:
                 line += f" {tail_text}"
         out.append(line.lstrip() if not head else line)

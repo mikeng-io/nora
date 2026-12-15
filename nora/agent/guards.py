@@ -92,9 +92,6 @@ class _NoDeliveredObserver:
         return None
 
 
-
-
-
 class Deliverer:
     """Audit before sending. Count failed attempts to bound retries. Share the guard's message cap
     because its check runs first and mismatched caps silently enforce the smaller limit."""
@@ -143,10 +140,8 @@ class Deliverer:
         self._composer = composer
         # A fresh carrier prevents links crossing turns.
         self._links = links if links is not None else LinkCarry()
-        # Hold cooldown replies after guards and before audit so a deliberate hold still counts as a
-        # send call.
+        # A publisher can hold a guarded send before audit or wire delivery.
         self._send_permitted = send_permitted
-        # Retain only guarded text so the shadow can show what a held send would have delivered.
         self._held_texts: list[str] = []
         self._attempts = 0
         # Count entries separately because guard refusals never reach the platform attempt latch.
@@ -173,9 +168,7 @@ class Deliverer:
 
     @property
     def held_texts(self) -> tuple[str, ...]:
-        """Every message the participation cooldown HELD this turn (the
-        shadow-mode seam), in order. Read-only like `sent_texts`; empty on every
-        path that has no cooldown."""
+        """Messages held for the calling publisher, in order."""
         return tuple(self._held_texts)
 
     @property
@@ -258,7 +251,7 @@ class Deliverer:
         if not (await self._send_permitted() if callable(self._send_permitted)
                 else self._send_permitted):
             self._held_texts.append(emoji)
-            self._last_outcome = "cooldown_held"
+            self._last_outcome = "held"
             return False
         self._attempts += 1
         ok = False
@@ -414,13 +407,11 @@ class Deliverer:
         if not (await self._send_permitted() if callable(self._send_permitted)
                 else self._send_permitted):
             log.info(
-                "send held by the participation cooldown (tag=%s, %d chars)",
+                "send held for publication (tag=%s, %d chars)",
                 self._tag_id, len(styled.text),
             )
-            # Retained for the shadow mirror ("what she WOULD have said") after
-            # every guard above has passed on the text.
             self._held_texts.append(styled.text)
-            self._last_outcome = "cooldown_held"
+            self._last_outcome = "held"
             return False
 
         self._attempts += 1
@@ -686,7 +677,6 @@ class ReplyGuard(HookProvider):
         self, *, conversation_id: str, budgets: Mapping[str, int],
         terminal: Collection[str], deliverer=None, metrics: Metrics,
         forced_first_tool: str | None = None,
-        lookups: Collection[str] | None = None,
         param_names: Mapping[str, frozenset[str]] | None = None,
     ) -> None:
         self._conversation_id = conversation_id
@@ -694,12 +684,6 @@ class ReplyGuard(HookProvider):
         self._terminal = frozenset(terminal)
         self._deliverer = deliverer
         self._metrics = metrics
-        # None disables this rule on tags because a direct question merits an answer even when a
-        # lookup fails. An empty set enables a rule that cannot fire.
-        self._lookups = frozenset(lookups) if lookups is not None else None
-        # Distinguish no lookup from lookups that ran but found no evidence.
-        self._lookups_made = 0
-        self._lookups_found = 0
         # Share reservation semantics with Dreamer so parallel calls count immediately.
         self._ledger = CallLedger({
             **self._budgets,
@@ -834,20 +818,6 @@ class ReplyGuard(HookProvider):
                            "again. If you still need something, use one of the "
                            "other tools; otherwise finish your turn.",
                 )
-            # Veto empty or unavailable lookup reports in unsolicited turns because they lack
-            # grounding. Direct questions still deserve an answer.
-            if (self._lookups is not None and self._lookups_made > 0
-                    and self._lookups_found == 0):
-                return self._veto(
-                    "R-97",
-                    f"You looked {self._lookups_made} time(s) this turn and "
-                    "every one came back empty, so you hold nothing this room "
-                    "does not. Nobody called you here — taking the floor to "
-                    "report that you found nothing is not something the room "
-                    "can use. Either look somewhere that would actually have "
-                    "it, or say nothing and end your turn: silence is the "
-                    "complete answer here.",
-                )
 
         return None
 
@@ -968,14 +938,6 @@ class ReplyGuard(HookProvider):
             if getattr(event, "cancel_message", None) is not None:
                 return
             self.record(key)
-            # Only completed lookups count, and successful evidence lasts through the turn.
-            local_transcript = name == "transcript_read" and (
-                tool_use.get("input") or {}
-            ).get("room") is None
-            if self._lookups is not None and name in self._lookups and not local_transcript:
-                self._lookups_made += 1
-                if _unwrap_tool_status(getattr(event, "result", None)) == "ok":
-                    self._lookups_found += 1
             if name not in self._terminal:
                 return
             if name == "message_send":

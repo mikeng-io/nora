@@ -27,7 +27,7 @@ def test_config_example_exists_and_parses():
         "search", "online", "weather", "preview", "heartbeat",
         "speech", "social",
         "lessons", "judge", "standing", "music", "image_gen", "video_gen",
-        "engagement", "participation", "proactive", "reaction",
+        "engagement", "proactive", "reaction",
         "doctrine", "dreamer", "cognition", "subagent", "assess", "lineage",
         "documents", "external_files", "google", "google_cloud",
         "identity_file", "policy_file",
@@ -161,13 +161,9 @@ _MAY_DIFFER = {
     # image_gen.enabled is the LIVE operator decision; the template stays the ships-OFF
     # default (DEC-43 posture) so a fresh deployment is inert by default.
     "image_gen.enabled",
-    # The LIVE operator's ON/OFF decisions: obs error reporting,
-    # online/participation/whatsapp/tts are all enabled in the deployment
-    # while the template ships every one OFF (DEC-43 posture: a copied config must never
-    # start speaking, reporting or participating on its own). Same class as
-    # image_gen.enabled above.
+    # Existing deployments can enable services that a fresh install leaves off.
     "obs.errors.enabled",
-    "obs.errors.environment", "online.enabled", "participation.enabled",
+    "obs.errors.environment", "online.enabled",
     "platforms.whatsapp.enabled", "speech.tts.enabled",
     # Voice tuning is the LIVE operator's ear; the template ships vendor defaults so a
     # copied config sounds neutral, the same DEC-43 posture as speech.tts.enabled above.
@@ -293,14 +289,8 @@ _MAY_DIFFER = {
 # that assertion. The template argues the case for `false` in prose instead.
 _MAY_BE_ABSENT = {"store.prune_enabled"}
 
-# The shadow-review keys carry REAL Discord coordinates (the guild/channel
-# pair the operator watches) and the online probe's timeout is deployment
-# tuning — neither belongs in a template a fresh install copies; the
-# existence of the knobs is documented in the template prose instead.
-_MAY_BE_ABSENT |= {
-    "online.timeout_seconds",
-    "participation.shadow_channel", "participation.shadow_platform",
-    }
+# Online probe timing is deployment-specific.
+_MAY_BE_ABSENT.add("online.timeout_seconds")
 
 
 def test_config_example_declares_every_key_the_deployment_sets():

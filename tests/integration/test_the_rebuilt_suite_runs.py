@@ -1,20 +1,4 @@
-"""End to end: a case in, a measurement out — with no model reachable.
-
-The reading that matters here is the NEGATIVE one. A run that reached no model
-must say so FIRST and must not print a clean bar: an unreachable provider
-producing `PASS` is the exact substitution this layer exists to prevent.
-
-One case in three DOES grade without a model, and that is a property rather
-than a leak: an untagged, unmentioning line is refused by ingest before any
-model call, so "she did not answer" is a complete and correct reading. The
-gate and the participation turn cannot say that, and both come back as ERROR.
-Two different answers from one runner, each right for its own reason, is what
-the fail-closed rule buys.
-
-Every case here is driven the ONE way: a moment in a seeded source
-(`tests/sandbox_fixtures.seed_source`), reconstructed into a sandbox of the
-case's own by `evals.backbone._drive`, graded by `MeetsGrader`.
-"""
+"""The offline runner must report an outage on a call and grade an unaddressed line as silent."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -34,7 +18,7 @@ from evals.backbone import (
     state_of,
 )
 from nora.subject import Knowledge, NoteSeed
-from tests.sandbox_fixtures import ROOM, embed_graph_source, offline_drive, seed_source
+from tests.sandbox_fixtures import embed_graph_source, offline_drive, seed_source
 
 _NO_PROVIDER = {"llm.base_url": "http://127.0.0.1:9/v1"}
 
@@ -64,32 +48,12 @@ _HISTORY = Knowledge(
 )
 
 
-def _policy(*, proactive: bool, home_room_here: bool) -> str:
-    """The room's own entry, in a unit of its own, plus a SECOND unit whose
-    room is the home room — the shape that ships (`policy.toml` names three
-    units), and the only shape that makes `no_home_room` reachable: with no
-    home room anywhere the adaptor is not built and a different guard fires."""
-    here = (
-        'default = "deny"\n'
-        f'[[conversations]]\nplatform = "{ROOM[0]}"\nid = "{ROOM[1]}"\n'
-        f'label = "{ROOM[1]}"\npersons = "*"\nunit = "nora"\n'
-        + ("proactive = true\n" if proactive else "")
-        + ("home_room = true\n" if home_room_here else "")
-    )
-    elsewhere = (
-        '[[conversations]]\nplatform = "signal"\nid = "elsewhere"\n'
-        'label = "elsewhere"\npersons = "*"\nunit = "somewhere-else"\n'
-        'proactive = true\nhome_room = true\n'
-    )
-    return here + elsewhere
-
-
 async def _graded(
     *, entry: str, expect: str, clean_pg_url: str, pg_template: str, tmp_path: Any,
-    policy: str = "", input: str = "", metadata: dict[str, Any] | None = None,
+    input: str, metadata: dict[str, Any] | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     source = await seed_source(
-        clean_pg_url, tmp_path, _HISTORY, template=pg_template, policy=policy,
+        clean_pg_url, tmp_path, _HISTORY, template=pg_template,
     )
     case = Case(
         name=f"probe/{entry}", input=input,
@@ -115,36 +79,21 @@ async def _graded(
 async def test_a_run_with_no_model_reports_error_not_a_verdict(
     clean_pg_url, pg_template, tmp_path, monkeypatch,
 ) -> None:
-    """The two that need a model: ERROR, and therefore ungradable. Not FAIL —
-    the grader returns the third answer rather than scoring an un-run case.
-    The one that does not: graded, and graded RIGHT — ingest refused an
-    untagged line, so no turn ran, so nothing was counted as silence."""
+    """The model outage affects only the addressed message."""
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
-    for entry, expect, text, mention in (
-        ("participation", "silence", "when is the next Raft update?", False),
-        ("tag", "reply", "@nora when is the next Raft update?", True),
-    ):
-        out, state = await _graded(
-            entry=entry, expect=expect, clean_pg_url=clean_pg_url, pg_template=pg_template,
-            tmp_path=tmp_path / entry, input=text,
-            metadata={"mention": mention} if mention else None,
-        )
-        assert out.label == ERROR, f"{entry} produced {out.label} with no model: {out.reason}"
-        assert state["error"], entry
+    out, state = await _graded(
+        entry="tag", expect="reply", clean_pg_url=clean_pg_url, pg_template=pg_template,
+        tmp_path=tmp_path / "called", input="@nora when is the next Raft update?",
+        metadata={"mention": True},
+    )
+    assert out.label == ERROR
+    assert state["error"] and "could not obtain the subject" not in state["error"]
 
     out, state = await _graded(
         entry="tag", expect="silence", clean_pg_url=clean_pg_url, pg_template=pg_template,
         tmp_path=tmp_path / "tag", input="anyway what time is lunch",
     )
     assert out.label == PASS, f"an untagged line engaged her or errored: {out.reason} {state}"
-
-
-
-
-
-
-
-
 
 
 @pytest.mark.asyncio

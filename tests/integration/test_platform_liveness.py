@@ -209,7 +209,7 @@ async def test_a_degraded_platform_hears_and_sends_nothing_until_promoted(
     store = SqlBridgeStore(engine)
     async with engine.begin() as conn:
         await conn.execute(sa.insert(BRIDGE_WORK).values(
-            kind="participation", ordinal=0, platform="telegram", account_key="a",
+            kind="stimulus", ordinal=0, platform="telegram", account_key="a",
             conversation_id="g/1", payload={}))
     runner = WorkRunner(store=store, redis=None, ingest=None, engagement=None,
                         slots=None, db_locks=DbSpeakingLocks(store), adapters={},
@@ -218,13 +218,13 @@ async def test_a_degraded_platform_hears_and_sends_nothing_until_promoted(
         await _settle()
         assert fake.listen_calls == 0
         assert redis.calls == [], "no XAUTOCLAIM, no XREADGROUP while degraded"
-        assert await runner._claim_next(frozenset({"participation"})) is None
+        assert await runner._claim_next(frozenset({"stimulus"})) is None
 
         await registry.recover("telegram", sleep=_no_wait)
         await _settle()
         assert fake.listen_calls == 1
         assert redis.calls, "the reader made its first stream call once live"
-        work = await runner._claim_next(frozenset({"participation"}))
+        work = await runner._claim_next(frozenset({"stimulus"}))
         assert work is not None and work.platform == "telegram"
     finally:
         listen.cancel()
@@ -251,10 +251,6 @@ class _Addressed:
         return []
 
 
-
-
-
-
 class _FakeTime:
     """Records every backoff sleep and every attempt bound; a hung attempt is
     abandoned at its bound on THIS clock, not the event loop's."""
@@ -279,8 +275,6 @@ class _FakeTime:
             self.now += timeout
             raise TimeoutError
         return task.result()
-
-
 
 
 async def test_platform_state_gauge_is_one_hot_and_follows_promotion():

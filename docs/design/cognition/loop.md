@@ -9,7 +9,7 @@ owns:
   - leftovers: "what an engagement pass leaves besides its reply's promises and the intention it delivered: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on; code carries them to the reflection loop in one stimulus, urgent only when a pass nobody called ended on something it could not hold"
   - tag: "a message that addresses Nora by mention, reply or trigger text and opens one called pass"
   - turn: "one engagement pass from admission to reply, made of several model calls that each re-send every retained tool result"
-  - ambient: "a message in a room where Nora is not addressed: recorded as an item, offered to an ambient pass only when room policy admits it, never owed a reply"
+  - ambient: "an unaddressed message in a room with the ambient grant, recorded as an item for reflection without opening an engagement pass"
   - proactive: "acting when nobody asked: a pass started when Nora's own intention is due or its watched condition holds, which re-judges the room and delivers or stays silent"
   - subconscious / conscious: "the operator's words for the reflection loop, which runs underneath, and the engagement loop, which speaks"
 area: cognition
@@ -126,7 +126,6 @@ pass's input**; everything after the input is the same run.
 | pass | loop | trigger source | input it digests | entry point | delivers |
 |---|---|---|---|---|---|
 | **called** | engagement | a person addresses Nora: a tag, mention or reply | the message and what it quotes | tag pipeline | yes; a reply is owed |
-| **ambient** | engagement | a person's conversation, Nora not addressed, admitted as an offer | the room's recent window | fire path | yes; never owed, silence by default |
 | **proactive** | engagement | Nora's own intention: its time is due or its watched condition holds — a reminder, a gathering, a finished job's result, a relay | the due intention, what it rests on and serves, and why it is due now | fire path | yes; may stay silent |
 | **wake** | reflection | stimuli the wake evaluator claims | everything waiting in the unit, whichever room it came from or none | Dreamer runtime | never |
 | **review** | reflection | a schedule | the rows due for verification and grading | verifier, judge | never |
@@ -175,9 +174,8 @@ through the graph, and each kind of write has one writer:
   A called pass's leftovers stay ordinary: the message that called Nora is
   already urgent, so a prompt wake is usually near, and when that wake claimed
   the message earlier or left the leftovers over its bound, they ride the next
-  one. The stimulus is urgent only when the pass was not called (ambient or
-  proactive) and ended on something Nora tried to hold and could not: a veto,
-  a timeout or a refused commit.
+  one. The stimulus is urgent only when a proactive pass ended on something
+  Nora tried to hold and could not, such as a veto, a timeout or a refused commit.
 - **The reflection loop re-judges** rather than appending: a wake reads the
   pass's items with the unit's open intentions, including what the pass
   itself committed, and keeps, revises or drops each one they touch.
@@ -210,11 +208,10 @@ tools. The leftovers stimulus brings the reflection loop to the pass at its
 next eligible wake, under its ordinary brakes, and promptly when a pass nobody
 called ended on what it could not hold.
 
-Admission is code: a call is admitted deterministically; an ambient offer is
-admitted by room policy and may never suppress a call; a proactive pass is
-admitted when its intention is due; a wake is admitted by the wake evaluator
-with no model call. A failed admission produces no pass and no fallback. The
-ambient pass retains its right to silence.
+Code admits a call deterministically, a proactive pass when its intention is
+due, and a wake through the wake evaluator. Failed admission opens no pass.
+In a room with the ambient grant, ingest records an unaddressed message as
+an item and passes it to reflection. It never opens an engagement pass.
 
 ## Open loops
 

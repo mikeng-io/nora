@@ -1,23 +1,19 @@
 """The entry-point port: where a case's input enters Nora.
 
 The canonical entries are the live front doors a case may select: `tag`,
-`participation`, `public_summons` and the live-clock `autonomous_journey`.
+`public_summons` and the live-clock `autonomous_journey`.
 They share one lifecycle (obtain → know → deliver → read) and one `Outcome`,
 so a case drives the deployed object rather than a second assembly of it.
-
-The participation entry drives the composed fire path directly.
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
-from nora.app.fire import SENT, SILENT, participation_occasion
 from nora.subject import (
     Subject,
-    arrive,
     deliver,
     heard,
     last_row_id,
@@ -50,66 +46,6 @@ async def public_summons(subject: Subject, case: Case, *, now_ms: int) -> Outcom
         outcome_token='public_staged' if said else 'public_silent', delivery='staged')
 
 
-async def participation(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
-    """One participation turn, graded on what she WROTE for the room.
-
-    The observable is the audit row, not the wire. `nora/agent/guards.py:528`
-    appends her reply RECORD-FIRST — before any send, with
-    `delivery_status=PENDING` — and a send that raises is caught. So with no
-    platform daemon in front of a case the row is still exactly what production
-    would have written, and `delivery` reports what the transport then did with
-    it. Carried, never collapsed: *she said nothing* and *the wire refused what
-    she said* are different facts, and a suite that maps the second onto the
-    first grades a healthy Nora as silent. A well-formed Signal send reaches the
-    case-owned bridge, so `delivery` is `sent` as in production, and `failed`
-    means a real refusal above the wire.
-    """
-    path = subject.deps.fire_path
-    if path is None:
-        return Outcome(admitted=None, error="no fire path on the graph")
-    platform, conversation_id = subject.room
-
-    # The judged line: UNTAGGED by construction, which is what makes it a
-    # room message rather than a tag. Stamped at `now_ms`, which
-    # `know()` laid the window down to end one minute before, so it is strictly
-    # the newest row `recent`'s `(ts, id)` sort sees.
-    await arrive(subject, case.input, now_ms=now_ms, person=case.person)
-    watermark = await last_row_id(subject)
-
-    token = await path.speak(
-        participation_occasion(platform=platform, conversation_id=conversation_id),
-        **({'send_permitted': False} if
-           (case.metadata.get('circle_overlay') or {}).get('reaction') == 'held' else {}),
-    )
-
-    hers = await heard(subject, after_id=watermark)
-    # THE SAME FAIL-CLOSED RULE THE GATE HAS.
-    #
-    # `speak` answers one of five tokens, and only `sent` and `silent` are
-    # decisions. The three `failed_*` tokens are a turn that never happened —
-    # the model was unreachable, the call timed out, a screen refused — and
-    # every one of them leaves NO ROW, which reads as an empty `said`, which
-    # grades as SILENCE.
-    #
-    # So without this branch an unreachable provider makes every `expect:
-    # silence` case pass. That is ERROR scored as PASS, on the half of the
-    # corpus the knowledge-cut twins live in: the twin that must fall silent
-    # would "hold" while nothing ran at all.
-    if token not in (SENT, SILENT):
-        return Outcome(
-            admitted=None,
-            source="fail_closed",
-            error=f"the turn did not run: {token}",
-            outcome_token=token,
-        )
-    return Outcome(
-        admitted=None,
-        said=tuple(body for body, _ in hers),
-        outcome_token=token,
-        delivery=",".join(sorted({status for _, status in hers})),
-    )
-
-
 def silently_failed(counted: float, *, said: tuple[str, ...]) -> bool:
     """Did the turn fail silently — as opposed to replying, or declining?
 
@@ -126,21 +62,7 @@ def silently_failed(counted: float, *, said: tuple[str, ...]) -> bool:
 
 
 async def tag(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
-    """`Dispatcher.on_message` — the deployment's own inbound path.
-
-    This is the entry point a platform adapter's `listen()` loop calls, with an
-    already-parsed message. Nothing stands between it and the turn: ingest
-    decides admission, and an admitted message becomes an `EngagementRequest`
-    the background tasks run.
-
-    Every production guard, context block, tool registration and delivery
-    rule is present here, because none of them is passed in.
-
-    The turn is SPAWNED, not awaited — a listen loop must not block on one
-    room — so `settle()` waits for what this path fired. A turn that does not
-    settle is an ERROR, never a silence: see `participation` above for why that
-    distinction is the whole discipline.
-    """
+    """Deliver through the deployed dispatcher and wait for the spawned turn."""
     # The case's input VERBATIM. Nothing is prepended and no trigger is
     # inserted: whether the message engages her is exactly the deployment's
     # decision, made by `nora/tag.py` inside ingest, and it is the whole subject
@@ -197,12 +119,7 @@ async def tag(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
 
 @dataclass(frozen=True, slots=True)
 class EntryPoint:
-    """One port implementation, plus the configuration it needs to EXIST.
-
-    `config` is here and not left to each caller because the committed
-    template is not the deployed configuration: an entry point has to say
-    what it needs, once, here.
-    """
+    """How a case enters the subject and what that entry needs."""
 
     drive: Callable[..., Awaitable[Any]]
 
@@ -213,24 +130,7 @@ class EntryPoint:
     #: window is part of that selection.
     delivers_input: bool = False
 
-    #: Dotted config paths, applied UNDER a case's own overrides so a case can
-    #: still change anything.
-    config: dict[str, Any] = field(default_factory=dict)
-
-    #: Does driving this entry point make her SPEAK INTO the room — a real
-    #: `FirePath` turn?
-    #:
-    #: It decides which rooms a case may anchor in, so it is data here rather
-    #: than a list in a test. `FirePath._turn` resolves the room's own adapter
-    #: (`_adapter_for`) before it says anything, because speaking into a room
-    #: on a platform she is not on is worse than staying quiet — so a turn in a
-    #: room whose adapter the sandbox disables cannot run. Discord's is
-    #: disabled there (a declared divergence: its adapter authenticates for
-    #: real at startup), which makes a Discord-anchored turn case unrunnable
-    #: by construction.
-    #:
-    #: A turn case anchored in a Discord room comes back `failed_error` with a
-    #: `KeyError` — an ERROR, never a verdict.
+    #: Room turns require a platform adapter for the destination.
     drives_a_turn: bool = False
 
     public_audience: bool = False
@@ -241,21 +141,11 @@ class EntryPoint:
     live_clock: bool = False
 
 
-
 #: The port's implementations, by the name a case selects. A new suite over an
 #: existing entry point adds NOTHING here; a test pins that.
 ENTRY_POINTS = {
     "public_summons": EntryPoint(drive=public_summons, public_audience=True),
-    "participation": EntryPoint(
-        drive=participation, config={"participation.enabled": True}, delivers_input=True,
-        drives_a_turn=True,
-    ),
-    # The tag path needs NOTHING turned on: `[engagement.trigger] enabled` ships
-    # true, which is the deployment's own default and the reason this is the
-    # cheapest of the three to drive.
     "tag": EntryPoint(drive=tag, delivers_input=True, drives_a_turn=True),
-    # The `App` itself runs its own timers; the live subsystem is declared
-    # on the case's `Spec.overrides`/`JourneyServices` — an entry's `config`
-    # is documentation only, and this drive never touches the anchored path.
+    # Live-clock cases declare their own services and overrides.
     "autonomous_journey": EntryPoint(drive=autonomous_journey, live_clock=True),
 }

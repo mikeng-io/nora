@@ -170,10 +170,10 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_silent_failures_total",
         "Failures kept silent from the group, by reason and by which path was speaking "
-        "(audience=\"tag\" | \"heartbeat\" | \"participation\" | \"proactive\" — a kind=proactive "
+        "(audience=\"tag\" | \"heartbeat\" | \"proactive\" — a kind=proactive "
         "row's act turn, docs/design/cognition/loop.md — | \"summons\" — a public "
         "Instagram summons, whose reply is held and published by its own flush, never a room "
-        "adapter — | \"participation-shadow\" — an operator review post — | "
+        "adapter — | "
         "\"one-time-code\" — a fixed sign-in message).",
         # Split shared delivery failures by audience to keep each alert's numerator
         # aligned with its traffic.
@@ -475,10 +475,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "Every admitted tag, by how the turn ended (see TagTrace.VALID_OUTCOMES "
         "plus \"unattributed\"), and by audience. recovered vs message_send is "
         "DEC-93's tell: a rising recovered share means the route is not "
-        "honouring tool_choice=required. `audience` was added before the "
-        "participation occasion shipped (docs/design/cognition/loop.md): the "
-        "series named only tag turns when it was created, and a participation "
-        "outcome landing here unlabelled would be indistinguishable from one.",
+        "honouring tool_choice=required.",
         ("outcome", "audience"),
     ),
     # Track explicit location trust overrides independently of disclosure denials. The boot
@@ -855,22 +852,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "named for where the bound is APPLIED (`store.method`), never for the "
         "caller; the vocabulary is `nora.domain.bounds.BoundSite`.",
         ("site",),
-    ),
-    # A voluntary decline is a healthy participation outcome and must stay outside the
-    # required-delivery failure budget.
-    _CounterSpec(
-        "nora_participation_silence_total",
-        "Participation determinations that concluded 'say nothing' (the "
-        "healthy default — docs/design/cognition/loop.md), by platform. "
-        "Budget-cut turns are NOT here; those are silent failures.",
-        ("platform",),
-    ),
-    _CounterSpec(
-        "nora_participation_spoke_total",
-        "Participation determinations that concluded 'speak' and delivered, "
-        "by platform. Read against nora_participation_silence_total: the "
-        "ratio is how often the occasion finds grounded value.",
-        ("platform",),
     ),
     _CounterSpec(
         "nora_proactive_silence_total",

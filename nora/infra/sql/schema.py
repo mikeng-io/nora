@@ -2181,7 +2181,7 @@ def _in_list(values: tuple[str, ...]) -> str:
     return ", ".join(f"'{value}'" for value in values)
 
 
-# Share ambient decisions so deciders can account for one another's actions.
+# Share decisions across loops.
 DECISION_LOG = sa.Table(
     "decision_log",
     METADATA,
@@ -2200,14 +2200,15 @@ DECISION_LOG = sa.Table(
     _recorded_at(),
     # Enforce both vocabularies even for writes that bypass domain validation.
     sa.CheckConstraint(
-        f"writer in ({_in_list(WRITERS)})",
+        # Preserve the database vocabulary for historical rows.
+        f"writer in ({_in_list(('participation', *WRITERS))})",
         name="decision_log_writer_is_known_check",
     ),
     sa.CheckConstraint(
         f"verdict in ({_in_list(VERDICTS)})",
         name="decision_log_verdict_is_known_check",
     ),
-    # Bound reasons at storage because up to 20 can share a participation prompt.
+    # The prompt can carry up to 20 reasons.
     sa.CheckConstraint(
         f"length(reason) <= {REASON_MAX_CHARS}",
         name="decision_log_reason_fits_the_block_check",
@@ -4375,8 +4376,7 @@ sa.Index("idx_bridge_event_stream", BRIDGE_EVENT.c.stream, BRIDGE_EVENT.c.stream
 BRIDGE_WORK = sa.Table(
     "bridge_work", METADATA,
     sa.Column("id", sa.BigInteger, sa.Identity(always=False), primary_key=True),
-    # NULL for room-scoped obligations not born of one event (participation
-    # window evaluation); event-scoped kinds always carry it.
+    # Event-scoped work always carries its source event.
     sa.Column("event_id", sa.Text, sa.ForeignKey("bridge_event.id")),
     sa.Column("kind", sa.Text, nullable=False),
     sa.Column("ordinal", sa.Integer, nullable=False),

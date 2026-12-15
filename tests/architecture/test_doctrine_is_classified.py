@@ -110,7 +110,7 @@ def test_a_deleted_classification_entry_fails(tmp_path: Path):
             "This occasion grants no new write or coordination authority.",
             "This occasion grants no new write or coordination authority."
             " Never speak unless tagged.",
-            r"rooms/conduct\.md § When nobody called you: "
+            r"rooms/conduct\.md § When work comes due: "
             r"the part starting .* changed since",
         ),
     ],
@@ -326,14 +326,10 @@ def test_the_classification_table_lists_every_classified_section():
 def test_silence_md_is_dissolved():
     """The operator's ruling: what a turn IS belongs
     with the turn, so silence.md goes. Its law line lives in rooms/constraints.md,
-    the right to stay silent in `ParticipationHeader` and `ProactiveHeader` (the
-    base rate in the proactive one only)."""
+    the right to stay silent in `ProactiveHeader`."""
     assert not (DOCTRINE_DIR / "rooms" / "silence.md").exists()
     text = {r.file: "" for r in _rules()}
     for r in _rules():
         text[r.file] += " ".join(r.text.split()) + " "
     assert "When someone calls you directly, answer" in text["rooms/constraints.md"]
-    # silence.md's «you do not speak again into the space after your own reply»
-    # is NOT in conduct.md: read there, on every turn, it costs the
-    # participation windows that should speak.
     assert "speak again into the space after your own reply" not in text["rooms/conduct.md"]

@@ -425,13 +425,7 @@ async def test_a_turn_with_no_opportunity_moves_no_write_counter():
 
 @pytest.mark.parametrize("path", list(SPEAKING_AUDIENCES))
 async def test_every_speaking_audience_is_a_path_this_watch_accepts(path: str):
-    """`heartbeat` and `proactive` reach `path` through `deliver.build`'s
-    `audience`, so `path` takes every declared audience value, not only
-    «tag / participation / dreamer:<adaptor>». A dashboard filtered off a shorter
-    list would drop the reminder path in silence.
-
-    Parametrized over the DECLARED set rather than a list written here, so a
-    fifth audience cannot arrive untested."""
+    """The watch accepts every audience that the delivery stage can pass."""
     store = _Store()
     watch = ReasoningStripWatch(path=path, store=store, metrics=Metrics())
     agent = _Agent([])

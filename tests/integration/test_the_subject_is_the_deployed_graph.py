@@ -441,7 +441,7 @@ async def test_actual_production_composition_retains_fire_bridge_and_cognition(
                  for platform in ("signal", "discord", "whatsapp", "instagram")
                  for key, value in (("enabled", True), ("mode", "bridge"))}
     overrides.update({f"{name}.enabled": True for name in (
-        "cognition", "heartbeat", "compute", "participation", "presence")})
+        "cognition", "heartbeat", "compute", "presence")})
     overrides["memory.index.embed"] = True
     now = datetime(2026, 1, 1, tzinfo=UTC)
     spec = SubjectSpec(database_url=clean_pg_url, workdir=tmp_path,
@@ -466,7 +466,7 @@ async def test_actual_production_composition_retains_fire_bridge_and_cognition(
         assert all(getattr(subject.cfg.platforms, p).mode == "bridge"
                    for p in subject.deps.registry.adapters)
         assert all(getattr(subject.cfg, name).enabled for name in (
-            "heartbeat", "compute", "participation", "presence"))
+            "heartbeat", "compute", "presence"))
         assert assert_no_egress(subject)["isolated"]
         assert not environment.denied
         # The control uses production's composition root directly. Compare

@@ -17,7 +17,7 @@ DOCTRINE_DIR = ROOT / "nora" / "doctrine"
 # minus the three instrument-only names) — the loader's own closed vocabulary
 # is the source; this tuple is asserted against it below rather than
 # hand-duplicated silently.
-_HER_AUDIENCES = frozenset({"tag", "heartbeat", "participation", "proactive"})
+_HER_AUDIENCES = frozenset({"tag", "heartbeat", "proactive"})
 _INSTRUMENT_AUDIENCES = frozenset({"reaction", "dreamer", "speech_format"})
 # The public surface: a turn of hers, but one strangers read. Its own set, so
 # `rooms/` can never draw from it.

@@ -185,16 +185,6 @@ def test_affected_target_renders_links_before_its_text_cap():
     assert deleted.text is None and deleted.was is None
 
 
-def test_the_operator_review_channel_keeps_the_link_clickable():
-    """`markup=False` is the operator's Discord review channel, not a prompt:
-    the link stays as posted there, and only there."""
-    out = render_rows(
-        [_row()], style=RowStyle(), speaker=lambda r: "A", body=lambda r: r.body,
-        markup=False,
-    )
-    assert URL in out
-
-
 #: Hand-built prompt text and tool results, by (module, function): each must
 #: call `render_file_links` (or the tools' `_file_handles` wrapper) INSIDE
 #: that function, because it builds text without `render_elements`.

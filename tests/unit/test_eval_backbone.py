@@ -142,9 +142,9 @@ async def test_drive_captures_a_real_prefill_span_emitted_during_the_drive(monke
         return Outcome(admitted=None, said=("hi",))
 
     monkeypatch.setitem(
-        ENTRY_POINTS, "participation", EntryPoint(drive=fake_drive, delivers_input=True),
+        ENTRY_POINTS, "tag", EntryPoint(drive=fake_drive, delivers_input=True),
     )
-    result = await backbone._drive(_case("prefill-probe"), _spec("participation"))
+    result = await backbone._drive(_case("prefill-probe"), _spec("tag"))
 
     data = EvaluationData(input="x", actual_environment_state=result["environment_state"])
     assert state_of(data, NORA_BLOCKS_EMPTY) == "notes,standing"
@@ -602,7 +602,7 @@ def test_meets_grader_either_needs_something_to_have_happened():
     assert out.label == ERROR, "either says both ANSWERS are acceptable, not that silence is"
 
 def test_meets_grader_either_passes_a_turn_that_decided_on_silence():
-    """A participation turn that ran and deliberately declined the floor is one
+    """A turn that ran and deliberately stayed silent is one
     of `either`'s answers; a turn that never ran is not."""
     out = meets_grader.evaluate(_meets_data(expect="either", admitted=True))[0]
     assert out.label == PASS
@@ -620,28 +620,6 @@ def test_meets_grader_a_judge_review_is_error_not_a_verdict():
 def test_meets_grader_an_error_is_error_regardless_of_expect():
     out = meets_grader.evaluate(_meets_data(expect="reply", said=1, error="boom"))[0]
     assert out.label == ERROR
-
-async def test_circle_hold_enters_real_participation_send_permission(monkeypatch):
-    from evals.rebuilt import entry
-    from evals.rebuilt.domain import Case as NoraCase
-    calls = []
-    async def arrive(*args, **kwargs): pass
-    async def watermark(*args): return 7
-    async def heard(*args, **kwargs): return ()
-    async def speak(occasion, **kwargs):
-        calls.append(kwargs)
-        return 'silent'
-    monkeypatch.setattr(entry, 'arrive', arrive)
-    monkeypatch.setattr(entry, 'last_row_id', watermark)
-    monkeypatch.setattr(entry, 'heard', heard)
-    subject = SimpleNamespace(room=('signal', 'generated-room'),
-        deps=SimpleNamespace(fire_path=SimpleNamespace(speak=speak)))
-    for overlay in ({'reaction': 'held'}, {}):
-        case = NoraCase(name='generated', entry='participation', expect='silence', input='Thanks',
-            metadata={'circle_overlay': overlay})
-        outcome = await entry.participation(subject, case, now_ms=1234)
-        assert outcome.error is None and outcome.outcome_token == 'silent'  # noqa: S105
-    assert calls == [{'send_permitted': False}, {}]
 
 def test_an_abandoned_drives_env_cannot_hold_the_guard_past_the_budget(
         monkeypatch: pytest.MonkeyPatch) -> None:

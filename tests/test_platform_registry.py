@@ -564,7 +564,7 @@ async def _inbound_rig(registry, database_url):
     async with engine.begin() as conn:
         for platform in ("telegram", "sibling"):  # telegram's row is older
             await conn.execute(sa.insert(BRIDGE_WORK).values(
-                kind="participation", ordinal=0, platform=platform,
+                kind="stimulus", ordinal=0, platform=platform,
                 account_key="a", conversation_id="g", payload={}))
     runner = WorkRunner(store=store, redis=None, ingest=None, engagement=None,
                         slots=None, db_locks=DbSpeakingLocks(store), adapters={},
@@ -649,7 +649,7 @@ async def test_a_new_platform_needs_only_a_table_entry(aiohttp_client, clean_pg_
     # Its stream reader makes no stream call, and the work runner claims the
     # live sibling's row first and never the OLDER degraded row (real SQL).
     redis, reader, runner, engine = await _inbound_rig(registry, clean_pg_url)
-    lane = frozenset({"participation"})
+    lane = frozenset({"stimulus"})
     for _ in range(5):
         await asyncio.sleep(0)
     assert fake.listen_calls == 0 and fake.sent == [] and redis.calls == []

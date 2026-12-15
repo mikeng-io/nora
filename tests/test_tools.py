@@ -1607,13 +1607,7 @@ async def test_parking_search_unavailable_without_route_source(wiring):
     assert out["status"] == "unavailable"
 
 
-# ---- a HOLD is not a REFUSAL ------------------------------------------------
-#
-# `Deliverer.deliver` answers False both when a guard refuses a send and when
-# the participation cooldown or the shadow gate HOLDS one. Returned straight to
-# the model, that bool makes a held reply read as "it did not go", and the model
-# rewrites it shorter: extra model calls, and near-identical drafts on
-# `held_texts` that make the shadow review unreadable.
+# A held send and a refusal both return False but have different tool outcomes.
 
 
 def _held_tools(wiring):
@@ -1622,7 +1616,7 @@ def _held_tools(wiring):
     held = Deliverer(
         store=store, adapter=SinkSender(), target=TARGET, doctrine=doctrine,
         canary="C", tag_id="t-held", nora_sender_id="nora",
-        message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="participation",
+        message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="summons",
         metrics=Metrics(), send_permitted=False,
     )
     tools = build_tools(
