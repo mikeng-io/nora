@@ -441,6 +441,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'subject/saved_state.py': {
      'rewind_saved_state sa.delete METADATA.tables[table]': 1,
      'rewind_saved_state sa.delete ROW_HISTORY': 1,
+     '_prune_event_children sa.delete child': 1,
  },
  # The window replay hides recorded reminder deliveries from a disposable trial clone.
  'subject/window_hide.py': {
