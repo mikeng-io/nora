@@ -87,6 +87,7 @@ from nora.subject.sandbox_registration import (
 from nora.subject.sandbox_trial import verify_trial_cut
 from nora.subject.seed import seed_compute_job, seed_document
 from nora.subject.transport import held_states
+from nora.subject.window_mark import NOT_REPLAYED_KINDS
 from nora.subject.window_run import unit_room_scope
 from nora.subject.write_clock import prepare_trial_write_clock
 
@@ -130,6 +131,10 @@ class Trial:
     index_coverage: IndexCoverage | None = None
     #: Stimulus kinds omitted from window replay (never reported as PASS).
     not_replayed: tuple[str, ...] = ()
+
+
+def _declared_not_replayed(case: Case) -> tuple[str, ...]:
+    return NOT_REPLAYED_KINDS if any(s.window is not None for s in case.stimuli) else ()
 
 
 def _judge_unavailable(judged: tuple[JudgeResult, ...]) -> str | None:
@@ -352,6 +357,9 @@ class Runner:
 
     async def prepare_moments(self, case: Case) -> None:
         """Prepare a plan's templates before opening any trial evidence."""
+        if self.saved_database is None and any(s.window is not None for s in case.stimuli):
+            self._preparation_error = EvidenceError("window stimuli require a saved database")
+            return
         if self.saved_database is not None:
             try:
                 await verify_saved_database_revision(self.source_url, self.saved_database)
@@ -393,11 +401,12 @@ class Runner:
 
         After an unavailable judge, no trial of its case starts: each is UNKNOWN.
         """
+        declared_skipped = _declared_not_replayed(case)
         if (stopped := self._judge_stops.get(self._judge_scope)) is not None:
-            return Trial(UNKNOWN, unmeasured=stopped)
+            return Trial(UNKNOWN, unmeasured=stopped, not_replayed=declared_skipped)
         evidence = current()
         if evidence is None:
-            return Trial(ERROR, error="no evidence run is capturing")
+            return Trial(ERROR, error="no evidence run is capturing", not_replayed=declared_skipped)
         cursor = evidence.cursor()
         token = active_run_budget.set(self.budget)
         try:
@@ -435,7 +444,7 @@ class Runner:
                 if (trial.verdict != ERROR and trial.unmeasured is None
                         and media_gap(case, coverage)):
                     trial = replace(trial, verdict=UNKNOWN, unmeasured=MEDIA_INPUT_UNREACHABLE)
-                skipped = not_replayed_kinds(events)
+                skipped = tuple(dict.fromkeys((*declared_skipped, *not_replayed_kinds(events))))
                 trial = replace(trial, index_coverage=coverage, not_replayed=skipped)
                 result_payload: dict[str, Any] = {"verdict": trial.verdict, "error": trial.error}
                 if skipped:
@@ -447,6 +456,8 @@ class Runner:
             active_run_budget.reset(token)
 
     async def _restore(self, case: Case) -> Trial:
+        if self.saved_database is None and any(s.window is not None for s in case.stimuli):
+            raise EvidenceError("window stimuli require a saved database")
         if "computer" in case.requires and not is_eval_computer_scope(self.computer_scope or ""):
             raise EvidenceError("case requires a reserved eval computer scope")
         if case.seed is not None and case.counterfactual is None:
@@ -694,6 +705,8 @@ class Runner:
                 raise EvidenceError("invalid or backward semantic advance") from exc
             return None, Settled("settled", {"advanced_to": instant.isoformat()})
         if stimulus.window is not None:
+            if self.saved_database is None:
+                raise EvidenceError("window stimuli require a saved database")
             advance_fn = partial(_record_cadence_advance, clock, stimulus.id)
             return None, await run_window_stimulus(
                 case, driver, stimulus, index, graph, clock,

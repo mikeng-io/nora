@@ -235,3 +235,54 @@ async def test_saved_database_runs_window_stimulus_end_to_end(
         assert len(settled) == 1
         assert settled[0]["receipt"]["not_replayed"] == ["aggregate_crossing", "absence"]
         assert settled[0]["receipt"]["captures"]["fact_ref"] == model.original_claim
+
+
+async def test_window_without_saved_database_is_refused_and_early_errors_keep_not_replayed(
+    clean_pg_url, tmp_path,
+):
+    from types import SimpleNamespace
+
+    from evals.receipt import RecordedTrial, _trial_row
+
+    window_case = case((Stimulus(id="win", window=Window(duration=timedelta(minutes=5))),), ())
+
+    # CLI refuses a plan with any window stimulus and no --saved-database before templates.
+    class _StubOffline(OfflineRun):
+        async def preflight(self, args):
+            del args
+            return SimpleNamespace(trials=[("journeys_v2", window_case, 1)], plan=None)
+
+    with pytest.raises(ValueError, match="window stimuli require --saved-database"):
+        await _StubOffline().run(SimpleNamespace(
+            saved_database=None, keep_templates=False,
+            reuse_template=None, reuse_cut=None,
+        ))
+
+    # Runner without saved_database refuses in prepare_moments and run before touching templates,
+    # and the early ERROR Trial + receipt row still carry not_replayed.
+    model = GeneratedModel()
+    no_saved = _saved_runner(clean_pg_url, "unused", model, tmp_path)
+    no_saved.saved_database = None
+    await no_saved.prepare_moments(window_case)
+    assert no_saved._preparation_error is not None
+    assert "saved database" in str(no_saved._preparation_error)
+    assert no_saved._prepared_moments is None
+
+    with evidence_run(tmp_path / "early-error") as evidence:
+        errored = await no_saved.run(window_case)
+        events = read_events(evidence.path)
+    assert errored.verdict == ERROR
+    assert errored.error is not None and "saved database" in errored.error
+    assert errored.not_replayed == ("aggregate_crossing", "absence")
+    case_results = [row for row in events if row.get("kind") == "case_result"]
+    assert case_results[-1]["result"]["not_replayed"] == ["aggregate_crossing", "absence"]
+    row = _trial_row(RecordedTrial("win@1/1", "journeys_v2", window_case, errored))
+    assert row["not_replayed"] == ["aggregate_crossing", "absence"]
+
+    # Stopped-judge early return also keeps not_replayed on Trial and receipt.
+    no_saved.judge_scope("stopped-scope")
+    no_saved._judge_stops["stopped-scope"] = "judge_unavailable:timeout"
+    stopped = await no_saved.run(window_case)
+    assert stopped.not_replayed == ("aggregate_crossing", "absence")
+    stopped_row = _trial_row(RecordedTrial("win@1/2", "journeys_v2", window_case, stopped))
+    assert stopped_row["not_replayed"] == ["aggregate_crossing", "absence"]

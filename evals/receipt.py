@@ -18,6 +18,7 @@ from evals.plan import Plan, canonical_bytes, case_version
 from evals.receipt_integrity import receipt_content_id
 from evals.rollup import execution_error, unresolved_world_response
 from nora.subject.sandbox_index import COVERAGE_FLOOR
+from nora.subject.window_mark import NOT_REPLAYED_KINDS
 
 if TYPE_CHECKING:
     from evals.runner import Trial
@@ -190,8 +191,14 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
         }
     if trial.replays:
         row["replays"] = list(trial.replays)
-    if trial.not_replayed:
-        row["not_replayed"] = list(trial.not_replayed)
+    declared = (
+        NOT_REPLAYED_KINDS
+        if record.case is not None and any(s.window is not None for s in record.case.stimuli)
+        else ()
+    )
+    not_replayed = tuple(dict.fromkeys((*declared, *trial.not_replayed)))
+    if not_replayed:
+        row["not_replayed"] = list(not_replayed)
     return row
 
 

@@ -510,7 +510,7 @@ async def test_later_removal_and_dependency_do_not_leak_into_earlier_window_stim
     assert not any(s.kind in {"aggregate_crossing", "absence"} for s in raised)
     assert any(s.source == "social_item" and s.occurrence == "media_reading" for s in raised)
     assert any(s.source == "dispute" and s.kind == "new_item" for s in raised)
-    assert not any(s.kind == "dispute_dependency" for s in raised)
+    assert not any(s.kind == "dependency" for s in raised)
 
 
 def test_subject_analytics_scope_does_not_add_members_to_open_rooms() -> None:

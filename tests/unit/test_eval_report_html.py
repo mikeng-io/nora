@@ -172,6 +172,7 @@ def test_report_shows_missing_evidence_and_usage_without_turning_zero_into_a_gap
     assert "<th>input tokens</th><td>0</td>" in page
     assert "<th>date</th><td>not recorded</td>" in page
     assert "<th>trial elapsed (ms)</th><td>not recorded</td>" in page
+    assert "<th>not replayed</th>" not in page
     for label in ("Stimulus", "Tool calls", "Judges", "Errors"):
         assert f'<h4>{label}</h4><p class="not-recorded">not recorded</p>' in page
     assert "<h3>run-receipt-only</h3>" in page and TRY in page

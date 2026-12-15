@@ -215,6 +215,10 @@ class OfflineRun:
         ):
             raise ValueError("--saved-database cannot be combined with template options")
         prepared = await self.preflight(args)
+        if saved_database is None and any(
+            s.window is not None for _, case, _ in prepared.trials for s in case.stimuli
+        ):
+            raise ValueError("window stimuli require --saved-database")
         plan = prepared.plan
         directory = ReceiptDirectory(args.evidence_root)
         stack = AsyncExitStack()

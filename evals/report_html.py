@@ -482,7 +482,8 @@ def _try(trial: Row, events: list[Row]) -> str:
         + key_values([
             ("roll-up explanation", explanation),
             ("validity reason", trial.get("validity_reason")),
-            ("not replayed", ", ".join(trial.get("not_replayed") or []) or None),
+            *((("not replayed", ", ".join(trial.get("not_replayed") or [])),)
+              if trial.get("not_replayed") else ()),
             ("subject served models", ", ".join(trial.get("subject_served_models") or []) or None),
             *((key.replace("_", " "), usage.get(key)) for key in SPEND),
             ("external calls", usage.get("external_calls")),
