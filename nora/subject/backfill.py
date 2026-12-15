@@ -51,8 +51,8 @@ CARRIED = frozenset({
 _INPUTS = (MESSAGES, MEDIA_ITEM, MESSAGE_EDIT, MESSAGE_REACTION, MESSAGE_DELETE,
            PLATFORM_OBSERVATION, SOCIAL_ITEM, FETCHED_PAGES)
 _MAX_STEPS, _MAX_WAKES = 20_000, 5_000
-#: Her replies are already history: no participation, no proactive heartbeat.
-SUBJECT_OVERRIDES = {"participation.enabled": False, "heartbeat.enabled": False}
+#: Her replies are already history: no proactive heartbeat.
+SUBJECT_OVERRIDES = {"heartbeat.enabled": False}
 
 Grid = tuple[tuple[datetime, datetime], ...]
 

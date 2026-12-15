@@ -203,7 +203,7 @@ async def test_a_retry_owed_by_the_final_window_stops_resumably_without_closing_
 
 
 async def test_proactive_fire_never_runs(scenario, tmp_path):
-    assert SUBJECT_OVERRIDES == {"participation.enabled": False, "heartbeat.enabled": False}
+    assert SUBJECT_OVERRIDES == {"heartbeat.enabled": False}
     await _seed(scenario)
 
     class _Spy:
