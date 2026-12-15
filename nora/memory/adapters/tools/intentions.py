@@ -96,7 +96,9 @@ _REFUSALS = {
     "unsafe_page_reference": "Remove the unsafe page reference or use a shown public source.",
     "not_a_commit": "Use a commitment operation here and graph_propose for claims.",
     "lesson_not_about_nora": "Link the lesson to Nora with an inferred about relation.",
-    "thin_evidence": "Cite more settled verdicts from separate episodes or a person's correction.",
+    "thin_evidence": "A lesson needs three settled verdicts from separate episodes or a direct "
+        "correction. For one episode, record only what happened as a deduced fact, citing the "
+        "items that prove it together. Leave out advice.",
     "echo": "Cite evidence from outside Nora's own output.",
     "too_short": "State the concrete behavior the lesson changes and when to apply it.",
     "too_long": "Shorten the lesson to the behavior and when it applies.",
