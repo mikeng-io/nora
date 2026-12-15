@@ -1,6 +1,6 @@
-"""`whereis` and its R-21 fail-closed disclosure seam (DEC-54).
+"""`whereis` and its fail-closed disclosure seam.
 
-`test_whereis_refuses_to_disclose_outside_the_circle` proves R-31 through
+`test_whereis_refuses_to_disclose_outside_the_circle` proves the gate through
 the real `PresenceStore`: a room with an outsider receives a refusal.
 """
 
@@ -146,10 +146,8 @@ async def test_a_fix_past_the_record_edge_says_the_record_stopped(persons, store
 
 
 async def test_whereis_forces_a_live_refresh_before_reading(persons, store):
-    """DEC-67: `location_read` is asking WHERE they ARE. With a refresher wired it
-    pings for a fresh fix (which the collector writes) BEFORE the read, so the
-    answer is the live one — not the stale stored fix. The refresh is asked only
-    for the RESOLVED person, after disclosure passed."""
+    """`location_read` asks WHERE they ARE: with a refresher wired it pings for a fresh fix BEFORE the read, so the
+    answer is live, not stale. The refresh is asked only for the RESOLVED person, after disclosure passed."""
     await _record(store, person="miles_novak", ts=NOW - 20 * 60_000, address="Old Spot")
     refresher = _FakeRefresher(store, fresh_ts=NOW)      # writes a fresh fix on refresh
     w = _whereis(persons, store, members=(MILES, GRANT, NORA), refresher=refresher)
@@ -180,10 +178,8 @@ async def test_whereis_falls_back_to_the_stored_fix_when_the_refresh_fails(perso
 # these tests, not incidental.
 
 async def test_no_address_is_ever_geocoded_or_carried(persons, store):
-    """DEC-156: locate() NEVER
-    geocodes and NEVER carries an address — not Life360's own field, not an
-    on-demand lookup. The geocoder stays wired but untouched; the coordinate
-    is the fetch surface (`place_read` resolves it when asked)."""
+    """locate() NEVER geocodes and NEVER carries an address, Life360's own or looked up: the geocoder stays wired
+    but untouched, and the coordinate is the fetch surface (`place_read` resolves it when asked)."""
     await _record(store, person="miles_novak", ts=NOW - 5 * 60_000, address="Grand Century Place")
     geocoder = FakeReverseGeocoder("should never be returned")
     w = _whereis(persons, store, members=(MILES, GRANT, NORA), geocoder=geocoder)
@@ -282,17 +278,10 @@ async def test_a_location_trusted_room_discloses_outside_the_circle(persons, sto
 
 
 async def test_a_location_trusted_room_discloses_past_an_unmapped_account(persons, store):
-    """DEC-79: `location = true` relaxes the `view.unnamed > 0` refusal too, so
-    the room is one switch rather than two.
+    """`location = true` relaxes the `view.unnamed > 0` refusal too, so the room is one switch, not two.
 
-    A real group can permanently hold sealed-sender accounts (no phone number on
-    the wire, never spoken, so nothing to key identity.toml on). Refusing on
-    them would refuse EVERY `location_read` call in a room already marked
-    `location = true`. Trust that cannot be expressed is not a safety property,
-    it is a dead tool.
-
-    The same room as `test_whereis_refuses_when_the_room_holds_an_unmapped_account`
-    — that one keeps the strict default and must stay green beside this."""
+    A group can permanently hold sealed-sender accounts that cannot be keyed in identity.toml; refusing on them would
+    refuse EVERY call in a trusted room, and trust that cannot be expressed is a dead tool. The strict default stays green beside this."""
     await _record(store, person="miles_novak", ts=NOW)
     metrics = Metrics()
     unmapped = frozenset({"+85299999999"})
@@ -643,10 +632,8 @@ async def test_location_trust_threads_through_build_tool_specs_to_the_tool(perso
 
 
 async def test_location_trust_threads_through_the_registry_build(persons, store):
-    """The registry hop (`ToolRegistry.build(location_trusted=…) → specs()`): the
-    same policy-driven bool must reach the built `location_read` tool. Trusted builds
-    disclose, the default (strict) build refuses — catches a drop in `build()`/
-    `specs()`."""
+    """The registry hop (`ToolRegistry.build(location_trusted=…) → specs()`) delivers the policy bool to the built `location_read`:
+    trusted builds disclose, the strict default refuses; catches a drop in `build()`/`specs()`."""
     from nora.agent.registry import ToolRegistry
 
     await _record(store, person="miles_novak", ts=NOW, address="Registry Rd")
@@ -774,12 +761,8 @@ async def test_an_unreadable_roster_resolves_no_saved_place(persons, store):
 async def test_a_location_trusted_room_resolves_place_list_past_an_unmapped_account(
     persons, store,
 ):
-    """DEC-79 reaches the SECOND disclosure surface too: `place_list` must not
-    answer «there are no saved places» in a room where `location_read` discloses.
-    Otherwise `place_list` alone refuses on the unmappable accounts `location_read`
-    discloses past, and the `where_work` journey (DEC-77/78), which routes onto
-    `place_list`, dies with it. Drop the
-    `location_trusted` term from `resolvable_places` and this reds."""
+    """`location = true` reaches the SECOND disclosure surface: `place_list` must not answer «there are no saved places»
+    where `location_read` discloses (the `where_work` journey routes onto it). Drop `location_trusted` from `resolvable_places` and this reds."""
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
     room = _room(persons, members=(MILES, GRANT, frozenset({"+85299999999"}), NORA))
     places = await resolvable_places(
@@ -791,10 +774,8 @@ async def test_a_location_trusted_room_resolves_place_list_past_an_unmapped_acco
 async def test_a_location_trusted_room_still_resolves_nothing_on_an_unreadable_roster(
     persons, store,
 ):
-    """The same line `location_read` holds: trust overrules what a roster SAYS, never
-    the absence of one. `()` here rather than `None` — the room was read well
-    enough to know it cannot be verified; `None` is reserved for a read that
-    THREW, which is a different fact (see the next test)."""
+    """Trust overrules what a roster SAYS, never the absence of one: `()` (read, but unverifiable)
+    differs from `None` (the read THREW, see the next test)."""
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
     room = _room(persons, members=(MILES, NORA), fail=True)
     assert await resolvable_places(
@@ -1054,13 +1035,8 @@ async def test_place_list_is_empty_for_a_non_subset_room(persons, store):
 
 
 async def test_place_list_lists_names_in_a_location_trusted_room(persons, store):
-    """DEC-79's second surface, end-to-end through the TOOL rather than the seam.
-
-    This is the `where_work` journey DEC-77/78 routed onto `place_list`: in a
-    room with unmapped accounts and `location = true` it must not answer 「冇 save
-    過任何地方」. The room here is the same one
-    `test_place_list_is_empty_for_a_non_subset_room` proves stays empty
-    untrusted — the flag is the only difference."""
+    """The `where_work` journey, end-to-end through the TOOL: in a room with unmapped accounts and `location = true`
+    `place_list` must not answer 「冇 save 過任何地方」; the room equals the untrusted non-subset one, so the flag is the only difference."""
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("返工")])
     tool = _place_list_tool(
         persons, store, members=(MILES, GRANT, frozenset({"+85299999999"}), NORA),
@@ -1072,13 +1048,8 @@ async def test_place_list_lists_names_in_a_location_trusted_room(persons, store)
 
 
 async def test_place_list_says_unavailable_when_the_read_fails(persons):
-    """R-27 end-to-end. A thrown read must not render as `{"status": "ok",
-    "names": []}` — with the presence store unreachable Nora would say
-    「你冇 save 過任何地方」, a confident wrong answer, while
-    `nora_tool_total{tool="place_list",status="ok"}` read healthy. The model
-    must be told she could not look, not that there is nothing.
-
-    Revert `resolvable_places`' `except` branch to `return ()` and this reds."""
+    """A thrown read must not render as `{"status": "ok", "names": []}`: she would say 「你冇 save 過任何地方」 confidently and
+    wrongly while the `ok` metric read healthy. Revert `resolvable_places`' `except` branch to `return ()` and this reds."""
     metrics = Metrics()
     tool = _place_list_tool(
         persons, _ThrowingPresence(), members=(MILES, GRANT, NORA), metrics=metrics,
@@ -1157,17 +1128,10 @@ async def test_a_place_list_ok_note_carries_the_rules_its_list_needs(persons, st
 async def test_a_circle_member_who_is_not_in_the_room_can_still_be_asked_about(
     persons, store,
 ):
-    """Only an identified person can use location_read, and it can ask about
-    anyone in the circle.
+    """Only an identified person can use location_read, and it can ask about anyone in the circle.
 
-    The target is resolved against the circle, not `RoomView.find` (room
-    membership): a friend who shares her location with Nora but is not in THIS
-    group must not answer «nobody in this conversation goes by that», a false
-    sentence about a person Nora knows.
-
-    The room still gates the AUDIENCE — it is checked in full before this
-    resolution runs — but who may be asked about is the CIRCLE.
-    """
+    The target resolves against the circle, not `RoomView.find`: a friend sharing location with Nora but not in THIS group must not
+    get «nobody here goes by that». The room still gates the AUDIENCE, checked in full first."""
     circle = Circle(
         circle_id=CIRCLE_ID,
         person_ids=frozenset({"miles_novak", "grant_carver"}),
