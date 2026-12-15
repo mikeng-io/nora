@@ -443,3 +443,98 @@ async def test_saved_database_window_before_presence_collection_runs_on_and_reco
         assert marked[0]["not_replayed"] == list(expected_skipped)
         case_results = [row for row in events if row.get("kind") == "case_result"]
         assert case_results[-1]["result"]["not_replayed"] == list(expected_skipped)
+
+
+async def test_saved_database_window_keeps_presence_not_replayed_on_later_circle_error(
+    clean_pg_url, pg_template, tmp_path,
+):
+    from evals.receipt import RecordedTrial, _trial_row
+    from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
+    from nora.infra.sql.schema import PRESENCE_STAYS, ROLLUP_BUILD, SOURCE_HEALTH
+
+    async with sandbox_database(clean_pg_url, template=pg_template) as saved_url:
+        saved_name = make_url(saved_url).database
+        assert saved_name is not None
+        overlay = await capture_restore_revocations(clean_pg_url)
+        stay_start = CUT_MS + 120_000
+        stay_end = stay_start + 600_000
+        poll_at = datetime.fromtimestamp(stay_start / 1000, UTC)
+        engine = create_sql_engine(saved_url)
+        try:
+            async with engine.begin() as conn:
+                await install_revocations_in(conn, overlay)
+                await conn.execute(sa.insert(REGISTRY).values([
+                    {"id": "agg:stay:pre", "unit": "generated-unit", "kind": "aggregate",
+                     "table_name": "presence_stays"},
+                    {"id": "agg:stay:live", "unit": "generated-unit", "kind": "aggregate",
+                     "table_name": "presence_stays"},
+                    {"id": "health:live", "unit": "generated-unit", "kind": "item",
+                     "table_name": "source_health"},
+                ]))
+                build_id = int(await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+                    code_version="t", params_sha256="p", status="current",
+                    through_ms=stay_end + 60_000,
+                ).returning(ROLLUP_BUILD.c.id)))
+                # First subject's circle has no collection (skipped); second's circle is
+                # collecting but lacks dwell fixes so marking raises EvidenceError.
+                await conn.execute(sa.insert(PRESENCE_STAYS).values([
+                    {
+                        "subject_id": "aaa_pre", "person_id": "aaa_pre",
+                        "circle_id": "circle-pre", "started_ts": stay_start,
+                        "ended_ts": stay_end, "lat": 22.3, "lng": 114.2, "radius_m": 30.0,
+                        "fix_count": 3, "build_id": build_id,
+                        "build_lineage": [["presence", "aaa_pre", None]],
+                        "unit": "generated-unit", "graph_id": "agg:stay:pre",
+                        "kind": "aggregate", "basis": "computed", "state": "live",
+                        "writer": "SqlMobilityStore", "exposure": "location",
+                        "identities": ["aaa_pre"],
+                        "occurred_at": poll_at,
+                        "asserted_at": datetime.fromtimestamp(stay_end / 1000, UTC),
+                    },
+                    {
+                        "subject_id": "miles_novak", "person_id": "miles_novak",
+                        "circle_id": "circle-live", "started_ts": stay_start,
+                        "ended_ts": stay_end, "lat": 22.3, "lng": 114.2, "radius_m": 30.0,
+                        "fix_count": 3, "build_id": build_id,
+                        "build_lineage": [["presence", "miles_novak", None]],
+                        "unit": "generated-unit", "graph_id": "agg:stay:live",
+                        "kind": "aggregate", "basis": "computed", "state": "live",
+                        "writer": "SqlMobilityStore", "exposure": "location",
+                        "identities": ["miles_novak"],
+                        "occurred_at": poll_at,
+                        "asserted_at": datetime.fromtimestamp(stay_end / 1000, UTC),
+                    },
+                ]))
+                await conn.execute(sa.insert(SOURCE_HEALTH).values(
+                    source="presence", scope="circle-live", event="poll", outcome="ok",
+                    at_ms=stay_start, recorded_at=poll_at,
+                    unit="generated-unit", graph_id="health:live", kind="item",
+                    basis="observed", state="live", writer="test", exposure="internal",
+                    occurred_at=poll_at, asserted_at=poll_at,
+                ))
+                await conn.execute(sa.insert(PRESENCE_MEMBER_STATE).values(
+                    circle_id="circle-live", person_id="miles_novak", state="live",
+                    at_ms=stay_start, recorded_at=poll_at,
+                ))
+        finally:
+            await engine.dispose()
+
+        model = _CognitionModel()
+        item = case(
+            (Stimulus(id="win", window=Window(duration=timedelta(minutes=20))),),
+            (),
+            name="saved-window-mid-error",
+        )
+        eval_runner = _saved_runner(clean_pg_url, saved_name, model, tmp_path, overrides=_WAKES)
+        with evidence_run(tmp_path / "mid-error-win") as evidence:
+            trial = await eval_runner.run(item)
+            events = read_events(evidence.path)
+
+        expected_skipped = ("aggregate_crossing", "absence", "presence_event")
+        assert trial.verdict == ERROR
+        assert trial.error is not None and "missing dwell fix" in trial.error
+        assert trial.not_replayed == expected_skipped
+        case_results = [row for row in events if row.get("kind") == "case_result"]
+        assert case_results[-1]["result"]["not_replayed"] == list(expected_skipped)
+        row = _trial_row(RecordedTrial("win@1/1", "journeys_v2", item, trial))
+        assert row["not_replayed"] == list(expected_skipped)

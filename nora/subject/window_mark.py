@@ -402,7 +402,7 @@ async def mark_unit_window(
             conn, registration, unit=unit, members=unit_rooms.members,
             since_ms=since_ms, until_ms=until_ms, gap_ms=gap_ms,
             min_dwell_ms=int(analytics_cfg.stay_min_dwell_seconds * 1000),
-            people=people,
+            people=people, until=until,
         )
         counts["presence_event"] = presence.count
     not_replayed = (

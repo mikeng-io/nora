@@ -35,7 +35,7 @@ from nora.infra.sql.schema import (
     ROLLUP_FOLD_STATE,
     SOURCE_HEALTH,
 )
-from nora.subject.eval_evidence import EvidenceError
+from nora.subject.eval_evidence import EvidenceError, current
 
 
 @asynccontextmanager
@@ -144,20 +144,20 @@ class PresenceMark:
 
 
 async def _circle_collection_started(
-    conn: AsyncConnection, circle_id: str, *, until_ms: int,
+    conn: AsyncConnection, circle_id: str, *, until_ms: int, until: datetime,
 ) -> bool:
-    """True when both collector polls and member-state collection had started by `until_ms`."""
+    """True when both collector polls and member-state collection had started by `until`."""
     h, m = SOURCE_HEALTH.c, PRESENCE_MEMBER_STATE.c
     has_poll = await conn.scalar(sa.select(sa.exists().where(
         h.source == "presence", h.event == "poll", h.scope == circle_id,
-        h.at_ms <= until_ms, _ms(h.recorded_at) <= until_ms,
+        h.at_ms <= until_ms, h.recorded_at <= until,
         graph_visible(SOURCE_HEALTH),
     )))
     if not has_poll:
         return False
     return bool(await conn.scalar(sa.select(sa.exists().where(
         m.circle_id == circle_id,
-        m.at_ms <= until_ms, _ms(m.recorded_at) <= until_ms,
+        m.at_ms <= until_ms, m.recorded_at <= until,
     ))))
 
 
@@ -268,8 +268,35 @@ async def mark_presence_events(
     unit: str, members: Sequence[str], since_ms: int, until_ms: int,
     gap_ms: int, min_dwell_ms: int,
     people: Mapping[str, PersonScope] | None = None,
+    until: datetime | None = None,
 ) -> PresenceMark:
     """Record and stimulate presence boundaries observed in `(since_ms, until_ms]`."""
+    until_at = until if until is not None else datetime.fromtimestamp(until_ms / 1000, UTC)
+    circle_ready: dict[str, bool] = {}
+
+    async def ready(circle_id: str) -> bool:
+        if circle_id not in circle_ready:
+            circle_ready[circle_id] = await _circle_collection_started(
+                conn, circle_id, until_ms=until_ms, until=until_at,
+            )
+        return circle_ready[circle_id]
+
+    skipped = False
+
+    def record_skipped() -> None:
+        nonlocal skipped
+        if not skipped:
+            skipped = True
+            if (evidence := current()) is not None:
+                evidence.record("window.not_replayed", not_replayed=["presence_event"])
+
+    if people is not None:
+        for member in members:
+            if (scope := people.get(member)) is None:
+                continue
+            for circle_id in scope.circles:
+                if not await ready(circle_id):
+                    record_skipped()
     build = await _current_build(conn)
     if build is None:
         has_any = await conn.scalar(sa.select(sa.exists().where(
@@ -279,25 +306,8 @@ async def mark_presence_events(
         )))
         if has_any:
             raise EvidenceError("presence_event: current rollup build unavailable")
-        return PresenceMark(0)
+        return PresenceMark(0, not_replayed=skipped)
     build_id, _ = build
-    circle_ready: dict[str, bool] = {}
-
-    async def ready(circle_id: str) -> bool:
-        if circle_id not in circle_ready:
-            circle_ready[circle_id] = await _circle_collection_started(
-                conn, circle_id, until_ms=until_ms,
-            )
-        return circle_ready[circle_id]
-
-    skipped = False
-    if people is not None:
-        for member in members:
-            if (scope := people.get(member)) is None:
-                continue
-            for circle_id in scope.circles:
-                if not await ready(circle_id):
-                    skipped = True
     stays_by, trips_by, open_by = await _load_unit_episodes(
         conn, build_id=build_id, unit=unit, members=members,
         since_ms=since_ms, until_ms=until_ms, min_dwell_ms=min_dwell_ms,
@@ -318,7 +328,7 @@ async def mark_presence_events(
             if event.at_ts > until_ms:
                 continue
             if not await ready(event.circle_id):
-                skipped = True
+                record_skipped()
                 continue
             end_ts = (
                 stay_ends.get(event.episode_ts) if event.kind.startswith("stay_")

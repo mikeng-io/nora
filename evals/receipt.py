@@ -65,7 +65,8 @@ def not_replayed_kinds(events: Sequence[dict[str, Any]]) -> tuple[str, ...]:
     seen: list[str] = []
     for row in events:
         raw = (
-            row.get("not_replayed") if row.get("kind") == "window.marked"
+            row.get("not_replayed")
+            if row.get("kind") in ("window.marked", "window.not_replayed")
             else (row.get("receipt") or {}).get("not_replayed")
             if row.get("kind") == "stimulus.settled" and isinstance(row.get("receipt"), dict)
             else None

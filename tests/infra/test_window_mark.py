@@ -526,7 +526,7 @@ async def test_later_removal_and_dependency_do_not_leak_into_earlier_window_stim
         self_ids=lambda _p: _SELF, analytics_cfg=AnalyticsConfig(),
         unit_rooms=rooms, people=people,
     )
-    assert marked.not_replayed == ("aggregate_crossing", "absence")
+    assert marked.not_replayed == ("aggregate_crossing", "absence", "presence_event")
     assert "aggregate_crossing" not in marked.counts
     assert "absence" not in marked.counts
     raised = await SqlGraphStimuli(engine).read(_UNIT)
@@ -564,3 +564,88 @@ async def test_window_mark_fails_closed_on_unknown_item_source(engine: AsyncEngi
             self_ids=lambda _p: _SELF, analytics_cfg=AnalyticsConfig(),
             unit_rooms=rooms, people=people,
         )
+
+
+async def test_presence_collection_gate_rejects_submillisecond_post_until_recorded_at(
+    engine: AsyncEngine,
+) -> None:
+    reg = _registration()
+    fixes = PresenceStore(engine, registration=reg)
+    health = SqlSourceHealthLog(engine, registration=reg)
+    min_dwell_ms = 600_000
+    t0 = _MS + 600_000
+    t1 = t0 + min_dwell_ms
+    until = datetime.fromtimestamp((t1 + 120_000) / 1000, UTC)
+    after_us = until + timedelta(microseconds=500)
+    await _seed_stay_build(engine, reg, started_ms=t0, ended_ms=t1)
+    for ts in (t0, t1, t1 + 60_000):
+        await fixes.record_fix(fix=PresenceFix(
+            _CIRCLE, _PERSON, ts, 22.3, 114.2, WireState.LIVE, ts, accuracy_m=10.0,
+        ))
+    rooms, people = _scope()
+
+    # Poll recorded on time, member state recorded 500 us after until -> rejected.
+    await health.record(source="presence", scope=_CIRCLE, event="poll", outcome="ok", at_ms=t0)
+    await _stamp_health_recorded(engine)
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(PRESENCE_MEMBER_STATE).values(
+            circle_id=_CIRCLE, person_id=_PERSON, state="live", at_ms=t0,
+            recorded_at=after_us,
+        ))
+    late_state = await mark_unit_window(
+        engine, unit=_UNIT, since=_AT, until=until, registration=reg,
+        self_ids=lambda _p: _SELF, analytics_cfg=AnalyticsConfig(),
+        unit_rooms=rooms, people=people,
+    )
+    assert late_state.counts["presence_event"] == 0
+    assert late_state.not_replayed == ("aggregate_crossing", "absence", "presence_event")
+
+    # Member state on time, poll recorded 500 us after until -> also rejected.
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE presence_member_state SET recorded_at = to_timestamp(:ts / 1000.0)",
+        ), {"ts": t0})
+        await conn.execute(sa.text(
+            "UPDATE source_health SET recorded_at = :late",
+        ), {"late": after_us})
+    late_poll = await mark_unit_window(
+        engine, unit=_UNIT, since=_AT, until=until, registration=reg,
+        self_ids=lambda _p: _SELF, analytics_cfg=AnalyticsConfig(),
+        unit_rooms=rooms, people=people,
+    )
+    assert late_poll.counts["presence_event"] == 0
+    assert late_poll.not_replayed == ("aggregate_crossing", "absence", "presence_event")
+
+
+async def test_configured_circle_with_no_rollup_build_runs_collection_check(
+    engine: AsyncEngine,
+) -> None:
+    reg = _registration()
+    health = SqlSourceHealthLog(engine, registration=reg)
+    until = _AT + timedelta(minutes=5)
+    rooms, people = _scope()
+
+    # No rollup build, no polls, no member state -> not_replayed includes presence_event.
+    uncollected = await mark_unit_window(
+        engine, unit=_UNIT, since=_AT, until=until, registration=reg,
+        self_ids=lambda _p: _SELF, analytics_cfg=AnalyticsConfig(),
+        unit_rooms=rooms, people=people,
+    )
+    assert uncollected.counts["presence_event"] == 0
+    assert uncollected.not_replayed == ("aggregate_crossing", "absence", "presence_event")
+
+    # Once both polls and member state exist by until, no rollup build -> presence_event replayed.
+    await health.record(source="presence", scope=_CIRCLE, event="poll", outcome="ok", at_ms=_MS)
+    await _stamp_health_recorded(engine)
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(PRESENCE_MEMBER_STATE).values(
+            circle_id=_CIRCLE, person_id=_PERSON, state="live", at_ms=_MS,
+            recorded_at=_AT,
+        ))
+    collected = await mark_unit_window(
+        engine, unit=_UNIT, since=_AT, until=until, registration=reg,
+        self_ids=lambda _p: _SELF, analytics_cfg=AnalyticsConfig(),
+        unit_rooms=rooms, people=people,
+    )
+    assert collected.counts["presence_event"] == 0
+    assert collected.not_replayed == ("aggregate_crossing", "absence")
