@@ -1,8 +1,7 @@
-"""A story frame's bytes deleted at their bound (`StoryMediaExpiry`), driven tick by tick with the real Record and tombstone in Postgres, a `FakeBlobStore` and a clock each test moves.
+"""A story frame's bytes deleted at their bound (`StoryMediaExpiry`), driven tick by tick against
+Postgres with a `FakeBlobStore` and a movable clock.
 
-«Not before the bound», «once», «after a restart» are state carried between ticks. Production wires no embedding callback, so a frame waits for the hard limit;
-when bytes go once BOTH exist is `bytes_due`'s. Database scoped to the MODULE and truncated between tests.
-"""
+«Not before the bound», «once» and «after a restart» are state carried between ticks."""
 
 from __future__ import annotations
 

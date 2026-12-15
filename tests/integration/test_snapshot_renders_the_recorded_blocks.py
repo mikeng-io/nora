@@ -1,8 +1,7 @@
-"""The snapshot gate: a tag turn's blocks rendered from a snapshot at its moment equal the blocks the turn was handed (memory and Live blocks excepted).
+"""The snapshot gate: a tag turn's blocks rendered from a snapshot equal the blocks it was handed.
 
-THE RECORDING: with no Langfuse trace offline, the production assembler and room floor, composed as the deployed graph, render the tagging line at T on a seeded source; `blocks_of` cuts it into blocks as the live procedure does.
-THEN THE SOURCE MOVES ON in every tier a tag block reads; rendering from the moved source must differ (the positive control) and from a sandbox seeded as of T (`sandbox_as_of`) must not.
-"""
+The production assembler renders the tagging line at T on a seeded source. After the SOURCE MOVES
+ON a render from it must differ (positive control); from a `sandbox_as_of` T it must not."""
 
 from __future__ import annotations
 
@@ -36,9 +35,9 @@ NOW = datetime.fromtimestamp(BEFORE_MS / 1000, tz=UTC)
 ROOM_ENTITY = pointer_id("nora", "room", "g1")
 UNIT_ENTITY = "nora:unit:nora"
 
-#: Blocks that must be COMPARED, not merely allowed to match, or a restore rendering none would pass on an empty comparison.
-#: The named presentations are the graph's Standing and profile accounts (what `notes`, `standing`, `culture` and
-#: `unit_culture` became).
+#: Blocks that must be COMPARED, not merely allowed to match, or a restore rendering none would pass
+#: on an empty comparison. The named presentations are the graph's Standing and profile accounts
+#: (what `notes`, `standing`, `culture` and `unit_culture` became).
 MUST_COMPARE = {
     "transcript", "standing", "profiles",
 }
@@ -82,7 +81,7 @@ async def _clock(engine: Any) -> datetime:
 
 
 async def _graph_knowledge(engine: Any) -> SqlCognitiveGraph:
-    """The room's knowledge as graph rows: the claims and open intention a `called` pass reaches from its room anchor and presents as Standing and the room and unit profiles."""
+    """The room's knowledge as graph rows, reached by a `called` pass from its room anchor."""
     graph = SqlCognitiveGraph(engine)
     unit = "nora"
 
@@ -155,7 +154,7 @@ async def _graph_knowledge(engine: Any) -> SqlCognitiveGraph:
 
 
 async def _cite_tag(graph: SqlCognitiveGraph, engine: Any) -> None:
-    """Link the unit account to the tag's item so the walk reaches it: claims off a pointer travel only `about` edges, so unit account rows cite the message as evidence."""
+    """Link the unit account to the tag's item: claims off a pointer travel only `about` edges."""
     async with engine.connect() as conn:
         item_id = (await conn.execute(sa.text(
             "SELECT graph_id FROM messages WHERE conversation_id = :c "

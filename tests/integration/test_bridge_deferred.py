@@ -1,8 +1,7 @@
-"""The deferred-effect seam, driven through the production handoff against REAL Postgres + Redis (`StreamProducer.enqueue` → `StreamReader._register` → `WorkRunner._execute`).
+"""The deferred-effect seam, driven through the production handoff (`StreamProducer.enqueue` →
+`StreamReader._register` → `WorkRunner._execute`) against REAL Postgres + Redis.
 
-Only the stimulus store and `FirePath.speak` are doubles. A deferred stimulus carries the admission-time absorption fact AND re-checks current policy; a kill between the audit and
-downstream-obligation commits resumes from the persisted snapshot (no re-ingest, no re-gate); participation candidates are durable ledger membership, surviving a hard kill.
-"""
+A deferred stimulus re-checks current policy; a mid-commit kill resumes from the snapshot."""
 
 import asyncio
 import contextlib
@@ -212,8 +211,8 @@ async def test_legacy_event_without_handoff_fails_closed(
 
 async def test_a_memory_feed_row_persisted_before_it_left_ends_failed_retained(
         bridge, redis_client, harness):
-    """`memory_feed` is no longer a work kind, but earlier rows remain in `bridge_work`: a claimed one must end `failed_retained`,
-    inspectable, never queued, dropped or run as something else, and no new one can be enqueued."""
+    """`memory_feed` is no longer a work kind but old rows remain in `bridge_work`: a claimed one
+    must end `failed_retained`, never queued, dropped or run as something else."""
     store, _, _ = bridge
     async with store._engine.begin() as conn:
         with pytest.raises(ValueError, match="unknown work kind"):

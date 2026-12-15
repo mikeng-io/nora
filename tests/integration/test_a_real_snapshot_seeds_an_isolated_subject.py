@@ -1,8 +1,7 @@
-"""Read a room's state as of an instant into a separate Postgres sandbox, in three independent claims.
+"""Read a room's state as of an instant into a separate Postgres sandbox, in three claims.
 
-The sandbox holds a FAITHFUL copy AT THE MOMENT'S OWN CLOCK (every row at its real `ts`, the then-current standing, culture and notebook, nothing later);
-the SOURCE is untouched (asserted on rows, since "opened read-only" is only an engine claim); and the sandbox is a real, migrated, DROPPED-afterwards database.
-"""
+A FAITHFUL copy AT THE MOMENT'S OWN CLOCK (nothing later); the SOURCE untouched (asserted on
+rows, "read-only" being only an engine claim); a real, migrated, DROPPED-afterwards database."""
 
 from __future__ import annotations
 
@@ -659,8 +658,8 @@ async def test_an_image_from_before_a_dropped_backfill_restores_the_backfill(
 async def test_an_image_from_before_a_column_made_nullable_restores_its_default(
     clean_pg_url: str, pg_template: str, engine: Any,
 ) -> None:
-    """`rollup_response.follows` was added NOT NULL default 0, then made nullable under the tombstone CHECK: an image recorded before the column has no `follows` key,
-    so it restores as 0 or the CHECK refuses the table, while a NULL an image does record stays NULL. Both rows are written through SQL, then the live row's key is stripped."""
+    """An image recorded before `rollup_response.follows` existed has no `follows` key, so it
+    restores as 0 (else the tombstone CHECK refuses the table), while a recorded NULL stays NULL."""
     rows = {7001: "live", 7002: "tombstoned"}
     async with engine.begin() as conn:
         for row_id, state in rows.items():

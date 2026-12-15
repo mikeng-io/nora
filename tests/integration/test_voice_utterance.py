@@ -1,6 +1,6 @@
-"""The voice utterance endpoint through the REAL wired pipeline: a POSTed transcript must produce the artifacts a typed Discord message would
-(an audit row, speaker resolved to their person) and the route must answer 202 without waiting on them. Real ingest + dispatcher + `SqlRecordStore`
-on a throwaway database, fakes at the edges, with a DISCORD conversation (the voice path's `conversation_id` is `"<guild>/<channel>"`; a Signal id proves nothing)."""
+"""The voice utterance endpoint through the REAL wired pipeline: a POSTed transcript produces
+what a typed Discord message would (an audit row, the speaker's person) and the route answers 202
+without waiting. The conversation id is DISCORD's `"<guild>/<channel>"`; Signal's proves nothing."""
 
 import asyncio
 import json
@@ -37,7 +37,7 @@ TEXT = "喂 Nora 聽日天氣點"
 
 
 async def _drain(background) -> None:
-    """Await every spawned background task: work is SPAWNED off the ingest path, so a 202 can precede it (as the harness's `drain`)."""
+    """Await every spawned background task: ingest work is SPAWNED, so a 202 can precede it."""
     while background._tasks:
         await asyncio.gather(*list(background._tasks), return_exceptions=True)
         await asyncio.sleep(0)

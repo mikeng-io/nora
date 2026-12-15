@@ -307,9 +307,8 @@ async def build_handler(
 ) -> Harness:
     """Assemble real pipelines wired to a tmp db, a tmp COPY of the real doctrine dir and fakes.
 
-    `register` is called with the finished `Harness` (and threaded on so `simulate_restart` reuses it) so every one, restart chains included, is torn down at teardown.
-    `script` is a `FakeAgentRunner`, a list of `ScriptedTurn`s or `None`, so the live-network `LiveAgentRunner` is unreachable here; `tool_registry`, `fault` and `participation_script` thread through (`fault=None` changes nothing).
-    """
+    `register` gets each finished `Harness` (restart chains included) for teardown. `script` is a
+    fake runner, `ScriptedTurn`s or `None`, so `LiveAgentRunner` is unreachable here."""
     identity_toml = identity_toml or _DEFAULT_IDENTITY_TOML
     persons_path = tmp_path / "identity.toml"
     persons_path.write_text(identity_toml)

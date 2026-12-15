@@ -28,8 +28,8 @@ async def test_happy_tag_produces_one_reply_and_one_row(harness_factory, tmp_pat
 
 
 async def test_a_completed_tag_leaves_a_retrievable_tag_trace(harness_factory):
-    """Retention is real end to end: a driven tag through the FULL pipeline (real `SqlTagTraceStore`, Postgres) leaves exactly one row
-    `recent()` reads back, carrying a REAL outcome, not the `"reply_send"` placeholder (which coincides here only because the turn really delivers)."""
+    """Retention end to end: a tag through the FULL pipeline (real `SqlTagTraceStore`) leaves one
+    row `recent()` reads back with a REAL outcome, not the `"reply_send"` placeholder."""
     h = await harness_factory(script=_reply_script())
     await h.handler.on_event(group_event(body="nora.000 幾點食飯"))
     await h.drain()
@@ -54,8 +54,8 @@ async def test_context_is_collected_before_the_model_runs(harness_factory):
 
 
 async def test_a_model_that_writes_nothing_at_all_means_strict_silence(harness_factory):
-    """Nothing reaches the group unless she WROTE it: text outside `reply_send` no longer means she chose silence (the route ignores `tool_choice="required"`),
-    so a complete prose reply is RECOVERED. This pins the other side: a turn with neither a tool call nor any text still says nothing."""
+    """A turn with neither a tool call nor any text still says nothing: nothing reaches the group
+    unless she WROTE it (prose is RECOVERED, as the route ignores `tool_choice="required"`)."""
     h = await harness_factory(script=[ScriptedTurn(final_text="")])
     await h.handler.on_event(group_event(body="nora.000 ?"))
     await h.drain()
@@ -86,10 +86,10 @@ async def test_reply_send_is_capped_at_the_budget_end_to_end(harness_factory):
 
 
 async def test_room_send_other_group_cannot_escape_the_tagged_conversation(harness_factory):
-    """A reply may only reach the conversation that produced the tag, asserting the invariant rather than the mechanism.
+    """A reply reaches only the conversation that produced the tag, asserting the invariant.
 
-    It holds by construction: `Deliverer` holds its target bound and the schema has no `conversation_id`, so there is no string to echo. The probe is an OUT-OF-SCHEMA
-    `conversation_id`: Strands drops it, the reply still goes to the tagged conversation, and `nora_tool_scope_violations_total` counts the attempt."""
+    The probe is an OUT-OF-SCHEMA `conversation_id`: Strands drops it, the reply still goes to
+    the tagged conversation, and `nora_tool_scope_violations_total` counts the attempt."""
     h = await harness_factory(script=[ScriptedTurn(
         tool_calls=[("message_send", {"conversation_id": "gEVIL", "text": "leak"})],
         final_text="")])
@@ -193,10 +193,9 @@ async def test_doctrine_sha256_is_logged_for_the_tag(harness_factory, caplog):
 
 
 async def test_a_vetoed_reply_send_leaves_the_budget_for_the_correction(harness_factory):
-    """The recovery from a recoverable mistake must not be what gets blocked: the model calls `reply_send("")`, it is refused and the model corrects itself.
-
-    With a budget of 1, a recorded cancelled call would meet the budget check and the group would hear nothing. END-TO-END on purpose: `FakeAgentRunner` must dispatch the after-tool hook on a veto,
-    or the bug cannot be reproduced; revert `_after_tool`'s `cancel_message` check and this goes red."""
+    """A refused `reply_send("")` must not block the model's correction: with a budget of 1 a
+    recorded cancelled call would meet the budget check and the group would hear nothing. Revert
+    `_after_tool`'s `cancel_message` check and this goes red."""
     h = await harness_factory(script=[ScriptedTurn(
         tool_calls=[("message_send", {"text": ""}),
                     ("message_send", {"text": "今晚七點"})],

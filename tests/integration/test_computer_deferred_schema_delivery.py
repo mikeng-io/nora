@@ -1,8 +1,7 @@
-"""Deferred computer tools reach the REAL formatted model request, end to end through `nora.agent.factory` and a real Strands agent.
+"""Deferred computer tools reach the REAL formatted model request through a real Strands agent.
 
-The first request carries only resident tools + `tool_load` and the catalogue in the prompt; scripted `tool_load` replies load verbs from the shelf; later requests hold their real schemas;
-a wrong name answers `nothing_found`. `httpx.MockTransport` is the ONLY request path (zero external or paid calls); the four SDK requests are SYNTHETIC, proving formatting, not zero model activity.
-"""
+A scripted `tool_load` loads shelf verbs into later requests' real schemas; a wrong name answers
+`nothing_found`. Only `httpx.MockTransport` carries requests (no paid calls)."""
 from __future__ import annotations
 
 import asyncio
@@ -103,8 +102,8 @@ def _rig(persons):
 
 
 async def test_deferred_computer_schemas_reach_the_real_request(persons):
-    """No computer schema is resident, `tool_load` is, and the catalogue is in the prompt: `tool_load(["web_browse","computer_wrong"])` loads one and
-    names the other `unknown`; a second call loads the rest and `computer_write` then lands bytes on the bound scope."""
+    """No computer schema is resident but `tool_load` is: one call loads `web_browse` and names
+    `computer_wrong` `unknown`; a second loads the rest."""
     _room, registry, runtime, surface = _rig(persons)
     assert surface.shelf.names() >= COMPUTER_TOOLS
     catalogue = surface.prompt_catalogue

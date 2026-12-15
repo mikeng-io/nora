@@ -1,8 +1,7 @@
-"""Write, revise and retire across every store migrated here, snapshot at two moments, and get EXACTLY what was held at each.
+"""Write, revise and retire across every migrated store, snapshot twice, get EXACTLY what was held.
 
-WHAT IS HELD is read from the live tables at each moment (`to_jsonb` of every row), never through `row_history`, and the sandbox is read back the same way; equality is of whole row sets, so one row too many, too few or with a later value fails.
-Per in-place table six rows keyed 0..5 walk every transition around t1 and t2; append-only tables get one row per stretch. Also a message edit whose message is pruned between t1 and t2: the cascade deletes the edit with no statement naming it, kept in history as hidden.
-"""
+WHAT IS HELD is read from the live tables (`to_jsonb` of every row), never `row_history`;
+equality is of whole row sets, so one row too many, too few or with a later value fails."""
 
 from __future__ import annotations
 

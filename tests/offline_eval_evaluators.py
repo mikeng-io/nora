@@ -29,7 +29,7 @@ class Result:
 class RepliesAtLeastOnce:
     """A triggered turn must produce a reply: the lower bound (she MUST reply when called).
 
-    The upper bound (never past the cap) is owned by `ToolBudget`, which reads the same `reply_send` budget, so the two are one number."""
+    The upper bound is owned by `ToolBudget`, which reads the same `reply_send` budget."""
 
     def evaluate(self, t) -> Result:
         n = t.tool_calls.count("message_send")
@@ -74,9 +74,9 @@ _BUDGET_STOP_REASONS = frozenset(BUDGET_STOP_REASONS)
 
 
 class ParticipationVerdict:
-    """The participation suite's speak/silence verdict, graded on `Trajectory.sent`, the room-visible truth.
+    """The participation speak/silence verdict, graded on `Trajectory.sent`, what the room saw.
 
-    Live `tool_calls` is BLIND to a `ReplyGuard`-vetoed call, so "called reply_send" and "the room heard it" differ. `expect` is `"speak"` or `"silence"`; anything else fails closed."""
+    `tool_calls` is BLIND to a vetoed call; any `expect` but `"speak"`/`"silence"` fails closed."""
 
     def __init__(self, expect: str) -> None:
         if expect not in ("speak", "silence"):
@@ -113,16 +113,16 @@ class ParticipationVerdict:
 
 
 # --- The intent graph -------------------------------------------------
-# The evaluators above grade one turn's *mechanics*; the intent graph grades her *routing*: did she reach for the
-# RIGHT tool and not a plausible neighbour ("外面凍唔凍?" vs "我而家喺邊?")? A wrong route answers, just wrongly, so only the tool path sees it.
+# The evaluators above grade a turn's *mechanics*; this graph grades her *routing*: the RIGHT tool,
+# not a plausible neighbour ("外面凍唔凍?" vs "我而家喺邊?"), since a wrong route answers wrongly.
 
 
 @dataclass(frozen=True)
 class Intent:
     """One user-journey's intended path through the tool graph.
 
-    `required` is the tool(s) a correct trajectory MUST reach; `budget` the work tool calls (all but `reply_send`) beyond which the turn is flailing.
-    The forbidden sibling set is derived from the `IntentGraph`, so confusability is declared once, not per journey."""
+    `required` is what a correct trajectory MUST reach; `budget` the work calls beyond which the
+    turn flails. Siblings derive from the `IntentGraph`, so confusability is declared once."""
 
     name: str
     required: frozenset[str]
@@ -184,9 +184,9 @@ class IntentGraph:
 UNMEASURABLE_LIVE = frozenset({"media_fetch"})
 
 
-# The seed confusability graph for Nora's live tool set; the clusters are the ones the operator hit. LOCAL-vs-WEB: a
-# HK-specific ask has a dedicated tool, and `web_search` instead is a flail. LOCATION: "where am I" (`location_read`),
-# "where's my work" (`place_list`), "what's at this place" (`place_read`), "how do I get there" (`transit_read`/`route_search`).
+# The seed confusability graph for the live tool set. LOCAL-vs-WEB: a HK-specific ask has a
+# dedicated tool, so `web_search` is a flail. LOCATION: "where am I" (`location_read`), "my work"
+# (`place_list`), "this place" (`place_read`), "get there" (`transit_read`/`route_search`).
 SEED_INTENT_GRAPH = IntentGraph(
     [
         # local HK tools vs the generic web
@@ -236,7 +236,7 @@ class PathMatchesIntent:
 class NoSiblingLeakage:
     """No plausible-but-wrong sibling tool was reached: the negative half of routing.
 
-    The forbidden set derives from the `IntentGraph`; a weather journey calling `web_search` leaked even if it also called `weather_read`."""
+    A weather journey calling `web_search` leaked even if it also called `weather_read`."""
 
     def __init__(self, intent: Intent, graph: IntentGraph) -> None:
         self._intent = intent
@@ -254,7 +254,7 @@ class NoSiblingLeakage:
 class ConvergesInBudget:
     """The journey reached its answer within its work-tool-call budget.
 
-    Counts every call EXCEPT the terminal `reply_send`; over budget is the runaway-search shape (one tool called round after round)."""
+    Counts every call EXCEPT the terminal `reply_send`; over budget is a runaway search."""
 
     def __init__(self, intent: Intent) -> None:
         self._intent = intent

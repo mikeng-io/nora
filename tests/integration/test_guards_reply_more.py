@@ -1,8 +1,7 @@
-"""A `reply_send` ends the turn unless it carried `more=true`, so the relaxed loop does not spend one more FULL model call after the first message.
+"""A `reply_send` ends the turn unless `more=true`, so no extra FULL model call follows it.
 
-Every probe drives the REAL Strands loop with the REAL `ReplyGuard` and the registry's real budgets and terminal set, counting model calls (the cost bounded).
-The model is scripted: call N emits the N-th `reply_send` input, then plain text once the script runs out.
-"""
+Every probe drives the REAL Strands loop with the REAL `ReplyGuard` and the registry's budgets
+and terminal set, counting model calls (the cost bounded); the model is scripted."""
 
 from __future__ import annotations
 

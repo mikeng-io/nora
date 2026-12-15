@@ -1,8 +1,7 @@
-"""A turn that ran out of budget is never reported as one that chose not to speak, end to end through the real pipeline, guards and `deliver.check_outcome`.
+"""A turn that ran out of budget is never reported as one that chose not to speak.
 
-Strands ends a turn hitting a cap by yielding `stop_reason="limit_total_tokens"` and RETURNING (no exception, log or warning), so unless `stop_reason` is read the turn looks
-byte-identical to declining to call `reply_send`. The script spends tokens and `FakeAgentRunner` checks them against the real `limits` in Strands' priority order, so it is a measurement, not a mock.
-"""
+Strands ends a capped turn by yielding `stop_reason="limit_total_tokens"` and RETURNING, so
+unless it is read the turn looks like declining `reply_send`."""
 
 from nora.engagement.pipeline import _EXHAUSTED_FALLBACK
 from nora.testing import ScriptedTurn, group_event
@@ -21,8 +20,8 @@ _PER_CYCLE = 1_024_000 // 20
 
 def _spent_the_budget_without_replying():
     """A cycle that burns the whole token budget on tool calls and never reaches `reply_send`."""
-    # It has to CALL something: caps are checked at the top of a cycle and another cycle needs a `tool_use`, so a one-shot
-    # answer never trips a limit (also the real failure shape: out of budget while working). The second turn is never reached.
+    # It has to CALL something: caps are checked at the top of a cycle and another cycle needs a
+    # `tool_use`, so a one-shot answer never trips a limit.
     return [
         ScriptedTurn(tool_calls=[("clock_read", {})], total_tokens=_OVER_BUDGET),
         ScriptedTurn(tool_calls=[("message_send", {"text": "never reached"})],

@@ -1,9 +1,8 @@
 """Closed-lifecycle wake census controls for the autonomous journey.
 
-Each drives the REAL `autonomous_journey` entry (step collector, graph-claim wait, post-shutdown census, denominator binding, `report.json`) over REAL disposable-SQL
-wake rows written at an arranged instant through the driver's own seams: deterministic timing, never a model decision. A wake recorded after the last planned wait
-must invalidate the run. `prepare_effect_reads` creates eval indexes (DDL), so every case owns a dedicated database.
-"""
+Each drives the REAL `autonomous_journey` entry over REAL wake rows written at an arranged
+instant: deterministic timing, never a model decision. A wake recorded after the last planned
+wait must invalidate the run. `prepare_effect_reads` runs DDL, so each case owns its database."""
 
 from __future__ import annotations
 
@@ -385,8 +384,8 @@ async def test_wake_count_error_projects_origin_without_message_bodies(
 
 async def test_claim_wait_timeout_names_the_units_passes_and_unclaimed_stimuli(
         clean_pg_url, tmp_path, monkeypatch):
-    """A claim wait that times out says which of slow, never claimed or never closed it was: the unit's passes with claim states and times,
-    the unclaimed stimuli with eligibility, the expected input and no message body. Another unit's pass is not this unit's census."""
+    """A timed-out claim wait names slow, never claimed or never closed, with the unit's passes
+    and unclaimed stimuli but no message body; another unit's pass is not counted."""
     async with _world(clean_pg_url, tmp_path, monkeypatch) as subject:
         driver = _Driver(subject)
         try:

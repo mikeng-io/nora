@@ -1,6 +1,6 @@
-"""The social stream's projection into the memory index: one `social` node per item and one `social_media` per medium (both their author's, no unit or room),
-and a `social_location` node for its tag, seeded by explicit projection doubles, dropped by a gone or hidden state and rebuilt to the same nodes.
-`story_frame_embedded` is what `StoryMediaExpiry` reads. Every value is synthetic; one database per module, truncated between tests."""
+"""The social stream's projection into the memory index: one `social` node per item, one
+`social_media` per medium (author-scoped) and a `social_location` node for its tag; a gone or
+hidden state drops them. `story_frame_embedded` is what `StoryMediaExpiry` reads."""
 
 from __future__ import annotations
 
