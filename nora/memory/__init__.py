@@ -131,6 +131,7 @@ from nora.memory.domain.registration import (
 from nora.memory.domain.retrieval import ReadingRoom as ReadingRoom
 from nora.memory.domain.retrieval import RetrievalUnavailableError as RetrievalUnavailableError
 from nora.memory.domain.review_admission import grade_target as grade_target
+from nora.memory.domain.time_trigger import decode_time_trigger as decode_time_trigger
 from nora.memory.domain.wake import ReplayCoverage as ReplayCoverage
 from nora.memory.domain.wake import ReplayItem as ReplayItem
 from nora.memory.domain.wake import WakeClaim as WakeClaim

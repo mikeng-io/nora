@@ -54,13 +54,28 @@ def test_failure_backoff_is_capped():
                        attempts=2) == WakeDecision(reason="clock")
 
 
-def test_a_strong_cue_cuts_cooldown_once_after_a_closed_wake():
-    closed = NOW - timedelta(seconds=2)
-    history = WakeHistory(latest_claim=closed, latest_closed_claim=closed, latest_settled=closed)
-    cue = signals(("strong_cue", 6))
-    assert decide_wake(cue, history, NOW, POLICY, attempts=0) == WakeDecision(reason="strong_cue")
-    failed = replace(history, latest_claim=NOW, latest_settled=NOW)
-    assert decide_wake(cue, failed, NOW, POLICY, attempts=0) == WakeDecision(brake="cooldown")
+def test_a_new_strong_cue_waits_out_cooldown_after_a_closed_wake():
+    history = WakeHistory(latest_claim=NOW, latest_closed_claim=NOW, latest_settled=NOW)
+    cue, = signals(("strong_cue", -1))
+    ready = cue.eligible_at + timedelta(seconds=POLICY.cue_quiet_seconds)
+    end = NOW + timedelta(seconds=POLICY.cooldown_seconds)
+    assert decide_wake((cue,), history, ready, POLICY, attempts=0).brake == "cooldown"
+    before = end - timedelta(microseconds=1)
+    assert decide_wake((cue,), history, before, POLICY, attempts=0).brake == "cooldown"
+    assert decide_wake((cue,), history, end, POLICY, attempts=0).reason == "strong_cue"
+    assert next_wake(((cue, 0),), history, NOW, POLICY, target=cue.graph_id) == (end, "cooldown")
+
+
+def test_a_strong_cue_after_cooldown_wakes_at_the_cue_quiet_time():
+    history = WakeHistory(latest_claim=NOW, latest_closed_claim=NOW, latest_settled=NOW)
+    cue, = signals(("strong_cue", -11))
+    ready = cue.eligible_at + timedelta(seconds=POLICY.cue_quiet_seconds)
+    before = ready - timedelta(microseconds=1)
+    assert decide_wake((cue,), history, before, POLICY, attempts=0).brake == "waiting"
+    assert decide_wake((cue,), history, ready, POLICY, attempts=0).reason == "strong_cue"
+    assert next_wake(((cue, 0),), history, NOW, POLICY, target=cue.graph_id) == (
+        ready, "strong_cue",
+    )
 
 
 def test_a_failed_wake_starts_cooldown():
@@ -84,11 +99,11 @@ def test_next_wake_counts_future_stimuli_when_they_become_eligible():
         NOW + timedelta(seconds=61, microseconds=1), "settled")
 
 
-def test_next_wake_applies_backoff_even_when_a_cue_can_cut_cooldown():
+def test_next_wake_holds_a_waiting_cue_for_both_cooldown_and_backoff():
     cue, = signals(("strong_cue", 4))
     history = WakeHistory(latest_claim=NOW, latest_closed_claim=NOW, latest_settled=NOW)
     assert next_wake(((cue, 0),), history, NOW, POLICY, target=cue.graph_id) == (
-        NOW + timedelta(seconds=1, microseconds=1), "cooldown",
+        NOW + timedelta(seconds=10), "cooldown",
     )
     assert next_wake(((cue, 2),), history, NOW, POLICY, target=cue.graph_id) == (
         NOW + timedelta(seconds=15), "backoff",

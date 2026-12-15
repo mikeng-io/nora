@@ -136,7 +136,7 @@ class WakePassRunner:
             nonlocal busy
             busy = True
 
-        with act_pass(authority):
+        with act_pass(authority) as active:
             room_blocks, transcript_claims = await self._rooms.floor(claimed, scope, now)
             room_inputs = {block.name: block for block in room_blocks}
             floor = tuple(room_inputs[spec.name] for spec in _BLOCKS if spec.name in room_inputs)
@@ -183,6 +183,11 @@ class WakePassRunner:
                             "wake.lane": wake_lane(scope.unit),
                         },
                     )
+                    if not busy and result.stop_reason == "end_turn":
+                        writes = active.wake_writes
+                        if writes is not None and await writes.confirmed():
+                            return WakeClosed(observed=assembled.observed)
+                        return WakeFailed("error")
             except TimeoutError:
                 if busy:
                     return WakeFailed("room_busy")
@@ -195,6 +200,4 @@ class WakePassRunner:
             return WakeFailed("room_busy")
         if result.stop_reason in LIMIT_STOP_REASONS:
             return WakeFailed("bound")
-        if result.stop_reason == "end_turn":
-            return WakeClosed(observed=assembled.observed)
         return WakeFailed("error")

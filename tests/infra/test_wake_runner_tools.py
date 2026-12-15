@@ -7,10 +7,13 @@ from pathlib import Path
 
 import pytest
 
+from nora.agent.egress import LeakGuard
 from nora.app.wake_rooms import WakeRoomSlots
+from nora.doctrine.loader import Doctrine
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.cognitive_graph_store import GraphWriteError, SqlCognitiveGraph
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import (
     RegistrationScope,
@@ -19,10 +22,16 @@ from nora.infra.sql.item_registration import (
 )
 from nora.instructions.dreamer import DreamerInstructions
 from nora.memory import ActRefused, WakeClaim, WakeClosed, WakeFailed, declare_act, wire
+from nora.memory.adapters.admission_rows import SqlAdmissionRows
+from nora.memory.adapters.admission_store import SqlAdmissionStore
 from nora.memory.app.act_scope import active_act_authority
+from nora.memory.app.admission import AdmissionService
+from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.obs.metrics import Metrics
 from nora.testing.scripted_agent import ScriptedTurn
 from tests.infra.test_graph_debrief import opening
+from tests.infra.test_graph_propose import claim_payload
+from tests.infra.test_proactive_claims import claim_rows
 from tests.infra.test_retrieval_scope import (
     AT,
     PERSON,
@@ -32,7 +41,7 @@ from tests.infra.test_retrieval_scope import (
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_room_busy import KEY, SUBJECT, service, slots
 from tests.infra.test_situation_staleness import intention
-from tests.infra.test_wake_claims import GROUP, ORIGIN
+from tests.infra.test_wake_claims import GROUP, ORIGIN, POLICY, claim_store, stimulus
 from tests.infra.test_wake_runner import WakeModel, claim, observation, runner
 
 
@@ -160,3 +169,57 @@ async def test_wake_with_a_room_busy_write_fails_with_the_refusal(scenario):
     ) == WakeFailed("room_busy")
     assert model.turn == 2
     assert "room_busy" in json.dumps(model.seen[-1])
+
+
+@pytest.mark.parametrize("tool", ["graph_commit", "graph_propose"])
+@pytest.mark.parametrize(("fault", "retry", "expected"), [
+    ("none", None, "closed"),
+    ("rollback", None, "released"),
+    ("rollback", "same", "closed"),
+    ("rollback", "other", "released"),
+    ("rollback", "sibling", "released"),
+    ("uncertain", None, "released"),
+    ("uncertain", "same", "released"),
+    ("lost_ack", None, "closed"),
+])
+async def test_wake_settles_only_confirmed_writes(scenario, tool, fault, retry, expected):
+    class InterruptedGraph(SqlCognitiveGraph):
+        attempts = 0
+
+        async def write_admission(self, table, row, edges, **options):
+            self.attempts += 1
+            if self.attempts > 1 or fault == "lost_ack":
+                await super().write_admission(table, row, edges, **options)
+            if self.attempts == 1:
+                raise GraphWriteError(commit_uncertain=fault != "rollback")
+
+    await stimulus(scenario, "observed-source")
+    claims = claim_store(scenario)
+    batch = await claims.claim(GROUP, AT, POLICY)
+    assert batch is not None
+    engine = scenario.engine
+    graph = InterruptedGraph(engine)
+    identity = AdmissionIdentity(scenario.persons, scenario.policy)
+    admission = AdmissionService(
+        SqlAdmissionStore(SqlAdmissionRows(engine, identity), graph, engine),
+        identity, LeakGuard(Doctrine((), "", "", "", "", 0), "fixture-canary"),
+        content_checks=False, room_slots=WakeRoomSlots(scenario.policy, slots(scenario)),
+    )
+    op = opening(citations=["observed-source"]) if tool == "graph_commit" else claim_payload()
+    calls = [] if fault == "none" else [(tool, {"operations": [op]})]
+    if retry == "sibling":
+        calls[0][1]["operations"].append({**op, "content": "A successful sibling."})
+    elif retry:
+        again = op if retry == "same" else {**op, "content": "Another generated write."}
+        calls.append((tool, {"operations": [again]}))
+    model = WakeModel([ScriptedTurn(tool_calls=calls)])
+    outcome = await runner(scenario, model, admission=admission).run(batch)
+    await claims.settle(batch, outcome, AT)
+    [row] = await claim_rows(scenario)
+    assert model.turn == len(calls) + 1
+    if calls:
+        assert "commit_uncertain" in json.dumps(model.seen[1])
+    assert (row["state"], row["attempts"]) == (expected, int(expected == "released"))
+    assert outcome == (WakeClosed() if expected == "closed" else WakeFailed("error"))
+    attempts = sum(len(args["operations"]) for _, args in calls)
+    assert graph.attempts == (1 if fault == "uncertain" else attempts)
