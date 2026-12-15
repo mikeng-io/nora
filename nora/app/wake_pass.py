@@ -144,13 +144,23 @@ class WakePassRunner:
                 self._occasion, WakeInput(claimed.stimuli, transcript_claims), floor, scope, now,
             )
             if assembled.status == "unavailable":
+                log.warning("Wake context unavailable: %s", assembled.cause)
                 return WakeFailed("error")
             claimed_ids = tuple(stimulus.graph_id for stimulus in claimed.stimuli)
             if assembled.agenda_stimuli != claimed_ids:
+                left_out = sorted(
+                    f"{stimulus.source}:{stimulus.kind}" for stimulus in claimed.stimuli
+                    if stimulus.graph_id not in assembled.agenda_stimuli
+                )
+                log.warning("Wake agenda left out %d of %d claimed stimuli (%s; read %s)",
+                            len(left_out), len(claimed_ids), ", ".join(left_out),
+                            assembled.status)
                 return WakeFailed("error")
             if context.clock is not None:
                 observed_ids = tuple(id_ for id_, _ in assembled.observed)
                 if observed_ids != claimed_ids:
+                    log.warning("Wake observed %d of %d claimed stimuli",
+                                len(observed_ids), len(claimed_ids))
                     return WakeFailed("error")
             seed_pass_shown(assembled.shown, assembled.shown_exclusions)
             tools = as_strands_tools(self._surface.bind(scope, now, room_busy))
