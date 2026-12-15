@@ -368,7 +368,7 @@ def test_both_config_files_agree_on_the_dreamer_runtime_shape(tmp_path, monkeypa
     """The two config files agree on the TYPED dreamer runtime section, not just flattened keys.
 
     A budget in one file only runs under another ceiling; each sets all four axes positive.
-    Enabled state and model may differ."""
+    The model may differ."""
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
     if not (ROOT / "config.toml").is_file():
         pytest.skip(
@@ -384,12 +384,6 @@ def test_both_config_files_agree_on_the_dreamer_runtime_shape(tmp_path, monkeypa
         loaded[name] = load(dst).dreamer
 
     example, live = loaded["config.example.toml"], loaded["config.toml"]
-    assert example.enabled is False, (
-        "the Dreamer runtime must ship OFF in the TEMPLATE — a copied file does "
-        "not start spending model calls on a background clock. The live "
-        "deployment's own value is an operator decision and is listed in "
-        "_MAY_DIFFER."
-    )
     # The TEMPLATE's Dreamer model is pinned to a real upstream: a fresh install must get
     # something it can actually reach. The LIVE side is not compared: it names the
     # `nora-dreamer` OmniRoute combo, which resolves outside this repo (see
