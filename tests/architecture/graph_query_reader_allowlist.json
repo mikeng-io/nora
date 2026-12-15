@@ -5548,12 +5548,13 @@
   {
     "module": "nora.memory.adapters.proactive_claims",
     "symbol": "_available",
-    "fingerprint": "8505ab6c60f7d94a55cb",
+    "fingerprint": "7057492511f1539f66dc",
     "count": 1,
     "tables": "graph_stimulus, intention, graph_stimulus_claim",
     "purpose": "Pending eligible intention heads; claim's final row lock separate. **Cross-unit workflow.** Bind the unit for both due discovery and the exact claim.",
-    "approved_rewrite": "delivery-arbitration-revocations",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replacement_reason": "Distinguish a witnessed condition from a clock occurrence on the same visible intention.",
+    "replaces": "8505ab6c60f7d94a55cb"
   },
   {
     "module": "nora.memory.adapters.proactive_claims",

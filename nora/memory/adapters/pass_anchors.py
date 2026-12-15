@@ -355,7 +355,8 @@ class _AnchorQueries:
             ),
             key=lambda e: (e.type, e.target),
         )
-        ids = (data.intention, *(edge.target for edge in edges))
+        witness = (data.witness.graph_id,) if data.witness is not None else ()
+        ids = (data.intention, *witness, *(edge.target for edge in edges))
         related = _records(await self._read.open_rows(ids, projection="structure"))
         since = min(
             (entry.event_time for entry in related if entry.event_time is not None), default=None

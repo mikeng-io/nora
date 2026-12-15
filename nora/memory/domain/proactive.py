@@ -9,6 +9,11 @@ RECHECK_UNAVAILABLE = "recheck_unavailable"
 
 
 @dataclass(frozen=True, slots=True)
+class ConditionWitness:
+    graph_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class DueIntention:
     unit: str
     intention: str
@@ -16,6 +21,11 @@ class DueIntention:
     eligible_at: datetime
     origin_room: str | None
     owed_to: str
+    source: str = "clock"
+
+    @property
+    def witness(self) -> ConditionWitness | None:
+        return ConditionWitness(self.occurrence) if self.source == "condition_matcher" else None
 
 
 @dataclass(frozen=True, slots=True)

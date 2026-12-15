@@ -50,7 +50,7 @@ def _reply_recorded(unit: sa.ColumnElement, pass_id: sa.ColumnElement) -> sa.Col
 
 def _available(now: datetime) -> sa.Select:
     return (sa.select(S.unit, S.graph_id, S.occurrence, S.eligible_at,
-                      _INTENTIONS.origin_room, _INTENTIONS.owed_to)
+                      _INTENTIONS.origin_room, _INTENTIONS.owed_to, S.source)
             .select_from(GRAPH_STIMULUS.join(
                 INTENTION, (_INTENTIONS.unit == S.unit) & (_INTENTIONS.id == S.graph_id),
             ).outerjoin(GRAPH_STIMULUS_CLAIM, _MATCH))

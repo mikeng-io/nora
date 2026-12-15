@@ -126,7 +126,9 @@ class PassAssembler:
         agenda_stimuli: tuple[str, ...] = ()
         review_due: tuple[tuple[str, datetime], ...] = ()
         if isinstance(data, ProactiveInput) and data.intention is not None:
-            due, due_ids = builder.due_intention(result, data.intention, data.eligible_at)
+            due, due_ids = builder.due_intention(
+                result, data.intention, data.eligible_at, data.witness,
+            )
             floor = (*floor, due)
         elif isinstance(data, WakeInput):
             agenda, due_ids, agenda_stimuli = wake_blocks(
@@ -155,7 +157,8 @@ class PassAssembler:
         return AssembledPass(
             blocks, result.status, result.cause, shown,
             not isinstance(data, ProactiveInput) or data.event is not None
-            or data.intention in due_ids, observed,
+            or (data.intention in due_ids
+                and (data.witness is None or data.witness.graph_id in due_ids)), observed,
             agenda_stimuli, review_due, seeds.review_next,
             frozenset(
                 identity for row in (*result.rows, *claims.rows) if row.graph_id in shown
