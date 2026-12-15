@@ -37,6 +37,7 @@ from nora.subject.eval_evidence import EvidenceError
 from nora.subject.wake_census import wake_wait_diagnostic
 
 if TYPE_CHECKING:
+    from nora.config import Config
     from nora.subject.obtain import SemanticClock
 
 log = logging.getLogger(__name__)
@@ -162,10 +163,15 @@ def declared_source(declared: Envelope) -> dict[str, Any]:
     }
 
 
-async def settled_event(engine: Any, canonical: Any, task: asyncio.Task) -> tuple[Any, Any]:
+async def settled_event(
+    engine: Any, canonical: Any, task: asyncio.Task, *, cfg: Config,
+) -> tuple[Any, Any]:
     """Return the event and settled work. Retained failures and uncertainty are errors. Allow time
     for a real model call and send because turn work settles after both."""
-    async with asyncio.timeout(60):
+    # Bridge work includes the invocation, the previous debrief retry and this turn's
+    # inline debrief. Keep the original minute for ingress, context and final writes.
+    seconds = cfg.llm.timeout_seconds + cfg.standing.max_slot_hold_seconds + 60
+    async with asyncio.timeout(seconds):
         while True:
             async with engine.connect() as conn:
                 event = (await conn.execute(sa.select(BRIDGE_EVENT).where(
@@ -254,7 +260,7 @@ class JourneyDriver:
         _, canonical = await producer.enqueue(incoming)
         if self.task is None:
             raise EvidenceError("the app never started for this journey")
-        event, work = await settled_event(self.engine, canonical, self.task)
+        event, work = await settled_event(self.engine, canonical, self.task, cfg=self.subject.cfg)
         if event["state"] != "done":
             raise EvidenceError(f"bridge admission ended {event['state']!r}")
         return incoming, dict(event), [dict(row) for row in work]
@@ -278,7 +284,7 @@ class JourneyDriver:
         _, canonical = await producer.enqueue(declared)
         if self.task is None:
             raise EvidenceError("the app never started for this journey")
-        event, work = await settled_event(self.engine, canonical, self.task)
+        event, work = await settled_event(self.engine, canonical, self.task, cfg=self.subject.cfg)
         admitted = dict(event)
         if event["state"] == "intentional_skip":
             admitted["outcome"] = DECLINED_AT_ADMISSION
