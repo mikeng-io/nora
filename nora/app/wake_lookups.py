@@ -30,7 +30,8 @@ NOT_OFFERED = frozenset({
     "gif_search", "linkedin_read", "linkedin_search", "subagent_list", "subagent_read",
 })
 #: Reads a replayed pass is not given, each with no as-of path: the live world (a call would
-#: leave the network guard), derived location builds, current-state social items and media bytes.
+#: leave the network guard), the current mobility build, saved places (bounded by last sighting,
+#: so a past instant sees none), current-state social items and media bytes custody cannot date.
 NOT_REPLAYED = frozenset({
     "web_browse", "web_search", "web_fetch", "x_read", "x_search", "instagram_read",
     "instagram_search", "weather_read", "parking_read", "parking_search", "transit_read",
