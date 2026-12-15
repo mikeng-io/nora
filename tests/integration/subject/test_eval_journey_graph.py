@@ -10,7 +10,13 @@ import sqlalchemy as sa
 from evals.checks import graph as graph_check
 from evals.frontdoor import Admitted, Settled
 from evals.journey_graph import Cause, JourneyGraph
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION, NORA_ACT_OUTCOME
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    GRAPH_STIMULUS_CLAIM,
+    INTENTION,
+    NORA_ACT_OUTCOME,
+)
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import Act, ActAuthority, ActEnvelope, DebriefObligation, Outcome
@@ -703,6 +709,42 @@ async def test_intentions_set_check_reads_due_times_done_condition_ending_and_de
             INTENTION.c.unit == UNIT, INTENTION.c.id == "second",
         ).values(done_when={"act_id": "other"}))
     assert not await graph.matches("intentions", ended)
+
+async def test_intentions_set_check_reads_each_occurrence_of_a_recurring_reminder(scenario):
+    await scenario.item("ask", at=AT)
+    item = await _message_source_id(scenario, "ask")
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM, rooms=(_ROOM,))
+    await seed_due(scenario, "series", trigger={
+        "kind": "time", "at": DUE.isoformat(), "zone": "UTC",
+        "recurrence": {"every": "hourly", "count": 3}},
+        done_when_form="act_event", done_when={"own_delivery": True}, **{"pass": "w1"})
+    await write_edge(scenario, "series", "ask", "cites")
+    due = [int((DUE + timedelta(hours=hours)).timestamp() * 1000) for hours in range(3)]
+    spec = {"cites_items": [item], "states": ["open"], "done_when": "own_delivery"}
+
+    # One series asked for at three times is three reminders.
+    assert await graph.matches("intentions", {**spec, "due_at_ms": due})
+    assert not await graph.matches("intentions", {**spec, "due_at_ms": due[:1]})
+
+    # The first occurrence is sent; the series stays open for the other two.
+    fire = "fire-1"
+    context = replace(CONTEXT, pass_id=fire, occasion="wake")
+    authority = ActAuthority(UNIT, intention="series", room=ROOM, pass_context=context)
+    act = Act(ActIdentity("platform.reply", fire, 0), "delivery",
+              f"signal:{ROOM}", authority, "unknown")
+    _, store = wiring(scenario)
+    assert await store.reserve(act)
+    await store.observe(act, Outcome("done"))
+    first = {**spec, "states": ["ended"], "ending": "achieved", "delivered": True}
+    # A delivery counts for the occurrence its pass claimed, not for the series at large.
+    assert not await graph.matches("intentions", {**first, "due_by_ms": due[0]})
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(GRAPH_STIMULUS_CLAIM).values(
+            unit=UNIT, kind="intention_due", graph_id="series", occurrence=DUE.isoformat(),
+            claimant="proactive", pass_id=fire, state="closed", claimed=DUE, settled=DUE))
+    assert await graph.matches("intentions", {**first, "due_by_ms": due[0]})
+    assert not await graph.matches("intentions", {**first, "due_by_ms": due[1]})
+
 
 async def test_callback_rejects_even_a_later_duplicate_but_allows_no_new_intention(scenario):
     await scenario.item("callback")

@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import count, takewhile
 from typing import Any
 
 from sqlalchemy import text
@@ -15,6 +16,7 @@ from evals.frontdoor import Admitted, Settled
 from nora.app.wake_debrief import debrief_wait_bound
 from nora.domain.rollup import room_key
 from nora.domain.ticks import TICK_SECONDS, due_tick_of_at, tick_start_ms
+from nora.memory.domain.time_trigger import decode_time_trigger
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import JourneyDriver, message_from_dict
 from nora.subject.obtain import SemanticClock, Subject
@@ -589,7 +591,21 @@ class JourneyGraph:
                                AND NOT nora_graph_revoked(witness.unit, witness.id)
                                AND NOT nora_graph_revoked(act.unit, outcome.graph_id)
                          ))
-                   ) AS delivered
+                   ) AS delivered, ARRAY(
+                       SELECT claim.occurrence FROM graph_stimulus_claim AS claim
+                       JOIN nora_act AS act ON act.unit = claim.unit
+                         AND act.trigger_id = claim.pass_id
+                       JOIN LATERAL (
+                           SELECT verdict FROM nora_act_outcome
+                           WHERE unit = act.unit AND act_id = act.id AND state = 'live'
+                           ORDER BY id DESC LIMIT 1
+                       ) AS outcome ON true
+                       WHERE claim.unit = :unit AND claim.graph_id = head.id
+                         AND claim.claimant = 'proactive' AND claim.kind = 'intention_due'
+                         AND claim.state = 'closed' AND act.authority_intention = head.id
+                         AND act.act_kind = 'delivery' AND act.state = 'live'
+                         AND outcome.verdict = 'done'
+                   ) AS delivered_occurrences
             FROM chain AS head JOIN intention AS i ON i.unit = :unit AND i.id = head.id
             WHERE NOT EXISTS (
                 SELECT 1 FROM intention AS nxt
@@ -601,6 +617,7 @@ class JourneyGraph:
             direct_refs=list(self._direct_refs), excluded_direct=list(self._excluded_direct))
         if no_open:
             return all(row["state"] != "open" for row in rows)
+        rows = [occurrence for row in rows for occurrence in _occurrences(row)]
         if (due_by_ms := spec.get("due_by_ms")) is not None:
             # A bound keeps only time-triggered heads due by it: later follow-ups stay out.
             rows = [row for row in rows if _due_ms(row["trigger"]) <= due_by_ms]
@@ -710,6 +727,27 @@ class JourneyGraph:
               )
             """, unit=self.unit, id=lesson_id, item=item, passes=list(passes)), "lesson")
         return row is not None
+
+
+def _occurrences(row: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """One row per due time; an earlier occurrence ends achieved by its own recorded delivery."""
+    trigger = decode_time_trigger(row["trigger"])
+    if trigger is None or trigger.recurrence is None:
+        return [row]
+    instants = list(takewhile(bool, map(trigger.occurrence, count())))
+    delivered = set(row["delivered_occurrences"] or ())
+    rows = []
+    for index, at in enumerate(instants):
+        own = at.astimezone(UTC).isoformat() in delivered
+        last = index == len(instants) - 1
+        head = row["state"] != "open" or last
+        rows.append({
+            **row, "trigger": {**row["trigger"], "at": at.isoformat()},
+            "state": row["state"] if head else ("ended" if own else "open"),
+            "ending": row["ending"] if head else ("achieved" if own else None),
+            "delivered": own and (row["delivered"] or not last),
+        })
+    return rows
 
 
 def _due_ms(trigger: Any) -> float:
