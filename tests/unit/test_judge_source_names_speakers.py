@@ -200,6 +200,6 @@ def test_an_attribution_is_linked_by_the_source_only_when_it_is_true(
     asked = [e for e in source if "幾點開始？" in e and _speaker(e) == claimed]
     assert (len(asked) == 2) is linked
     # «琴日» is checkable too: the time rides on the same element as the speaker.
-    assert re.findall(r' at="[^"]*\(([^"]*)\)"[^>]*>幾點開始？<', "\n".join(source)) == [
-        "26h ago", "24h ago",
+    assert re.findall(r' at="([^"]+)"[^>]*>幾點開始？<', "\n".join(source)) == [
+        "2026-09-23 Wed 10:00", "2026-09-23 Wed 12:00",
     ]

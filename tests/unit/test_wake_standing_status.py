@@ -1,11 +1,12 @@
 """A reflection's commitments carry their own read status, not the memory walk's."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 
 from nora.domain.lineage import RoomFacts
 from nora.memory.adapters.pass_anchors import AnchorRead
 from nora.memory.adapters.pass_assembly import _presentation_order
+from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalBounds, RetrievalResult
 
 NOW = datetime(2026, 10, 2, 10, 48, tzinfo=UTC)
@@ -19,7 +20,7 @@ def _standing(*, cut: bool) -> dict[str, str]:
         frozenset(), frozenset(), (), (), {}, whole_unit=True, standing_cut=cut,
     )
     blocks, _ = _presentation_order(
-        SimpleNamespace(presentations=("standing",)), seeds, WALK_CUT, (), NOW,
+        replace(declaration("wake"), presentations=("standing",)), seeds, WALK_CUT, (), NOW,
         claims=RetrievalResult("ok", BOUNDS),
     )
     [block] = [block for block in blocks if block.name == "standing"]
