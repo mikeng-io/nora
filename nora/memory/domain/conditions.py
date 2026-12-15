@@ -94,6 +94,29 @@ def decode_condition_trigger(trigger: object) -> ConditionValue | None:
     return condition
 
 
+#: The value fields each condition trigger form needs, in the order a refusal names them.
+_TRIGGER_VALUE = {
+    "act_event": ("act_id",),
+    "identity_event": ("identity_id", "platform", "room", "text"),
+    "predicate": ("graph_id", "path", "equals"),
+}
+
+
+def condition_trigger_field(trigger: Mapping[str, object]) -> str | None:
+    """Name the field that keeps a condition trigger from decoding, or None when it decodes."""
+    if decode_condition_trigger(trigger) is not None:
+        return None
+    form, value = trigger.get("form"), trigger.get("value")
+    if not isinstance(form, str) or form not in _TRIGGER_VALUE:
+        return "trigger.form"
+    if not isinstance(value, Mapping):
+        return "trigger.value"
+    if form == "act_event" and "own_delivery" in value:
+        return "trigger.value.own_delivery"
+    missing = next((key for key in _TRIGGER_VALUE[form] if key not in value), None)
+    return f"trigger.value.{missing}" if missing else "trigger.value"
+
+
 def ending_for(
     done_when: Truth, holds_while: Truth, drop_when: Truth,
 ) -> Ending | None:

@@ -133,12 +133,16 @@ def _make_graph_commit(deps):
         On a call or an offered floor, commit only what your reply promises.
         A proactive pass without a delivered intention can open passive
         intentions and revise them during the same pass.
-        Open and revise require content saying what you intend and why.
-        To wait for a person, give an achieve identity_event with their identity,
-        platform, room and a deadline. Name their answer as the close witness.
-        For choose_moment, use a time trigger or a condition trigger with the
-        act_event, identity_event or predicate form. A reminder is done when sent:
-        condition act_event {own_delivery: true}.
+        Content says what you intend and why. A revise restates every field
+        with base and takes no rooms.
+        Condition, awaiting a person's answer (achieve, with a deadline):
+        {form: identity_event, value: {identity_id, platform, room}}. Their
+        answer is the close witness.
+        For choose_moment, give a trigger; with rooms, a condition's room is
+        that room. Trigger, at a time: {kind: time, at, zone}. Trigger, when a
+        person says something: {kind: condition, form: identity_event, value:
+        {identity_id, platform, room, text}}, text being their exact message.
+        A reminder is done when sent: condition act_event {own_delivery: true}.
         Use rests_on for shown claims or aggregates, and citations for observed items.
         Returns `status`: ok, refused or unavailable, with a `note`.
 
@@ -301,8 +305,8 @@ async def submit_operations(
 
 def _entry(outcome: Stored | Refusal | Unavailable, *, claim: bool = False) -> dict:
     if isinstance(outcome, Refusal):
-        note = "invalid_trigger" if (outcome.reason, outcome.field) == (
-            "invalid_field", "trigger",
+        note = "invalid_trigger" if outcome.reason == "invalid_field" and outcome.field in (
+            "trigger", "trigger.kind", "trigger.form",
         ) else outcome.reason
         repair = (
             "Cite a shown observation or computation that supports the claim."
