@@ -134,17 +134,9 @@ def test_a_tool_below_its_ceiling_is_admitted():
 
 
 def test_a_vetoed_call_consumes_no_budget():
-    """DEC-33 through the hooks the SDK actually calls, in the arrangement
-    where getting it wrong actually costs something.
-
-    Strands fires `AfterToolCallEvent` for a call `_before_tool` VETOED as well,
-    with `exception=None` — so a guard that recorded on `exception is None`
-    alone charges for a call that never ran. One admitted `place_read` against
-    a budget of 1, and a second refused by the ceiling the first is holding;
-    the admitted one then FAILS. Both calls are over, neither ran, and the
-    model's retry must therefore still be allowed. A guard that charged for the
-    refused one has silently spent the budget on its own correction.
-    """
+    """Through the hooks the SDK calls: Strands fires `AfterToolCallEvent` for a call `_before_tool`
+    VETOED too, with `exception=None`, so a guard recording on that alone charges for a call that never
+    ran. Admitted call fails, refused call vetoed; neither ran, so the retry must still be allowed."""
     g = _guard(budgets={"place_read": 1})
 
     admitted = _BeforeToolCall("place_read", {"name": "x"})
@@ -214,14 +206,9 @@ def test_a_parallel_batch_is_measured_against_itself():
 
 
 def test_the_second_of_two_reservations_sees_the_ceiling():
-    """The same property at its minimum size, without the hook layer: two
-    `reserve`s and no `record` at all.
-
-    The message must name the number it is actually counting — spent, not
-    completed. «You already called place_read 0 time(s)» while refusing it is a
-    sentence that contradicts itself, and a model reads that as a reason to
-    retry rather than as a ceiling.
-    """
+    """The same property at its minimum size, without the hook layer: two `reserve`s and no `record`.
+    The message must name the number it counts (spent, not completed): «You already called place_read
+    0 time(s)» on a refusal contradicts itself and reads as a reason to retry."""
     g = _guard(budgets={"place_read": 1})
     assert g.evaluate("place_read", {"name": "x"}) is None
     g._ledger.reserve("place_read")
@@ -271,26 +258,9 @@ def test_the_guard_registers_no_before_model_callback():
 
 
 def test_the_guard_has_no_terminal_verb_and_nothing_that_could_end_a_turn():
-    """The same negative at the object level: the machinery is ABSENT, not
-    merely unused.
-
-    `terminal` has no default on `ReplyGuard` on purpose — a guard that ends no
-    turn under `tool_choice="required"` is the runaway DEC-21 fixed — and that
-    argument does not transfer to a loop that ends when the model stops calling
-    tools. The way to be sure this guard is not a weakened `ReplyGuard` is that
-    it cannot be handed the parts.
-
-    `result_caps` is on the
-    signature deliberately: it shapes a tool RESULT, not a turn — it cannot
-    cancel, relax, or end anything, so the negative below stays intact.
-
-    `per_tool_ceilings` (DEC-247) is the opposite direction and is argued the
-    same way: it only SWITCHES OFF one veto (a per-tool count), for the
-    Cognition session alone. It adds no terminal verb and no model-call hook
-    and ends nothing, so a guard with it off is a guard with one rule fewer,
-    not a `ReplyGuard` with a turn-ending power
-    (`tests/unit/test_cognition_no_call_ceilings.py`).
-    """
+    """The same negative at the object level: the machinery is ABSENT, not merely unused. `terminal`
+    has no default on `ReplyGuard` (a guard ending no turn under `tool_choice="required"` is a runaway)
+    and `result_caps`/`per_tool_ceilings` shape a result or switch off one veto, ending nothing."""
     params = inspect.signature(DreamGuard.__init__).parameters
     assert set(params) == {
         "self", "adaptor", "budgets", "metrics", "result_caps",
@@ -441,13 +411,9 @@ def test_r99_is_off_when_no_param_names_are_given():
 
 
 def test_a_vetoed_unknown_argument_call_never_ran_and_consumes_no_budget():
-    """THE WIRING PROOF, through the hooks the SDK actually calls — the same
-    shape `test_a_vetoed_call_consumes_no_budget` above takes for the R-7
-    ceiling. `place_read`'s budget is 3; if the vetoed call spent it, the
-    model's retry with the correct argument would eventually be refused with
-    «you already called it», the correction being blocked rather than the
-    mistake.
-    """
+    """THE WIRING PROOF through the hooks the SDK actually calls: a vetoed call consumes no budget.
+    `place_read`'s budget is 3; if the vetoed call spent it, the model's retry with the correct
+    argument would be refused with «you already called it», blocking the correction not the mistake."""
     g = _guard(param_names={"place_read": frozenset({"name"})})
 
     event = _BeforeToolCall("place_read", {"bogus": "x"})

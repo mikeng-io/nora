@@ -1,15 +1,9 @@
 """The scoped computer tools, end to end through the REAL registry surface.
 
-`test_tool_registry.py` pins that the computer verbs are admitted, shelved and
-catalogued; `test_tool_surface.py` pins the loader's dispatch for the generic
-set. This file pins the scoped-path specifics no other suite exercises
-together: a deferred Signal tag surface exposes the browser/capture/cancel/
-export verbs only when every scoped collaborator is wired, `tool_load` hands
-them over by name, a write lands on the turn's own scope (group unit for a
-group, the canonical `(person, anchor)` binding for a DM), and a file written
-through `computer_write` is the bytes `computer_export` delivers — while a
-file that was never made answers `nothing_found`, never a guessed success.
-"""
+Pins what no other suite exercises together: a deferred Signal tag surface exposes the browser/
+capture/cancel/export verbs only when every scoped collaborator is wired, `tool_load` hands them over
+by name, a write lands on the turn's own scope, and a file written through `computer_write` is the
+bytes `computer_export` delivers while a never-made file answers `nothing_found`."""
 
 from __future__ import annotations
 

@@ -1,14 +1,9 @@
-"""The `<documents>` block: this room's newest
-documents with their ids, so a revision asked for in a later turn can name the
-document it means.
+"""The `<documents>` block: this room's newest documents with ids, so a later revision can name one.
 
-Pinned: absent with no view, with no document, while `[documents]` is off and when the
-store is down (and then it is a counted error, never a wrong id, never a failed turn);
-this room's documents only, whoever made another room's; at most five, most recently
-revised first; an age, a revision and the id on every line; a title is one line, cut,
-and cannot forge a line or close the tag; the block says what it is and what to do with
-the id, the live room floor, and the token cost.
-"""
+Pinned: absent with no view, no document, `[documents]` off or the store down (a counted error,
+never a wrong id or failed turn); this room only; at most five, newest revision first; age,
+revision and id on every line; a title is one line, cut, and cannot forge a line or close the tag;
+the block says what it is, what to do with the id, the live room floor and the token cost."""
 
 from __future__ import annotations
 

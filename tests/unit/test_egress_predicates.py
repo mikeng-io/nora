@@ -86,11 +86,9 @@ def test_the_reply_scan_still_reports_the_identifier_when_both_are_present():
 
 
 def test_a_coordinate_pair_is_blocked_by_the_reply_scan_after_dec156():
-    """location_query/location_read results carry lat/lng (DEC-156) — the model holds
-    the material a reply could echo, so the reply screen blocks the
-    pair (the same shape `looks_like_coordinate` uses for tool ARGUMENTS;
-    redefined here because security.py imports from this module). Ordinary
-    numbers — prices, dates, counts — still pass."""
+    """location_query/location_read results carry lat/lng, so the reply screen blocks the pair (the
+    same shape `looks_like_coordinate` uses for tool ARGUMENTS, redefined here because security.py
+    imports from this module). Ordinary numbers (prices, dates, counts) still pass."""
     assert scan_reply("佢喺 22.410, 114.124 附近") == "coordinate"
     assert scan_reply("-33.87, 151.20") == "coordinate"
     assert scan_reply("22.410,114.124") == "coordinate"

@@ -48,17 +48,9 @@ def _render(style: RowStyle, **extra) -> str:
     )
 
 
-#: EVERY live `RowStyle` in the tree, with the line each one produces.
-#:
-#: The participation review uses the imported style. Graph rows construct
-#: the default style inline. The source scan below checks both grammars.
-#:
-#: The two safety loops under this table iterate `PARITY`, so "no row can forge
-#: a row under any style" means exactly the styles listed here.
-#:
-#: This table is NOT the proof of a renderer migration: a migrated renderer
-#: calls `render_rows`, so asserting the two agree is circular. It documents
-#: the grammars and pins that a `RowStyle` can still express each one.
+#: EVERY live `RowStyle` in the tree, with the line each produces; the two safety loops below iterate
+#: `PARITY`, so "no row can forge a row under any style" means exactly these styles. It is NOT the
+#: proof of a renderer migration (a migrated renderer calls `render_rows`, so agreement is circular).
 PARITY = [
     ("shadow mirror window", "- Grant: 去邊食", _MIRROR_STYLE, {}),
     ("graph row", "Grant: 去邊食", RowStyle(), {}),
@@ -103,19 +95,10 @@ def test_every_live_rowstyle_is_in_this_table():
 
 
 def _normalise(expr: str) -> frozenset[str]:
-    """A `RowStyle(...)` call as the set of keywords it sets to a NON-DEFAULT
-    value, order-free.
-
-    Compared this way rather than by string so that reordering the arguments or
-    spelling a default explicitly is not a false failure — what makes two
-    styles the same grammar is which fields they set, not how they were typed.
-
-    Explicitly-spelled defaults are dropped: `RowStyle(handle="none",
-    time="none")` IS the default grammar, so `covered` (which compares
-    field-by-field against `RowStyle()`) reduces it to the empty set, and this
-    function must too or the two could never match.
-
-    """
+    """A `RowStyle(...)` call as the set of keywords it sets to a NON-DEFAULT value, order-free."""
+    # Compared this way, not by string, so reordering or spelling a default is not a false failure.
+    # `RowStyle(handle="none", time="none")` IS the default grammar, which `covered` reduces to the
+    # empty set, so this must too or the two could never match.
     inner = expr[len("RowStyle("):-1].strip()
     written = {
         part.strip().replace('"', "'") for part in inner.split(",") if part.strip()

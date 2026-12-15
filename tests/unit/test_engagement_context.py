@@ -1,11 +1,8 @@
-"""`TranscriptInjection` — its two failure-shaped behaviours, plus transcript
-ordering and port conformance.
+"""`TranscriptInjection` — its two failure-shaped behaviours, plus transcript ordering and port
+conformance.
 
-`nora.testing.FakeRecordStore` is the audit double throughout, per the same
-project rule `tests/unit/test_ingest_stages.py` documents: a port never
-gains a second implementation without a shared contract suite, and
-`FakeRecordStore` already has one.
-"""
+`nora.testing.FakeRecordStore` is the audit double throughout: a port never gains a second
+implementation without a shared contract suite, and `FakeRecordStore` already has one."""
 
 from __future__ import annotations
 
@@ -255,15 +252,9 @@ async def test_a_quote_with_no_resolvable_parent_falls_back_to_the_plain_window(
 
 
 async def test_the_transcript_carries_the_identity_name_not_the_profile_name():
-    """DEC-80. The assembler is where identity is interpreted for the turn, so
-    the `TagContext` must leave with ONE name space — the same canonical name
-    `tag_message from=`, `member_list` and `member_search` use.
-
-    The row is stored under the SELF-SET Signal profile name («陳志明 Chi Ming»),
-    which is what the prefill would otherwise render; `person_name` is the projection
-    that makes the transcript join to the rest of the prompt. Both are kept, so
-    the rewrite is auditable rather than silent. Delete the `name_transcript`
-    call in `assemble` and this reds."""
+    """`TagContext` leaves the assembler with ONE name space, the canonical name `tag_message from=`,
+    `member_list` and `member_search` use. The SELF-SET profile name («陳志明 Chi Ming») and
+    `person_name` are both kept, so the rewrite is auditable; delete `name_transcript` and this reds."""
     store = FakeRecordStore()
     await store.append(message=NormalizedMessage(
         platform="signal", conversation_id="g1", conversation_type="group",

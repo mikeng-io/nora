@@ -1,15 +1,8 @@
-"""The embedder client and the one formatter: production formats a query, a document and an
-image exactly; a vector comes back
-2048 wide and unit length; an unavailable server and a refused input are two
-different errors; every image is decoded here, bounded, and sent as a PNG;
-a text is cut to the server's micro-batch.
-
-`FakeLlamaServer` behaves like llama-server b11541 where it matters: it
-answers HTTP 500 (with /health still 200) for a prompt longer than its
-micro-batch, an image prompt whose marker is not its own, and image bytes it
-cannot decode; it picks a new marker when it "restarts"; and it refuses a
-prompt that is not the model's turn. A client that gets any of these wrong
-fails here as it would against the real server."""
+"""The embedder client and the one formatter: production formats a query, a document and an image
+exactly; a vector comes back 2048 wide and unit length; an unavailable server and a refused input are
+two different errors; every image is decoded here, bounded and sent as a PNG; a text is cut to the
+server's micro-batch. `FakeLlamaServer` mimics llama-server where it matters (HTTP 500 for an
+over-long prompt, a foreign image marker or undecodable bytes) so a wrong client fails here too."""
 
 from __future__ import annotations
 
