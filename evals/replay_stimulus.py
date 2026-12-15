@@ -22,6 +22,8 @@ class RecordedInput:
     message: NormalizedMessage
     attachments: tuple[dict[str, Any], ...]
     digest: str
+    #: The source recorded this message mentioning Nora's own account there.
+    mentions_self: bool = False
 
     def envelope(self, driver: JourneyDriver, index: int) -> Envelope:
         message = self.message
@@ -29,6 +31,10 @@ class RecordedInput:
         if sender is None:
             raise EvidenceError("replay sender is absent from subject identity")
         message = replace(message, sender_name=sender.name)
+        if self.mentions_self:
+            # The subject answers to its own account, not the one the source recorded.
+            own = driver.subject.deps.registry.identity_for(message.platform).primary
+            message = replace(message, mentions=message.mentions | {own})
         envelope = driver.message_envelope(
             sender, message.body, mention=False, event_id=f"eval-{index}", stamp=message.timestamp)
         return replace(envelope, conversation_type=message.conversation_type,
@@ -106,7 +112,11 @@ async def read_replay(
                 SELECT id, hidden_at, to_jsonb(m)->>'unit' AS unit,
                        to_jsonb(m)->>'graph_id' AS graph_id,
                        platform, conversation_id, conversation_type, sender_id, sender_name,
-                       ts, body, raw_json, media_json, mentions_json, quoted_ts, platform_message_id
+                       ts, body, raw_json, media_json, mentions_json, quoted_ts, platform_message_id,
+                       EXISTS (SELECT 1 FROM messages n
+                               WHERE n.is_nora = 1 AND n.platform = m.platform
+                                 AND n.sender_id IN (SELECT jsonb_array_elements_text(
+                                     coalesce(m.mentions_json, '[]')::jsonb))) AS mentions_nora
                 FROM messages m WHERE id = :id AND platform = :platform AND conversation_id = :room
                   AND ts > :cut AND is_nora = 0
                 """), scope)).mappings().one_or_none()
@@ -126,8 +136,10 @@ async def read_replay(
             if (message.platform, message.conversation_id, message.sender_id, message.timestamp
                     ) != source:
                 raise EvidenceError("replay envelope disagrees with its source message")
-            content = json.dumps([message_to_dict(message), attachments],
+            mentions_self = bool(row["mentions_nora"])
+            content = json.dumps([message_to_dict(message), attachments, mentions_self],
                                  ensure_ascii=False, sort_keys=True).encode()
-            return RecordedInput(message, attachments, hashlib.sha256(content).hexdigest())
+            return RecordedInput(message, attachments, hashlib.sha256(content).hexdigest(),
+                                 mentions_self)
     finally:
         await engine.dispose()
