@@ -14,7 +14,7 @@ from nora.agent.toolkit.spec import _spec
 from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.schema import MESSAGES
-from nora.memory import ActAuthority, act_pass
+from nora.memory import ActAuthority, act_pass, parse_intention_operation
 from nora.memory.adapters.tools.intentions import _make_graph_commit
 from nora.memory.domain.graph import IntentionForm
 from nora.obs.metrics import Metrics
@@ -256,6 +256,20 @@ async def test_close_uses_the_named_message_and_writes_one_closed_by_edge(engine
     assert [(r["src_id"], r["dst_id"]) for r in edges if r["type"] == "closed_by"] == [
         (base, _WITNESS),
     ]
+
+
+async def test_a_close_receipt_needs_the_exact_witness(engine):
+    tool = _tool(engine)
+    base = await _opened(tool)
+    await _witness(engine)
+    close = {"op": "close", "base": base, "witness": _WITNESS}
+    proposal = parse_intention_operation(close, PASS)
+    service = _service(engine)
+    assert not await service.confirmed(PASS, proposal)
+    with _pass(base, _WITNESS):
+        assert (await tool([close]))["status"] == "ok"
+    assert await service.confirmed(PASS, proposal)
+    assert not await service.confirmed(PASS, replace(proposal, witness="item-1"))
 
 
 async def test_close_refuses_the_wrong_or_unshown_witness(engine):

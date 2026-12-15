@@ -83,6 +83,27 @@ class SqlAdmissionStore:
         except sa.exc.SQLAlchemyError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
 
+    async def confirmed(
+        self, context: PassContext, graph_id: str, witness: str | None,
+    ) -> bool:
+        # A close updates an existing intention. Only its named witness proves the effect.
+        match: sa.Select | sa.CompoundSelect
+        if witness is not None:
+            match = sa.select(EDGE.c.id).where(
+                EDGE.c.unit == context.unit, EDGE.c.src_id == graph_id,
+                EDGE.c.dst_id == witness, EDGE.c.type == "closed_by", EDGE.c.state == "live",
+            )
+        else:
+            match = sa.union_all(*(sa.select(table.c.id).where(
+                table.c.unit == context.unit, table.c.id == graph_id,
+                table.c["pass"] == context.pass_id, table.c.occasion == context.occasion,
+            ) for table in GRAPH_TABLES.values()))
+        try:
+            async with self._engine.connect() as conn:
+                return await conn.scalar(match) is not None
+        except sa.exc.SQLAlchemyError as exc:
+            raise AdmissionUnavailableError(commit_uncertain=True) from exc
+
     async def close(
         self, intention: str, witness: str, context: PassContext,
     ) -> Stored | Refusal:
