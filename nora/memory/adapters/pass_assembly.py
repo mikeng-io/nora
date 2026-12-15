@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 
-from nora.domain.blocks import ContextBlock
+from nora.domain.blocks import ContextBlock, engagement_order
 from nora.domain.graph_registration import may_disclose
 from nora.domain.lineage import RoomFacts
 from nora.memory.adapters.pass_anchors import AnchorRead, SqlPassAnchors
@@ -126,8 +126,8 @@ class PassAssembler:
         agenda_stimuli: tuple[str, ...] = ()
         review_due: tuple[tuple[str, datetime], ...] = ()
         if isinstance(data, ProactiveInput) and data.intention is not None:
-            due, due_ids = builder.due_intention(result, data.intention)
-            floor = (due, *floor)
+            due, due_ids = builder.due_intention(result, data.intention, data.eligible_at)
+            floor = (*floor, due)
         elif isinstance(data, WakeInput):
             agenda, due_ids, agenda_stimuli = wake_blocks(
                 data, result, builder, seeds.wake_anchors, seeds.stimulus_heads,
@@ -142,6 +142,7 @@ class PassAssembler:
             choice, seeds, result, floor, now, claims=claims,
             open_room_and_unit=isinstance(data, DebriefInput),
             floor_ids=due_ids,
+            due_id=data.intention if isinstance(data, ProactiveInput) else None,
             show_nora_profile=scope.show_nora_profile,
         )
         observed: tuple[tuple[str, str], ...] = ()
@@ -229,12 +230,14 @@ def _presentation_order(
     floor: Sequence[ContextBlock], now: datetime, *, claims: RetrievalResult,
     open_room_and_unit: bool = False,
     floor_ids: frozenset[str] = frozenset(), show_nora_profile: bool = True,
+    due_id: str | None = None,
 ) -> tuple[tuple[ContextBlock, ...], frozenset[str]]:
     builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms, seeds.names)
     early: list[ContextBlock] = []
     late: list[ContextBlock] = []
     shown: set[str] = set(floor_ids)
     hidden: set[str] = set()
+    engagement = choice.input_type not in (WakeInput, DebriefInput, ReviewInput)
     chosen = choice.presentations
     if "lessons" in chosen:
         rows = lessons(claims)
@@ -253,7 +256,7 @@ def _presentation_order(
             shown.update(subject.graph_id for subject in subjects if subject.graph_id)
     if "standing" in chosen:
         standing = replace(result, rows=(
-            *(row for row in result.rows if row.kind != "claim"),
+            *(row for row in result.rows if row.kind != "claim" and row.graph_id != due_id),
             *(row for row in claims.rows if row.kind == "claim"),
         ))
         if seeds.whole_unit and result.status != "unavailable":
@@ -273,10 +276,20 @@ def _presentation_order(
         shown.update(ids)
     if "related" in chosen:
         rows = related(result, shown | hidden)
-        late.append(builder.related_block(result, rows))
-        shown.update(key for row in rows for key in row.shown_ids())
+        previewed: set[str] = set()
+        late.append(builder.related_block(
+            result, rows, previewed=previewed if engagement else None,
+        ))
+        # A shortened exchange grants its own handle, never unseen references or witnesses.
+        shown.update(row.graph_id for row in rows if row.graph_id in previewed
+                     and row.unavailable is None)
+        complete = tuple(row for row in rows if row.graph_id not in previewed)
+        shown.update(key for row in complete for key in row.shown_ids())
         shown.update(
-            cite.graph_id for row in rows if row.source == "graph_exchange"
+            cite.graph_id for row in complete if row.source == "graph_exchange"
             for cite in row.evidence if not cite.deleted_source
         )
-    return (*early, *floor, *late), frozenset(shown if result.status != "unavailable" else ())
+    blocks = (*early, *floor, *late)
+    if engagement:
+        blocks = engagement_order(blocks)
+    return blocks, frozenset(shown if result.status != "unavailable" else ())

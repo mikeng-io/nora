@@ -101,3 +101,33 @@ async def test_replay_refuses_an_empty_unit_legacy_attachment_key(pg_url, empty_
     assert not overlay.revokes_native("messages", "2", unit=UNIT)
     with pytest.raises(EvidenceError, match="replay attachment is revoked"):
         await read_replay(pg_url, anchor, replay, revocation_authority_url=empty_pg_url)
+
+
+@pytest.mark.parametrize(("mentioned", "expected"), [("nora-recorded", True), ("someone", False)])
+async def test_replay_knows_when_the_source_mentioned_noras_own_account(
+    pg_url, mentioned, expected,
+):
+    # The subject answers to its own account, so a recorded mention of the source's Nora
+    # is what lets a replayed called turn reach her at all.
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as conn:
+            for graph_id in ("nora-said", "asked"):
+                await conn.execute(sa.insert(REGISTRY).values(
+                    unit=UNIT, id=graph_id, kind="item", table_name="messages",
+                ))
+            await conn.execute(sa.insert(MESSAGES).values(
+                id=1, unit=UNIT, graph_id="nora-said", platform=ROOM[0], conversation_id=ROOM[1],
+                conversation_type="group", sender_id="nora-recorded", sender_name="Nora",
+                body="generated answer", ts=CUT_MS - 1, is_nora=1,
+            ))
+            await conn.execute(sa.insert(MESSAGES).values(
+                id=2, unit=UNIT, graph_id="asked", platform=ROOM[0], conversation_id=ROOM[1],
+                conversation_type="group", sender_id="generated", sender_name="Generated",
+                body="generated question", ts=CUT_MS + 1, mentions_json=f'["{mentioned}"]',
+            ))
+    finally:
+        await engine.dispose()
+    recorded = await read_replay(pg_url, Anchor(*ROOM, CUT_MS), Replay(2),
+                                 revocation_authority_url=pg_url)
+    assert recorded.mentions_self is expected

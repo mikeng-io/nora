@@ -61,6 +61,7 @@ def wake_blocks(
         messages = "message" if count == 1 else "messages"
         agenda.append(
             f"The transcript has {count} new {messages} marked with `item` as the graph ID to cite."
+            " Delivered sends by nora carry `item` too."
         )
     if agenda_items:
         agenda.append(render_elements(

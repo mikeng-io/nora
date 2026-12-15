@@ -141,6 +141,7 @@ from nora.memory.domain.wake import WakeOutcome as WakeOutcome
 from nora.memory.domain.wake import WakePass as WakePass
 from nora.memory.domain.wake import WakePolicy as WakePolicy
 from nora.memory.domain.wake import WindowStep as WindowStep
+from nora.memory.domain.wake import next_wake as next_wake
 
 
 def __getattr__(name: str):

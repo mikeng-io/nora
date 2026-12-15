@@ -98,7 +98,7 @@ async def test_offline_called_pass_uses_the_graph_floor(
         await audit.aclose()
 
     assert calls, "the scripted runner was never invoked"
-    rendered = calls[0]["tag_message"]
+    rendered = calls[0]["pre_fill"][0]["content"][0]["text"] + calls[0]["tag_message"]
     assert rendered.count("<standing ") == 1
     assert 'status="unavailable"' in rendered.split("<standing ", 1)[1].split(">", 1)[0]
     assert "<transcript " in rendered and "<tag_message " in rendered

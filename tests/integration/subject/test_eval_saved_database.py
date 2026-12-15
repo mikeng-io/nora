@@ -10,18 +10,22 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from evals.case import Stimulus, Window
-from evals.outcome import ERROR, PASS
+from evals.journey_graph import JourneyGraph
+from evals.outcome import ERROR, PASS, UNKNOWN
+from evals.receipt import trial_axes, unmeasured
 from evals.runner import Runner
 from evals.runner_cli import OfflineRun
 from nora.domain.lineage import ROW, Lineage, message
 from nora.domain.run_budget import RunBudget
 from nora.infra.sql import create_sql_engine
-from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, INTENTION, REGISTRY
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_revocations import capture_restore_revocations, install_revocations_in
-from nora.infra.sql.schema import MESSAGES
+from nora.infra.sql.schema import MESSAGES, ROW_HISTORY, TAG_DEBOUNCE_STATE
 from nora.subject.eval_evidence import read_events
 from nora.subject.obtain import SubjectSpec
 from nora.subject.sandbox import _maintenance, sandbox_database
+from nora.subject.saved_state import rewind_saved_state
 from tests.integration.subject.eval_runner_support import (
     CUT_MS,
     IDENTITY,
@@ -97,6 +101,93 @@ def _saved_runner(
         wait_seconds=30,
         saved_database=saved_name,
     )
+
+
+@pytest.mark.parametrize("offset_ms", [328_402_000, -1], ids=["future", "active"])
+async def test_first_saved_turn_obeys_only_debounce_at_cut(
+    clean_pg_url, pg_template, tmp_path, monkeypatch, offset_ms,
+):
+    async with sandbox_database(clean_pg_url, template=pg_template) as saved_url:
+        saved_name = make_url(saved_url).database
+        assert saved_name is not None
+        await _prepare_saved(clean_pg_url, saved_url)
+        engine = create_sql_engine(saved_url)
+        try:
+            stamp = CUT_MS + offset_ms
+            async with engine.begin() as conn:
+                await conn.execute(sa.insert(TAG_DEBOUNCE_STATE).values(
+                    platform=ROOM[0], conversation_id=ROOM[1], last_allowed_at=stamp,
+                    updated_at=datetime.fromtimestamp(stamp / 1000, UTC)))
+                await conn.execute(sa.update(ROW_HISTORY).where(
+                    ROW_HISTORY.c.table_name == TAG_DEBOUNCE_STATE.name,
+                ).values(recorded_at=datetime.fromtimestamp(stamp / 1000, UTC)))
+            await engine.dispose()
+            model = GeneratedModel()
+            runner = _saved_runner(clean_pg_url, saved_name, model, tmp_path,
+                                   overrides={"engagement.trigger.min_interval_seconds": 60})
+            stimuli = (say("ask"),)
+            if offset_ms < 0:
+                stimuli += (Stimulus("debrief", wait="debrief_settled", of="ask"),)
+
+                def unexpected_poll(*args):
+                    pytest.fail("a rejected turn can never acquire a debrief obligation")
+
+                monkeypatch.setattr(JourneyGraph, "_read_owner", unexpected_poll)
+            item = case(stimuli, (check("ask", "outcome", **{"is": "delivered"}),))
+            with evidence_run(tmp_path):
+                trial = await runner.run(item)
+            if offset_ms > 0:
+                assert trial.verdict == PASS, (trial.error, trial.checks)
+                assert model.requests
+            else:
+                assert trial.verdict == UNKNOWN and trial.error is None
+                assert trial.unmeasured == "debrief_settled blocked by admission: rejected"
+                assert trial_axes(trial) == (PASS, UNKNOWN) and unmeasured(trial.unmeasured)
+                assert trial.projections and not model.requests
+            async with engine.connect() as conn:
+                assert await conn.scalar(sa.select(TAG_DEBOUNCE_STATE.c.last_allowed_at)) == stamp
+        finally:
+            await engine.dispose()
+
+
+async def test_saved_state_restores_prior_head_and_removes_future_schedule(
+    clean_pg_url, pg_template,
+):
+    cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
+    prior, later = cut - timedelta(seconds=1), cut + timedelta(hours=1)
+    async with sandbox_database(clean_pg_url, template=pg_template) as clone:
+        engine = create_sql_engine(clone)
+        try:
+            await SqlCognitiveGraph(engine).create(INTENTION, {
+                "id": "future", "unit": "generated-unit", "kind": "intention", "basis": "committed",
+                "state": "open", "writer": "fixture", "exposure": "internal",
+                "origin_room": ROOM[1], "asserted_at": later, "owner": "nora",
+                "owed_to": "miles_novak",
+                "form": "achieve", "done_when_form": "act_event", "done_when": {"act": "fixture"},
+                "delivery_mode": "choose_moment",
+                "trigger": {"kind": "time", "at": later.isoformat(), "zone": "UTC"},
+            })
+            h = ROW_HISTORY.c
+            async with engine.begin() as conn:
+                await conn.execute(sa.insert(TAG_DEBOUNCE_STATE).values(
+                    platform=ROOM[0], conversation_id=ROOM[1],
+                    last_allowed_at=CUT_MS - 1000, updated_at=prior))
+                await conn.execute(sa.update(ROW_HISTORY).where(
+                    h.table_name == TAG_DEBOUNCE_STATE.name,
+                ).values(recorded_at=prior))
+                await conn.execute(sa.update(TAG_DEBOUNCE_STATE).values(
+                    last_allowed_at=CUT_MS + 3_600_000, updated_at=later))
+            await rewind_saved_state(clone, CUT_MS)
+            async with engine.connect() as conn:
+                assert await conn.scalar(sa.select(TAG_DEBOUNCE_STATE.c.last_allowed_at)) == (
+                    CUT_MS - 1000)
+                assert (await conn.execute(sa.select(h.recorded_at, h.superseded_at).where(
+                    h.table_name == TAG_DEBOUNCE_STATE.name,
+                ))).all() == [(prior, None)]
+                for key in (INTENTION.c.id, REGISTRY.c.id, GRAPH_SEARCH.c.graph_id):
+                    assert await conn.scalar(sa.select(key).where(key == "future")) is None
+        finally:
+            await engine.dispose()
 
 
 async def test_saved_database_runs_disposable_trials_and_refuses_older_revision(

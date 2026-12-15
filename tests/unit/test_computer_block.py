@@ -1,12 +1,4 @@
-"""The `<computer>` block: a deterministic
-window, rebuilt each turn from the machine and the audit, never a fold.
-
-Pinned: absent while `[computer]` is off and for a room not using the
-computer (and that room costs no VM read); each section's cap with a «+N
-more» line; the token ceiling drops the OLDEST lines first and says how many;
-an age on every line; a lapsed task shows within its window and not after;
-the block says what it is and that the computer is its source (ADR 0013).
-"""
+"""Check room-scoped machine state, observation dates, omissions and token bounds."""
 
 from __future__ import annotations
 
@@ -44,7 +36,7 @@ from nora.testing import (
 NOW = datetime(2026, 9, 30, 12, tzinfo=UTC)
 ROOM = "g-block"
 SCOPE = computer_unit_scope(ROOM)
-AGE = re.compile(r"(\d+ (min|h|d)( \d+ min)? ago|just now)")
+EVENT_TIME = re.compile(r"\d{4}-\d{2}-\d{2} \w{3} \d{2}:\d{2}")
 
 
 def _body_text(b):
@@ -167,8 +159,8 @@ async def test_an_active_room_renders_recent_files_and_runs_with_ages():
         platform="signal", conversation_id=ROOM)
     block = render_computer(view)
     assert block is not None
-    assert "file projects/trip/prices.csv · 3 B · changed 12 min ago" in block.body.text
-    assert "ran `python fit.py` · exit 2 · 5 min ago" in block.body.text
+    assert "file projects/trip/prices.csv · 3 B · changed 2026-09-30 Wed 11:48" in block.body.text
+    assert "ran `python fit.py` · exit 2 · 2026-09-30 Wed 11:55" in block.body.text
 
 
 async def test_files_older_than_the_recent_window_are_left_out():
@@ -193,7 +185,7 @@ async def test_a_lapsed_task_shows_within_its_window_and_is_gone_after():
     view = await _reader(runtime, sessions, events).read(platform="signal", conversation_id=ROOM)
     block = render_computer(view)
     assert block is not None
-    assert "lapsed task, stopped 23 h ago (no activity; files kept)" in block.body.text
+    assert "lapsed task, stopped 2026-09-29 Tue 13:00 (no activity; files kept)" in block.body.text
     assert "book a table" in block.body.text
     later = ComputerContextReader(
         unit_for=lambda platform, cid: cid, sessions=sessions, events=events, runtime=runtime,
@@ -250,7 +242,9 @@ def test_every_line_carries_an_age():
         caps=ComputerContextCaps(max_tokens=150),
     )
     lines = _lines(render_computer(view))
-    assert lines and all(AGE.search(line) for line in lines), lines
+    assert "running processes could not be listed" in lines
+    assert all(EVENT_TIME.search(line) for line in lines
+               if line != "running processes could not be listed"), lines
 
 
 # -- the ceiling -------------------------------------------------------------
@@ -271,7 +265,7 @@ def test_the_ceiling_drops_the_oldest_lines_first_and_says_how_many():
     assert dropped == len(_lines(full)) - (len(_lines(capped)) - 1)
     # The oldest go first: every run (30+ min old) before the newest file.
     assert "file_00.csv" in capped.body.text and "step_4.py" not in capped.body.text
-    assert "the newest of them" in last and AGE.search(last)
+    assert "the newest of them" in last and EVENT_TIME.search(last)
 
 
 def test_a_cjk_objective_cannot_slip_past_the_ceiling():
@@ -442,7 +436,7 @@ async def test_a_link_the_room_made_shows_with_the_artifact_id_that_revises_it()
                          events).read(platform="signal", conversation_id=ROOM)
     body = render_computer(view).body.text
     assert ('link "Trip report" · artifact_id art_1 · https://portal.example.net/artifacts/art_1 · '
-            "from out/r.html · revised 10 min ago") in body
+            "from out/r.html · revised 2026-09-30 Wed 11:50") in body
     assert body.count("artifact_id art_1") == 1
     assert "art_theirs" not in body
 
@@ -473,7 +467,8 @@ async def test_a_nohup_job_shows_as_running_and_keeps_its_task_active():
     view = await _reader(runtime, sessions, FakeComputerEventStore()).read(
         platform="signal", conversation_id=ROOM)
     body = render_computer(view).body.text
-    assert "process 159 `python tick.py --every 60` · running · started 17 min ago" in body
+    assert ("process 159 `python tick.py --every 60` · running · "
+            "started 2026-09-30 Wed 11:43") in body
     assert "open task, active," in body
 
 

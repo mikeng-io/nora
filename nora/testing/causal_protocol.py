@@ -302,8 +302,7 @@ class CausalProtocol:
             if (
                 model == endpoint("proactive", self.cfg.llm.model)[2]
                 and "message_send" in tools
-                and re.search(r"<due_intention\b", user)
-                and re.search(r"<why_now\b[^>]*>\s*intention_due at ", user)
+                and re.search(r'<due\b[^>]* at="[^"]+"[^>]*>.+?</due>\s*$', user, re.S)
             ):
                 return "proactive", completion(model, "", stream=True)["response"]
             if model == self.standing_model and not tools and re.search(r"<debrief_items\b", user):

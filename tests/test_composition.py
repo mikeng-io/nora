@@ -268,8 +268,8 @@ async def test_the_root_hands_the_loader_the_tool_names_its_gate_needs(cfg, tmp_
     shutil.copytree(ROOT / "nora" / "doctrine", d)
     conduct = d / "rooms" / "conduct.md"
     conduct.write_text(conduct.read_text().replace(
-        "# Ground your understanding",
-        "Reach for `about` when you need to.\n\n# Ground your understanding", 1))
+        "# Read the situation",
+        "Reach for `about` when you need to.\n\n# Read the situation", 1))
     with pytest.raises(StartupError, match="may not name a tool"):
         await build_dependencies(override_config(cfg, {"doctrine.dir": d}))
 

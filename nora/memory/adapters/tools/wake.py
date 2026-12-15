@@ -152,25 +152,25 @@ class WakeToolSurface:
             """Commit intentions and read their neighbours. Call this when an
             intention needs to be opened, revised, dropped or closed.
 
-            Use about to link an inferred subject, with reasoning and confidence.
-            A new topic can be an evidenced sibling using a batch-local entity ref.
-            Open and revise require content saying what you intend and why, a form
-            (achieve or maintain) and a condition: identity_event, act_event or
-            predicate, or untyped with a text value. An untyped achieve needs a
-            deadline; an untyped maintain needs a drop_when of form deadline. A
-            deadline is never the condition of an achieve.
-            To speak at a moment, open with delivery choose_moment, rooms naming
-            one shown room (this pass covers every room, so a word with no room has
-            nowhere to go) and a trigger: {kind: time, at, zone} with an optional
-            recurrence {every, count}, or a condition trigger. A reminder is done when
-            sent: act_event {own_delivery: true}.
+            Content says what you intend and why. A revise restates every field
+            with base and takes no rooms.
+            The condition says when it ends. An untyped achieve needs a deadline;
+            an untyped maintain needs a drop_when of form deadline.
+            Condition, awaiting a person's answer (achieve, with a deadline):
+            {form: identity_event, value: {identity_id, platform, room}}. Their
+            answer is the close witness.
+            To speak at a moment, use delivery choose_moment, rooms naming one
+            shown room (a condition's room is that room), and a trigger.
+            Trigger, at a time: {kind: time, at, zone}, optional recurrence
+            {every, count}. Trigger, when a person says something:
+            {kind: condition, form: identity_event, value: {identity_id, platform,
+            room, text}}, text being their exact message.
+            A reminder is done when sent: act_event {own_delivery: true}.
             To raise it when the subject next comes up, use when_it_comes_up with
-            no trigger and no rooms.
-            To look again yourself, set review_time.
-            To wait for a person, give an achieve identity_event with their identity,
-            platform, room and a deadline. Name their answer as the close witness.
-            Cite evidence when you move a trigger. Close and drop name the base.
-            Use rests_on for shown claims or aggregates, and citations for observed items.
+            no trigger and no rooms. To look again yourself, set review_time.
+            Use about to link an inferred subject, or a sibling entity by its ref.
+            Cite evidence when you move a trigger. Close and drop name the base. Use
+            rests_on for shown claims or aggregates, citations for observed items.
             Returns `status`: ok, refused or unavailable, with a `note`.
 
             Args:
@@ -223,7 +223,7 @@ class WakeToolSurface:
 
     def _parse_graph(self, operations: list, context: PassContext) -> list[Proposal | Refusal]:
         refs = operation_refs(operations, self._allowed_operations)
-        parsed = []
+        parsed: list[Proposal | Refusal] = []
         for raw in operations:
             if (
                 isinstance(raw, Mapping) and isinstance(target := raw.get("confirmed_by"), str)

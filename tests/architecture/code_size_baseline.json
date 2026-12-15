@@ -57,11 +57,11 @@
  },
  "evals/backbone.py": {
   "comment_blocks": 17,
-  "file_lines": 1612,
+  "file_lines": 1686,
   "functions": {
    "_drive_draw": 294
   },
-  "internal_docstrings": 15
+  "internal_docstrings": 18
  },
  "evals/pseudonyms.py": {
   "internal_docstrings": 2
@@ -829,8 +829,7 @@
   }
  },
  "tests/test_acceptance_rules.py": {
-  "comment_blocks": 26,
-  "internal_docstrings": 1
+  "comment_blocks": 26
  },
  "tests/test_affected_tests.py": {
   "comment_blocks": 4,
@@ -876,14 +875,11 @@
   "comment_blocks": 4,
   "internal_docstrings": 2
  },
- "tests/test_doctrine_content.py": {
-  "comment_blocks": 2
- },
  "tests/test_doctrine_loader.py": {
   "comment_blocks": 3
  },
  "tests/test_doctrine_version_parity.py": {
-  "comment_blocks": 3
+  "comment_blocks": 2
  },
  "tests/test_env_template.py": {
   "comment_blocks": 15,
@@ -969,7 +965,7 @@
  },
  "tests/test_prefill.py": {
   "comment_blocks": 3,
-  "file_lines": 980,
+  "file_lines": 997,
   "internal_docstrings": 2
  },
  "tests/test_relay.py": {
@@ -1032,7 +1028,7 @@
  },
  "tests/test_tools.py": {
   "comment_blocks": 8,
-  "file_lines": 1738,
+  "file_lines": 1777,
   "internal_docstrings": 1
  },
  "tests/test_tracing.py": {
@@ -1178,7 +1174,7 @@
  },
  "tests/unit/test_fire_path.py": {
   "comment_blocks": 11,
-  "file_lines": 2301,
+  "file_lines": 2350,
   "internal_docstrings": 3
  },
  "tests/unit/test_image_create_description.py": {
@@ -1360,7 +1356,7 @@
  },
  "tests/unit/test_scoped_computer.py": {
   "comment_blocks": 1,
-  "file_lines": 1688,
+  "file_lines": 1686,
   "internal_docstrings": 1
  },
  "tests/unit/test_shared_assembly_goldens.py": {
@@ -1393,7 +1389,7 @@
  },
  "tests/unit/test_tool_registry.py": {
   "comment_blocks": 5,
-  "file_lines": 967,
+  "file_lines": 998,
   "functions": {
    "test_budgets_match_todays_table": 143
   }

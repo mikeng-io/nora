@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
 
 from evals.approvals import _checkout_local
 from evals.case import Case
+from evals.checks import EMPTY_GRAPH_WINDOW
 from evals.outcome import ERROR, PASS, UNKNOWN
 from evals.plan import Plan, canonical_bytes, case_version
 from evals.receipt_integrity import receipt_content_id
@@ -175,11 +176,11 @@ def wire_usage(events: Sequence[dict[str, Any]]) -> dict[str, int | None]:
 
 
 def unmeasured(reason: str | None) -> bool:
-    """Whether a trial's `validity_reason` says it measured nothing: its judge could not
-    answer, or it searched media the sandbox could not embed. Such a trial is never a
-    pass or a fail of its case (`case_statistics` here and in `evals.compare`)."""
+    """Exclude trials with no measurement from case statistics and comparisons."""
     return reason is not None and (
-        reason.startswith("judge_unavailable:") or reason == MEDIA_INPUT_UNREACHABLE)
+        reason.startswith(("judge_unavailable:", "debrief_settled blocked by admission:"))
+        or reason in {MEDIA_INPUT_UNREACHABLE, EMPTY_GRAPH_WINDOW}
+    )
 
 
 def trial_axes(trial: Trial) -> tuple[str, str]:

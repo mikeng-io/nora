@@ -3005,7 +3005,7 @@
       "to": "excused",
       "reason": "A placed copy still blocks legacy fallback when revoked. Only unit, circle and native place key are compared.",
       "proof_kind": "structural-statement",
-      "owner": "f07f7aa0d6d6e16e8aab"
+      "owner": "3bd9eff72bbafb34e682"
     }
   },
   {
@@ -6903,6 +6903,28 @@
     "proof": "Executes only the server-quoted COMMENT ON DATABASE that records a disposable moment's gate receipt."
   },
   {
+    "module": "nora.subject.saved_state",
+    "symbol": "_head_keys",
+    "fingerprint": "85e248b3bf6137b66cbe",
+    "count": 1,
+    "owner": "f97f6bb64a4e7219d0a7",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Only unit and graph keys stay inside the disposable clone rewind to remove projections of retired heads."
+  },
+  {
+    "module": "nora.subject.saved_state",
+    "symbol": "rewind_saved_state",
+    "fingerprint": "0d5dcbf128fe999f8c69",
+    "count": 1,
+    "owner": "400c158939d12e70d2a7",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "The catalog predicates delete future runtime state on the disposable clone before composition. No record leaves the transaction."
+  },
+  {
     "module": "nora.subject.sandbox_trial",
     "symbol": "_drop_registry_dependents",
     "fingerprint": "6e218ad00b1b17bf6a58",
@@ -7061,7 +7083,7 @@
     "symbol": "_stage",
     "fingerprint": "09ab5e954cf664281bf5",
     "count": 1,
-    "owner": "1bc7d562fdc526c4d980",
+    "owner": "adf64c1466d9d1254cd1",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7070,9 +7092,9 @@
   {
     "module": "nora.subject.sandbox_trial",
     "symbol": "_stage",
-    "fingerprint": "66b514f573f5b7cbba5a",
+    "fingerprint": "7f37b9fab719b5cf1018",
     "count": 1,
-    "owner": "1bc7d562fdc526c4d980",
+    "owner": "adf64c1466d9d1254cd1",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7083,7 +7105,7 @@
     "symbol": "_stage",
     "fingerprint": "a01cc84d77cc93a72ae0",
     "count": 1,
-    "owner": "1bc7d562fdc526c4d980",
+    "owner": "adf64c1466d9d1254cd1",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",

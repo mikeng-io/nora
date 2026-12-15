@@ -73,7 +73,6 @@
 | coverage | the statement of what a platform, account mode and field could and could not report for an observation |  | [design/platform/observations.md](design/platform/observations.md) |
 | culture | a room's or unit's profile: the observed collective practice of how they talk and decide, never an average of its members |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | custody completes before the record promises bytes | a handle exists only for bytes Nora holds |  | [design/media/custody.md](design/media/custody.md) |
-| debrief | the tools-less model review after every engagement pass that commits the working state the pass left as intentions, before the room's slot is released |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | DEC-n | a decision that holds now, one row; a row that no longer holds is deleted and its number never reused |  | [design/decisions.md](design/decisions.md) |
 | decorative test | a test that stays green when the code it names is reverted, and so proves nothing |  | [engineering/code-standards.md](engineering/code-standards.md) |
 | degraded platform | an enabled platform whose own identity could not be resolved, which sends and reads nothing until it recovers without a restart |  | [design/platform/liveness.md](design/platform/liveness.md) |
@@ -100,7 +99,7 @@
 | edit target | the reference by which an edit names the message it edits |  | [design/conversation/README.md](design/conversation/README.md) |
 | egress | anything leaving Nora, every delivery passing the common guards: credential and doctrine leak protection always, and content checks when the repository's mode enables them |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | enforced at assembly, not at egress | disclosure is decided when context is built, because by the time text exists it is already authorised and an egress guard cannot catch a roster leak |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
-| engagement loop | Nora in a room, in the foreground: it reads understanding, composes, delivers or stays silent and closes each pass with a debrief; the only loop that delivers |  | [design/cognition/loop.md](design/cognition/loop.md) |
+| engagement loop | Nora in a room, in the foreground: it reads understanding, composes, delivers or stays silent, and leaves what it did not settle to the reflection loop; the only loop that delivers |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | entity | an anchor row for a person, room, unit, Nora, game, place or topic, computed when code resolves it and inferred when its identity is judged |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | entry points | every way something outside Nora can reach her, and who can use it |  | [operations/exposure.md](operations/exposure.md) |
 | episode emission |  |  | [design/presence/README.md](design/presence/README.md) |
@@ -136,6 +135,7 @@
 | judge lock | the frozen record of a judge contract hash, model settings and calibration evidence |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | learning | revising claims and lessons from graded outcomes; never model retraining and never permission to rewrite doctrine |  | [design/cognition/learning.md](design/cognition/learning.md) |
 | lease | exclusive hold on the resource being changed, not on a room |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
+| leftovers | what an engagement pass leaves besides its reply's promises and the intention it delivered: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on; code carries them to the reflection loop in one stimulus, urgent only when a pass nobody called ended on something it could not hold |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | lesson | a claim about how to act in a unit, induced from several verdicts or one correction and graded by its later consequences |  | [design/cognition/learning.md](design/cognition/learning.md) |
 | lineage | the source restrictions a derived row inherits from what it cites, deciding which rooms may be shown it and checked when context is assembled |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | link handle | the short code that stands in a message for a file link and holds nothing of the file |  | [design/computer/external-files.md](design/computer/external-files.md) |
@@ -256,7 +256,7 @@
 | stage motifs | slip, thread, lantern, logbook and pavilion, each with one meaning everywhere on the stage, the Cognitive Graph made visible |  | [design/appearance/stage.md](design/appearance/stage.md) |
 | Standing | Nora's current position in a room: what she holds open, owes and has on offer, what was recently settled and where the conversation stands, read from intentions and claims |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | statement source | how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict |  | [design/identity/access.md](design/identity/access.md) |
-| stimulus | a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict or a correction; code surfaces it and the model decides what it means |  | [design/cognition/observation.md](design/cognition/observation.md) |
+| stimulus | a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict, a correction or a pass's leftovers; code surfaces it and the model decides what it means |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | sub-agent job | delegated work run by a background agent of Nora's own, with a closed tool surface and no voice |  | [design/subagents/README.md](design/subagents/README.md) |
 | subconscious / conscious | the operator's words for the reflection loop, which runs underneath, and the engagement loop, which speaks |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | surface | where Nora's words land: a room is a private surface she belongs to, a public post a public surface read by strangers, and a voice channel a surface of a room, not a room |  | [design/cognition/acts.md](design/cognition/acts.md) |
@@ -287,6 +287,7 @@
 | unit window | a span of recorded history replayed through a unit's production wake and proactive paths on a saved database copy |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | unlink |  |  | [design/identity/linking.md](design/identity/linking.md) |
 | unmapped sender | an account no identity holds, reported as a count and never an id, so its item stays unresolved with no person behind it |  | [design/identity/identity.md](design/identity/identity.md) |
+| urgent | a stimulus that needs a quicker look, decided by code from its structure, with one retained word cue: the wake evaluator considers its unit within a short quiet period, under the same brakes |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | venue | the world's first building, where people sing or listen together over audio Nora's own connections carry |  | [design/web/venue.md](design/web/venue.md) |
 | video desk | the spend gate that allows one clip per turn and a durable daily allowance per room before any provider call |  | [design/media/generation.md](design/media/generation.md) |
 | voice is a surface of its bound room |  |  | [design/voice/README.md](design/voice/README.md) |

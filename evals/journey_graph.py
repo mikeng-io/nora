@@ -409,14 +409,12 @@ class JourneyGraph:
     async def wait(self, driver: JourneyDriver, kind: str, name: str, seconds: float) -> Settled:
         if kind == "debrief_settled":
             ref = self._refs.get(name)
-            if ref is None:
-                ids = self.cause(name).passes
-            elif ref.kind == "pass":
-                ids = (ref.id,)
-            elif ref.kind in {"message", "stimulus"}:
-                ids = self.cause(ref.origin).passes
-            else:
+            if ref is not None and ref.kind not in {"pass", "message", "stimulus"}:
                 raise EvidenceError("debrief wait requires a pass or stimulus")
+            cause = self.cause(ref.origin if ref else name)
+            if cause.admitted and (reason := cause.admitted.rejection):
+                return Settled("declined_at_admission", {"of": name, "wait": kind}, reason)
+            ids = (ref.id,) if ref and ref.kind == "pass" else cause.passes
         else:
             ids = (self.ref(name, "intention").id,)
         if not ids:
@@ -537,7 +535,12 @@ class JourneyGraph:
         self, conn: AsyncConnection, spec: Mapping[str, Any], *, no_open: bool,
     ) -> bool:
         item_ids: list[str] = []
-        for source_id in dict.fromkeys(int(item) for item in spec["cites_items"]):
+        if "cites" in spec:
+            admitted = await self.message_id(conn, self.cause(spec["cites"]))
+            if admitted is None:
+                raise EvidenceError("graph intentions: missing admitted message")
+            item_ids.append(admitted)
+        for source_id in dict.fromkeys(int(item) for item in spec.get("cites_items", ())):
             graph_id = await self.message_id(
                 conn, Cause(source_id=source_id), include_sent=no_open)
             if graph_id is None:

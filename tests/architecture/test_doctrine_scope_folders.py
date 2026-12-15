@@ -1,9 +1,6 @@
-"""`nora/doctrine/` is split into scope folders, and this keeps the split real, not cosmetic.
-
-A SECOND check that a file's `applies_to` agrees with its directory (the loader reads no folder).
-`core/` reaches ALL FOUR room audiences and `summons`; `rooms/` a subset of the four, never
-`summons`; `instruments/` measurement models; `public/` EXACTLY `summons`, so a room file never
-tells strangers about the room."""
+"""Match each authored audience to its folder. Core reaches every surface, rooms
+reach private and shared conversations, public reaches summons, and instruments
+serve only their own models."""
 
 from __future__ import annotations
 

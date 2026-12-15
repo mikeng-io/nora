@@ -793,7 +793,7 @@ class ToolRegistry:
         tools = [adapt(spec) for spec in resident]
         if shelf:
             tools.append(adapt(loader))
-        for name in allowed_mcp:
+        for name in sorted(allowed_mcp):
             group = self._mcp_tools.get(name)
             if group is not None:
                 tools.extend(aggregate_budgeted_tools(group, self._mcp_act_envelope))

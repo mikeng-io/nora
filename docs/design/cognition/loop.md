@@ -1,12 +1,12 @@
 ---
 class: design
-subject: "the OODAS stages, the engagement and reflection loops, passes and the debrief"
+subject: "the OODAS stages, the engagement and reflection loops, passes and what a pass leaves"
 owns:
   - OODAS: "the stage model both loops run: observe, orient, decide, act, study"
-  - engagement loop: "Nora in a room, in the foreground: it reads understanding, composes, delivers or stays silent and closes each pass with a debrief; the only loop that delivers"
+  - engagement loop: "Nora in a room, in the foreground: it reads understanding, composes, delivers or stays silent, and leaves what it did not settle to the reflection loop; the only loop that delivers"
   - reflection loop: "Nora between conversations, in the background: it forms and revises understanding, learns and keeps concerns, and never delivers"
   - pass: "one run of a loop's stages, started by one trigger that supplies its input"
-  - debrief: "the tools-less model review after every engagement pass that commits the working state the pass left as intentions, before the room's slot is released"
+  - leftovers: "what an engagement pass leaves besides its reply's promises and the intention it delivered: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on; code carries them to the reflection loop in one stimulus, urgent only when a pass nobody called ended on something it could not hold"
   - tag: "a message that addresses Nora by mention, reply or trigger text and opens one called pass"
   - turn: "one engagement pass from admission to reply, made of several model calls that each re-send every retained tool result"
   - ambient: "a message in a room where Nora is not addressed: recorded as an item, offered to an ambient pass only when room policy admits it, never owed a reply"
@@ -24,8 +24,8 @@ links:
 - **OODAS** — the stage model: observe, orient, decide, act, study. Both loops
   run it.
 - **Engagement loop** — Nora in a room, in the foreground: it reads
-  understanding, composes, delivers or stays silent, and closes each pass with
-  a debrief. The only loop that delivers.
+  understanding, composes, delivers or stays silent, and leaves what it did
+  not settle to the reflection loop. The only loop that delivers.
 - **Reflection loop** — Nora between conversations, in the background: it forms
   and revises understanding, learns and keeps concerns. It never delivers.
 - **Stage** — a part of OODAS that answers one question and writes only its
@@ -61,7 +61,7 @@ poller. Every other stage runs inside a pass.
 | | **resolve** | code | binds accounts to persons, rooms to units, and references with a stable source key (a game's or track's id on its platform) to their entity |
 | | **record** | code | writes the item |
 | | **compute** | code | recomputes affected aggregates and baselines; matches the item against open intentions' conditions and writes closed-by |
-| | **stimulate** | code | makes the change a durable stimulus |
+| | **stimulate** | code | makes the change a durable stimulus, urgent or not by its structure ([observation](observation.md#stimuli)); after an engagement pass, one stimulus carrying its leftovers |
 | orient | **prefetch** | code | walks the graph from the pass's anchors and pushes that neighbourhood |
 | | **discover** | model | reads further through its read tools |
 | | **link** | model → code | proposes entities (a game, a place, a topic), claims and `about` edges from items of every kind and from exchanges, so a chat exchange and a play session reach the same entity; code admits them |
@@ -69,7 +69,6 @@ poller. Every other stage runs inside a pass.
 | decide | **deliberate** | model | weighs the situation against open intentions, due ones, ones whose rests-on changed, and track records |
 | | **commit** | model → code | proposes intentions; code admits them with a receipt |
 | | **schedule** | code | places due times, review times and watches |
-| | **debrief** | model → code | engagement loop only: after act, a second, tools-less model reviews the pass's recorded execution and proposes the working state it left as `graph_commit` operations; code admits them |
 | act | **compose** | model | drafts the act from the situation at that moment |
 | | **guard** | code | runs disclosure and send guards against the current room |
 | | **perform** | code | performs the act through its [envelope](acts.md) — a delivery, an effect or a delegation — or records silence |
@@ -110,11 +109,14 @@ connects or a bound stops it. Study repeats on its timescales.
 |---|---|---|
 | observe | shared: ingest records every item, the pass's own tool calls and sends included | shared |
 | orient | reads only: prefetch and pull over understanding | forms and revises understanding: entities, claims |
-| decide | commit for what the reply promises; debrief for everything the pass left | commits and revises intentions: reconsider, close stale, schedule, watch |
+| decide | commit for what the reply promises; a proactive pass revises or closes the intention it delivered | commits and re-judges every other intention, a pass's leftovers included: reconsider, close stale, schedule, watch |
 | act | the only loop that delivers | none a person sees; it may work on her own [computer and browser](surface.md) |
 | study | none | learn; the review pass verifies, grades and reports |
 | writes | committed rows | inferred rows; committed rows through its own decide |
 | executor | conscious turn, fire path | Dreamer runtime: reflection session, verifier, judge |
+
+There are two loops and no third. They talk only through the graph: what one
+writes, the other reads, and a change reaches the other as a stimulus.
 
 ## Passes
 
@@ -149,53 +151,64 @@ pass's input**; everything after the input is the same run.
 - The reflection loop reaches a room only by committing an intention whose
   delivery a proactive pass carries out.
 
-## The debrief
+## What a pass leaves
 
 Nora is sessionless: every engagement pass is a fresh agent, and nothing in
-her own run follows the reply. The debrief is the one exception that carries a
-pass's working state to the next: it serializes that state into the graph
-before the room's slot is released.
+her own run follows the reply. What a pass leaves reaches the next one only
+through the graph, and each kind of write has one writer:
 
-- **Runs** on every finished engagement pass — reply, silence, veto or timeout —
-  inside the slot, as a declared occasion of its own.
-- **Reads** the pass's items — what Nora expressed (drafts and conclusions she
-  wrote, never hidden reasoning), tool calls and results, sends and the
-  recorded outcome — the room's messages since the last debrief, and the open
-  intentions for the room and unit, including what the pass itself committed.
-- **Re-judges** what it reads rather than appending: each open intention it
-  touches is kept, revised or dropped against this pass.
-- **Writes** only intentions and their edges, as `graph_commit` operations through
-  commit's admission. Every citation is an item of this pass; a stale base is
-  refused; deliveries pass the delivery arbitration.
-- **Proposes, never performs, a close.** A `close` names its witness — the
+| what the pass leaves | writer |
+|---|---|
+| what its reply promises | the pass, through commit |
+| on a proactive pass, the intention it delivered: revised, its trigger moved citing the evidence that moved it, or closed | the pass |
+| its leftovers: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on | the reflection loop |
+
+- **Code carries the leftovers.** Ingest records every item of the pass —
+  what Nora expressed (drafts and conclusions she wrote, never hidden
+  reasoning), tool calls and results, sends and the recorded outcome. Code
+  cannot tell a finding from noise, so it judges by form: a pass whose items
+  hold anything besides the message it answered and its reply left something,
+  and stimulate emits one stimulus to the unit carrying the pass's item refs.
+  The engagement loop writes nothing for it.
+- **Carrying is not urgency.** The leftovers stimulus is ordinary: like any
+  stimulus it rides the next eligible wake ([execution](execution.md#waking)).
+  A called pass's leftovers stay ordinary: the message that called Nora is
+  already urgent, so a prompt wake is usually near, and when that wake claimed
+  the message earlier or left the leftovers over its bound, they ride the next
+  one. The stimulus is urgent only when the pass was not called (ambient or
+  proactive) and ended on something Nora tried to hold and could not: a veto,
+  a timeout or a refused commit.
+- **The reflection loop re-judges** rather than appending: a wake reads the
+  pass's items with the unit's open intentions, including what the pass
+  itself committed, and keeps, revises or drops each one they touch.
+- **Findings stay findings.** A result the pass found but did not give — the
+  third restaurant a search returned — becomes a child intention, "offer it
+  when it comes up", citing its result item and serving the decision it bears
+  on. It is dropped when that decision closes or once it is given. A finding
+  is never a promise.
+- **A close is proposed, never performed.** A `close` names its witness — the
   closing evidence its condition's form requires ([graph](graph.md)); admission
   routes it through observe's compute, the one writer of closed-by, which
   accepts it only if the witness meets the condition. Study's verify writes
   the verdict, and alone writes a deadline ending. Attempted is never closed.
-- **Carries findings as findings.** A result the pass found but did not give —
-  the third restaurant a search returned — becomes a child intention, "offer it
-  when it comes up", citing its result item and serving the decision it bears
-  on. It is re-judged at every debrief and dropped when that decision closes or
-  once it is given. A finding is never a promise.
-- **Never writes** claims, entities, items or prose: understanding is the
+- **A proactive pass opens no other delivery.** New concerns are the
   reflection loop's.
 
-**A proactive pass's debrief** may revise the intention it delivered —
-including moving its trigger, citing the evidence that moved it — and close or
-drop it, but opens no other delivery. New concerns are the reflection loop's.
+The pass commits only what its reply promises, and promises only what
+admission confirmed, so the reply never claims what was not written. On a
+refusal it repairs the commit or withholds the promise; a commit whose state is
+uncertain is read back before anything retries it ([surface](surface.md#admission)).
+Nothing after the pass gives it a second chance. The reflection loop never
+repeats what the pass committed.
+The pass settles on its reply outcome, and nothing it left waits on another
+model call inside the room's slot ([execution](execution.md#settlement-and-failure)).
 
-**Failure** is bounded and never raises, in three cases: an operation refused
-before admission changes nothing; an admitted operation stays admitted; a
-write whose commit state is uncertain is unavailable and is read back before
-anything retries it.
-
-**Settlement**: the pass settles on its reply outcome; a failed debrief leaves
-a debrief-pending obligation retried on its own, and never retries the reply
-([execution](execution.md)).
-
-The pass commits only what its reply promises, so the reply never claims what
-was not written; the debrief commits everything else the pass left and does
-not repeat what the pass committed.
+A second, tools-less model reviewing each pass before the slot is released
+was rejected: it re-judged intentions the reflection loop also re-judges, two
+writers for one judgement, and saw neither the unit's other rooms nor its
+tools. The leftovers stimulus brings the reflection loop to the pass at its
+next eligible wake, under its ordinary brakes, and promptly when a pass nobody
+called ended on what it could not hold.
 
 Admission is code: a call is admitted deterministically; an ambient offer is
 admitted by room policy and may never suppress a call; a proactive pass is
@@ -208,10 +221,8 @@ ambient pass retains its right to silence.
 Together the loops take in any stimulus, keep concerns that never finish,
 reach outward and take their results back in.
 
-**Stimuli**: a platform item; a watched source changing; an aggregate crossing
-its baseline; a presence change; the clock (an intention due, a review time, a valid-to time
-ending, a deadline passing); a verdict; a person's correction. Code surfaces a
-stimulus; the model decides whether it means anything. Nothing calls a model
+**Stimuli**: every change [observation](observation.md#stimuli) lists. Code
+surfaces a stimulus; the model decides whether it means anything. Nothing calls a model
 because a clock advanced.
 
 **Watches**: a maintain intention names outside sources; code polls them while

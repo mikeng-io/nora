@@ -66,7 +66,7 @@ remain without a title.
 A presentation shows an item as its handle and its reading, for example
 `[image a3f2c1: a plate of noodles - …]`. Every presentation that shows items
 does it through one shared join: the engagement prompt, the fire path, the
-debrief, the reflection loop's windows and the transcript read tool. A
+reflection loop's windows and the transcript read tool. A
 presentation that renders its own copy drifts, and a bare handle beside a
 joined one does not read as a formatting difference but as «nobody has looked»,
 a claim about the record.

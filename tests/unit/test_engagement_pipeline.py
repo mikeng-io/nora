@@ -389,7 +389,7 @@ async def test_authorized_conversation_receives_demo_tools():
 
 
 def _prompt_text(call: dict) -> str:
-    return call["tag_message"]
+    return call["pre_fill"][0]["content"][0]["text"] + call["tag_message"]
 
 
 

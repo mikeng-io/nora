@@ -83,6 +83,7 @@ class Message:
 @dataclass(frozen=True, slots=True)
 class Replay:
     source_id: int
+    replace_reply: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -304,6 +305,10 @@ def _expectation(value: Any, stimuli: dict[str, int]) -> Expectation:
                 http_url(url)
     elif check == "graph":
         _graph_spec(spec)
+        if (source := spec.get("intentions", {}).get("cites")) is not None and (
+            source not in stimuli or stimuli[source] > stimuli[at]
+        ):
+            raise ValueError("graph.cites must name a stimulus at or before the check")
     else:
         raise ValueError("unknown check kind")
     return Expectation(at, check, None, note, spec)
@@ -320,13 +325,19 @@ def _graph_spec(spec: dict[str, Any]) -> None:
     if kind in {"intentions", "no_open_intentions", "window_claim"}:
         allowed = {"cites_items"}
         if kind == "intentions":
-            allowed.update({"states", "due_by_ms", "due_at_ms", "done_when", "ending", "delivered"})
-        row = _mapping(value, kind, required={"cites_items"}, allowed=allowed)
-        items = _rows(row["cites_items"], "graph.cites_items")
-        if not items:
-            raise ValueError("graph.cites_items must be non-empty")
-        for item in items:
-            _positive_int(item, "graph.cites_items")
+            allowed.update({"cites", "states", "due_by_ms", "due_at_ms", "done_when", "ending",
+                            "delivered"})
+        row = _mapping(value, kind, allowed=allowed)
+        if "cites" in row:
+            _name(row["cites"], "graph.cites")
+            if "cites_items" in row:
+                raise ValueError("graph intentions requires one citation source")
+        else:
+            items = _rows(row.get("cites_items", []), "graph.cites_items")
+            if not items:
+                raise ValueError("graph.cites_items must be non-empty")
+            for item in items:
+                _positive_int(item, "graph.cites_items")
         if kind != "intentions":
             return
         if "due_by_ms" in row:
@@ -440,9 +451,11 @@ def _stimulus(
         of = _name(row["of"], "stimulus.of") if "of" in row else None
         return Stimulus(identifier, wait=wait, of=of, capture=capture)
     if isinstance(row["message"], dict) and "replay" in row["message"]:
-        replay = _mapping(row["message"], "replay message", allowed={"replay"})
-        return Stimulus(identifier, message=Replay(_positive_int(replay["replay"], "replay id")),
-                        capture=capture)
+        replay = _mapping(row["message"], "replay message", allowed={"replay", "replace_reply"})
+        reply = (_positive_int(replay["replace_reply"], "replace_reply")
+                 if "replace_reply" in replay else None)
+        return Stimulus(identifier, message=Replay(_positive_int(replay["replay"], "replay id"),
+                                                   reply), capture=capture)
     message = _mapping(
         row["message"], "message", required={"text"}, allowed={"from", "text", "mention"},
     )

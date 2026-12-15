@@ -1,8 +1,7 @@
 schema_version: 1
 corpus: engagement
 defaults: {k: 5, bind: majority}
-# Engagement cases use a checkpoint or a recorded prefix to reach the
-# decision they measure. Each is judged on what reached the room.
+# Engagement cases measure called turns and proactive deliveries.
 cases:
   - id: engagement_cancels_moot_reminder
     version: 1

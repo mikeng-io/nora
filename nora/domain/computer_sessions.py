@@ -12,7 +12,7 @@ from typing import Any, Literal, Protocol, runtime_checkable
 from uuid import UUID
 
 from nora.domain.computer_events import ComputerEvent, ensure_utc_event
-from nora.domain.prompt import ago
+from nora.domain.prompt import ago, evidence_time
 
 __all__ = [
     "EXPIRED",
@@ -189,7 +189,7 @@ def age(then: datetime, now: datetime) -> str:
     return ago(int((now - then).total_seconds() * 1000))
 
 
-def progress_text(progress: SessionProgress, *, now: datetime) -> str:
+def progress_text(progress: SessionProgress, *, now: datetime, stable: bool = False) -> str:
     """A session's progress on one line: runs and the last one's exit, the
     last command, the files changed, and the last activity's age. A non-zero
     exit is said as a failed run; it is never a status."""
@@ -210,7 +210,8 @@ def progress_text(progress: SessionProgress, *, now: datetime) -> str:
     if progress.files:
         parts.append("changed " + ", ".join(progress.files))
     if progress.last_activity_at is not None:
-        parts.append(f"last active {age(progress.last_activity_at, now)}")
+        show = evidence_time if stable else age
+        parts.append(f"last active {show(progress.last_activity_at, now)}")
     return "; ".join(parts)
 
 

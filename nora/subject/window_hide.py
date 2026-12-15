@@ -16,6 +16,7 @@ import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.models import parse_mentions_json
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     GRAPH_EXCHANGE,
@@ -273,6 +274,36 @@ async def hide_recorded_reminder_deliveries(
         await _delete_deliveries_in(conn, rows)
     ids = tuple(int(row["id"]) for row in rows)
     return HiddenDeliveries(count=len(ids), message_ids=ids, reminder_count=reminder_count)
+
+
+async def replace_called_exchange(
+    database_url: str, *, platform: str, room: str, cut: datetime, request: int, reply: int,
+) -> str:
+    """Remove a called exchange from the trial copy and recover the addressed bridge identity."""
+    if not is_disposable_clone(make_url(database_url).database or ""):
+        raise EvidenceError("replacing a called exchange requires a disposable eval clone")
+    engine = harness_engine(database_url)
+    try:
+        async with engine.begin() as conn:
+            m = MESSAGES.c
+            rows = (await conn.execute(sa.select(
+                m.id, m.graph_id, m.unit, m.platform, m.conversation_id, m.ts, m.is_nora,
+                m.sender_id, m.mentions_json, m.delivery_status,
+            ).where(
+                m.platform == platform, m.conversation_id == room, m.id.in_((request, reply)),
+                m.ts > int(cut.timestamp() * 1000), m.state == "live", m.hidden_at.is_(None),
+            ).order_by(m.ts))).mappings().all()
+            if (len(rows) != 2 or rows[0]["id"] != request or rows[0]["is_nora"]
+                    or not rows[1]["is_nora"] or rows[1]["delivery_status"] != "sent"
+                    or rows[0]["unit"] != rows[1]["unit"] or rows[0]["ts"] >= rows[1]["ts"]):
+                raise EvidenceError("expected a recorded request and its sent reply")
+            handle = rows[1]["sender_id"]
+            if handle not in (parse_mentions_json(rows[0]["mentions_json"]) or ()):
+                raise EvidenceError("recorded request did not mention the replying account")
+            await _delete_deliveries_in(conn, [dict(row) for row in rows])
+            return handle
+    finally:
+        await engine.dispose()
 
 
 async def hide_clone_recorded_reminder_deliveries(

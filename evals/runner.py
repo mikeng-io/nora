@@ -14,7 +14,7 @@ import os
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack, aclosing, nullcontext
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import cached_property, partial
 from pathlib import Path
@@ -26,6 +26,7 @@ from aiohttp import web
 from opentelemetry import trace
 
 from evals import recall, situation
+from evals import window_stimulus as windows
 from evals.case import OWNER_WAITS, Case, Message, Replay, Seed, Stimulus
 from evals.checkpoint import checkpoint_database, checkpoint_start, save_trial_checkpoint
 from evals.checks import CheckResult
@@ -54,7 +55,6 @@ from evals.receipt import (
 from evals.replay_stimulus import read_replay
 from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
-from evals.window_stimulus import hide_window_deliveries, run_window_stimulus, window_room_messages
 from nora.domain.computer import is_eval_computer_scope
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 from nora.subject.bridge_stubs import BridgeStubs, GuildChannels, discord_channels
@@ -89,6 +89,7 @@ from nora.subject.sandbox_registration import (
     verify_saved_database_revision,
 )
 from nora.subject.sandbox_trial import verify_trial_cut
+from nora.subject.saved_state import rewind_saved_state
 from nora.subject.seed import seed_compute_job, seed_document
 from nora.subject.transport import held_states
 from nora.subject.window_mark import NOT_REPLAYED_KINDS
@@ -118,7 +119,6 @@ SubjectIdentityError = Literal["subject_served_model_missing", "subject_served_m
 @dataclass(frozen=True, slots=True)
 class Trial:
     """One trial's roll-up verdict and the evidence it was derived from."""
-
     verdict: str
     projections: tuple[TrialProjection, ...] = ()
     checks: tuple[CheckResult, ...] = ()
@@ -128,10 +128,9 @@ class Trial:
     replays: tuple[ReplaySource, ...] = ()
     subject_served_models: tuple[str, ...] = ()
     subject_identity_error: SubjectIdentityError | None = None
-    #: Why the trial measured nothing (`evals.receipt.unmeasured`): `judge_unavailable:<cause>`
-    #: when the locked judge could not answer, or `MEDIA_INPUT_UNREACHABLE`.
+    #: Why the trial measured nothing (see `evals.receipt.unmeasured`).
     unmeasured: str | None = None
-    #: The trial's graph-search index coverage per `table_name` (`index.restored`).
+    #: Restored graph-search index coverage by table.
     index_coverage: IndexCoverage | None = None
     #: Stimulus kinds omitted from window replay (never reported as PASS).
     not_replayed: tuple[str, ...] = ()
@@ -269,8 +268,7 @@ def _applications(
     for path, platform in platforms.items():
         if path not in apps:
             apps[path] = app = web.Application()
-            routes(platform, app, fallback_handle=situation.LIVE_HANDLE_STANDINS.get(
-                platform, f"eval-self-{platform}"))
+            routes(platform, app, fallback_handle=situation.bridge_handle(platform))
     # The deployment's image providers and their OAuth issuers answer `unavailable`
     # unless the case world records them: a trial never spends production's
     # image quota or rotates its logins.
@@ -485,7 +483,10 @@ class Runner:
                 if (evidence := current()) is not None:
                     evidence.record("trial.saved_database", database=source,
                                     revision=revision)
-                await hide_window_deliveries(url, case, cut)
+                if case.from_checkpoint is None:
+                    await rewind_saved_state(url, case.anchor.before_ms)
+                await windows.prepare_called_replays(url, case, cut, bridge.handles)
+                await windows.hide_window_deliveries(url, case, cut)
             else:
                 moments = self._prepared_moments
                 if moments is None:
@@ -593,6 +594,8 @@ class Runner:
                     startup["compose_seconds"] = time.monotonic() - started
                     evidence.record("trial.startup", seconds=sum(startup.values()), **startup)
                 measured = await self._drive(case, driver, facts, seed_cursor, clock)
+                if isinstance(measured, Trial):
+                    return measured
                 checked, judged = await dispatch(
                     case.expect, measured, judge, rubrics, url_world=playback.url_world)
             finally:
@@ -604,12 +607,13 @@ class Runner:
         await save_trial_checkpoint(self.source_url, self.build_sha, case, spec.database_url,
                                     clock(), passed=verdict == PASS and not failed)
         return Trial(verdict, tuple(cast(TrialProjection, row.projection) for row in rows),
-                     checked, judged, window=window)
+                     checked, judged, window=window, unmeasured=next((
+                         c.reason for c in checked if c.verdict == verdict == UNKNOWN), None))
 
     async def _drive(
         self, case: Case, driver: JourneyDriver, facts: tuple[EvidenceItem, ...],
         seed_cursor: tuple[int, int] | None, clock: SemanticClock,
-    ) -> dict[str, Measured]:
+    ) -> dict[str, Measured] | Trial:
         """Each stimulus in order, projected from its own window as it settles."""
         evidence = current()
         if evidence is None or not case.stimuli:
@@ -634,6 +638,11 @@ class Runner:
                 with tracer.start_as_current_span("eval.stimulus") as span:
                     owner, settled = await self._stimulus(
                         case, driver, stimulus, index, admitted, graph, clock, seconds)
+                    if stimulus.wait in OWNER_WAITS and settled.state == "declined_at_admission":
+                        settled.record(driver, stimulus.id)
+                        why = f"{stimulus.wait} blocked by admission: {settled.reason}"
+                        return Trial(UNKNOWN, tuple(cast(TrialProjection, m.projection)
+                                                    for m in measured.values()), unmeasured=why)
                     if owner is not None:
                         admitted = owner
                     cause = Cause.from_receipt(owner, settled)
@@ -642,15 +651,15 @@ class Runner:
                     if captured := {name: graph.ref(name).id for name in stimulus.capture}:
                         settled = replace(
                             settled, receipt={**settled.receipt, "captures": captured})
-                    self._record_settled(driver, stimulus, settled)
-                    checks = {number: await graph_check(graph, row.spec, row.at)
+                    settled.record(driver, stimulus.id)
+                    checks = {number: await graph_check(graph, row.spec, row.at, settled.receipt)
                               for number, row in enumerate(case.expect)
                               if row.at == stimulus.id and row.check == "graph"}
                 tags = binding(owner, settled)
                 if captured_passes:
                     tags["nora.tag_id"] = tags["wake.pass_id"] = captured_passes
-                room_facts = (await window_room_messages(driver, scope.rooms, settled.receipt)
-                              if is_window else ())
+                room_facts = (await windows.window_room_messages(
+                    driver, scope.rooms, settled.receipt) if is_window else ())
                 projection = await self._project(
                     driver, cursor, span.get_span_context(), boundary, scope, facts + room_facts,
                     tags, trial_cursor if stimulus.wait in OWNER_WAITS else None, seconds=seconds)
@@ -709,7 +718,7 @@ class Runner:
             if self.saved_database is None:
                 raise EvidenceError("window stimuli require a saved database")
             advance_fn = partial(_record_cadence_advance, clock, stimulus.id)
-            return None, await run_window_stimulus(
+            return None, await windows.run_window_stimulus(
                 case, driver, stimulus, index, graph, clock,
                 advance=advance_fn, timeout_seconds=seconds,
             )
@@ -763,9 +772,7 @@ class Runner:
         assert evidence is not None
         message = stimulus.message
         stamp = driver.semantic_now_ms()
-        replay = isinstance(message, Replay)
-        if replay:
-            assert isinstance(message, Replay)
+        if (replay := isinstance(message, Replay)):
             recorded = await read_replay(
                 self.source_url, case.anchor, message,
                 revocation_authority_url=self._revocation_authority_url)
@@ -789,10 +796,3 @@ class Runner:
                         state=event["state"], outcome=event.get("outcome"),
                         work=[(row["kind"], row["state"]) for row in work], **details)
         return admitted, await settle_turn(driver, admitted, self.wait_seconds)
-
-    @staticmethod
-    def _record_settled(driver: JourneyDriver, stimulus: Stimulus, settled: Settled) -> None:
-        evidence = current()
-        assert evidence is not None
-        evidence.record("stimulus.settled", stimulus_id=stimulus.id,
-                        at_ms=driver.semantic_now_ms(), **asdict(settled))

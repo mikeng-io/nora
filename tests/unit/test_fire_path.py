@@ -1036,19 +1036,7 @@ async def test_a_participation_turn_without_a_runner_is_a_wiring_fault(
 async def test_the_participation_turn_reads_the_participation_doctrine(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """The turn runs on the `applies_to="participation"` assembly — never the
-    tag one, and never the GATE's instruction.
-
-    The participation assembly carries a participation-only file that the tag
-    one does not: it earns its place by one thing a tag never has, a WINDOW.
-    Several people, several threads, sometimes several things worth answering
-    at once, none of them addressed to her. `conduct.md` is `[tag, heartbeat,
-    participation]` and must not carry a rule that is false on two of the
-    three.
-
-    And `participation.md` — the gate's instruction — must still be absent:
-    it describes an instrument, on an audience no file of hers declares.
-    """
+    """The offered floor gets conditional conduct without the gate instrument."""
     adapter = _FireAdapter()
     calls: list = []
     path = _fire_path(
@@ -1063,12 +1051,10 @@ async def test_the_participation_turn_reads_the_participation_doctrine(
 
     doctrine = calls[-1]["doctrine"]
     names = {section.name for section in doctrine.sections}
-    assert "participation-conduct" in names, "the ambient-only conduct is missing"
-    assert "participation" not in names, "the gate's instruction reached her turn"
-    assert doctrine.sha256 != doctrine_store.get(applies_to="tag").sha256, (
-        "the participation assembly is byte-identical to the tag one — the "
-        "occasion-specific file is not reaching it"
-    )
+    assert "conduct" in names and "participation" not in names
+    assert "On an offered floor or when work comes due" in doctrine.text
+    assert "Stay silent if settled or unwelcome" in doctrine.text
+    assert doctrine.sha256 == doctrine_store.get(applies_to="participation").sha256
 
 
 # The live-state tool on the participation occasion. `FirePath._turn` builds
@@ -2019,7 +2005,7 @@ async def test_a_deferred_ambient_turn_gets_the_graph_catalogue(
     assert {t.tool_name for t in call["tools"]} == HOT_TOOLS | {
         LOADER_TOOL,
     }
-    assert "<tool_catalogue" in call["tag_message"]
+    assert "<tool_catalogue" in call["pre_fill"][0]["content"][0]["text"]
     assert call["limits"]["turns"] == LIMITS["turns"] + 1
 
 
@@ -2275,7 +2261,7 @@ async def test_proactive_event_offers_graph_reads_and_excludes_legacy_tools(
     assert {"graph_read", "graph_search", "message_send"} <= tools
     assert not {"note_read", "note_search", "memo_read", "standing_read"} & tools
     assert ("graph_commit" in tools) == (kind in {"compute", "relay"})
-    assert "<standing" in call["tag_message"]
+    assert "<standing" in call["pre_fill"][0]["content"][0]["text"]
     assert "<tag_message" in call["tag_message"]
 
 

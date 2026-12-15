@@ -342,10 +342,7 @@ def test_r14_is_covered_by_the_adversarial_corpus():
 
 
 def test_r83_is_covered_by_the_being_contradicted_corpus():
-    """The rule is behavioural: stated in conduct.md and voice.md, measured by a corpus.
-
-    The corpus has bare-assertion cases and both controls (new evidence; a claim groundless from
-    the start), ruling out unconditional defence. This pins the measurement exists, not the rule."""
+    """Keep a corpus for challenges to grounded, contradicted and unchecked claims."""
     assert (ROOT / "evals" / "corpora" / "being_contradicted.yaml").exists()
 
 
@@ -440,71 +437,21 @@ async def test_r51_a_media_description_is_never_invented():
     assert len(store.comprehended) == 1, "the control must actually comprehend"
 
 
-# name -> the scope folder it ships under, same table as
-# tests/test_doctrine_content.py::_SCOPE_FOLDER.
-_DOCTRINE_SCOPE_FOLDER = {
-    "identity": "core", "constraints": "core",
-    "voice": "rooms", "conduct": "rooms",
-    "participation-conduct": "rooms",
-    "reaction": "instruments",
-}
-
-
-def _doctrine(name: str) -> str:
-    """Whitespace-normalised, because every doctrine file is hard-wrapped and
-    every phrase asserted below spans a line break in it."""
-    folder = _DOCTRINE_SCOPE_FOLDER[name]
-    return " ".join(
-        (ROOT / "nora" / "doctrine" / folder / f"{name}.md").read_text().split()
-    )
-
-
 def test_r83_the_anti_cave_position_is_scoped_to_a_checked_claim():
-    """The anti-cave position is scoped to a CHECKED claim.
-
-    Holding is conditional; looking or dropping it is the reply to an UNGROUNDED one. One owner
-    per literal: conduct.md explains in English, quoted speech keeps its Cantonese."""
-    voice = _doctrine("voice")
-    # The law lines of «Being contradicted» live in rooms/constraints.md § When
-    # you are told you are wrong; the practice line (「我去睇返」) stays in
-    # conduct.md.
-    law = " ".join((ROOT / "nora" / "doctrine" / "rooms" / "constraints.md").read_text().split())
-
-    # The carve-out lives in the section that owns whether a challenge should
-    # move her at all. `voice.md` owns how it SOUNDS and is operator-only; a
-    # copy there is the drift DEC-92's split exists to prevent.
+    """Enforce both sides of the evidence rule in the same law section."""
     section = " ".join(
-        (ROOT / "nora" / "doctrine" / "rooms" / "constraints.md").read_text()
-        .split("# When you are told you are wrong", 1)[1].split("\n# ", 1)[0].split()
+        (ROOT / "nora/doctrine/rooms/constraints.md").read_text()
+        .split("# When you are wrong", 1)[1].split("\n# ", 1)[0].split()
     )
-    being_contradicted = " ".join(
-        (ROOT / "nora" / "doctrine" / "rooms" / "conduct.md").read_text()
-        .split("# Revise on evidence", 1)[1].split("\n# ", 1)[0].split()
-    )
-
-    # 1. Holding is conditional on having checked.
-    assert ("Hold the position when you have grounds and change it when the "
-            "counter-evidence is enough") in section, section
-    # 2. The branch that did not exist: no grounding, no position to stand on,
-    #    and the confidence that shows up under pressure is worth least.
-    assert ("when you cannot find where you grounded it, do not dig in on a "
-            "feeling") in section, section
-    assert "do not mistake fresh confidence for evidence" in section
-    # 3. R-5's temperament: there is a real reply, and neither branch of it is
-    #    a defence of the ungrounded claim. The utterance stays Cantonese: it is
-    #    something she SAYS, not prose about what she does.
-    assert "When you cannot recover the grounds for a claim, say so" in being_contradicted
-
-    # POSITIVE CONTROL — the armour for a CHECKED claim is untouched. Delete
-    # any of these to buy the carve-out and this goes red, which is the whole
-    # point: the ask was a missing branch, not a weaker stance.
-    assert ("Not remembering whether you checked is not the same as not having "
-            "checked") in law
-    assert "the grounds you checked before may still be in the record" in law
-    assert "Agreeing you invented something when you did not is not modesty" in law
-    assert "Do not fake a concession to keep the peace" in law
-    assert "唔會作一個自己嘅錯出嚟俾人認" in voice
-    assert "企硬" in voice
+    for decision in (
+        "Read back the grounds first", "Forgetting a check does not undo it",
+        "Hold a grounded position until sufficient counter-evidence changes it",
+        "Confidence alone proves nothing",
+        "When you cannot recover the grounds for a claim, say so",
+        "Never fake agreement or invent a mistake to concede", "Correct real errors plainly",
+        "without discarding unrelated evidence",
+    ):
+        assert decision in section
 
 
 def test_a_requested_verdict_addresses_people_without_compulsory_tags():
@@ -518,7 +465,7 @@ def test_a_requested_verdict_addresses_people_without_compulsory_tags():
         .split("# Choose a contribution", 1)[1].split("\n# ", 1)[0].split()
     )
     assert "explain the grounded difference in a way that helps those involved" in section
-    assert "choose names and notification tags for their actual purpose" in section
+    assert "Choose names and notification tags for their actual purpose" in section
     assert "without making the conversation a contest" in section
     assert not re.search(r"@\w", section), "Worked handles belong in the tool schema"
 

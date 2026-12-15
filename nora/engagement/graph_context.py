@@ -10,7 +10,7 @@ from typing import Any, Literal, Protocol
 from nora.access import IdentityAccess
 from nora.agent.prefill import engagement_prefill
 from nora.agent.room import Room, trigger_message_ids
-from nora.domain.blocks import ContextBlock
+from nora.domain.blocks import ContextBlock, engagement_order
 from nora.domain.composed import compose_body
 from nora.domain.lineage import LiveRoom
 from nora.domain.managed import room_scope_id
@@ -86,7 +86,11 @@ class EngagementGraph:
                 ),
                 "nora.prefill.size_chars": sum(len(block.body.text) for block in assembled.blocks),
             })
-            return engagement_prefill(header), assembled.render(), assembled.shown
+            *context, stimulus = assembled.blocks
+            if stimulus.name != "tag_message":
+                raise ValueError("Engagement must end with the addressing message")
+            prefix = replace(assembled, blocks=tuple(context)).render()
+            return engagement_prefill(header, context=prefix), stimulus.render(), assembled.shown
 
     async def _assemble(
         self, pass_name: EngagementPass, ctx: TagContext, floor: Sequence[ContextBlock],
@@ -163,4 +167,4 @@ def _unavailable(floor: Sequence[ContextBlock], cause: str) -> AssembledPass:
     blocks = tuple(ContextBlock(
         name, compose_body(""), attrs=attrs, when_empty="self_close",
     ) for name in ("lessons", "profiles", "standing", "related"))
-    return AssembledPass((*blocks[:2], *floor, *blocks[2:]), "unavailable", cause)
+    return AssembledPass(engagement_order((*blocks, *floor)), "unavailable", cause)

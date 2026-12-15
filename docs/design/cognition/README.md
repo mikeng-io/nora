@@ -53,7 +53,7 @@ part is [emergence](emergence.md).
 | [claims](claims.md) | profile parts, support and precedence, likes and constraints, disputes and decay |
 | [acts](acts.md) | the act envelope; delegated work |
 | [storage](storage.md) | per-kind tables with shared planes and one edge table, as the truth |
-| [loops](loop.md) | OODAS, the engagement and reflection loops, actions, passes, the debrief, what keeps them open |
+| [loops](loop.md) | OODAS, the engagement and reflection loops, actions, passes, what a pass leaves, what keeps them open |
 | [context](context.md) | the four context layers and the presentation blocks for both loops |
 | [observation](observation.md) | sources, aggregates, stimuli |
 | [query engine](query-engine.md) | the one component every graph read goes through, and what a read may cost |
@@ -98,7 +98,7 @@ Areas follow [ADR 0037](../../adr/0037-code-is-grouped-by-area-and-depends-inwar
 | people, rooms, units, the primary unit | `people/` |
 | delivery triggers, schedules, watches | `agenda/` |
 | delegated work | `subagents/` and `computer/` |
-| the engagement loop and the debrief | `engagement/`, with the fire path in `app/` |
+| the engagement loop | `engagement/`, with the fire path in `app/` |
 | the reflection loop | `dreamer/` |
 | context assembly | `agent/` |
 | the act envelope | `domain/`, the shared kernel; each area's tools implement it |

@@ -34,7 +34,7 @@ from nora.memory.domain.admission_proposals import (
     RowFacts,
     SourceReference,
 )
-from nora.memory.domain.conditions import IdentityEvent, decode_condition, decode_condition_trigger
+from nora.memory.domain.conditions import IdentityEvent, condition_trigger_field, decode_condition
 from nora.memory.domain.lesson_admission import (
     LessonFormRefusal,
     LessonInventoryRefusal,
@@ -550,8 +550,8 @@ class _Admission:
         ):
             raise _RefusalError("invalid_field", "trigger")
         if (isinstance(data.trigger, Mapping) and data.trigger.get("kind") == "condition"
-                and decode_condition_trigger(data.trigger) is None):
-            raise _RefusalError("invalid_field", "trigger")
+                and (field := condition_trigger_field(data.trigger)) is not None):
+            raise _RefusalError("invalid_field", field)
 
     def _scope(
         self,

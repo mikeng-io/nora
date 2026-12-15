@@ -346,6 +346,8 @@ class JourneyDriver:
                     if not actions:
                         if (work["state"] == "intentional_skip"
                                 or disposition in {"silent", "vetoed"}):
+                            # Settlement needs the terminal reason, not the initial queue verdict.
+                            turn_work.update(work)
                             return []
                         if disposition in {"reply_send", "message_send", "recovered"}:
                             raise EvidenceError(

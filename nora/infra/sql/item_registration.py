@@ -52,18 +52,31 @@ def stimulates_graph_item(source: str, *, own: bool = False, failed: bool = Fals
     return failed or (not own and source not in _OWN_ITEMS | _CONTEXT_ITEMS)
 
 
+def item_stimulus(
+    source: str, *, unit: str, graph_id: str, at: datetime,
+    room: str | None = None, identity: str | None = None,
+    cues: tuple[str, ...] = (), own: bool = False, failed: bool = False,
+) -> GraphStimulus | None:
+    """Build the arrival stimulus for one registered item when it stimulates."""
+    if not stimulates_graph_item(source, own=own, failed=failed):
+        return None
+    return GraphStimulus(
+        unit, "failed_act" if failed else "strong_cue" if cues else "new_item",
+        graph_id, at, source, room, identity, cues,
+    )
+
+
 async def raise_item_stimulus(
     conn: AsyncConnection, source: str, *, unit: str, graph_id: str, at: datetime,
     room: str | None = None, identity: str | None = None,
     cues: tuple[str, ...] = (), own: bool = False, failed: bool = False,
 ) -> bool:
     """Raise the arrival stimulus for one registered item when it stimulates."""
-    if not stimulates_graph_item(source, own=own, failed=failed):
+    stimulus = item_stimulus(source, unit=unit, graph_id=graph_id, at=at, room=room,
+                             identity=identity, cues=cues, own=own, failed=failed)
+    if stimulus is None:
         return False
-    await SqlGraphStimuli.append_in(conn, GraphStimulus(
-        unit, "failed_act" if failed else "strong_cue" if cues else "new_item",
-        graph_id, at, source, room, identity, cues,
-    ))
+    await SqlGraphStimuli.append_in(conn, stimulus)
     return True
 
 

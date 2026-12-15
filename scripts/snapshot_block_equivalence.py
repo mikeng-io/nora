@@ -1,6 +1,7 @@
-"""The block gate, live: a real tag turn's recorded blocks against the same turn rendered
-from `nora snapshot` at its moment (`nora.subject.as_of`). Exits 0 only when every
-compared block is byte-identical, at least one was compared, and none is `status="unavailable"`.
+"""Compare a recorded tag turn with its snapshot at the same instant.
+
+Use only the eval clone on the host. Missing inputs, unavailable reads and
+truncated evidence cannot establish equivalence. See --help for capture steps.
 """
 
 # Run ON the deploy host from a worktree at the source's migration head, on the eval clone (never
@@ -51,6 +52,32 @@ from nora.infra.sql.snapshot_at import materialise
 from nora.subject import SubjectSpec, obtain, sandbox_as_of
 from nora.subject.as_of import blocks_of, compare_blocks, render_tag_blocks
 from nora.subject.config_schema import ConfigError, PersonsError
+
+_CAPTURE = """1. Pick a tag turn in Langfuse (nora-readback has the authenticated read)
+   and note its trace's start time and its tag message. From its agent
+   GENERATION's input, save both initial user texts (context then stimulus),
+   joined by a newline, e.g. to `/tmp/turn-prefill.txt`. The file holds
+   room speech: keep it in /tmp, never in the repo or an issue.
+2. Find the tagging row's `messages.id` in the clone (the row whose `ts` and
+   body match the tag message).
+3. Record the external services the subject and render touch into a
+   recorded-services document (`nora.subject.recorded_services`), one JSON
+   object with `bindings` and `services` — every `base_url` the recorded
+   config resolves bound to a finite sequence of responses. Pass it as
+   `--services`.
+4. Run, with the flags the live `config.toml` had for the three tiers a tag
+   reads from the stores (`notes`, `standing`, `culture` — the recorded
+   `config.toml` under `--workdir` says what they were):
+
+       uv run python scripts/snapshot_block_equivalence.py \
+         --source "$EVAL_SOURCE_URL" --at YYYY-MM-DDTHH:MM:SS+08:00 \\
+         --message-id 123456 --prefill /tmp/turn-prefill.txt \\
+         --services /tmp/turn-services.json \\
+         --workdir /tmp/snap-turn --set notes.enabled=true \\
+         --set standing.enabled=true --set culture.enabled=true
+
+   `--at` is the turn's SYSTEM time (when it ran), which is what the
+   snapshot is taken at; the subject's clock is the tagging row's own `ts`."""
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -208,7 +235,9 @@ async def _main(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(
+        description=__doc__, epilog=_CAPTURE, formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("--source", required=True)
     parser.add_argument("--at", required=True)
     parser.add_argument("--message-id", type=int, required=True)

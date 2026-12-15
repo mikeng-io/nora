@@ -568,10 +568,10 @@ def test_a_self_closed_block_never_swallows_the_next_one() -> None:
 
     text = '<standing kind="x"/>\n\n<notes kind="y">\nbody &lt;b&gt;x&lt;/b&gt;\n</notes>'
     names = [m.group(1) for m in _CONTEXT_BLOCK.finditer(text)]
-    assert names == ["notes"]
+    assert names == ["standing", "notes"]
     doubled = '<standing a="1"/>\n\n<standing a="2">\nreal\n</standing>'
-    [only] = list(_CONTEXT_BLOCK.finditer(doubled))
-    assert only.group(0).startswith('<standing a="2">')
+    empty, full = _CONTEXT_BLOCK.finditer(doubled)
+    assert empty[0] == '<standing a="1"/>' and full[0].startswith('<standing a="2">')
 
 @pytest.mark.parametrize("corpus", ["tool_selection", "reply_delivery"])
 async def test_tool_routing_uses_the_full_record_restore(corpus, seams, monkeypatch):

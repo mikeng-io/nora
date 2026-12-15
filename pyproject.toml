@@ -48,6 +48,7 @@ dependencies = [
     "redis>=5.0",
     "opentelemetry-instrumentation-aiohttp-server>=0.66b2",
     "pyjwt==2.15.1",
+    "typing-extensions>=4.16.0",
 ]
 
 [project.optional-dependencies]

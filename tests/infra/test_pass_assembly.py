@@ -168,16 +168,15 @@ async def test_called_renders_steady_blocks_floor_people_standing_and_related_in
     context = await _assembler(scenario).assemble("called", data, floor, SCOPE, NOW)
     elements = _elements(context)
     assert [(element.tag, element.get("of")) for element in elements] == [
-        ("lessons", None), ("profiles", None),
-        ("members", None), ("transcript", None),
-        ("standing", None), ("related", None),
+        ("members", None), ("lessons", None), ("profiles", None),
+        ("standing", None), ("related", None), ("transcript", None),
     ]
-    assert [profile.get("of") for profile in elements[1]] == [
+    assert [profile.get("of") for profile in elements.find("profiles")] == [
         "nora-pointer", "room-here", "unit-pointer", "person-other", "person-here",
     ]
-    assert "called-item" in elements[-1].text
-    assert "local-intention" in elements[-2].text
-    assert context.blocks[2:4] == floor
+    assert "called-item" in elements.find("related").text
+    assert "local-intention" in elements.find("standing").text
+    assert (context.blocks[0], context.blocks[-1]) == floor
 
 
 async def test_called_retrieves_once_and_excludes_presented_claims_from_related(scenario) -> None:
@@ -193,9 +192,9 @@ async def test_called_retrieves_once_and_excludes_presented_claims_from_related(
     assert read[0] == SCOPE.room
     assert read[1] == frozenset({PERSON, OTHER})
     elements = _elements(context)
-    assert "presented-claim" in "".join(elements[1].itertext())
-    assert "related-claim" in elements[-1].text
-    assert "claim: presented-claim" not in elements[-1].text
+    assert "presented-claim" in "".join(elements.find("profiles").itertext())
+    assert "related-claim" in elements.find("related").text
+    assert "claim: presented-claim" not in elements.find("related").text
 
 
 async def test_failed_anchors_mark_every_presentation_unavailable_and_keep_floor(scenario) -> None:
@@ -251,7 +250,7 @@ async def test_as_of_passes_through_to_the_real_retrieval(scenario) -> None:
     )
     (read,) = adapter.reads
     assert (read[2], read[3].until) == (cutoff, cutoff)
-    body = _elements(context)[-1].text
+    body = next(b.text for b in _elements(context) if b.tag == "related")
     assert "called-item" in body
     assert "later-quote" not in body
 
@@ -277,9 +276,14 @@ def _room_list(scenario: Scenario, *, assembler: PassAssembler | None = None, st
 async def test_called_room_list_omits_forgotten_message_activity(
     scenario, clean_pg_url, pg_template, mode,
 ):
-    await scenario.item("retained-local-activity", person=OTHER)
-    await scenario.item("forgotten-room-activity", at=AT + timedelta(minutes=45))
-    await scenario.item("retained-other-activity", room=OTHER_ROOM, person=OTHER)
+    # Activity must have been both sent and recorded before the turn's clock.
+    later = AT + timedelta(minutes=45)
+    await scenario.item("retained-local-activity", person=OTHER, created_at=AT.isoformat())
+    await scenario.item("forgotten-room-activity", at=later, created_at=later.isoformat())
+    await scenario.item("retained-other-activity", room=OTHER_ROOM, person=OTHER,
+                        created_at=AT.isoformat())
+    await scenario.item("late-arrival", created_at=(NOW + timedelta(minutes=1)).isoformat(),
+                        person=OTHER)
     cut = await scenario.now()
     count = f"messages_last_{ROOM_ACTIVITY_WINDOW_HOURS}h"
     speakers = f"speakers_last_{ROOM_ACTIVITY_WINDOW_HOURS}h"
@@ -487,7 +491,7 @@ async def test_fire_prefill_uses_the_room_unit_person_and_nora_profiles(
     ))
     assert outcome == "sent"
     (call,) = calls
-    prefill = call["tag_message"]
+    prefill = call["pre_fill"][0]["content"][0]["text"]
     for pointer, body in (
         ("room-here", "Room observation"), ("unit-pointer", "Unit observation"),
         ("person-here", "Person observation"),
@@ -539,7 +543,7 @@ async def test_fire_prefill_keeps_profiles_after_the_standing_deadline(
     assert outcome == "sent"
     assert retrieval_clock.timeouts == 1
     (call,) = calls
-    assert "Room observation" in call["tag_message"]
+    assert "Room observation" in call["pre_fill"][0]["content"][0]["text"]
 
 
 async def test_wake_profile_requires_every_agenda_room_to_permit_the_claim(scenario):

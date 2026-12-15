@@ -303,13 +303,13 @@ SHAPES = {
 <context_header description>""",
     "prefill.tag_message": """
 <replying_to author description fields>
-<tag_message also_known_as description fields from>""",
+<tag_message also_known_as author_id description fields from>""",
     "prefill.volatile": """
 <members description fields room source>
-<clock as_of description fields>
 <presence description>
 <transcript description fields window>
-  <m at author_id from n>""",
+  <m at author_id from n>
+<clock as_of description fields>""",
     "skills": """
 <available_skills description fields>
   <skill name when_to_load>""",

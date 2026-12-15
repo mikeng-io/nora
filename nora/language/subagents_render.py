@@ -1,5 +1,5 @@
 """Show this room's running jobs first, then finished jobs, newest first within each. Lead with
-state and age to expose delays. Include delivery status to avoid repeat announcements. Use
+state and dates to expose delays. Include delivery status to avoid repeat announcements. Use
 reported progress or unknown and controlled failure reasons only. Bound and escape quoted lines
 to prevent forged fields or tags."""
 
@@ -8,7 +8,7 @@ from __future__ import annotations
 from nora.domain.composed import compose_body
 
 from ..domain.blocks import ContextBlock, render_bullets
-from ..domain.computer_sessions import age
+from ..domain.prompt import evidence_time
 from ..domain.subagent import TITLE_CHARS as JOB_TITLE_CHARS
 from ..domain.subagents_context import (
     OBJECTIVE_CHARS,
@@ -31,7 +31,7 @@ def _line(line: SubagentLine, view: SubagentsView) -> str:
     now = view.now
     head = (f'"{_cut(line.title, JOB_TITLE_CHARS) or "(untitled)"}" · job {line.id} · '
             f'description "{_cut(line.objective, OBJECTIVE_CHARS) or "(none)"}"')
-    started = f"started {age(line.created_at, now)}"
+    started = f"started {evidence_time(line.created_at, now)}"
     if line.state == "running":
         progress = (
             f"{line.rounds} rounds used, last tool {line.last_tool or 'none yet'}"
@@ -43,7 +43,7 @@ def _line(line: SubagentLine, view: SubagentsView) -> str:
     if line.state == "delivering":
         return f"its result is being delivered to the room now · {head} · {started}"
 
-    finished = age(line.finished_at or line.created_at, now)
+    finished = evidence_time(line.finished_at or line.created_at, now)
     if line.state == "cancelled":
         outcome = f"cancelled, nothing was delivered · {head} · {started} · stopped {finished}"
     else:

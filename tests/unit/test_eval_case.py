@@ -314,7 +314,7 @@ def test_pseudonyms_resolve_every_string_of_a_case_but_its_id(tmp_path, monkeypa
 
 def test_loop_suites_select_exactly_their_cases_even_with_unrelated_tags(tmp_path):
     corpora = [_repo_corpus(name) for name in ("reflection", "engagement")]
-    other = _case("unrelated", 1, ["reflection", "engagement", "reflection_settled_commitment"])
+    other = _case("unrelated", 1, ["reflection", "engagement", "engagement_carries_deliverable"])
     loaded = [*corpora, _load(tmp_path / "other.yaml", _corpus("other", other))]
     suites = load_suites()
     assert set(suites) == {"reflection", "engagement", "full"}
@@ -399,6 +399,8 @@ def test_intentions_set_graph_check_validation(tmp_path):
 
     for bad, match in (
         ({"cites_items": [], "states": ["ended"]}, "non-empty"),
+        ({"cites": "missing", "states": ["ended"]}, "must name a stimulus"),
+        ({"cites": "ask", "cites_items": [1], "states": ["ended"]}, "one citation source"),
         ({"cites_items": [7409], "states": []}, "non-empty"),
         ({"cites_items": ["7409"], "states": ["ended"]}, "positive integer"),
         ({"cites_items": [7409], "states": ["bogus"]}, "unknown intention state"),

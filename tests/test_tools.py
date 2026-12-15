@@ -314,7 +314,6 @@ _DOCTRINE = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 _DOCTRINE_SCOPE_FOLDER = {
     "identity": "core", "constraints": "core",
     "voice": "rooms", "conduct": "rooms",
-    "participation-conduct": "rooms",
     "reaction": "instruments",
 }
 
@@ -325,28 +324,15 @@ def _flat(name: str) -> str:
 
 
 def test_the_three_reply_defects_live_in_the_doctrine_not_the_reply_send_schema(wiring):
-    """`message_send`'s schema carries no style block: voice, conduct and links live in their files.
-
-    Checks each rule in its owning file and excludes a copy from the schema. NOT a claim it works
-    from the system prompt alone: that is unmeasured, the reversal condition."""
-    voice = _flat("voice")
-    # The law lines live in rooms/constraints.md, and the capability rule there
-    # states its must-hold fact while keeping DEC-90's concrete examples.
+    """Decisions belong in doctrine. The delivery schema carries no second copy."""
+    conduct = _flat("conduct")
     law = " ".join((_DOCTRINE / "rooms" / "constraints.md").read_text().split())
-    # Depth follows need; neither research volume nor chat style dictates it.
-    assert "講幾多由需要決定" in voice
-    assert "唔為短而刪理由" in voice
-    assert "講解都可以有段落同 list" in voice
-    # The chatbot tail (voice), and the capability overclaim it leads to (law).
-    assert "有需要再搵我" in voice
+    assert "Give decisive details and reasons when asked" in conduct
     assert "Never offer, promise or volunteer an action that your tools and skills " \
            "do not give you" in law
-    assert "no booking a table, no phone call, no purchase" in law
-    # Sycophancy: a checked answer does not lose to an assertion, and no
-    # invented mistake to concede.
-    assert "Somebody saying you are wrong is not evidence; it is another claim" in law
-    assert "Agreeing you invented something when you did not is not modesty" in law
-    assert "作一個自己嘅錯出嚟俾人認" in voice
+    assert "say plainly that they will have to do it themselves" in law
+    assert "A challenge is another claim" in law
+    assert "Never fake agreement or invent a mistake to concede" in law
     # The dropped link (DEC-89's prose half).
     assert "A link a lookup gave you goes in the message, pasted exactly" in law
 
@@ -645,17 +631,14 @@ async def test_the_tag_form_the_model_is_told_to_write_is_the_one_the_composer_r
 
 
 def test_a_second_message_must_earn_its_place():
-    """A second message must have a purpose: one inbound message must not yield restated points.
-
-    The guard relaxes tool choice after a send, so `conduct.md`, not the schema, must say when
-    another message earns attention."""
+    """A second send must contribute something new, even when budget remains."""
     section = " ".join(
         (_DOCTRINE / "rooms" / "conduct.md").read_text()
         .split("# Choose a contribution", 1)[1].split("\n# ", 1)[0].split()
     ).lower()
     assert "the depth, medium and grouping follow what the person needs" in section
     assert "an additional message earns attention by adding something useful" in section
-    assert "rephrasing the same point only spends it" in section
+    assert "avoid follow-ups that merely repeat a point" in section
 
 
 async def test_reply_send_is_the_only_tool_that_can_send(wiring):

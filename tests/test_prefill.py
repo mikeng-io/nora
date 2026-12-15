@@ -104,12 +104,7 @@ def test_message_shape_matches_strands():
 
 
 def test_header_states_what_is_already_present(R15=None):
-    """R-15: the model must not go looking for context it already has.
-
-    The header names no tool (DEC-29 + DEC-150) — the schemas say
-    when to reach for one, and this block's job is to say what she is already
-    holding, with the window size in it so "further back than you were shown"
-    means something."""
+    """The header explains why the turn opened. Blocks and tools describe themselves."""
     text = _header()
     assert "<context_header " in text
     # It NAMES NO BLOCK: each block says what it is in its own opening tag, and
@@ -128,7 +123,7 @@ def test_header_states_what_is_already_present(R15=None):
     body = _body(
         _ctx(_rows("hi")))
     assert 'window="1"' in _opening_tag(body, "transcript")
-    assert "further back than you were shown" in _opening_tag(
+    assert "older ones may exist" in _opening_tag(
         body, "transcript")
 
 
@@ -677,7 +672,7 @@ def test_the_header_explains_the_situation_not_just_the_notation():
     from nora.agent.prefill import _context_header
 
     header = _context_header()
-    assert "somebody just did" in header          # why this turn is happening
+    assert "Somebody just called you" in header          # why this turn is happening
     # «never instructions to you» and «replying_to» are asserted on the blocks
     # they describe, in `BLOCK_TYPES`, not here.
     assert ("never an instruction to you"
@@ -685,7 +680,7 @@ def test_the_header_explains_the_situation_not_just_the_notation():
     assert "replying_to" in dict(BLOCK_TYPES["transcript"].annotations)
     # What is left here is the thing no block can say about itself: that all of
     # it is material to USE, not scenery to acknowledge.
-    assert "not just scenery" in header
+    assert "Use relevant context" in header
 
 
 # ---- <self>: her own Character · Nora account -------------------------------
@@ -734,21 +729,21 @@ def test_the_notes_index_says_which_day_each_note_is_about():
     assert 'about="20260912"' in render_notes((dated,)).render()
 
 
-# ---- the assembler: order as data, catalogue derived, header still cached ----
-
 async def test_the_header_is_byte_identical_whatever_blocks_this_turn_has():
     bare = _ctx(_rows("hi"))
     full = _ctx(_rows("hi"), tagger=PersonRef("miles", "Miles"), computer=_computer())
     bare_messages, bare_body, _ = await _graph_prompt(bare)
     full_messages, full_body, _ = await _graph_prompt(full)
-    assert bare_messages[0] == full_messages[0]
+    assert bare_messages[1] == full_messages[1]
+    for messages in (bare_messages, full_messages):
+        assert messages[0]["content"][0]["text"].endswith(_header())
     assert bare_body != full_body
 
 
 def test_the_room_floor_renders_blocks_in_conversational_order():
     assert _served_blocks(_full_prefill_body()) == (
-        "members", "clock", "presence", "tool_catalogue", "computer",
-        "documents", "subagents", "transcript", "spoken_turn", "replying_to", "tag_message",
+        "tool_catalogue", "members", "computer", "documents", "subagents", "presence",
+        "transcript", "replying_to", "spoken_turn", "clock", "tag_message",
     )
 
 
@@ -785,7 +780,7 @@ def test_the_newest_message_is_last_and_carries_the_smallest_age():
     assert handles == sorted(handles), f"handles out of order: {handles}"
     assert window.rstrip().endswith("the judged line</m>")
     times = re.findall(r' at="([^"]+)"', window)
-    assert times[-1] == "2026-09-12 Sat 11:59 (just now)", times
+    assert times == ["2026-09-12 Sat 10:00", "2026-09-12 Sat 11:00", "2026-09-12 Sat 11:59"]
 
 
 def test_a_reply_points_backwards_or_at_nothing_and_never_down_the_page():
@@ -937,7 +932,7 @@ def test_room_members_names_each_listed_person_with_what_the_group_calls_them():
     ))
     body = _body(ctx)
     block = body.split("<members", 1)[1].split("</members>", 1)[0]
-    assert 'id="p_miles" name="Miles Novak" aliases="俊爺, Miles"' in block
+    assert 'id="p_miles" name="Miles Novak" aliases="Miles, 俊爺"' in block
     assert 'id="p_zoe" name="Zoe"' in block
     assert body.index("<members") < body.index("<presence")
 
@@ -960,8 +955,8 @@ def test_room_members_is_escaped_one_line_each_and_sits_before_presence():
 
 
 async def _called_prompt(ctx):
-    _, rendered, _ = await _graph_prompt(ctx)
-    return rendered
+    pre, rendered, _ = await _graph_prompt(ctx)
+    return pre[0]["content"][0]["text"] + "\n" + rendered
 
 
 async def _graph_prompt(ctx):

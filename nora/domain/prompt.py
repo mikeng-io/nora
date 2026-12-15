@@ -96,12 +96,20 @@ def ago(delta_ms: int) -> str:
     return f"{minutes // (24 * 60)} d ago"
 
 
+def evidence_time(then: datetime, now: datetime) -> str:
+    """Date the evidence in the reader's zone without dating the read itself."""
+    return f"{then.astimezone(now.tzinfo):%Y-%m-%d %a %H:%M}"
+
+
+def event_time(ts_ms: int, now: datetime) -> str:
+    return evidence_time(datetime.fromtimestamp(ts_ms / 1000, tz=now.tzinfo), now)
+
+
 def stamp(ts_ms: int, now: datetime) -> str:
     """Include calendar time alongside age because questions about yesterday depend on day
     boundaries. The caller passes `now` already in the reader's zone.
     """
-    moment = datetime.fromtimestamp(ts_ms / 1000, tz=now.tzinfo)
-    return f"{moment:%Y-%m-%d %a %H:%M} ({age(ts_ms, now)})"
+    return f"{event_time(ts_ms, now)} ({age(ts_ms, now)})"
 
 
 def one_line(body: object) -> str:

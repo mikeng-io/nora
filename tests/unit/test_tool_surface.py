@@ -103,6 +103,9 @@ def test_the_catalogue_marks_exactly_the_resident_tools():
         if line.startswith("* ")
     }
     assert marked == surface.resident
+    listed = {line.split(" — ")[0][2:] for line in surface.prompt_catalogue.splitlines()}
+    assert listed == surface.shelf.names()
+    assert not listed & surface.resident
 
 
 def test_a_grant_is_a_ceiling_on_every_part_of_the_surface():
