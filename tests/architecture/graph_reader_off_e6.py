@@ -147,7 +147,7 @@ def _assess_cli_only(load: Callable[[str], str | None]) -> bool:
     return _reference_counts(targets) == Counter(dict.fromkeys(_ASSESS_CLI, 1)) and all(
         node_fingerprint(module, symbol, load) == proof for module, symbol, proof in (
             ("nora.app.cli", "cmd_assess_run_nightly", "c4a3fc4ea3d5c5ae8e68"),
-            ("nora.app.cli", "add_subcommands", "d9dfc7873d4331ae487d"),
+            ("nora.app.cli", "add_subcommands", "40c17e2c5a61d2939427"),
             ("nora.__main__", "build_parser", "69cf8853b3577060d0b1"),
             ("nora.__main__", "main", "c1d51ef6b7963f2e171b"),
         )
@@ -210,7 +210,7 @@ def _snapshot_cli_only(load: Callable[[str], str | None]) -> bool:
         dict.fromkeys(links, 1),
     ) and all(node_fingerprint(module, symbol, load) == proof for module, symbol, proof in (
         ("nora.app.cli", "cmd_snapshot", "319e52a559599e2fde2e"),
-        ("nora.app.cli", "add_subcommands", "d9dfc7873d4331ae487d"),
+        ("nora.app.cli", "add_subcommands", "40c17e2c5a61d2939427"),
         ("nora.__main__", "build_parser", "69cf8853b3577060d0b1"),
         ("nora.__main__", "main", "c1d51ef6b7963f2e171b"),
     ))

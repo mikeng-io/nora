@@ -1277,9 +1277,6 @@
   "file_lines": 855,
   "internal_docstrings": 2
  },
- "tests/unit/test_participation_false_speak.py": {
-  "internal_docstrings": 1
- },
  "tests/unit/test_persons_former_ids.py": {
   "comment_blocks": 1
  },
