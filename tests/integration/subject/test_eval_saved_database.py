@@ -1,0 +1,237 @@
+"""Run trials from a saved database at head revision and refuse older revisions."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+import sqlalchemy as sa
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from evals.case import Stimulus, Window
+from evals.outcome import ERROR, PASS
+from evals.runner import Runner
+from evals.runner_cli import OfflineRun
+from nora.domain.lineage import ROW, Lineage, message
+from nora.domain.run_budget import RunBudget
+from nora.infra.sql import create_sql_engine
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.graph_revocations import capture_restore_revocations, install_revocations_in
+from nora.infra.sql.schema import MESSAGES
+from nora.subject.eval_evidence import read_events
+from nora.subject.obtain import SubjectSpec
+from nora.subject.sandbox import _maintenance, sandbox_database
+from tests.integration.subject.eval_runner_support import (
+    CUT_MS,
+    IDENTITY,
+    JUDGE,
+    POLICY,
+    ROOM,
+    GeneratedModel,
+    case,
+    check,
+    evidence_run,
+    rubrics,
+    say,
+)
+from tests.integration.subject.test_eval_journey_runner import _FACT, _WAKES, _CognitionModel
+
+pytestmark = pytest.mark.fresh_database
+
+
+@pytest.fixture(autouse=True)
+def _credentials(monkeypatch):
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+
+
+async def _db_exists(source_url: str, name: str) -> bool:
+    admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+    try:
+        async with admin.connect() as conn:
+            return bool(await conn.scalar(
+                sa.text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": name},
+            ))
+    finally:
+        await admin.dispose()
+
+
+async def _prepare_saved(source_url: str, saved_url: str) -> None:
+    overlay = await capture_restore_revocations(source_url)
+    engine = create_sql_engine(saved_url)
+    try:
+        async with engine.begin() as conn:
+            await install_revocations_in(conn, overlay)
+            # A row after CUT_MS proves the saved-DB path skips template cut verification.
+            await conn.execute(sa.insert(MESSAGES).values(
+                platform=ROOM[0], conversation_id=ROOM[1], conversation_type="group",
+                sender_id="+852111", sender_name="Miles", ts=CUT_MS + 60_000,
+                body="Generated future message.", raw_json="{}", is_nora=0,
+            ))
+    finally:
+        await engine.dispose()
+
+
+def _saved_runner(
+    source_url: str, saved_name: str, model: GeneratedModel, tmp_path, *,
+    overrides: dict | None = None,
+) -> Runner:
+    merged = {"platforms.signal.mode": "bridge", "platforms.signal.enabled": True}
+    if overrides:
+        merged.update(overrides)
+    spec = SubjectSpec(
+        database_url="", workdir=tmp_path / "unused", policy=POLICY, identity=IDENTITY,
+        overrides=merged,
+    )
+    return Runner(
+        revocation_authority_url=source_url,
+        source_url=source_url,
+        template_cut=datetime.fromtimestamp(CUT_MS / 1000, UTC),
+        subject=spec,
+        model=model,
+        judge_model=JUDGE,
+        budget=RunBudget(
+            max_requests=12, max_output_tokens=400_000, stop_after_total_tokens=20_000,
+        ),
+        rubrics=rubrics(tmp_path),
+        wait_seconds=30,
+        saved_database=saved_name,
+    )
+
+
+async def test_saved_database_runs_disposable_trials_and_refuses_older_revision(
+    clean_pg_url, pg_template, tmp_path,
+):
+    async with sandbox_database(clean_pg_url, template=pg_template) as saved_url:
+        saved_name = make_url(saved_url).database
+        assert saved_name is not None
+        await _prepare_saved(clean_pg_url, saved_url)
+
+        model = GeneratedModel()
+        item = case((say("ask"),), (check("ask", "outcome", **{"is": "delivered"}),), name="saved")
+        eval_runner = _saved_runner(clean_pg_url, saved_name, model, tmp_path)
+
+        with evidence_run(tmp_path) as evidence:
+            first = await eval_runner.run(item)
+            second = await eval_runner.run(item)
+            events = read_events(evidence.path)
+
+        assert first.verdict == PASS and second.verdict == PASS
+        assert await _db_exists(clean_pg_url, saved_name)
+        kinds = [row.get("kind") for row in events]
+        assert kinds.count("trial.saved_database") == 2
+        trial_revocations = [
+            row for row in events
+            if row.get("kind") == "revocation.acquired"
+            and row.get("acquisition") == "registered_trial"
+        ]
+        assert len(trial_revocations) == 2
+        assert "trial.cut" not in kinds
+
+        # Saved database itself was never modified by either disposable trial.
+        check_engine = create_sql_engine(saved_url)
+        try:
+            async with check_engine.connect() as conn:
+                count = await conn.scalar(sa.select(sa.func.count()).select_from(MESSAGES))
+        finally:
+            await check_engine.dispose()
+        assert count == 1
+
+        # Older schema revision fails closed before cloning.
+        async with sandbox_database(clean_pg_url, template=pg_template) as older_url:
+            older_name = make_url(older_url).database
+            assert older_name is not None
+            older_engine = create_sql_engine(older_url)
+            try:
+                async with older_engine.begin() as conn:
+                    await conn.execute(sa.text(
+                        "UPDATE alembic_version SET version_num = '0001_older_revision'"
+                    ))
+            finally:
+                await older_engine.dispose()
+
+            older_runner = _saved_runner(clean_pg_url, older_name, model, tmp_path)
+            with evidence_run(tmp_path / "older"):
+                refused = await older_runner.run(item)
+            assert refused.verdict == ERROR
+            assert refused.error is not None and "does not match head" in refused.error
+
+
+async def test_saved_database_runs_window_stimulus_end_to_end(
+    clean_pg_url, pg_template, tmp_path,
+):
+    from types import SimpleNamespace
+
+    with pytest.raises(ValueError, match="--saved-database cannot be combined"):
+        await OfflineRun().run(SimpleNamespace(
+            saved_database="saved", keep_templates=True,
+            reuse_template=None, reuse_cut=None,
+        ))
+
+    async with sandbox_database(clean_pg_url, template=pg_template) as saved_url:
+        saved_name = make_url(saved_url).database
+        assert saved_name is not None
+        overlay = await capture_restore_revocations(clean_pg_url)
+        at = datetime.fromtimestamp((CUT_MS + 60_000) / 1000, UTC)
+        engine = create_sql_engine(saved_url)
+        try:
+            async with engine.begin() as conn:
+                await install_revocations_in(conn, overlay)
+                graph_id = "item:019c0000-0000-7000-8000-000000000001"
+                await conn.execute(sa.insert(REGISTRY).values(
+                    id=graph_id, unit="generated-unit", kind="item",
+                    table_name="messages",
+                ))
+                msg_id = int((await conn.execute(sa.insert(MESSAGES).values(
+                    graph_id=graph_id, unit="generated-unit",
+                    platform=ROOM[0], conversation_id=ROOM[1], conversation_type="group",
+                    origin_room=ROOM[1], sender_id="+852111", sender_name="Miles",
+                    person_id="miles_novak", identities=["miles_novak"], ts=CUT_MS + 60_000,
+                    platform_message_id="saved-msg-1",
+                    lineage=Lineage.of({ROW: (message(f"{ROOM[0]}:{ROOM[1]}"),)}).to_json(),
+                    occurred_at=at, asserted_at=at, valid_from=at,
+                    created_at=at.isoformat(),
+                    body=_FACT, raw_json="{}", is_nora=0,
+                ).returning(MESSAGES.c.id))).scalar_one())
+        finally:
+            await engine.dispose()
+
+        model = _CognitionModel()
+        window_stim = Stimulus(
+            id="win",
+            window=Window(duration=timedelta(minutes=30), item=msg_id),
+            capture={"fact_ref": "claim"},
+        )
+        item = case((window_stim,), (), name="saved-window")
+        overrides = {
+            **_WAKES,
+            "cognition.quiet_seconds": 60,
+            "cognition.batch_min": 1,
+            "dreamer.enabled": True,
+            "memory.index.embed": False,
+        }
+        eval_runner = _saved_runner(clean_pg_url, saved_name, model, tmp_path, overrides=overrides)
+        with evidence_run(tmp_path / "win") as evidence:
+            trial = await eval_runner.run(item)
+            events = read_events(evidence.path)
+
+        assert trial.verdict == PASS, (trial.error, trial.checks)
+        assert trial.not_replayed == ("aggregate_crossing", "absence")
+        marked_events = [row for row in events if row.get("kind") == "window.marked"]
+        assert len(marked_events) == 1
+        assert marked_events[0]["not_replayed"] == ["aggregate_crossing", "absence"]
+        assert "aggregate_crossing" not in marked_events[0]["counts"]
+        assert "absence" not in marked_events[0]["counts"]
+        case_results = [row for row in events if row.get("kind") == "case_result"]
+        assert case_results[-1]["result"]["not_replayed"] == ["aggregate_crossing", "absence"]
+        wakes = [row for row in events if row.get("kind") == "window.wake"]
+        assert len(wakes) == 1
+        assert wakes[0]["item_count"] == 1
+        assert wakes[0]["state"] == "closed"
+        settled = [
+            row for row in events
+            if row.get("kind") == "stimulus.settled" and row.get("stimulus_id") == "win"
+        ]
+        assert len(settled) == 1
+        assert settled[0]["receipt"]["not_replayed"] == ["aggregate_crossing", "absence"]
+        assert settled[0]["receipt"]["captures"]["fact_ref"] == model.original_claim

@@ -45,7 +45,11 @@ from tests.architecture.graph_reader_sources import (
     is_ancestor,
     snapshot_launch_discoveries,
 )
-from tests.architecture.graph_reader_sql_owners import ENGINE_SQL_OWNERS, WRITE_SQL_OWNERS
+from tests.architecture.graph_reader_sql_owners import (
+    ENGINE_SQL_OWNERS,
+    UNCHANGED_SIBLING_SITES,
+    WRITE_SQL_OWNERS,
+)
 from tests.architecture.graph_revocation_capture import (
     CAPTURE_SITES,
     prove_revocation_capture,
@@ -128,6 +132,8 @@ _NARROWED_PROJECTIONS = {
     Site("nora.memory.adapters.wake_claims", "_history", "5d7855dac9388a64f989"):
         _STRUCTURAL_READ_COLUMNS,
     Site("nora.memory.adapters.wake_claims", "_history", "1ffec6753bfb75645ab4"):
+        _STRUCTURAL_READ_COLUMNS,
+    Site("nora.infra.sql.cognitive_graph_store", "dependent_claims", "b991555c70937067daa4"):
         _STRUCTURAL_READ_COLUMNS,
 }
 _HEALTH_TRANSITION = Site(
@@ -587,6 +593,7 @@ def _require_same_classifications(
             Site("nora.infra.sql.snapshot_at", "seed", "df74ea054ba4b3ebdd16"),
             Site("nora.infra.sql.revisions", "SqlRevisionStore.history_sizes",
                  "60ef0716c3b7416b7be6"),
+            *(Site(*entry) for entry in UNCHANGED_SIBLING_SITES),
         }:
             proof, held = previous["reclassification"], entry["reclassification"]
             kept = {"owner": proof["owner"]} if "owner" in proof else {"consumer": {

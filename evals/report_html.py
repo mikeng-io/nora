@@ -160,12 +160,19 @@ def _load_run(directory: Path) -> Run:
 
 def _run_header(run: Run) -> str:
     usage = _object(run.receipt.get("usage"))
+    skipped = list(dict.fromkeys(
+        kind
+        for row in run.receipt.get("trials") or ()
+        for kind in (row.get("not_replayed") or ())
+        if isinstance(kind, str) and kind
+    ))
     return (
         f"<h3>{esc(run.id)}</h3>"
         + key_values([
             ("date", when(run.date_ms) if run.date_ms is not None else None),
             ("subject SHA", run.receipt.get("subject_sha")),
             ("template reuse commit", _object(run.receipt.get("template_reuse")).get("commit")),
+            *((("not replayed", ", ".join(skipped)),) if skipped else ()),
             *((key.replace("_", " "), usage.get(key)) for key in SPEND),
         ])
         + block("leak scan", run.leak_scan)
@@ -389,6 +396,11 @@ def _stimuli(events: list[Row]) -> str:
                 ("advanced stimulus", row.get("stimulus_id")), ("rule", row.get("rule")),
                 ("seconds", row.get("seconds")), ("recorded at", when(row.get("at_ms"))),
             ]))
+        elif kind == "window.marked":
+            stimuli.append(key_values([
+                ("window marked", row.get("stimulus_id")),
+                ("not replayed", ", ".join(row.get("not_replayed") or []) or None),
+            ]))
         elif kind == "stimulus.settled" and row.get("state") in {
                 "delivered", "silent", "declined_at_admission"}:
             replies.append(
@@ -431,6 +443,11 @@ def _short_of_input(trial: Row) -> str:
     return f" · index short of input: {esc(', '.join(short))}" if short else ""
 
 
+def _not_replayed_note(trial: Row) -> str:
+    kinds = [k for k in (trial.get("not_replayed") or ()) if isinstance(k, str) and k]
+    return f" · not replayed: {esc(', '.join(kinds))}" if kinds else ""
+
+
 def _index_coverage(trial: Row) -> str:
     """The trial's graph-search index per kind; a short-of-input kind is named."""
     kinds = _object(trial.get("index_coverage"))
@@ -460,10 +477,12 @@ def _try(trial: Row, events: list[Row]) -> str:
     return (
         f'<details class="wake"><summary>{esc(trial["id"])} — {badge(behavior)}'
         f' · execution {badge(trial.get("execution"))}'
-        f' · validity {badge(trial.get("validity"))}{_short_of_input(trial)}</summary>'
+        f' · validity {badge(trial.get("validity"))}{_short_of_input(trial)}'
+        f'{_not_replayed_note(trial)}</summary>'
         + key_values([
             ("roll-up explanation", explanation),
             ("validity reason", trial.get("validity_reason")),
+            ("not replayed", ", ".join(trial.get("not_replayed") or []) or None),
             ("subject served models", ", ".join(trial.get("subject_served_models") or []) or None),
             *((key.replace("_", " "), usage.get(key)) for key in SPEND),
             ("external calls", usage.get("external_calls")),

@@ -18,6 +18,7 @@ from nora.domain.ticks import TICK_SECONDS, due_tick_of_at, tick_start_ms
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import JourneyDriver, message_from_dict
 from nora.subject.obtain import SemanticClock, Subject
+from nora.subject.window_run import connection_clock
 
 _PROACTIVE_TERMINAL = {"closed", "parked"}
 _DEBRIEF_TERMINAL = {"settled", "parked"}
@@ -46,14 +47,34 @@ def wait_bound(subject: Subject, wait: str) -> float:
 
 @dataclass(frozen=True, slots=True)
 class Cause:
-    """A message and the pass identities that this stimulus actually owns."""
+    """A message or window item and the pass identities that this stimulus owns."""
 
     admitted: Admitted | None = None
     passes: tuple[str, ...] = ()
     attempts: tuple[str, ...] = ()
+    source_id: int | None = None
+    item_id: str | None = None
+    strict_bind: bool = False
+    since: datetime | None = None
+    until: datetime | None = None
 
     @classmethod
     def from_receipt(cls, admitted: Admitted | None, settled: Settled) -> Cause:
+        since_ms = settled.receipt.get("since_ms")
+        until_ms = settled.receipt.get("until_ms")
+        since = datetime.fromtimestamp(int(since_ms) / 1000, UTC) if since_ms is not None else None
+        until = datetime.fromtimestamp(int(until_ms) / 1000, UTC) if until_ms is not None else None
+        if "item_source_id" in settled.receipt:
+            return cls(
+                None, tuple(str(p) for p in settled.receipt.get("item_passes", ())),
+                source_id=int(settled.receipt["item_source_id"]), strict_bind=True,
+                since=since, until=until,
+            )
+        if "window_passes" in settled.receipt:
+            return cls(
+                None, tuple(str(p) for p in settled.receipt.get("window_passes", ())),
+                since=since, until=until,
+            )
         pass_id = settled.receipt.get("wake") or settled.receipt.get("pass")
         if pass_id is not None:
             return cls(admitted, (str(pass_id),), tuple(settled.receipt.get("retry_passes", ())))
@@ -86,8 +107,35 @@ def _unique(rows: list[Mapping[str, Any]], label: str) -> Mapping[str, Any] | No
 class JourneyGraph:
     """Read a trial's unit and bind its named references to exact rows."""
 
-    def __init__(self, engine: AsyncEngine, unit: str, room: tuple[str, str]) -> None:
+    def __init__(
+        self, engine: AsyncEngine, unit: str, room: tuple[str, str], *,
+        rooms: tuple[tuple[str, str], ...] = (),
+        direct_rooms: frozenset[str] = frozenset(),
+    ) -> None:
         self.engine, self.unit, self.room = engine, unit, room
+        anchor_key = room_key(*room)
+        self._direct_scope = anchor_key in direct_rooms or room[1] in direct_rooms
+        scoped: tuple[tuple[str, str], ...]
+        if not rooms:
+            scoped = (room,)
+        elif self._direct_scope:
+            scoped = tuple(
+                r for r in rooms if room_key(*r) == anchor_key or r == room
+            ) or (room,)
+        else:
+            shared = [
+                r for r in rooms
+                if room_key(*r) not in direct_rooms and r[1] not in direct_rooms
+            ]
+            if room not in shared:
+                shared.append(room)
+            scoped = tuple(shared)
+        self.rooms = scoped
+        self.room_keys = tuple(dict.fromkeys(room_key(*r) for r in scoped))
+        self._direct_refs = (
+            tuple(dict.fromkeys((anchor_key, room[1]))) if self._direct_scope else ()
+        )
+        self._excluded_direct = () if self._direct_scope else tuple(sorted(direct_rooms))
         self._refs: dict[str, Ref] = {}
         self._causes: dict[str, Cause] = {}
 
@@ -106,19 +154,49 @@ class JourneyGraph:
             raise EvidenceError("unknown graph stimulus reference") from None
 
     async def message_id(self, conn: AsyncConnection, cause: Cause) -> str | None:
-        if cause.admitted is None:
+        if cause.source_id is None and cause.item_id is None and cause.admitted is None:
             return None
-        envelope = cause.admitted.envelope
-        message = message_from_dict(envelope.message or {})
+        platform: str | None = None
+        room: str | None = None
+        sender: str | None = None
+        sent: int | None = None
+        native: str | None = None
+        if cause.admitted is not None:
+            envelope = cause.admitted.envelope
+            message = message_from_dict(envelope.message or {})
+            platform, room = envelope.platform, envelope.conversation_id
+            sender, sent = message.sender_id, message.timestamp
+            native = message.message_id or None
+        clock_now = connection_clock(conn)
+        upper = cause.until
+        if clock_now is not None:
+            upper = min(upper, clock_now) if upper is not None else clock_now
+        until_ms = int(upper.timestamp() * 1000) if upper is not None else None
         row = _unique(await _rows(conn, """
             SELECT graph_id FROM messages
-            WHERE unit = :unit AND platform = :platform AND conversation_id = :room
-              AND sender_id = :sender AND ts = :sent AND is_nora = 0
-              AND platform_message_id IS NOT DISTINCT FROM :native
+            WHERE unit = :unit AND is_nora = 0
+              AND (platform || ':' || conversation_id) = ANY(:rooms)
               AND hidden_at IS NULL AND state = 'live'
               AND NOT nora_graph_revoked(unit, graph_id, 'messages', CAST(id AS text))
-            """, unit=self.unit, platform=self.room[0], room=self.room[1],
-            sender=message.sender_id, sent=message.timestamp, native=message.message_id or None),
+              AND (NOT :has_since OR COALESCE(occurred_at, asserted_at) > :since)
+              AND (NOT :has_until
+                   OR (COALESCE(occurred_at, asserted_at) <= :until AND ts <= :until_ms))
+              AND (
+                  (:by_source AND id = :source_id)
+                  OR (:by_item AND graph_id = :item_id)
+                  OR (NOT :by_source AND NOT :by_item
+                      AND platform = :platform
+                      AND conversation_id = :room
+                      AND sender_id = :sender
+                      AND ts = :sent
+                      AND platform_message_id IS NOT DISTINCT FROM :native)
+              )
+            """, unit=self.unit, rooms=list(self.room_keys),
+            has_since=cause.since is not None, since=cause.since,
+            has_until=upper is not None, until=upper, until_ms=until_ms,
+            by_source=cause.source_id is not None, by_item=cause.item_id is not None,
+            source_id=cause.source_id, item_id=cause.item_id,
+            platform=platform, room=room, sender=sender, sent=sent, native=native),
             "admitted message")
         return row["graph_id"] if row else None
 
@@ -127,26 +205,61 @@ class JourneyGraph:
     ) -> tuple[str, ...]:
         if kind == "pass":
             return cause.passes
+        is_window = (
+            cause.since is not None or cause.until is not None or cause.source_id is not None
+        )
+        if is_window and kind in {"act", "witness"}:
+            raise EvidenceError(
+                f"{kind} capture requires causal item evidence unavailable on a batch pass",
+            )
+        if is_window and cause.source_id is None and cause.item_id is None:
+            raise EvidenceError("window capture requires causal item evidence")
         item = await self.message_id(conn, cause)
         if kind in {"message", "stimulus"}:
+            if cause.strict_bind and not cause.passes:
+                return ()
             return (item,) if item is not None else ()
         if kind in {"intention", "claim", "lesson"}:
+            has_item_ref = (
+                cause.source_id is not None or cause.item_id is not None
+                or cause.admitted is not None
+            )
+            if cause.strict_bind and ((has_item_ref and item is None) or not cause.passes):
+                return ()
+            require_both = cause.strict_bind and item is not None
             rows = await _rows(conn, """
                 SELECT candidate.id FROM (
-                    SELECT id, pass FROM intention WHERE unit = :unit AND :kind = 'intention'
+                    SELECT id, pass, origin_room FROM intention
+                    WHERE unit = :unit AND :kind = 'intention'
                       AND NOT nora_graph_revoked(unit, id)
                     UNION ALL
-                    SELECT id, pass FROM claim WHERE unit = :unit AND :kind <> 'intention'
+                    SELECT id, pass, origin_room FROM claim
+                    WHERE unit = :unit AND :kind <> 'intention'
                       AND (part = 'lesson') = (:kind = 'lesson')
                       AND NOT nora_graph_revoked(unit, id)
                 ) AS candidate
-                WHERE candidate.pass = ANY(:passes) OR EXISTS (
-                    SELECT 1 FROM edge WHERE unit = :unit AND type = 'cites'
-                      AND src_id = candidate.id AND dst_id = :item
-                      AND NOT nora_graph_revoked(unit, id)
-                )
+                WHERE (NOT :direct_scope OR candidate.origin_room = ANY(:direct_refs))
+                  AND (candidate.origin_room IS NULL
+                       OR NOT (candidate.origin_room = ANY(:excluded_direct)))
+                  AND (
+                      (:require_both AND candidate.pass = ANY(:passes) AND EXISTS (
+                          SELECT 1 FROM edge WHERE unit = :unit AND type = 'cites'
+                            AND src_id = candidate.id AND dst_id = :item
+                            AND NOT nora_graph_revoked(unit, id)
+                      ))
+                      OR (NOT :require_both AND (
+                          candidate.pass = ANY(:passes) OR EXISTS (
+                              SELECT 1 FROM edge WHERE unit = :unit AND type = 'cites'
+                                AND src_id = candidate.id AND dst_id = :item
+                                AND NOT nora_graph_revoked(unit, id)
+                          )
+                      ))
+                  )
                 LIMIT 2
-                """, unit=self.unit, kind=kind, passes=list(cause.passes), item=item)
+                """, unit=self.unit, kind=kind, passes=list(cause.passes), item=item,
+                require_both=require_both, direct_scope=self._direct_scope,
+                direct_refs=list(self._direct_refs),
+                excluded_direct=list(self._excluded_direct))
             return tuple(row["id"] for row in rows)
         if kind == "act":
             query = "SELECT id FROM nora_act WHERE unit = :unit AND pass = ANY(:passes) LIMIT 2"
@@ -184,7 +297,11 @@ class JourneyGraph:
                         await asyncio.sleep(0.05)
             except TimeoutError:
                 raise EvidenceError("graph capture found no canonical row") from None
-        self._causes[stimulus] = Cause(cause.admitted, tuple(passes))
+        self._causes[stimulus] = Cause(
+            cause.admitted, tuple(passes), cause.attempts,
+            source_id=cause.source_id, item_id=cause.item_id, strict_bind=cause.strict_bind,
+            since=cause.since, until=cause.until,
+        )
         return tuple(pass_id for pass_id in passes if pass_id not in cause.passes)
 
     async def _writer_pass(self, conn: AsyncConnection, row_id: str) -> str | None:
@@ -256,7 +373,10 @@ class JourneyGraph:
                 """, **params)
             return _unique(rows, "proactive occurrence"), _PROACTIVE_TERMINAL
         if wait == "debrief_settled":
-            rows = await _rows(conn, """
+            matched: list[Mapping[str, Any]] = []
+            for key in self.room_keys:
+                params = {"unit": self.unit, "ids": list(ids), "room": key}
+                rows = await _rows(conn, """
                 SELECT pass_id AS pass, state, attempts,
                        jsonb_build_object('attempts', attempts, 'created', created,
                                           'settled', settled) AS owner_detail
@@ -264,7 +384,8 @@ class JourneyGraph:
                 WHERE unit = :unit AND pass_id = ANY(:ids) AND room = :room
                 LIMIT 2
                 """, **params)
-            return _unique(rows, "debrief obligation"), _DEBRIEF_TERMINAL
+                matched.extend(rows)
+            return _unique(matched, "debrief obligation"), _DEBRIEF_TERMINAL
         rows = await _rows(conn, """
             SELECT intention.state, intention.ending, intention.ended_at, edge.dst_id AS witness,
                    jsonb_build_object('ending', intention.ending,

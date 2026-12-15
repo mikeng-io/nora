@@ -59,6 +59,23 @@ def index_coverage(events: Sequence[dict[str, Any]]) -> IndexCoverage | None:
     return found[-1] if found else None
 
 
+def not_replayed_kinds(events: Sequence[dict[str, Any]]) -> tuple[str, ...]:
+    """Stimulus kinds a window run recorded as not replayed, in stable first-seen order."""
+    seen: list[str] = []
+    for row in events:
+        raw = (
+            row.get("not_replayed") if row.get("kind") == "window.marked"
+            else (row.get("receipt") or {}).get("not_replayed")
+            if row.get("kind") == "stimulus.settled" and isinstance(row.get("receipt"), dict)
+            else None
+        )
+        if isinstance(raw, list):
+            for kind in raw:
+                if isinstance(kind, str) and kind and kind not in seen:
+                    seen.append(kind)
+    return tuple(seen)
+
+
 def uses_media_search(case: Case) -> bool:
     """Whether `requires` or a `tools` check's `all`/`any` route names `media_search`."""
     routes = (row.spec.get(key) or () for row in case.expect if row.check == "tools"
@@ -173,6 +190,8 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
         }
     if trial.replays:
         row["replays"] = list(trial.replays)
+    if trial.not_replayed:
+        row["not_replayed"] = list(trial.not_replayed)
     return row
 
 

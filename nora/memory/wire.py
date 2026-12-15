@@ -34,7 +34,12 @@ from nora.memory.adapters.graph_store import SqlCognitiveGraph
 from nora.memory.adapters.legacy_agenda import (
     seed_scheduled_intention as seed_scheduled_intention,
 )
-from nora.memory.adapters.memory_intake import SqlMemoryIntake
+from nora.memory.adapters.memory_intake import (
+    SqlMemoryIntake,
+)
+from nora.memory.adapters.memory_intake import (
+    raise_dispute_dependency as raise_dispute_dependency,
+)
 from nora.memory.adapters.message_graph_ids import SqlMessageGraphIds
 from nora.memory.adapters.pass_anchors import SqlPassAnchors
 from nora.memory.adapters.pass_assembly import PassAssembler
@@ -67,6 +72,9 @@ from nora.memory.adapters.verify import SqlIntentionVerification
 from nora.memory.adapters.wake_claims import SqlWakeClaims
 from nora.memory.adapters.watch_page import WATCH_ADAPTERS
 from nora.memory.adapters.watch_results import SqlWatchResults
+from nora.memory.adapters.watch_results import (
+    raise_watch_changed as raise_watch_changed,
+)
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.app.admission import AdmissionService
 from nora.memory.app.admission_identity import AdmissionIdentity

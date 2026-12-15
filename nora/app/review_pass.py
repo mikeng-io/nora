@@ -29,6 +29,7 @@ from nora.memory import (
     ReviewCursor,
     ReviewInput,
     ReviewTarget,
+    Unavailable,
     act_event,
     act_pass,
     grade_target,
@@ -122,6 +123,7 @@ class ReviewPass:
         self._revisions, self._policy, self._clock = revisions, policy, clock
         # ponytail: retry and rotation state is in memory, so a restart resets both.
         self._attempts: dict[str, _UnitAttempt] = {}
+        self._failed: set[str] = set()
         self._cursors: dict[tuple[str, str | None], ReviewCursor] = {}
         self._running: dict[str, asyncio.Task[None]] = {}
 
@@ -132,6 +134,42 @@ class ReviewPass:
 
     async def drain(self) -> None:
         await asyncio.gather(*self._running.values(), return_exceptions=True)
+
+    async def next_admission(
+        self, unit: str, now: datetime, until: datetime,
+    ) -> tuple[datetime, str] | None:
+        """Earliest scheduled review instant in `[now, until]` for `unit`."""
+        allowed = {
+            room_key(room.platform, room.primary_id)
+            for room in self._policy.rooms()
+            if room.unit == unit and room.absorbed
+        }
+        if not allowed:
+            return None
+        targets = await self._due_scopes(unit, now)
+        due = frozenset(
+            (target.graph_id, target.revision)
+            for entries in targets.values() for target in entries
+        )
+        previous = self._attempts.get(unit)
+        candidates: list[tuple[datetime, str]] = []
+        if due:
+            if previous is None or not previous.blocks(due, now):
+                return now, "review_due"
+            if previous.retry_at <= until:
+                candidates.append((previous.retry_at, "review_retry"))
+            elif unit in self._failed:
+                return previous.retry_at, "review_stranded"
+        upcoming_fn = getattr(self._targets, "upcoming_guesses", None)
+        if upcoming_fn is not None and now < until:
+            keys, _direct = await self._rooms.room_keys(unit)
+            for window_end, origin in await upcoming_fn(unit, now, until):
+                if origin is not None and keys.get(origin) not in allowed:
+                    continue
+                if window_end <= until:
+                    candidates.append((window_end, "review_due"))
+                    break
+        return min(candidates, key=lambda v: v[0]) if candidates else None
 
     def cancel(self) -> None:
         for task in self._running.values():
@@ -144,6 +182,7 @@ class ReviewPass:
                             for entries in targets.values() for target in entries)
             previous = self._attempts.get(unit)
             if not due:
+                self._failed.discard(unit)
                 if previous is not None:
                     self._attempts[unit] = replace(previous, due=due)
                 return
@@ -158,6 +197,7 @@ class ReviewPass:
                 if await self._review_scope(unit, room, now, targets[room], due):
                     return
         except Exception:
+            self._failed.add(unit)
             log.exception("Review pass failed")
         finally:
             self._running.pop(unit)
@@ -212,16 +252,18 @@ class ReviewPass:
         started = self._clock()
         self._cursors[key] = assembled.review_next
         with root_span("review", links=(), parent=None, **{TRACE_KIND: "generation"}):
+            self._failed.add(unit)
             self._attempts[unit] = _UnitAttempt(
                 room, reviewed, started + timedelta(seconds=REVIEW_RETRY_SECONDS),
             )
-            await self._judge(scope, direct, assembled, now, prefill.handles)
+            if await self._judge(scope, direct, assembled, now, prefill.handles):
+                self._failed.discard(unit)
         return True
 
     async def _judge(
         self, scope: PassScope, direct: bool, assembled: AssembledPass, now: datetime,
         handles: Mapping[str, str],
-    ) -> None:
+    ) -> bool:
         instruction = self._instructions.for_objective("review")
         revs = self._revisions()
         reading = scope.room
@@ -253,4 +295,6 @@ class ReviewPass:
             )
             shown = pass_shown()
             if result.stop_reason == "end_turn" and batch.valid and batch.grades and shown:
-                await self._admission.admit(batch.grades.values(), context, shown)
+                admitted = await self._admission.admit(batch.grades.values(), context, shown)
+                return any(not isinstance(o, (Refusal, Unavailable)) for o in admitted.outcomes)
+            return False

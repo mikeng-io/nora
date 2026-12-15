@@ -18,6 +18,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT_OUTCOME,
 )
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
+from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.history import HISTORY_TABLES
@@ -97,13 +98,23 @@ class SqlIntentionBatch:
             return await self._identity_event(intention, condition, trigger=trigger)
         return await self._predicate(intention, condition)
 
+    def _semantic_now(self) -> datetime | None:
+        return sql_clock(self._conn, None)
+
     async def _healthy(self, unit: str, source: Source) -> bool:
         key = unit, source
         if key not in self._health:
             h = SOURCE_HEALTH.c
+            now = self._semantic_now()
+            ceiling = (
+                int(now.timestamp() * 1000)
+                if now is not None
+                else sa.extract("epoch", sa.func.clock_timestamp()) * 1000
+            )
             stmt = sa.select(h.outcome).where(
                 h.unit == unit, h.state == "live", h.source == source[0], h.scope == source[1],
-                h.at_ms <= sa.extract("epoch", sa.func.clock_timestamp()) * 1000,
+                h.at_ms <= ceiling,
+                *((h.recorded_at <= now,) if now is not None else ()),
                 graph_visible(SOURCE_HEALTH),
             ).order_by(h.at_ms.desc(), h.id.desc()).limit(1)
             self._health[key] = await self._conn.scalar(stmt) in {"up", "ok"}
@@ -170,6 +181,7 @@ class SqlIntentionBatch:
         unit = intention["unit"]
         if not await self._sources_healthy(unit, await self._sources.resolve(intention, condition)):
             return Evaluation("unknown")
+        now = self._semantic_now()
         m = MESSAGES.c
         stmt = sa.select(MESSAGES).where(
             m.unit == unit, m.person_id == condition.identity_id, m.platform == condition.platform,
@@ -177,6 +189,8 @@ class SqlIntentionBatch:
             m.graph_id.is_not(None), m.asserted_at >= intention["asserted_at"],
             m.body == condition.text,
         )
+        if now is not None:
+            stmt = stmt.where(m.asserted_at <= now, m.ts <= int(now.timestamp() * 1000))
         if trigger:
             stimulus = GRAPH_STIMULUS.c
             stmt = stmt.where(~sa.exists().where(

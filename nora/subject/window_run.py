@@ -1,0 +1,350 @@
+"""Run a bounded unit window to completion through the real wake poller."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+import nora.memory as memory
+from nora.agent.lineage import LineagePolicy
+from nora.infra.sql.cognitive_graph_schema import (
+    DEBRIEF_OBLIGATION,
+    GRAPH_STIMULUS,
+    GRAPH_STIMULUS_CLAIM,
+    INTENTION,
+)
+from nora.infra.sql.cognitive_graph_store import visible_to_reads
+from nora.infra.sql.engine import sql_clock
+from nora.infra.sql.schema import ROW_HISTORY
+from nora.subject.eval_evidence import EvidenceError, current
+from nora.subject.journey import JourneyDriver
+from nora.subject.obtain import SemanticClock
+
+
+def connection_clock(conn: AsyncConnection) -> datetime | None:
+    """Return the semantic clock bound to `conn`, or `None` when unclocked."""
+    return sql_clock(conn, None)
+
+
+@dataclass(frozen=True, slots=True)
+class RecordedWake:
+    """One wake attempt observed during a window run."""
+
+    pass_id: str
+    claimed_at: datetime
+    item_count: int
+    state: str
+
+
+@dataclass(frozen=True, slots=True)
+class WindowRun:
+    """Completed window summary: wakes observed and legitimate unclaimed context."""
+
+    unit: str
+    since: datetime
+    until: datetime
+    wakes: tuple[RecordedWake, ...]
+    unclaimed_context: int
+
+
+async def _opening_state(
+    engine: AsyncEngine, unit: str,
+) -> tuple[
+    frozenset[tuple[str, str, str]],
+    frozenset[tuple[str, str, str]],
+    frozenset[str],
+    frozenset[str],
+    int,
+]:
+    c, d, h = GRAPH_STIMULUS_CLAIM.c, DEBRIEF_OBLIGATION.c, ROW_HISTORY.c
+    async with engine.connect() as conn:
+        wake_parked = frozenset(
+            (r.kind, r.graph_id, r.occurrence)
+            for r in await conn.execute(sa.select(c.kind, c.graph_id, c.occurrence).where(
+                c.unit == unit, c.claimant == "wake", c.state == "parked",
+            ))
+        )
+        proactive_parked = frozenset(
+            (r.kind, r.graph_id, r.occurrence)
+            for r in await conn.execute(sa.select(c.kind, c.graph_id, c.occurrence).where(
+                c.unit == unit, c.claimant == "proactive", c.state == "parked",
+            ))
+        )
+        debrief_parked = frozenset(await conn.scalars(sa.select(d.pass_id).where(
+            d.unit == unit, d.state == "parked",
+        )))
+        wake_passes = frozenset(await conn.scalars(sa.select(c.pass_id).where(
+            c.unit == unit, c.claimant == "wake",
+        ).distinct()))
+        history_id = int(await conn.scalar(sa.select(sa.func.coalesce(sa.func.max(h.id), 0))) or 0)
+    return wake_parked, proactive_parked, debrief_parked, wake_passes, history_id
+
+
+async def _debrief_state(
+    engine: AsyncEngine, unit: str, ignore_parked: frozenset[str],
+) -> tuple[bool, bool]:
+    """Return `(has_pending, has_new_parked)` for `unit`'s debrief obligations."""
+    d = DEBRIEF_OBLIGATION.c
+    async with engine.connect() as conn:
+        rows = (await conn.execute(sa.select(d.pass_id, d.state).where(
+            d.unit == unit, d.state.in_(("pending", "parked")),
+        ))).all()
+    pending = any(r.state == "pending" for r in rows)
+    parked = any(r.state == "parked" and r.pass_id not in ignore_parked for r in rows)
+    return pending, parked
+
+
+async def _proactive_state(
+    engine: AsyncEngine, unit: str, until: datetime,
+    ignore_parked: frozenset[tuple[str, str, str]],
+) -> tuple[bool, bool, datetime | None]:
+    """Return `(in_flight, has_new_parked, next_due_at)` for `unit`'s proactive claims."""
+    s, c, i = GRAPH_STIMULUS.c, GRAPH_STIMULUS_CLAIM.c, INTENTION.c
+    match = sa.and_(
+        c.unit == s.unit, c.kind == s.kind, c.graph_id == s.graph_id,
+        c.occurrence == s.occurrence, c.claimant == "proactive",
+    )
+    async with engine.connect() as conn:
+        active = (await conn.execute(sa.select(c.kind, c.graph_id, c.occurrence, c.state).where(
+            c.unit == unit, c.claimant == "proactive", c.state.in_(("claimed", "parked")),
+        ))).all()
+        in_flight = any(r.state == "claimed" for r in active)
+        parked = any(
+            r.state == "parked" and (r.kind, r.graph_id, r.occurrence) not in ignore_parked
+            for r in active
+        )
+        next_due = await conn.scalar(
+            sa.select(sa.func.min(s.eligible_at))
+            .select_from(
+                GRAPH_STIMULUS.join(INTENTION, (i.unit == s.unit) & (i.id == s.graph_id))
+                .outerjoin(GRAPH_STIMULUS_CLAIM, match),
+            )
+            .where(
+                s.unit == unit, s.kind == "intention_due", s.eligible_at <= until,
+                i.state == "open", visible_to_reads(INTENTION),
+                sa.or_(c.state.is_(None), c.state == "released"),
+            ),
+        )
+    return in_flight, parked, next_due
+
+
+async def _recorded_wakes(
+    engine: AsyncEngine, unit: str, opening_passes: frozenset[str], history_after: int,
+) -> tuple[RecordedWake, ...]:
+    """Read every wake pass claimed or released during this window."""
+    c, h = GRAPH_STIMULUS_CLAIM.c, ROW_HISTORY.c
+    async with engine.connect() as conn:
+        current_rows = (await conn.execute(sa.select(
+            c.pass_id, sa.func.min(c.claimed).label("claimed"),
+            sa.func.count().label("items"), sa.func.min(c.state).label("state"),
+        ).where(
+            c.unit == unit, c.claimant == "wake",
+        ).group_by(c.pass_id))).all()
+        released_rows = (await conn.execute(sa.select(
+            h.image["pass_id"].astext.label("pass_id"),
+            h.image["claimed"].astext.label("claimed"),
+            h.row_key,
+        ).where(
+            h.id > history_after,
+            h.table_name == "graph_stimulus_claim",
+            h.image["unit"].astext == unit,
+            h.image["claimant"].astext == "wake",
+            h.image["state"].astext == "released",
+        ))).all()
+    wakes: dict[str, RecordedWake] = {}
+    released_by_pass: dict[str, tuple[datetime, set[str]]] = {}
+    for row in released_rows:
+        pass_id = str(row.pass_id or "")
+        if not pass_id or pass_id in opening_passes:
+            continue
+        claimed_at = datetime.fromisoformat(str(row.claimed))
+        row_key = str(row.row_key)
+        prev = released_by_pass.get(pass_id)
+        if prev is None:
+            released_by_pass[pass_id] = (claimed_at, {row_key})
+        else:
+            prev[1].add(row_key)
+            if claimed_at < prev[0]:
+                released_by_pass[pass_id] = (claimed_at, prev[1])
+    for pass_id, (claimed_at, keys) in released_by_pass.items():
+        wakes[pass_id] = RecordedWake(
+            pass_id=pass_id, claimed_at=claimed_at, item_count=len(keys), state="released",
+        )
+    for row in current_rows:
+        if row.pass_id in opening_passes:
+            continue
+        wakes[row.pass_id] = RecordedWake(
+            pass_id=str(row.pass_id),
+            claimed_at=row.claimed,
+            item_count=int(row.items),
+            state=str(row.state),
+        )
+    return tuple(sorted(wakes.values(), key=lambda w: (w.claimed_at, w.pass_id)))
+
+
+async def _tick_observe(driver: JourneyDriver) -> None:
+    observe = getattr(driver.subject.deps, "graph_observe", None)
+    if observe is not None:
+        await observe.tick()
+
+
+async def _drain_poller(driver: JourneyDriver, poller: Any) -> None:
+    driver._require_running()
+    await poller.drain()
+    driver._require_running()
+
+
+async def run_window(
+    driver: JourneyDriver, clock: SemanticClock, *, since: datetime, until: datetime,
+    advance: Callable[[datetime, str], None],
+    timeout_seconds: float = 300.0, max_steps: int = 200, max_wakes: int = 100,
+) -> WindowRun:
+    """Advance `(since, until]` admission-by-admission through the real wake poller."""
+    if since.utcoffset() is None or until.utcoffset() is None or until <= since:
+        raise EvidenceError("window requires aware instants with since < until")
+    poller = driver.subject.deps.wake_poller
+    if poller is None:
+        raise EvidenceError("window: wake poller unavailable")
+    unit = driver.subject.unit
+    engine = driver.engine
+    heartbeat_on = driver.subject.cfg.heartbeat.enabled
+    opening_wake, opening_proactive, opening_debrief, opening_passes, hist_id = (
+        await _opening_state(engine, unit)
+    )
+    if clock() < since:
+        advance(since, "window_start")
+    await _tick_observe(driver)
+    steps = 0
+    unclaimed_context = 0
+    try:
+        async with asyncio.timeout(timeout_seconds):
+            while True:
+                driver._require_running()
+                await _drain_poller(driver, poller)
+                debrief_pending, debrief_parked = await _debrief_state(
+                    engine, unit, opening_debrief,
+                )
+                if debrief_parked:
+                    raise EvidenceError("window debrief obligation parked")
+                proactive_busy, proactive_parked, proactive_due = await _proactive_state(
+                    engine, unit, until, opening_proactive,
+                )
+                if proactive_parked:
+                    raise EvidenceError("window proactive claim parked")
+                if debrief_pending or proactive_busy:
+                    await poller.poll()
+                    await asyncio.sleep(0.02)
+                    continue
+                step = await poller.next_window_step(
+                    unit, clock(), until, ignore_parked=opening_wake,
+                )
+                if step.status == "parked":
+                    raise EvidenceError("window wake claim parked")
+                if step.status == "stranded":
+                    raise EvidenceError("window ended with stranded released wake claim")
+                if step.status == "unplaced":
+                    raise EvidenceError("window wake stimulus has unplaced room")
+                if step.status == "busy":
+                    await asyncio.sleep(0.02)
+                    continue
+                review_step = await poller.next_review_step(unit, clock(), until)
+                if review_step is not None and review_step[1] == "review_stranded":
+                    raise EvidenceError("window ended with failed scheduled review")
+                candidates: list[tuple[datetime, str]] = []
+                if step.status == "advance" and step.at is not None and step.rule is not None:
+                    candidates.append((step.at, step.rule))
+                if review_step is not None and review_step[0] <= until:
+                    candidates.append(review_step)
+                if heartbeat_on and proactive_due is not None and proactive_due <= until:
+                    candidates.append((proactive_due, "proactive_due"))
+                if candidates:
+                    steps += 1
+                    if steps > max_steps:
+                        raise EvidenceError("window exceeded step bound")
+                    at, rule = min(
+                        candidates, key=lambda v: (v[0], v[1] != "clock_publication"),
+                    )
+                    if at > clock():
+                        advance(at, rule)
+                    await _tick_observe(driver)
+                    if rule == "proactive_due":
+                        proactive = getattr(driver.subject.deps, "proactive_poller", None)
+                        if proactive is not None:
+                            await proactive.poll()
+                        else:
+                            delay = min(driver.subject.cfg.heartbeat.tick_seconds, 0.05)
+                            await asyncio.sleep(delay)
+                    else:
+                        await poller.poll()
+                        await _drain_poller(driver, poller)
+                    await _tick_observe(driver)
+                    continue
+                if clock() < until:
+                    advance(until, "window_end")
+                    await _tick_observe(driver)
+                    await poller.poll()
+                    await _drain_poller(driver, poller)
+                    await _tick_observe(driver)
+                    continue
+                # Clock is at `until` and no admission, clock, proactive or debrief waits.
+                unclaimed_context = step.unclaimed_context
+                break
+    except TimeoutError:
+        raise EvidenceError("window exceeded wall-clock bound") from None
+    wakes = await _recorded_wakes(engine, unit, opening_passes, hist_id)
+    if len(wakes) > max_wakes:
+        raise EvidenceError("window exceeded wake count bound")
+    if (evidence := current()) is not None:
+        for wake in wakes:
+            evidence.record(
+                "window.wake", unit=unit, pass_id=wake.pass_id,
+                at_ms=int(wake.claimed_at.timestamp() * 1000),
+                item_count=wake.item_count, state=wake.state,
+            )
+    return WindowRun(
+        unit=unit, since=since, until=until, wakes=wakes,
+        unclaimed_context=unclaimed_context,
+    )
+
+
+async def unit_room_scope(
+    subject: Any,
+) -> tuple[tuple[tuple[str, str], ...], frozenset[str]]:
+    """Return `(rooms, direct_refs)` for `subject.unit` via `RetrievalAccess.unit_room_index`."""
+    policy = subject.deps.config_reload.policy
+    access = subject.deps.access
+    lineage = LineagePolicy.from_policy(policy, access=access)
+    retrieval = memory.wire.RetrievalAccess(access, lineage)
+    unit_rooms, _keys, direct = await retrieval.unit_room_index(subject.unit)
+    rooms = tuple(
+        (room.platform, alias)
+        for room in unit_rooms
+        for alias in sorted(room.ids)
+    )
+    return rooms, direct
+
+
+async def owning_wake_passes(
+    engine: AsyncEngine, unit: str, graph_id: str, window_passes: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Return closed wake passes from `window_passes` that claimed `graph_id`."""
+    if not window_passes:
+        return ()
+    c = GRAPH_STIMULUS_CLAIM.c
+    async with engine.connect() as conn:
+        rows = await conn.scalars(
+            sa.select(c.pass_id).distinct().where(
+                c.unit == unit,
+                c.claimant == "wake",
+                c.state == "closed",
+                c.graph_id == graph_id,
+                c.pass_id.in_(list(window_passes)),
+            ).order_by(c.pass_id),
+        )
+        return tuple(str(row) for row in rows)

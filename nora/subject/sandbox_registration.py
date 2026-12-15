@@ -724,3 +724,21 @@ class RegisteredTemplates:
                     await owner.aclose()
                 elif changed and name != self.reuse_template:
                     await _drop(source_url, name)
+
+
+async def verify_saved_database_revision(source_url: str, database: str) -> str:
+    """Confirm a saved database exists and sits at the checkout's migration head."""
+    name = database.strip()
+    if not name or name != database:
+        raise EvidenceError("saved database name must be non-empty")
+    head = head_revision()
+    url = _sibling(source_url, name)
+    try:
+        current_rev = await asyncio.to_thread(current_revision, url)
+    except Exception as exc:  # noqa: BLE001 -- unreachable or unmigrated DB fails closed
+        raise EvidenceError(f"saved database revision unavailable ({type(exc).__name__})") from None
+    if current_rev != head:
+        raise EvidenceError(
+            f"saved database revision {current_rev!r} does not match head {head!r}"
+        )
+    return head

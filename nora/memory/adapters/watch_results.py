@@ -17,6 +17,16 @@ from nora.memory.app.watches import WatchAttempt, WatchKey
 from nora.memory.domain.admission_proposals import SourceReference
 
 
+async def raise_watch_changed(
+    conn: AsyncConnection, *, unit: str, graph_id: str, at: datetime, room: str | None,
+) -> None:
+    """Raise the watched-source-changed stimulus for one watch result."""
+    await SqlGraphStimuli.append_in(
+        conn,
+        GraphStimulus(unit, "watched_source_changed", graph_id, at, WATCH_RESULT.name, room=room),
+    )
+
+
 class SqlWatchResults:
     def __init__(
         self,
@@ -138,14 +148,6 @@ class _Attempt:
                 content_hash=digest,
             )
         )
-        await SqlGraphStimuli.append_in(
-            self._conn,
-            GraphStimulus(
-                unit,
-                "watched_source_changed",
-                planes["graph_id"],
-                at,
-                WATCH_RESULT.name,
-                room=row["origin_room"],
-            ),
+        await raise_watch_changed(
+            self._conn, unit=unit, graph_id=planes["graph_id"], at=at, room=row["origin_room"],
         )

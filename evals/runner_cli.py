@@ -207,11 +207,17 @@ class OfflineRun:
         return subject, trials
 
     async def run(self, args: argparse.Namespace) -> int:
+        reuse = getattr(args, "reuse_template", None)
+        saved_database = getattr(args, "saved_database", None)
+        if saved_database is not None and (
+            reuse is not None or getattr(args, "keep_templates", False)
+            or getattr(args, "reuse_cut", None) is not None
+        ):
+            raise ValueError("--saved-database cannot be combined with template options")
         prepared = await self.preflight(args)
         plan = prepared.plan
         directory = ReceiptDirectory(args.evidence_root)
         stack = AsyncExitStack()
-        reuse = getattr(args, "reuse_template", None)
         commits = await asyncio.to_thread(template_commits, self.root) if reuse else ()
         templates = RegisteredTemplates(
             stack, source_cut=plan.source_cut.model_dump_json(), code_sha=plan.subject_sha,
@@ -241,7 +247,8 @@ class OfflineRun:
             records, stopped = await self._run_trials(
                 prepared, args.source_url, directory.path, stack, templates,
                 getattr(args, "computer_scope", None),
-                template_cut=_reuse_cut(args, prepared.trials))
+                template_cut=_reuse_cut(args, prepared.trials),
+                saved_database=saved_database)
         reuse_receipt: dict[str, str | bool] | None = None
         if reuse is not None and templates.reused_template_commit is not None:
             reuse_receipt = {"name": reuse, "commit": templates.reused_template_commit,
@@ -262,6 +269,7 @@ class OfflineRun:
         self, prepared: _Preflight, source_url: str, directory: Path,
         stack: AsyncExitStack, templates: RegisteredTemplates,
         computer_scope: str | None = None, *, template_cut: datetime | None = None,
+        saved_database: str | None = None,
     ) -> tuple[list[RecordedTrial], dict[str, str] | None]:
         plan, lock = prepared.plan, prepared.lock
         budget = RunBudget(max_requests=plan.budget.max_requests,
@@ -296,6 +304,7 @@ class OfflineRun:
                             embedder=plan.embedder, computer_scope=computer_scope,
                             registered_templates=templates,
                             revocation_authority_url=prepared.revocation_authority_url,
+                            saved_database=saved_database,
                         )
                         if prepared.identity_backend != "managed":
                             await runner.prepare_moments(prepared.trials[0][1])
@@ -369,6 +378,8 @@ def run_main(argv: Sequence[str], *, offline: OfflineRun | None = None) -> int:
                         help="reuse a compatible kept template for an offline stubbed run")
     parser.add_argument("--reuse-cut", metavar="ISO",
                         help="the kept root's cut, for a plan that covers part of its chain")
+    parser.add_argument("--saved-database", metavar="NAME",
+                        help="clone each trial from this saved registered database")
     source_option(parser)
     config_option(parser)
     parser.add_argument("--identity", type=Path, default=Path("identity.toml"))

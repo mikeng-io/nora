@@ -246,3 +246,38 @@ def test_report_shows_index_coverage_beside_an_ungradeable_media_verdict(tmp_pat
     assert "<th>input unusable</th>" in page
     # The other trial carries no coverage and says so, never an empty table.
     assert page.count('<h4>Index coverage</h4><p class="not-recorded">not recorded</p>') == 1
+
+
+def test_report_shows_not_replayed_kinds_for_window_trials(tmp_path: Path):
+    from evals.receipt import RecordedTrial, _trial_row, not_replayed_kinds
+    from evals.runner import Trial
+
+    events = [
+        {"trace_id": "trace", "span_id": "sdk-case", "kind": "span_started",
+         "name": f"execute_case {TRY}"},
+        {**TASK, "kind": "span_started", "start_time": 100_000_000},
+        {**CASE_EVENT, "kind": "span_started", "parent_span_id": "task", "name": "eval.case"},
+        {**CASE_EVENT, "kind": "case_started", "parent_span_id": "task", "name": "case",
+         "input": {"version": 1}, "metadata": {}},
+        {**CASE_EVENT, "kind": "window.marked", "stimulus_id": "win",
+         "not_replayed": ["aggregate_crossing", "absence"], "counts": {"messages": 1}},
+        {**CASE_EVENT, "kind": "case_result",
+         "result": {"verdict": "PASS", "not_replayed": ["aggregate_crossing", "absence"]}},
+    ]
+    assert not_replayed_kinds(events) == ("aggregate_crossing", "absence")
+    row = _trial_row(RecordedTrial(
+        TRY, "journey", None,  # type: ignore[arg-type]
+        Trial("PASS", not_replayed=("aggregate_crossing", "absence")),
+    ))
+    assert row["not_replayed"] == ["aggregate_crossing", "absence"]
+
+    trial = {**_trial("PASS"), "not_replayed": ["aggregate_crossing", "absence"]}
+    run = _run(tmp_path / "run-window", cases={CASE: [trial]}, events=events)
+    output = tmp_path / "report.html"
+
+    assert main([str(output), str(run)]) == 0
+    page = output.read_text(encoding="utf-8")
+
+    assert " · not replayed: aggregate_crossing, absence</summary>" in page
+    assert page.count("<th>not replayed</th><td>aggregate_crossing, absence</td>") == 3
+    assert "<th>window marked</th><td>win</td>" in page

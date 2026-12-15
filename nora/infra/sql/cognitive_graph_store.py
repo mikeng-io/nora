@@ -36,6 +36,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     INTENTION,
     REGISTRY,
 )
+from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.graph_revocations import lock_claim_unit
 
 RowData = Mapping[str, Any] | sa.RowMapping
@@ -214,10 +215,14 @@ def visible_to_reads(
 
 
 async def dependent_claims(conn: AsyncConnection, unit: str, base: str) -> tuple[str, ...]:
-    return tuple(await conn.scalars(sa.select(EDGE.c.src_id).distinct().where(
+    clock_now = sql_clock(conn, None)
+    stmt = sa.select(EDGE.c.src_id).distinct().where(
         EDGE.c.unit == unit, EDGE.c.dst_id == base, EDGE.c.state == "live",
         EDGE.c.type.in_(("draws_on", "rests_on")),
-    ).order_by(EDGE.c.src_id)))
+    )
+    if clock_now is not None:
+        stmt = stmt.where(EDGE.c.asserted_at <= clock_now)
+    return tuple(await conn.scalars(stmt.order_by(EDGE.c.src_id)))
 
 
 #: The state a revision stamps on its base. An entity's lifecycle has no
