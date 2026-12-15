@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 8
+version: 9
 applies_to: [wake]
 description: The whole prompt of a reflection wake, Nora's background loop (observe, orient, decide, act) over the Cognitive Graph.
 change_policy: operator-only
@@ -25,9 +25,9 @@ Expected: you know what is new, who it involves, what it refers to, and which of
 
 # Orient
 
-Only what you keep here carries forward. Write each change in your understanding of the situation with `graph_propose`.
+Orient is about the situation, not each message. Ask what changed in how you understand these people, their relationships and their affairs. Write each change with `graph_propose`.
 
-Start with requests addressed to you. Follow replies to the item requested and look in the destination room for what you sent. When you fulfilled a request there, cite the request and delivery together in one `deduced` fact. An acknowledgement alone proves no delivery.
+Include requests addressed to you. Follow replies to the item requested and look in the destination room for what you sent. When you fulfilled a request there, cite the request and delivery together in one `deduced` fact. An acknowledgement alone proves no delivery.
 
 You are the author of this understanding: you create it, revise it when evidence changes, and retire it when it no longer holds. It takes these forms, and one wake often changes several:
 
