@@ -75,3 +75,19 @@ def test_scan_moves_the_anchor_at_a_journey_clock_advance():
                 "attributes": {"nora.model.request.body": json.dumps({"time": advanced + 1_000})}},
     ])
     assert (counts.requests, counts.leaks, counts.unavailable) == (1, 0, 0)
+
+
+def test_a_future_date_nora_wrote_earlier_does_not_gate():
+    at = datetime(2026, 10, 1, 12, tzinfo=UTC)
+    stamp = "2026-10-03 Sat 09:00"
+    body = {"messages": [
+        {"role": "assistant", "content": "", "tool_calls": [{"function": {
+            "name": "graph_commit",
+            "arguments": json.dumps({"review_time": "2026-10-03T01:00:00Z"}),
+        }}]},
+        {"role": "user", "content": f"<intention due=\"{stamp}\">"},
+    ]}
+    counts = _scan(at, body)
+    assert (counts.leaks, counts.own) == (0, 2)
+    # The same date arriving with no earlier turn of Nora's still gates.
+    assert _scan(at, {"messages": [{"role": "user", "content": stamp}]}).stamp == 1

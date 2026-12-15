@@ -39,6 +39,8 @@ class LeakCounts:
     field_date: int = 0
     #: Date-shaped text someone wrote, after the latest possible day: never gates.
     content: int = 0
+    #: A future date Nora herself wrote in an earlier turn of the case: never gates.
+    own: int = 0
     unavailable: int = 0
 
     @property
@@ -73,8 +75,19 @@ def _strings(value: Any, key: str | None = None) -> Iterator[tuple[str, str | No
         yield str(value), key
 
 
+def _own_dates(body: dict[str, Any]) -> set[str]:
+    """Dates in Nora's own earlier turns: what she wrote is known to her when it comes back."""
+    return {
+        match["date"]
+        for message in body.get("messages", ()) if isinstance(message, dict)
+        and message.get("role") == "assistant"
+        for value, _ in _strings(message) for match in _MARKER.finditer(value) if match["date"]
+    }
+
+
 def _count_body(
     body: dict[str, Any], now_ms: int, counts: LeakCounts, zone: tzinfo = RENDER_ZONE,
+    own: frozenset[str] = frozenset(),
 ) -> None:
     latest_date = datetime.fromtimestamp(now_ms / 1000, _LATEST_DATE_ZONE).date()
     bound = datetime.fromtimestamp((now_ms + _GRACE_MS) / 1000, UTC)
@@ -90,7 +103,9 @@ def _count_body(
                         counts.content += future
                     continue
                 day = datetime.strptime(match["date"], "%Y-%m-%d").date()
-                if match["stamp"]:
+                if match["date"] in own and (match["stamp"] or match["zone"]):
+                    counts.own += 1
+                elif match["stamp"]:
                     moment = datetime.combine(day, time.fromisoformat(match["hm"]), zone)
                     counts.stamp += moment > bound
                 elif match["zone"]:
@@ -107,10 +122,12 @@ def scan_requests(events: Iterable[Mapping[str, Any]]) -> LeakCounts:
     """Use the latest stimulus or clock advance and wall elapsed time at capture."""
     counts = LeakCounts()
     anchors: dict[tuple[str, str], tuple[int, int]] = {}
+    written: dict[tuple[str, str], set[str]] = {}
     for event in sorted(events, key=lambda row: row["time_ns"]):
         key = (event["run_id"], event["case_id"])
         if event.get("kind") == "case_started":
             anchors.pop(key, None)
+            written.pop(key, None)
         if event.get("kind") in {"stimulus.started", "stimulus.advanced"}:
             anchors[key] = (event["at_ms"], event["time_ns"])
         if event.get("name") != "nora.model.request":
@@ -121,7 +138,10 @@ def scan_requests(events: Iterable[Mapping[str, Any]]) -> LeakCounts:
             body = json.loads(event["attributes"]["nora.model.request.body"])
             if not isinstance(body, dict):
                 raise ValueError("model request must be an object")
-            _count_body(body, at_ms + (event["time_ns"] - stamp_ns) // 1_000_000, counts)
+            own = written.setdefault(key, set())
+            own |= _own_dates(body)
+            _count_body(body, at_ms + (event["time_ns"] - stamp_ns) // 1_000_000, counts,
+                        own=frozenset(own))
         except (KeyError, TypeError, ValueError, OverflowError, OSError):
             counts.unavailable += 1
     return counts
