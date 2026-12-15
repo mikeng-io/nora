@@ -28,6 +28,8 @@ _BUILDER = f"{_HISTORY}._history_as_of"
 _IDENTITIES = f"{_HISTORY}.message_ids_as_of"
 _COPY_HISTORY = f"{_COPY}._copy_history"
 _TRIM = "nora.subject.sandbox_trial.trim_trial"
+_SAVED = "nora.subject.saved_state.rewind_saved_state"
+_HEADS = "nora.subject.saved_state._head_keys"
 _VERIFY = "nora.subject.sandbox_trial.verify_trial_cut"
 _GATE = "nora.subject.sandbox_trial._gate"
 _REGISTRATION = "nora.subject.sandbox_registration"
@@ -65,6 +67,10 @@ _REFERENCES = Counter({
     (_BUILDER, "nora.subject.sandbox_trial._stage"): 1,
     (_BUILDER, "nora.subject.sandbox_trial._stage_clock_updates"): 1,
     (_TRIM, _REWIND): 1,
+    (_SAVED, "evals.runner.Runner._restore"): 1,
+    (_HEADS, _SAVED): 2,
+    (_DELETE_ACTIONS, _SAVED): 1,
+    (_FK_GATE, _SAVED): 1,
     (_INDEXES, _PREPARE): 1,
     (_VERIFY, "evals.runner.Runner._restore"): 1,
     (_VERIFY, f"{_TEMPLATES}._measure_and_seal"): 1,
@@ -85,6 +91,8 @@ _TRUSTED_REFERENCES = {target for target, _ in _REFERENCES}
 # source read-only transaction, insert-only sink, and pre-exposure reacquisition.
 _COPY_BODIES = {
     _TRIM: "d8dcc8494e2c7de9208d",
+    _SAVED: "400c158939d12e70d2a7",
+    _HEADS: "f97f6bb64a4e7219d0a7",
     _VERIFY: "a3d840050ee2b1fbb5d1",
     _GATE: "dada280ba5bb4d8e392d",
     _REWIND: "acf9c6ba91853c2152df",
@@ -101,7 +109,7 @@ _COPY_BODIES = {
     "nora.subject.sandbox_trial._trim": "de072099e6ebe1622220",
     "evals.runner.Runner.prepare_moments": "014c0ac23c44529887fc",
     "evals.runner.Runner._moment_templates": "156dc93a135a873dc56d",
-    "evals.runner.Runner._restore": "6107649174e75d65dc68",
+    "evals.runner.Runner._restore": "233df516da37317c5636",
     _AS_OF: "04e4cf33f9945aea1ded",
     _APPEND_ONLY: "b8c9489274fe981f2964",
     _BUILDER: "55b7635e8c9ed562012b",
@@ -204,10 +212,12 @@ def require_trusted_restore_copy_boundary() -> None:
 
 
 def require_trial_cut_proof(site: Site, entry: dict, load: Callable[[str], str | None]) -> None:
-    assert site == _MOMENT_SEAL or site.module in {
-        "nora.subject.sandbox_trial", "nora.subject.trial_time_gate",
-        "nora.subject.trial_foreign_keys",
-    }, site
+    assert site == _MOMENT_SEAL or f"{site.module}.{site.symbol}" in {_SAVED, _HEADS} or (
+        site.module in {
+            "nora.subject.sandbox_trial", "nora.subject.trial_time_gate",
+            "nora.subject.trial_foreign_keys",
+        }
+    ), site
     count = 2 if site == _STAGED_KEY_PROBE else 1
     assert entry["guard"] == "excused" and entry["count"] == count, site
     owners = {

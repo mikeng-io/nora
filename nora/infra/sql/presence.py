@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.domain.graph_registration import aggregate_graph_id
 from nora.domain.presence import PresenceFix, SavedPlace, WireState
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE
+from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration, epoch_ms
 from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
@@ -28,6 +29,15 @@ log = logging.getLogger("nora.presence.store")
 
 DEFAULT_RETENTION_DAYS = 180
 _MS_PER_DAY = 86_400_000
+
+
+def fixes_at_clock(conn: AsyncConnection) -> sa.ColumnElement[bool]:
+    """A replay can use a position only once the collector recorded it."""
+    now = sql_clock(conn, None)
+    if now is None:
+        return sa.true()
+    ms = int(now.timestamp() * 1000)
+    return sa.and_(PRESENCE_FIXES.c.ts <= ms, PRESENCE_FIXES.c.recorded_at <= ms)
 
 
 class PresenceStore:
@@ -55,7 +65,7 @@ class PresenceStore:
             PRESENCE_FIXES.c.person_id.in_(person_ids)).distinct().order_by(
                 PRESENCE_FIXES.c.person_id, PRESENCE_FIXES.c.circle_id)
         async with self._engine.connect() as conn:
-            rows = (await conn.execute(stmt)).all()
+            rows = (await conn.execute(stmt.where(fixes_at_clock(conn)))).all()
         out: dict[str, list[str]] = {}
         for person, circle in rows:
             out.setdefault(person, []).append(circle)
@@ -144,7 +154,7 @@ class PresenceStore:
             stmt = stmt.where(PRESENCE_FIXES.c.ts <= as_of_ms,
                               PRESENCE_FIXES.c.recorded_at <= as_of_ms)
         async with self._engine.connect() as conn:
-            row = (await conn.execute(stmt)).first()
+            row = (await conn.execute(stmt.where(fixes_at_clock(conn)))).first()
         return _row_to_fix(row) if row is not None else None
 
     async def window(
@@ -165,7 +175,7 @@ class PresenceStore:
             .order_by(PRESENCE_FIXES.c.ts.asc(), PRESENCE_FIXES.c.id.asc())
         )
         async with self._engine.connect() as conn:
-            rows = (await conn.execute(stmt)).all()
+            rows = (await conn.execute(stmt.where(fixes_at_clock(conn)))).all()
         return [_row_to_fix(r) for r in rows]
 
     async def replace_places(
@@ -267,6 +277,8 @@ class PresenceStore:
         )
         async with self._engine.connect() as raw:
             conn = await raw.execution_options(isolation_level="REPEATABLE READ")
+            if (now := sql_clock(conn, None)) is not None:
+                stmt = stmt.where(places.c.updated_ms <= int(now.timestamp() * 1000))
             rows = (await conn.execute(stmt)).mappings().all()
             unplaced = [row["place_id"] for row in rows if row["unit"] is None]
             legacy = await self._visible_unplaced_places(conn, circle_id, unit, unplaced)

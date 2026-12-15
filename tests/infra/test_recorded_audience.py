@@ -143,6 +143,17 @@ async def test_a_row_recorded_without_names_reads_back_with_no_names(engine: Any
     assert held is not None and held.members == (ADA,) and held.member_names == {}
 
 
+async def test_future_roster_does_not_suppress_a_replayed_observation(engine: Any) -> None:
+    store = SqlRoomRosterStore(engine)
+    roster = Roster(available=True, members=(MILES,))
+    assert await store.record(
+        platform="signal", conversation_id=ROOM, observed_at=T2, roster=roster)
+    engine.update_execution_options(semantic_clock=lambda: T1)
+    assert await store.record(
+        platform="signal", conversation_id=ROOM, observed_at=T2, roster=roster)
+    assert await _names_at(engine, T1) == roster
+
+
 async def test_a_past_clock_reads_the_roster_recorded_by_then(engine: Any) -> None:
     store = SqlRoomRosterStore(engine)
     t3 = T2 + timedelta(hours=1)

@@ -9,6 +9,7 @@ from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import NORA_ACT
 from nora.infra.sql.cognitive_graph_store import RowData
 from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.presence import fixes_at_clock
 from nora.infra.sql.schema import (
     METADATA,
     PRESENCE_DERIVED_PLACES,
@@ -126,6 +127,6 @@ class ConditionSources:
             return set()
         p = PRESENCE_FIXES.c
         circles = await self._conn.scalars(sa.select(p.circle_id).where(
-            p.unit == unit, p.person_id == subject,
+            p.unit == unit, p.person_id == subject, fixes_at_clock(self._conn),
         ).distinct())
         return {("presence", circle) for circle in circles}

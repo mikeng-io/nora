@@ -112,7 +112,8 @@ async def read_replay(
                 SELECT id, hidden_at, to_jsonb(m)->>'unit' AS unit,
                        to_jsonb(m)->>'graph_id' AS graph_id,
                        platform, conversation_id, conversation_type, sender_id, sender_name,
-                       ts, body, raw_json, media_json, mentions_json, quoted_ts, platform_message_id,
+                       ts, body, raw_json, media_json, mentions_json, quoted_ts,
+                       platform_message_id,
                        EXISTS (SELECT 1 FROM messages n
                                WHERE n.is_nora = 1 AND n.platform = m.platform
                                  AND n.sender_id IN (SELECT jsonb_array_elements_text(

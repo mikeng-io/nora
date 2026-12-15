@@ -282,7 +282,8 @@ class SqlIntentionBatch:
             return Evaluation("unknown")
         # The edge pins the history version by graph id and recorded time.
         stamp = await self._revision_time(table, row)
-        if stamp is None:
+        now = self._semantic_now()
+        if stamp is None or (now is not None and stamp > now):
             return Evaluation("unknown")
         return Evaluation(condition.measure(dict(row)), _witness(row, stamp, source=table.name))
 

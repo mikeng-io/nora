@@ -296,6 +296,27 @@ async def test_forgotten_witness_cannot_settle_condition(
                 await held.dispose()
 
 
+async def test_future_aggregate_revision_cannot_end_an_earlier_intention(engine):
+    current = await _head(engine, "create", "closed")
+    await _health(engine, "signal", "up")
+    await _intention(engine, "waiting", "predicate", {
+        "graph_id": current["graph_id"], "path": ["source_state", "state"], "equals": "closed",
+    })
+    h = ROW_HISTORY.c
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(ROW_HISTORY).where(
+            h.table_name == PLATFORM_OBJECT_STATE.name,
+        ).values(recorded_at=_AT + timedelta(hours=1)))
+    now = _AT
+    engine.update_execution_options(semantic_clock=lambda: now)
+    matcher = condition_matcher(engine)
+    await matcher.run_once()
+    assert await _endings(engine) == {"waiting": None}
+    now += timedelta(hours=1)
+    await matcher.run_once()
+    assert await _endings(engine) == {"waiting": "achieved"}
+
+
 @pytest.mark.parametrize(
     ("role", "ending"), [("done", "achieved"), ("drop", "dropped"), ("holds", "ceased")],
 )

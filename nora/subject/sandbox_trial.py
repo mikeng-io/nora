@@ -59,7 +59,10 @@ DERIVED_MOBILITY = _MOBILITY_SPANS.keys() | {*_MOBILITY_BUCKETS, _RETIRED_MOBILI
 _DELTA = sa.table("trial_delta", sa.column("table_name"), sa.column("row_key"), sa.column("image"))
 
 
-async def _stage(conn: AsyncConnection, at: datetime, template_cut: datetime) -> None:
+async def _stage(
+    conn: AsyncConnection, at: datetime, template_cut: datetime, *,
+    only: frozenset[str] | None = None,
+) -> None:
     """Stage prior images and known births for keys written in the rewind interval."""
     await conn.execute(sa.text("""
         CREATE TEMP TABLE trial_delta (
@@ -83,6 +86,8 @@ async def _stage(conn: AsyncConnection, at: datetime, template_cut: datetime) ->
         history.recorded_at > at, history.recorded_at <= template_cut,
     ).distinct())
     for family in families:
+        if only is not None and family not in only:
+            continue
         if family not in HISTORY_TABLES or family in DERIVED_MOBILITY:
             continue
         prior = (
@@ -99,7 +104,7 @@ async def _stage(conn: AsyncConnection, at: datetime, template_cut: datetime) ->
             ("table_name", "row_key", "image"),
             sa.select(changed.c.table_name, changed.c.row_key, prior.c.image).select_from(
                 changed.outerjoin(prior, sa.true()),
-            ).where(sa.or_(prior.c.image.is_not(None), changed.c.born_in_gap)),
+            ).where(sa.or_(prior.c.image.is_not(None), changed.c.born_in_gap, only is not None)),
         )
         await conn.execute(insert, {"family": family})
 

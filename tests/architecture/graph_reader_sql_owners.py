@@ -192,6 +192,8 @@ WRITE_SQL_OWNERS = {
 
 # Unit scope and capture binding changed sibling code; these reads are unchanged.
 UNCHANGED_SIBLING_SITES = frozenset({
+    # Clocking the visible place leaves the revoked-copy fallback guard intact.
+    ("nora.infra.sql.presence", "PresenceStore.places_for", "3a78c3742b543a3abe3d"),
     ("evals.journey_graph", "JourneyGraph._capture_ids", "78cb9ac63674376e4874"),
     ("evals.journey_graph", "JourneyGraph._read_owner", "0bb9a6a3709f5f167e74"),
     ("evals.journey_graph", "JourneyGraph._read_owner", "a58a3ea4334196e360d5"),
