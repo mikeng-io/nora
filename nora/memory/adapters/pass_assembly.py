@@ -130,7 +130,7 @@ class PassAssembler:
             floor = (due, *floor)
         elif isinstance(data, WakeInput):
             agenda, due_ids, agenda_stimuli = wake_blocks(
-                data, result, builder, seeds.wake_anchors,
+                data, result, builder, seeds.wake_anchors, seeds.stimulus_heads,
             )
             floor = (*agenda, *floor)
         elif isinstance(data, ReviewInput) and seeds.review_due:
@@ -148,7 +148,8 @@ class PassAssembler:
         if clock is not None and isinstance(data, WakeInput):
             digests = {row.graph_id: row.input_digest for row in result.rows}
             observed = tuple(
-                (id_, digest) for id_ in agenda_stimuli if (digest := digests.get(id_))
+                (id_, digest) for id_ in agenda_stimuli
+                if (digest := digests.get(seeds.stimulus_heads.get(id_, id_)))
             )
         return AssembledPass(
             blocks, result.status, result.cause, shown,

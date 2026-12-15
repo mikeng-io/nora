@@ -32,9 +32,10 @@ class PassDeclaration:
         depth, fan_out, rows, age = self.window
         at = clock if clock is not None else at
         since = at - age
-        if clock is not None and isinstance(data, WakeInput) and data.stimuli:
-            since = min(since, min(stimulus.eligible_at for stimulus in data.stimuli))
-            rows = max(rows, len(data.stimuli))
+        if isinstance(data, WakeInput) and data.stimuli:
+            rows += len(data.stimuli)
+            if clock is not None:
+                since = min(since, min(stimulus.eligible_at for stimulus in data.stimuli))
         return RetrievalBounds(depth, fan_out, rows, since, at, ceiling=clock)
 
 

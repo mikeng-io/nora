@@ -104,6 +104,48 @@ async def successor_keys(
     return by_prior, tuple(merges)
 
 
+async def advance_revisions(
+    read: "SqlGraphRead",
+    roots: Mapping[str, GraphRow],
+) -> tuple[dict[str, GraphRow], bool]:
+    """Follow superseded revisions and entity successors to each root's current row."""
+    current = dict(roots)
+    for hop in range(read._budget.revision_hops + 1):
+        ids = tuple(
+            dict.fromkeys(
+                row.graph_id
+                for row in current.values()
+                if (row.kind == "entity" and row.possible_successor is not False)
+                or row.state == "superseded"
+            )
+        )
+        if not ids:
+            break
+        following = await read._successors(ids)
+        if not following:
+            break
+        rows = {
+            row.graph_id: row
+            for row, _ in await read._open(
+                tuple(dict.fromkeys(following.values())),
+                "structure",
+            )
+        }
+        latest = {
+            root: rows[following[row.graph_id]]
+            for root, row in current.items()
+            if row.graph_id in following and following[row.graph_id] in rows
+        }
+        if not latest:
+            break
+        if hop == read._budget.revision_hops:
+            return {}, True
+        if any(latest[k].graph_id == current[k].graph_id for k in latest):
+            raise GraphReadError("revision_cycle")
+        current.update(latest)
+    return current, False
+
+
 async def read_edges(
     read: "SqlGraphRead", endpoints: tuple[str, ...], types: tuple[EdgeType, ...],
 ) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]:

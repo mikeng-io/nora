@@ -19,7 +19,7 @@ from nora.infra.sql.cognitive_graph_schema import ENTITY, REGISTRY
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.query_engine_clock import _instant, at_clock, shown_assertion
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
-from nora.memory.adapters.query_engine_edges import read_edges, successor_keys
+from nora.memory.adapters.query_engine_edges import advance_revisions, read_edges, successor_keys
 from nora.memory.adapters.query_engine_evidence import later_evidence
 from nora.memory.adapters.query_engine_ranges import room_item_ids, standing_candidates
 from nora.memory.adapters.query_engine_replay import ready_page, unavailable_inputs
@@ -265,40 +265,9 @@ class SqlGraphRead:
     async def _resolve_from(
         self, roots: dict[str, GraphRow], retain_inactive_anchor: bool,
     ) -> tuple[tuple[GraphRow, ...], bool]:
-        current = roots.copy()
-        for hop in range(self._budget.revision_hops + 1):
-            ids = tuple(
-                dict.fromkeys(
-                    row.graph_id
-                    for row in current.values()
-                    if (row.kind == "entity" and row.possible_successor is not False)
-                    or row.state == "superseded"
-                )
-            )
-            if not ids:
-                break
-            following = await self._successors(ids)
-            if not following:
-                break
-            rows = {
-                row.graph_id: row
-                for row, _ in await self._open(
-                    tuple(dict.fromkeys(following.values())),
-                    "structure",
-                )
-            }
-            latest = {
-                root: rows[following[row.graph_id]]
-                for root, row in current.items()
-                if row.graph_id in following and following[row.graph_id] in rows
-            }
-            if not latest:
-                break
-            if hop == self._budget.revision_hops:
-                return (), True
-            if any(latest[k].graph_id == current[k].graph_id for k in latest):
-                raise GraphReadError("revision_cycle")
-            current.update(latest)
+        current, incomplete = await advance_revisions(self, roots)
+        if incomplete:
+            return (), True
         picked = {
             row.graph_id: row
             for root, row in current.items()

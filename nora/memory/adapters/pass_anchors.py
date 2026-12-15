@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import TypeVar
 
 import sqlalchemy as sa
@@ -16,8 +17,10 @@ from nora.agent.lineage import LineagePolicy
 from nora.domain.graph_registration import DEPLOYED_ROLLUP_PERSONS
 from nora.domain.lineage import RoomFacts, room_key, split_room
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_edges import advance_revisions
 from nora.memory.adapters.query_engine_places import home_work_place_ids
 from nora.memory.adapters.query_engine_ranges import preceding_gathering_ids, preceding_verdict_ids
+from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_scope import RetrievalAccess, exclusions, scoped_names
 from nora.memory.adapters.review_anchors import review_anchors
@@ -74,6 +77,7 @@ class AnchorRead:
     whole_unit: bool = False
     standing: tuple[str, ...] = ()  # a wake's own commitment rows, read apart from the walk
     standing_cut: bool = False  # that read had more rows than it kept
+    stimulus_heads: Mapping[str, str] = MappingProxyType({})
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +92,7 @@ class _Seeds:
     required_since: datetime | None = None
     partial: str | None = None
     gathering_triggers: tuple[tuple[str, int], ...] = ()
+    stimulus_heads: Mapping[str, str] = MappingProxyType({})
 
 
 class SqlPassAnchors:
@@ -245,6 +250,7 @@ class SqlPassAnchors:
             required_since=seeds.required_since,
             partial=seeds.partial, wake_anchors=wake_anchors, whole_unit=authority.whole_unit,
             standing=wake_standing, standing_cut=standing_cut,
+            stimulus_heads=seeds.stimulus_heads,
         )
 
     async def _gathering_seeds(
@@ -364,22 +370,36 @@ class _AnchorQueries:
 
     async def wake(self, data: WakeInput) -> _Seeds:
         stimuli = tuple(row for row in data.stimuli if row.unit == self._scope.unit)
-        refs = tuple(
-            dict.fromkeys(
-                ref
-                for row in stimuli
-                for ref in (row.graph_id, row.revision_id, *row.dependents)
-                if ref is not None
-            )
-        )
-        visible = {row.graph_id: row for row in _records(await self._read.open_rows(refs))}
-        claimed = {row.graph_id for row in stimuli}
-        ids = tuple(
+        claimed_order = tuple(dict.fromkeys(row.graph_id for row in stimuli))
+        claimed = frozenset(claimed_order)
+        secondary = tuple(dict.fromkeys(
+            ref
+            for row in stimuli
+            for ref in (row.revision_id, *row.dependents)
+            if ref is not None and ref not in claimed
+        ))
+        visible, partial = await self._open_wake_refs(claimed_order, secondary)
+        stimulus_heads = await self._resolve_claimed_heads(claimed_order, visible)
+        claimed_heads = tuple(dict.fromkeys(
+            head
+            for key in claimed_order
+            if (head := stimulus_heads.get(key, key)) in visible
+        ))
+        claimed_head_set = frozenset(claimed_heads)
+        secondary_ids = tuple(
             key
-            for key in refs
-            if key in visible and (key in claimed or visible[key].kind in ("item", "intention"))
+            for key in secondary
+            if key in visible and key not in claimed_head_set
+            and visible[key].kind in ("item", "intention")
         )
-        links = await self._touched_intentions(tuple(visible))
+        ids = (*claimed_heads, *secondary_ids)
+        touched_refs = tuple(visible)
+        if len(touched_refs) > _ANCHOR_BUDGET.anchors:
+            touched_refs = tuple(dict.fromkeys((*claimed_heads, *claimed_order, *touched_refs)))[
+                :_ANCHOR_BUDGET.anchors
+            ]
+            partial = partial or "anchor_secondary_bound"
+        links = await self._touched_intentions(touched_refs)
         earlier = await self._earlier_verdicts(
             tuple(stimulus.graph_id for stimulus in stimuli if stimulus.kind == "verdict")
         )
@@ -387,7 +407,7 @@ class _AnchorQueries:
         triggers = tuple(dict.fromkeys(
             (person, int(row.event_time.timestamp() * 1000))
             for key, row in visible.items()
-            if key in claimed and row.event_time is not None
+            if key in claimed_head_set and row.event_time is not None
             and row.source in ("social_item", "presence_event", "media_item")
             for person in _identities(row.image or {}, row.source)
         ))
@@ -405,8 +425,65 @@ class _AnchorQueries:
                     for identity in _identities(image, visible[key].source)
                 ),
             ),
+            partial=partial,
             gathering_triggers=triggers,
+            stimulus_heads=stimulus_heads,
         )
+
+    async def _open_wake_refs(
+        self, claimed: tuple[str, ...], secondary: tuple[str, ...],
+    ) -> tuple[dict[str, GraphRow], str | None]:
+        cap = _ANCHOR_BUDGET.anchors
+        if len(claimed) + len(secondary) <= cap:
+            rows = _records(await self._read.open_rows((*claimed, *secondary)))
+            return {row.graph_id: row for row in rows}, None
+        visible = {row.graph_id: row for row in _records(await self._read.open_rows(claimed))}
+        remaining = max(0, cap - len(claimed))
+        extra = await self._read.open_rows(secondary[:remaining]) if remaining else None
+        if extra is not None:
+            if extra.status == "unavailable":
+                _records(extra)
+            visible.update((row.graph_id, row) for row in extra.values)
+        truncated = len(secondary) > remaining or (extra is not None and extra.status == "partial")
+        return visible, ("anchor_secondary_bound" if truncated else None)
+
+    async def _resolve_claimed_heads(
+        self, claimed: tuple[str, ...], visible: dict[str, GraphRow],
+    ) -> dict[str, str]:
+        superseded = {
+            key: visible[key]
+            for key in claimed
+            if key in visible and (
+                visible[key].state == "superseded"
+                or (visible[key].kind == "entity" and visible[key].possible_successor is not False)
+            )
+        }
+        if not superseded:
+            return {}
+        try:
+            async with asyncio.timeout_at(self._read._deadline):
+                current, incomplete = await advance_revisions(self._read, superseded)
+        except GraphReadError as exc:
+            raise RetrievalUnavailableError(str(exc)) from exc
+        except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+            raise RetrievalUnavailableError("anchor_read_failed") from exc
+        if incomplete:
+            raise RetrievalUnavailableError("revision_hops")
+        heads = {
+            root: row
+            for root, row in current.items()
+            if row.graph_id != root and row.state not in ("superseded", "merged", "tombstoned")
+        }
+        missing = tuple(dict.fromkeys(
+            row.graph_id for row in heads.values() if row.graph_id not in visible
+        ))
+        if missing:
+            visible.update(
+                (row.graph_id, row) for row in _records(await self._read.open_rows(missing))
+            )
+        return {
+            root: row.graph_id for root, row in heads.items() if row.graph_id in visible
+        }
 
     async def places(
         self, people: tuple[str, ...], bounds: RetrievalBounds,
