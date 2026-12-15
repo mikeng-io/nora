@@ -13,9 +13,13 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
+from nora.app.wake_debrief import WakeDebriefRetry
+from nora.app.wake_rooms import WakeRoomSlots
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
+    DEBRIEF_OBLIGATION,
     EDGE,
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
@@ -24,12 +28,13 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.memory import WakeClaim, WakeClosed, WakeOutcome
+from nora.memory import MAX_SLOT_ATTEMPTS, WakeClaim, WakeClosed, WakeOutcome
 from nora.policy import Conversation, Policy
 from nora.subject import backfill_state as state
 from nora.subject.backfill import EXIT_DONE, Checkpoints, Walk, _rulings, walk, windows
 from nora.subject.obtain import moving_semantic_clock
 from tests.conftest import _pg_database
+from tests.infra.test_graph_debrief import CONTEXT, wiring
 from tests.infra.test_retrieval_scope import AT, OTHER, ROOM, UNIT, Scenario
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_window_run import _config, _driver, _ScriptedWakePass
@@ -123,13 +128,14 @@ def _mark(scn: Scenario, unit: str) -> Any:
     return mark
 
 
-async def _walk(scn: Scenario, tmp_path: Path, unit: str, writer: _Writer, **plan: Any) -> int:
+async def _walk(scn: Scenario, tmp_path: Path, unit: str, writer: _Writer, *,
+                debrief: Any = None, **plan: Any) -> int:
     """One process for one unit: resume from the clone, compose, walk; as `_run` does."""
     await state.ensure_state(scn.engine)
     assert await state.unsettled_units(scn.engine, unit) == []
     boundary, begin = await state.resume_at(scn.engine, unit, AT)
     clock = moving_semantic_clock(begin)
-    driver = _driver(scn, clock, writer, config=_config(), unit=unit)
+    driver = _driver(scn, clock, writer, config=_config(), unit=unit, debrief=debrief)
     driver.subject.deps.wake_poller.wrap_store(
         lambda store: state.PartialSettle(store, scn.engine))
     return await walk(driver, clock, Walk(AT, windows(boundary, UNTIL[unit], SIZE),
@@ -151,6 +157,25 @@ async def _killed(scn: Scenario, tmp_path: Path, unit: str, hold: str) -> None:
         await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
             c.pass_id == writer.claimed[-1].pass_id).values(
                 state="claimed", attempts=0, settled=None))
+
+
+async def _debrief_a(scn: Scenario) -> tuple[WakeDebriefRetry, Any, Any]:
+    """A's debrief past its slot attempts, which only a poller's retry takes."""
+    async with scn.engine.begin() as conn:
+        await conn.execute(sa.insert(DEBRIEF_OBLIGATION).values(
+            unit=A, room=f"signal:{ROOM}", pass_id=CONTEXT.pass_id, occasion="called",
+            created=AT, state="pending", attempts=MAX_SLOT_ATTEMPTS))
+    w, _ = wiring(scn, [])
+    slots = ConversationSlots(maxlen=2, spawn=asyncio.create_task, policy=scn.policy)
+    retry = WakeDebriefRetry(w, w.store, WakeRoomSlots(scn.policy, slots), slots)
+
+    async def obligation() -> tuple[str, int]:
+        async with scn.engine.connect() as conn:
+            row = (await conn.execute(sa.select(
+                DEBRIEF_OBLIGATION.c.state, DEBRIEF_OBLIGATION.c.attempts).where(
+                    DEBRIEF_OBLIGATION.c.pass_id == CONTEXT.pass_id))).one()
+        return row.state, row.attempts
+    return retry, w.client, obligation
 
 
 async def _result(engine: Any, unit: str) -> dict[str, Any]:
@@ -211,11 +236,17 @@ async def test_units_backfilled_in_turn_match_each_unit_alone(
     assert await _walk(scn, tmp_path, A, writer(), max_windows=1) == EXIT_DONE
     a_paused = await _result(scn.engine, A)
     assert ("intention:a-first", "open", None) in a_paused["intentions"]
-    assert await _walk(scn, tmp_path, B, writer(), max_windows=1) == EXIT_DONE
+    retry, model, debrief_a = await _debrief_a(scn)
+    assert await _walk(scn, tmp_path, B, writer(), debrief=retry, max_windows=1) == EXIT_DONE
     await _killed(scn, tmp_path, B, hold="b-review")
-    assert await _walk(scn, tmp_path, B, writer()) == EXIT_DONE
-    # B's clock passed A's review and deadline: nothing of A's was published, ended or claimed.
+    assert await _walk(scn, tmp_path, B, writer(), debrief=retry) == EXIT_DONE
+    # B's clock passed A's review and deadline: nothing of A's was published, ended or claimed,
+    # and B's polls left A's pending debrief to A without a model call.
     assert await _result(scn.engine, A) == a_paused
+    assert (await debrief_a(), model.prompts) == (("pending", MAX_SLOT_ATTEMPTS), [])
+    # The same retry, polled for A, does take it.
+    await retry.poll(A)
+    assert (await debrief_a())[0] == "settled" and len(model.prompts) == 1
 
     # A dies mid-wake on its second input, resumes, then both run a second time to no effect.
     await _killed(scn, tmp_path, A, hold="a-second")

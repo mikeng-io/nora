@@ -297,8 +297,8 @@ async def test_a_debrief_settled_after_selection_is_not_repeated(scenario):
     w, acts = wiring(scenario, [])
 
     class ConcurrentSettlement(SqlDebriefStore):
-        async def pending_retries(self):
-            selected = await super().pending_retries()
+        async def pending_retries(self, unit=None):
+            selected = await super().pending_retries(unit)
             finished = next(row for row in selected if row.pass_id == CONTEXT.pass_id)
             await self.settle(finished, AT)
             return selected

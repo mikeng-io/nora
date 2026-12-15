@@ -85,7 +85,7 @@ async def test_wake_lifecycle_uses_semantic_time(clean_pg_url, tmp_path):
                 return WakeClosed()
 
         class Debrief:
-            async def poll(self): pass
+            async def poll(self, unit=None): pass
 
         runner = Pass()
         config = SimpleNamespace(tick_seconds=.1, session_timeout_seconds=100,

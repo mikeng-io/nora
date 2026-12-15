@@ -20,7 +20,7 @@ def debrief_wait_bound(cognition: CognitionConfig, standing: StandingConfig) -> 
 
 
 class RetryStore(Protocol):
-    async def pending_retries(self) -> tuple[DebriefObligation, ...]: ...
+    async def pending_retries(self, unit: str | None = None) -> tuple[DebriefObligation, ...]: ...
     async def pending_retry(self, row: DebriefObligation) -> DebriefObligation | None: ...
     async def record_retry_failure(self, row: DebriefObligation) -> None: ...
 
@@ -35,8 +35,8 @@ class WakeDebriefRetry:
         self._rooms = rooms
         self._slots = slots
 
-    async def poll(self) -> None:
-        for row in await self._store.pending_retries():
+    async def poll(self, unit: str | None = None) -> None:
+        for row in await self._store.pending_retries(unit):
             try:
                 await self._retry(row)
             except Exception:

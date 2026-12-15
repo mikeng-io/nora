@@ -55,7 +55,7 @@ class WakeClaimStore(Protocol):
 
 
 class DebriefRetry(Protocol):
-    async def poll(self) -> None: ...
+    async def poll(self, unit: str | None = None) -> None: ...
 
 
 class ScheduledReview(Protocol):
@@ -167,7 +167,7 @@ class WakePoller:
             if claim is not None:
                 self._passes[lane] = claim.pass_id
                 self._running[lane] = asyncio.create_task(self._pass(claim))
-        await self._debrief.poll()
+        await self._debrief.poll(unit)
 
     async def _pass(self, claim: WakeClaim) -> None:
         pass_id = claim.pass_id
