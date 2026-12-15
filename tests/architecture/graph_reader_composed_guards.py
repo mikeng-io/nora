@@ -56,8 +56,8 @@ _COMPOSITIONS = (
     ),
     (
         _sites(_REPLAY, ("_quote_author", "ba677422012adbc6e84f"),
-               ("read_replay", "a21126f2876137e2297d")),
-        _nodes(_REPLAY, read_replay="374d22339c48a93e6bb1",
+               ("read_replay", "92d640c329b072e4c946")),
+        _nodes(_REPLAY, read_replay="389eda7c7d6094f44dbd",
                _quote_author="03b9019570d65d5ecde3", _require_visible="9b8a2d2afd09b986af66",
                _stored_message="ae06329edf88319bd69b")
         | _nodes("nora.subject.sandbox_restore", acquire_replay_revocations="7950adb41a7f0efceaa2")

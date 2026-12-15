@@ -192,6 +192,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'traceback',
  'types',
  'typing',
+ 'typing_extensions',
  'unicodedata',
  'unittest',
  'urllib.error',
@@ -436,6 +437,11 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  # The eval harness runs cancellable migrations on its own temporary databases.
  'subject/sandbox_trial.py': {'_trim_history sa.delete ROW_HISTORY': 2},
  'subject/sandbox_restore.py': {'_migrate_in_worker asyncio.create_subprocess_exec': 1},
+ # The saved-state rewind resets runtime tables on a disposable trial clone.
+ 'subject/saved_state.py': {
+     'rewind_saved_state sa.delete METADATA.tables[table]': 1,
+     'rewind_saved_state sa.delete ROW_HISTORY': 1,
+ },
  # The window replay hides recorded reminder deliveries from a disposable trial clone.
  'subject/window_hide.py': {
      '_delete_deliveries_in sa.delete BRIDGE_ACTION': 1,

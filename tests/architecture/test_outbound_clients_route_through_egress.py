@@ -33,7 +33,7 @@ SEAMS = {
 LOCAL_LIBRARIES = {
     "PIL", "alembic", "cryptography", "jsonschema", "jwt", "multidict", "mypy_boto3_s3",
     "nora", "opentelemetry", "pgvector", "prometheus_client", "pydantic", "pydantic_core",
-    "pypdf", "structlog", "tomlkit", "yaml", "yarl",
+    "pypdf", "structlog", "tomlkit", "typing_extensions", "yaml", "yarl",
 }
 NETWORK_STDLIB = {
     "ftplib", "http.client", "imaplib", "nntplib", "poplib", "smtplib", "socket",

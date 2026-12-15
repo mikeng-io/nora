@@ -872,7 +872,6 @@
   "comment_blocks": 1
  },
  "tests/test_doctrine_audiences.py": {
-  "comment_blocks": 4,
   "internal_docstrings": 2
  },
  "tests/test_doctrine_loader.py": {

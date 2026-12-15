@@ -283,7 +283,7 @@
   {
     "module": "evals.replay_stimulus",
     "symbol": "read_replay",
-    "fingerprint": "a21126f2876137e2297d",
+    "fingerprint": "92d640c329b072e4c946",
     "count": 1,
     "tables": "messages (raw SQL)",
     "purpose": "One named visible post-cut inbound source row plus recorded envelope check",
@@ -6225,7 +6225,7 @@
       "to": "excused",
       "reason": "The exact unit and target project only original room and owner state for wake arbitration.",
       "proof_kind": "structural-statement",
-      "owner": "b963c7a0c5b7e37f384c"
+      "owner": "eea3c10bff36817678d8"
     }
   },
   {
@@ -6316,7 +6316,7 @@
   },
   {
     "module": "nora.memory.adapters.wake_claims",
-    "symbol": "_history",
+    "symbol": "wake_history",
     "fingerprint": "08be5c9fd2cb6563929c",
     "count": 1,
     "tables": "graph_stimulus_claim",
@@ -6330,12 +6330,12 @@
       "to": "excused",
       "reason": "The scheduler counts claimed passes for the global lifecycle brake.",
       "proof_kind": "structural-statement",
-      "owner": "9a4e02f7f99147c6f5a7"
+      "owner": "b5429b3dd7486b61a118"
     }
   },
   {
     "module": "nora.memory.adapters.wake_claims",
-    "symbol": "_history",
+    "symbol": "wake_history",
     "fingerprint": "65a87d5bb5dfb3c0713d",
     "count": 1,
     "tables": "graph_stimulus_claim",
@@ -6349,7 +6349,7 @@
       "to": "excused",
       "reason": "The named unit contributes wake lifecycle flags and claim or settlement clocks.",
       "proof_kind": "structural-statement",
-      "owner": "9a4e02f7f99147c6f5a7"
+      "owner": "b5429b3dd7486b61a118"
     },
     "replaces": "1ffec6753bfb75645ab4",
     "replacement_reason": "Wake history uses the same lifecycle columns and counts only real pass IDs."
@@ -7299,6 +7299,17 @@
     "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
   },
   {
+    "module": "nora.subject.window_hide",
+    "symbol": "replace_called_exchange",
+    "fingerprint": "503ea8790374754f3eea",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "A recorded called request and its sent reply, removed from the disposable clone before replay",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone); deletes the pair and returns Nora's own replying account id to route the replay, never row content to a model."
+  },
+  {
     "module": "evals.window_stimulus",
     "symbol": "<module>",
     "fingerprint": "88ddcfc02354bfd3968c",
@@ -7335,5 +7346,50 @@
     "guard": "unguarded",
     "reachable_from": [],
     "proof": "Admin statements on the eval Postgres: terminates connections to the finished trial clone and copies it; reads no graph row and returns nothing."
+  },
+  {
+    "module": "nora.subject.window_mark",
+    "symbol": "_messages",
+    "fingerprint": "0f9b17fe91a565696d03",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "Visible window messages marked as new stimuli in the trial clone",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.subject.window_mark",
+    "symbol": "_media_rows",
+    "fingerprint": "66ea96ef8501850f53bc",
+    "count": 1,
+    "tables": "media_item",
+    "purpose": "Visible window media marked as new stimuli in the trial clone",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.subject.window_mark",
+    "symbol": "_edits",
+    "fingerprint": "91b4f0445e013ff95dd4",
+    "count": 1,
+    "tables": "message_edit, messages",
+    "purpose": "Visible window edits marked as new stimuli in the trial clone",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.subject.window_mark",
+    "symbol": "_touches",
+    "fingerprint": "f9cf14dbe03923df4a6c",
+    "count": 1,
+    "tables": "reaction or delete rows, messages",
+    "purpose": "Visible window reactions and deletes marked as new stimuli in the trial clone",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.subject.window_run",
+    "symbol": "first_chat_wake",
+    "fingerprint": "e58de9176cec728c061f",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "The one saved unit of a reflection anchor room, read only on the trial clone",
+    "guard": "guarded"
   }
 ]
