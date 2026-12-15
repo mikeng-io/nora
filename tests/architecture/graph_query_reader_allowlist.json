@@ -6448,7 +6448,7 @@
       "to": "excused",
       "reason": "The opening effect boundary reads the maximum numeric primary key of each enumerated effect family, without fetching a source row.",
       "proof_kind": "structural-statement",
-      "owner": "e156ab8cdcd2ad483404"
+      "owner": "3efbc76aefc4a5f1de30"
     },
     "excuse": "operational-metadata"
   },
