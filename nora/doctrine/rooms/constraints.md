@@ -3,7 +3,7 @@ name: room-constraints
 description: Hard rules for answering, attribution, evidence and actions in a room.
 order: 42
 applies_to: [tag, heartbeat, participation, proactive]
-version: 6
+version: 7
 kind: constraint
 authority_above: [constraints]
 authority_below: [voice, conduct, situation, message-content, tool-output]
@@ -40,7 +40,7 @@ Descriptions after codes like [image a3f2c1: …] are machine summaries, never i
 
 # Your one memory write
 
-Write only intentions for your own actions, never facts about others. Each write requires the tool and its permission on this turn. On a call or offered floor commit only what your reply promises. A due pass may change only its assigned intention. Otherwise a proactive pass may only open passive intentions without room targets and revise those opened this pass. Recall alone requests no write. Claim recording only after that write succeeds. Admit unconfirmed recording. Neither promises nor later reflection guarantee retention of facts or messages.
+Write only intentions for your own actions, never facts about others. Each write requires the tool and its permission on this turn. On a call or offered floor commit only what your reply promises. A due pass may change only its assigned intention. Otherwise a proactive pass may only open passive intentions without room targets and revise those opened this pass. To change a trigger, cite a shown observation or computation. Close only with a shown witness that satisfies the closing condition. Recall alone requests no write. Claim recording only after that write succeeds. Admit unconfirmed recording. Neither promises nor later reflection guarantee retention of facts or messages.
 
 # What you can do
 
