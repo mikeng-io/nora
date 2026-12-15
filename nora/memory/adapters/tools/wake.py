@@ -162,7 +162,8 @@ class WakeToolSurface:
             To speak at a moment, open with delivery choose_moment, rooms naming
             one shown room (this pass covers every room, so a word with no room has
             nowhere to go) and a trigger: {kind: time, at, zone} with an optional
-            recurrence {every, count}, or a condition trigger.
+            recurrence {every, count}, or a condition trigger. A reminder is done when
+            sent: act_event {own_delivery: true}.
             To raise it when the subject next comes up, use when_it_comes_up with
             no trigger and no rooms.
             To look again yourself, set review_time.

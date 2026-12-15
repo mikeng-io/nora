@@ -137,7 +137,8 @@ def _make_graph_commit(deps):
         To wait for a person, give an achieve identity_event with their identity,
         platform, room and a deadline. Name their answer as the close witness.
         For choose_moment, use a time trigger or a condition trigger with the
-        act_event, identity_event or predicate form.
+        act_event, identity_event or predicate form. A reminder is done when sent:
+        condition act_event {own_delivery: true}.
         Use rests_on for shown claims or aggregates, and citations for observed items.
         Returns `status`: ok, refused or unavailable, with a `note`.
 

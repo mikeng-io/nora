@@ -387,9 +387,7 @@ class Runner:
             identity=self.spec.identity, channels=self._discord_channels,
             model_id=subject_memory_index(self.spec).embedder_model,
         )
-        chain = await templates.rewind_moments(
-            self.source_url, root, moments,
-        )
+        chain = await templates.rewind_moments(self.source_url, root, moments)
         return dict(zip(moments, chain, strict=True))
 
     def judge_scope(self, scope: str) -> None:
@@ -605,8 +603,8 @@ class Runner:
             finally:
                 await judge.aclose()
         rows = list(measured.values())
-        window = any(row.is_window for row in rows)
-        return Trial(roll_up(whole_trial(rows), checked, judged, window=window),
+        return Trial(roll_up(whole_trial(rows), checked, judged,
+                             window=any(row.is_window for row in rows)),
                      tuple(cast(TrialProjection, row.projection) for row in rows), checked, judged)
 
     async def _drive(
