@@ -103,13 +103,15 @@ def _count_body(
                         counts.content += future
                     continue
                 day = datetime.strptime(match["date"], "%Y-%m-%d").date()
-                if match["date"] in own and (match["stamp"] or match["zone"]):
-                    counts.own += 1
-                elif match["stamp"]:
+                if match["stamp"]:
                     moment = datetime.combine(day, time.fromisoformat(match["hm"]), zone)
-                    counts.stamp += moment > bound
+                    future = moment > bound
+                    counts.own += future and match["date"] in own
+                    counts.stamp += future and match["date"] not in own
                 elif match["zone"]:
-                    counts.iso += datetime.fromisoformat(match[0]) > bound
+                    future = datetime.fromisoformat(match[0]) > bound
+                    counts.own += future and match["date"] in own
+                    counts.iso += future and match["date"] not in own
                 elif match["time"] is None and field and match[0] == value.strip():
                     counts.field_date += datetime.combine(day, time(), zone) > bound
                 else:
