@@ -229,11 +229,11 @@ def test_planning_estimate_counts_message_advance_and_judged_row_per_trial(input
     assert Plan.read(inputs.plan.read_bytes()).budget.estimated_requests == 6
 
 
-def test_plan_refuses_a_name_that_is_both_a_corpus_and_suite(inputs_for, capsys):
+def test_plan_refuses_a_corpus_name_when_suite_members_differ(inputs_for, capsys):
     inputs = inputs_for(declared_case("a"))
     manifest = inputs.corpora / "generated.yaml"
-    manifest.write_text(manifest.read_text().replace("corpus: generated", "corpus: smoke"))
-    assert prepare(inputs, selector="smoke") == 2
+    manifest.write_text(manifest.read_text().replace("corpus: generated", "corpus: reflection"))
+    assert prepare(inputs, selector="reflection") == 2
     assert "names both a corpus and a suite" in capsys.readouterr().err
 
 

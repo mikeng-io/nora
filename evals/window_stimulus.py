@@ -204,11 +204,13 @@ async def hide_window_deliveries(database_url: str, case: Case, cut: datetime) -
     spans = case_window_spans(case, cut)
     if not spans:
         return 0
-    hidden = await hide_clone_recorded_reminder_deliveries(database_url, windows=spans)
+    keep = frozenset(s.window.keep_delivery for s in case.stimuli
+                     if s.window is not None and s.window.keep_delivery is not None)
+    hidden = await hide_clone_recorded_reminder_deliveries(database_url, windows=spans, keep=keep)
     if (evidence := current()) is not None:
         evidence.record(
             "window.hidden_recorded_deliveries",
-            count=hidden.count,
+            count=hidden.count, kept_message_ids=sorted(keep),
             reminders=hidden.reminder_count,
             windows=[
                 {

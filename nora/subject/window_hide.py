@@ -93,6 +93,7 @@ def _in_any_window(
 async def _find_recorded_deliveries(
     conn: AsyncConnection,
     *,
+    keep: frozenset[int] = frozenset(),
     windows: Sequence[tuple[datetime, datetime | None]] | None,
 ) -> tuple[list[dict[str, Any]], int]:
     if windows is not None and not windows:
@@ -102,8 +103,12 @@ async def _find_recorded_deliveries(
     )).mappings().all()
     by_message: dict[int, dict[str, Any]] = {}
     reminders: set[Any] = set()
+    kept: set[int] = set()
     for row in matched:
         if not _in_any_window(row["event_at"], windows):
+            continue
+        if row["id"] in keep:
+            kept.add(row["id"])
             continue
         reminders.add(row["reminder_id"])
         msg_id = int(row["id"])
@@ -116,6 +121,8 @@ async def _find_recorded_deliveries(
                 "conversation_id": row["conversation_id"],
                 "ts": int(row["ts"]),
             }
+    if keep != kept:
+        raise EvidenceError("requested delivery not found in replay windows")
     return [by_message[mid] for mid in sorted(by_message)], len(reminders)
 
 
@@ -255,11 +262,12 @@ async def _delete_deliveries_in(
 async def hide_recorded_reminder_deliveries(
     engine: AsyncEngine,
     *,
+    keep: frozenset[int] = frozenset(),
     windows: Sequence[tuple[datetime, datetime | None]] | None = None,
 ) -> HiddenDeliveries:
     """Delete recorded reminder delivery messages (and all references) in `windows`."""
     async with engine.begin() as conn:
-        rows, reminder_count = await _find_recorded_deliveries(conn, windows=windows)
+        rows, reminder_count = await _find_recorded_deliveries(conn, windows=windows, keep=keep)
         if not rows:
             return HiddenDeliveries(count=0, message_ids=(), reminder_count=0)
         await _delete_deliveries_in(conn, rows)
@@ -270,6 +278,7 @@ async def hide_recorded_reminder_deliveries(
 async def hide_clone_recorded_reminder_deliveries(
     database_url: str,
     *,
+    keep: frozenset[int] = frozenset(),
     windows: Sequence[tuple[datetime, datetime | None]] | None = None,
 ) -> HiddenDeliveries:
     """Delete recorded reminder deliveries from a disposable eval clone database."""
@@ -278,6 +287,6 @@ async def hide_clone_recorded_reminder_deliveries(
         raise EvidenceError("hiding recorded reminder deliveries requires a disposable eval clone")
     engine = harness_engine(database_url)
     try:
-        return await hide_recorded_reminder_deliveries(engine, windows=windows)
+        return await hide_recorded_reminder_deliveries(engine, windows=windows, keep=keep)
     finally:
         await engine.dispose()

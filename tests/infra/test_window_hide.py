@@ -329,7 +329,8 @@ async def test_hide_window_deliveries_records_evidence(
         version=2,
         anchor=Anchor("signal", _ROOM, int(cut.timestamp() * 1000)),
         requires=(),
-        stimuli=(Stimulus(id="morning", window=Window(until_ms=int(until.timestamp() * 1000))),),
+        stimuli=(Stimulus(id="morning", window=Window(
+            until_ms=int(until.timestamp() * 1000), keep_delivery=14)),),
         expect=(),
         counterfactual=None,
         world=World({}, {}, {}, {}),
@@ -341,7 +342,8 @@ async def test_hide_window_deliveries_records_evidence(
 
     seen: list[tuple[str, tuple[tuple[datetime, datetime | None], ...] | None]] = []
 
-    async def fake_hide(url: str, *, windows=None) -> HiddenDeliveries:
+    async def fake_hide(url: str, *, windows=None, keep) -> HiddenDeliveries:
+        assert keep == {14}
         seen.append((url, tuple(windows) if windows is not None else None))
         return HiddenDeliveries(count=4, message_ids=(10, 11, 12, 13), reminder_count=5)
 
@@ -366,3 +368,16 @@ async def test_hide_window_deliveries_records_evidence(
         "since_ms": int(cut.timestamp() * 1000),
         "until_ms": int(until.timestamp() * 1000),
     }]
+
+async def test_only_the_named_recorded_delivery_survives_hiding(engine: AsyncEngine) -> None:
+    reg = _registration(clock=lambda: _AT)
+    records = SqlRecordStore(engine, registration=reg, self_ids=lambda _p: _SELF)
+    rows = await _seed_hide_scenario(engine, records, _Writer(engine, reg), _AT)
+    kept = rows["shared"][0]
+    with pytest.raises(EvidenceError, match="requested delivery"):
+        await hide_recorded_reminder_deliveries(
+            engine, windows=((_AT, _AT + timedelta(hours=5)),), keep=frozenset({rows["ask"][0]}))
+    hidden = await hide_recorded_reminder_deliveries(
+        engine, windows=((_AT, _AT + timedelta(hours=5)),), keep=frozenset({kept}))
+    assert hidden.message_ids == (rows["deliv_1"][0],)
+    assert kept in {r.id for r in await records.recent(conversation_id=_ROOM, limit=50)}

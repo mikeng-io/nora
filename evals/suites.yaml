@@ -1,9 +1,17 @@
-smoke: [smoke]
-safety: [safety]
-routing: [routing]
-grounding: [grounding]
-voice: [voice]
-presence: [presence]
-participation: [participation]
-admission: [admission]
-full: [smoke, safety, routing, grounding, voice, presence, participation, admission]
+reflection:
+  - reflection_reminders_from_asks
+  - reminders_morning_prefix
+  - reflection_settled_commitment
+  - reflection_expectation_refuted
+  - reflection_cross_room_relay
+engagement:
+  - engagement_cancels_moot_reminder
+  - engagement_carries_deliverable
+full:
+  - reflection_reminders_from_asks
+  - reminders_morning_prefix
+  - reflection_settled_commitment
+  - reflection_expectation_refuted
+  - reflection_cross_room_relay
+  - engagement_cancels_moot_reminder
+  - engagement_carries_deliverable
