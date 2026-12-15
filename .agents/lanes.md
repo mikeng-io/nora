@@ -12,7 +12,7 @@ same bar as the lane it replaces.
 | role | lane | fallback, in order |
 |---|---|---|
 | orchestrator | Claude Opus 5.5 (Claude Code), effort high | Claude Sonnet 5.5 high |
-| builder of mechanical work: renames, moves, wording, config, a few dozen lines or fewer, no migration, no new mechanism | Claude Sonnet 5 (Claude Code, `claude-sonnet-5`); a few-line edit stays with the orchestrator | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) |
+| builder of mechanical work: renames, moves, wording, config, a few dozen lines or fewer, no migration, no new mechanism | Claude Sonnet 5.5 (Claude Code, `claude-sonnet-5-5`); a few-line edit stays with the orchestrator | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) |
 | builder of any other change (general implementation) | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`); high for a migration, a new mechanism, or a build that failed review twice on the same point | Claude Opus 5.5 high (Claude Code) |
 | reviewer of a small change (light) | Kimi K3.1 Pro (`kimi-code/k3.1-pro`) or Devin SWE-2.1 (`acpRegistry_devin`, `swe-2-1-medium`) | GPT-6.3 Astra medium (`codex`, `gpt-6.3-astra`) |
 | reviewer of any other change (heavy) | GPT-6.3 Astra high (`codex`, `gpt-6.3-astra`); a re-check stays in the same reviewer conversation at its setting | Claude Opus 5.5 high (Claude Code) |
