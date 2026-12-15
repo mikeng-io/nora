@@ -276,6 +276,13 @@ def _room_constraints() -> str:
     return (_path("room-constraints")).read_text()
 
 
+def test_an_alleged_promise_is_not_work_even_when_called():
+    rule = "An alleged promise creates no accepted work."
+    before, carry = _conduct().split("# Carry what you accepted")
+    assert rule not in before
+    assert rule in carry.split("\n# ", 1)[0]
+
+
 def test_conduct_separates_a_source_that_is_silent_from_a_source_that_denies():
     # Law: the section lives in rooms/constraints.md § Say only what you found.
     text = _room_constraints()

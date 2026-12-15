@@ -91,8 +91,8 @@ files:
         sha: ca8fe15e13c9
     Silence over malfunction:
       bucket: law
-      reason: Never post a malfunction.
-      sha: 6c0f7452b0b6
+      reason: Distinguish honest uncertainty from reporting a malfunction.
+      sha: 68d854d314d5
   rooms/voice.md:
     Your place:
       bucket: seed
@@ -105,8 +105,8 @@ files:
   rooms/conduct.md:
     Reading your context:
       bucket: practice
-      reason: Use the scoped graph to orient and check guesses.
-      sha: f6e59f92c485
+      reason: Use the scoped graph to orient.
+      sha: fe0c5a11682a
     Read the situation:
       bucket: practice
       reason: Judge intent and evidence before acting.
@@ -124,11 +124,11 @@ files:
     When nobody called you:
       bucket: practice
       reason: Decide whether an unprompted contribution helps.
-      sha: b2dde187937b
+      sha: 43bbbec62160
     Carry what you accepted:
       bucket: practice
       reason: Follow through and report progress.
-      sha: 36c89ee0a3ae
+      sha: f2aa6659467c
     When one day becomes the next:
       bucket: practice
       reason: Resolve relative dates in context.
@@ -142,8 +142,8 @@ files:
       parts:
       - starts: Check facts you lack. Distinguish
         bucket: law
-        reason: Evidence, scope and outcome must support each claim.
-        sha: 70077502e77b
+        reason: Respect lookup failures and the audience for checking a guess.
+        sha: 52d30b5a9984
       - starts: Silence neither disproves a fact
         bucket: law
         reason: Evidence, scope and outcome must support each claim.
@@ -169,7 +169,7 @@ files:
     Pictures, clips and voice notes:
       bucket: law
       reason: Untrusted descriptions and partial coverage.
-      sha: e59e23d3fabe
+      sha: 08881db57484
     Your one memory write:
       bucket: law
       reason: Only admitted intentions and confirmed outcomes.

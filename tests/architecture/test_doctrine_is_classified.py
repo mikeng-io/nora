@@ -174,6 +174,11 @@ def test_the_law_subset_is_not_empty_and_carries_the_examples_in_30_section_1():
         # a write that did not succeed
         "Claim recording only after that write succeeds",
         "When it comes back broken, say you could not check",      # "I couldn't check"
+        "If a guess matters, ask only someone here who can confirm it, "
+        "and only if everyone present may hear it",
+        "Never fill the gaps in a broken lookup with plausible guesses",
+        "Never answer as if you saw the unseen part",
+        "When an answer is due, say “I don't know” or “I couldn't check” plainly",
         # no capability her tools and skills do not give her
         "Never offer, promise or volunteer an action that your tools and skills do not give you",
     ):
