@@ -239,15 +239,22 @@
   {
     "module": "evals.journey_graph",
     "symbol": "_rows",
-    "fingerprint": "6923ec649665cfd34651",
+    "fingerprint": "2f6c6469b96b9591ffd7",
     "count": 1,
     "sql": "resolved",
-    "tables": "claim, debrief_obligation, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, trigger",
+    "tables": "chain, claim, debrief_obligation, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, seed, trigger",
     "purpose": "SQL execution site found by the round-one scanner expansion",
     "guard": "guarded",
-    "proof": "Pass-through helper: each caller statement is its own pinned site, six guarded and nine proven structural; the call-boundary proof fails on any new or escaping call.",
-    "replaces": "dd02a770d20add729831",
-    "replacement_reason": "Caller SQL predicates updated for unit room scope and strict item-and-pass capture binding."
+    "proof": "Pass-through helper: each caller statement is its own pinned site, seven guarded and nine proven structural; the call-boundary proof fails on any new or escaping call."
+  },
+  {
+    "module": "evals.journey_graph",
+    "symbol": "JourneyGraph._intentions",
+    "fingerprint": "1af872ccaf41366a9639",
+    "count": 1,
+    "tables": "intention, edge (raw SQL)",
+    "purpose": "Intention chain heads citing named window items for test B",
+    "guard": "guarded"
   },
   {
     "module": "evals.replay_stimulus",
@@ -7204,5 +7211,87 @@
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
     "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
+  },
+  {
+    "module": "nora.subject.window_hide",
+    "symbol": "<module>",
+    "fingerprint": "ebdddd873261d54b63a8",
+    "count": 1,
+    "tables": "messages, reminders (raw SQL)",
+    "purpose": "Recorded reminder deliveries to hide from a disposable window-replay clone",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
+  },
+  {
+    "module": "nora.subject.window_hide",
+    "symbol": "_find_recorded_deliveries",
+    "fingerprint": "35127f6a049456c05aac",
+    "count": 1,
+    "tables": "messages, reminders (raw SQL)",
+    "purpose": "Executes the recorded-delivery match on the disposable clone",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
+  },
+  {
+    "module": "nora.subject.window_hide",
+    "symbol": "_collect_child_keys",
+    "fingerprint": "76fb222956a0ab8fd9f1",
+    "count": 1,
+    "tables": "media_item",
+    "purpose": "Keys of a hidden delivery's media rows on the disposable clone",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
+  },
+  {
+    "module": "nora.subject.window_hide",
+    "symbol": "_delete_deliveries_in",
+    "fingerprint": "b23df4076ca55242af2c",
+    "count": 1,
+    "tables": "graph_exchange (raw SQL)",
+    "purpose": "Live exchanges that cite a hidden delivery on the disposable clone",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
+  },
+  {
+    "module": "nora.subject.window_hide",
+    "symbol": "_delete_deliveries_in",
+    "fingerprint": "764a34fab79dd1bee2b3",
+    "count": 1,
+    "tables": "graph_exchange",
+    "purpose": "Exchanges tombstoned by the hide on the disposable clone",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
+  },
+  {
+    "module": "evals.window_stimulus",
+    "symbol": "<module>",
+    "fingerprint": "88ddcfc02354bfd3968c",
+    "count": 1,
+    "tables": "messages (raw SQL)",
+    "purpose": "Visible room messages in a replay window for the judge source",
+    "guard": "guarded"
+  },
+  {
+    "module": "evals.window_stimulus",
+    "symbol": "window_room_messages",
+    "fingerprint": "00c7c5f12ec9b32913d8",
+    "count": 1,
+    "tables": "messages (raw SQL)",
+    "purpose": "Executes the visible window message read for the judge source",
+    "guard": "guarded"
+  },
+  {
+    "module": "evals.window_stimulus",
+    "symbol": "window_room_messages",
+    "fingerprint": "ad16d0aa489909ca6a0c",
+    "count": 1,
+    "tables": "media revocation over message digests (raw SQL)",
+    "purpose": "Revoked media digests dropped from the window judge source",
+    "guard": "guarded"
   }
 ]

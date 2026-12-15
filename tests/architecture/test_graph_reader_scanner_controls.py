@@ -246,7 +246,7 @@ def test_pass_through_reader_closes_only_with_every_call_closed():
     guarded = Counter({site: 1 for site in callers if pins[site]["guard"] == "guarded"})
     structural = {site for site in callers if pins[site].get("excuse") == "operational-metadata"}
     modules = production_modules(("_rows",))
-    assert len(callers) == 15 and len(structural) == 9
+    assert len(callers) == 16 and len(structural) == 9
     assert pass_through_is_closed(direct, guarded, load, modules, structural)
     unproved = structural - {min(structural)}
     assert not pass_through_is_closed(direct, guarded, load, modules, unproved)

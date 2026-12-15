@@ -174,6 +174,10 @@ _NOT_A_RAW_READER = {
     # `idx_messages_body_trgm` names `MESSAGES.c.body` in an index; it reads
     # nothing.
     "nora/infra/sql/schema.py": "declares an index over the column, reads nothing",
+    "nora/subject/window_mark.py": (
+        "the eval window replay reads a body only to derive a message's graph cues "
+        "and raise its stimulus; renders no transcript"
+    ),
 }
 
 

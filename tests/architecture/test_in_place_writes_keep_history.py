@@ -87,6 +87,8 @@ _VARIABLE_TARGETS: dict[str, frozenset[str]] = {
         "rollup_colocation", "rollup_outing", "rollup_daybook", "rollup_tie",
         "rollup_response", "platform_object_state",
     }),
+    # Eval-only: hides recorded reminder deliveries from a disposable trial clone.
+    "nora/subject/window_hide.py": frozenset({"graph_search", "graph_replay_ready_input"}),
 }
 #: How far above an `on_conflict_do_update` its `insert(T)` may be. The
 #: widest current reach (`media_objects.py`) is well under this, and
@@ -174,12 +176,13 @@ def test_only_snapshot_and_preparation_paths_switch_capture_off() -> None:
         and ("CAPTURE_SETTING" in (t := p.read_text(encoding="utf-8")) or CAPTURE_SETTING in t)
     )
     # The three online preparation fills write only NOT_RESTORED derived state:
-    # graph_search and the claim and Rollup revocation tables.
+    # graph_search and the claim and Rollup revocation tables. The two
+    # nora/subject paths write only a disposable eval trial clone.
     assert users == [
         "nora/infra/sql/aggregate_revocations.py", "nora/infra/sql/claim_revocation_prepare.py",
         "nora/infra/sql/history.py", "nora/infra/sql/registry_routes.py",
         "nora/infra/sql/search_short_vector_prepare.py", "nora/infra/sql/snapshot_at.py",
-        "nora/subject/sandbox_trial.py",
+        "nora/subject/sandbox_trial.py", "nora/subject/window_hide.py",
     ]
 
 

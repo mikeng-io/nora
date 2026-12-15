@@ -195,7 +195,7 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
             "The retired agent retrieval is the last production caller. Preserve the SQL "
             "read surface with the legacy tables until the Legacy-Table-Drop Migration Wave.",
         )
-        for name in ("about", "dense", "exact", "index_state", "media", "neighbours", "places")
+        for name in ("about", "dense", "exact", "index_state", "media", "neighbours")
     },
     **{
         ("memory_graph.py", name): _Pin(
@@ -383,7 +383,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "describe", "enqueue", "get", "history", "lookup", "mark", "put", "read",
         "finish",  # RawSpanRecorder and the store both declare this verb.
         "recent", "record", "resolve", "save", "search",
-        "sweep_firing", "apply",
+        "sweep_firing", "apply", "places",  # `places`: also `_AnchorQueries.places`.
         # Computer session selection and audit reads both use the bound unit scope.
         # Their independent contract suites drive the two production stores.
         "for_scope",

@@ -436,6 +436,19 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  # The eval harness runs cancellable migrations on its own temporary databases.
  'subject/sandbox_trial.py': {'_trim_history sa.delete ROW_HISTORY': 2},
  'subject/sandbox_restore.py': {'_migrate_in_worker asyncio.create_subprocess_exec': 1},
+ # The window replay hides recorded reminder deliveries from a disposable trial clone.
+ 'subject/window_hide.py': {
+     '_delete_deliveries_in sa.delete BRIDGE_ACTION': 1,
+     '_delete_deliveries_in sa.delete MESSAGES': 1,
+     '_delete_deliveries_in sa.delete ROW_HISTORY': 3,
+     '_delete_graph_keys sa.delete EDGE': 1,
+     '_delete_graph_keys sa.delete GRAPH_EXCHANGE': 1,
+     '_delete_graph_keys sa.delete GRAPH_STIMULUS': 1,
+     '_delete_graph_keys sa.delete GRAPH_STIMULUS_CLAIM': 1,
+     '_delete_graph_keys sa.delete REGISTRY': 1,
+     '_delete_graph_keys sa.delete ROW_HISTORY': 2,
+     '_delete_graph_keys sa.delete table': 1,
+ },
  **ORY_OWN_RECORDS,
 }
 

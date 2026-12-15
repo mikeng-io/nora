@@ -41,7 +41,8 @@ _SOURCE_CUT = "nora.subject.source_cut"
 SOURCE_WATERMARK = Site(_SOURCE_CUT, "source_snapshot", "7b37c2a1b745035135a9")
 WAKE_CENSUS = Site(_WAKE, "wake_census_read", "14e3124c0d575b4ee154")
 _JOURNEY = "evals.journey_graph"
-JOURNEY_ROWS = Site(_JOURNEY, "_rows", "6923ec649665cfd34651")
+_WINDOW = "evals.window_stimulus"
+JOURNEY_ROWS = Site(_JOURNEY, "_rows", "2f6c6469b96b9591ffd7")
 _PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")
 
 # Each section pins the projection, its shared guard and the intervening
@@ -107,6 +108,16 @@ _COMPOSITIONS = (
                _wait_diagnostic="716e5a5a4d78185c4f7b")
         | _nodes(_REVOCATIONS, graph_visible="e6f382340a39542751ab",
                  visible_message_parent="2d963ded769efa9dac03"),
+    ),
+    (
+        # The window judge source reads visible rows, then drops revoked media.
+        _sites(_WINDOW, ("window_room_messages", "00c7c5f12ec9b32913d8"),
+               ("window_room_messages", "ad16d0aa489909ca6a0c")),
+        _nodes(_WINDOW, window_room_messages="bdc63c5acac9768f1df1",
+               format_room_messages="80b1f3dc39dd931c7052",
+               _WINDOW_MESSAGES_SQL="2bc068232858da648959",
+               _REVOKED_MEDIA_SQL="379ea393dcb0d0d37b43")
+        | _nodes("nora.domain.media", without_media_markers="cc64f3d2ffa7cb7c9222"),
     ),
     (
         _sites(_AUDIT, ("SqlRecordStore.quoted_ts_of", "325272930469fbbfcb1e")),
