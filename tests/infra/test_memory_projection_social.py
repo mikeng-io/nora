@@ -1,7 +1,7 @@
 """The social stream's projection into the memory index, built by explicit legacy projection
 doubles: a `social` node per item and `social_media` per medium, author-scoped with no unit or
 room scope, and a `social_location` node for its tag; a gone or hidden state drops them.
-`story_frame_embedded` is what `StoryMediaExpiry` reads."""
+`story_frame_embedded` is exercised only by legacy projection tests."""
 
 from __future__ import annotations
 

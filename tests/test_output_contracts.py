@@ -226,7 +226,7 @@ def test_the_structural_reader_sees_the_whole_built_table() -> None:
 def test_every_dict_returning_tool_declares_an_output_contract(tool: str) -> None:
     """Every tool returning the status axis declares a contract, action verbs included.
 
-    Derived from the RETURN TYPE: `source_tier` misses `message_send` and the events family."""
+    Derived from the RETURN TYPE: `source_tier` misses `message_send` and `graph_commit`."""
     assert NATIVE_TOOLS[tool].output_contract is not None, (
         f"{tool} returns a dict to the model and declares no output contract"
     )
@@ -246,10 +246,10 @@ def test_a_declared_contract_names_one_this_module_can_validate(tool: str) -> No
 
 
 def test_only_a_shaped_result_declares_a_contract() -> None:
-    """The other direction: `clock_read` returns a string; it and plugin tools have no object to
-    validate.
+    """The other direction: `clock_read` returns a string and plugin tools bypass the native builder
+    and validator, so neither declares a contract.
 
-    A `three_state` declaration on one would fail every success closed."""
+    A `three_state` declaration on `clock_read` would fail every success closed."""
     unshaped = {n for n, ret in BUILT.items() if ret != "dict"}
     unshaped |= {n for n, s in NATIVE_TOOLS.items() if s.plugin}
     assert unshaped, "no unshaped tools found — the reader stopped classifying"

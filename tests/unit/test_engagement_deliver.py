@@ -190,9 +190,8 @@ async def test_a_turn_cut_off_by_a_budget_cap_is_not_labelled_no_send_call():
 
 
 async def test_an_ordinary_stop_reason_still_counts_no_send_call():
-    """Only the BUDGET reasons are relabelled: a model that finished (`end_turn`) or hit the
-    provider's per-call ceiling (`max_tokens`) without `message_send` chose not to speak and must
-    keep saying so; swallowing `no_send_call` would trade one blind spot for another."""
+    """Only the BUDGET reasons are relabelled: other stop reasons (`end_turn`, `max_tokens` and the
+    like) keep the `no_send_call` label; swallowing it would trade one blind spot for another."""
     for stop_reason in ("end_turn", "tool_use", "max_tokens", None):
         metrics = Metrics()
         handle = deliver.build(

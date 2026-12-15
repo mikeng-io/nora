@@ -593,8 +593,8 @@ async def test_the_tag_form_the_model_is_told_to_write_is_the_one_the_composer_r
 ):
     """The @-mention mechanism and the model's knowledge of it are joined, and the join can rot.
 
-    `message_send`'s SCHEMA carries a worked `@handle` on `text` (doctrine omits handles, and a
-    matched surface moves behaviour), and `OutboundComposer` must RESOLVE that exact form."""
+    `message_send`'s SCHEMA carries a worked `@handle` on `text` (room doctrine has no worked one;
+    a matched surface moves behaviour), and `OutboundComposer` must RESOLVE that exact form."""
     description = (wiring["tools"]["message_send"].tool_spec["inputSchema"]["json"]
                    ["properties"]["text"]["description"])
     handles = re.findall(r"@\w+", description)

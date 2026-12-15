@@ -162,7 +162,8 @@ def test_the_hot_set_is_marked_and_matches_the_one_declaration():
 
 
 def test_reply_send_is_resident_whatever_its_usage_share():
-    """Structural, not measured: `message_send` is the terminal verb (`ReplyGuard` ends the turn
-    on observing it), so a turn that had to fetch it first can fail to end. Re-deriving the hot
-    set from call counts must never drop it."""
+    """Structural, not measured: keep `message_send`, the terminal answer tool, resident so a turn
+    can deliver its final answer without loading it first.
+
+    Re-deriving the hot set from call counts must never drop it."""
     assert "message_send" in HOT_TOOLS

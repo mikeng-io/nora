@@ -98,7 +98,7 @@ def test_transcript_read_to_another_conversation_is_counted_not_cancelled():
 
 
 def test_the_scope_counter_fires_for_any_tool_not_just_the_two_scoped_ones():
-    """No tool declares a conversation, so a model naming one is a signal about the MODEL:
+    """No tool declares `conversation_id`, so a model naming one is a signal about the MODEL:
     counting only `message_send`/`transcript_read` would miss it on `clock_read`."""
     m = Metrics()
     assert _guard(m).evaluate("clock_read", {"conversation_id": "g2"}) is None

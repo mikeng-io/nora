@@ -318,8 +318,8 @@ async def build_production_seed(
 ) -> ProductionSeed:
     """Read a production-shaped snapshot (transcript, standing, notes) from the REAL stores.
 
-    The one place the eval path reads live stores (read-only). Rows come from EVERY conversation;
-    the harness assigns the eval room. A missing env raises."""
+    The one place the eval path reads live stores (read-only). Takes the newest rows across
+    conversations; the harness assigns the eval room. A missing env raises."""
 
     database_url = os.environ.get(cfg.store.database_url_env, "")
     if not database_url:

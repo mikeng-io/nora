@@ -124,8 +124,8 @@ async def test_a_name_that_is_not_in_this_room_is_never_tagged(harness_factory):
 
 
 async def test_a_turn_can_send_more_than_one_message(harness_factory):
-    """The mechanism end to end: `message_send`'s budget is 3 and `tool_choice` relaxes to `auto`
-    after the first send, so a turn CAN answer in parts; the doctrine decides whether it should."""
+    """The mechanism end to end: two sends in one scripted batch fit `message_send`'s budget of 3;
+    the doctrine decides whether she should answer in parts."""
     h = await harness_factory(
         script=[ScriptedTurn(
             tool_calls=[("message_send", {"text": "我唔知你幾高"}),

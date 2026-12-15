@@ -393,8 +393,8 @@ async def test_a_turn_that_called_reply_send_is_never_followed_up(world):
 
 async def test_a_send_the_deliverer_refused_is_not_followed_up(world):
     """A `message_send` that COMPLETED and was refused by the deliverer's own empty-text rule
-    (guard veto bypassed) spent budget and held nothing: the turn is not continued, so no second
-    send. A guard-VETOED call costs no budget and is followed up."""
+    (guard veto bypassed) spent the summons' sole send allowance and held nothing, so the turn is
+    not continued. A guard-VETOED call costs no budget and is followed up."""
     out = await world.occasion(
         mode="live",
         turns=[ScriptedTurn(tool_calls=[("message_send", {"text": "  "})],

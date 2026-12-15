@@ -1,9 +1,9 @@
 """Every renderer names a speaker the same way, and none of them names one by id.
 
 The label is the `identity.toml` name, not the self-set one. A renderer falling back to
-`sender_id` turns nothing red, gives one person a third name and leaks an E.164/ACI into the
-prompt, outside the Deliverer's egress checks. Renderers are DISCOVERED, since a per-consumer
-test misses a forgotten one."""
+`sender_id` gives one person a third name and leaks an E.164/ACI into the prompt, outside the
+Deliverer's egress checks. It can escape per-consumer tests, which miss a forgotten renderer, so
+renderers are DISCOVERED."""
 
 from __future__ import annotations
 

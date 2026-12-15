@@ -52,7 +52,8 @@ def test_obligation_3_hook_events_expose_cancel_tool_and_retry():
     for attr in ("result", "exception", "retry"):
         assert attr in after, f"DRIFT: AfterToolCallEvent.{attr} is gone"
     # Cancelled calls also fire this hook, with `exception=None`; only `cancel_message` tells them
-    # apart, so without it a vetoed `message_send` ends the turn in silence.
+    # apart, so without it a vetoed `message_send` spends budget, ending the turn if that exhausts
+    # the allowance.
     assert "cancel_message" in after, (
         "DRIFT: AfterToolCallEvent.cancel_message is gone — ReplyGuard can no "
         "longer tell a cancelled terminal call from one that ran (DEC-32)"

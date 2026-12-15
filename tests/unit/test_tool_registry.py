@@ -338,8 +338,8 @@ def test_budgets_match_todays_table():
         # is four calls. Each location_read can block ~8-10s on the live refresh, ~80s for eight,
         # against a 120s wall-clock; `[llm.budgets]` is the lever.
         "location_read": 8,
-        # 8: cheap local SELECTs with no network, so the currency is the model round trip, and eight
-        # reads let one turn explore a day and its places.
+        # 8: eight inexpensive local history reads after the shared audience check, so the currency
+        # is the model round trip, and one turn can explore a day and its places.
         "location_query": 8,
         # declared like location_query (same store, same guard).
         "routine_read": 8,

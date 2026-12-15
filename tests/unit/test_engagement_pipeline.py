@@ -1400,9 +1400,9 @@ async def test_the_model_cannot_emit_a_reaction_itself():
 
 
 async def test_a_turn_that_never_replied_resolves_to_a_caution_and_says_nothing():
-    """The model never calls `message_send`, so nothing is delivered: the 👀 must neither be left
-    stranded nor become a ✅ claiming a reply that does not exist. PROBE: pass `delivered=True`
-    unconditionally to `indicate.resolve` in `finally` and this fails."""
+    """The model produces neither a send nor recoverable prose, so nothing is delivered: the 👀 must
+    neither be left stranded nor become a ✅ claiming a reply that does not exist. PROBE: pass
+    `delivered=True` unconditionally to `indicate.resolve` in `finally` and this fails."""
     adapter = _ReactingAdapter()
     pipeline, metrics, _audit, background = _build_pipeline(
         adapter=adapter,

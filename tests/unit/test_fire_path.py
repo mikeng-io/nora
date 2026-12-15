@@ -1942,8 +1942,8 @@ def test_the_mirror_window_renders_through_the_shared_renderer() -> None:
 
 def test_a_fire_path_turn_is_never_spoken(caplog):
     """Every fire-path occasion (reminder, proactive row, participation turn, `message_send` with
-    `room`) goes out as TEXT even for a SPOKEN request: the key is the TURN
-    (`ConversationTarget.voice`). A default nobody asserts gets "fixed"."""
+    `room`) goes out as TEXT even for a SPOKEN request: unprompted speech into voice is a bigger
+    claim than a reply. The key is the TURN (`ConversationTarget.voice`); pin the default."""
     message = fire_module._synthetic_message(
         Event(
             platform="discord", conversation_id="111/222",

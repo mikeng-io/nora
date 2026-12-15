@@ -404,7 +404,8 @@ _VOICE_MEASURED = frozenset({
 })
 
 #: Schema tokens (cl100k, `json.dumps(tool_spec)`) a voice turn may add over a text turn's resident
-#: set, on every call. A `hot_on` member that overflows re-sets it with its own count.
+#: set, on every call. The ceiling leaves headroom for one more small verb; a `hot_on` member that
+#: overflows re-sets it with its own count.
 _VOICE_EXTRA_TOKEN_CEILING = 750
 
 

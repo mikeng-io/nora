@@ -1,9 +1,8 @@
-"""Every raw `chat.completions.create` carries what the SDK path gets for free.
+"""Each raw `chat.completions.create` is held to the call-site checks the SDK path gets for free.
 
-Calls that skip Strands need a timeout, a cut-off check and token usage: without them a slow call
-hangs, a truncated body reaches a JSON parser (an ERROR reported as a PASS) and cost is
-invisible. Call sites are DISCOVERED, then checked for their required facets or exempted with a
-reason."""
+Check each raw client's required timeout, cut-off and token-usage facets, with documented
+exceptions: without them a slow call hangs, a truncated body reaches a JSON parser (an ERROR
+reported as a PASS) and cost is invisible. Call sites are DISCOVERED."""
 
 from __future__ import annotations
 

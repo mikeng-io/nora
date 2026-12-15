@@ -111,10 +111,10 @@ def test_a_tool_that_is_not_terminal_leaves_the_turn_running():
 
 
 def test_a_terminal_call_the_guard_cancelled_does_not_end_the_turn():
-    """A vetoed `message_send` never ran, so it cannot have ended anything.
+    """A cancelled terminal call must consume no budget.
 
     Strands fires `AfterToolCallEvent` for a cancelled call too, so a latch checking only
-    `exception` would count an empty-text reply as delivered; `cancel_message` separates them."""
+    `exception` would charge it; `cancel_message` separates them."""
     guard = _guard(terminal={"clock_read"})
     guard._after_tool(_AfterToolCall("clock_read", cancel_message="Your reply text is empty."))
     event = _BeforeModelCall()
@@ -131,10 +131,10 @@ def test_a_terminal_call_that_raised_does_not_end_the_turn():
 
 
 def test_replies_end_the_turn_at_the_cap_not_before():
-    """The turn ends when `message_send`'s BUDGET is spent, not on the first reply.
+    """Recorded text-send refusals leave the turn open until `message_send`'s cap.
 
-    A delivery refusal the call recorded spends one; a pre-tool veto spends none. The (cap+1)th
-    call is refused. The cap is READ from the registry, the ONE copy."""
+    Each recorded refusal spends one, a pre-tool veto none; call (cap+1) is refused. The cap is READ
+    from the registry, the ONE copy."""
     cap = ToolRegistry().budgets()["message_send"]
     assert cap >= 2, "this test needs headroom to distinguish 'not before' from 'at'"
     guard = ReplyGuard(

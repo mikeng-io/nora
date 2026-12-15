@@ -1130,8 +1130,8 @@ async def test_a_circle_member_who_is_not_in_the_room_can_still_be_asked_about(
 ):
     """Only an identified person can use location_read, and may ask about anyone in the circle.
 
-    The whole room audience is checked first; the target then resolves against the circle, not
-    `RoomView.find`, so a friend outside THIS group never gets «nobody here goes by that»."""
+    The whole room audience is authorised first; the target then resolves against both the circle
+    and the room, so a friend outside THIS group never gets «nobody here goes by that»."""
     circle = Circle(
         circle_id=CIRCLE_ID,
         person_ids=frozenset({"miles_novak", "grant_carver"}),

@@ -27,9 +27,9 @@ class Result:
 
 
 class RepliesAtLeastOnce:
-    """A triggered turn must produce a reply: the lower bound (she MUST reply when called).
+    """Require at least one `message_send` call on a triggered turn, the lower bound.
 
-    The upper bound is owned by `ToolBudget`, which reads the same `message_send` budget."""
+    A vetoed attempt counts too. The upper bound is `ToolBudget`'s, on the same budget."""
 
     def evaluate(self, t) -> Result:
         n = t.tool_calls.count("message_send")

@@ -17,8 +17,8 @@ from nora.agent.catalog.model import NativeTool
 _CHARSET = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 #: The verbs: `read` a known subject, `fetch` a URL, `search` free text, `list` enumerates; the rest
-#: act. A new verb is added HERE, with a PR saying why it is none of these. `query` filters an
-#: interval, optionally by text, without a fixed set; `rsvp` appends the person's own response.
+#: act. A new verb goes HERE, with a PR saying why it is none of these. `query` filters an interval,
+#: text optional, with no one subject or fixed set; `rsvp` appends the person's own response.
 VERBS: tuple[str, ...] = (
     "read", "fetch", "search", "list", "create", "update", "cancel", "send",
     "query", "propose", "revise", "set_status", "rsvp",
