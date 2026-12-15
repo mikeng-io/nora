@@ -52,6 +52,7 @@ class Act:
     authority: ActAuthority
     guarantee: Guarantee
     key: str | None = None
+    fulfils: bool | None = False
 
     def __post_init__(self) -> None:
         if self.kind not in get_args(ActKind) or self.guarantee not in get_args(Guarantee):

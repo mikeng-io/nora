@@ -586,6 +586,8 @@ async def test_observe_and_the_proactive_poller_deliver_a_condition_trigger_once
         "waiting", "witness", "closed",
     )
     assert len(sender.sent) == len(runner.calls) == 1
+    due = runner.calls[0]["tag_message"].split("<due ", 1)[1]
+    assert 'witness="witness"' in due and "item: witness |" in due
 
 
 async def test_a_due_reminder_closes_by_its_recorded_delivery_and_cannot_be_claimed_again(scenario):

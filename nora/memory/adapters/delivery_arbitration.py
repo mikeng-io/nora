@@ -187,12 +187,16 @@ async def _acts(
             act.destination.in_(destinations), latest.c.verdict.in_(("done", "uncertain")),
         )
     )
+    # A legacy success could have been an answer. Withhold a blind repeat.
     query = sa.select(
-        act.authority_intention, act.destination, latest.c.verdict, latest.c.asserted_at,
+        act.authority_intention, act.destination,
+        sa.case((act.fulfils.is_(None) & (latest.c.verdict == "done"), "uncertain"),
+                else_=latest.c.verdict),
+        latest.c.asserted_at,
         sa.func.nora_graph_revoked(act.unit, act.authority_intention),
     ).select_from(NORA_ACT.outerjoin(latest, sa.true())).where(
         act.unit == unit, act.act_kind == "delivery", act.authority_intention.is_not(None),
-        relevant,
+        act.fulfils.is_not(False), relevant,
     ).order_by(act.id)
     if separate is not None:
         query = query.where(~separate)

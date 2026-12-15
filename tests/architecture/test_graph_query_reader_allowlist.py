@@ -60,6 +60,7 @@ from tests.architecture.test_graph_blob_custody import (
 )
 from tests.architecture.test_graph_reader_physical_metrics import require_physical_aggregate
 from tests.architecture.test_graph_reader_structural_proofs import (
+    DELIVERY_PROJECTIONS,
     HELD_BUILD_IMAGE,
     MOBILITY_COVERAGE,
     PORTAL_DELETE_SITES,
@@ -120,11 +121,7 @@ _NARROWED_PROJECTIONS = {
         {"conversation_id", "is_nora"},
     Site("nora.infra.sql.act_item_planes", "executor_item_planes", "0eb41d02214f817ed50c"):
         _STRUCTURAL_READ_COLUMNS | _PROVENANCE_COLUMNS | {"executor"},
-    Site("nora.memory.adapters.act_store", "SqlActStore._find", "3795c83b9883b896ff69"):
-        _STRUCTURAL_READ_COLUMNS | {
-            "executor", "destination", "authority_identity", "authority_intention",
-            "origin_room", "guarantee",
-        },
+    **DELIVERY_PROJECTIONS,
     Site("nora.memory.adapters.stored_aggregate_planes", "AggregatePlanes._platform_head",
          "2fbfbfa13d8482a32061"):
         _STRUCTURAL_READ_COLUMNS | {"object_ref", "exposure", "lineage", "excluded_identities"},

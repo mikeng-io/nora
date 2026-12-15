@@ -315,11 +315,13 @@ class ProactiveFire:
                 proactive_event=True, due=True,
             )
             assembled = await self._assembler.assemble(
-                "proactive", ProactiveInput(claim.due.intention, eligible_at=claim.due.eligible_at),
-                floor, scope, now,
+                "proactive", ProactiveInput(
+                    claim.due.intention, eligible_at=claim.due.eligible_at,
+                    witness=claim.due.witness,
+                ), floor, scope, now,
             )
             if not assembled.intention_visible:
-                raise LookupError("Due intention is unavailable from the destination's graph scope")
+                raise LookupError("Due intention or trigger is unavailable in this scope")
             seed_pass_shown(assembled.shown)
             prompt = assembled.render()
             ok, _, reason, _, _ = await invoke.run(

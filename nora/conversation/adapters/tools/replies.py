@@ -123,8 +123,9 @@ def _make_send_text(deps):
     _react = _make__react(deps)
     _resolve_quote = _make__resolve_quote(deps)
 
-    async def send_text(text: str, reply_to: int | None) -> str:
+    async def send_text(text: str, reply_to: int | None, *, fulfils: bool) -> str:
         clean = _strip_media_markers(text)
+        quote = _resolve_quote(reply_to)
         short = len(clean) <= ALONE_MAX_CHARS
         reaction, gif = await _react(clean) if short else (None, None)
         held_before = deliverer.held_count
@@ -138,15 +139,15 @@ def _make_send_text(deps):
                 attachments=(gif,),
                 record_text=f"{caption} [GIF: {reaction.query}]".strip(),
                 record_metadata=_gif_record(reaction),
-                quote=_resolve_quote(reply_to),
+                quote=quote, fulfils=fulfils,
             )
             if _send_status(deliverer, sent=sent, held_before=held_before) == "refused":
                 # The GIF made it fail (a platform that refused the attachment,
                 # a send error): her words still go, as written. A hold is not
                 # a failure and is not retried.
-                sent = await send_message_text(deliverer, clean, quote=_resolve_quote(reply_to))
+                sent = await send_message_text(deliverer, clean, quote=quote, fulfils=fulfils)
         else:
-            sent = await send_message_text(deliverer, clean, quote=_resolve_quote(reply_to))
+            sent = await send_message_text(deliverer, clean, quote=quote, fulfils=fulfils)
         status = _send_status(deliverer, sent=sent, held_before=held_before)
         if sent:
             add_eval_event("nora.reply.delivered", {})
@@ -159,7 +160,7 @@ def _make_send_text(deps):
             if reaction is not None and gif is not None:
                 await deliverer.deliver(
                     "",
-                    source="tool",
+                    source="tool", fulfils=False,
                     attachments=(gif,),
                     record_text=f"[GIF: {reaction.query}]",
                     record_metadata=_gif_record(reaction),
@@ -331,7 +332,7 @@ def _make_message_send(deps):
             return {**result, "delivery": "reaction"}
         if media is not None:
             return await send_media(media, caption or "", resolve_quote(reply_to))
-        status = await send_local_text(cast(str, text), reply_to)
+        status = await send_local_text(cast(str, text), reply_to, fulfils=not heads_up)
         return _text_result(status)
 
     return message_send

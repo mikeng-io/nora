@@ -11,6 +11,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+import nora.memory as memory
 from nora.domain.media import MediaObject
 from nora.domain.ports import MediaLookup
 from nora.infra.sql.graph_revocations import visible_media
@@ -209,11 +210,21 @@ class SqlMediaObjectStore:
         decisions = sa.select(
             keyed.c.requested, visible_media(keyed.c.requested, unit=self._unit).label("visible"),
         ).cte("media_decisions").prefix_with("MATERIALIZED", dialect="postgresql")
-        stmt = sa.select(decisions.c.requested, decisions.c.visible, MEDIA_OBJECTS).select_from(
-            decisions.outerjoin(MEDIA_OBJECTS, sa.and_(
-                decisions.c.visible, MEDIA_OBJECTS.c.sha256 == decisions.c.requested,
-            )),
-        )
+        authority = memory.active_act_authority()
+        context = authority.pass_context if authority is not None else None
+        ceiling = context.ceiling if context is not None else None
+        if ceiling is None:
+            stmt = sa.select(decisions, MEDIA_OBJECTS).select_from(
+                decisions.outerjoin(MEDIA_OBJECTS, sa.and_(
+                    decisions.c.visible, MEDIA_OBJECTS.c.sha256 == decisions.c.requested,
+                )),
+            )
+        else:
+            # Custody time cannot prove a reading. Keep current revocations even in replay.
+            held = memory.wire.held_media(decisions.c.requested, ceiling).lateral()
+            stmt = sa.select(decisions, held.c.image).select_from(
+                decisions.outerjoin(held, decisions.c.visible),
+            )
         try:
             async with self._engine.connect() as conn:
                 rows = (await conn.execute(stmt, {"keys": list(dict.fromkeys(sha256s))})).all()
@@ -222,7 +233,11 @@ class SqlMediaObjectStore:
             return MediaLookup(available=False, reason="store")
         return MediaLookup(
             available=True,
-            objects={r.sha256: _row_to_object(r) for r in rows if r.sha256 is not None},
+            objects=(
+                {r.sha256: _row_to_object(r) for r in rows if r.sha256 is not None}
+                if ceiling is None else
+                {r.requested: MediaObject(**r.image) for r in rows if r.image is not None}
+            ),
             revoked=frozenset(r.requested for r in rows if not r.visible),
         )
 

@@ -71,14 +71,14 @@ class DeliveryActs:
     async def run(
         self, executor: str, target: ConversationTarget, event: str, ordinal: int,
         invoke: Callable[[], Awaitable[_Result]], *, author: str | None = None,
-        from_pass: bool = True,
+        from_pass: bool = True, fulfils: bool = False,
     ) -> _Result | None:
         unit = self._scope.room_unit(target.platform, target.conversation_id)
         person = await self._scope.person_id(target.platform, author)
         act = declare_act(
             executor, f"{target.platform}:{target.conversation_id}", event=event, ordinal=ordinal,
             authority=ActAuthority(unit, person, room=target.conversation_id),
-            from_pass=from_pass,
+            from_pass=from_pass, fulfils=fulfils,
         )
         return await self._envelope.perform(
             act, invoke, lambda result: Outcome(

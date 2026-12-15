@@ -52,7 +52,8 @@ class ConditionSources:
     def act_match(intention: RowData, condition: ActEvent | OwnDelivery) -> sa.ColumnElement[bool]:
         if isinstance(condition, OwnDelivery):
             return sa.and_(
-                _ACT.act_kind == "delivery", _ACT.authority_intention == intention["id"],
+                _ACT.act_kind == "delivery", _ACT.fulfils.is_(True),
+                _ACT.authority_intention == intention["id"],
             )
         return sa.and_(
             _ACT.id == condition.act_id,
