@@ -146,8 +146,8 @@ async def test_a_fix_past_the_record_edge_says_the_record_stopped(persons, store
 
 
 async def test_whereis_forces_a_live_refresh_before_reading(persons, store):
-    """`location_read` asks WHERE they ARE: with a refresher wired it pings for a fresh fix BEFORE the read, so the
-    answer is live, not stale. The refresh is asked only for the RESOLVED person, after disclosure passed."""
+    """With a refresher wired `location_read` pings for a fresh fix BEFORE the read, so the
+    answer is live, not stale; only for the RESOLVED person, after disclosure passed."""
     await _record(store, person="miles_novak", ts=NOW - 20 * 60_000, address="Old Spot")
     refresher = _FakeRefresher(store, fresh_ts=NOW)      # writes a fresh fix on refresh
     w = _whereis(persons, store, members=(MILES, GRANT, NORA), refresher=refresher)
@@ -178,8 +178,8 @@ async def test_whereis_falls_back_to_the_stored_fix_when_the_refresh_fails(perso
 # these tests, not incidental.
 
 async def test_no_address_is_ever_geocoded_or_carried(persons, store):
-    """locate() NEVER geocodes and NEVER carries an address, Life360's own or looked up: the geocoder stays wired
-    but untouched, and the coordinate is the fetch surface (`place_read` resolves it when asked)."""
+    """locate() NEVER geocodes and NEVER carries an address, Life360's own or looked up: the
+    geocoder stays untouched, and the coordinate is the fetch surface (`place_read` resolves it)."""
     await _record(store, person="miles_novak", ts=NOW - 5 * 60_000, address="Grand Century Place")
     geocoder = FakeReverseGeocoder("should never be returned")
     w = _whereis(persons, store, members=(MILES, GRANT, NORA), geocoder=geocoder)
@@ -278,10 +278,10 @@ async def test_a_location_trusted_room_discloses_outside_the_circle(persons, sto
 
 
 async def test_a_location_trusted_room_discloses_past_an_unmapped_account(persons, store):
-    """`location = true` relaxes the `view.unnamed > 0` refusal too, so the room is one switch, not two.
+    """`location = true` relaxes the `view.unnamed > 0` refusal too: one switch, not two.
 
-    A group can permanently hold sealed-sender accounts that cannot be keyed in identity.toml; refusing on them would
-    refuse EVERY call in a trusted room, and trust that cannot be expressed is a dead tool. The strict default stays green beside this."""
+    A group can hold sealed-sender accounts that cannot be keyed in identity.toml; refusing on
+    them would refuse EVERY call in a trusted room. The strict default stays green."""
     await _record(store, person="miles_novak", ts=NOW)
     metrics = Metrics()
     unmapped = frozenset({"+85299999999"})
@@ -632,8 +632,8 @@ async def test_location_trust_threads_through_build_tool_specs_to_the_tool(perso
 
 
 async def test_location_trust_threads_through_the_registry_build(persons, store):
-    """The registry hop (`ToolRegistry.build(location_trusted=…) → specs()`) delivers the policy bool to the built `location_read`:
-    trusted builds disclose, the strict default refuses; catches a drop in `build()`/`specs()`."""
+    """The registry hop (`ToolRegistry.build(location_trusted=…) → specs()`) delivers the policy
+    bool to `location_read`: trusted builds disclose, the strict default refuses."""
     from nora.agent.registry import ToolRegistry
 
     await _record(store, person="miles_novak", ts=NOW, address="Registry Rd")
@@ -761,8 +761,8 @@ async def test_an_unreadable_roster_resolves_no_saved_place(persons, store):
 async def test_a_location_trusted_room_resolves_place_list_past_an_unmapped_account(
     persons, store,
 ):
-    """`location = true` reaches the SECOND disclosure surface: `place_list` must not answer «there are no saved places»
-    where `location_read` discloses (the `where_work` journey routes onto it). Drop `location_trusted` from `resolvable_places` and this reds."""
+    """`location = true` also reaches `place_list`, which must not answer «no saved places» where
+    `location_read` discloses; drop `location_trusted` from `resolvable_places` and this reds."""
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
     room = _room(persons, members=(MILES, GRANT, frozenset({"+85299999999"}), NORA))
     places = await resolvable_places(
@@ -1035,8 +1035,8 @@ async def test_place_list_is_empty_for_a_non_subset_room(persons, store):
 
 
 async def test_place_list_lists_names_in_a_location_trusted_room(persons, store):
-    """The `where_work` journey, end-to-end through the TOOL: in a room with unmapped accounts and `location = true`
-    `place_list` must not answer 「冇 save 過任何地方」; the room equals the untrusted non-subset one, so the flag is the only difference."""
+    """The `where_work` journey through the TOOL: with unmapped accounts and `location = true`,
+    `place_list` must not answer 「冇 save 過任何地方」; the flag is the only difference."""
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("返工")])
     tool = _place_list_tool(
         persons, store, members=(MILES, GRANT, frozenset({"+85299999999"}), NORA),
@@ -1048,8 +1048,8 @@ async def test_place_list_lists_names_in_a_location_trusted_room(persons, store)
 
 
 async def test_place_list_says_unavailable_when_the_read_fails(persons):
-    """A thrown read must not render as `{"status": "ok", "names": []}`: she would say 「你冇 save 過任何地方」 confidently and
-    wrongly while the `ok` metric read healthy. Revert `resolvable_places`' `except` branch to `return ()` and this reds."""
+    """A thrown read must not render as `{"status": "ok", "names": []}`: she would say 「你冇
+    save 過任何地方」 wrongly. Revert `resolvable_places`' `except` to `return ()` and this reds."""
     metrics = Metrics()
     tool = _place_list_tool(
         persons, _ThrowingPresence(), members=(MILES, GRANT, NORA), metrics=metrics,
@@ -1128,10 +1128,10 @@ async def test_a_place_list_ok_note_carries_the_rules_its_list_needs(persons, st
 async def test_a_circle_member_who_is_not_in_the_room_can_still_be_asked_about(
     persons, store,
 ):
-    """Only an identified person can use location_read, and it can ask about anyone in the circle.
+    """Only an identified person can use location_read, and may ask about anyone in the circle.
 
-    The target resolves against the circle, not `RoomView.find`: a friend sharing location with Nora but not in THIS group must not
-    get «nobody here goes by that». The room still gates the AUDIENCE, checked in full first."""
+    The target resolves against the circle, not `RoomView.find`: a friend sharing with Nora but
+    absent from THIS group must not get «nobody here goes by that». The room gates the AUDIENCE."""
     circle = Circle(
         circle_id=CIRCLE_ID,
         person_ids=frozenset({"miles_novak", "grant_carver"}),

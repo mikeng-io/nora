@@ -303,7 +303,7 @@ _WINDOW = (
 def _render_her_turn(
     blocks: str = _NOTE_BLOCK, rendered: str = "notes,transcript",
 ) -> None:
-    """What graph context leaves on the spans: the `agent.prefill` span and the first `chat` call."""
+    """What graph context leaves on spans: the `agent.prefill` span and the first `chat` call."""
     # A second message on the same call carries a block-shaped string with NO window, as the system
     # prompt or tag message would: it must never reach the judge.
     from nora.obs.tracing import annotate, span

@@ -1,9 +1,9 @@
 """The scoped computer tools, end to end through the REAL registry surface.
 
 Pins what no other suite exercises together: a deferred Signal tag surface exposes the browser/
-capture/cancel/export verbs only when every scoped collaborator is wired, `tool_load` hands them over
-by name, a write lands on the turn's own scope, and a file written through `computer_write` is the
-bytes `computer_export` delivers while a never-made file answers `nothing_found`."""
+capture/cancel/export verbs only when every scoped collaborator is wired, `tool_load` hands them
+over by name, a write lands on the turn's own scope, and a file written through `computer_write` is
+the bytes `computer_export` delivers while a never-made file answers `nothing_found`."""
 
 from __future__ import annotations
 

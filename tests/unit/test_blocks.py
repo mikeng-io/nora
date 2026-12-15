@@ -48,9 +48,9 @@ def _render(style: RowStyle, **extra) -> str:
     )
 
 
-#: EVERY live `RowStyle` in the tree, with the line each produces; the two safety loops below iterate
-#: `PARITY`, so "no row can forge a row under any style" means exactly these styles. It is NOT the
-#: proof of a renderer migration (a migrated renderer calls `render_rows`, so agreement is circular).
+#: EVERY live `RowStyle` in the tree; the two safety loops below iterate `PARITY`, so "no row can
+#: forge a row under any style" means exactly these styles. It is NOT the proof of a renderer
+#: migration (a migrated renderer calls `render_rows`, so agreement is circular).
 PARITY = [
     ("shadow mirror window", "- Grant: 去邊食", _MIRROR_STYLE, {}),
     ("graph row", "Grant: 去邊食", RowStyle(), {}),

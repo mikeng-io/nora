@@ -1,9 +1,8 @@
-"""`transit_read`: live bus arrivals from two operators, tested offline against a local `aiohttp` server.
+"""`transit_read`: live bus arrivals from two operators, tested against a local `aiohttp` server.
 
-KMB answers `200 {"data": []}` for a route MTR runs (byte-identical to "no buses"), so the fake serves each operator only over its own
-verb and answers the other `405`/`404` like the real hosts, so a wrong-operator client fails. Fixtures are trimmed live responses
-with field names and TYPES verbatim (`service_type` a string in a route list, an int in an ETA row; MTR numbers are strings).
-"""
+KMB answers `200 {"data": []}` for a route MTR runs (byte-identical to "no buses"), so the fake
+serves each operator only over its own verb, answering the other `405`/`404`. Fixtures are
+trimmed live responses with field names and TYPES verbatim."""
 
 from __future__ import annotations
 
@@ -702,8 +701,8 @@ async def test_the_tool_never_raises_into_the_agent_loop(operators):
 
 
 async def test_the_tool_does_not_echo_an_identifier_back_at_the_model(operators):
-    """The `_asked_about`/`math_run` hole in the third place a MODEL-SUPPLIED string is handed back: an identifier inside a tool
-    result costs the whole reply at the egress screen, which fails closed on the message, not the field."""
+    """The `_asked_about`/`math_run` hole, third place a MODEL-SUPPLIED string is handed back: an
+    identifier in a tool result costs the whole reply, as egress fails closed on the message."""
     class _Parroting:
         async def arrivals(self, route: str, near: str = "") -> dict:
             return {"status": "nothing_found", "route": route, "known_route": False,

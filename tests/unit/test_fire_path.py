@@ -114,9 +114,9 @@ def fire_path(
 
 
 async def test_the_fire_turn_carries_the_requester(fire_path: FirePath) -> None:
-    """The blank-sender trap: blanking sender_id is right for reactions (indicate.begin returns None on
-    a falsy author) but wrong for readers. Resolved through ContextAssembler it gives tagger=None, so
-    Room.scope() is unavailable and every room-scoped tool refuses."""
+    """The blank-sender trap: blanking sender_id is right for reactions (indicate.begin returns None
+    on a falsy author) but wrong for readers. Resolved through ContextAssembler it gives
+    tagger=None, so Room.scope() is unavailable and every room-scoped tool refuses."""
     occasion = _job_occasion()
 
     ctx = await fire_path.build_context(occasion)
@@ -485,9 +485,9 @@ async def test_the_two_shared_llm_series_say_the_heartbeat_was_speaking(
 async def test_a_fault_before_the_model_is_counted_as_a_heartbeat_handler_error(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """The handler-error probe: everything between `resolve_identity` and the room floor renders before
-    any counter moves, so a wiring fault would reach `HeartbeatLoop._run_turn` as a bare `failed_error`
-    with `nora_silent_failures_total` flat, the last-resort signal missing where it matters most."""
+    """The handler-error probe: everything between `resolve_identity` and the room floor renders
+    before any counter moves, so a wiring fault reaches `HeartbeatLoop._run_turn` as a bare
+    `failed_error` with `nora_silent_failures_total` flat, the last-resort signal missing."""
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics,
         adapter=_FireAdapter(identity_raises=RuntimeError("signal-cli down")),
@@ -579,9 +579,9 @@ async def test_an_occasion_nobody_asked_for_still_speaks(
 async def test_an_occasion_that_names_a_missing_person_is_still_refused(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """The control for the test above: relaxing the identity re-check for a person-LESS occasion must
-    not relax it for one naming somebody who left identity.toml. Asserted on `speak` directly with a
-    hand-built occasion, so `compute_occasion` being the only `person_id` setter cannot satisfy it."""
+    """Control for the test above: relaxing the identity re-check for a person-LESS occasion must
+    not relax it for one naming somebody who left identity.toml. Asserted on `speak` with a
+    hand-built occasion, so `compute_occasion` as sole `person_id` setter cannot satisfy it."""
     adapter = _FireAdapter()
     runner = FakeAgentRunner(_send_turns("記得食藥"))
     path = _fire_path(
@@ -603,9 +603,9 @@ async def test_an_occasion_that_names_a_missing_person_is_still_refused(
 async def test_the_fire_path_hands_its_tools_the_turn_provenance(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """`fire_turn` is turn PROVENANCE, threaded from `FirePath._turn` into the surface: the only thing
-    that tells a tool this turn was not a tag (tag-only tools refused, reaction picker off). Runs a
-    REAL fire turn through a recording registry and asserts the flag arrived set."""
+    """`fire_turn` is turn PROVENANCE, threaded from `FirePath._turn` into the surface: the only
+    thing that tells a tool this turn was not a tag (tag-only tools refused, reaction picker off).
+    Runs a REAL fire turn through a recording registry and asserts the flag arrived set."""
     seen: list[bool] = []
 
     class _Recording(ToolRegistry):
@@ -633,8 +633,8 @@ def test_the_audience_label_is_the_one_constant_every_fire_counter_carries() -> 
 
 # ---- compute_occasion --------------------------------
 #
-# The pure-function half: what a finished or failed compute job becomes when put to her. The delivery
-# around it is covered by the compute poller's own tests.
+# The pure-function half: what a finished or failed compute job becomes when put to her. The
+# delivery around it is covered by the compute poller's own tests.
 
 
 def _compute_job(**kw: object) -> ComputeJob:
@@ -759,9 +759,9 @@ class _DiscordFireAdapter(_FireAdapter):
 async def test_a_fire_turn_speaks_on_the_platform_the_occasion_names(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """Fire-path eligibility is NOT platform-specific, so an occasion owed in a Discord channel fires
-    there. Using one platform's adapter for every occasion would be unrecoverable for an at-most-once
-    occasion: claimed for the Discord room, delivered to a Signal one, and barred a second attempt."""
+    """Fire-path eligibility is NOT platform-specific: an occasion owed in a Discord channel
+    fires there. One platform's adapter for every occasion is unrecoverable for an at-most-once
+    occasion: claimed for the Discord room, delivered to a Signal one, barred a retry."""
     signal_adapter = _FireAdapter()
     discord_adapter = _DiscordFireAdapter()
     records = FakeRecordStore()
@@ -786,9 +786,9 @@ async def test_a_fire_turn_speaks_on_the_platform_the_occasion_names(
 async def test_a_fire_turn_for_an_unwired_platform_fails_rather_than_speaking(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """The absent-route case, and why `_adapter_for` raises rather than falling back: speaking an
-    occasion into a room on another platform is worse than silence. `_turn`'s guard turns the raise
-    into `failed_error` plus `nora_silent_failures_total{reason="handler_error"}`: loud, nothing sent."""
+    """The absent-route case, and why `_adapter_for` raises, not falls back: speaking into a room
+    on another platform is worse than silence. `_turn`'s guard turns the raise into
+    `failed_error` plus `nora_silent_failures_total{reason="handler_error"}`: loud, nothing sent."""
     signal_adapter = _FireAdapter()
     fire = _fire_path(
         persons=persons, doctrine_store=doctrine_store, metrics=metrics,
@@ -1084,7 +1084,7 @@ _MILES_ONLINE = SteamPlayerState(
 
 
 def _online_persons() -> Persons:
-    """The `persons` fixture plus the `steam` index entry `activity_read` reads (Miles's Steam id)."""
+    """`persons` fixture plus the `steam` index entry `activity_read` reads (Miles's Steam id)."""
     return Persons(
         by_person={"miles": MILES},
         index={
@@ -1941,9 +1941,9 @@ def test_the_mirror_window_renders_through_the_shared_renderer() -> None:
 
 
 def test_a_fire_path_turn_is_never_spoken(caplog):
-    """Every fire-path occasion (reminder, proactive row, participation turn, `room_send` destination)
-    goes out as TEXT even when the request was SPOKEN: the key is the TURN (`ConversationTarget.voice`).
-    A default nobody asserts gets "fixed"; unprompted speech into voice is a bigger claim than a reply."""
+    """Every fire-path occasion (reminder, proactive row, participation turn, `room_send`) goes
+    out as TEXT even for a SPOKEN request: the key is the TURN (`ConversationTarget.voice`). A
+    default nobody asserts gets "fixed"; unprompted speech is a bigger claim."""
     message = fire_module._synthetic_message(
         Event(
             platform="discord", conversation_id="111/222",

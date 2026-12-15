@@ -77,8 +77,8 @@ def test_id_kinds_matches_the_designs_table_exactly():
 
 
 def test_a_username_is_never_a_matchable_kind_on_any_platform():
-    """A handle is never matched on; the phone number or user ID is the stable identifier. A handle is
-    RE-ASSIGNABLE (a rename frees it for someone else), so indexing it would resolve the next holder AS
+    """A handle is never matched on; the phone number or user ID is the stable identifier. A
+    handle is RE-ASSIGNABLE (a rename frees it), so indexing it would resolve the next holder AS
     the person, and downstream trusts `person_id` completely. It is still ACCEPTED as metadata."""
     for platform in ("signal", "telegram", "discord", "instagram"):
         assert "username" not in id_kinds(platform), (

@@ -99,8 +99,8 @@ async def _run(*, reasons: bool) -> tuple[_RecordingStore, Metrics]:
 
 
 async def test_a_tool_using_dreamer_run_that_reasons_is_recorded_by_adaptor():
-    """THE DREAMER PROBE: two model calls, the second carries the first's reasoning into a request the
-    Chat Completions transport will not take it in. `path` is the ADAPTOR by name, because one
+    """THE DREAMER PROBE: two model calls, the second carries the first's reasoning into a request
+    the Chat Completions transport will not take it in. `path` is the ADAPTOR by name, because one
     run per day per adaptor makes "dreamer" alone the wrong grain."""
     store, metrics = await _run(reasons=True)
 

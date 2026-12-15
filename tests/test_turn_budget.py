@@ -1,9 +1,8 @@
 """No single call, and no single tool result, may spend the turn.
 
-The numbers were measured on the live deployment: a violation is invisible (a budget too small just stops the turn early),
-for a 6-call turn of 32-37k tokens, 4,952 input per call, a largest completion of 371 and `transcript_read(200)` at 6,592 in context.
-Asserted against BOTH config files (the deployment's and the fresh-install template), since they drift and a fix to one is half a fix.
-"""
+The numbers were measured on the live deployment (a 6-call turn of 32-37k tokens, 4,952 input per
+call, `transcript_read(200)` at 6,592 in context): a violation is invisible, a budget too small
+just stops the turn early. Asserted against BOTH config files, since they drift."""
 
 from __future__ import annotations
 
@@ -83,9 +82,9 @@ def test_no_single_call_can_spend_the_whole_turn_budget(config_name):
     #    without being so large that one call could swallow the loop budget.
     assert llm["max_tokens"] >= 4 * 371, config_name
 
-    # 4. One `transcript_read` result, the only tool whose size the MODEL picks, cannot be a third of the turn
-    #    (two calls at a ceiling of 200 cost 13,184 tokens). The budget RESOLVES through the registry, not the table,
-    #    since `[llm.budgets]` moves it per deployment; each config is checked against ITS OWN caps.
+    # 4. One `transcript_read` result, the only tool whose size the MODEL picks, cannot be a third
+    # of the turn. The budget RESOLVES through the registry, since `[llm.budgets]` moves it per
+    # deployment; each config is checked against ITS OWN caps.
     effective = ToolRegistry(
         budget_overrides=llm.get("budgets", {})).budgets()["transcript_read"]
     worst_transcript_read = (
@@ -130,8 +129,8 @@ def test_the_transcript_read_clamp_is_the_only_bound_on_a_model_supplied_size():
 
 
 def test_the_model_is_told_the_same_ceiling_the_clamp_enforces():
-    """The docstring IS the model-facing schema and cannot interpolate `TRANSCRIPT_READ_MAX` (an f-string is no docstring),
-    so the literal is checked here: an undisclosed clamp yields a silently truncated answer it thinks is complete."""
+    """The docstring IS the model-facing schema and cannot interpolate `TRANSCRIPT_READ_MAX`, so
+    the literal is checked here: an undisclosed clamp yields a silently truncated answer."""
     # Both modes share the one transcript_read schema.
     from tests.tool_view import _tool_source_paths
 

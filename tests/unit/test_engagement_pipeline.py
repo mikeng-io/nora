@@ -1401,8 +1401,8 @@ async def test_the_model_cannot_emit_a_reaction_itself():
 
 async def test_a_turn_that_never_replied_resolves_to_a_caution_and_says_nothing():
     """The model never calls `reply_send`, so nothing is delivered: the 👀 must neither be left
-    stranded nor become a ✅ claiming a reply that does not exist.
-    PROBE: pass `delivered=True` unconditionally to `indicate.resolve` in `finally` and this fails."""
+    stranded nor become a ✅ claiming a reply that does not exist. PROBE: pass `delivered=True`
+    unconditionally to `indicate.resolve` in `finally` and this fails."""
     adapter = _ReactingAdapter()
     pipeline, metrics, _audit, background = _build_pipeline(
         adapter=adapter,
@@ -2354,8 +2354,8 @@ async def test_every_retained_trace_is_counted_by_outcome(monkeypatch):
 
 
 async def test_nora_engagement_outcomes_total_counts_a_reply_send_turn():
-    """The standing outcome counter increments once per admitted tag, labelled with the real
-    disposition. Positive control for `reply_send`, so a `== 0` elsewhere is not a dead instrument."""
+    """The outcome counter moves once per admitted tag, labelled with the real disposition.
+    Positive control for `reply_send`, so a `== 0` elsewhere is not a dead instrument."""
     pipeline, metrics, _audit, background = _build_pipeline()
 
     await pipeline.run(_request())

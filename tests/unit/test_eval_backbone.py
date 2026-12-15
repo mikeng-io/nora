@@ -129,9 +129,9 @@ def one_path(monkeypatch, unit_dispatch_capture):
     monkeypatch.setattr(backbone, "index_sandbox", indexed)
 
 async def test_drive_captures_a_real_prefill_span_emitted_during_the_drive(monkeypatch, one_path):
-    """Swapping `_prefill_capture()` for a fresh, unattached exporter must redden a test. This drives
-    `_drive()` for real with the fake port opening a genuine `agent.prefill` span the way graph context
-    does, checking `_drive()` actually reads it back."""
+    """Swapping `_prefill_capture()` for a fresh, unattached exporter must redden a test. This
+    drives `_drive()` for real with the fake port opening a genuine `agent.prefill` span the way
+    graph context does, checking `_drive()` actually reads it back."""
     from nora.obs.tracing import annotate, span
 
     async def fake_drive(_subject: object, _case: object, *, now_ms: int) -> Outcome:

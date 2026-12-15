@@ -252,9 +252,9 @@ async def test_a_quote_with_no_resolvable_parent_falls_back_to_the_plain_window(
 
 
 async def test_the_transcript_carries_the_identity_name_not_the_profile_name():
-    """`TagContext` leaves the assembler with ONE name space, the canonical name `tag_message from=`,
-    `member_list` and `member_search` use. The SELF-SET profile name («陳志明 Chi Ming») and
-    `person_name` are both kept, so the rewrite is auditable; delete `name_transcript` and this reds."""
+    """`TagContext` leaves the assembler with ONE name space, the canonical name of `tag_message
+    from=`, `member_list` and `member_search`. The self-set name and `person_name` are both kept
+    so the rewrite is auditable; delete `name_transcript` and this reds."""
     store = FakeRecordStore()
     await store.append(message=NormalizedMessage(
         platform="signal", conversation_id="g1", conversation_type="group",

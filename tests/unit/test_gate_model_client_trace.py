@@ -162,9 +162,9 @@ async def test_start_raw_model_span_swallows_its_own_failure():
 
 
 async def test_a_broken_tracer_never_costs_a_verdict_already_obtained():
-    """Tracing is never load-bearing: the gate's REAL, unpatched wiring is proven by breaking the
-    underlying `strands.telemetry.tracer` singleton, so the raw-span pair must swallow the failure.
-    PROBE: remove either `try/except` in `nora.agent.telemetry` and a broken tracer discards a verdict."""
+    """Tracing is never load-bearing: the gate's REAL wiring is proven by breaking the underlying
+    `strands.telemetry.tracer` singleton; the raw-span pair must swallow it. PROBE: remove either
+    `try/except` in `nora.agent.telemetry` and a broken tracer discards a verdict."""
     import strands.telemetry.tracer as tracer_module
 
     class _BrokenTracer:
@@ -225,9 +225,9 @@ async def test_the_gate_asks_for_json_with_the_instruction_in_the_system_role():
 
 
 async def test_the_gate_reports_the_providers_own_finish_reason():
-    """The VALUE, not the field's presence: `finish_reason` is all that stands between a truncated
-    verdict and a parsed one (the parser rejects `"length"`, failing closed as `truncated`). A client
-    hardcoding `"stop"` would satisfy the architecture test, which matches the identifier, not the flow."""
+    """The VALUE, not the field's presence: `finish_reason` alone separates a truncated verdict
+    from a parsed one (the parser rejects `"length"`, failing closed). A client hardcoding
+    `"stop"` satisfies the architecture test, which matches the identifier, not the flow."""
     client = _FakeClient()
     client.completions.finish_reason = "length"
     gate_client = _gate_client(client)
