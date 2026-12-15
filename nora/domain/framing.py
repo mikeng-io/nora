@@ -83,9 +83,9 @@ class ProactiveHeader:
 
     def render(self) -> str:
         return (
-            "You are in a group chat you have been reading all along. Nobody has "
+            "Nobody has "
             "called you — not just now, and not earlier. YOU decided, on your own "
-            "pass over what this group has left open, that something here was "
+            "pass over what remains open here, that something here was "
             "worth raising at about this time, and wrote yourself the note below "
             "so you would come back to it. That time has come — that is why this "
             "turn is happening, and it is the only reason.\n"
@@ -114,14 +114,13 @@ class ComputeHeader:
 
     def render(self) -> str:
         return (
-            "You are in a group chat you have been reading all along. Nobody has "
+            "Nobody has "
             f"just called you. Earlier, {_name(self.tagger)} asked you for a piece "
             "of work, and it has now finished or failed — that is why this turn is "
             "happening, and it is the only reason.\n"
             "Tell them how it went, in your own words: what came back, with the link "
             "for each document if there is one, or what went wrong. Do not just "
-            "repeat the raw report verbatim — say it the way you'd actually tell a "
-            "friend."
+            "repeat the raw report verbatim."
         )
 
 
@@ -136,7 +135,7 @@ class RelayHeader:
 
     def render(self) -> str:
         return (
-            "You are in a group chat you have been reading all along. Nobody here "
+            "Nobody here "
             f"has just called you. {_put(self.requester.name)} asked you, over on "
             f"{_put(self.from_platform)}, to pass something on to this room — "
             "that is why this turn is happening, and it is the only reason.\n"
@@ -156,7 +155,7 @@ class LostJobHeader:
 
     def render(self) -> str:
         return (
-            "You are in a group chat you have been reading all along. Nobody has "
+            "Nobody has "
             f"just called you. Earlier, {_name(self.tagger)} asked you to build "
             "something and you said you were on it — then you were restarted and "
             "lost the thread of it. That is why this turn is happening, and it is "
@@ -175,7 +174,7 @@ class ParticipationHeader:
 
     def render(self) -> str:
         return (
-            "You are in a group chat you have been reading all along. A batch of the "
+            "A batch of the "
             "conversation has closed, and this turn offers you the floor rather "
             "than answering a new direct call.\n"
             "The tag_message below is deliberately empty: no direct call opened this turn. "
@@ -280,11 +279,7 @@ class LostJobBody:
 
 #: Only tag turns use this opening because nobody called Nora on a fire turn. Share prefill so
 #: the same escaping checks cover both paths.
-TAG_HEADER = (
-    "You are in a group chat you have been reading all along. You do not "
-    "speak unless somebody calls you, and somebody just did — that is why "
-    "this turn is happening."
-)
+TAG_HEADER = "Somebody just called you in this conversation. That is why this turn opened."
 
 #: The shared prefill closes in her own voice; the occasion decides whether
 #: reading calls for a reply.
@@ -300,20 +295,15 @@ SPOKEN_TURN = (
 
 @dataclass(frozen=True)
 class ContextHeader:
-    """Only the opening varies by audience. Put the clock in the volatile message because the
-    first changed byte ends the provider's prefix cache hit.
-    """
+    """Put the audience-specific opening after the clock to keep the prefix reusable."""
 
     situation: str
 
     def render(self) -> str:
         return (
             f"{_put(self.situation, 'system')}\n"
-            "This is your material, not just scenery: what you know about these "
-            "people is what makes a reply theirs rather than anybody's. Use it "
-            "the way a friend who was there would, where it fits. Quoting "
-            "somebody's own words back at them is for when they asked what was "
-            "said, not for winning a point."
+            "Use relevant context within this conversation's permissions. Quote someone "
+            "when asked what was said, never to score a point."
         )
 
 
@@ -324,6 +314,10 @@ class ClockLine:
     """
 
     stated: str
+
+    @staticmethod
+    def observation(revision: int, read_at: str) -> str:
+        return f" Computer observation {_put(revision)}, machine state read at {_put(read_at)}."
 
     def render(self) -> str:
         return f"Right now it is {_put(self.stated, 'system')}.\n"

@@ -7,7 +7,7 @@ from datetime import datetime
 from nora.domain.blocks import ContextBlock, render_group
 from nora.domain.composed import compose_body
 from nora.domain.lineage import RoomFacts
-from nora.domain.prompt import escape
+from nora.domain.prompt import escape, stamp
 from nora.memory.adapters.graph_row_render import (
     origin_marker,
     render_graph_rows,
@@ -64,7 +64,7 @@ class GraphPresentationBlocks:
         return origin_marker(row, self._room, self._dm_rooms)
 
     def due_intention(
-        self, result: RetrievalResult, intention: str,
+        self, result: RetrievalResult, intention: str, eligible_at: datetime | None,
     ) -> tuple[ContextBlock, frozenset[str]]:
         head = next((row for row in result.rows if row.graph_id == intention
                      and row.state == "open" and row.unavailable is None), None)
@@ -73,7 +73,12 @@ class GraphPresentationBlocks:
         rows = () if head is None else (head, *(
             row for row in result.rows if row.graph_id in related and row.unavailable is None
         ))
-        block = _graph_block(result, self.graph_rows(rows), name="due_intention")
+        at = stamp(int(eligible_at.timestamp() * 1000), self._now) if eligible_at else "unknown"
+        block = _graph_block(
+            result, render_graph_rows(rows, now=self._now, reading_room=self._room,
+                                      dm_rooms=self._dm_rooms),
+            name="due", attrs=(("at", at),),
+        )
         return block, frozenset(row.graph_id for row in rows)
 
     def profiles_block(
@@ -157,11 +162,14 @@ class GraphPresentationBlocks:
     def lessons_block(self, result: RetrievalResult, rows: Sequence[RetrievedRow]) -> ContextBlock:
         return _graph_block(result, self.graph_rows(rows), name="lessons")
 
-    def related_block(self, result: RetrievalResult, rows: Sequence[RetrievedRow]) -> ContextBlock:
+    def related_block(
+        self, result: RetrievalResult, rows: Sequence[RetrievedRow], *,
+        previewed: set[str] | None = None,
+    ) -> ContextBlock:
         return _graph_block(
             result, render_related_rows(
                 rows, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
-                names=self._names,
+                names=self._names, previewed=previewed,
             ), name="related",
         )
 

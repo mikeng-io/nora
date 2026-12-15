@@ -1022,9 +1022,9 @@ async def test_sweep_retries_a_failed_stop_until_the_browser_is_down(
 
 async def test_context_stamps_instance_revision_and_the_reads_own_time(
         monkeypatch) -> None:
-    """The `<computer>` block carries the bound instance and the
-    observation's own revision and read time — a cached read shows ITS
-    age, never 'checked just now' on a stale answer."""
+    """Cache the machine facts and put the observation's own time beside the clock."""
+    from tests.test_prefill import _ctx, _floor
+
     rig = _wired(monkeypatch)
     _register(rig.runtime, scope=UNIT_SCOPE)
     sessions = FakeComputerSessionStore()
@@ -1037,14 +1037,10 @@ async def test_context_stamps_instance_revision_and_the_reads_own_time(
         scope=UNIT_SCOPE, tool="computer_run", path="direct",
         trace_id="", span_id="", status="ok", result={"note": "ran"}))
     tick = [NOW, 0.0]
-
-    def mono() -> float:
-        return tick[1]
-
     reader = ComputerContextReader(
         sessions=sessions, events=events, runtime=rig.runtime,
         caps=ComputerContextCaps(), clock=lambda: tick[0], metrics=None,
-        unit_for=lambda platform, cid: "unit-x", monotonic=mono,
+        unit_for=lambda platform, cid: "unit-x", monotonic=lambda: tick[1],
         tasks=FakeComputerTaskStore(), tabs=rig.tabs,
         browser_idle_after=timedelta(minutes=10))
     first = await reader.read(platform="signal", conversation_id="room-a")
@@ -1052,14 +1048,16 @@ async def test_context_stamps_instance_revision_and_the_reads_own_time(
     assert first.revision == 1 and first.state_at == NOW
     body = render_computer(first)
     assert body is not None and "boot-1" in _body_text(body.body)
-    # A cached read (the monotonic clock stays inside the cache window): the
-    # block stamps the ORIGINAL read's time and a new revision.
+    # A cache hit keeps the original read time alongside the new revision.
     tick[0] = NOW + timedelta(minutes=2)
     tick[1] = 10.0
     second = await reader.read(platform="signal", conversation_id="room-a")
     assert second.revision == 2 and second.state_at == NOW  # the read's own
-    body = render_computer(second)
-    assert body is not None and "2 min ago" in _body_text(body.body)
+    assert render_computer(second).render() == body.render()
+    floor = _floor(_ctx(computer=second), now=tick[0])
+    clock = next(b.render() for b in floor if b.name == "clock")
+    expected = NOW.isoformat(timespec="seconds")
+    assert f"Computer observation 2, machine state read at {expected}" in clock
 
 
 async def test_context_marks_a_dead_instances_tab_expired(monkeypatch) -> None:

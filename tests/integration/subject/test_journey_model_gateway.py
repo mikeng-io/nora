@@ -67,13 +67,12 @@ def _foreground_declarations(cfg, request, tool_spec):
                 "Generated & spoken.",
             ),
         ],
-        "nora/app/proactive_fire.py": [
+        "nora/agent/prefill.py": [
             (
                 request(
                     "proactive",
                     cfg.llm.model,
-                    "<due_intention>Generated intention</due_intention>"
-                    "<why_now>intention_due at 2099-01-01T12:00:00+00:00</why_now>",
+                    '<due at="2099-01-01 Thu 20:00 (just now)">Generated intention</due>',
                     tools=(tool_spec("message_send", "text", "string"),),
                 ),
                 "proactive",
@@ -185,9 +184,8 @@ def test_generated_subject_answers_every_production_declaration(tmp_path, evalua
             "review", "Generated background pass completed.",
         )],
     }
-    # These three builders share the scripted turn, cognition and fold journey.
+    # These builders share the scripted turn, cognition and fold journey.
     scripted = {
-        "nora/agent/prefill.py",
         "nora/language/comprehend_render.py",
     }
     # This declaration is reached by an offline diagnostic.

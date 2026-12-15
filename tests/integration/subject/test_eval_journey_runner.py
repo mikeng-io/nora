@@ -227,9 +227,10 @@ class _CognitionModel(GeneratedModel):
             answer = json.dumps({"operations": self._debrief(prompt)})
             response = completion(body["model"], answer, stream=True)["response"]
             return await self._stream(request, response)
-        if "<due_intention" in prompt and "message_send" in tools:
-            due = prompt.rpartition("<due_intention")[2].partition("</due_intention>")[0]
-            assert _shows_handle(due, "intention", self.reminder) and _DUE.isoformat() in due
+        if "<due " in prompt and "message_send" in tools:
+            due = prompt.rpartition("<due ")[2].partition("</due>")[0]
+            assert _shows_handle(due, "intention", self.reminder)
+            assert f"{_DUE.astimezone():%Y-%m-%d %a %H:%M}" in due
             if _last_tool(body) is not None:
                 return await self._text(request, body)
             return await self._proactive(request, body)

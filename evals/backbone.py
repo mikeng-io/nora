@@ -824,7 +824,7 @@ def _shown_transcript(
 #: nested one on its own.
 _CONTEXT_BLOCK = re.compile(
     r"<(" + "|".join(sorted(map(re.escape, BLOCK_TYPES), key=len, reverse=True))
-    + r")\b[^>]*(?<!/)>\n.*?\n</\1>",
+    + r")\b[^>]*(?:/>|(?<!/)>\n.*?\n</\1>)",
     re.DOTALL,
 )
 
@@ -832,19 +832,7 @@ _CONTEXT_BLOCK = re.compile(
 def _shown_blocks(
     exporter: InMemorySpanExporter, *, agent: str | None = None,
 ) -> tuple[tuple[str, str], ...] | None:
-    """`(block name, block as rendered)` for every context block in the message
-    that carried the turn's `<transcript>` — `build_prefill`'s volatile
-    message, the clock line plus `assemble(declared)` — read off the turn's own
-    first model call exactly as `_shown_transcript` reads the window, and
-    scoped by `agent` to the same turn.
-
-    Anchored on the transcript block rather than on any message with a tag in
-    it: the tag message (`<tag_message>`, `<replying_to>`) is the judge's
-    `asked`, and the system prompt is the doctrine, which the judge gets on its
-    own. `None` when no call carried the window — the caller checks the names
-    against `_blocks_rendered` too, so a block the prefill built and this
-    parse missed is an ERROR rather than a judge grading without it.
-    """
+    """Read the window and stimulus from the same chat input, never from an output."""
     spans = exporter.get_finished_spans()
     if agent is not None:
         spans = _under_agent(spans, agent)
@@ -853,18 +841,21 @@ def _shown_blocks(
         if (span.attributes or {}).get("gen_ai.operation.name") == "chat"
     ]
     for span in sorted(chats, key=lambda s: s.start_time or 0):
-        values = [*(span.attributes or {}).values()]
+        inputs = [(span.attributes or {}).get(_INPUT_MESSAGES)]
         for event in span.events or ():
-            values.extend((event.attributes or {}).values())
-        for raw in values:
-            if not isinstance(raw, str):
-                continue
-            for text in _texts_in(raw):
-                if _GROUP_TRANSCRIPT.search(text):
-                    return tuple(
-                        (found.group(1), found.group(0))
-                        for found in _CONTEXT_BLOCK.finditer(text)
-                    )
+            key = "content" if event.name == "gen_ai.user.message" else _INPUT_MESSAGES
+            inputs.append((event.attributes or {}).get(key))
+        texts = [text for raw in inputs if isinstance(raw, str) for text in _texts_in(raw)]
+        window = next((t for t in texts if _GROUP_TRANSCRIPT.search(t)), None)
+        if window is not None:
+            blocks = [(m[1], m[0]) for m in _CONTEXT_BLOCK.finditer(window)]
+            if not any(name == "tag_message" for name, _ in blocks):
+                for text in texts:
+                    match = _CONTEXT_BLOCK.fullmatch(text.strip())
+                    if match and match[1] == "tag_message":
+                        blocks.append((match[1], match[0]))
+                        break
+            return tuple(blocks)
     return None
 
 

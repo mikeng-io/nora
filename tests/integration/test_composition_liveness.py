@@ -50,6 +50,7 @@ async def test_production_composition_keeps_the_graph_read_at_the_turn_budget(cf
     import asyncio
     from datetime import UTC, datetime
 
+    from nora.agent.prefill import engagement_floor
     from nora.app import composition
     from nora.domain.models import TagContext
     from tests.unit.test_engagement_pipeline import _msg
@@ -63,9 +64,12 @@ async def test_production_composition_keeps_the_graph_read_at_the_turn_budget(cf
     monkeypatch.setattr(composition, "EngagementGraph",
                         functools.partial(composition.EngagementGraph, timeout=recording))
     deps = await build_dependencies(cfg)
+    ctx = TagContext("tag-1", _msg(), None, (), 0.0)
+    now = datetime.now(UTC)
+    floor = engagement_floor(ctx, display_name="Nora", tagger_name="Reader",
+                             context_window=10, now=now, catalogue="")
     await deps.engagement.called_pass_prompt(
-        TagContext("tag-1", _msg(), None, (), 0.0),
-        floor=(), display_name="Nora", now=datetime.now(UTC), header="")
+        ctx, floor=floor, display_name="Nora", now=now, header="")
     assert entered == [12]
 
 

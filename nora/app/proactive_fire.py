@@ -5,22 +5,20 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
 
 from nora.access import IdentityAccess
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.outbound import OutboundComposer
-from nora.agent.prefill import render_transcript
+from nora.agent.prefill import engagement_floor
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.app.proactive_poller import ClaimStore
 from nora.doctrine.loader import Doctrine, DoctrineStore
 from nora.domain.audience import PROACTIVE
-from nora.domain.blocks import BlockDeclaration, ContextBlock, assemble
-from nora.domain.composed import compose_body
-from nora.domain.context_data import MembersView
+from nora.domain.blocks import ContextBlock
 from nora.domain.identity import PlatformIdentity
 from nora.domain.lineage import LiveRoom, room_key
 from nora.domain.managed import room_scope_id
@@ -28,13 +26,9 @@ from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import ConversationTarget, NormalizedMessage, TagContext
 from nora.domain.ports import LinkPreviewSource, PlatformAdapter, RecordStore, RosterSource
 from nora.domain.quote_window import QuoteWindow
-from nora.domain.self_presence import Presence
 from nora.engagement.mentions import MentionRenderer
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.stages import deliver, graph_debrief, invoke
-from nora.language.catalogue_render import render_tool_catalogue
-from nora.language.context_render import render_clock, render_members
-from nora.language.presence_render import render_presence
 from nora.memory import (
     RECHECK_UNAVAILABLE,
     ActAuthority,
@@ -53,15 +47,6 @@ from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, span
 from nora.persons import Persons
 from nora.policy import Policy
 
-_BLOCKS: tuple[BlockDeclaration, ...] = (
-    BlockDeclaration("why_now", 0, "Read the due stimulus and decide whether to speak."),
-    BlockDeclaration("transcript", 1, "Read the destination's recent conversation."),
-    BlockDeclaration("members", 2, "Identify the people in this room."),
-    BlockDeclaration("clock", 3, "Interpret time against this pass's clock."),
-    BlockDeclaration("presence", 4, "Read Nora's presence in this room."),
-    BlockDeclaration("tool_catalogue", 5, "Choose from this pass's tools."),
-)
-_FLOOR_ORDER = {block.name: block.order for block in _BLOCKS}
 _ACTIONS = frozenset({
     "graph_commit", "message_send", "image_create", "music_play", "music_cancel", "music_update",
     "document_publish", "document_revise", "document_set_status",
@@ -93,8 +78,7 @@ class _PassView(Protocol):
     @property
     def shown(self) -> frozenset[str]: ...
 
-    @property
-    def blocks(self) -> Sequence[ContextBlock]: ...
+    def render(self) -> str: ...
 
 
 class _Assembler(Protocol):
@@ -283,7 +267,7 @@ class ProactiveFire:
         registry, message = agent.registry, ctx.message
         target = message.target()
         platform, room_id = target.platform, target.conversation_id
-        now = self._clock()
+        now = self._clock().astimezone()
         destination_room = Room(
             platform=platform, conversation_id=room_id, access=room.access,
             roster_source=room.rosters.get(platform), tagger=None, self_ids=identity.aliases,
@@ -299,13 +283,6 @@ class ProactiveFire:
             self._recheck, self._acts, authority, target, self._clock, claim.due.occurrence,
         )
         with act_pass(authority, self._acts):
-            assembled = await self._assembler.assemble(
-                "proactive", ProactiveInput(claim.due.intention),
-                _floor(claim, ctx, now, agent.display_name), scope, now,
-            )
-            if not assembled.intention_visible:
-                raise LookupError("Due intention is unavailable from the destination's graph scope")
-            seed_pass_shown(assembled.shown)
             handle = deliver.build(
                 store=room.records, adapter=adapter, target=target, doctrine=doctrine,
                 canary=agent.canary, tag_id=ctx.tag_id, nora_sender_id=identity.primary,
@@ -332,11 +309,19 @@ class ProactiveFire:
                 supplied_unit=claim.due.unit, grant=PROACTIVE_TOOLS, defer=agent.defer_tools,
                 message=message, engagement=True,
             )
-            blocks = assembled.blocks
-            if surface.prompt_catalogue:
-                blocks = (*blocks, render_tool_catalogue(surface.prompt_catalogue))
-            prompt = assemble(tuple(replace(block, order=index)
-                                    for index, block in enumerate(blocks)))
+            floor = engagement_floor(
+                ctx, display_name=agent.display_name, tagger_name="", now=now,
+                context_window=agent.context_window, catalogue=surface.prompt_catalogue,
+                proactive_event=True, due=True,
+            )
+            assembled = await self._assembler.assemble(
+                "proactive", ProactiveInput(claim.due.intention, eligible_at=claim.due.eligible_at),
+                floor, scope, now,
+            )
+            if not assembled.intention_visible:
+                raise LookupError("Due intention is unavailable from the destination's graph scope")
+            seed_pass_shown(assembled.shown)
+            prompt = assembled.render()
             ok, _, reason, _, _ = await invoke.run(
                 runner=agent.runner, doctrine=doctrine, tools=surface.tools, pre_fill=[],
                 guard=handle.guard, tool_call_log=handle.tool_call_log,
@@ -361,19 +346,3 @@ class ProactiveFire:
         if person is None:
             return LiveRoom(frozenset(), available=False)
         return LiveRoom(frozenset({person}))
-
-
-def _floor(
-    claim: ProactiveClaim, ctx: TagContext, now: datetime, display_name: str,
-) -> tuple[ContextBlock, ...]:
-    blocks = (
-        ContextBlock(name="why_now", body=compose_body(
-            f"intention_due at {claim.due.eligible_at.isoformat()}")),
-        ContextBlock(name="transcript", body=compose_body(render_transcript(
-            ctx.transcript, display_name=display_name, now=now)), when_empty="self_close"),
-        render_members(MembersView("this room", ctx.room_members)),
-        render_clock(now=now, last_session_ms=None),
-        render_presence(ctx.presence or Presence.minimal(
-            ctx.message.platform, direct=ctx.message.conversation_type == "dm")),
-    )
-    return tuple(sorted(blocks, key=lambda block: _FLOOR_ORDER[block.name]))

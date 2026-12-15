@@ -157,18 +157,24 @@ async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_me
 
     [request] = runner.calls
     prompt = request["tag_message"]
-    order = ("<due_intention", "scheduled", "Generated claim body", "<why_now", DUE.isoformat(),
-             "<transcript", "Generated room text", "<members", "<clock", "<presence")
+
+    order = ("<members", "<lessons", "<profiles", "<standing", "<related",
+             "<presence", "<transcript",
+             "Generated room text", "<clock", "<due ", f"{DUE.astimezone():%Y-%m-%d %a %H:%M}",
+             "scheduled", "Generated claim body")
     offsets = []
     for part in order:
         offsets.append(prompt.index(part, offsets[-1] + 1 if offsets else 0))
     for block in ("<peer_card", "<notes", "<past_facts", "<peer_history"):
         assert block not in prompt
-    # `standing` names the graph's block, so pin it to the graph's description and due intention.
-    assert len(re.findall(r"<standing\b", prompt)) == 1
-    [standing] = re.findall(r"<standing\b[^>]*>.*?</standing>", prompt, re.S)
-    assert BLOCK_TYPES["standing"].description in standing
-    assert re.search(r"(?m)^intention: scheduled \|", standing)
+    assert prompt.rstrip().endswith("</due>")
+    assert prompt.count("<standing ") == 1
+    assert BLOCK_TYPES["standing"].description in prompt
+    assert len(re.findall(r"(?m)^intention: scheduled \|", prompt)) == 1
+    assert "intention: scheduled |" in prompt.split("<due ", 1)[1]
+    assert prompt.count("for all graph reads") == 1
+    assert "Nobody called you" in prompt and "otherwise stay silent" in prompt
+    assert "<tag_message" not in prompt
     assert request["doctrine"].sha256
 
 
@@ -250,7 +256,7 @@ async def test_the_proactive_surface_moves_its_trigger_with_a_shown_item(scenari
     assert outcome["status"] == "ok", outcome
     intentions = await _rows(scenario.engine, INTENTION)
     [new] = [row for row in intentions.values() if row["replaces"] == "scheduled"]
-    assert new["trigger"] == trigger
+    assert new["trigger"] == {**trigger, "at": "2099-11-01T12:00:00+00:00"}
 
 
 @pytest.mark.parametrize("sends", [True, False], ids=["send", "silence"])

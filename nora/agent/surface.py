@@ -146,7 +146,7 @@ class ToolSurface:
     @property
     def prompt_catalogue(self) -> str:
         """Omit the catalog when every admitted schema is already visible."""
-        return self.catalogue if self.shelf else ""
+        return "\n".join(self._render(self.shelf.names(), frozenset())) if self.shelf else ""
 
     def limits(self, base: Mapping[str, Any]) -> dict[str, Any]:
         """Allow one extra model call for deferred loading so it cannot displace real work. Keep

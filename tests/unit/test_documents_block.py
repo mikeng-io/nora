@@ -1,14 +1,4 @@
-"""The `<documents>` block: this room's newest
-documents with their ids, so a revision asked for in a later turn can name the
-document it means.
-
-Pinned: absent with no view, with no document, while `[documents]` is off and when the
-store is down (and then it is a counted error, never a wrong id, never a failed turn);
-this room's documents only, whoever made another room's; at most five, most recently
-revised first; an age, a revision and the id on every line; a title is one line, cut,
-and cannot forge a line or close the tag; the block says what it is and what to do with
-the id, the live room floor, and the token cost.
-"""
+"""Check room-scoped document IDs, revisions, ordering, escaping and token bounds."""
 
 from __future__ import annotations
 
@@ -110,7 +100,9 @@ def test_a_line_carries_title_id_revision_and_age():
     line = _line("Hong Kong to Tokyo", hours=2, revision=3)
     block = render_documents(_view(line))
     assert block is not None
-    assert block.body.text == f'"Hong Kong to Tokyo" · id {line.document_id} · revision 3 · 2 h ago'
+    assert block.body.text == (
+        f'"Hong Kong to Tokyo" · id {line.document_id} · revision 3 · 2026-10-01 Thu 10:00'
+    )
 
 
 def test_the_block_says_what_it_is_and_what_to_do_with_the_id():
@@ -230,7 +222,8 @@ async def test_the_age_is_against_the_turns_clock():
     view = await _reader(store, now=later).read(
         person_id="ken", platform=ROOM[0], conversation_id=ROOM[1])
     assert view.now == later
-    assert "3 h ago" in render_documents(view).body.text
+    revised = later - timedelta(hours=3)
+    assert f"{revised:%Y-%m-%d %a %H:%M}" in render_documents(view).body.text
 
 
 async def test_the_view_leaves_out_archived_and_deleted_documents():

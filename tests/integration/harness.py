@@ -196,7 +196,11 @@ class Harness:
 
     @property
     def last_model_input(self):
-        return self._calls[-1]["tag_message"] if self._calls else None
+        if not self._calls:
+            return None
+        call = self._calls[-1]
+        return "".join(part["text"] for m in call["pre_fill"] if m["role"] == "user"
+                       for part in m["content"]) + call["tag_message"]
 
     @property
     def last_limits(self):

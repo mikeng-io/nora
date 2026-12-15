@@ -111,13 +111,13 @@ async def render_tag_blocks(
                 ctx.transcript, sender_id=message.sender_id,
                 timestamp=message.timestamp),
         )
-        _prefill, tag_message, _shown = await subject.deps.engagement.called_pass_prompt(
+        pre, tag_message, _shown = await subject.deps.engagement.called_pass_prompt(
             ctx, floor=floor, display_name=display_name, now=now,
             header=TAG_HEADER, row_id=row_id, room=room,
         )
     finally:
         await rosters.dispose()
-    return blocks_of(tag_message)
+    return blocks_of(pre[0]["content"][0]["text"] + "\n" + tag_message)
 
 
 @dataclass(frozen=True, slots=True)

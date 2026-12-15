@@ -547,13 +547,10 @@ def test_transit_read_is_declared_live_only_and_not_terminal():
     assert "transit_read" not in ToolRegistry().terminal_tools()
 
 
-def test_the_sourcing_priority_lives_in_conduct_not_a_generated_block():
-    """DEC-77, DEC-150: the sourcing nudge lives in conduct.md. A declared
-    `source_tier` nothing renders is decoration; the priority lives in
-    conduct's grounding paragraph."""
-    conduct = (ROOT / "nora" / "doctrine" / "rooms" / "conduct.md").read_text()
-    assert "prefer your own" in conduct
-    assert "open web is the last resort" in conduct
+def test_web_search_prefers_scoped_sources():
+    description = " ".join(ToolRegistry()._descriptions()["web_search"].split())
+    assert "no other tool covers it" in description
+    assert "Other tools come first" in description
 
 
 def test_the_closed_world_clause_lives_in_doctrine_not_a_generated_block(): # DEC-90
@@ -569,10 +566,7 @@ def test_the_closed_world_clause_lives_in_doctrine_not_a_generated_block(): # DE
     )
     assert "Never offer, promise or volunteer an action that your tools and skills do not " \
            "give you" in law
-    # The overclaim, and the family it belongs to, named concretely —
-    # a rule stated only in the abstract is the one the model reads past.
-    assert "no booking a" in law
-    assert "no phone call" in law
+    assert "A missing turn proves no setting" in law
     assert "say plainly that they will have to do it themselves" in law
     assert "Never say you have done something that no tool call of yours did" in law
     conduct = (ROOT / "nora" / "doctrine" / "rooms" / "conduct.md").read_text()
@@ -600,7 +594,8 @@ def test_the_closed_world_clause_forbids_offers_not_ignorance():
     for word in ("offer", "promise", "volunteer"):
         assert word not in could_not_check[0], word
     constraints = (ROOT / "nora" / "doctrine" / "core" / "constraints.md").read_text()
-    assert "我唔知」 and 「我查唔到」 are real" in " ".join(constraints.split())
+    assert "Honest uncertainty is a real answer" in " ".join(constraints.split())
+    assert "Distinguish not knowing from being unable to check" in text
 
 
 def test_the_confusable_retrieval_tools_all_declare_a_source_tier():

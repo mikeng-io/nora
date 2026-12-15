@@ -20,7 +20,8 @@ def _floor(*, voice: bool):
 
 
 def test_a_spoken_message_carries_the_marker_in_the_per_turn_message():
-    *_, spoken, trigger = _floor(voice=True)
+    *_, spoken, clock, trigger = _floor(voice=True)
+    assert clock.name == "clock"
     assert spoken.name == "spoken_turn"
     assert SPOKEN_TURN in spoken.render()
     assert trigger.name == "tag_message"
