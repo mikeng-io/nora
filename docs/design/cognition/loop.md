@@ -170,12 +170,14 @@ through the graph, and each kind of write has one writer:
   hold anything besides the message it answered and its reply left something,
   and stimulate emits one stimulus to the unit carrying the pass's item refs.
   The engagement loop writes nothing for it.
-- **Carrying is not urgency.** The leftovers stimulus is ordinary: it rides
-  the next wake. A called pass needs no more, because the message that called
-  Nora addresses her, so its wake is already prompt and claims the leftovers
-  with it. The stimulus is urgent only when the pass was not called (ambient
-  or proactive) and ended on something Nora tried to hold and could not: a
-  veto, a timeout or a refused commit.
+- **Carrying is not urgency.** The leftovers stimulus is ordinary: like any
+  stimulus it rides the next eligible wake ([execution](execution.md#waking)).
+  A called pass's leftovers stay ordinary: the message that called Nora is
+  already urgent, so a prompt wake is usually near, and when that wake claimed
+  the message earlier or left the leftovers over its bound, they ride the next
+  one. The stimulus is urgent only when the pass was not called (ambient or
+  proactive) and ended on something Nora tried to hold and could not: a veto,
+  a timeout or a refused commit.
 - **The reflection loop re-judges** rather than appending: a wake reads the
   pass's items with the unit's open intentions, including what the pass
   itself committed, and keeps, revises or drops each one they touch.
@@ -192,8 +194,12 @@ through the graph, and each kind of write has one writer:
 - **A proactive pass opens no other delivery.** New concerns are the
   reflection loop's.
 
-The pass commits only what its reply promises, so the reply never claims what
-was not written; the reflection loop never repeats what the pass committed.
+The pass commits only what its reply promises, and promises only what
+admission confirmed, so the reply never claims what was not written. On a
+refusal it repairs the commit or withholds the promise; a commit whose state is
+uncertain is read back before anything retries it ([surface](surface.md#admission)).
+Nothing after the pass gives it a second chance. The reflection loop never
+repeats what the pass committed.
 The pass settles on its reply outcome, and nothing it left waits on another
 model call inside the room's slot ([execution](execution.md#settlement-and-failure)).
 
@@ -201,8 +207,8 @@ A second, tools-less model reviewing each pass before the slot is released
 was rejected: it re-judged intentions the reflection loop also re-judges, two
 writers for one judgement, and saw neither the unit's other rooms nor its
 tools. The leftovers stimulus brings the reflection loop to the pass at its
-next wake — promptly when the pass was called or ended on what it could not
-hold — under its ordinary brakes.
+next eligible wake, under its ordinary brakes, and promptly when a pass nobody
+called ended on what it could not hold.
 
 Admission is code: a call is admitted deterministically; an ambient offer is
 admitted by room policy and may never suppress a call; a proactive pass is
@@ -215,10 +221,8 @@ ambient pass retains its right to silence.
 Together the loops take in any stimulus, keep concerns that never finish,
 reach outward and take their results back in.
 
-**Stimuli**: a platform item; a watched source changing; an aggregate crossing
-its baseline; a presence change; the clock (an intention due, a review time, a valid-to time
-ending, a deadline passing); a verdict; a person's correction. Code surfaces a
-stimulus; the model decides whether it means anything. Nothing calls a model
+**Stimuli**: every change [observation](observation.md#stimuli) lists. Code
+surfaces a stimulus; the model decides whether it means anything. Nothing calls a model
 because a clock advanced.
 
 **Watches**: a maintain intention names outside sources; code polls them while

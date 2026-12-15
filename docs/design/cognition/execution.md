@@ -129,9 +129,12 @@ clock in the same way.
 
 - A pass is open until its outcome is durable, and closing settles its claims
   atomically. An engagement pass settles on its **reply outcome** — the send or
-  the silence, recorded. Its [leftovers](loop.md#what-a-pass-leaves) stimulus
-  is durable when its outcome is, so the room's slot is released at the reply
-  and nothing the pass left is lost with it.
+  the silence, recorded. The room's slot is released at the reply, and nothing
+  after it waits on another model call.
+- Every engagement pass that ends, closed or failed — a veto, a timeout, a
+  bound — records its outcome and its [leftovers](loop.md#what-a-pass-leaves)
+  stimulus. A leftovers write that fails stays pending and is recovered from
+  the pass's recorded items, never by replaying the reply.
 - An inbound event is acknowledged only once its owner and work are durable.
   A started act whose outcome is uncertain is read back by identity, never
   replayed.

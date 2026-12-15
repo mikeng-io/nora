@@ -4,7 +4,7 @@ subject: "sources, aggregates and stimuli"
 owns:
   - exchange: "a computed episode of one room's consecutive messages read as one unit, cut by code at a quiet gap or a size bound"
   - stimulus: "a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict, a correction or a pass's leftovers; code surfaces it and the model decides what it means"
-  - urgent: "a stimulus that needs a quicker look, decided by code from its structure, never from words: the wake evaluator considers its unit within a short quiet period, under the same brakes"
+  - urgent: "a stimulus that needs a quicker look, decided by code from its structure, with one retained word cue: the wake evaluator considers its unit within a short quiet period, under the same brakes"
 area: cognition
 links:
   - {to: docs/design/cognition/README.md, rel: uses}
@@ -140,16 +140,17 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 A stimulus is urgent when it needs a quicker look: the wake evaluator considers
 its unit within a short quiet period instead of waiting for the input to
 settle, under the same brakes ([execution](execution.md#waking)). Code decides
-it from structure, never from words, so it holds in every language:
+it from structure, which holds in every language:
 
 - a message that addresses Nora: in a direct room, by mention, or as a reply
   to her message;
 - a pass's [leftovers](loop.md#what-a-pass-leaves), only when the pass was
   not called and ended in a veto, a timeout or a refused commit; a called
-  pass's leftovers ride the prompt wake its message already starts;
+  pass's leftovers stay ordinary;
 - a new item that bears on an open intention. How code decides that an item
   bears on one without reading its meaning is an open design point.
 
-A word cue, such as the first-person pattern, may also mark a stimulus urgent
-in the languages it covers. It is an extra, never the basis of urgency: a
-message in another language is as urgent by its structure.
+Structure is primary. The one exception kept is a word cue, the first-person
+pattern: in the languages it covers it may also mark a stimulus urgent. A
+message in another language loses nothing by it, because its structure decides
+the same way.
