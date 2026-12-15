@@ -423,6 +423,25 @@ async def test_a_replayed_pass_sees_room_objects_as_received_by_its_instant(stor
     assert folded is not None and folded.state["votes"] == {}
 
 
+async def test_a_vote_received_after_the_instant_stays_out_between_rows_known_by_it(store):
+    """Rows 1 and 3 were known by the instant; the vote at row 2 arrived after it."""
+    await _append(store, _obs(), "u1")
+    vote = _obs(operation="add", actor_id="v1", actor_status="known",
+                payload=PollPayload(voter_ref="v1", option_ref="a"))
+    await _append(store, replace(vote, received_ms=NOW + 5_000), "u2")
+    known = _obs(operation="add", actor_id="v2", actor_status="known",
+                 payload=PollPayload(voter_ref="v2", option_ref="b"))
+    await _append(store, replace(known, occurred_ms=NOW - 2_000, received_ms=NOW - 1_000), "u3")
+    view = ObservationsAsOf(store, lambda: NOW)
+
+    [head] = await view.heads(scope=SCOPE, kind="poll")
+    assert set(head.state["votes"]) == {"v2"}
+    current = await view.current(scope=SCOPE, kind="poll", object_ref="poll-1")
+    assert current is not None and set(current.state["votes"]) == {"v2"}
+    history = await view.history(scope=SCOPE, kind="poll", object_ref="poll-1")
+    assert [r.observation.actor_id for r in history] == ["", "v2"]
+
+
 async def test_by_ids_reads_only_inside_the_scope(store):
     i1 = await _append(store, _obs(), "u1")
     other = SourceScope(platform="discord", account_key="acct",

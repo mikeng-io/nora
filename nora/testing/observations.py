@@ -26,6 +26,16 @@ from nora.domain.observations import (
 )
 
 
+def _occurred(row: StoredObservation) -> int:
+    o = row.observation
+    return o.occurred_ms if o.occurred_ms is not None else o.received_ms
+
+
+def _known(row: StoredObservation, before_ms: int | None) -> bool:
+    return before_ms is None or (
+        _occurred(row) <= before_ms and row.observation.received_ms <= before_ms)
+
+
 class FakeObservationStore:
     def __init__(self, records: Any = None) -> None:
         self._rows: list[StoredObservation] = []
@@ -170,8 +180,17 @@ class FakeObservationStore:
 
     async def heads(
         self, *, scope: SourceScope, kind: str | None = None,
-        limit: int = 100,
+        limit: int = 100, before_ms: int | None = None,
     ) -> list[ObservationHead]:
+        if before_ms is not None:
+            known = sorted((r for r in self._scoped_rows(scope) if _known(r, before_ms)),
+                           key=lambda r: (_occurred(r), r.id), reverse=True)
+            touched = dict.fromkeys(
+                (r.observation.object_kind, r.observation.object_ref) for r in known
+                if kind is None or r.observation.object_kind == kind)
+            heads = [await self._known_head(scope, k, ref, before_ms)
+                     for k, ref in list(touched)[: max(limit, 0)]]
+            return [h for h in heads if h is not None]
         out = [(key, h) for key, h in self._heads.items()
                for (p, a, c, t, k, _r) in (key,)
                if self._in_scope(
@@ -183,12 +202,27 @@ class FakeObservationStore:
         out.sort(key=lambda kh: self._touched.get(kh[0], 0), reverse=True)
         return [self._union_head(scope, h) for _key, h in out][: max(limit, 0)]
 
+    async def _known_head(
+        self, scope: SourceScope, kind: str, object_ref: str, before_ms: int,
+    ) -> ObservationHead | None:
+        head, partial = await self.as_of(scope=scope, kind=kind, object_ref=object_ref,
+                                         through_id=None, before_ms=before_ms)
+        return None if partial else head
+
     async def head_for_handle(
-        self, *, scope: SourceScope, handle: str,
+        self, *, scope: SourceScope, handle: str, before_ms: int | None = None,
     ) -> ObservationHead | None:
         kind, _digest = parse_handle(handle)
         if not kind:
             return None
+        if before_ms is not None:
+            refs = {r.observation.object_ref for r in self._scoped_rows(scope)
+                    if _known(r, before_ms) and r.observation.object_kind == kind
+                    and object_handle(kind, r.observation.object_ref,
+                                      account_key=r.observation.scope.account_key,
+                                      thread=r.observation.scope.thread) == handle}
+            return (await self._known_head(scope, kind, refs.pop(), before_ms)
+                    if len(refs) == 1 else None)
         for (p, a, c, t, k, _r), h in self._heads.items():
             if (self._in_scope(
                     SourceScope(platform=p, account_key=a, conversation_id=c,
@@ -201,24 +235,25 @@ class FakeObservationStore:
 
     async def history(
         self, *, scope: SourceScope, kind: str, object_ref: str,
-        after_id: int = 0, limit: int = 1000,
+        after_id: int = 0, limit: int = 1000, before_ms: int | None = None,
     ) -> list[StoredObservation]:
         out = [r for r in self._scoped_rows(scope)
                if r.observation.object_kind == kind
                and r.observation.object_ref == object_ref
-               and r.id > after_id]
+               and r.id > after_id and _known(r, before_ms)]
         return out[: max(limit, 0)]
 
     async def as_of(
         self, *, scope: SourceScope, kind: str, object_ref: str,
-        through_id: int, limit: int = 1000,
+        through_id: int | None, limit: int = 1000, before_ms: int | None = None,
     ) -> tuple[ObservationHead | None, bool]:
+        through = through_id
         if kind == "reaction":
             rows = [r for r in self._rows
                     if r.observation.object_kind == "reaction"
                     and r.observation.object_ref == object_ref
                     and self._in_scope(r.observation.scope, scope)
-                    and r.id <= through_id]
+                    and (through is None or r.id <= through) and _known(r, before_ms)]
             bound_row = next(
                 (r for r in self._rows if r.id == through_id), None)
             bound_at = (None if bound_row is None
@@ -227,8 +262,12 @@ class FakeObservationStore:
             kept = rows[: max(limit, 0)]
             mids = {r.target_message_id for r in kept
                     if r.target_message_id}
-            legacy_all = self._legacy(mids)
-            if bound_at is None:
+            # The fake's recording clock is a counter, so send time alone bounds legacy rows.
+            legacy_all = [r for r in self._legacy(mids)
+                          if before_ms is None or r.ts <= before_ms]
+            if through is None:
+                legacy, gap = legacy_all, False
+            elif bound_at is None:
                 legacy = []
                 gap = bool(mids)
             else:
@@ -251,7 +290,7 @@ class FakeObservationStore:
         rows = [r for r in self._scoped_rows(scope)
                 if r.observation.object_kind == kind
                 and r.observation.object_ref == object_ref
-                and r.id <= through_id]
+                and (through is None or r.id <= through) and _known(r, before_ms)]
         more = len(rows) > max(limit, 0)
         head = rebuild_head(rows[: max(limit, 0)],
                             kind=kind, object_ref=object_ref)
@@ -273,9 +312,10 @@ class FakeObservationStore:
 
     async def by_ids(
         self, *, scope: SourceScope, ids: tuple[int, ...], limit: int = 200,
+        before_ms: int | None = None,
     ) -> list[StoredObservation]:
         wanted = set(ids)
-        out = [r for r in self._scoped_rows(scope) if r.id in wanted]
+        out = [r for r in self._scoped_rows(scope) if r.id in wanted and _known(r, before_ms)]
         return out[: max(limit, 0)]
 
     async def resolve_targets(
@@ -304,12 +344,12 @@ class FakeObservationStore:
                           author_id=r.observation.target_author_id)
 
     async def unresolved_targets(
-        self, *, scope: SourceScope, limit: int = 200,
+        self, *, scope: SourceScope, limit: int = 200, before_ms: int | None = None,
     ) -> list[StoredObservation]:
         out = [r for r in self._rows
                if r.observation.scope.key() == scope.key()
                and r.observation.target is not None
-               and r.target_message_id is None]
+               and r.target_message_id is None and _known(r, before_ms)]
         return out[: max(limit, 0)]
 
     async def aclose(self) -> None:
