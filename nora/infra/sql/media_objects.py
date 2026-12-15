@@ -5,6 +5,7 @@ custody or message ingestion.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -157,8 +158,9 @@ class SqlMediaObjectStore:
         """
         m = MEDIA_OBJECTS.c
         ceiling = _pass_ceiling()
+        text: Callable[[str], Any]
         if ceiling is None:
-            stmt, text = self._readable_media(), lambda field: m[field]
+            stmt, text = self._readable_media(), m.__getitem__
         else:
             # A replayed pass matches each reading as held at its ceiling, under current
             # revocations; an object first recorded after it holds no reading and drops out.
