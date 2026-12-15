@@ -1,10 +1,9 @@
 """The front door and settlement of one case stimulus.
 
-A message stimulus enters as a production `Envelope` stamped from the semantic
-clock, through `JourneyDriver.ingress_declared`, and settles on its own turn.
-A wait stimulus settles the latest admitted message on the owner its kind
-names. Zero actions never settle anything: each settler reads the work and
-action rows its owner left behind.
+A message stimulus enters as a production `Envelope` stamped from the semantic clock,
+through `JourneyDriver.ingress_declared`, and settles on its own turn. A wait stimulus
+settles the latest admitted message on the owner its kind names. Zero actions never
+settle anything: each settler reads the work and action rows its owner left behind.
 """
 
 from __future__ import annotations
@@ -98,9 +97,8 @@ async def settle_wake(driver: JourneyDriver, admitted: Admitted, seconds: float)
 def binding(admitted: Admitted | None, settled: Settled) -> dict[str, str | tuple[str, ...]]:
     """Span attributes that tie the traces a stimulus caused to it.
 
-    The bridge starts each durable attempt in a trace linked to, not parented
-    by, the producer: the event id names the message's attempts, the pass id a
-    wake's own trace.
+    The bridge starts each durable attempt in a trace linked to, not parented by, the
+    producer: the event id names a message's attempts, the pass id a wake's trace.
     """
     bound: dict[str, str | tuple[str, ...]] = {}
     if admitted is not None:

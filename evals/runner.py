@@ -292,10 +292,8 @@ def _applications(
 class Runner:
     """The isolated execution inputs one experiment's trials share.
 
-    `subject` carries the deployment's own composition inputs (config, policy,
-    identity, overrides); the runner replaces only what a trial owns: the
-    database, workdir, room, clock start and environment. `model` answers every
-    model dispatch in offline trials. Live trials use the declared gateway.
+    `subject` carries the deployment's composition inputs; the runner replaces only what a trial
+    owns (database, workdir, room, clock, environment). `model` answers offline dispatches only.
     """
 
     def __init__(

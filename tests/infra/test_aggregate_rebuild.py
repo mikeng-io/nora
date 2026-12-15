@@ -1,13 +1,7 @@
 """Compare every live aggregate column and its registry row across rebuilds.
 
-The named exclusions per table are surrogate row/build ids and timestamps
-stamped by the database at write time. Graph ids, semantic keys and
-intervals, value columns, record-derived planes and registry state all
-participate. Foreign surrogate ids are compared through the semantic ids
-they resolve to. A saved-place head compares only live places, with an
-explicit check that places missing from the last full snapshot are absent
-on both sides. Earlier tombstones are history.
-"""
+Excluded: surrogate ids and DB-stamped timestamps; foreign surrogate ids compare through their
+semantic ids. A saved-place head compares live places only; earlier tombstones are history."""
 
 import json
 from dataclasses import replace

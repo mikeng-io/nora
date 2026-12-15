@@ -81,15 +81,9 @@ CORPUS_CLASS: dict[str, str] = {
     "conversational_recall": "S3",
 }
 
-#: What one draw costs, in seconds, for the run budget below. Unjudged is
-#: MEASURED on one corpus only: the mean draw of `tool_selection
-#: --sample 3` on the deploy host (n=259 draws, 46 s, of which
-#: a mean 15.7 s was the sandbox's index build, which a repeat draw reuses,
-#: `nora.subject.sandbox_index.IndexCache`). Other corpora and configs
-#: use the same estimate. Judged is ~211 s a draw
-#: at the default judge samples (`.agents/skills/nora-eval`); the judge's
-#: share of it, 211 - 46, is split evenly per judge sample, so
-#: `--judge-samples` scales it.
+#: What one draw costs in seconds, for the run budget below. Unjudged is 46 s, from one
+#: corpus (`tool_selection --sample 3`, n=259 on the deploy host), used for all corpora.
+#: Judged is ~211 s at default judge samples; the 165 s difference splits per judge sample.
 UNJUDGED_DRAW_SECONDS = 46
 JUDGED_DRAW_SECONDS = 211
 JUDGE_SAMPLE_SECONDS = (JUDGED_DRAW_SECONDS - UNJUDGED_DRAW_SECONDS) / DEFAULT_SAMPLES
@@ -264,11 +258,9 @@ def _print_spend() -> None:
 
 
 def _sweep_stale_private_blanks(source_url: str) -> None:
-    """Drop private blank templates (`nora.subject.sandbox._blank_template`'s
-    own, `<template>_run_<ts>-<nonce>`) a KILLED run left behind, before this
-    run starts. Never fatal: a sweep that cannot
-    reach Postgres says so, and this run's own `_blank_template` call would
-    hit the exact same connection problem moments later regardless."""
+    """Drop private blank templates (`<template>_run_<ts>-<nonce>`) a KILLED run left behind."""
+    # Never fatal: a sweep that cannot reach Postgres says so, and this run's own
+    # `_blank_template` call would hit the same connection problem moments later.
     try:
         swept = asyncio.run(sweep_stale_private_blank_templates(source_url))
     except Exception as exc:  # noqa: BLE001 — reported, never a reading

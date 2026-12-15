@@ -30,16 +30,10 @@ def _sources() -> list[tuple[Path, ast.Module]]:
 
 
 def test_the_eval_layer_composes_nothing() -> None:
-    """The property, and ALIASES RESOLVE BACK TO IT.
+    """The eval layer composes nothing, and ALIASES RESOLVE BACK to the forbidden symbol.
 
-    Matching the call's own name against a denylist is defeated by two lines:
-
-        from nora.app.fire import FirePath as _Fire
-        _PROBE = _Fire(runner=None)
-
-    — because `_RG` is not on the list and `nora.app.composition` is on the IMPORT
-    allowlist. So every local name bound to a forbidden symbol is resolved back through
-    `import ... as` and `from ... import ... as`, so the alias is the thing that reddens.
+    A denylist on the call's own name is beaten by `from nora.app.fire import FirePath as _Fire`, so
+    every local name is resolved back through `import ... as` and `from ... import ... as`.
     """
     offenders = []
     for path, tree in _sources():

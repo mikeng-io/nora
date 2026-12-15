@@ -1,16 +1,8 @@
-"""Pipeline wiring shared by every offline (no real platform/network) composition root —
-`tests/integration/harness.py` and `tests/offline_eval_harness.py` both assemble a
-real `IngestPipeline` + `EngagementPipeline`, glued by a real `Dispatcher`, against
-already-built collaborators (fakes for the adapter and model runner
-everywhere except production). This is the one definition of that wiring, so neither
-harness needs a second copy of it.
+"""Pipeline wiring shared by every offline (no real platform/network) composition root.
 
-Deliberately builds NO collaborator itself — no `PlatformAdapter`,
-`AgentRunner`, or `RecordStore` is constructed here. The caller always supplies those
-(real for `nora.app.composition.build_dependencies`'s production path; fakes from
-`nora.testing` everywhere else), which is what keeps this module free of any network
-concern.
-"""
+The integration harness and the offline eval harness both assemble a real `IngestPipeline` +
+`EngagementPipeline` glued by a real `Dispatcher`, so neither needs a second copy. It builds NO
+collaborator (adapter, `AgentRunner`, `RecordStore`), which keeps it free of network concern."""
 
 from __future__ import annotations
 
@@ -93,10 +85,9 @@ def build_offline_pipeline(
     policy: Any = TriggerTextPolicy(cfg.engagement.trigger.text)
     if extra_engage_policies:
         policy = CompositePolicy((policy, *extra_engage_policies))
-    # `<presence>` — the production reader over this harness's own policy and adapters, so
-    # an eval prompt carries the block a production turn carries: the network, the
-    # harness's room table, the fake adapters' health, and the handles
-    # `config.evaluation.toml` declares.
+    # `<presence>`: the production reader over this harness's policy and adapters, so an eval prompt
+    # carries the block a production turn does (the network, room table, fake adapters' health, and
+    # the handles `config.evaluation.toml` declares).
     presence_reader = PresenceReader(
         policy=room_allowlist(), adapters=adapters,
         handles=cfg.agent.handles,
@@ -125,15 +116,9 @@ def build_offline_pipeline(
         documents=None,
         # `<subagents>` — `None`: no job store here, and `[subagent]` ships off.
         subagents=None,
-        # `<recalled>`, the pre-fetch — `None`: no memory index here; the live
-        # eval subject builds the real search through composition.
-        # The typed platform-observation Record (docs/design/platform/observations.md
-        # 04/05): the transcript window's source events and the standing
-        # slot's folded object heads. `None` renders neither — the honest
-        # shape an eval without the store is graded against. A case that
-        # wants them passes its own generated store (`nora.testing.
-        # observations.FakeObservationStore`), the same seam `notes`/
-        # `standing` use.
+        # `<recalled>` is `None`: no memory index here (the live subject builds it). Observations
+        # are `None` without a store, omitting source events and folded heads
+        # (docs/design/platform/observations.md); a case passes its own `FakeObservationStore`.
         observations=observations,
         # The wall clock, as the rest of this harness reads it.
         clock=None,
@@ -153,12 +138,9 @@ def build_offline_pipeline(
         turns=tier.limits.turns,
         total_tokens=tier.limits.total_tokens,
     )
-    # Default: a bare registry (every tool inert/`unavailable`). The eval's live routing
-    # gate passes one wired with canned backends so `weather_read`/`web_search`/`place_read`/…
-    # answer `ok`, removing the fallback confound. `budget_overrides` threaded, so an
-    # offline replay runs under the SAME ceilings production does. Without it,
-    # `[llm.budgets]` would silently make replay a different agent from the one deployed —
-    # which is the whole thing a replay path exists to rule out.
+    # Default: a registry with no external backends; the live routing gate passes canned ones so
+    # routing is not masked by fallback. `budget_overrides` keeps production's ceilings
+    # (`[llm.budgets]`); an injected registry brings its own wiring.
     tool_registry = tool_registry if tool_registry is not None else ToolRegistry(
         display_name=cfg.doctrine.display_name,
         transit=None, parking=None, street_parking=None, budget_overrides=cfg.llm.budgets)

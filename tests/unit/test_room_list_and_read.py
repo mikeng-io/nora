@@ -1,17 +1,9 @@
-"""`room_list` and `transcript_read` — which rooms this group has, and what is said
-in them.
+"""`room_list` and `transcript_read` — which rooms this group has, and what is said in them.
 
-The rules under test, and why each is a test rather than a comment:
-
-* **D1 = B.** Another unit's room is never named, counted or read. That other
-  groups EXIST is said; which ones never is.
-* **R-18.** No room id and no member name reaches either result. An
-  unlabelled room is named by its network.
-* **Indistinguishable misses.** `transcript_read` of another unit's label and of a
-  label nobody uses return the same payload, byte for byte.
-* **R-13.** Another room's words come back marked as untrusted text.
-* **R-27.** «I could not check» is never reported as «there is nothing».
-"""
+Another unit's room is never named, counted or read (only that other groups EXIST). `room_list`
+gives counts, no names; transcript rows carry speaker labels, never raw ids; a miss on another
+unit's label equals an unused one. Other rooms' words are marked untrusted; «could not check» is
+never «nothing»."""
 
 from __future__ import annotations
 

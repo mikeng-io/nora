@@ -96,10 +96,9 @@ def _surface(registry: ToolRegistry, *, defer: bool):
 
 @pytest.mark.parametrize("defer", [False, True])
 def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
-    """`[computer] enabled = false` (the shipped default) builds the registry
-    with no runtime, and then no turn's tools, shelf, or catalogue
-    carries a computer tool: they could only answer `unavailable`. Wired, all
-    four are offered (deferred, so on the shelf and in the catalogue)."""
+    """`[computer] enabled = false` (the shipped default) wires no runtime, so no turn carries a
+    computer tool. Fully wired, `COMPUTER_TOOLS` are offered (deferred: shelf and catalogue);
+    without a browser manager the browser verbs are withheld."""
     def catalogued(surface) -> set[str]:
         # `- name — ...` for a shelved tool, `* name — ...` for a resident one.
         return {m.group(1) for line in surface.catalogue.splitlines()
@@ -130,13 +129,7 @@ def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
 
 
 def _built_tools(registry: ToolRegistry, *, dream_adaptor: str = "proactive") -> list:
-    """The DECLARED surface, which is what every caller below asks about.
-
-    `dream_adaptor` defaults to a name rather than `""` because a
-    Dreamer-only tool is not carried by a tag-path build — a declared-vs-built
-    comparison run on the tag catalog would be comparing against a deliberate
-    subset.
-    """
+    """The DECLARED surface; the default `dream_adaptor` is a name, so Dreamer-only tools count."""
     return registry.build(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), deliverer=_deliverer(),
@@ -173,10 +166,9 @@ def test_the_registry_exposes_every_declared_tool():
         "place_read",
         "place_list",
         "location_read",
-        # DEC-156: the coordinate -> street-address fetch surface. `location_read`
-        # carries no address, so this is the ONLY tool that resolves one, and
-        # R-57 screens routes against what it disclosed.
-        # DEC-155: the derived-presence history tool (where someone HAS BEEN).
+        # `location_query` reads derived location history (where someone HAS BEEN). `place_read`,
+        # not it, resolves coordinates to street addresses, and routes are screened against what
+        # that disclosed.
         "location_query",
         # the Tier 4 forecast behind location_query's own guard.
         "routine_read",
@@ -295,7 +287,7 @@ def test_budgets_match_todays_table():
         # Sized against model round trips, not against work — see
         # `NATIVE_TOOL_BUDGETS` for the per-tool reasoning.
         "member_list": 1, "member_search": 4, "member_update": 4,
-        # DEC-316: the graph surface's memory verb.
+        # the graph surface's memory verb.
         "graph_search": 8,
         "graph_read": 8,
         "graph_commit": 4,
@@ -342,26 +334,18 @@ def test_budgets_match_todays_table():
         "place_read": 4,
         # 1 like member_list: a fixed per-room list, same answer if called twice.
         "place_list": 1,
-        # 8, sized by the QUESTION, not the cost: naming a spot takes location_read ->
-        # place_read, so a two-person answer is four calls before anyone
-        # asks a follow-up. NOTE the cost — each call can
-        # still block on the DEC-67 live refresh (~8-10s), so 8 is ~80s of
-        # location_read alone against a 120s wall-clock.
-        # `[llm.budgets]` is the lever if a turn ever times out here.
+        # 8, sized by the QUESTION: naming a spot takes location_read -> place_read, so two people
+        # is four calls. Each location_read can block ~8-10s on the live refresh, ~80s for eight,
+        # against a 120s wall-clock; `[llm.budgets]` is the lever.
         "location_read": 8,
-        # 4 (DEC-155), sized like `transit_read`/
-        # `place_read`: the calls are cheap local SELECTs — no network, no
-        # live-refresh block — so the currency is the model round trip, and
-        # one question can legitimately walk day -> places in a turn.
+        # 8: cheap local SELECTs with no network, so the currency is the model round trip, and eight
+        # reads let one turn explore a day and its places.
         "location_query": 8,
         # declared like location_query (same store, same guard).
         "routine_read": 8,
-        # 4, sized on NETWORK cost like `transit_read`:
-        # one question is ONE batched Steam GetPlayerSummaries call (the
-        # room's whole id set in a single request) and/or one gateway-cache
-        # read — a second call is a second question. `cacheable=False` is
-        # load-bearing: a cached "playing" replayed later is the stale-note
-        # failure this tool exists to kill.
+        # 4, sized on NETWORK cost like `transit_read`: one question is ONE batched Steam call (the
+        # room's whole id set) and/or one gateway-cache read, so a second call is a second question.
+        # `cacheable=False` is load-bearing: a replayed "playing" is the stale note this tool kills.
         "activity_read": 4,
         # The plugin-provided activation tool (DEC-50, activating DEC-48). It is
         # in `budgets` ONLY so R-7 admits the `AgentSkills` activation call;
@@ -408,10 +392,9 @@ def test_budgets_match_todays_table():
         # 9-day forecast on a flag. 2 — one HKO round usually answers, a second
         # covers a follow-up.
         "weather_read": 2,
-        # TD open-data feed, keyless like transit — `parking_read` answers a
-        # named car park's live vacancy. 2, sized like `weather_read`: one
-        # index+vacancy round usually answers; a second covers a follow-up (a
-        # different venue name).
+        # TD open-data feed, keyless like transit; answers a named car park's live vacancy. 2, like
+        # `weather_read`: one index+vacancy round usually answers, a second covers a follow-up
+        # (a different venue name).
         "parking_read": 2,
         # `parking_search`: Google Places nearby search plus the TD
         # vacancy cross-ref per hit. 3 — one resolve (or one presence read) +
@@ -433,10 +416,9 @@ def test_budgets_match_todays_table():
 
 
 def test_math_run_is_not_terminal_and_ends_no_turn():
-    """`terminal` truncates a turn when it is wrong, and arithmetic is the
-    middle of an answer rather than the end of one — she works a total out and
-    then still has to say it. `time_shiftable` has no meaning here either way:
-    unlike `clock_read`, the answer to `1485/7` does not depend on when it is asked."""
+    """`terminal` truncates a turn when it is wrong, and arithmetic is mid-answer: she works a total
+    out and still has to say it. `time_shiftable` is meaningless here: unlike `clock_read`, `1485/7`
+    does not depend on when it is asked."""
     assert ToolRegistry().terminal_tools() == frozenset(
         {"message_send"}
     )
@@ -459,10 +441,8 @@ def test_specs_carry_the_same_budgets_as_budgets():
         # The DECLARED surface — see `_built_tools`.
         metrics=Metrics(), room=_room(), dream_adaptor="proactive",
     )
-    # Every BUILT spec's budget matches `budgets`. `budgets` is a superset:
-    # it also carries the plugin-provided `skills` budget (DEC-50), which R-7
-    # admits but `build_tool_specs` does not build — so compare against the
-    # non-plugin budgets, which are exactly the specs.
+    # Every BUILT spec's budget matches `budgets`, a superset that also carries the plugin-provided
+    # `skills` budget (admitted but not built), so compare against the non-plugin budgets.
     # No Cognitive Graph reader or active intention surface is wired here.
     non_plugin_budgets = {
         name: spec.budget for name, spec in NATIVE_TOOLS.items()
@@ -489,15 +469,9 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
         trace_attributes={},
         retry=factory.build_retry_policy(timeout_seconds=30.0),
     )
-    # The registry BUILDS exactly its native tools — `tool_names` excludes the
-    # plugin-provided `skills` (DEC-50), which this agent (no `skills_dir`) does
-    # not have. `NATIVE_TOOL_BUDGETS` is a SUPERSET now: it also carries the
-    # `skills` budget so R-7 can admit the plugin's activation tool where it is
-    # wired — but that budget is not a built tool here.
-    # And `tool_load` is declared but not handed over: `build` never
-    # defers, and the loader ships only when something is on the shelf.
-    # (this build is the Dreamer path, which the tag-only `subagent_*`, `video_create`
-    # and `member_update`, and the worker-only `checkpoint_update` never reach)
+    # The registry BUILDS exactly its native tools: `tool_names` excludes plugin-provided `skills`
+    # (no `skills_dir`); `tool_load` is offered only for a nonempty shelf and `build` never defers.
+    # The Dreamer path: tag-only and worker-only tools never reach it.
     assert set(agent.tool_names) == (
         set(ToolRegistry().tool_names())
         - {LOADER_TOOL, *SUBAGENT_TOOLS, *VIDEO_TOOLS, *WORKER_ONLY_TOOLS, "member_update"}
@@ -787,15 +761,9 @@ def test_build_includes_only_the_allowed_mcp_servers_tools():
 
 
 def test_a_budget_override_moves_exactly_the_named_tool():
-    """DEC-10 puts the number with the tool and DEC-32 allows exactly one copy
-    of it. `[llm.budgets]` does not break that: the table still states every
-    default beside the tool it belongs to, config states a delta, and
-    `budgets()` is still the single place anything resolves one.
-
-    The alternative that was asked for first — putting `reply_send` alone into
-    config.toml — WOULD have broken it: fifteen budgets in code and one in
-    config is the split those decisions exist to prevent, and the prose in the
-    schema ("up to six") would have gone on lying while the number moved."""
+    """The number lives with the tool: `[llm.budgets]` states a delta and `budgets()` resolves
+    it, so the advertised cap derives from the resolved value and an override cannot leave the
+    schema's guidance stale."""
     default = ToolRegistry().budgets()
     overridden = ToolRegistry(budget_overrides={"message_send": 9}).budgets()
 
@@ -878,20 +846,16 @@ READ_ONLY = frozenset({"document_list",
     # agent and nothing else — no store, no room, nothing outside the turn.
     "tool_load",
     "clock_read", "math_run", "transit_read", "route_search", "location_read", "place_read",
-    # DEC-156: a pure coordinate -> address lookup, no writes anywhere.
-    # DEC-155: `location_query` reads the derived substrate — a read everywhere
-    # (SELECT-only store reads, no writes), Dreamer-ELIGIBLE but NOT granted
-    # a read verb that forgets the flag turns the classification
-    # test red by name, so it is pinned here like every other read.
+    # `location_query` reads only the derived store (SELECT-only): a read everywhere,
+    # Dreamer-ELIGIBLE but not granted; `place_read` above resolves coordinates without writing. A
+    # read verb missing the flag turns the classification test red by name.
     "location_query",
     # `routine_read` reads the same substrate through the same
     # guard; a read everywhere, room-roster-scoped, not granted to a Dreamer.
     "routine_read",
-    # `activity_read` is a pure read at every layer —
-    # one batched Steam GetPlayerSummaries call and the Discord gateway's
-    # voice cache, no writes anywhere. Dreamer-ELIGIBLE (the proactive
-    # decide turn holds it) but NOT in
-    # `UNIT_SAFE_TOOLS`: it is room-roster-scoped, same as location_query.
+    # `activity_read` is a pure read at every layer (one batched Steam call and the Discord
+    # gateway's voice cache, no writes). Dreamer-ELIGIBLE (the proactive decide turn holds it) but
+    # NOT in `UNIT_SAFE_TOOLS`: it is room-roster-scoped, same as location_query.
     "activity_read",
     # the room tools read policy, health, rosters
     # and stored messages, and write nothing.

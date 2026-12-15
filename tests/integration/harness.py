@@ -305,34 +305,10 @@ async def build_handler(
     participation_rooms: tuple[str, ...] = ("g1",),
     room_commands=None,
 ) -> Harness:
-    """Assemble real pipelines wired to a tmp db + a tmp COPY of the real doctrine dir +
-    fakes.
+    """Assemble real pipelines wired to a tmp db, a tmp COPY of the real doctrine dir and fakes.
 
-    `register`, if given, is called with the finished `Harness` before it's returned,
-    and is threaded onto the `Harness` itself so `simulate_restart` can call it again
-    for the replacement. The caller (a `harness`/`harness_factory` fixture) passes its
-    own bookkeeping list's `.append` here so every `Harness` reachable from a test —
-    including one built by a chain of restarts — gets torn down at fixture teardown.
-
-    `script` is either a `FakeAgentRunner` instance, a list of `ScriptedTurn`s
-    (wrapped into a `FakeAgentRunner` for you), or `None` (wrapped into an empty,
-    zero-turn `FakeAgentRunner`). `EngagementPipeline` always gets a non-`None`
-    `runner` from this factory, so `nora.app.agent_runner.LiveAgentRunner`'s real,
-    live-network branch is unreachable from this test suite by construction (a
-    dedicated `@pytest.mark.network` smoke test covers that branch).
-
-    `tool_registry` is threaded straight to `build_offline_pipeline`, which
-    otherwise builds a bare `ToolRegistry()` (every tool inert/`unavailable`).
-    A scenario that needs a tool to answer `ok` — the version tool needs a
-    `VersionManifest` pointed at a real stamp — passes one wired with the
-    collaborator it cares about, and everything else stays inert.
-
-    `fault` injects exactly one dependency failure (R-5's silent-failure
-    matrix) into an otherwise-normal build; `fault=None` (the default) leaves every
-    other caller's behavior unchanged.
-
-    `participation_script` builds a FirePath that tests drive directly.
-    """
+    `register`, if given, gets each finished `Harness` for teardown. `script` is a fake runner or
+    `ScriptedTurn`s; `None` becomes an empty fake, so `LiveAgentRunner` is unreachable."""
     identity_toml = identity_toml or _DEFAULT_IDENTITY_TOML
     persons_path = tmp_path / "identity.toml"
     persons_path.write_text(identity_toml)

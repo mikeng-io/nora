@@ -1,10 +1,8 @@
 """Test-side builders for generated fixtures.
 
-`nora.config`'s tree is pydantic (frozen `BaseModel`s), not dataclasses. Every
-direct use of `model_copy` or a `nora.config` constructor in the suite is a site
-that would break on a future config change; concentrating them here means that
-change edits this file, not ten others. Nothing outside this module may
-construct or copy a config object.
+`nora.config`'s tree is pydantic (frozen `BaseModel`s), so every direct `model_copy` or constructor
+use in the suite would break on a config change; they live here so that edits this file, not ten
+others. Nothing outside this module may construct or copy a config object.
 """
 
 from __future__ import annotations

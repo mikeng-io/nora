@@ -1,19 +1,9 @@
-"""DEC-193: her canonical self picture resolves as a reference in ANY room.
+"""Her canonical self picture resolves as a reference in ANY room.
 
-The custody rule `image_create` enforces (R-21/DEC-24) is that a reference
-code resolves to bytes Nora already holds, from THIS conversation's own media
-window, and nothing else. DEC-193 carves exactly one exception: the media row
-whose `provenance.role` is exactly `"self"`, matched on its FULL sha256, and
-only when the conversation itself has no match (conversation first). Everything
-here is a negative of that exception as much as its positive: a different role,
-a short handle, a URL and a missing store all stay refused.
-
-Exercised through `build_tool_specs`, the same wiring the tag path uses, with a
-generator fake that calls the resolver the way the real adapter does
-(`nora.infra.image_gen.xai_adapter`: every reference must resolve or the whole
-edit is `nothing_found`, and the provider is never reached). Invalid references
-must be refused before the tool calls even the generator adapter.
-"""
+The `image_create` custody rule is that a reference code resolves only to bytes Nora already holds
+from THIS conversation's media window. The one exception is the media row whose `provenance.role` is
+exactly `"self"`, matched on its FULL sha256 and only when the conversation has no match. Other
+roles, short handles, URLs and a missing store all stay refused, before the generator is reached."""
 
 from __future__ import annotations
 

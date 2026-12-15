@@ -28,26 +28,13 @@ AUTHORED = (
     "identity", "belonging", "voice", "conduct", "pictures", "constraints", "room-constraints",
 )
 
-# Every audience of HERS, and exactly what the ASSEMBLY must resolve to.
-#
-# Not a restatement of `test_doctrine_content.EXPECTED`'s `applies_to` column.
-# That one reads the FILES and pins what each one declares; this reads the
-# assembled prompt and pins what a turn actually receives. The two can disagree
-# — a routing change in `DoctrineStore.get`, an `always`, a duplicate `name`
-# losing a file to the dedupe — and when they do, this is the side that says
-# what the model was handed.
-#
-# Exact equality catches both lost audiences and accidental additions.
-#
-# Deleting `proactive` from identity/voice/conduct/constraints would leave that
-# audience resolving to almost nothing — no identity, no voice, no
-# constraints, on a path that speaks UNCALLED — and deleting `tag` from
-# identity/voice/constraints would gut her primary path. Per-audience routing
-# tests alone would not notice either.
-#
-# `tag` and `proactive` assemble to byte-identical text today, so these are
-# four parameters over three distinct assemblies — not four independent checks.
-# They stay separate so a divergence between them is caught per audience.
+# Every audience of HERS and exactly what the ASSEMBLY resolves to. This pins what a turn actually
+# receives, not what each FILE declares: a `DoctrineStore.get` routing change, an `always` or a
+# deduped `name` can silently change it.
+
+# Exact equality catches lost audiences and accidental additions: dropping `proactive` from a core
+# section strips an uncalled turn of its safeguards, unnoticed by per-audience routing tests. `tag`
+# and `proactive` assemble byte-identically, so three assemblies stay separate.
 HER_AUDIENCES: dict[str, tuple[str, ...]] = {
     "tag": (*AUTHORED, "engagement"),
     "heartbeat": AUTHORED,

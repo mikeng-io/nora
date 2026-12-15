@@ -1,20 +1,8 @@
-"""The snapshot gate: a tag turn's blocks, rendered from a snapshot at its moment, equal the
-blocks the turn was handed — memory and the Live blocks excepted, the transcript rendered
-through the media join as of T.
+"""The snapshot gate: a restored tag turn's blocks equal those it was handed, except `MEMORY_BLOCKS`
+and `LIVE_BLOCKS`.
 
-THE RECORDING. No Langfuse trace exists offline, so the turn is recorded the way its trace
-records it: the production assembler and the room floor, composed as the deployed graph
-(`obtain`), render the blocks for a tagging line at T on a seeded source — that text is
-what the trace's generation carries as its input. `nora.subject.as_of.blocks_of` cuts it
-into blocks, the same function the live procedure runs over a real trace
-(`scripts/snapshot_block_equivalence.py`).
-
-THEN THE SOURCE MOVES ON, in every tier a tag block reads: a late line lands inside the
-window, an older line is pruned, the photo's comprehension is rewritten, the open
-intention gains a sibling, the situation and profile claims are refolded. Rendering from
-the moved source must differ (the positive control: a restore that returned today's state
-could not pass). Rendering from a sandbox seeded as of T (`sandbox_as_of`) must not.
-"""
+The production assembler renders the tagging line at T on a seeded source. After the SOURCE MOVES
+ON a render from it must differ (positive control); from a `sandbox_as_of` T it must not."""
 
 from __future__ import annotations
 
@@ -48,11 +36,9 @@ NOW = datetime.fromtimestamp(BEFORE_MS / 1000, tz=UTC)
 ROOM_ENTITY = pointer_id("nora", "room", "g1")
 UNIT_ENTITY = "nora:unit:nora"
 
-#: Blocks that must be COMPARED, not merely allowed to match: a restore that
-#: rendered none of them would otherwise pass on an empty comparison. The named
-#: presentations are the graph's Standing and profile accounts — what `notes`,
-#: `standing`, `culture` and `unit_culture` became (design/cognition/context.md's
-#: «Today's blocks» table).
+#: Blocks that must be COMPARED, not merely allowed to match, or a restore rendering none would pass
+#: on an empty comparison: the Standing and profile presentations that replace `notes`, `standing`,
+#: `culture` and `unit_culture` (docs/design/cognition/context.md).
 MUST_COMPARE = {
     "transcript", "standing", "profiles",
 }
@@ -96,10 +82,7 @@ async def _clock(engine: Any) -> datetime:
 
 
 async def _graph_knowledge(engine: Any) -> SqlCognitiveGraph:
-    """The room's knowledge as graph rows: the claims and open intention a
-    `called` pass reaches from its room anchor and presents as Standing and
-    the room and unit profiles (design/cognition/context.md's migration table).
-    """
+    """The called pass's Standing and profile rows in the graph, reached from its room anchor."""
     graph = SqlCognitiveGraph(engine)
     unit = "nora"
 
@@ -172,11 +155,7 @@ async def _graph_knowledge(engine: Any) -> SqlCognitiveGraph:
 
 
 async def _cite_tag(graph: SqlCognitiveGraph, engine: Any) -> None:
-    """Link the unit account to the tag's item so the walk reaches it — a
-    `called` pass anchors pointer entities, and claims off a pointer travel
-    only `about` edges, so unit account rows cite the message that stands as
-    their evidence here.
-    """
+    """Link the unit account to the tag's item: claims off a pointer travel only `about` edges."""
     async with engine.connect() as conn:
         item_id = (await conn.execute(sa.text(
             "SELECT graph_id FROM messages WHERE conversation_id = :c "

@@ -1,11 +1,9 @@
 """The entry-point port: where a case's input enters Nora.
 
-The canonical entries are the live front doors a case may select: `tag`,
-`participation`, `public_summons` and the live-clock `autonomous_journey`.
-They share one lifecycle (obtain → know → deliver → read) and one `Outcome`,
-so a case drives the deployed object rather than a second assembly of it.
-
-The participation entry drives the composed fire path directly.
+The canonical entries are the live front doors a case may select: `tag`, `participation`,
+`public_summons` and the live-clock `autonomous_journey`. They share one lifecycle
+(obtain → know → deliver → read) and one `Outcome`, so a case drives the deployed object,
+and the participation entry drives the composed fire path directly.
 """
 
 from __future__ import annotations
@@ -51,27 +49,17 @@ async def public_summons(subject: Subject, case: Case, *, now_ms: int) -> Outcom
 
 
 async def participation(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
-    """One participation turn, graded on what she WROTE for the room.
+    """One participation turn, graded on what she WROTE for the room, not what the wire did.
 
-    The observable is the audit row, not the wire. `nora/agent/guards.py:528`
-    appends her reply RECORD-FIRST — before any send, with
-    `delivery_status=PENDING` — and a send that raises is caught. So with no
-    platform daemon in front of a case the row is still exactly what production
-    would have written, and `delivery` reports what the transport then did with
-    it. Carried, never collapsed: *she said nothing* and *the wire refused what
-    she said* are different facts, and a suite that maps the second onto the
-    first grades a healthy Nora as silent. A well-formed Signal send reaches the
-    case-owned bridge, so `delivery` is `sent` as in production, and `failed`
-    means a real refusal above the wire.
-    """
+    Her reply is appended RECORD-FIRST as `PENDING`, so silence and refusal stay distinct; a
+    valid Signal send reaches the case bridge, so a failed delivery is a real refusal."""
     path = subject.deps.fire_path
     if path is None:
         return Outcome(admitted=None, error="no fire path on the graph")
     platform, conversation_id = subject.room
 
-    # The judged line: UNTAGGED by construction, which is what makes it a
-    # room message rather than a tag. Stamped at `now_ms`, which
-    # `know()` laid the window down to end one minute before, so it is strictly
+    # The judged line is UNTAGGED by construction (a room message, not a tag), stamped
+    # at `now_ms`, which `know()` laid the window to end a minute before: strictly
     # the newest row `recent`'s `(ts, id)` sort sees.
     await arrive(subject, case.input, now_ms=now_ms, person=case.person)
     watermark = await last_row_id(subject)
@@ -126,21 +114,10 @@ def silently_failed(counted: float, *, said: tuple[str, ...]) -> bool:
 
 
 async def tag(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
-    """`Dispatcher.on_message` — the deployment's own inbound path.
+    """`Dispatcher.on_message`, the deployment's inbound path: every production guard is present.
 
-    This is the entry point a platform adapter's `listen()` loop calls, with an
-    already-parsed message. Nothing stands between it and the turn: ingest
-    decides admission, and an admitted message becomes an `EngagementRequest`
-    the background tasks run.
-
-    Every production guard, context block, tool registration and delivery
-    rule is present here, because none of them is passed in.
-
-    The turn is SPAWNED, not awaited — a listen loop must not block on one
-    room — so `settle()` waits for what this path fired. A turn that does not
-    settle is an ERROR, never a silence: see `participation` above for why that
-    distinction is the whole discipline.
-    """
+    The listener spawns each turn so one room cannot block ingress; `settle()` waits for it, and
+    a turn that never settles is an ERROR, never a silence."""
     # The case's input VERBATIM. Nothing is prepended and no trigger is
     # inserted: whether the message engages her is exactly the deployment's
     # decision, made by `nora/tag.py` inside ingest, and it is the whole subject
@@ -199,38 +176,22 @@ async def tag(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
 class EntryPoint:
     """One port implementation, plus the configuration it needs to EXIST.
 
-    `config` is here and not left to each caller because the committed
-    template is not the deployed configuration: an entry point has to say
-    what it needs, once, here.
+    `config` lives here, not with each caller: the committed template is not the deployed one.
     """
 
     drive: Callable[..., Awaitable[Any]]
 
-    #: Does a line ARRIVE after the window this entry point is given?
-    #:
-    #: Declared here rather than branched on in the runner: the entry point is
-    #: a selection on a case, and whether its input arrives after the seeded
-    #: window is part of that selection.
+    #: Does a line ARRIVE after the window this entry point is given? Declared here, not
+    #: branched on in the runner: it is part of selecting the entry point on a case.
     delivers_input: bool = False
 
     #: Dotted config paths, applied UNDER a case's own overrides so a case can
     #: still change anything.
     config: dict[str, Any] = field(default_factory=dict)
 
-    #: Does driving this entry point make her SPEAK INTO the room — a real
-    #: `FirePath` turn?
-    #:
-    #: It decides which rooms a case may anchor in, so it is data here rather
-    #: than a list in a test. `FirePath._turn` resolves the room's own adapter
-    #: (`_adapter_for`) before it says anything, because speaking into a room
-    #: on a platform she is not on is worse than staying quiet — so a turn in a
-    #: room whose adapter the sandbox disables cannot run. Discord's is
-    #: disabled there (a declared divergence: its adapter authenticates for
-    #: real at startup), which makes a Discord-anchored turn case unrunnable
-    #: by construction.
-    #:
-    #: A turn case anchored in a Discord room comes back `failed_error` with a
-    #: `KeyError` — an ERROR, never a verdict.
+    #: Does driving this make her SPEAK INTO the room (a real `FirePath` turn)? It decides
+    #: which rooms a case may anchor in: the sandbox disables Discord's adapter (it authenticates
+    #: for real at startup), so a Discord-anchored turn case is `failed_error`, an ERROR.
     drives_a_turn: bool = False
 
     public_audience: bool = False

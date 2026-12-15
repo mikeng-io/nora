@@ -1,25 +1,9 @@
 """Every renderer that puts a row on a LINE collapses that row to one line.
 
-`one_line` (`nora.domain.prompt`) is applied by each renderer that joins rows
-with `"\\n"` and renders each as `<something>: <body>`: the tag and fire prefill,
-the debrief fold, the note curator's evidence and own-sends, the note-candidate
-index, the proactive standing listing, the shadow mirror post. A row body that
-keeps a newline can forge a further line of the block, and `escape` does not
-help: it is blind to the line axis.
-
-The property asserted is that no renderer is FORGOTTEN, not what one renderer
-does with a particular row, so this is a STATIC read of the source. Each
-renderer's behaviour is pinned by its own unit test (`tests/test_prefill.py`,
-`tests/unit/test_relevance_gate.py`, `tests/infra/test_graph_debrief.py`,
-`tests/unit/test_prompt_one_line.py`); this is the brake on the NEXT one. It
-has the same shape as `test_media_join_reaches_every_transcript.py`.
-
-The gate is inverted. The renderers are DISCOVERED from the source and the
-exemptions are the hand-written half, so a new renderer appears in the
-discovered set and has to be classified: collapsed, or exempted here with a
-sentence. Listing the renderers instead would catch a rename and miss one that
-was never listed at all.
-"""
+`one_line` is applied by each renderer joining rows with `"\\n"` as `<something>: <body>` (prefill,
+fold, curator, index, listing, mirror): a body that keeps a newline can forge a further line, and
+`escape` is blind to the line axis. The property is that no renderer is FORGOTTEN, so this is a
+STATIC read: renderers are DISCOVERED and each is collapsed or exempted with a sentence."""
 
 from __future__ import annotations
 

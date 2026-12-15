@@ -656,10 +656,8 @@ def test_pointer_ids_are_unique_across_kinds() -> None:
 
 
 async def test_a_shown_author_grounds_without_source_scope(graph: MemoryGraph) -> None:
-    """A unit-wide room's cited sources are scoped to no one, so a shown
-    author's pointer cannot come from `Source.identities`: `shown_identities`
-    grounds it the way a cited privacy person would — and the relation's
-    persons stay the cited sources' empty union."""
+    """A unit-wide room's cited sources are scoped to no one, so a shown author's pointer comes
+    from `shown_identities` while the relation's persons stay the cited sources' empty union."""
     public = replace(SOURCE, identities=())
     work = Entity("w1", "work", "u1", "Generated Work")
     relation = Relation(

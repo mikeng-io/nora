@@ -32,10 +32,9 @@ import { MAIN_NAV, NORA_NAV } from "./nav";
 import { NavIcon } from "./nav-icon";
 import { LANGS, useLanguageSwitch, useSignOut } from "./account";
 
-// One search for the whole portal: pages, people, her
-// doctrine and her tools. ⌘K or / opens it anywhere; "g" then a letter
-// jumps straight to a page (g t today, g m map, g p people,
-// g n Nora).
+// One search for the whole portal: pages, people, her doctrine and tools. ⌘K or
+// / opens it anywhere; "g" then a letter jumps to a page (g t today, g m map,
+// g p people, g n Nora).
 const Ctx = createContext<{ open: () => void }>({ open: () => {} });
 export const useCommandPalette = () => useContext(Ctx);
 

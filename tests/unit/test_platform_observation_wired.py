@@ -1,16 +1,9 @@
-"""The platform-observation wired acceptance paths (docs/design/platform/observations.md
-04/05's completion): not the helpers — the REAL surfaces a turn runs.
+"""The platform-observation acceptance paths: turn assembly and bridge refusal on REAL surfaces.
 
-Each test drives a real owner: `TranscriptInjection.assemble` for the
-transcript/Standing reads, `build_tools`-built tools for `record_query`,
-`poll_list`/`poll_read` and `transcript_read`, `build_grounder` under a REAL
-`CognitionSessionRunner` + `WakeEvaluator` for session assembly and
-consumption, and `observation_from_dict` for the wire contract the bridge
-lanes refuse on. The observation Record is `FakeObservationStore`, bound to
-its SQL twin by `tests/contract/test_observation_store_contract.py`.
-
-Generated rooms, people and object refs; nothing here is a real room's row.
-"""
+Each test drives a real owner of the native observation contract (`TranscriptInjection.assemble`,
+`build_tools` tools, `build_grounder` under a REAL `CognitionSessionRunner` + `WakeEvaluator`,
+`observation_from_dict` on the wire). `FakeObservationStore` is bound to its SQL twin by a
+contract suite. Rooms, people and refs are generated."""
 
 from __future__ import annotations
 
