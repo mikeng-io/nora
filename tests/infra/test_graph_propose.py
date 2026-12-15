@@ -328,3 +328,130 @@ async def test_wake_links_a_non_message_and_an_exchange_to_an_evidenced_entity(s
             EDGE.c.dst_id == entity["id"],
         )))
     assert {"generated-play-item", exchange, claim["id"]} <= linked
+
+
+@pytest.mark.parametrize("mode", ["live", "replay_semantic_clock", "replay_wall_clock"])
+async def test_wake_links_a_new_claim_in_rests_on_in_the_same_pass(scenario, mode):
+    import json
+    from datetime import timedelta
+
+    from nora.infra.sql.engine import bind_sql_clock
+    from nora.memory import WakeClaim, WakeClosed
+    from nora.testing.scripted_agent import ScriptedTurn
+    from tests.fixtures.dreamer_calls import _tool_results
+    from tests.infra.test_graph_debrief import opening
+    from tests.infra.test_pass_anchors import pointers
+    from tests.infra.test_wake_claims import GROUP
+    from tests.infra.test_wake_runner import WakeModel, _stored_message, observation, runner
+
+    replaying = mode != "live"
+    claimed = NOW if replaying else await scenario.now()
+    item_at = claimed - timedelta(minutes=1)
+    clock_at = claimed
+    if mode == "replay_semantic_clock":
+        bind_sql_clock(scenario.engine, lambda: clock_at)
+    await pointers(scenario)
+    await _stored_message(scenario, "observed-source", "I prefer copper lanterns.", at=item_at)
+
+    shown_after_propose: set[str] = set()
+    resolved_neighbourhood: set[str] = set()
+
+    class _ProposeThenCommit(WakeModel):
+        def __init__(self):
+            super().__init__([ScriptedTurn(tool_calls=[
+                ("graph_propose", {"operations": [claim_payload(
+                    part="trait", content="The reader prefers copper lanterns.",
+                    about=[about("person-here")],
+                )]}),
+                ("graph_commit", {}),
+            ])])
+
+        async def stream(self, *args, **kwargs):
+            nonlocal clock_at
+            if self.turn == 0 and mode == "replay_semantic_clock":
+                # Simulate wall time advancing under a moving semantic clock before the tool call.
+                clock_at = claimed + timedelta(seconds=5)
+            if self.turn == 1:
+                shown_after_propose.update(pass_shown() or ())
+                messages = kwargs.get("messages") or args[0]
+                payload = next(b["toolResult"] for m in messages for b in m["content"]
+                               if "toolResult" in b)["content"][0]
+                proposed = payload["json"] if "json" in payload else json.loads(payload["text"])
+                op = proposed["operations"][0]
+                resolved_neighbourhood.update(
+                    resolve_graph_handle(key) for _, key in op["neighbourhood"]["keys"]
+                )
+                self._inputs[1] = json.dumps({"operations": [opening(
+                    content="Ask whether to reserve the copper lantern.",
+                    owed_to=PERSON, rests_on=[op["id"]], citations=["observed-source"],
+                )]})
+            async for event in super().stream(*args, **kwargs):
+                yield event
+
+    model = _ProposeThenCommit()
+    wake = WakeClaim(
+        GROUP, (replace(observation("observed-source"), eligible_at=item_at),),
+        claimed, f"wake-link-{mode}",
+    )
+    assert isinstance(await runner(scenario, model, replaying=replaying).run(wake), WakeClosed)
+
+    results = []
+    for raw in _tool_results(model):
+        body = raw["content"][0]
+        results.append(body["json"] if "json" in body else json.loads(body["text"]))
+    proposed, committed = results
+    assert proposed["status"] == "ok", proposed
+    claim_op = proposed["operations"][0]
+    assert claim_op["status"] == "admitted", claim_op
+    assert claim_op["neighbourhood"]["status"] == "ok", claim_op
+    assert claim_op["id"] in resolved_neighbourhood
+    assert claim_op["id"] in shown_after_propose
+
+    assert committed["status"] == "ok", committed
+    commit_op = committed["operations"][0]
+    assert commit_op["status"] == "admitted", commit_op
+    assert commit_op["neighbourhood"]["status"] == "ok", commit_op
+
+    async with scenario.engine.connect() as conn:
+        rests = (await conn.execute(sa.select(EDGE.c.src_id, EDGE.c.dst_id).where(
+            EDGE.c.type == "rests_on",
+        ))).all()
+        occurred = await conn.scalar(sa.select(CLAIM.c.occurred_at).where(
+            CLAIM.c.id == claim_op["id"],
+        ))
+    assert rests == [(commit_op["id"], claim_op["id"])]
+    if mode == "live":
+        assert occurred is None
+    else:
+        assert occurred == claimed
+
+
+async def test_wake_commit_explains_rests_on_and_refuses_item_target(scenario):
+    from tests.infra.test_graph_debrief import opening
+
+    await scenario.item("observed-source")
+    tools = {tool.tool_name: tool for tool in surface(scenario).bind(SCOPE, NOW, lambda: None)}
+    with wake_scope("observed-source"):
+        proposed = await _call(tools["graph_propose"], operations=[claim_payload()])
+        claim_op = proposed["operations"][0]
+        assert claim_op["status"] == "admitted", proposed
+        claim_handle = next(
+            handle for kind, handle in claim_op["neighbourhood"]["keys"]
+            if kind == "claim" and resolve_graph_handle(handle) == claim_op["id"]
+        )
+        refused = await _call(tools["graph_commit"], operations=[opening(
+            content="Follow up on the observed item.",
+            rests_on=["observed-source"], citations=["observed-source"],
+        )])
+        admitted = await _call(tools["graph_commit"], operations=[opening(
+            content="Follow up on the proposed claim.",
+            rests_on=[claim_handle], citations=["observed-source"],
+        )])
+    assert refused["status"] == "refused", refused
+    refusal = refused["operations"][0]
+    assert (refusal["reason"], refusal["field"]) == ("illegal_endpoints", "target")
+    note = refusal["note"]
+    assert "rests_on" in note and "claim" in note and "citations" in note
+    assert "handle" in note and "full ID" in note
+    assert admitted["status"] == "ok", admitted
+    assert admitted["operations"][0]["status"] == "admitted"

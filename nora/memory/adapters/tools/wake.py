@@ -169,11 +169,12 @@ class WakeToolSurface:
             To wait for a person, give an achieve identity_event with their identity,
             platform, room and a deadline. Name their answer as the close witness.
             Cite evidence when you move a trigger. Close and drop name the base.
+            Use rests_on for shown claims or aggregates, and citations for observed items.
             Returns `status`: ok, refused or unavailable, with a `note`.
 
             Args:
                 operations: Intention operations in order. Give identity IDs or nora for
-                    owner and owed_to. Use shown graph IDs for references.
+                    owner and owed_to. Use exact shown handles or full graph IDs for references.
             """
             return await submit_operations(
                 operations, self._admission, self._metrics, "graph_commit", _parse_wake_commit,

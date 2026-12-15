@@ -122,8 +122,7 @@ class SqlAdmissionStore:
         self, decision: Admitted, context: PassContext, stored: Stored,
         *, checked_law: tuple[LawRule, ...] | None = None,
     ) -> None:
-        clock = self._engine.get_execution_options().get("semantic_clock")
-        semantic_at = (context.clock or clock()) if clock is not None else None
+        semantic_at = _write_clock(self._engine, context)
         write_context = replace(context, clock=semantic_at) if semantic_at is not None else context
         row, edges = _serialize(decision, write_context)
         if semantic_at is not None and "ended_at" in row:
@@ -358,6 +357,14 @@ async def _dependency(
             room=row["origin_room"], revision_id=stored.id, dependents=dependents,
             occurrence=stored.id,
         ))
+
+
+def _write_clock(engine: AsyncEngine, context: PassContext) -> datetime | None:
+    clock = engine.get_execution_options().get("semantic_clock")
+    semantic_at = context.clock or (clock() if clock is not None else None)
+    if context.ceiling is not None and (semantic_at is None or semantic_at > context.ceiling):
+        return context.ceiling
+    return semantic_at
 
 
 def _stamp(context: PassContext) -> dict[str, Any]:

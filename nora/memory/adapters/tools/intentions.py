@@ -53,8 +53,9 @@ _REFUSALS = {
     "citation_outside_pass": "Use evidence from the items this pass was asked to process.",
     "missing_evidence": "Cite a source, name what this rests on, or name the parent it serves.",
     "unrooted_citation": "Cite a graph row grounded in observation or computation.",
-    "illegal_endpoints": "Use shown endpoints of permitted kinds for that relation. "
-        "For about, link the subject of the claim or intention to an entity.",
+    "illegal_endpoints": "Use shown endpoints of permitted kinds for that relation, by exact "
+        "shown handle or full ID. For about, link the subject of the claim or intention to an "
+        "entity. For rests_on, name a shown claim or aggregate; put items in citations.",
     "illegal_basis": "Use a row that supports the requested relation.",
     "unresolved_identity": "Use a known identity ID for the named field.",
     "illegal_transition": "Read the current row. Choose an operation allowed in its state "
@@ -137,11 +138,12 @@ def _make_graph_commit(deps):
         platform, room and a deadline. Name their answer as the close witness.
         For choose_moment, use a time trigger or a condition trigger with the
         act_event, identity_event or predicate form.
+        Use rests_on for shown claims or aggregates, and citations for observed items.
         Returns `status`: ok, refused or unavailable, with a `note`.
 
         Args:
             operations: Intention operations in order. Give identity IDs or nora for owner
-                and owed_to. Use graph IDs shown in this pass for references.
+                and owed_to. Use exact shown handles or full graph IDs for references.
         """
         return await submit_operations(
             operations, admission, metrics, "graph_commit", _parse_commit,
