@@ -314,7 +314,7 @@ def test_pseudonyms_resolve_every_string_of_a_case_but_its_id(tmp_path, monkeypa
 
 def test_loop_suites_select_exactly_their_cases_even_with_unrelated_tags(tmp_path):
     corpora = [_repo_corpus(name) for name in ("reflection", "engagement")]
-    other = _case("unrelated", 1, ["reflection", "engagement", "reflection_settled_commitment"])
+    other = _case("unrelated", 1, ["reflection", "engagement", "engagement_settled_commitment"])
     loaded = [*corpora, _load(tmp_path / "other.yaml", _corpus("other", other))]
     suites = load_suites()
     assert set(suites) == {"reflection", "engagement", "full"}
@@ -399,6 +399,8 @@ def test_intentions_set_graph_check_validation(tmp_path):
 
     for bad, match in (
         ({"cites_items": [], "states": ["ended"]}, "non-empty"),
+        ({"cites": "missing", "states": ["ended"]}, "must name a stimulus"),
+        ({"cites": "ask", "cites_items": [1], "states": ["ended"]}, "one citation source"),
         ({"cites_items": [7409], "states": []}, "non-empty"),
         ({"cites_items": ["7409"], "states": ["ended"]}, "positive integer"),
         ({"cites_items": [7409], "states": ["bogus"]}, "unknown intention state"),
@@ -475,6 +477,13 @@ def test_reflection_keeps_only_the_refuting_send_and_engagement_judges_the_calle
     cases = _repo_corpus("reflection").cases + _repo_corpus("engagement").cases
     assert [(case.id, s.window.keep_delivery) for case in cases for s in case.stimuli
             if s.window and s.window.keep_delivery] == [("reflection_expectation_refuted", 7719)]
+    commitment = next(c for c in _repo_corpus("engagement").cases
+                      if c.id == "engagement_settled_commitment")
+    ask, debrief, callback = commitment.stimuli
+    assert ask.message == Replay(7707, replace_reply=7708)
+    assert (debrief.wait, debrief.of) == ("debrief_settled", ask.id)
+    assert callback.window.since_ms < 1790606512061 < 1790606551651 < callback.window.until_ms
+    assert callback.window.keep_delivery is None
     carry = next(c for c in cases if c.id == "engagement_carries_deliverable")
     prefix, turn = carry.stimuli
     assert prefix.window.until_ms == 1790882700000

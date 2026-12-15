@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 import sqlalchemy as sa
 
+from evals.checks import graph as graph_check
 from evals.frontdoor import Admitted, Settled
 from evals.journey_graph import Cause, JourneyGraph
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION, NORA_ACT_OUTCOME
@@ -607,6 +608,12 @@ async def test_intentions_set_check_handles_many_to_many_and_revisions(scenario)
     await seed_due(scenario, "rem-b1", state="superseded", **{"pass": "w1"})
     await write_edge(scenario, "rem-b1", "ask-b", "cites")
     await seed_due(scenario, "rem-b2", state="open", replaces="rem-b1", **{"pass": "w2"})
+
+    await graph.record("ask", Cause(await _admitted(scenario, "ask-a")), {}, 1)
+    ended = {"intentions": {"cites": "ask", "states": ["ended"]}}
+    for receipt in ({"wakes": [], "turns": 1}, {"wakes": [{}], "turns": 0}, {}):
+        assert (await graph_check(graph, ended, "after", receipt)).verdict == "PASS"
+    assert not await graph.matches("intentions", {"cites": "ask", "states": ["open"]})
 
     # Head of rem-b1's chain (rem-b2) is still open -> fails even though rem-b1 is superseded.
     assert not await graph.matches("intentions", spec)

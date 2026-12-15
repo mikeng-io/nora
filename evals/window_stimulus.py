@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 
-from evals.case import Case, Stimulus
+from evals.case import Case, Replay, Stimulus
 from evals.frontdoor import Settled
 from evals.journey_graph import Cause, JourneyGraph
 from evals.projection_schema import EvidenceItem
@@ -21,7 +21,10 @@ from nora.domain.media import without_media_markers
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.journey import JourneyDriver
 from nora.subject.obtain import SemanticClock
-from nora.subject.window_hide import hide_clone_recorded_reminder_deliveries
+from nora.subject.window_hide import (
+    hide_clone_recorded_reminder_deliveries,
+    replace_called_exchange,
+)
 from nora.subject.window_mark import mark_window
 from nora.subject.window_run import owning_wake_passes, run_window
 
@@ -199,6 +202,22 @@ def case_window_spans(case: Case, cut: datetime) -> tuple[tuple[datetime, dateti
     return tuple(spans)
 
 
+async def prepare_called_replays(
+    database_url: str, case: Case, cut: datetime, handles: dict[str, str],
+) -> None:
+    """Give the trial bridge the same identity the recorded request mentioned."""
+    platform = case.anchor.platform
+    for stimulus in case.stimuli:
+        message = stimulus.message
+        if isinstance(message, Replay) and message.replace_reply is not None:
+            handle = await replace_called_exchange(
+                database_url, platform=platform, room=case.anchor.conversation_id,
+                cut=cut, request=message.source_id, reply=message.replace_reply,
+            )
+            if handles.setdefault(platform, handle) != handle:
+                raise EvidenceError("called replay conflicts with the trial bridge identity")
+
+
 async def hide_window_deliveries(database_url: str, case: Case, cut: datetime) -> int:
     """Hide recorded reminder deliveries for `case`'s windows and record the count."""
     spans = case_window_spans(case, cut)
@@ -277,6 +296,7 @@ async def run_window_stimulus(
         since_ms=declared["since_ms"], until_ms=declared["until_ms"],
         counts=dict(marked.counts), not_replayed=not_replayed,
     )
+    cursor = evidence.cursor()
     run = await run_window(
         driver, clock, since=since, until=until, advance=advance,
         timeout_seconds=timeout_seconds,
@@ -287,6 +307,8 @@ async def run_window_stimulus(
         "until_ms": declared["until_ms"],
         "marked": dict(marked.counts),
         "not_replayed": not_replayed,
+        "turns": sum(event["kind"] == "call_finished" and not event.get("cancelled")
+                     and not event.get("retry") for event in evidence.since(cursor)),
         "wakes": [
             {
                 "pass_id": wake.pass_id,

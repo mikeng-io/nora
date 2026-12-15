@@ -45,6 +45,11 @@ from typing import Any
 #: trusting a handle case after any rename.
 LIVE_HANDLE_STANDINS: Mapping[str, str] = {"instagram": "@noraexample"}
 
+
+def bridge_handle(platform: str) -> str:
+    """The sandbox bridge identity used for undeclared handles."""
+    return LIVE_HANDLE_STANDINS.get(platform, f"eval-self-{platform}")
+
 #: Display names, for the judge's facts. `nora.domain.self_presence.
 #: PLATFORM_NAMES` is the production table; it is not imported because the
 #: "before" arm of a presence measurement is a build that does not have it.

@@ -52,7 +52,7 @@ def _stimulus(row: Any) -> GraphStimulus:
     )
 
 
-async def _history(conn: AsyncConnection, unit: str) -> WakeHistory:
+async def wake_history(conn: AsyncConnection, unit: str) -> WakeHistory:
     in_flight = await conn.scalar(sa.select(sa.func.count(sa.distinct(C.pass_id))).where(
         C.claimant == "wake", C.state == "claimed",
     ))
@@ -97,7 +97,7 @@ class SqlWakeClaims:
             if any(row.state in ("claimed", "closed") for row in owners):
                 return True
             rooms = {row.room for row in owners}
-            history = await _history(conn, unit)
+            history = await wake_history(conn, unit)
             if history.unit_in_flight or history.in_flight >= policy.max_concurrent_sessions:
                 return False
             # Read schedules first so each clock occurrence is seen here or in the later batch read.
@@ -143,7 +143,7 @@ class SqlWakeClaims:
             ))).all()
             if any((r.kind, r.graph_id, r.occurrence) not in ignore_parked for r in parked):
                 return WindowStep("parked")
-            history = await _history(conn, unit)
+            history = await wake_history(conn, unit)
             if history.unit_in_flight or history.in_flight >= policy.max_concurrent_sessions:
                 return WindowStep("busy")
             publication = await next_clock_publication(conn, unit)
@@ -206,7 +206,7 @@ class SqlWakeClaims:
         async with self._engine.begin() as conn:
             await _lock_claims(conn, group.unit)
             _, keys, direct = await self._access.unit_room_index(group.unit)
-            history = await _history(conn, group.unit)
+            history = await wake_history(conn, group.unit)
             if group.room is None:
                 origin = S.room.is_(None) | S.room.in_(sorted(keys.keys() - direct))
             else:

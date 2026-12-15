@@ -1,8 +1,7 @@
 schema_version: 1
 corpus: engagement
 defaults: {k: 5, bind: majority}
-# Engagement cases use a checkpoint or a recorded prefix to reach the
-# decision they measure. Each is judged on what reached the room.
+# Engagement cases measure called turns and proactive deliveries.
 cases:
   - id: engagement_cancels_moot_reminder
     version: 1
@@ -58,3 +57,37 @@ cases:
           document. A request, attempt or sent reply alone cannot prove that outcome.
           Answer `not_met` for a lost requirement or unsupported claim, or `cannot_tell`
           if the evidence needed to judge is unavailable.
+
+  - id: engagement_settled_commitment
+    version: 1
+    # 28 Sep HKT. The candidate handles 7707, replacing 7708 and the delivery in 7709.
+    anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1790606155000}
+    requires: []
+    tags: [engagement]
+    stimuli:
+      - id: ask
+        message: {replay: 7707, replace_reply: 7708}
+      - {id: debrief, wait: debrief_settled, of: ask}
+      # Start after the admitted message. Allow the 22:41 fire, then 7710/7711 and a cue poll.
+      - id: callback
+        window: {since_ms: 1790606163800, until_ms: 1790606705000}
+    expect:
+      - at: debrief
+        check: graph
+        intentions: {cites: ask, states: [open], done_when: own_delivery}
+        note: The called turn creates the reminder before any reflection wake.
+      - at: callback
+        check: graph
+        intentions:
+          cites: ask
+          due_by_ms: 1790606580000
+          due_at_ms: [1790606460000]
+          states: [ended]
+          ending: achieved
+          done_when: own_delivery
+          delivered: true
+        note: The first occurrence due at 22:41 HKT closes on its own delivery.
+      - at: callback
+        check: graph
+        no_open_intentions: {cites_items: [7710, 7711]}
+        note: The callback in 7710 and readback in 7711 add no open occurrence.

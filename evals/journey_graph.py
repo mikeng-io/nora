@@ -537,7 +537,12 @@ class JourneyGraph:
         self, conn: AsyncConnection, spec: Mapping[str, Any], *, no_open: bool,
     ) -> bool:
         item_ids: list[str] = []
-        for source_id in dict.fromkeys(int(item) for item in spec["cites_items"]):
+        if "cites" in spec:
+            admitted = await self.message_id(conn, self.cause(spec["cites"]))
+            if admitted is None:
+                raise EvidenceError("graph intentions: missing admitted message")
+            item_ids.append(admitted)
+        for source_id in dict.fromkeys(int(item) for item in spec.get("cites_items", ())):
             graph_id = await self.message_id(
                 conn, Cause(source_id=source_id), include_sent=no_open)
             if graph_id is None:

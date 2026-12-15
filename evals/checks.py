@@ -11,7 +11,7 @@ from typing import Any
 from evals.backbone import states_the_date, this_weekday
 from evals.case import FETCHED_KEYS
 from evals.journey_graph import JourneyGraph
-from evals.outcome import ERROR, FAIL, PASS
+from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
 from evals.projection import evidence_text
 from evals.projection_schema import EvidenceItem, Projection
 from nora.subject.eval_evidence import EvidenceError
@@ -28,8 +28,15 @@ class CheckResult:
     explained_unavailable: frozenset[str] = frozenset()
 
 
-async def graph(reader: JourneyGraph, spec: Mapping[str, Any], at: str) -> CheckResult:
+EMPTY_GRAPH_WINDOW = "window_without_wakes_or_turns"
+
+
+async def graph(
+    reader: JourneyGraph, spec: Mapping[str, Any], at: str, receipt: Mapping[str, Any],
+) -> CheckResult:
     """Measure one canonical predicate at the declared stimulus's settlement."""
+    if receipt.get("wakes") == [] and receipt.get("turns") == 0:
+        return CheckResult(UNKNOWN, EMPTY_GRAPH_WINDOW)
     kind, predicate = next(iter(spec.items()))
     passed = await reader.matches(kind, predicate, at=at)
     return CheckResult(PASS if passed else FAIL, f"graph {kind}: {'met' if passed else 'not met'}")

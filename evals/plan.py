@@ -10,13 +10,17 @@ import os
 import subprocess
 import sys
 from collections.abc import Awaitable, Callable, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import SQLAlchemyError
 
+from evals import pseudonyms, situation
 from evals.approvals import ApprovalError
 from evals.case import Anchor, Bind, Case, Corpus, load_corpus, load_suites, select_cases
 from evals.judge_lock import JudgeLock, LockError, file_digest, load_lock, lock_hash
@@ -26,8 +30,10 @@ from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.model_gateway import ModelGateway
 from nora.subject.obtain import read_eval_model_config
+from nora.subject.sandbox import _sibling
 from nora.subject.sandbox_restore import REVOCATION_AUTHORITY_ENV, require_revocation_authority
 from nora.subject.source_cut import source_snapshot
+from nora.subject.window_run import first_chat_wake
 
 CORPORA = Path(__file__).with_name("corpora")
 REPO = CORPORA.parent.parent
@@ -357,6 +363,42 @@ def config_option(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--config", type=Path, default=Path("config.example.toml"))
 
 
+async def check_reflection_windows(case: Case, url: str, config: Any) -> None:
+    """Require a natural wake in each selected reflection window before any dispatch."""
+    anchor = case.anchor
+    since = datetime.fromtimestamp(anchor.before_ms / 1000, UTC)
+    handles = pseudonyms.resolve(case.world.handles)
+
+    def self_ids(platform: str) -> frozenset[str]:
+        return frozenset({handles.get(platform, situation.bridge_handle(platform))})
+
+    for stimulus in case.stimuli:
+        if (window := stimulus.window) is None:
+            continue
+        if window.since_ms is not None:
+            since = datetime.fromtimestamp(window.since_ms / 1000, UTC)
+        if window.until_ms is not None:
+            until = datetime.fromtimestamp(window.until_ms / 1000, UTC)
+        else:
+            assert window.duration is not None
+            until = since + window.duration
+        try:
+            first = await first_chat_wake(
+                url, platform=anchor.platform, room=pseudonyms.resolve(anchor.conversation_id),
+                since=since, until=until, config=config, self_ids=self_ids,
+            )
+        except (SQLAlchemyError, OSError):
+            raise EvidenceError("cannot read reflection inputs from saved database") from None
+        label = f"{case.id}/{stimulus.id}"
+        if first is None:
+            raise ValueError(f"{label} has no admissible wake in saved chat inputs")
+        if first > until:
+            local = first.astimezone(ZoneInfo(config.timezone))
+            raise ValueError(f"{label} ends before first wake at {local.isoformat()} "
+                             f"(until_ms must be at least {int(first.timestamp() * 1000)})")
+        since = until
+
+
 def plan_main(
     argv: Sequence[str], *, root: Path = REPO, corpora: Path = CORPORA,
     lock_path: Path | None = None,
@@ -372,6 +414,8 @@ def plan_main(
                         help="corpus directory (default: evals/corpora)")
     source_option(parser)
     config_option(parser)
+    parser.add_argument("--saved-database", metavar="NAME",
+                        help="saved database for reflection windows (default: source database)")
     parser.add_argument("--live", action="store_true", help="plan the configured model gateway")
     parser.add_argument("--max-requests", type=int)
     parser.add_argument("--max-output-tokens", type=int, default=40_000)
@@ -381,8 +425,9 @@ def plan_main(
         if args.live and args.max_requests is None:
             raise ValueError("--live requires an explicit --max-requests")
         sha = clean_head(root)
+        discovered = discover_corpus_files(args.corpora)
         planned, estimate = _selection(
-            args.selector, discover_corpus_files(args.corpora), args.exclude,
+            args.selector, discovered, args.exclude,
             root=root, subject_sha=sha,
         )
         lock = load_lock(lock_path) if lock_path is not None else load_lock()
@@ -399,7 +444,20 @@ def plan_main(
         if not args.source_url:
             raise ValueError("a source URL is required")
         authority = require_revocation_authority(args.revocation_authority_url)
-        cut = asyncio.run(read_cut(args.source_url))
+
+        async def preflight() -> SourceCut:
+            cut = await read_cut(args.source_url)
+            for selection in planned:
+                if selection.corpus != "reflection":
+                    continue
+                saved = (_sibling(args.source_url, args.saved_database)
+                         if args.saved_database else args.source_url)
+                for case in discovered[selection.corpus][0].cases:
+                    if case_version(case) in selection.cases:
+                        await check_reflection_windows(case, saved, cfg.cognition)
+            return cut
+
+        cut = asyncio.run(preflight())
         restore = (RestoreCheck(argv=args.restore_check, inputs=restore_inputs(args.restore_check))
                    if args.restore_check is not None else None)
         plan = Plan(
