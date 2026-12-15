@@ -47,9 +47,9 @@ def _tool():
 
 
 class _StubModel(Model):
-    """A model that answers like the real one, usage accounting included, so Strands' own `_reached_own_limit` decides the cap.
+    """A model that answers like the real one, usage included, so `_reached_own_limit` decides.
 
-    It must call a tool for a cap to bind: the check runs at the TOP of a cycle and a second cycle needs a `tool_use`."""
+    It must call a tool for a cap to bind: the check runs at the TOP of a cycle."""
 
     def __init__(self, *, tokens_per_call: int, tool_use_calls: int = 1) -> None:
         self._tokens = tokens_per_call
@@ -351,9 +351,9 @@ async def test_an_exhausted_loop_drafts_an_answer_from_what_it_already_had():
 async def test_the_draft_runs_with_tools_off_and_puts_the_pin_back():
     """The draft runs with tools OFF and the `tool_choice="required"` pin comes back.
 
-    The pin makes her reach for `reply_send`, but a draft wants prose and a pinned tool call has no budget.
-    Both directions are asserted: a flip that never reverses becomes load-bearing elsewhere.
-    """
+    The pin makes her reach for `reply_send`, but a draft wants prose and a pinned tool call has no
+    budget. Both directions are asserted: a flip that never reverses becomes load-bearing elsewhere.
+"""
     _stop, _text, model = await _run_recording(tokens_per_call=5_000, limits=_CUT_OFF)
     assert model.params_at_call[0]["tool_choice"] == "required"   # the loop
     assert model.params_at_call[1]["tool_choice"] == "none"       # the draft

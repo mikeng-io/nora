@@ -1,8 +1,7 @@
-"""`nora.platform.discord.mention_resolve`: the model's plaintext '@Name' becomes a real Discord `<@id>` ping, server-side.
+"""`nora.platform.discord.mention_resolve`: the model's '@Name' becomes a real Discord `<@id>` ping.
 
-The model only writes text (`reply_send` has no mention parameter, and its transcript carries no snowflake),
-so only here, against the room's live member list, can '@Miles Novak' become something Discord notifies on.
-"""
+The model only writes text (`reply_send` has no mention parameter; its transcript has no
+snowflake), so only here, against the live member list, can '@Miles Novak' become a Discord ping."""
 
 from __future__ import annotations
 

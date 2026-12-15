@@ -140,9 +140,9 @@ def _imported_dotted_modules(path: Path) -> set[str]:
 
 
 EVALS_DIR = ROOT / "evals"
-#: `subject` is the ONE way `evals/` obtains the composed graph, so no caller assembles one. THIS TEST BINDS:
-#: the import-linter contract reports KEPT while `evals/` imports a forbidden package (`allow_indirect_imports`).
-#: `domain` is allowed: framework-free types and pure functions, no collaborator or assembly seam.
+#: `subject` is the ONE way `evals/` obtains the composed graph, so no caller assembles one. THIS
+#: TEST BINDS: the import-linter contract reports KEPT while `evals/` imports a forbidden package
+#: (`allow_indirect_imports`). `domain` is allowed: framework-free, no assembly seam.
 EVALS_ALLOWED_NORA_PACKAGES = {"app", "testing", "subject", "domain"}
 
 

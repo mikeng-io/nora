@@ -324,8 +324,8 @@ def _dream_agent(*, tools=None, guard=None):
 
 
 def test_the_dream_agent_carries_no_terminal_verb():
-    """The hard line: the Dreamer may look and may not act, and every terminal verb IS an act verb (`reply_send`, `media_send`),
-    so a terminal verb would let a loop nobody waits on speak unprompted. Both halves are asserted non-empty, or the disjointness would be trivial."""
+    """The Dreamer may look and may not act, and every terminal verb IS an act verb, so one would
+    let a loop nobody waits on speak unprompted. Both sets are asserted non-empty."""
     registry = ToolRegistry()
     read_only, terminal = registry.read_only_tools(), registry.terminal_tools()
     assert read_only and terminal
@@ -606,8 +606,8 @@ async def test_invoke_catches_max_tokens_and_carries_the_partial_text():
 
 
 async def test_invoke_carries_an_empty_partial_when_only_tool_use_blocks():
-    """A cut-off THAT STRANDS RECOVERED has nothing to salvage: Strands replaces EVERY tool-use block with a fixed English notice
-    before appending the partial, so `partial_text` must be empty and the turn stays silent. The fake reproduces the POST-recovery shape (text blocks, no toolUse)."""
+    """A cut-off Strands RECOVERED has nothing to salvage: it replaces EVERY tool-use block with
+    a fixed notice, so `partial_text` is empty and the turn stays silent."""
     from strands.types.exceptions import MaxTokensReachedException
 
     from nora.domain.errors import PartialReplyError

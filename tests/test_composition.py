@@ -358,9 +358,8 @@ async def test_story_expiry_runs_on_custodys_store_once_turned_on(cfg, monkeypat
 async def test_an_enabled_instagram_gets_its_own_roster_even_while_degraded(cfg):
     """ONE ROSTER PER PLATFORM: Instagram's is built even for a DEGRADED adapter.
 
-    Without a roster `member_list` is `unavailable`, `location_read` refuses and @-mentions go out as plain
-    text. A checkpoint clears without a restart, so a roster withheld on the startup state would stay withheld; the READ fails closed instead.
-    """
+    Without a roster `member_list` is `unavailable` and `location_read` refuses; a checkpoint
+    clears without a restart, so withholding at startup would stick. The READ fails closed."""
     from nora.platform.bridge.client import BridgeRoster
     from nora.platform.instagram.roster import InstagramRoster
 
@@ -611,9 +610,9 @@ async def test_computer_refuses_to_start_without_its_token(cfg, monkeypatch, tok
 async def test_compute_enabled_without_an_adapter_boots_and_spawns_no_poller(
     cfg, monkeypatch, no_build_stamp,
 ):
-    """The outbox, poller and boot recovery are generic deferred delivery, so with `[subagent]` off a config saying
-    `[compute] enabled = true` must still BOOT and spawn no poller: with no `ComputeBackend` registered it would
-    claim `pending` rows it cannot answer. Reaches into `background._tasks`, as the heartbeat wiring test does."""
+    """The outbox, poller and boot recovery are generic deferred delivery, so with `[subagent]`
+    off a config saying `[compute] enabled = true` must still BOOT and spawn no poller: with no
+    `ComputeBackend` it would claim `pending` rows it cannot answer. Reads `background._tasks`."""
     on = override_config(cfg, {"compute.enabled": True, "heartbeat.enabled": False})
     deps = await build_dependencies(on)
     try:

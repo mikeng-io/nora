@@ -89,17 +89,17 @@ def test_after_tool_does_not_count_a_failed_call():
 
 
 def test_after_tool_does_not_count_a_call_the_guard_cancelled():
-    """A vetoed call never ran, so it consumed nothing, though Strands fires this hook for it with `exception=None`.
+    """A vetoed call never ran, so it consumed nothing, though Strands fires this hook for it.
 
-    An `exception`-only check would let a refused `reply_send("")` spend the tag's only reply, so the model's correction would be told "you already sent your reply"."""
+    A bare `exception` check would let a refused `reply_send("")` spend the tag's only reply."""
     g = _guard()
     g._after_tool(FakeAfterEvent("transcript_read", cancel_message="You already called it."))
     assert g.counts["transcript_read"] == 0
 
 
 def test_the_budget_a_vetoed_call_leaves_is_the_one_the_correction_uses():
-    """Veto, correct, succeed: `reply_send`'s budget is 1, the first call is refused (empty text) and the second must
-    still be allowed, asserted on `evaluate`, i.e. on what the model is told."""
+    """Veto, correct, succeed: `reply_send`'s budget is 1, the first call is refused (empty text)
+    and the second must still be allowed, asserted on `evaluate`, i.e. on what the model is told."""
     g = _guard()
     assert g.evaluate("message_send", {"text": ""}) is not None          # R-4
     g._after_tool(FakeAfterEvent("message_send", cancel_message="Your reply text is empty."))

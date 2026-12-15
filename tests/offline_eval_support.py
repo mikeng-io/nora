@@ -57,9 +57,9 @@ from nora.testing import (
     transcript_rows,
 )
 
-#: The single person the eval harness identity (`_IDENTITY_TOML`) maps: the `+852111` sender resolves to this person_id,
-#: the REAL production id so `--seed-production` reads the actual card. The eval `Circle`'s roster is exactly this, so the
-#: harness room is a verified subset and the location disclosure gate PERMITS `location_read`/`place_list`.
+#: The one person `_IDENTITY_TOML` maps: the `+852111` sender resolves to this REAL production id,
+#: so `--seed-production` reads its card. The eval `Circle`'s roster is exactly this, so the room is
+#: a verified subset and the disclosure gate PERMITS `location_read`/`place_list`.
 _EVAL_PERSON_ID = "miles_novak"
 
 #: The unit `nora.policy.permissive_policy()` resolves EVERY conversation
@@ -242,10 +242,10 @@ def build_live_participation_runner(
     cfg: Config, *, effort: str | None = None, model: str | None = None,
     skills_dir: str | Path | None = None,
 ) -> LiveAgentRunner:
-    """The participation occasion's live runner, mirroring `composition.build_dependencies`'s `participation_runner` tail.
+    """The participation occasion's live runner, mirroring `composition.build_dependencies`.
 
-    `tool_choice=AFTER_SPEAKING` ("auto"), not the tag tier's `FIRST_CALL` pin, since a determination must be able to end in SILENCE.
-    `model` overrides `cfg.llm.model`: `evals.run --model` was once silently ignored, mislabelling every act number."""
+    `tool_choice=AFTER_SPEAKING` ("auto"), not the tag tier's `FIRST_CALL` pin: a determination
+    must be able to end in SILENCE. `model` overrides `cfg.llm.model` (`evals.run --model`)."""
     api_key = os.environ.get(cfg.llm.api_key_env, "")
     if not api_key:
         raise ValueError(
@@ -279,10 +279,10 @@ def build_eval_tool_registry(
     clock: Any | None = None,
     observations: Any | None = None,
 ) -> ToolRegistry:
-    """A `ToolRegistry` wired with the canned eval backends (`BACKED_TOOLS`), so the live routing gate is not confounded by fallback-on-failure.
+    """A `ToolRegistry` with the canned eval backends (`BACKED_TOOLS`), so no fallback noise.
 
-    The presence tools clear the subset gate since the eval `Circle`'s roster is the one eval person; `notes` is the harness's note store
-    (without one `note_read`/`note_search` answer `unavailable`); `route_search`/`transit_read` are `cast` because the registry types the concrete clients."""
+    Presence tools clear the subset gate because the eval roster is the one eval person; without
+    the harness's `notes` store `note_read`/`note_search` answer `unavailable`."""
     extra: dict[str, Any] = {}
     if clock is not None:
         extra["clock"] = clock
@@ -305,8 +305,8 @@ def build_eval_tool_registry(
 class ProductionSeed:
     """Read-only production-context snapshot an eval can start from.
 
-    `run_case(..., live=True, seed=...)` injects REAL production context (transcript rows, `standing`, `notes` under `_EVAL_UNIT`, which
-    `permissive_policy()` resolves every room to) into the fake stores, so every write lands in the fakes and a run is reproducible."""
+    `run_case(..., live=True, seed=...)` injects REAL production context (transcript, `standing`,
+    `notes` under `_EVAL_UNIT`) into the fake stores, so writes stay in the fakes."""
 
     recents: tuple[TranscriptRow, ...] = ()
     standing: Standing | None = None
@@ -316,10 +316,10 @@ class ProductionSeed:
 async def build_production_seed(
     cfg: Config, *, recents_limit: int = 12,
 ) -> ProductionSeed:
-    """Read a production-shaped context snapshot (transcript, standing, notes) from the REAL stores, read-only.
+    """Read a production-shaped snapshot (transcript, standing, notes) from the REAL stores.
 
-    The one place the eval path touches live stores; it is injected into the FAKE stores, so no run writes to the live database.
-    Transcript rows come newest-first from EVERY conversation, remapped to the eval room; a missing deployment env raises."""
+    The one place the eval path reads live stores (read-only), injected into FAKE stores. Rows
+    come from EVERY conversation, remapped to the eval room; a missing env raises."""
 
     database_url = os.environ.get(cfg.store.database_url_env, "")
     if not database_url:
@@ -432,10 +432,10 @@ def _seed_id(n: int, kind: str) -> str:
 
 
 def seed_from_dict(raw: dict[str, Any], *, now_ms: int | None = None) -> ProductionSeed:
-    """Build a `ProductionSeed` from a case file's `seed:` mapping (`evals/corpora/participation.yaml`).
+    """Build a `ProductionSeed` from a case file's `seed:` mapping.
 
-    EVERYTHING is keyed to `_EVAL_UNIT` ("nora"): the note tier is unit-keyed, so a seed row keyed elsewhere silently vanishes.
-    `now_ms` must be a REAL recent instant (seeded timestamps render as ages); `run_case` passes the SAME one it stamps the judged line with."""
+    EVERYTHING is keyed to `_EVAL_UNIT`: a row keyed elsewhere vanishes from the unit-keyed note
+    tier. `now_ms` must be a recent instant (it renders as ages), the one `run_case` stamps."""
     if now_ms is None:
         now_ms = int(datetime.now(UTC).timestamp() * 1000)
     recents: list[TranscriptRow] = []

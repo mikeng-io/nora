@@ -102,7 +102,7 @@ async def test_one_frozenset_per_member_holding_the_snowflake(api):
 async def test_a_forbidden_read_names_the_missing_intent_in_the_log(api, caplog):
     """403: the GUILD_MEMBERS privileged intent is off, and the log names it.
 
-    An empty roster there would blind every room-scoped tool; the runbook greps this exact line, so the string is a contract."""
+    An empty roster would blind every room-scoped tool; the runbook greps this exact line."""
     api.state["status"] = 403
 
     with caplog.at_level(logging.ERROR, logger="nora.discord.roster"):

@@ -60,10 +60,10 @@ async def test_canned_place_and_transit_answer_ok():
 
 
 async def test_presence_subset_gate_discloses_the_saved_place():
-    """The eval room ({miles}) is a subset of the eval circle ({miles}), so `resolvable_places` PERMITS the canned «返工» place.
+    """The eval room is a subset of the eval circle: `resolvable_places` PERMITS «返工».
 
-    If the roster/circle subset breaks this returns empty and reddens, rather than silently
-    degrading `place_list` to unavailable and making the gate's 'hard' promotion a lie."""
+    If the subset breaks this returns empty and reddens, not a silent `unavailable` that makes
+    the gate's 'hard' promotion a lie."""
     persons = _persons()
     room = Room(
         platform="signal", conversation_id="g1",

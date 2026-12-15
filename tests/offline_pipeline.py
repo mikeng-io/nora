@@ -1,9 +1,8 @@
 """Pipeline wiring shared by every offline (no real platform/network) composition root.
 
 The integration harness and the offline eval harness both assemble a real `IngestPipeline` +
-`EngagementPipeline` glued by a real `Dispatcher`, so neither needs a second copy. It builds NO collaborator
-(adapter, `AgentRunner`, `RecordStore`): the caller supplies them, which keeps this module free of network concern.
-"""
+`EngagementPipeline` glued by a real `Dispatcher`, so neither needs a second copy. It builds NO
+collaborator (adapter, `AgentRunner`, `RecordStore`), which keeps it free of network concern."""
 
 from __future__ import annotations
 
@@ -86,9 +85,9 @@ def build_offline_pipeline(
     policy: Any = TriggerTextPolicy(cfg.engagement.trigger.text)
     if extra_engage_policies:
         policy = CompositePolicy((policy, *extra_engage_policies))
-    # `<presence>`: the production reader over this harness's policy and adapters, so an eval prompt carries
-    # the block a production turn does (the network, room table, fake adapters' health, and the handles
-    # `config.evaluation.toml` declares).
+    # `<presence>`: the production reader over this harness's policy and adapters, so an eval prompt
+    # carries the block a production turn does (the network, room table, fake adapters' health, and
+    # the handles `config.evaluation.toml` declares).
     presence_reader = PresenceReader(
         policy=room_allowlist(), adapters=adapters,
         handles=cfg.agent.handles,
@@ -117,9 +116,9 @@ def build_offline_pipeline(
         documents=None,
         # `<subagents>` — `None`: no job store here, and `[subagent]` ships off.
         subagents=None,
-        # `<recalled>`, the pre-fetch, is `None`: no memory index here (the live subject builds the real one).
-        # The typed platform-observation Record (transcript source events, folded object heads) is `None`
-        # too, the honest shape for an eval without the store; a case passes its own `FakeObservationStore`.
+        # `<recalled>`, the pre-fetch, is `None`: no memory index here (the live subject builds the
+        # real one). The typed platform-observation Record is `None` too, the honest shape without
+        # the store; a case passes its own `FakeObservationStore`.
         observations=observations,
         # The wall clock, as the rest of this harness reads it.
         clock=None,
@@ -139,9 +138,9 @@ def build_offline_pipeline(
         turns=tier.limits.turns,
         total_tokens=tier.limits.total_tokens,
     )
-    # Default: a bare registry (every tool inert/`unavailable`); the live routing gate passes one with canned
-    # backends so tools answer `ok`, removing the fallback confound. `budget_overrides` is threaded so a replay
-    # runs under the SAME ceilings production does, or `[llm.budgets]` would make it a different agent.
+    # Default: a bare registry (every tool `unavailable`); the live routing gate passes one with
+    # canned backends so tools answer `ok`. `budget_overrides` is threaded so a replay runs under
+    # the SAME ceilings production does, or `[llm.budgets]` would make it a different agent.
     tool_registry = tool_registry if tool_registry is not None else ToolRegistry(
         display_name=cfg.doctrine.display_name,
         transit=None, parking=None, street_parking=None, budget_overrides=cfg.llm.budgets)

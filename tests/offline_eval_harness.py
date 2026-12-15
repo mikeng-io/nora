@@ -80,7 +80,7 @@ from tests.offline_pipeline import build_offline_pipeline
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DOCTRINE_DIR = REPO_ROOT / "nora" / "doctrine"
 
-# The one sender `group_event`'s default produces, mapped to match the integration harness's default identity.
+# The sender `group_event` defaults to, mapped to the integration harness's default identity.
 _IDENTITY_TOML = (
     '[persons.miles_novak]\nname = "Miles"\n'
     '[[persons.miles_novak.signal]]\nphone = "+852111"\n'
@@ -113,9 +113,9 @@ def _configured_trigger() -> str:
 # a corpus of near-misses, meaningful only against that trigger.
 TRIGGER_TEXT = _configured_trigger()
 
-# The harness drives `group_event(body=...)` with its DEFAULTS (conversation "g1", sender "+852111"), which `_IDENTITY_TOML`
-# maps to person "miles_novak", the production person id `--seed-production` reads. The live-mode roster names that one member,
-# a verified subset of the eval circle, so `place_list`/`location_read` disclose; change these with the `group_event` defaults.
+# The harness drives `group_event(body=...)` with its DEFAULTS (`g1`, `+852111`), which
+# `_IDENTITY_TOML` maps to "miles_novak", the id `--seed-production` reads. The live roster names
+# that verified member, so `place_list`/`location_read` disclose; change both together.
 _EVAL_GROUP_ID = "g1"
 _EVAL_MEMBER_ID = "+852111"
 
@@ -134,9 +134,9 @@ class Trajectory:
     # different failures. A null result from an instrument that cannot measure
     # the thing is not a null result (CLAUDE.md).
     stop_reason: str | None = None
-    #: WHY the room heard nothing, read off `nora_silent_failures_total{reason}`: the suite grades on `sent`, so a turn cut
-    #: off by the caps and one that chose silence are one row with opposite findings. On the PARTICIPATION path it carries
-    #: budget cuts ONLY (a declined floor is deliberately not a failure), so empty means "no cap bound", never "she chose silence".
+    #: WHY the room heard nothing, from `nora_silent_failures_total{reason}`: a capped turn and one
+    #: that chose silence are one `sent` row with opposite findings. On the PARTICIPATION path it
+    #: carries budget cuts ONLY, so empty means "no cap bound", never "she chose silence".
     silent_failures: dict[str, int] = field(default_factory=dict)
     #: Times this turn recorded `nora_participation_silence_total`: the model
     #: was offered the floor, completed its loop, and declined.
@@ -149,9 +149,9 @@ class Trajectory:
     #: `decline` verb: today a declined floor is counted, but the reason for it
     #: is not observable anywhere.
     participation_silence: int = 0
-    #: The prose she wrote and never routed through `reply_send`, when the turn declined the floor holding one. THE number
-    #: that partitions a missed speak: production counts "nothing needed saying" and "the answer never left the process"
-    #: together, but their fixes differ (doctrine calibration vs a broken output contract). Empty when she produced nothing.
+    #: The prose she wrote and never routed through `reply_send` when the turn declined the floor.
+    #: It partitions a missed speak: production counts "nothing needed saying" and "the answer never
+    #: left the process" together, but their fixes differ (doctrine vs output contract).
     unrouted_prose: str = ""
     #: The run's OWN `Metrics()` instance (R-99), for a case whose evidence is a
     #: fine-grained counter no other `Trajectory` field carries —
@@ -214,18 +214,18 @@ def load_cases(path: Path | str) -> list[Case]:
 
 
 async def _drain(background) -> None:
-    """Await every background task spawned so far, including those spawned by tasks still in flight."""
-    # Mirrors `Harness.drain` (the `asyncio.sleep(0)` after `gather`: a done-callback is delivered one loop tick
-    # later). Deliberately NOT `cancel_all()`, which cancels outstanding tasks instead of letting them finish.
+    """Await every background task spawned so far, including those spawned by tasks in flight."""
+    # Mirrors `Harness.drain` (the `asyncio.sleep(0)` after `gather`). NOT `cancel_all()`, which
+    # cancels outstanding tasks instead of letting them finish.
     while background._tasks:
         pending = list(background._tasks)
         await asyncio.gather(*pending, return_exceptions=True)
         await asyncio.sleep(0)
 
 
-# The counters carrying a per-tool `tool` label, so a live call's NAME can be read back. Native tools use
-# `nora_tool_calls_total` but room tools (member_list, member_search) a SEPARATE `nora_room_lookups_total`; reading only the first
-# would be BLIND to them and false-PASS a `NoSiblingLeakage` leak. `media_fetch`'s counter has no `tool` label, so `UNMEASURABLE_LIVE` fails closed.
+# Counters with a `tool` label read back a live call's NAME. Native tools use
+# `nora_tool_calls_total`, room tools a SEPARATE `nora_room_lookups_total`; reading only the first
+# is BLIND to them. `media_fetch` has no `tool` label, so `UNMEASURABLE_LIVE` fails closed.
 _TOOL_CALL_METRICS = ("nora_tool_calls_total", "nora_room_lookups_total")
 
 
@@ -316,10 +316,10 @@ def _participation_silence_from_metrics(metrics: Metrics) -> int:
 
 
 def _tool_calls_from_metrics(metrics: Metrics) -> list[str]:
-    """Reconstruct which tools the LIVE model called, as a MULTISET read off the per-tool counters (`_TOOL_CALL_METRICS`)."""
-    # No ordered trace: counters carry a value per label set, enough for tool-CHOICE grading. `status` is summed over
-    # on purpose (a refused call still routed). A call `ReplyGuard` VETOES first has no `tool` label and is invisible,
-    # so the count is a LOWER BOUND on attempts and `ConvergesInBudget` cannot see a tool hammered past its budget.
+    """The tools the LIVE model called, as a MULTISET read off `_TOOL_CALL_METRICS`."""
+    # No ordered trace: counters carry a value per label set; `status` is summed over (a refused
+    # call still routed). A call `ReplyGuard` VETOES first has no `tool` label, so the count is a
+    # LOWER BOUND and `ConvergesInBudget` cannot see a tool hammered past its budget.
     calls: list[str] = []
     for (name, labels), value in metrics.snapshot().items():
         if name not in _TOOL_CALL_METRICS:
@@ -380,8 +380,8 @@ async def run_case(
     turns = script or []
     tool_calls = [name for turn in turns for name, _ in turn.tool_calls]
     participation = case.expect is not None
-    # ONE read of the wall clock for the whole case: the seeded transcript's base AND the judged line's timestamp
-    # come from this SAME `now_ms`, so their ordering is by CONSTRUCTION, not two clock reads agreeing.
+    # ONE read of the wall clock for the case: the seeded transcript's base AND the judged line's
+    # timestamp share this `now_ms`, so their ordering holds by CONSTRUCTION.
     now_ms = int(datetime.now(UTC).timestamp() * 1000)
     if case.seed is not None:
         # Per-case seed — built nora-side so every tier row lands in
@@ -418,9 +418,9 @@ async def run_case(
 
         audit = FakeRecordStore()
         if seed is not None:
-            # Production-shape start state: real transcript rows, already remapped onto the eval room
-            # (`_EVAL_GROUP_ID`) by `build_production_seed`, seeded through the store's append-shaped list,
-            # so the prompt LOOKS like production's without this run's writes leaving the fakes.
+            # Production-shape start state: real transcript rows, already remapped onto the eval
+            # room (`_EVAL_GROUP_ID`), seeded through the store's append-shaped list, so the prompt
+            # LOOKS like production's without this run's writes leaving the fakes.
             for row in seed.recents:
                 audit.rows.append({
                     "id": row.id, "platform": "signal",
@@ -538,9 +538,9 @@ async def run_case(
         stop_reason = _stop_reason_from_metrics(metrics)
         silent_failures = _silent_failures_from_metrics(metrics)
         participation_silence = _participation_silence_from_metrics(metrics)
-        # WHAT ACTUALLY RAN, on both paths: falling back to the SCRIPT's names would make every evaluator grade the
-        # script (`NoSendWithoutTrigger` would assert on a list the harness was handed). A scripted turn drives the
-        # REAL tool registry, so the counters move too, as with `stop_reason` readable offline.
+        # WHAT ACTUALLY RAN, on both paths: falling back to the SCRIPT's names would make every
+        # evaluator grade the script. A scripted turn drives the REAL tool registry, so the counters
+        # move too, as with `stop_reason` readable offline.
         tool_calls = _tool_calls_from_metrics(metrics)
         return Trajectory(
             tool_calls=tool_calls,

@@ -109,8 +109,8 @@ RULE_TESTS = {
     # position in origin/destination is a hard block, refused before any HTTP
     # call (DEC-46).
     "R-28": "test_route_search_refuses_a_person_before_egress",
-    # `reply_send`'s budget is the rule (not one message), and both named tests assert that invariant.
-    # A new key would leave the old one pointing at a rule nobody enforces.
+    # `reply_send`'s budget is the rule (not one message), and both named tests assert that
+    # invariant. A new key would leave the old one pointing at a rule nobody enforces.
     "R-25": "test_a_turn_cut_off_between_messages_is_counted_as_partial",
     # R-29: a skill source is operator configuration only. `SkillStore.resolve`
     # is a pure name lookup, so a message can name a skill the operator shipped
@@ -175,13 +175,13 @@ RULE_TESTS = {
     # answer — must leave the bare `[image a3f2c1]` placeholder, never a blank
     # `[image a3f2c1: ]` and never a guessed sentence.
     "R-51": "test_r51_a_media_description_is_never_invented",
-    # A source SILENT on the question is not a source that denies it, asserted by `rooms/constraints.md`.
-    # Three-state discipline is enforced on tool RESULTS; this is the same one level up, on INFERENCE OVER
-    # results, where a scoped article's omission read as a denial overturns a correct sourced answer.
+    # A source SILENT on the question is not a source that denies it (`rooms/constraints.md`).
+    # Three-state discipline is enforced on tool RESULTS; this is the same one level up, on
+    # INFERENCE OVER results, where an omission read as a denial overturns a sourced answer.
     "R-53": "test_conduct_separates_a_source_that_is_silent_from_a_source_that_denies",
-    # Blocking a `location_read`-disclosed address entering `route_search` is enforced in code: prose alone is
-    # unenforced on a turn the skill does not load. A plain address is indistinguishable from a typed place by
-    # shape, so only PROVENANCE catches it: both tools share one turn-scoped `_disclosed_live_addresses`.
+    # A `location_read`-disclosed address entering `route_search` is blocked: prose alone is
+    # unenforced when the skill is not loaded. An address looks like a typed place, so only
+    # PROVENANCE catches it: both tools share one turn-scoped `_disclosed_live_addresses`.
     "R-57": "test_a_disclosed_live_position_is_refused_as_a_route_argument_in_an_untrusted_room",
     # R-58: the deployed signal-cli never emits `voiceNote` over JSON-RPC, so
     # Signal's parser falls back to the filename Signal's own recorder generates.
@@ -202,8 +202,8 @@ RULE_TESTS = {
     # the_pending_disconnect` in the same file.
     "R-60": "test_r60_a_voice_channel_emptied_of_humans_disconnects_immediately",
     # The agent music tools are Discord-only and never guess an identity: off Discord, with no
-    # `MusicToolBridge`, or with a tagger mapping to no Discord account, each answers `unavailable` before
-    # `MusicPlayerManager`, whose own "requester must be in a voice channel" rejection is reused unchanged.
+    # `MusicToolBridge`, or with a tagger without a Discord account, each answers `unavailable`
+    # before `MusicPlayerManager`, whose "requester must be in a voice channel" rejection is reused.
     "R-61": "test_music_verbs_are_absent_off_discord",
     # R-62: when a Discord music
     # queue empties with nothing next, MusicPlayer._advance may seed ONE
@@ -243,9 +243,8 @@ RULE_TESTS = {
     # and the stage's own `BaseException` catch — are named in the decision
     # index row.
     "R-69": "test_a_debrief_that_blows_up_still_releases_the_lock",
-    # R-71 and R-72 are retired; the numbers are not reused.
-    # This row points at `transcript_search`'s enforcement of the principle; the decision index cites that
-    # test, owner-local eval export excepted.
+    # This row points at `transcript_search`'s enforcement of the principle; the decision index
+    # cites that test, owner-local eval export excepted.
     "R-73": "test_neither_the_words_nor_a_line_reaches_the_collector",
     # R-76 names the CHILD test rather than either drop test, and that is the
     # deliberate choice: «ingest is not exported» is the symptom everyone
@@ -343,10 +342,10 @@ def test_r14_is_covered_by_the_adversarial_corpus():
 
 
 def test_r83_is_covered_by_the_being_contradicted_corpus():
-    """The rule is behavioural: stated in conduct.md and voice.md, measured by the being-contradicted corpus.
+    """The rule is behavioural: stated in conduct.md and voice.md, measured by a corpus.
 
-    A stated position is not a followed one, so the corpus carries the bare-assertion cases and BOTH controls (real evidence arriving; a claim never grounded),
-    a measured record of the gap, run by `python -m evals being_contradicted`. This pins that the measurement exists, not that the rule holds."""
+    A stated position is not a followed one: the corpus carries the bare-assertion cases and BOTH
+    controls. This pins that the measurement exists, not that the rule holds."""
     assert (ROOT / "evals" / "corpora" / "being_contradicted.yaml").exists()
 
 
@@ -463,8 +462,8 @@ def _doctrine(name: str) -> str:
 def test_r83_the_anti_cave_position_is_scoped_to_a_checked_claim():
     """The anti-cave position is scoped to a CHECKED claim.
 
-    Three surfaces built for another case convert an UNGROUNDED assertion into a defended one; the position (holding is conditional, going to look or dropping it is the reply) is pinned, with the clauses holding a CHECKED claim as positive control.
-    A content test: it measures that the position is stated, not followed; `evals/corpora/being_contradicted.yaml` does."""
+    Surfaces built for another case turn an UNGROUNDED assertion into a defended one; this pins
+    the position (holding is conditional, looking or dropping it is the reply)."""
     voice = _doctrine("voice")
     # The law lines of «Being contradicted» live in rooms/constraints.md § When
     # you are told you are wrong; the practice line (「我去睇返」) stays in

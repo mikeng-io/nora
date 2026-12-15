@@ -136,8 +136,8 @@ async def test_the_latch_counts_attempts_not_successes(store, doctrine):
 
 
 # ── the cap, above 1: what multi-message actually buys ──────────────────────
-# `message_cap` is `NATIVE_TOOLS["reply_send"].budget` in production; the tests pass the number directly to ask what
-# happens WHEN the operator raises the cap, which the shipped value cannot answer (not a second source of truth).
+# `message_cap` is `NATIVE_TOOLS["reply_send"].budget` in production; the tests pass the number
+# directly to ask what happens WHEN the operator raises it (not a second source of truth).
 
 
 async def test_a_raised_cap_lets_one_tag_send_several_messages(store, doctrine):
@@ -424,9 +424,9 @@ async def test_ordinary_cantonese_with_a_bare_number_still_sends(store, doctrine
 
 
 async def test_a_delivered_reply_settles_the_indicator_immediately(store, doctrine):
-    """THE PROBE: the observer is told INSIDE `deliver`, when the group can see the message, not by the pipeline afterwards.
+    """THE PROBE: the observer is told INSIDE `deliver`, when the group can see the message.
 
-    The agent loop makes one more model call after `reply_send`, so end-of-turn settling would delay the ✅. Delete `self._on_delivered.settle()` and this reds."""
+    End-of-turn settling would delay the ✅; delete `_on_delivered.settle()` and this reds."""
     obs = _RecordingObserver()
     d = _deliverer(store, doctrine, SinkSender(), on_delivered=obs)
     assert await d.deliver("好") is True
@@ -776,8 +776,8 @@ async def test_a_reply_that_does_not_name_the_place_gets_no_link(store, doctrine
 
 
 async def test_a_reply_carrying_a_coordinate_pair_is_blocked(store, doctrine):
-    """`location_query`/`location_read` results carry lat/lng, so the reply screen blocks the coordinate PAIR: the material is in the
-    model's context and a sloppy turn could echo it (the speech half is enforced here, not just in the docstring)."""
+    """`location_query`/`location_read` results carry lat/lng, so the reply screen blocks the
+    coordinate PAIR: it is in the model's context and a sloppy turn could echo it."""
     sink = SinkSender()
     d = _deliverer(store, doctrine, sink)
 

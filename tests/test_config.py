@@ -880,8 +880,8 @@ def test_the_dreamer_directory_resolves_against_the_config_file(toml_path):
 def test_a_config_written_before_the_dreamer_section_existed_still_loads(toml_path):
     """A config written before the `[dreamer]` section existed still loads.
 
-    `extra="forbid"` means a NEW required section breaks every older file, so the section is optional
-    and fully defaulted (like `[route]`/`[presence]`/`[language]`); its nested budget tables vanish with it."""
+    `extra="forbid"` means a NEW required section breaks every older file, so it is optional and
+    fully defaulted (like `[route]`/`[presence]`/`[language]`), nested budget tables included."""
     text = toml_path.read_text()
     start = text.index("\n[dreamer]")
     end = _section_end(text, start)
@@ -890,8 +890,8 @@ def test_a_config_written_before_the_dreamer_section_existed_still_loads(toml_pa
     assert cfg.dreamer.reload == "mtime"
     assert cfg.dreamer.strict is True
     assert cfg.dreamer.dir == (toml_path.parent / "nora" / "dreamer").resolve()
-    # The runtime half, absent from the file: OFF, no model pinned, no budget declared, still bounded. This is
-    # the CLASS default (the test deletes the section): empty still falls back to `[llm].model`, which stays wired.
+    # The runtime half, absent from the file: OFF, no model pinned, no budget declared, still
+    # bounded. CLASS default, section deleted: empty falls back to `[llm].model`.
     assert cfg.dreamer.model == ""
     assert cfg.dreamer_model() == cfg.llm.model
     # `0` is the inherit sentinel, so a config predating

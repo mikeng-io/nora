@@ -161,9 +161,9 @@ _MAY_DIFFER = {
     # image_gen.enabled is the LIVE operator decision; the template stays the ships-OFF
     # default (DEC-43 posture) so a fresh deployment is inert by default.
     "image_gen.enabled",
-    # The LIVE operator's ON/OFF decisions (obs errors, online, participation, whatsapp, tts) are on in
-    # the deployment while the template ships each OFF: a copied config must never start speaking, reporting
-    # or participating on its own. Same class as image_gen.enabled above.
+    # The LIVE operator's ON/OFF decisions (obs errors, online, participation, whatsapp, tts) are on
+    # in the deployment while the template ships each OFF: a copied config must never start
+    # speaking, reporting or participating on its own. Same class as image_gen.enabled above.
     "obs.errors.enabled",
     "obs.errors.environment", "online.enabled", "participation.enabled",
     "platforms.whatsapp.enabled", "speech.tts.enabled",
@@ -367,7 +367,7 @@ def test_config_example_still_loads_through_the_config_model(tmp_path, monkeypat
 def test_both_config_files_agree_on_the_dreamer_runtime_shape(tmp_path, monkeypatch):
     """The two config files agree on the TYPED dreamer runtime section, not just flattened keys.
 
-    An adaptor budgeted in one file only silently runs under another ceiling; each declared budget sets all four axes positive."""
+    A budget in one file only runs under another ceiling; each sets all four axes positive."""
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
     if not (ROOT / "config.toml").is_file():
         pytest.skip(
@@ -415,8 +415,8 @@ def test_both_config_files_agree_on_the_dreamer_runtime_shape(tmp_path, monkeypa
 def test_config_example_sets_no_top_p():
     """`top_p` stays UNSET until somebody measures it.
 
-    `nora/agent/factory.py` sends no `top_p`, so truncation is the provider's default; sampling changes move whether she
-    calls `reply_send` at all. Deleting this test is the deliberate act that admits a measured value."""
+    `factory.py` sends no `top_p`, so truncation is the provider's default; sampling changes move
+    whether she calls `reply_send`. Deleting this test admits a measured value."""
     # Key-level, not text-level: both files DISCUSS `top_p` at length in their
     # comments, and that prose is the point of A6 — what must not appear is a
     # SET key, in either file or in the model that would accept one.

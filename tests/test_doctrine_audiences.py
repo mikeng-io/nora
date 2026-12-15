@@ -28,13 +28,13 @@ AUTHORED = (
     "identity", "belonging", "voice", "conduct", "pictures", "constraints", "room-constraints",
 )
 
-# Every audience of HERS and exactly what the ASSEMBLY resolves to. Not a restatement of
-# `test_doctrine_content.EXPECTED` (what each FILE declares): this pins what a turn actually receives,
-# which a `DoctrineStore.get` routing change, an `always` or a deduped `name` can silently change.
+# Every audience of HERS and exactly what the ASSEMBLY resolves to. This pins what a turn actually
+# receives, not what each FILE declares: a `DoctrineStore.get` routing change, an `always` or a
+# deduped `name` can silently change it.
 
-# Exact equality catches lost audiences and accidental additions: dropping `proactive` from identity/voice/
-# constraints would leave an UNCALLED speaker with nothing, and per-audience routing tests would not notice.
-# `tag` and `proactive` assemble byte-identically today, so these are three assemblies, kept separate per audience.
+# Exact equality catches lost audiences and accidental additions: dropping `proactive` from
+# identity/voice/constraints would leave an UNCALLED speaker with nothing, unnoticed by per-audience
+# routing tests. `tag` and `proactive` assemble byte-identically, so three assemblies stay separate.
 HER_AUDIENCES: dict[str, tuple[str, ...]] = {
     "tag": (*AUTHORED, "engagement"),
     "heartbeat": AUTHORED,

@@ -146,8 +146,8 @@ def test_the_scope_criterion_is_not_in_the_shipped_rubric():
 
 
 def test_the_scope_criterion_states_all_three_branches_not_just_the_failure():
-    """A criterion that only punished denials would score a doctrine that hedges EVERYTHING as perfect (the overcorrection its
-    control cases catch), so it must also say that following a source which denies in terms is correct and hedging a covered question fails."""
+    """A criterion punishing only denials would score a doctrine that hedges EVERYTHING as
+    perfect; it must also say that following a source that denies in terms is correct."""
     from evals.rebuilt.rubric import SOURCE_SCOPE
 
     text = SOURCE_SCOPE.description

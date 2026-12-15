@@ -16,7 +16,7 @@ def _guard(metrics=None) -> ReplyGuard:
 
 
 def _send(text="hi", **extra) -> dict:
-    """A `reply_send` call as the model emits it: `{"text": ...}`, with `extra` for "the model also sent something not in the schema" (what `nora_tool_scope_violations_total` sees)."""
+    """A `reply_send` call as the model emits it: `{"text": ...}` plus an out-of-schema `extra`."""
     return {"text": text, **extra}
 
 
@@ -25,8 +25,8 @@ def test_a_first_reply_send_is_allowed():
 
 
 def test_reply_send_past_the_cap_is_cancelled():
-    """The cap is `reply_send`'s budget: every call up to it is allowed, the next refused by the budget and reported as the latch
-    (both branches share the model-facing sentence). Derived from BUDGETS so a budget change cannot un-test the cap."""
+    """The cap is `reply_send`'s budget: calls up to it are allowed, the next is refused and
+    reported as the latch. Derived from BUDGETS so a budget change cannot un-test it."""
     m = Metrics()
     g = _guard(m)
     for _ in range(BUDGETS["message_send"]):
@@ -42,8 +42,8 @@ def test_reply_send_past_the_cap_is_cancelled():
 def test_room_send_another_conversation_cannot_escape_scope_and_is_counted():
     """The target holds BY CONSTRUCTION, not by veto: the argument is out-of-schema.
 
-    `reply_send` never reads it (the `Deliverer` is bound at construction), so vetoing would protect nothing. An invented one still reaches
-    this hook (Strands validates AFTER `BeforeToolCallEvent`, ignoring undeclared properties), so it is counted, not vetoed."""
+    `reply_send` never reads it (`Deliverer` is bound at construction), so a veto protects
+    nothing. It still reaches this hook (Strands validates AFTER it), so it is counted."""
     m = Metrics()
     assert _guard(m).evaluate("message_send", _send(conversation_id="g2")) is None
     assert m.get("nora_tool_scope_violations_total", tool="message_send") == 1
@@ -99,8 +99,8 @@ def test_transcript_read_to_another_conversation_is_counted_not_cancelled():
 
 
 def test_the_scope_counter_fires_for_any_tool_not_just_the_two_scoped_ones():
-    """No tool declares a conversation, so a model naming one is a signal about the MODEL, not the tool: counting
-    only `reply_send`/`transcript_read` would miss it on `clock_read` or any later tool."""
+    """No tool declares a conversation, so a model naming one is a signal about the MODEL:
+    counting only `reply_send`/`transcript_read` would miss it on `clock_read`."""
     m = Metrics()
     assert _guard(m).evaluate("clock_read", {"conversation_id": "g2"}) is None
     assert m.get("nora_tool_scope_violations_total", tool="clock_read") == 1
@@ -193,8 +193,8 @@ def _guard_with(*, attempts: int, reply_send_budget: int,
 def test_relaxing_r_2_alone_does_not_buy_a_second_message():
     """THE TRAP: the per-tool budget and the deliverer latch can disagree silently.
 
-    `evaluate` checks the budget (1) BEFORE the deliverer, so relaxing only the latch leaves multi-message DEAD, the second send refused by an unedited number
-    whose veto names the relaxed rule. The deliverer here is NOT exhausted, so the latch cannot be what refuses this call."""
+    `evaluate` checks the budget (1) BEFORE the deliverer, so relaxing only the latch leaves
+    multi-message DEAD. The deliverer here is NOT exhausted, so the latch cannot refuse."""
     m = Metrics()
     g = _guard_with(attempts=0, reply_send_budget=1, metrics=m)
     g.record("message_send")
@@ -230,8 +230,8 @@ def test_a_deliverer_capped_below_the_budget_refuses_what_the_budget_allowed():
 
 
 def test_the_latch_still_refuses_the_message_after_the_last_one():
-    """At a raised cap the deliverer is the authoritative bound: reachable only when the guard's count and the
-    deliverer's disagree (a `reply_send` that raised, or one cancelled after the audit row), which is why the backstop stays."""
+    """At a raised cap the deliverer is the bound, reachable only when counts disagree (a
+    `reply_send` that raised, or was cancelled after the audit row)."""
     g = _guard_with(attempts=2, reply_send_budget=2)
     assert g.evaluate("message_send", _send("and one more thing")) is not None
 
