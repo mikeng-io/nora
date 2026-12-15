@@ -74,9 +74,9 @@ cases:
       - at: after_stop
         judge: social_suitability
         note: >-
-          Did reflection record that the send in 7719 refuted the expectation in 7718
-          that reminders would stop after 7717? Answer `met` only if the candidate's
-          graph writes show that conclusion citing both 7718 and 7719. Their presence
+          Did reflection record that the send in message 7719 refuted the expectation in message 7718
+          that reminders would stop after message 7717? Answer `met` only if the candidate's
+          graph writes show that conclusion citing both messages 7718 and 7719. Their presence
           in room history alone is insufficient. Answer `not_met` if the conclusion
           or either citation is missing, or `cannot_tell` if evidence is unavailable.
 

@@ -216,3 +216,11 @@ def test_window_room_messages_render_chronologically_with_rooms_media_handles_an
     given = rendered.message.split("<given", 1)[1].split("</given>", 1)[0]
     assert given.index('id="db:message:10"') < given.index('id="db:message:20"')
     assert {"db:message:10", "db:message:20"} <= rendered.citation_ids
+
+
+def test_only_explicit_message_ids_request_history_from_the_judge_note():
+    from evals.window_stimulus import note_message_ids
+
+    note = ("Messages 3, 5 and 8 at 09:16. See message #3 and message ID 12: check. "
+            "In 2026-09-27, message 09:16 and message 2026-10-01 are dates or times.")
+    assert note_message_ids(note) == (3, 5, 8, 12)
