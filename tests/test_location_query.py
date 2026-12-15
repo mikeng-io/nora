@@ -1,15 +1,8 @@
-"""`location_query` (DEC-155, presence-analytics P1) — the derived-history tool
-and its R-31 disclosure seam.
+"""`location_query`: the derived-history tool and its disclosure seam.
 
-The load-bearing test is the guard matrix: `location_query` must fail-closed in
-EXACTLY the matrix `location_read` fails closed in (tests/test_whereis.py is the
-shape this file mirrors) — room ⊄ circle → `refused`, an unnamed account →
-`refused`, a degraded room → `unavailable` (never a policy answer), and the
-`location_trusted` waiver counted. The mobility store is a FAKE here on
-purpose: the disclosure decision is room-side, and the store reads are thin
-SELECTs whose shapes the store tests own — a fake keeps every guard answer
-reachable without a database. The `unlabeled` third state and the R-28
-no-egress assertions are the other two contract legs.
+The guard matrix must fail closed exactly as `location_read` does (room ⊄ circle → `refused`, an unnamed account → `refused`,
+a degraded room → `unavailable`, the `location_trusted` waiver counted). The mobility store is a FAKE: the decision is
+room-side and the store tests own the SELECT shapes. The `unlabeled` third state and the no-egress assertions are the other legs.
 """
 
 from __future__ import annotations
@@ -213,9 +206,7 @@ def _location_query(
     persons, mobility, *, members, fail=False, location_trusted=False,
     now_ms=NOW_MS, metrics=None, with_pat=False, tagger=None, fixes=None, supplied_unit=None,
 ):
-    """The built `location_query` closure, through `build_tool_specs` — the same
-    wiring the tag path uses (registry -> specs -> call), with the registry's
-    own clock and the guard's circles threaded exactly as composition does."""
+    """The built `location_query` closure through `build_tool_specs`, with the registry's clock and the guard's circles as composition threads them."""
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None,
@@ -239,7 +230,7 @@ def _labelled(metrics, name, label_key, label_value):
     )
 
 
-# ---- the R-31 guard matrix — the same fail-closed answers `location_read` gives ----
+# ---- the guard matrix: the same fail-closed answers `location_read` gives ----
 
 
 async def test_location_query_refuses_a_room_not_subset_of_the_circle(persons):
@@ -283,14 +274,9 @@ async def test_location_query_refuses_an_unnamed_account(persons):
 
 
 async def test_location_query_degraded_room_is_unavailable_not_refused(persons):
-    """A room she cannot READ is an ERROR, not a policy decision — the split
-    R-27 draws, as `location_read` does.
+    """A room she cannot READ is an ERROR, not a policy decision, as `location_read` splits it.
 
-    `fail=True` plus a tagger is the TRUE degraded path: `Room.scope` narrows
-    to the tagger with `degraded=True` rather than going dark. Without the
-    tagger the same fail would hit `available=False` instead, which is a
-    different branch (`I can't work out who is in this group`).
-    """
+    `fail=True` plus a tagger is the TRUE degraded path (`Room.scope` narrows with `degraded=True`); without the tagger it hits `available=False`."""
     mobility = _FakeMobility()
     metrics = Metrics()
     tagger = persons.resolve("signal", "+85290000101")
@@ -911,8 +897,7 @@ async def test_the_day_names_a_saved_place_by_its_name_and_an_unsaved_one_near_i
 
 
 async def test_no_rollup_build_yet_is_unavailable_not_nothing_found(persons, clean_pg_url):
-    """A fresh SQL store without a build is unavailable (R-27).
-    A current empty build is the positive control for `nothing_found`."""
+    """A fresh SQL store without a build is unavailable; a current empty build is the positive control for `nothing_found`."""
     from nora.infra.sql import create_sql_engine
     from nora.infra.sql.mobility import SqlMobilityStore
 

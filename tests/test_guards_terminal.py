@@ -1,19 +1,8 @@
-"""DEC-32: which verbs END A TURN is a property of the TOOL, not of the guard.
+"""Which verbs END A TURN is a property of the TOOL, not of the guard, tested in two layers.
 
-Two layers, because the property spans both:
-
-* the unit half — `ReplyGuard` cancels the model call once a tool it was told
-  is terminal has run, and does not otherwise;
-* the SDK half — that cancellation actually stops the real Strands loop, which
-  is the only reason a turn ever ends at all (`tool_choice="required"` means
-  the model cannot stop by declining to call something — DEC-21).
-
-The probe this file exists to be: `test_a_second_verb_declared_terminal_ends_
-the_turn` drives the REAL loop with `clock_read` marked terminal and asserts the model
-is called ONCE. Revert `_before_model` to asking `deliverer.delivered` and it
-goes red — the deliverer in that test has delivered nothing, and `clock_read` has no
-side effect for it to observe. So a second terminal verb (`media_send`, or a
-distinct feed step on the tag path) is a table edit, not a guard edit.
+The unit half: `ReplyGuard` cancels the model call once a tool declared terminal has run. The SDK half: that cancellation
+stops the real Strands loop, the only way a turn ends under `tool_choice="required"`. The probe marks `clock_read`
+terminal and asserts ONE model call (red if `_before_model` asks `deliverer.delivered`), so a second terminal verb is a table edit.
 """
 
 from __future__ import annotations
@@ -37,10 +26,8 @@ from tests.fakes import FixedModelSource, SinkSender
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
 TARGET = ConversationTarget("signal", "g1", "group")
 
-# The terminal verb's budget IS the message cap (DEC-42) — the turn ends when no
-# terminal verb can be called AGAIN, not when one has been called once. `1`
-# here mirrors `reply_send`'s own budget; `BUDGETS_TWICE` is the same
-# declaration with the cap raised, which is what multi-message does.
+# The terminal verb's budget IS the message cap: the turn ends when no terminal verb can be called AGAIN.
+# `1` mirrors `reply_send`'s own budget; `BUDGETS_TWICE` raises the cap, as multi-message does.
 BUDGETS = {"clock_read": 1}
 BUDGETS_TWICE = {"clock_read": 2}
 
@@ -126,11 +113,8 @@ def test_a_tool_that_is_not_terminal_leaves_the_turn_running():
 def test_a_terminal_call_the_guard_cancelled_does_not_end_the_turn():
     """A vetoed `reply_send` never ran, so it cannot have ended anything.
 
-    Strands fires `AfterToolCallEvent` for a cancelled call too, with
-    `exception=None` — so a terminal latch that only checked `exception` would
-    treat an empty-text reply refused by R-4 as a delivered one and cancel the
-    loop in silence. `cancel_message` is what separates them.
-    """
+    Strands fires `AfterToolCallEvent` for a cancelled call too (`exception=None`), so a latch checking only `exception`
+    would treat an empty-text reply as delivered; `cancel_message` separates them."""
     guard = _guard(terminal={"clock_read"})
     guard._after_tool(_AfterToolCall("clock_read", cancel_message="Your reply text is empty."))
     event = _BeforeModelCall()
@@ -147,19 +131,10 @@ def test_a_terminal_call_that_raised_does_not_end_the_turn():
 
 
 def test_replies_end_the_turn_at_the_cap_not_before():
-    """Multi-message (DEC-42): the turn ends when `reply_send`'s BUDGET is spent,
-    not on the first reply.
+    """The turn ends when `reply_send`'s BUDGET is spent, not on the first reply.
 
-    A reply the deliverer REFUSED still spends one — it was RECORDED — so the
-    group sees the same silence either way; but a refused FIRST reply does not
-    end the turn, because messages remain. Once all are spent the turn is over
-    and the (cap+1)th `reply_send` is already refused by the budget. If the
-    budget ever stops refusing that call, this is where the loss surfaces.
-
-    The cap is READ from the registry rather than written here. DEC-10 puts the
-    number with the tool and DEC-32 requires exactly ONE of it; a literal in
-    this test is a second copy that goes stale the next time an operator moves
-    the budget (DEC-95)."""
+    A REFUSED reply still spends one (it was RECORDED) but a refused FIRST one does not end the turn; the (cap+1)th call is refused
+    by the budget. The cap is READ from the registry, which owns exactly ONE copy of it."""
     cap = ToolRegistry().budgets()["message_send"]
     assert cap >= 2, "this test needs headroom to distinguish 'not before' from 'at'"
     guard = ReplyGuard(
@@ -299,23 +274,16 @@ async def _drive(*, terminal, budgets=None) -> _AlwaysCallsNow:
 
 
 async def test_a_second_verb_declared_terminal_ends_the_turn():
-    """THE PROBE. `clock_read` is terminal here; the loop must stop after one pass.
+    """THE PROBE: `clock_read` is terminal here, so the loop must stop after one pass.
 
-    Nothing was delivered — the `Deliverer` is real and untouched — so a guard
-    that decides "she has replied" by asking it cannot possibly cancel, and the
-    model runs until R-8's turn cap. That is what makes this red on revert.
-    """
+    Nothing was delivered (the `Deliverer` is untouched), so a guard asking it "has she replied" cannot cancel and the model runs to the turn cap: red on revert."""
     model = await _drive(terminal={"clock_read"})
     assert model.calls == 1
 
 
 async def test_the_same_turn_with_nothing_terminal_runs_to_the_cap():
-    """The control: identical model, identical tool, one different declaration.
-
-    Without it, `calls == 1` above could mean anything — a fake that stopped on
-    its own, a limit misread. It stops because of the declaration, and here the
-    declaration is today's real one (`reply_send`), which `clock_read` is not.
-    """
+    """The control: identical model and tool, one different declaration, so `calls == 1` above is the declaration
+    (today's real `reply_send`, which `clock_read` is not) and not a fake that stopped itself."""
     model = await _drive(terminal=ToolRegistry().terminal_tools())
     # The LOOP runs to exactly four — `turns` is 4 and nothing terminal ever
     # stops it, which is the property this control exists to prove. The fifth
@@ -333,14 +301,9 @@ async def test_the_same_turn_with_nothing_terminal_runs_to_the_cap():
 
 
 def test_a_terminal_tool_with_budget_left_does_not_end_the_turn():
-    """The unit half of the relaxation, and the one line of DEC-42 that makes
-    multi-message possible at all.
+    """The unit half of the relaxation that makes multi-message possible: same guard, declaration and single call, one different number.
 
-    Same guard, same terminal declaration, same single call — one different
-    number. If the turn ended the instant a terminal verb ran, `reply_send`
-    could never produce a second message however high its budget went: the loop
-    would be cancelled before the model was asked again.
-    """
+    If the turn ended the instant a terminal verb ran, `reply_send` could never send a second message."""
     guard = _guard(terminal={"clock_read"}, budgets=BUDGETS_TWICE)
     guard._after_tool(_AfterToolCall("clock_read"))
     event = _BeforeModelCall()

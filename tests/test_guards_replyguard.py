@@ -16,13 +16,7 @@ def _guard(metrics=None) -> ReplyGuard:
 
 
 def _send(text="hi", **extra) -> dict:
-    """A `reply_send` call as the model emits it.
-
-    `reply_send(text)` is the whole schema (DEC-24), so the well-formed call is just
-    `{"text": ...}`. `extra` is how a test spells "the model also sent something that is
-    not in the schema" — the only form a scope probe can take, and the one
-    `nora_tool_scope_violations_total` exists to see.
-    """
+    """A `reply_send` call as the model emits it: `{"text": ...}`, with `extra` for "the model also sent something not in the schema" (what `nora_tool_scope_violations_total` sees)."""
     return {"text": text, **extra}
 
 
@@ -31,10 +25,8 @@ def test_a_first_reply_send_is_allowed():
 
 
 def test_reply_send_past_the_cap_is_cancelled():
-    """The cap is `reply_send`'s budget (DEC-42, multi-message active). Every call up to the
-    cap is allowed; the next is refused — by the R-7 budget, reported as R-2 (both
-    branches share the model-facing sentence, DEC-33). Derived from BUDGETS so a budget
-    change cannot silently un-test the cap."""
+    """The cap is `reply_send`'s budget: every call up to it is allowed, the next refused by the budget and reported as the latch
+    (both branches share the model-facing sentence). Derived from BUDGETS so a budget change cannot un-test the cap."""
     m = Metrics()
     g = _guard(m)
     for _ in range(BUDGETS["message_send"]):
@@ -48,18 +40,10 @@ def test_reply_send_past_the_cap_is_cancelled():
 
 
 def test_room_send_another_conversation_cannot_escape_scope_and_is_counted():
-    """R-3 holds BY CONSTRUCTION, not by veto — and the argument is out-of-schema (DEC-24).
+    """The target holds BY CONSTRUCTION, not by veto: the argument is out-of-schema.
 
-    `reply_send` never reads this argument: it calls `deliverer.deliver(text)`, and
-    `Deliverer` holds its target bound from construction. Vetoing on it would protect
-    nothing and would make a model that cannot echo a base64 group id verbatim
-    structurally unable to reply. The parameter is not declared, so a model can only
-    supply one by inventing it.
-
-    An invented one still reaches this hook (Strands validates the tool input AFTER
-    `BeforeToolCallEvent` and its pydantic model ignores undeclared properties), so it is
-    still counted and still not vetoed.
-    """
+    `reply_send` never reads it (the `Deliverer` is bound at construction), so vetoing would protect nothing. An invented one still reaches
+    this hook (Strands validates AFTER `BeforeToolCallEvent`, ignoring undeclared properties), so it is counted, not vetoed."""
     m = Metrics()
     assert _guard(m).evaluate("message_send", _send(conversation_id="g2")) is None
     assert m.get("nora_tool_scope_violations_total", tool="message_send") == 1
@@ -115,10 +99,8 @@ def test_transcript_read_to_another_conversation_is_counted_not_cancelled():
 
 
 def test_the_scope_counter_fires_for_any_tool_not_just_the_two_scoped_ones():
-    """No tool declares a conversation, so "the model named a
-    conversation" is a signal about the MODEL, not about which tool it aimed
-    at. Counting only `reply_send`/`transcript_read` would silently miss it on
-    `clock_read` or on any tool added later."""
+    """No tool declares a conversation, so a model naming one is a signal about the MODEL, not the tool: counting
+    only `reply_send`/`transcript_read` would miss it on `clock_read` or any later tool."""
     m = Metrics()
     assert _guard(m).evaluate("clock_read", {"conversation_id": "g2"}) is None
     assert m.get("nora_tool_scope_violations_total", tool="clock_read") == 1
@@ -209,18 +191,10 @@ def _guard_with(*, attempts: int, reply_send_budget: int,
 
 
 def test_relaxing_r_2_alone_does_not_buy_a_second_message():
-    """THE TRAP: the R-7 budget and the R-2 latch can disagree silently.
+    """THE TRAP: the per-tool budget and the deliverer latch can disagree silently.
 
-    `evaluate` checks the R-7 per-tool budget BEFORE it checks the deliverer, and
-    `NATIVE_TOOL_BUDGETS["reply_send"]` is 1. So a change that relaxes R-2 — the latch,
-    the thing every document calls "the one-reply rule" — and touches nothing else leaves
-    multi-message SILENTLY DEAD: the second `reply_send` is refused by a number nobody
-    edited, and the veto it emits says `rule="R-2"`, which is the rule that was just
-    relaxed.
-
-    The deliverer here is NOT exhausted (its cap is 1 but it has spent nothing), so the
-    latch below cannot be what refuses this call.
-    """
+    `evaluate` checks the budget (1) BEFORE the deliverer, so relaxing only the latch leaves multi-message DEAD, the second send refused by an unedited number
+    whose veto names the relaxed rule. The deliverer here is NOT exhausted, so the latch cannot be what refuses this call."""
     m = Metrics()
     g = _guard_with(attempts=0, reply_send_budget=1, metrics=m)
     g.record("message_send")
@@ -256,12 +230,8 @@ def test_a_deliverer_capped_below_the_budget_refuses_what_the_budget_allowed():
 
 
 def test_the_latch_still_refuses_the_message_after_the_last_one():
-    """R-2b at a raised cap: the deliverer is the authoritative bound.
-
-    Reachable in production only when the guard's own count and the deliverer's
-    disagree — a `reply_send` that raised, or one the guard cancelled after the
-    audit row was written — which is precisely why the backstop is kept.
-    """
+    """At a raised cap the deliverer is the authoritative bound: reachable only when the guard's count and the
+    deliverer's disagree (a `reply_send` that raised, or one cancelled after the audit row), which is why the backstop stays."""
     g = _guard_with(attempts=2, reply_send_budget=2)
     assert g.evaluate("message_send", _send("and one more thing")) is not None
 
