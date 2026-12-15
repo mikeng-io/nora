@@ -132,8 +132,10 @@ class SqlWakeClaims:
     async def next_window_step(
         self, unit: str, now: datetime, until: datetime, policy: WakePolicy, *,
         ignore_parked: frozenset[tuple[str, str, str]] = frozenset(),
+        claim_until: datetime | None = None,
     ) -> WindowStep:
         """Find the earliest wake or clock publication at or before `until` for `unit`."""
+        claim_cutoff = until if claim_until is None else claim_until
         async with self._engine.begin() as conn:
             await _lock_claims(conn, unit)
             parked = (await conn.execute(sa.select(C.kind, C.graph_id, C.occurrence).where(
@@ -163,7 +165,7 @@ class SqlWakeClaims:
             admissions = tuple(
                 value for batch in pending.values()
                 if (value := next_wake(batch, history, now, policy, target=None)) is not None
-                and value[0] <= until
+                and value[0] <= claim_cutoff
             )
             if admissions:
                 at, rule = min(admissions, key=lambda value: value[0])

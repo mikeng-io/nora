@@ -263,6 +263,34 @@ def test_relay_fits_with_overlapping_room_catalogues_and_follow_up_replies(proje
                  semantic_now_ms=NOW).verdict == PASS
 
 
+def _model_turn(span_id: str, pass_id: str, size: int) -> tuple[EvidenceItem, EvidenceItem]:
+    chunk = f"reflection-{span_id}-{pass_id}-"
+    body = (chunk * ((size // len(chunk)) + 1))[:size]
+    shown = EvidenceItem(
+        f"sp:{span_id}:shown:0",
+        json.dumps({"messages": [{"role": "user", "content": body}]}),
+        (("type", "model_request"),),
+    )
+    did = EvidenceItem(
+        f"sp:{span_id}",
+        json.dumps({"name": "chat", "attributes": {"wake.pass_id": pass_id}, "events": []}),
+        (("type", "model"),),
+    )
+    return shown, did
+
+
+def _window_outcome(
+    wakes: list[tuple[str, str]], *, listed: list[str] | None = None,
+) -> EvidenceItem:
+    rows = [{"pass_id": pid, "at_ms": NOW + i, "item_count": 1, "state": state}
+            for i, (pid, state) in enumerate(wakes)]
+    passes = listed if listed is not None else [pid for pid, _ in wakes]
+    payload = {"receipt": {"wakes": rows, "window_passes": passes}, "text": ""}
+    return EvidenceItem(
+        "bnd:win", json.dumps(payload), (("type", "settlement"), ("state", "settled")), NOW,
+    )
+
+
 def test_projection_budget_scales_for_window_reflections_and_keeps_single_wake_limit(projection):
     from evals.projection import (
         MAX_PROJECTION_BYTES,
@@ -272,28 +300,12 @@ def test_projection_budget_scales_for_window_reflections_and_keeps_single_wake_l
     )
     from nora.subject.eval_evidence import EvidenceError
 
-    def req(index: int, size: int) -> EvidenceItem:
-        # Distinct payload per reflection so factoring does not collapse them.
-        chunk = f"reflection-{index}-"
-        body = (chunk * ((size // len(chunk)) + 1))[:size]
-        return EvidenceItem(
-            f"sp:{index}:shown:0",
-            json.dumps({"messages": [{"role": "user", "content": body}]}),
-            (("type", "model_request"),),
-        )
-
-    def window_outcome(wake_count: int) -> EvidenceItem:
-        wakes = [{"pass_id": f"wake:{i}", "at_ms": NOW + i, "item_count": 1, "state": "closed"}
-                 for i in range(wake_count)]
-        payload = {"receipt": {
-            "wakes": wakes, "window_passes": [w["pass_id"] for w in wakes],
-        }, "text": ""}
-        return EvidenceItem(
-            "bnd:win", json.dumps(payload), (("type", "settlement"), ("state", "settled")), NOW,
-        )
+    turns = [_model_turn(f"s{i}", f"wake:{i}", 120_000) for i in range(3)]
+    shown_three = tuple(s for s, _ in turns)
+    did_three = tuple(d for _, d in turns)
 
     # Non-window trial with 3 model requests keeps MAX_PROJECTION_BYTES exactly.
-    non_window = replace(projection, did=(), shown=tuple(req(i, 120_000) for i in range(3)))
+    non_window = replace(projection, did=did_three, shown=shown_three)
     assert projection_budget(non_window) == MAX_PROJECTION_BYTES
     with pytest.raises(EvidenceError, match="projection exceeds the evidence budget"):
         fit_projection(non_window, {})
@@ -301,37 +313,76 @@ def test_projection_budget_scales_for_window_reflections_and_keeps_single_wake_l
     # Single-wake window trial also keeps MAX_PROJECTION_BYTES exactly.
     single_wake = replace(
         projection,
-        did=(),
-        outcome=window_outcome(1),
-        shown=tuple(req(i, 120_000) for i in range(3)),
+        did=did_three,
+        outcome=_window_outcome([("wake:0", "closed")]),
+        shown=shown_three,
     )
     assert projection_budget(single_wake) == MAX_PROJECTION_BYTES
     with pytest.raises(EvidenceError, match="projection exceeds the evidence budget"):
         fit_projection(single_wake, {})
 
-    # Multi-wake window trial scales by reflections (3 * MAX_PROJECTION_BYTES).
+    # Multi-wake window trial scales by distinct closed passes with request evidence.
     three_wake = replace(
         projection,
-        did=(),
-        outcome=window_outcome(3),
-        shown=tuple(req(i, 120_000) for i in range(3)),
+        did=did_three,
+        outcome=_window_outcome([(f"wake:{i}", "closed") for i in range(3)]),
+        shown=shown_three,
     )
     assert projection_budget(three_wake) == 3 * MAX_PROJECTION_BYTES
     fitted = fit_projection(three_wake, {})
     assert projection_size(fitted) <= projection_budget(fitted)
 
     # Tool-evidence allowance is unchanged (not multiplied by reflections).
-    with_tool = replace(three_wake, did=(_span("graph_search", 1, {"query": "x"}),))
-    single_tool = replace(single_wake, did=with_tool.did)
+    tool = _span("graph_search", 1, {"query": "x"})
+    with_tool = replace(three_wake, did=(*did_three, tool))
+    single_tool = replace(single_wake, did=(*did_three, tool))
     assert (projection_budget(with_tool) - 3 * MAX_PROJECTION_BYTES
             == projection_budget(single_tool) - MAX_PROJECTION_BYTES)
 
     # Exceeding 3 * MAX_PROJECTION_BYTES still fails closed.
+    big = [_model_turn(f"b{i}", f"wake:{i}", MAX_PROJECTION_BYTES + 20_000) for i in range(3)]
     oversized = replace(
         projection,
-        did=(),
-        outcome=window_outcome(3),
-        shown=tuple(req(i, MAX_PROJECTION_BYTES + 20_000) for i in range(3)),
+        did=tuple(d for _, d in big),
+        outcome=_window_outcome([(f"wake:{i}", "closed") for i in range(3)]),
+        shown=tuple(s for s, _ in big),
     )
     with pytest.raises(EvidenceError, match="projection exceeds the evidence budget"):
         fit_projection(oversized, {})
+
+
+def test_projection_budget_counts_only_distinct_closed_reflections_with_requests(projection):
+    from evals.projection import MAX_PROJECTION_BYTES, projection_budget
+
+    # 1 released + 1 closed + 2 model turns must stay at 1 * MAX_PROJECTION_BYTES (256 KiB).
+    rel_turn = _model_turn("rel-0", "wake:rel", 4_000)
+    closed_turn_a = _model_turn("cl-0", "wake:closed-0", 4_000)
+    closed_turn_b = _model_turn("cl-1", "wake:closed-0", 4_000)
+    released_plus_closed = replace(
+        projection,
+        outcome=_window_outcome([("wake:rel", "released"), ("wake:closed-0", "closed")]),
+        shown=(rel_turn[0], closed_turn_a[0], closed_turn_b[0]),
+        did=(rel_turn[1], closed_turn_a[1], closed_turn_b[1]),
+    )
+    assert projection_budget(released_plus_closed) == MAX_PROJECTION_BYTES
+
+    # 2 closed wakes where only 1 has matching model_request evidence stays at 256 KiB.
+    missing_request = replace(
+        projection,
+        outcome=_window_outcome([("wake:closed-0", "closed"), ("wake:closed-1", "closed")]),
+        shown=(closed_turn_a[0], closed_turn_b[0]),
+        did=(closed_turn_a[1], closed_turn_b[1]),
+    )
+    assert projection_budget(missing_request) == MAX_PROJECTION_BYTES
+
+    # 2 distinct closed wakes with matching requests (+ 1 released + extra turn) gets 2x budget.
+    closed_second = _model_turn("cl-2", "wake:closed-1", 4_000)
+    two_closed = replace(
+        projection,
+        outcome=_window_outcome([
+            ("wake:rel", "released"), ("wake:closed-0", "closed"), ("wake:closed-1", "closed"),
+        ]),
+        shown=(rel_turn[0], closed_turn_a[0], closed_turn_b[0], closed_second[0]),
+        did=(rel_turn[1], closed_turn_a[1], closed_turn_b[1], closed_second[1]),
+    )
+    assert projection_budget(two_closed) == 2 * MAX_PROJECTION_BYTES

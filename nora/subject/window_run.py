@@ -212,26 +212,30 @@ def _next_poller_tick(since: datetime, at: datetime, tick_seconds: float) -> dat
     return since + timedelta(microseconds=ticks * step_us)
 
 
-async def _unclaimed_count(engine: AsyncEngine, unit: str, until: datetime) -> int:
-    s, c = GRAPH_STIMULUS.c, GRAPH_STIMULUS_CLAIM.c
-    match = sa.and_(
-        c.unit == s.unit, c.kind == s.kind, c.graph_id == s.graph_id,
-        c.occurrence == s.occurrence, c.claimant == "wake",
-    )
-    async with engine.connect() as conn:
-        return int(await conn.scalar(
-            sa.select(sa.func.count())
-            .select_from(GRAPH_STIMULUS.outerjoin(GRAPH_STIMULUS_CLAIM, match))
-            .where(
-                s.unit == unit, s.eligible_at <= until,
-                sa.or_(c.state.is_(None), c.state == "released"),
-            ),
-        ) or 0)
+def _last_poller_tick(since: datetime, until: datetime, tick_seconds: float) -> datetime:
+    """Latest poller tick at or before `until` on the grid anchored at `since`."""
+    if tick_seconds <= 0 or until <= since:
+        return until
+    step_us = round(tick_seconds * 1_000_000)
+    if step_us <= 0:
+        return until
+    elapsed_us = (until - since) // timedelta(microseconds=1)
+    return since + timedelta(microseconds=(elapsed_us // step_us) * step_us)
+
+
+def _next_debrief_tick(
+    since: datetime, now: datetime, last_polled: datetime | None, tick_seconds: float,
+) -> datetime:
+    tick = _next_poller_tick(since, now, tick_seconds)
+    if last_polled is not None and tick <= last_polled:
+        tick = _next_poller_tick(since, last_polled + timedelta(microseconds=1), tick_seconds)
+    return tick
 
 
 def _step_candidates(
     step: Any, review_step: tuple[datetime, str] | None, proactive_due: datetime | None, *,
-    heartbeat_on: bool, since: datetime, until: datetime, tick_seconds: float,
+    debrief_at: datetime | None, heartbeat_on: bool,
+    since: datetime, until: datetime, last_tick: datetime, tick_seconds: float,
 ) -> list[tuple[datetime, str]]:
     candidates: list[tuple[datetime, str]] = []
     if step.status == "advance" and step.at is not None and step.rule is not None:
@@ -239,15 +243,42 @@ def _step_candidates(
             step.at if step.rule == "clock_publication"
             else _next_poller_tick(since, step.at, tick_seconds)
         )
-        if target_at <= until:
+        limit = until if step.rule == "clock_publication" else last_tick
+        if target_at <= limit:
             candidates.append((target_at, step.rule))
     if review_step is not None:
         review_at = _next_poller_tick(since, review_step[0], tick_seconds)
-        if review_at <= until:
+        if review_at <= last_tick:
             candidates.append((review_at, review_step[1]))
+    if debrief_at is not None and debrief_at <= last_tick:
+        candidates.append((debrief_at, "debrief_retry"))
     if heartbeat_on and proactive_due is not None and proactive_due <= until:
         candidates.append((proactive_due, "proactive_due"))
     return candidates
+
+
+async def _run_candidate(
+    driver: JourneyDriver, poller: Any, clock: SemanticClock,
+    advance: Callable[[datetime, str], None], at: datetime, rule: str,
+) -> bool:
+    """Execute one scheduled step; return whether `poller.poll()` ran at `at`."""
+    if at > clock():
+        advance(at, rule)
+    await _tick_observe(driver)
+    if rule == "clock_publication":
+        return False
+    if rule == "proactive_due":
+        proactive = getattr(driver.subject.deps, "proactive_poller", None)
+        if proactive is not None:
+            await proactive.poll()
+        else:
+            await asyncio.sleep(min(driver.subject.cfg.heartbeat.tick_seconds, 0.05))
+        await _tick_observe(driver)
+        return False
+    await poller.poll()
+    await _drain_poller(driver, poller)
+    await _tick_observe(driver)
+    return True
 
 
 DEFAULT_MAX_WAKES = 100
@@ -268,6 +299,7 @@ async def run_window(
     engine = driver.engine
     heartbeat_on = driver.subject.cfg.heartbeat.enabled
     tick_seconds = float(driver.subject.cfg.cognition.tick_seconds)
+    last_tick = _last_poller_tick(since, until, tick_seconds)
     opening_wake, opening_proactive, opening_debrief, opening_passes, hist_id = (
         await _opening_state(engine, unit)
     )
@@ -276,6 +308,7 @@ async def run_window(
     await _tick_observe(driver)
     steps = 0
     unclaimed_context = 0
+    last_polled_tick: datetime | None = None
     try:
         async with asyncio.timeout(timeout_seconds):
             while True:
@@ -291,12 +324,11 @@ async def run_window(
                 )
                 if proactive_parked:
                     raise EvidenceError("window proactive claim parked")
-                if debrief_pending or proactive_busy:
-                    await poller.poll()
+                if proactive_busy:
                     await asyncio.sleep(0.02)
                     continue
                 step = await poller.next_window_step(
-                    unit, clock(), until, ignore_parked=opening_wake,
+                    unit, clock(), until, ignore_parked=opening_wake, claim_until=last_tick,
                 )
                 if step.status == "parked":
                     raise EvidenceError("window wake claim parked")
@@ -307,12 +339,17 @@ async def run_window(
                 if step.status == "busy":
                     await asyncio.sleep(0.02)
                     continue
-                review_step = await poller.next_review_step(unit, clock(), until)
+                review_step = await poller.next_review_step(unit, clock(), last_tick)
                 if review_step is not None and review_step[1] == "review_stranded":
                     raise EvidenceError("window ended with failed scheduled review")
+                debrief_at = (
+                    _next_debrief_tick(since, clock(), last_polled_tick, tick_seconds)
+                    if debrief_pending else None
+                )
                 candidates = _step_candidates(
                     step, review_step, proactive_due,
-                    heartbeat_on=heartbeat_on, since=since, until=until, tick_seconds=tick_seconds,
+                    debrief_at=debrief_at, heartbeat_on=heartbeat_on,
+                    since=since, until=until, last_tick=last_tick, tick_seconds=tick_seconds,
                 )
                 if candidates:
                     steps += 1
@@ -321,33 +358,21 @@ async def run_window(
                     at, rule = min(
                         candidates, key=lambda v: (v[0], v[1] != "clock_publication"),
                     )
-                    if at > clock():
-                        advance(at, rule)
-                    await _tick_observe(driver)
-                    if rule == "proactive_due":
-                        proactive = getattr(driver.subject.deps, "proactive_poller", None)
-                        if proactive is not None:
-                            await proactive.poll()
-                        else:
-                            delay = min(driver.subject.cfg.heartbeat.tick_seconds, 0.05)
-                            await asyncio.sleep(delay)
-                    else:
-                        await poller.poll()
-                        await _drain_poller(driver, poller)
-                    await _tick_observe(driver)
+                    if await _run_candidate(driver, poller, clock, advance, at, rule):
+                        last_polled_tick = at
                     continue
+                if debrief_pending:
+                    raise EvidenceError("window ended with pending debrief obligation")
                 if clock() < until:
                     advance(until, "window_end")
                     await _tick_observe(driver)
-                    if _next_poller_tick(since, until, tick_seconds) == until:
+                    if until == last_tick and last_polled_tick != until:
                         await poller.poll()
+                        last_polled_tick = until
                         await _drain_poller(driver, poller)
                         await _tick_observe(driver)
                         continue
-                unclaimed_context = (
-                    step.unclaimed_context if step.status == "done"
-                    else await _unclaimed_count(engine, unit, until)
-                )
+                unclaimed_context = step.unclaimed_context
                 break
     except TimeoutError:
         raise EvidenceError("window exceeded wall-clock bound") from None

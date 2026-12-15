@@ -47,6 +47,7 @@ class WakeClaimStore(Protocol):
     async def next_window_step(
         self, unit: str, now: datetime, until: datetime, policy: WakePolicy, *,
         ignore_parked: frozenset[tuple[str, str, str]] = frozenset(),
+        claim_until: datetime | None = None,
     ) -> WindowStep: ...
 
 
@@ -109,9 +110,11 @@ class WakePoller:
     async def next_window_step(
         self, unit: str, now: datetime, until: datetime, *,
         ignore_parked: frozenset[tuple[str, str, str]] = frozenset(),
+        claim_until: datetime | None = None,
     ) -> WindowStep:
         return await self._store.next_window_step(
-            unit, now, until, self._admission, ignore_parked=ignore_parked,
+            unit, now, until, self._admission,
+            ignore_parked=ignore_parked, claim_until=claim_until,
         )
 
     async def next_review_step(

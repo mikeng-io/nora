@@ -605,8 +605,8 @@ def _factor(projection: Projection, sources: dict[str, Source]) -> Projection:
 
 
 def _window_reflections(projection: Projection) -> int:
-    """Count wake reflections in a window trial projection (1 for non-window/single-wake)."""
-    wakes = 0
+    """Count distinct closed wake reflections in a window trial that have request evidence."""
+    closed_passes: set[str] = set()
     for item in (*projection.happened, projection.outcome):
         if item is None or dict(item.fields).get("type") != "settlement":
             continue
@@ -614,14 +614,38 @@ def _window_reflections(projection: Projection) -> int:
             receipt = json.loads(evidence_text(item, projection)).get("receipt")
         except (EvidenceError, ValueError, AttributeError):
             continue
-        if (isinstance(receipt, dict)
+        if not (isinstance(receipt, dict)
                 and isinstance(receipt.get("wakes"), list)
                 and isinstance(receipt.get("window_passes"), list)):
-            wakes += len(receipt["wakes"])
-    if wakes <= 1:
+            continue
+        wakes_closed = {
+            str(w["pass_id"]) for w in receipt["wakes"]
+            if isinstance(w, dict) and w.get("state") == "closed" and w.get("pass_id")
+        }
+        listed = {str(p) for p in receipt["window_passes"] if isinstance(p, str) and p}
+        closed_passes.update(wakes_closed & listed)
+    if len(closed_passes) <= 1:
         return 1
-    requests = sum(dict(item.fields).get("type") == "model_request" for item in projection.shown)
-    return max(1, min(wakes, requests))
+    request_spans = {
+        item.citation.split(":shown:", 1)[0]
+        for item in projection.shown
+        if dict(item.fields).get("type") == "model_request"
+        and item.citation.startswith("sp:")
+        and ":shown:" in item.citation
+    }
+    matched_passes: set[str] = set()
+    for item in projection.did:
+        if item.citation not in request_spans or dict(item.fields).get("type") != "model":
+            continue
+        try:
+            attrs = json.loads(evidence_text(item, projection)).get("attributes") or {}
+        except (EvidenceError, ValueError, AttributeError):
+            continue
+        if isinstance(attrs, dict) and (
+            pass_id := attrs.get("wake.pass_id") or attrs.get("nora.tag_id")
+        ):
+            matched_passes.add(str(pass_id))
+    return max(1, len(closed_passes & matched_passes))
 
 
 def projection_budget(projection: Projection) -> int:
