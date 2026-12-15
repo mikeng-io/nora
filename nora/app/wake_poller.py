@@ -122,7 +122,8 @@ class WakePoller:
         fn = getattr(self._review, "next_admission", None)
         if fn is None:
             return None
-        return await fn(unit, now, until)
+        step: tuple[datetime, str] | None = await fn(unit, now, until)
+        return step
 
     async def _recover_at(self, now: datetime) -> None:
         await self._store.recover(now, timedelta(seconds=self._timeout))
