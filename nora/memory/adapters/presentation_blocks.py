@@ -13,10 +13,12 @@ from nora.memory.adapters.graph_row_render import (
     render_graph_rows,
     render_open_intention,
     render_related_rows,
+    row_handles,
     when,
 )
 from nora.memory.app.act_scope import graph_handles
 from nora.memory.domain.presentations import EntityAnchor, OpenIntention, Profile, profile, standing
+from nora.memory.domain.proactive import ConditionWitness
 from nora.memory.domain.retrieval import RetrievalResult, RetrievedRow
 
 
@@ -65,21 +67,26 @@ class GraphPresentationBlocks:
 
     def due_intention(
         self, result: RetrievalResult, intention: str, eligible_at: datetime | None,
+        witness: ConditionWitness | None,
     ) -> tuple[ContextBlock, frozenset[str]]:
         head = next((row for row in result.rows if row.graph_id == intention
                      and row.state == "open" and row.unavailable is None), None)
         related = {edge.target for edge in head.edges if edge.source == intention
                    and edge.type in ("rests_on", "serves")} if head is not None else set()
+        if witness is not None:
+            related.add(witness.graph_id)
         rows = () if head is None else (head, *(
             row for row in result.rows if row.graph_id in related and row.unavailable is None
         ))
         at = stamp(int(eligible_at.timestamp() * 1000), self._now) if eligible_at else "unknown"
-        block = _graph_block(
-            result, render_graph_rows(rows, now=self._now, reading_room=self._room,
-                                      dm_rooms=self._dm_rooms),
-            name="due", attrs=(("at", at),),
-        )
-        return block, frozenset(row.graph_id for row in rows)
+        ids = frozenset(row.graph_id for row in rows)
+        handles = row_handles(rows)
+        attrs = [("at", at)]
+        if witness is not None and witness.graph_id in ids:
+            attrs.append(("witness", handles[witness.graph_id]))
+        body = render_graph_rows(rows, now=self._now, reading_room=self._room,
+                                 dm_rooms=self._dm_rooms, handles=handles)
+        return _graph_block(result, body, name="due", attrs=tuple(attrs)), ids
 
     def profiles_block(
         self, result: RetrievalResult, subjects: Sequence[EntityAnchor], names: Mapping[str, str],

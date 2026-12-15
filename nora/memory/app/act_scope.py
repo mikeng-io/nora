@@ -17,9 +17,7 @@ from nora.memory.domain.admission_ports import AdmissionResult, Stored, Unavaila
 from nora.memory.domain.admission_proposals import PassContext, Proposal
 
 
-class WriteAdmission(Protocol):
-    """The two admission calls a wake's writes make; nora.memory.app.admission serves them."""
-
+class _WakeAdmission(Protocol):
     async def admit(
         self, proposals: Iterable[Proposal], context: PassContext, shown: Iterable[str],
     ) -> AdmissionResult: ...
@@ -31,10 +29,10 @@ class WriteAdmission(Protocol):
 class WakeWrites:
     pending: set[str] = field(default_factory=set)
     uncertain: dict[str, Unavailable] = field(default_factory=dict)
-    receipts: list[tuple[WriteAdmission, PassContext, Proposal]] = field(default_factory=list)
+    receipts: list[tuple[_WakeAdmission, PassContext, Proposal]] = field(default_factory=list)
 
     async def submit(
-        self, admission: WriteAdmission, context: PassContext, shown: set[str],
+        self, admission: _WakeAdmission, context: PassContext, shown: set[str],
         keys: list[str], proposals: list[Proposal],
     ) -> tuple[Stored | Refusal | Unavailable, ...]:
         # A lost acknowledgement must be read back, never retried with a new ID.
@@ -260,7 +258,7 @@ def active_act_authority() -> ActAuthority | None:
 def declare_act(
     executor: str, destination: str, *,
     event: str, authority: ActAuthority, ordinal: int = 0, key: str | None = None,
-    from_pass: bool = True, request_id: str | None = None,
+    from_pass: bool = True, request_id: str | None = None, fulfils: bool = False,
 ) -> Act:
     spec = EXECUTORS[executor]
     active = _active_pass.get() if from_pass else None
@@ -281,4 +279,4 @@ def declare_act(
             if request is not None:
                 active.requests[request] = ordinal
     return Act(ActIdentity(executor, event, ordinal), spec.kind, destination, authority,
-               spec.guarantee, key)
+               spec.guarantee, key, fulfils)

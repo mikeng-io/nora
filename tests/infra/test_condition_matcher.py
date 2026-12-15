@@ -97,7 +97,7 @@ async def _health(
 def _platform_act(*, destination=f"signal:{_ROOM}"):
     act = _act(context=None)
     return replace(act, identity=replace(act.identity, executor="platform.reply"),
-                   destination=destination)
+                   destination=destination, fulfils=True)
 
 
 async def _endings(engine):
@@ -484,6 +484,7 @@ async def test_deadline_and_untyped_intentions_are_left_for_verify(engine):
     ("different", "delivery", "done", None),
     ("waiting", "effect", "done", None),
     ("waiting", "delivery", "uncertain", None),
+    ("waiting", "delivery", "failed", None),
 ))
 async def test_own_delivery_matches_only_the_intentions_latest_delivery_outcome(
     engine, authority, kind, verdict, ending,

@@ -57,11 +57,12 @@ def _send_status(
 
 async def send_message_text(
     deliverer: Any, text: str, *, source: str = "tool", quote: OutboundQuote | None = None,
+    fulfils: bool = True,
 ) -> bool:
     """The calling-room text path, shared with deterministic prose recovery."""
-    if quote is not None:
-        return await deliverer.deliver(_strip_media_markers(text), source=source, quote=quote)
-    return await deliverer.deliver(_strip_media_markers(text), source=source)
+    return await deliverer.deliver(
+        _strip_media_markers(text), source=source, quote=quote, fulfils=fulfils,
+    )
 
 
 def _record(metrics, tool: str, status: str, **detail: object) -> None:

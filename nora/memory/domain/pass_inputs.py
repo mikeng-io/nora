@@ -7,6 +7,7 @@ from typing import Literal
 from nora.domain.blocks import ContextBlock
 from nora.domain.blocks import assemble as render_blocks
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.memory.domain.proactive import ConditionWitness
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalStatus
 
 
@@ -46,6 +47,7 @@ class ProactiveInput:
     intention: str | None
     event: AnchorItem | None = None
     eligible_at: datetime | None = None
+    witness: ConditionWitness | None = None
 
 
 @dataclass(frozen=True, slots=True)

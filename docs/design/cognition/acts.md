@@ -33,7 +33,9 @@ recorded, and able to close an intention the same way.
 - An uncertain outcome — the call timed out after it may have taken effect — is
   never replayed blindly. It is read back by its identity first; until then it
   is unknown.
-- Deliveries also pass the delivery arbitration; effects and delegations pass
+- A delivery declares whether it carries the answer owed. Only a confirmed
+  answer fulfils a delivery intention and counts as delivered in arbitration.
+  A heads-up or reaction leaves the answer owed. Effects and delegations pass
   their area's admission.
 - An act's outcome closes only an intention whose condition is that act being
   done; an intention waiting on a person or a state closes on that witness
