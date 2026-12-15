@@ -605,7 +605,8 @@ class Runner:
             finally:
                 await judge.aclose()
         rows = list(measured.values())
-        return Trial(roll_up(whole_trial(rows), checked, judged),
+        window = any(row.is_window for row in rows)
+        return Trial(roll_up(whole_trial(rows), checked, judged, window=window),
                      tuple(cast(TrialProjection, row.projection) for row in rows), checked, judged)
 
     async def _drive(

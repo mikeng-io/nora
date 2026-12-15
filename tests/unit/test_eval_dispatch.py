@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from evals.case import Expectation
+from evals.checks import CheckResult
 from evals.dispatch import Measured, dispatch, is_read_only_tool, whole_trial
 from evals.judge import CanonicalJudge, JudgeResult
 from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
@@ -128,6 +129,15 @@ async def test_a_world_unavailable_hit_at_any_stimulus_makes_the_trial_unknown()
     assert roll_up(whole_trial(list(measured.values())), checked, judged) == UNKNOWN
     assert roll_up(measured["b"].projection, checked, judged) == PASS
 
+
+
+def test_a_world_gap_in_a_replay_window_does_not_decide_the_trial_alone():
+    hit = EvidenceItem("bnd:hit", "world.unavailable", (("service", "s"),))
+    projection = _projection("a", DELIVERED, happened=[hit])
+    checked = [CheckResult(PASS, "met")]
+    assert roll_up(projection, checked, ()) == UNKNOWN
+    assert roll_up(projection, checked, (), window=True) == PASS
+    assert roll_up(projection, [CheckResult(FAIL, "not met")], (), window=True) == FAIL
 
 def _standing_revision(citation: str, platform: str, conv: str, body: str, at_ms: int):
     payload = {

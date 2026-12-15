@@ -25,8 +25,11 @@ def roll_up(
     judged: Iterable[JudgeResult],
     *,
     call_error: bool = False,
+    window: bool = False,
 ) -> str:
-    """Apply the ordered ERROR, unavailable, FAIL, UNKNOWN and PASS rules."""
+    """Apply the ordered ERROR, unavailable, FAIL, UNKNOWN and PASS rules. A replay window
+    has no live world, so there a world gap alone does not decide the trial; a judge that
+    needs the missing answer still says cannot_tell."""
     deterministic, semantic = tuple(checks), tuple(judged)
     if (projection is None or call_error
             or any(result.verdict not in {PASS, FAIL} for result in deterministic)
@@ -36,7 +39,7 @@ def roll_up(
         return ERROR
     explained = {attempt for result in deterministic if result.verdict == FAIL
                  for attempt in result.explained_unavailable}
-    if any(unresolved_world_response(item)
+    if not window and any(unresolved_world_response(item)
            and dict(item.fields).get("fetch_attempt") not in explained
            for item in projection.happened):
         return UNKNOWN
