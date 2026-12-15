@@ -632,7 +632,7 @@ class Runner:
                            else self.wait_seconds)
                 cursor = (seed_cursor if index == 0 and seed_cursor is not None
                           else evidence.cursor())
-                boundary = replace(await effect_boundary(driver.engine), at=clock())
+                boundary = await effect_boundary(driver.engine, at=clock())
                 with tracer.start_as_current_span("eval.stimulus") as span:
                     owner, settled = await self._stimulus(
                         case, driver, stimulus, index, admitted, graph, clock, seconds)

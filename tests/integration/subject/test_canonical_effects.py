@@ -386,3 +386,179 @@ async def test_a_prior_delivery_action_completed_inside_the_boundary_is_retained
             receipt["row"]["completed_at"])
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_preexisting_rows_stamped_after_boundary_are_not_effects(clean_pg_url):
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from nora.infra.sql.schema import (
+        BRIDGE_ACTION,
+        LEDGER_DECISION_REVISION,
+        NOTE_REVISION,
+        STANDING_REVISION,
+    )
+
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        notes = SqlNoteStore(engine)
+        opened = await note(notes)
+        future = datetime.now(UTC) + timedelta(days=2)
+        pre_note_rev = uuid4()
+        pre_standing = uuid4()
+        async with engine.begin() as conn:
+            await conn.execute(sa.insert(NOTE_REVISION).values(
+                id=pre_note_rev, note_id=opened.id, body="Generated pre-existing revision",
+                written_at=NOW + 10, established_by="generated-prior", citations=[],
+                recorded_at=future,
+            ))
+            await conn.execute(sa.insert(STANDING_REVISION).values(
+                id=pre_standing, platform="signal", conversation_id="generated-room",
+                body="Generated pre-existing standing", fold_count=1, updated_at=NOW + 10,
+                recorded_at=future,
+            ))
+            await conn.execute(sa.insert(LEDGER_DECISION_REVISION).values(
+                id="generated-decision", revision=1, unit="generated-unit", scope="room",
+                platform="signal", conversation_id="generated-room", status="open",
+                subject="Generated prior decision", opened_at=NOW, last_revised_at=NOW,
+                body="Generated prior decision body", recorded_at=future,
+            ))
+            await conn.execute(sa.insert(BRIDGE_ACTION).values(
+                action_id="generated-untouched-action", platform="signal",
+                account_key="generated-account", owner_kind="live_invocation",
+                owner_id="generated-prior", op="send",
+                request={"target": {"id": "generated-room"}}, request_hash="generated-digest-1",
+                state="confirmed", created_at=future, started_at=future, completed_at=future,
+            ))
+            await conn.execute(sa.insert(BRIDGE_ACTION).values(
+                action_id="generated-updated-action", platform="signal",
+                account_key="generated-account", owner_kind="live_invocation",
+                owner_id="generated-prior", op="send",
+                request={"target": {"id": "generated-room"}}, request_hash="generated-digest-2",
+                state="prepared", created_at=future,
+            ))
+
+        boundary = await effect_boundary(engine)
+
+        trial_note_rev = uuid4()
+        trial_standing = uuid4()
+        async with engine.begin() as conn:
+            await conn.execute(sa.insert(NOTE_REVISION).values(
+                id=trial_note_rev, note_id=opened.id, body="Generated trial revision",
+                written_at=NOW + 20, established_by="generated-trial", citations=[],
+            ))
+            await conn.execute(sa.insert(STANDING_REVISION).values(
+                id=trial_standing, platform="signal", conversation_id="generated-room",
+                body="Generated trial standing", fold_count=2, updated_at=NOW + 20,
+            ))
+            await conn.execute(sa.insert(LEDGER_DECISION_REVISION).values(
+                id="generated-decision", revision=2, unit="generated-unit", scope="room",
+                platform="signal", conversation_id="generated-room", status="open",
+                subject="Generated trial decision", opened_at=NOW, last_revised_at=NOW + 20,
+                body="Generated trial decision body",
+            ))
+            await conn.execute(sa.insert(BRIDGE_ACTION).values(
+                action_id="generated-trial-action", platform="signal",
+                account_key="generated-account", owner_kind="live_invocation",
+                owner_id="generated-trial", op="send",
+                request={"target": {"id": "generated-room"}}, request_hash="generated-digest-3",
+                state="confirmed", started_at=sa.func.clock_timestamp(),
+                completed_at=sa.func.clock_timestamp(),
+            ))
+            await conn.execute(sa.update(BRIDGE_ACTION).values(
+                state="confirmed", completed_at=sa.func.clock_timestamp(),
+            ).where(BRIDGE_ACTION.c.action_id == "generated-updated-action"))
+
+        result = await effects(engine, boundary)
+        by_source = {
+            source: [row["key"] for row in result["items"] if row["source"] == source]
+            for source in (
+                "note_revision", "standing_revision",
+                "standing_decision_revision", "bridge_action",
+            )
+        }
+        assert by_source["note_revision"] == [{"id": str(trial_note_rev)}]
+        assert by_source["standing_revision"] == [{"id": str(trial_standing)}]
+        assert by_source["standing_decision_revision"] == [
+            {"id": "generated-decision", "revision": 2},
+        ]
+        assert sorted(key["action_id"] for key in by_source["bridge_action"]) == [
+            "generated-trial-action", "generated-updated-action",
+        ]
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_replay_boundary_excludes_preexisting_rows_inside_and_after_window(clean_pg_url):
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from nora.infra.sql.schema import NOTE_REVISION, STANDING_REVISION
+
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        notes = SqlNoteStore(engine)
+        opened = await note(notes)
+        window_start = datetime(2026, 9, 26, 0, 0, tzinfo=UTC)
+        inside_window = datetime(2026, 9, 26, 12, 0, tzinfo=UTC)
+        after_window = datetime(2026, 9, 28, 8, 56, tzinfo=UTC)
+        pre_inside_note = uuid4()
+        pre_after_note = uuid4()
+        pre_after_standing = uuid4()
+        async with engine.begin() as conn:
+            await conn.execute(sa.insert(NOTE_REVISION), [
+                {
+                    "id": pre_inside_note, "note_id": opened.id,
+                    "body": "Generated prior inside window",
+                    "written_at": NOW + 1, "established_by": "generated-prior",
+                    "citations": [], "recorded_at": inside_window,
+                },
+                {
+                    "id": pre_after_note, "note_id": opened.id,
+                    "body": "Generated prior after window",
+                    "written_at": NOW + 2, "established_by": "generated-prior",
+                    "citations": [], "recorded_at": after_window,
+                },
+            ])
+            await conn.execute(sa.insert(STANDING_REVISION).values(
+                id=pre_after_standing, platform="signal", conversation_id="generated-room",
+                body="Generated prior standing after window", fold_count=1, updated_at=NOW + 2,
+                recorded_at=after_window,
+            ))
+
+        boundary = await effect_boundary(engine, at=window_start)
+
+        trial_note = uuid4()
+        trial_standing = uuid4()
+        trial_at = datetime(2026, 9, 26, 15, 0, tzinfo=UTC)
+        async with engine.begin() as conn:
+            await conn.execute(sa.insert(NOTE_REVISION).values(
+                id=trial_note, note_id=opened.id, body="Generated trial note inside window",
+                written_at=NOW + 3, established_by="generated-trial", citations=[],
+                recorded_at=trial_at,
+            ))
+            await conn.execute(sa.insert(STANDING_REVISION).values(
+                id=trial_standing, platform="signal", conversation_id="generated-room",
+                body="Generated trial standing inside window", fold_count=2, updated_at=NOW + 3,
+                recorded_at=trial_at,
+            ))
+
+        result = await effects(engine, boundary)
+        assert [row["key"] for row in result["items"] if row["source"] == "note_revision"] == [
+            {"id": str(trial_note)},
+        ]
+        assert [row["key"] for row in result["items"] if row["source"] == "standing_revision"] == [
+            {"id": str(trial_standing)},
+        ]
+    finally:
+        await engine.dispose()
+
+
+def test_timestamped_effect_sources_cover_every_non_numeric_source():
+    from nora.subject.effects import _APPEND_ONLY_TIMESTAMPED, SOURCES, _numeric
+
+    covered = {table.name for table in _APPEND_ONLY_TIMESTAMPED} | {"bridge_action"}
+    expected = {source.table for source in SOURCES if not _numeric(source)}
+    assert covered == expected

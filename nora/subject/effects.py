@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, cast
 
@@ -26,9 +26,21 @@ from nora.infra.sql.history import APPEND_ONLY
 from nora.infra.sql.schema import (
     BRIDGE_ACTION,
     COGNITION_WAKE_OUTCOME,
+    EVENT_REVISION,
+    EVENT_RSVPS,
+    LEDGER_COMMITMENT_REVISION,
+    LEDGER_DECISION_REVISION,
+    LEDGER_THREAD_REVISION,
+    LESSON,
+    LESSON_REVISION,
+    MEMO,
+    MEMO_REVISION,
     MESSAGES,
     METADATA,
+    NOTE_REVISION,
+    NOTEBOOK_ENTRY_REVISION,
     ROW_HISTORY,
+    STANDING_REVISION,
     STIMULUS_CLAIM,
 )
 from nora.subject.environment import IsolatedServices
@@ -39,6 +51,7 @@ class EffectBoundary:
     at: datetime
     history_id: int
     positions: dict[str, int]
+    existing: Mapping[str, frozenset[tuple[Any, ...]]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -150,6 +163,20 @@ HISTORY_KINDS = {
     "claim": "profile", "reminders": "reminder", "messages": "record",
 }
 ROOM_SCOPED = frozenset({"events", "standing", "standing_revision", "reminders", "messages"})
+_APPEND_ONLY_TIMESTAMPED = (
+    NOTE_REVISION,
+    NOTEBOOK_ENTRY_REVISION,
+    MEMO,
+    MEMO_REVISION,
+    LESSON,
+    LESSON_REVISION,
+    STANDING_REVISION,
+    LEDGER_DECISION_REVISION,
+    LEDGER_COMMITMENT_REVISION,
+    LEDGER_THREAD_REVISION,
+    EVENT_REVISION,
+    EVENT_RSVPS,
+)
 
 
 def _numeric(source: Source) -> bool:
@@ -213,7 +240,54 @@ async def prepare_effect_reads(engine: AsyncEngine, environment: IsolatedService
             ))
 
 
-async def effect_boundary(engine: AsyncEngine | FrozenReads) -> EffectBoundary:
+async def _existing_markers(
+    conn: Any, at: datetime,
+) -> dict[str, frozenset[tuple[Any, ...]]]:
+    """Record existing row markers already stamped at or after `at`."""
+    existing: dict[str, frozenset[tuple[Any, ...]]] = {}
+    for table in _APPEND_ONLY_TIMESTAMPED:
+        stamp = table.c[APPEND_ONLY[table.name]]
+        rows = (await conn.execute(
+            sa.select(*table.primary_key).where(stamp >= at),
+        )).mappings().all()
+        if rows:
+            existing[table.name] = frozenset(
+                tuple(sorted(_plain({column.name: row[column.name]
+                                     for column in table.primary_key}).items()))
+                for row in rows
+            )
+    actions = (await conn.execute(
+        sa.select(
+            BRIDGE_ACTION.c.action_id,
+            BRIDGE_ACTION.c.state,
+            BRIDGE_ACTION.c.started_at,
+            BRIDGE_ACTION.c.completed_at,
+        ).where(sa.or_(
+            BRIDGE_ACTION.c.created_at >= at,
+            BRIDGE_ACTION.c.started_at >= at,
+            BRIDGE_ACTION.c.completed_at >= at,
+        )),
+    )).mappings().all()
+    if actions:
+        existing["bridge_action"] = frozenset(
+            (row["action_id"], row["state"], _plain(row["started_at"]),
+             _plain(row["completed_at"]))
+            for row in actions
+        )
+    return existing
+
+
+def _effect_marker(item: dict[str, Any]) -> tuple[Any, ...]:
+    """Match a projected effect item against `_existing_markers`."""
+    if item["source"] == "bridge_action":
+        row = item["row"]
+        return (row["action_id"], row["state"], row["started_at"], row["completed_at"])
+    return tuple(sorted(item["key"].items()))
+
+
+async def effect_boundary(
+    engine: AsyncEngine | FrozenReads, *, at: datetime | None = None,
+) -> EffectBoundary:
     """Read before starting the owned execution; no semantic writer may be in flight.
 
     Inside `frozen_reads` the boundary is taken from the same cut as the
@@ -226,15 +300,18 @@ async def effect_boundary(engine: AsyncEngine | FrozenReads) -> EffectBoundary:
     }
     history = sa.select(sa.func.coalesce(sa.func.max(ROW_HISTORY.c.id), 0)).scalar_subquery()
 
-    async def read(conn: Any) -> Any:
-        return (await conn.execute(sa.select(
+    async def read(conn: Any) -> tuple[Any, dict[str, frozenset[tuple[Any, ...]]]]:
+        row = (await conn.execute(sa.select(
             sa.func.clock_timestamp().label("at"), history.label("history_id"),
             *(query.label(name) for name, query in positions.items()),
         ))).mappings().one()
+        since_at = row["at"] if at is None else at
+        return row, await _existing_markers(conn, since_at)
 
-    row = await _measured(engine, read)
-    return EffectBoundary(row["at"], int(row["history_id"]),
-                          {name: int(row[name]) for name in positions})
+    row, existing = await _measured(engine, read)
+    since_at = row["at"] if at is None else at
+    return EffectBoundary(since_at, int(row["history_id"]),
+                          {name: int(row[name]) for name in positions}, existing)
 
 
 def _room_clause(platform: Any, conversation: Any, rooms: tuple[tuple[str, str], ...]) -> Any:
@@ -369,6 +446,12 @@ async def read_effects(engine: AsyncEngine | FrozenReads, *, since: EffectBounda
         return until
 
     until = await _measured(engine, read)
+    if since.existing:
+        effects = [
+            item for item in effects
+            if not ((seen := since.existing.get(item["source"]))
+                    and _effect_marker(item) in seen)
+        ]
     if (clock := engine.get_execution_options().get("semantic_clock")) is not None:
         until = clock()
     effects.sort(key=lambda effect: (effect["at"], effect["ref"]))

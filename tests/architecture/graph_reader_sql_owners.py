@@ -196,4 +196,5 @@ UNCHANGED_SIBLING_SITES = frozenset({
     ("evals.journey_graph", "JourneyGraph._read_owner", "0bb9a6a3709f5f167e74"),
     ("evals.journey_graph", "JourneyGraph._read_owner", "a58a3ea4334196e360d5"),
     ("evals.journey_graph", "JourneyGraph._read_owner", "c550e0083c1710603d26"),
+    ("nora.subject.effects", "effect_boundary", "b607eb1b4cd6eddfbf02"),
 })
