@@ -34,7 +34,7 @@ from evals.dispatch import Measured, dispatch, whole_trial
 from evals.frontdoor import SETTLERS, Admitted, Settled, binding, settle_turn
 from evals.journey_graph import Cause, JourneyGraph, wait_bound
 from evals.judge import CanonicalJudge, JudgeResult, unavailable_cause
-from evals.outcome import ERROR, UNKNOWN
+from evals.outcome import ERROR, PASS, UNKNOWN
 from evals.plan import SUBJECT_PINS
 from evals.projection import SEED_WRITTEN, UNSETTLED_SPANS, TrialProjection, project
 from evals.projection_schema import EvidenceItem
@@ -599,14 +599,14 @@ class Runner:
                     case.expect, measured, judge, rubrics, url_world=playback.url_world)
             finally:
                 await judge.aclose()
-        # The subject has stopped: every row it wrote is stamped at or before the clock now.
-        await save_trial_checkpoint(
-            self.source_url, self.build_sha, case, spec.database_url, clock(),
-            model_failed=evidence is not None and model_error(evidence.since(cursor)))
         rows = list(measured.values())
         window = any(row.is_window for row in rows)
-        return Trial(roll_up(whole_trial(rows), checked, judged, window=window), tuple(
-            cast(TrialProjection, row.projection) for row in rows), checked, judged, window=window)
+        verdict = roll_up(whole_trial(rows), checked, judged, window=window)
+        failed = evidence is not None and model_error(evidence.since(cursor))
+        await save_trial_checkpoint(self.source_url, self.build_sha, case, spec.database_url,
+                                    clock(), passed=verdict == PASS and not failed)
+        return Trial(verdict, tuple(cast(TrialProjection, row.projection) for row in rows),
+                     checked, judged, window=window)
 
     async def _drive(
         self, case: Case, driver: JourneyDriver, facts: tuple[EvidenceItem, ...],

@@ -113,13 +113,13 @@ async def checkpoint_start(source_url: str, case: Case) -> datetime:
 
 async def save_trial_checkpoint(
     source_url: str, build: str | None, case: Case, database_url: str, now: datetime, *,
-    model_failed: bool,
+    passed: bool,
 ) -> None:
-    """Cut the finished trial's copy as its last stimulus's checkpoint, unless a model failed."""
+    """Cut a passing trial's copy as its last stimulus's checkpoint; a later case starts there."""
     last = case.stimuli[-1]
     evidence = current()
     assert evidence is not None
-    if last.checkpoint is None or model_failed:
+    if last.checkpoint is None or not passed:
         return
     assert last.window is not None and last.window.until_ms is not None
     if build is None:

@@ -20,9 +20,9 @@ from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import CLAIM, REGISTRY
 from nora.infra.sql.graph_revocations import capture_restore_revocations, install_revocations_in
 from nora.infra.sql.schema import MESSAGES
-from nora.subject.eval_evidence import read_events
+from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.sandbox import _maintenance, _sibling, sandbox_database
-from tests.integration.subject.eval_runner_support import CUT_MS, ROOM, case, evidence_run
+from tests.integration.subject.eval_runner_support import CUT_MS, ROOM, case, check, evidence_run
 from tests.integration.subject.test_eval_journey_runner import _FACT, _WAKES, _CognitionModel
 from tests.integration.subject.test_eval_saved_database import _saved_runner
 
@@ -178,3 +178,17 @@ async def test_checkpoint_case_without_its_checkpoint_is_an_error(
     with evidence_run(tmp_path / "missing"):
         trial = await runner.run(_follower(name))
     assert trial.verdict == ERROR and trial.error is not None and "not found" in trial.error
+
+
+async def test_a_prefix_trial_that_does_not_pass_saves_no_checkpoint(
+    clean_pg_url, saved, name, tmp_path,
+):
+    saved_name, item = saved
+    runner = _runner(clean_pg_url, saved_name, _CognitionModel(), tmp_path, "generated-build-a")
+    # The generated model writes a claim, never an intention, so this graph check fails.
+    failing = replace(_prefix(name, item), expect=(
+        check("prefix", "graph", intentions={"cites_items": [item], "states": ["open"]}),))
+    with evidence_run(tmp_path / "run"):
+        assert (await runner.run(failing)).verdict != PASS
+    with pytest.raises(EvidenceError, match="not found"):
+        await read_checkpoint(clean_pg_url, name)
