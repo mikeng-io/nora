@@ -349,7 +349,7 @@ class OfflineRun:
                             embedder=plan.embedder, computer_scope=computer_scope,
                             registered_templates=templates,
                             revocation_authority_url=prepared.revocation_authority_url,
-                            saved_database=saved_database,
+                            saved_database=saved_database, build_sha=plan.subject_sha,
                         )
                         if prepared.identity_backend != "managed":
                             await runner.prepare_moments(prepared.trials[0][1])

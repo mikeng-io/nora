@@ -9,7 +9,7 @@ from nora.subject.eval_evidence import EvidenceError
 from nora.subject.sandbox_restore import harness_engine
 
 _CLOCK = sa.text("""
-CREATE FUNCTION nora_eval_clock.clock_timestamp() RETURNS timestamptz
+CREATE OR REPLACE FUNCTION nora_eval_clock.clock_timestamp() RETURNS timestamptz
 LANGUAGE sql VOLATILE AS $$
     SELECT coalesce(nullif(current_setting('nora.subject_clock', true), '')::timestamptz,
                     pg_catalog.clock_timestamp())
@@ -28,6 +28,8 @@ BEGIN
            AND column_default ~ (
                '(clock_timestamp|now|statement_timestamp|transaction_timestamp)\(\)'
            )
+           -- A clone of a checkpoint was bound when its own trial ran.
+           AND column_default !~ 'nora_eval_clock\.'
     LOOP
         EXECUTE format('ALTER TABLE public.%I ALTER COLUMN %I SET DEFAULT %s',
             target.table_name, target.column_name,
@@ -47,7 +49,7 @@ async def prepare_trial_write_clock(url: str) -> None:
     engine = harness_engine(url)
     try:
         async with engine.begin() as conn:
-            await conn.execute(sa.text("CREATE SCHEMA nora_eval_clock"))
+            await conn.execute(sa.text("CREATE SCHEMA IF NOT EXISTS nora_eval_clock"))
             await conn.execute(_CLOCK)
             await conn.execute(_DEFAULTS)
             await conn.execute(sa.text(
