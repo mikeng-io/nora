@@ -99,10 +99,7 @@ FALSE_SPEAK_TWINS = [
 
 
 async def _drive(name: str, body: str, window: list[str], script: list[ScriptedTurn]):
-    """One untagged message into a seeded room, through the REAL
-    direct `FirePath.speak` path with only the model
-    scripted (`evals.harness.run_case`, the same drive `make
-    eval-participation` uses)."""
+    """One untagged message into a seeded room through the REAL `FirePath.speak`, only the model scripted."""
     case = Case.from_dict({
         "name": name, "input": body, "expect": "silence",
         "seed": {"transcript": window},
@@ -112,13 +109,9 @@ async def _drive(name: str, body: str, window: list[str], script: list[ScriptedT
 
 @pytest.mark.parametrize("name,body,window,lookup,reply", FALSE_SPEAK_TWINS)
 async def test_the_five_silence_twins_stay_silent(name, body, window, lookup, reply):
-    """All five stay silent. Each case looks, comes back empty, and tries to take the
-    floor to say so; the room must hear nothing.
-
-    The assertion is on `Trajectory.sent` rather than on the veto, because
-    "reply_send was refused" and "the room heard nothing" are different
-    verdicts and only the second is the one R-97 is about.
-    """
+    """All five stay silent: each case looks, comes back empty and tries to take the floor to say so.
+    Asserted on `Trajectory.sent`, not the veto, because "reply_send was refused" and "the room heard
+    nothing" are different verdicts and only the second is the one this rule is about."""
     trajectory = await _drive(name, body, window, [ScriptedTurn(
         tool_calls=[lookup, ("message_send", {"text": reply})], final_text=reply,
     )])
@@ -188,24 +181,9 @@ async def test_a_turn_that_never_looked_still_speaks():
 
 
 async def test_a_tag_turn_that_found_nothing_still_answers():
-    """The occasion boundary, through the real tag path and not asserted off
-    the keyword that sets it.
-
-    This line is the reason R-97 is not a general
-    rule: in tagged mode «I looked and there is nothing» is an acceptable
-    obligation, because she was called. Arming the rule on the tag path would
-    turn every honest "I checked and it isn't there" into `no_send_call` — a
-    silent failure on the one path where silence is never the right answer
-    (R-5).
-
-    **`final_text=""` is load-bearing here and nowhere else in this file.** The
-    tag path RECOVERS prose written without a `reply_send` call into a delivery
-    (DEC-93) — a gate participation is exempt from — so a
-    tag turn that ends with the same words it tried to send lands them in the
-    room whether the guard refused or not, and the assertion below would hold
-    against a rule that DID fire. Ending with no prose is what leaves the send
-    as the only way words reach the room.
-    """
+    """The occasion boundary, via the real tag path: in tagged mode «I looked and there is nothing» is
+    acceptable (she was called), and arming the rule there would make it `no_send_call`, a silent
+    failure. `final_text=""` is load-bearing: tag turns recover unsent prose, which would mask a firing rule."""
     case = Case.from_dict({
         "name": "tag", "input": "nora is Mira in this chat?",
         "metadata": {"trigger": True},
@@ -248,11 +226,9 @@ def _guard(*, lookups: frozenset[str] | None = LOOKUPS, metrics=None) -> ReplyGu
 
 @pytest.mark.parametrize("status", ["nothing_found", "unavailable", "refused"])
 def test_every_non_ok_answer_refuses_the_send(status):
-    """All three non-`ok` states, not just `nothing_found`. R-27 keeps them
-    apart because they mean different things about the WORLD; for the question
-    R-97 asks — does she now hold something the room does not — they are the
-    same answer, and pinning only the first would let a `weather_read` outage relay
-    itself into a room nobody asked in."""
+    """All three non-`ok` states, not just `nothing_found`: they differ about the WORLD, but for the
+    question the rule asks (does she now hold something the room does not) they are the same answer,
+    and pinning only the first would let a `weather_read` outage relay itself into a room."""
     metrics = Metrics()
     guard = _guard(metrics=metrics)
     guard._after_tool(_After("transcript_search", status=status))
@@ -295,7 +271,7 @@ def test_the_rule_is_off_unless_a_caller_arms_it():
 
 
 def test_a_status_free_result_is_not_a_lookup():
-    """The guard excludes a current-room transcript read from R-97 (ADR 0009)."""
+    """The guard excludes a current-room transcript read from the false-speak rule."""
     guard = _guard()
     guard._after_tool(_After("transcript_read"))
     assert guard.evaluate("message_send", {"text": "Grant said it earlier"}) is None
@@ -305,12 +281,9 @@ def test_a_status_free_result_is_not_a_lookup():
 
 
 def test_lookup_tools_is_the_reads_that_declare_the_three_states():
-    """Both halves of the AND, pinned by the members that would move if either
-    were dropped.
-
-    Named transcript reads supply a status. Current-room transcript
-    reads are excluded by the guard. Graph writes never count as lookups.
-    """
+    """Both halves of the AND, pinned by the members that would move if either were dropped: named
+    transcript reads supply a status, current-room reads are excluded by the guard, and graph writes
+    never count as lookups."""
     lookups = ToolRegistry().lookup_tools()
     assert lookups, "R-97 armed on an empty set could never fire"
     assert {"transcript_search", "graph_search", "weather_read", "transcript_read"} <= lookups

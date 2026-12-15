@@ -333,10 +333,9 @@ SENT = "A grey heron, yes: the dagger bill and the grey back give it away."
 
 
 async def test_prose_she_did_not_send_gets_one_follow_up_and_what_she_sends_is_posted(world):
-    """`end_turn` with a complete answer as final text and no `reply_send`.
-    She is asked ONCE, in the same turn, and the reply she then SENDS is what
-    is posted, under the summons, once. The prose itself is never the post
-    (`SENT` differs from it on purpose)."""
+    """`end_turn` with a complete answer as final text and no `reply_send`: she is asked ONCE in the same
+    turn and the reply she then SENDS is posted under the summons, once. The prose itself is never the
+    post (`SENT` differs from it on purpose)."""
     out = await world.occasion(
         mode="live", turns=[ScriptedTurn(final_text=REPLY)], follow_up=_replies(SENT),
     ).run(_card())
@@ -393,11 +392,9 @@ async def test_a_turn_that_called_reply_send_is_never_followed_up(world):
 
 
 async def test_a_send_the_deliverer_refused_is_not_followed_up(world):
-    """A `reply_send` that COMPLETED and was refused by the deliverer's own
-    R-4 (empty; the guard's pre-tool veto bypassed to reach it) spent the
-    budget of 1 and held nothing. The turn is not continued, so she gets no
-    second send. (A call the guard VETOED costs no budget, DEC-33, and is not
-    a call: that turn is followed up like any other.)"""
+    """A `reply_send` that COMPLETED and was refused by the deliverer's own empty-text rule (the guard's
+    pre-tool veto bypassed) spent the budget of 1 and held nothing, so the turn is not continued and
+    she gets no second send. A guard-VETOED call costs no budget and is followed up like any other."""
     out = await world.occasion(
         mode="live",
         turns=[ScriptedTurn(tool_calls=[("message_send", {"text": "  "})],
@@ -410,9 +407,8 @@ async def test_a_send_the_deliverer_refused_is_not_followed_up(world):
 
 
 async def test_a_vetoed_send_then_the_follow_up_holds_one_reply_posted_once(world):
-    """A `reply_send` the guard VETOED before it ran (R-4: empty text) costs
-    no budget (DEC-33) and holds nothing, so the prose after it is followed
-    up; the one send she then makes is the one reply, posted once."""
+    """A `reply_send` the guard VETOED before it ran (empty text) costs no budget and holds nothing,
+    so the prose after it is followed up; the one send she then makes is the one reply, posted once."""
     out = await world.occasion(
         mode="live",
         turns=[ScriptedTurn(tool_calls=[("message_send", {"text": "  "})], final_text=REPLY)],

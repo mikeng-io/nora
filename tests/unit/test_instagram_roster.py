@@ -101,19 +101,9 @@ async def test_the_short_thread_id_is_what_is_asked_for(bridge):
 
 
 async def test_a_checkpointed_session_is_unavailable_and_names_itself(bridge, caplog):
-    """409 — the session is checkpointed or logged out.
-
-    The most likely Instagram failure by far: a captcha is a NORMAL operating
-    state on this platform, not a crash. An empty roster here would be
-    catastrophic in a specific way — `location_read`'s disclosure gate would be
-    evaluating a room it believes holds nobody.
-
-    The RETURN VALUE is not all this pins: 409 falls through to the same
-    `available=False` a 500 gives, so asserting only that would pass with the
-    whole branch deleted. What the branch buys is the diagnostic, which is what
-    an operator greps for when every room-scoped tool on Instagram goes quiet
-    at once.
-    """
+    """409 (checkpointed or logged out) is a NORMAL Instagram state, not a crash; an empty roster would
+    leave `location_read`'s disclosure gate evaluating a room it thinks holds nobody. Also pins the
+    diagnostic an operator greps for: the return value alone is the same `available=False` a 500 gives."""
     bridge.state["status"] = 409
 
     with caplog.at_level(logging.ERROR, logger="nora.instagram.roster"):

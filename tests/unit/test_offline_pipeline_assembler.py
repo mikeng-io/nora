@@ -1,19 +1,9 @@
-"""Proves `build_offline_pipeline`'s remaining tier collaborators
-(`notes`/`standing`, threaded through `nora.app.assembler.build_assembler` — see
-`tests/architecture/test_assembler_parity.py` for the structural half of this
-guarantee) actually reach the model-visible prompt, not just that they are
-accepted as parameters and silently dropped somewhere on the way to
-`EngagementGraph.prompt` (via the `pre_fill` `invoke.run` already
-hands the runner).
+"""Proves `build_offline_pipeline`'s remaining tier collaborators (`notes`/`standing`, threaded through
+`build_assembler`) actually reach the model-visible prompt, not just that they are accepted and dropped.
 
-Drives one real message through a real `Dispatcher` built by
-`build_offline_pipeline`, exactly as `evals/harness.py::run_case` does, with
-`nora.testing`'s in-memory doubles seeded ahead of time. The `TagContext` the
-pipeline actually assembled is recovered off `FakeAgentRunner`'s `on_call`
-log — the same `ctx=` keyword `nora.engagement.stages.invoke.run` passes to
-every `AgentRunner.invoke` in production — so this checks the SAME object a
-live turn would render from, not a hand-built stand-in.
-"""
+Drives one real message through a real `Dispatcher` with in-memory doubles. The `TagContext` the pipeline
+assembled is recovered from `FakeAgentRunner`'s `on_call` log (the same `ctx=` production passes), so it
+checks the SAME object a live turn renders from, not a hand-built stand-in."""
 
 from __future__ import annotations
 

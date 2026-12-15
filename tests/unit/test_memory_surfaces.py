@@ -34,10 +34,9 @@ MEMORY_VERBS = frozenset({
 def test_memory_verbs_cover_the_graph_reads_and_transcript_search() -> None:
     assert {"transcript_search"} | GRAPH_TOOLS <= MEMORY_VERBS
 
-#: What each assembly point offers of `MEMORY_VERBS`, per graph state. The
-#: graph reads join `transcript_search` where permitted; they never replace it. The
-#: worker holds no `graph_search`: it reads the unit's other rooms, and the
-#: worker's reach is its one room (`NOT_LOOKUPS`).
+#: What each assembly point offers of `MEMORY_VERBS`, per graph state. Graph reads join
+#: `transcript_search` where permitted, never replace it. The worker holds no `graph_search`: its
+#: reach is its one room (`NOT_LOOKUPS`).
 EXPECTED: dict[str, dict[bool, frozenset[str]]] = {
     "tag": {
         False: frozenset({"transcript_search", "transcript_read"}),

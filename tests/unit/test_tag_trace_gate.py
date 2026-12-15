@@ -34,24 +34,9 @@ REASONING_TEXT = "let me work out today's dinner slot before I answer"
 
 
 class _ReasoningCapturingRunner(FakeAgentRunner):
-    """`FakeAgentRunner`, but the `TagTrace` it hands back is a REAL one.
-
-    `FakeAgentRunner.invoke` (the double every other pipeline test uses)
-    deliberately returns a BLANK trace — its own docstring: "scripted mode
-    has no `agent.messages` to extract from", because the tool-call script
-    it replays is not a Strands message list. Proving reasoning retention
-    needs something reasoningContent-SHAPED flowing through the real
-    extraction code, so this subclass builds the `agent.messages` list
-    `LiveAgentRunner.invoke` would have handed `extract_tag_trace` — a user
-    turn, then an assistant turn carrying a `reasoningContent` block ahead of
-    its `toolUse`, then the tool result — and calls the REAL
-    `nora.agent.tag_trace_extract.extract_tag_trace` over it, rather than
-    inventing a second, private notion of what a trace looks like.
-
-    Tool execution and guard dispatch (does `reply_send` actually run, does
-    `ReplyGuard` see it) still go through the real `FakeAgentRunner.invoke`
-    machinery via `super().invoke` — only the returned TRACE is replaced.
-    """
+    """`FakeAgentRunner` with a REAL `TagTrace`: the scripted double returns a BLANK one, so this builds a
+    reasoningContent-shaped `agent.messages` and runs the REAL `extract_tag_trace` over it. Tool
+    execution and guard dispatch still go through `super().invoke`; only the TRACE is replaced."""
 
     async def invoke(self, **kwargs):
         stop_reason, final_text, _blank_trace = await super().invoke(**kwargs)

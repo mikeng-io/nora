@@ -9,10 +9,9 @@ from nora.infra.sql import mobility as mobility_sql
 from nora.infra.sql.mobility import SqlMobilityStore
 
 
-# The store is BOUND to a build here: these tests script the engine's answers
-# statement by statement, and an unbound read first resolves the current build
-# (`_read_build`), which the no-build tests in `tests/test_location_query.py` and
-# `tests/web/test_presence_analytics.py` exercise against a real database.
+# The store is BOUND to a build here: these tests script the engine's answers statement by statement,
+# and an unbound read first resolves the current build (`_read_build`), which the no-build tests
+# exercise against a real database.
 class _Result:
     def __init__(self, rows: list[SimpleNamespace]) -> None:
         self._rows = rows

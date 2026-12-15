@@ -1,26 +1,9 @@
 """A note title survives the index and resolves back to its note.
 
-**This is a JOIN, and each existing test covers one end of it.** The note
-index renders `title=` into a prompt; the model reads that attribute and types
-a title back, and `note_handle` normalises both sides for `_resolve_updates`.
-`test_note_render.py` asserts what the index renders,
-`test_note_curator.py` asserts what `note_handle` does to a string; neither
-runs the string the renderer produced through the resolver that has to accept
-it.
-
-The cost of losing this join is not a failed lookup. A title the model types
-back that does not match is not read as «no such note»: `_resolve_updates`
-finds nothing, so the pass CREATES a note instead of updating one, and the
-unit grows a duplicate of an open question.
-
-**Both sides of the attribute are checked, because they are different strings.**
-What a conforming parser hands back from `title="a &amp;amp; b"` is `a &amp; b`; what a
-model copying the prompt's own bytes types back is `a &amp;amp; b`. A model does
-either, so the join has to survive either, and it is the second that the
-documented limitation at `nora/domain/notes.py::_ATTR_ENTITIES` breaks — so
-testing only the parsed side would report green on a case the source says is
-broken.
-"""
+This is a JOIN whose two ends are tested separately: the index renders `title=` into a prompt, the model
+types a title back, and `note_handle` normalises both sides for `_resolve_updates`. A mismatch is not a
+failed lookup: the pass CREATES a duplicate note instead of updating. Both the parsed attribute and the
+raw prompt bytes a model copies are checked, because the documented entity limitation breaks the second."""
 
 from __future__ import annotations
 

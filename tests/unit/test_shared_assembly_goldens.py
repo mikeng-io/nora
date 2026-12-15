@@ -1,23 +1,9 @@
-"""The shared assembly builders render byte-identical to what each occasion built for
-itself.
+"""The shared assembly builders render byte-identical to what each occasion built for itself.
 
-**The goldens in `tests/fixtures/context_assembly_step1_goldens.json` were
-captured from the code BEFORE it was refactored**, over synthetic fixtures, and
-are the criterion. What is compared is the whole rendered text each occasion
-sends, not a substring of it:
-
-* `assemble` — its default output on blocks including an empty-body one, and the
-  `sep=` form against the hand join each Dreamer adaptor writes today
-  (`"\\n\\n".join` and `"\\n".join`).
-* the one-line `<today>` block, including the `str(today)` fallback for a day
-  that is not a date.
-* the row-id window, where `n` is the REAL row id and each caller keeps its own
-  attribute set and order.
-
-The source-object tag and metadata follow its registered block type. The captures
-retain the original bodies and layout.
-Changing a capture is a model-visible change, never an automatic regeneration.
-"""
+The goldens in the context-assembly step-1 fixture were captured BEFORE the refactor, over synthetic
+fixtures, and are the criterion: the whole rendered text each occasion sends, for `assemble` (default
+and `sep=` against each Dreamer adaptor's hand join), the one-line `<today>` block and the row-id
+window. Changing a capture is a model-visible change, never an automatic regeneration."""
 
 from __future__ import annotations
 

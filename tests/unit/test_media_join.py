@@ -167,12 +167,9 @@ async def test_an_identifier_in_a_comprehension_costs_the_detail_not_the_row():
 
 
 async def test_a_store_outage_keeps_text_and_withholds_unproved_handles():
-    """Fail closed on custody while keeping the original message text.
-
-    It is a DISTINCT branch from an uncomprehended row: `lookup`'s availability
-    axis separates an unreachable index from an ordinary miss (`get` answers
-    `None` for both), and the counter below is what proves this one took the
-    unavailable branch."""
+    """Fail closed on custody while keeping the original message text. It is a DISTINCT branch from an
+    uncomprehended row: `lookup`'s availability axis separates an unreachable index from an ordinary
+    miss (`get` answers `None` for both), and the counter below proves this took the unavailable branch."""
     metrics = Metrics()
     join = MediaJoin(
         store=FakeMediaObjectStore(fail=True), screen=_screen, metrics=metrics,
@@ -271,11 +268,9 @@ async def test_the_cost_is_measured_only_when_the_join_actually_ran():
     await join.enrich([_row("[image a3f2c1]")], path="tag")
     assert 'nora_media_blobs_joined_count{path="tag"} 1.0' in metrics.render()
 
-    # BOTH series, and by the caller's OWN path — a hardcoded label would leave
-    # a 1000-row backfill and a tag window in one series, where the
-    # batch paths (the exact ones where N is not 1) saturate `+Inf` and the tag
-    # path is the only thing anybody can read. Asserted on the LATENCY series
-    # as well as the count, because they are two separate observations.
+    # BOTH series, and by the caller's OWN path: a hardcoded label would put a 1000-row backfill and a
+    # tag window in one series, where the batch paths (N != 1) saturate `+Inf`. Asserted on the LATENCY
+    # series as well as the count, because they are two separate observations.
     await join.enrich([_row("[image a3f2c1]")], path="judge_source")
     rendered = metrics.render()
     assert 'nora_media_join_seconds_count{path="judge_source"} 1.0' in rendered
@@ -398,16 +393,9 @@ async def test_one_lookup_serves_a_whole_window():
 
 
 async def test_every_blob_in_a_backfill_is_joined_in_bounded_batches():
-    """**A cap on distinct blobs is data loss on the one caller that is a backfill.**
-
-    A cap that kept the LAST N distinct blobs would drop the oldest:
-    A backfill reads rows OLDEST FIRST and reads each row once, so an operator
-    adding a person after months of chat would have the oldest blobs in the scan
-    go into memory as bare handles, with no second pass ever.
-
-    Batching bounds the same thing without losing anything: each QUERY asks
-    about at most `query_blobs`, and the number of queries is bounded by the
-    caller's own row limit."""
+    """**A cap on distinct blobs is data loss on the one caller that is a backfill.** Keeping the LAST
+    N drops the oldest, and a backfill reads rows OLDEST FIRST once, so those blobs would enter memory
+    as bare handles with no second pass. Batching bounds each QUERY at `query_blobs` without loss."""
 
     class _Counting(FakeMediaObjectStore):
         queries: ClassVar[list[int]] = []
@@ -510,10 +498,9 @@ async def test_a_batch_that_cannot_be_read_refuses_the_whole_window():
 
 
 async def test_a_hanging_store_costs_the_join_and_not_the_turn():
-    """`enrich` catches exceptions; it cannot catch a HANG.
-    `nora/infra/sql/engine.py` sets no `command_timeout`, so a Postgres that is
-    slow but alive would hold every tag reply until the agent loop's own budget
-    killed the whole turn as `invocation_timeout`, where it should keep only the text."""
+    """`enrich` catches exceptions, not a HANG: the SQL engine sets no `command_timeout`, so a slow but
+    alive Postgres would hold every tag reply until the loop's budget killed the turn as
+    `invocation_timeout`, where it should keep only the text."""
     import asyncio
 
     class _Hangs(FakeMediaObjectStore):
