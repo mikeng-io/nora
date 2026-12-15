@@ -77,6 +77,45 @@ def decode_time_trigger(value: object) -> TimeTrigger | None:
         return None
 
 
+def time_trigger_field(value: Mapping[str, object]) -> str | None:
+    """Name the leaf that keeps a time trigger from decoding, or None when it decodes."""
+    if decode_time_trigger(value) is not None:
+        return None
+    if aware_instant(value.get("at")) is None:
+        return "trigger.at"
+    zone = value.get("zone")
+    if not isinstance(zone, str) or not _known_zone(zone):
+        return "trigger.zone"
+    recurrence = value.get("recurrence")
+    if not isinstance(recurrence, Mapping):
+        return "trigger.recurrence"
+    if "count" not in recurrence and "until" not in recurrence:
+        return "trigger.recurrence.count"
+    for key in _SOUND:
+        alone = {**_SOUND, key: recurrence[key]} if key in recurrence else {
+            other: held for other, held in _SOUND.items() if other != key
+        }
+        try:
+            _rule(zone, alone)
+        except ValueError:
+            return f"trigger.recurrence.{key}"
+    return "trigger.recurrence"
+
+
+#: A value each recurrence field accepts: a field is at fault when it fails beside these.
+_SOUND: dict[str, object] = {
+    "every": "daily", "count": 1, "interval": 1, "until": "2099-01-01T00:00:00+00:00",
+}
+
+
+def _known_zone(zone: str) -> bool:
+    try:
+        ZoneInfo(zone)
+    except (ValueError, ZoneInfoNotFoundError):
+        return False
+    return True
+
+
 def _rule(zone: str, value: Mapping) -> RecurrenceRule:
     every, count, interval = value.get("every"), value.get("count"), value.get("interval", 1)
     until = value.get("until")
