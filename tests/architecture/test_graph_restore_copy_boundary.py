@@ -91,8 +91,8 @@ _TRUSTED_REFERENCES = {target for target, _ in _REFERENCES}
 # source read-only transaction, insert-only sink, and pre-exposure reacquisition.
 _COPY_BODIES = {
     _TRIM: "d8dcc8494e2c7de9208d",
-    _SAVED: "400c158939d12e70d2a7",
-    _HEADS: "f97f6bb64a4e7219d0a7",
+    _SAVED: "7199b5a42b3d3fdbf82b",
+    _HEADS: "c3e048f8a5a97f58c614",
     _VERIFY: "a3d840050ee2b1fbb5d1",
     _GATE: "dada280ba5bb4d8e392d",
     _REWIND: "acf9c6ba91853c2152df",
