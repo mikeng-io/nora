@@ -34,6 +34,12 @@ _ONLINE_DDL_RETRY_SECONDS = 120.0
 _ONLINE_DDL_ATTEMPTS = 120
 _ONLINE_DDL_PAUSE_SECONDS = 0.25
 _ONLINE_PREPARATION_BATCH_ROWS = 128
+#: ANALYZE and VACUUM conflict with an autovacuum of the same table. PostgreSQL cancels a blocking
+#: autovacuum only once a waiter has waited deadlock_timeout, so these waits must outlast it.
+_OUTWAIT_AUTOVACUUM = (
+    "SELECT set_config('lock_timeout', (3000 * extract(epoch FROM "
+    "current_setting('deadlock_timeout')::interval))::int::text, {local})"
+)
 
 #: Keep this key stable across processes because changing it mid-upgrade allows concurrent
 #: migrations.
@@ -453,7 +459,7 @@ def _vacuum_search_room_key(url: str) -> None:
     engine = create_engine(sync_url_for(url), isolation_level="AUTOCOMMIT")
     try:
         with engine.connect() as conn:
-            conn.exec_driver_sql("SET lock_timeout = '750ms'")
+            conn.exec_driver_sql(_OUTWAIT_AUTOVACUUM.format(local="false"))
             # TRUNCATE FALSE avoids an exclusive lock on the end of the heap.
             conn.exec_driver_sql("VACUUM (ANALYZE, TRUNCATE FALSE) graph_search")
     finally:
@@ -480,7 +486,7 @@ async def _analyze_graph_query_tables(
         for table in tables:
             async for attempt in online_preparation_attempts(f"analyze {table}"):
                 async with attempt, conn.begin():
-                    await conn.exec_driver_sql("SET LOCAL lock_timeout = '750ms'")
+                    await conn.exec_driver_sql(_OUTWAIT_AUTOVACUUM.format(local="true"))
                     present = await conn.scalar(
                         text("SELECT to_regclass(:table) IS NOT NULL"), {"table": table},
                     )

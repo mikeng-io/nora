@@ -913,16 +913,27 @@ A restore rehearsal on isolated storage is the verification that the set works.
 
 **Restore:** stop the stack and use the matching image/configuration revision.
 Keep the current data until the restore is verified. Restore the archive in the
-installation directory, then copy the RustFS contents into its stopped service
-and restore the database (containers/volumes must already exist):
+installation directory, then copy the RustFS contents into its stopped service.
+Restore the database into a fresh `nora`, with the current one renamed aside.
+Never `pg_restore --clean` over the live database: when the database has been
+migrated past the dump, the restore fails on objects that migrations renamed.
+It then leaves the newer tables beside an `alembic_version` that names the old
+revision. The containers and volumes must already exist:
 
 ```bash
 tar xzf "$BACKUP/config-state-data.tar.gz"
 docker compose cp "$BACKUP/rustfs/." rustfs:/data
 # If saved: docker compose cp "$BACKUP/audio-controller/." voice-sidecar:/var/lib/audio-controller
 docker compose start db
-python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/nora --compose-exec -T db pg_restore -U nora -d nora --clean --if-exists --no-owner < "$BACKUP/postgres.dump"
+DB="python3 $HOME/workspace/nora/scripts/secret_delivery.py --runtime-root $HOME/workspace/nora --compose-exec -T db"
+$DB psql -U nora -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE nora RENAME TO nora_before_restore_$(date +%Y%m%d%H%M%S)"
+$DB createdb -U nora nora
+$DB pg_restore -U nora -d nora --exit-on-error --no-owner < "$BACKUP/postgres.dump"
+$DB psql -U nora -d nora -Atc "SELECT version_num FROM alembic_version"
 ```
+
+The last line must print the dump's revision. The renamed database is the
+evidence of what was replaced. Drop it once the restore is verified.
 
 For an ordinary config rollback, keep the current OAuth rotating state; restoring
 an older chain can replay a spent token. Follow [credential recovery](configuration.md#secret-free-functional-readback-and-recovery).
