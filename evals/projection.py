@@ -204,9 +204,16 @@ def _model_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return events
     out = []
     payloads = {"transport_response": "response", "transport_finished": "body"}
-    for event in events:
+    # A stream records one transport_response per chunk; the last carries its status.
+    last_chunk = {
+        event["attributes"].get("transport_attempt_id"): index
+        for index, event in enumerate(events) if event["name"] == "transport_response"
+    }
+    for index, event in enumerate(events):
         name, attrs = event["name"], event["attributes"]
         if name == "gen_ai.choice":
+            continue
+        if name == "transport_response" and last_chunk[attrs.get("transport_attempt_id")] != index:
             continue
         if name in payloads and attrs.get("status") == 200:
             attrs = {key: value for key, value in attrs.items() if key != payloads[name]}

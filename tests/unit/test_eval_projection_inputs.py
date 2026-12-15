@@ -147,3 +147,20 @@ def test_a_lifecycle_spans_messages_are_dropped_only_where_a_model_span_showed_t
     assert "generated user" in alone[0].text
     paired = _span_items([_model("0000000000000009"), _lifecycle("000000000000000a")], {})[1]
     assert "generated user" not in paired[1].text
+
+
+def test_a_streamed_model_span_keeps_one_transport_response_per_attempt():
+    span = _model("000000000000000b")
+    chunk = {"name": "transport_response",
+             "attributes": {"transport_attempt_id": "t1", "status": 200}}
+    span["events"] = [
+        {"name": "transport_started", "attributes": {"transport_attempt_id": "t1"}},
+        *[{**chunk, "attributes": {**chunk["attributes"], "seq": n}} for n in range(1000)],
+        {"name": "model_response_choice", "attributes": {"message": "generated answer"}},
+        {"name": "transport_finished", "attributes": {"transport_attempt_id": "t1", "status": 200}},
+    ]
+    payload = json.loads(_span_items([span], {})[1][0].text)
+    responses = [e for e in payload["events"] if e["name"] == "transport_response"]
+    assert [e["attributes"]["seq"] for e in responses] == [999]
+    assert [e["name"] for e in payload["events"]] == [
+        "transport_started", "transport_response", "model_response_choice", "transport_finished"]
