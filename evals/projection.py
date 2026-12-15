@@ -604,14 +604,35 @@ def _factor(projection: Projection, sources: dict[str, Source]) -> Projection:
     return Projection(**parts)
 
 
+def _window_reflections(projection: Projection) -> int:
+    """Count wake reflections in a window trial projection (1 for non-window/single-wake)."""
+    wakes = 0
+    for item in (*projection.happened, projection.outcome):
+        if item is None or dict(item.fields).get("type") != "settlement":
+            continue
+        try:
+            receipt = json.loads(evidence_text(item, projection)).get("receipt")
+        except (EvidenceError, ValueError, AttributeError):
+            continue
+        if (isinstance(receipt, dict)
+                and isinstance(receipt.get("wakes"), list)
+                and isinstance(receipt.get("window_passes"), list)):
+            wakes += len(receipt["wakes"])
+    if wakes <= 1:
+        return 1
+    requests = sum(dict(item.fields).get("type") == "model_request" for item in projection.shown)
+    return max(1, min(wakes, requests))
+
+
 def projection_budget(projection: Projection) -> int:
     """Give encoded tool evidence a bounded allowance separate from other evidence."""
+    base = MAX_PROJECTION_BYTES * _window_reflections(projection)
     if not any(dict(item.fields).get("type") == "tool" for item in projection.did):
-        return MAX_PROJECTION_BYTES
+        return base
     retained = tuple(item for item in projection.earlier
                      if dict(item.fields).get("source") == "tool_result")
     encoded = _payload([asdict(item) for item in (*projection.did, *retained)])
-    return MAX_PROJECTION_BYTES + min(len(encoded.encode()), _MAX_TOOL_EVIDENCE_BYTES)
+    return base + min(len(encoded.encode()), _MAX_TOOL_EVIDENCE_BYTES)
 
 
 def fit_projection(projection: Projection, sources: dict[str, Source]) -> Projection:

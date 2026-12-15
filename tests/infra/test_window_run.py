@@ -71,7 +71,10 @@ def _driver(
         graph_observe=observe,
         proactive_poller=None,
     )
-    cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False, tick_seconds=0.1))
+    cfg = SimpleNamespace(
+        heartbeat=SimpleNamespace(enabled=False, tick_seconds=0.1),
+        cognition=config,
+    )
     subject = SimpleNamespace(unit=UNIT, deps=deps, cfg=cfg)
     return SimpleNamespace(
         subject=subject,
@@ -122,6 +125,44 @@ async def test_window_needing_two_wakes_records_two_and_rides_aggregate_crossing
     assert result.unclaimed_context == 0
     assert clock() >= until
     assert any(rule == "settled" for _, rule in advances)
+
+
+async def test_window_advances_to_poller_tick_grid_so_30s_after_admission_joins_and_70s_does_not(
+    scenario,
+):
+    since = AT
+    until = AT + timedelta(minutes=10)
+    cfg = CognitionConfig(
+        tick_seconds=60, quiet_seconds=60, cue_quiet_seconds=10,
+        batch_min=1, batch_max=50, max_age_seconds=60,
+        cooldown_seconds=60, backoff_max_seconds=600,
+        max_concurrent_sessions=1, session_timeout_seconds=10,
+    )
+    # `first` at +10s becomes admissible at +70s (max_age=60s); next 60s tick is +120s.
+    t_first = since + timedelta(seconds=10)
+    admit = t_first + timedelta(seconds=60)
+    t_joins = admit + timedelta(seconds=30)  # +100s <= +120s tick -> joins batch
+    t_later = admit + timedelta(seconds=70)  # +140s > +120s tick -> next batch
+    for gid, at in (("first", t_first), ("joins", t_joins), ("later", t_later)):
+        await scenario.item(gid, at=at)
+        await SqlGraphStimuli(scenario.engine).append(
+            GraphStimulus(UNIT, "new_item", gid, at, "messages", room=ROOM),
+        )
+
+    clock = moving_semantic_clock(since)
+    advances: list[tuple[datetime, str]] = []
+    wake_pass = _ScriptedWakePass([WakeClosed(), WakeClosed()])
+    driver = _driver(scenario, clock, wake_pass, config=cfg)
+    result = await run_window(
+        driver, clock, since=since, until=until,
+        advance=lambda at, rule: (clock.advance_to(at), advances.append((at, rule))),
+    )
+
+    assert len(result.wakes) == 2
+    assert [w.item_count for w in result.wakes] == [2, 1]
+    assert {s.graph_id for s in wake_pass.claimed[0].stimuli} == {"first", "joins"}
+    assert {s.graph_id for s in wake_pass.claimed[1].stimuli} == {"later"}
+    assert advances[0][0] == since + timedelta(seconds=120)
 
 
 async def test_window_retries_released_claim_and_fails_on_parked(scenario):

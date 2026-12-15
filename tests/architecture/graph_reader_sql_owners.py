@@ -187,6 +187,7 @@ WRITE_SQL_OWNERS = {
     ("nora.subject.window_run", "_debrief_state"),
     ("nora.subject.window_run", "_proactive_state"),
     ("nora.subject.window_run", "_recorded_wakes"),
+    ("nora.subject.window_run", "_unclaimed_count"),
     ("nora.subject.window_run", "owning_wake_passes"),
 }
 

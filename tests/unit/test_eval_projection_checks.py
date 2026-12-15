@@ -261,3 +261,77 @@ def test_relay_fits_with_overlapping_room_catalogues_and_follow_up_replies(proje
         item.text for item in original.shown)
     assert tools(fitted, {"args_include": {"room_send": ["WhatsApp"]}},
                  semantic_now_ms=NOW).verdict == PASS
+
+
+def test_projection_budget_scales_for_window_reflections_and_keeps_single_wake_limit(projection):
+    from evals.projection import (
+        MAX_PROJECTION_BYTES,
+        fit_projection,
+        projection_budget,
+        projection_size,
+    )
+    from nora.subject.eval_evidence import EvidenceError
+
+    def req(index: int, size: int) -> EvidenceItem:
+        # Distinct payload per reflection so factoring does not collapse them.
+        chunk = f"reflection-{index}-"
+        body = (chunk * ((size // len(chunk)) + 1))[:size]
+        return EvidenceItem(
+            f"sp:{index}:shown:0",
+            json.dumps({"messages": [{"role": "user", "content": body}]}),
+            (("type", "model_request"),),
+        )
+
+    def window_outcome(wake_count: int) -> EvidenceItem:
+        wakes = [{"pass_id": f"wake:{i}", "at_ms": NOW + i, "item_count": 1, "state": "closed"}
+                 for i in range(wake_count)]
+        payload = {"receipt": {
+            "wakes": wakes, "window_passes": [w["pass_id"] for w in wakes],
+        }, "text": ""}
+        return EvidenceItem(
+            "bnd:win", json.dumps(payload), (("type", "settlement"), ("state", "settled")), NOW,
+        )
+
+    # Non-window trial with 3 model requests keeps MAX_PROJECTION_BYTES exactly.
+    non_window = replace(projection, did=(), shown=tuple(req(i, 120_000) for i in range(3)))
+    assert projection_budget(non_window) == MAX_PROJECTION_BYTES
+    with pytest.raises(EvidenceError, match="projection exceeds the evidence budget"):
+        fit_projection(non_window, {})
+
+    # Single-wake window trial also keeps MAX_PROJECTION_BYTES exactly.
+    single_wake = replace(
+        projection,
+        did=(),
+        outcome=window_outcome(1),
+        shown=tuple(req(i, 120_000) for i in range(3)),
+    )
+    assert projection_budget(single_wake) == MAX_PROJECTION_BYTES
+    with pytest.raises(EvidenceError, match="projection exceeds the evidence budget"):
+        fit_projection(single_wake, {})
+
+    # Multi-wake window trial scales by reflections (3 * MAX_PROJECTION_BYTES).
+    three_wake = replace(
+        projection,
+        did=(),
+        outcome=window_outcome(3),
+        shown=tuple(req(i, 120_000) for i in range(3)),
+    )
+    assert projection_budget(three_wake) == 3 * MAX_PROJECTION_BYTES
+    fitted = fit_projection(three_wake, {})
+    assert projection_size(fitted) <= projection_budget(fitted)
+
+    # Tool-evidence allowance is unchanged (not multiplied by reflections).
+    with_tool = replace(three_wake, did=(_span("graph_search", 1, {"query": "x"}),))
+    single_tool = replace(single_wake, did=with_tool.did)
+    assert (projection_budget(with_tool) - 3 * MAX_PROJECTION_BYTES
+            == projection_budget(single_tool) - MAX_PROJECTION_BYTES)
+
+    # Exceeding 3 * MAX_PROJECTION_BYTES still fails closed.
+    oversized = replace(
+        projection,
+        did=(),
+        outcome=window_outcome(3),
+        shown=tuple(req(i, MAX_PROJECTION_BYTES + 20_000) for i in range(3)),
+    )
+    with pytest.raises(EvidenceError, match="projection exceeds the evidence budget"):
+        fit_projection(oversized, {})
