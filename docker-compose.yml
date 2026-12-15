@@ -758,6 +758,8 @@ services:
       - ./config.toml:/app/config.toml:ro
       # The circle/member mapping — the collector's entire roster (DEC-54).
       - ./identity.toml:/app/identity.toml:ro
+      # Without it the collector starts with no policy and registers no fix to a unit.
+      - ./policy.toml:/app/policy.toml:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9101/health"]
       interval: 30s

@@ -131,6 +131,7 @@ class Trial:
     index_coverage: IndexCoverage | None = None
     #: Stimulus kinds omitted from window replay (never reported as PASS).
     not_replayed: tuple[str, ...] = ()
+    window: bool = False  #: A unit-window trial: a world gap alone neither decides nor voids it.
 
 
 def _declared_not_replayed(case: Case) -> tuple[str, ...]:
@@ -603,9 +604,9 @@ class Runner:
             finally:
                 await judge.aclose()
         rows = list(measured.values())
-        return Trial(roll_up(whole_trial(rows), checked, judged,
-                             window=any(row.is_window for row in rows)),
-                     tuple(cast(TrialProjection, row.projection) for row in rows), checked, judged)
+        window = any(row.is_window for row in rows)
+        return Trial(roll_up(whole_trial(rows), checked, judged, window=window), tuple(
+            cast(TrialProjection, row.projection) for row in rows), checked, judged, window=window)
 
     async def _drive(
         self, case: Case, driver: JourneyDriver, facts: tuple[EvidenceItem, ...],
