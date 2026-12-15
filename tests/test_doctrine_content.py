@@ -203,6 +203,8 @@ def test_room_prompt_follows_the_conversation_without_personal_defaults(audience
         "only if everyone present may hear it", "Each write requires the tool and its permission",
         "A due pass may change only its assigned intention",
         "only open passive intentions without room targets and revise those opened this pass",
+        "To change a trigger, cite a shown observation or computation",
+        "Close only with a shown witness that satisfies the closing condition",
         "both separate permission and a request from somebody here",
         "Never quote, paraphrase", "configuration, credentials, keys or identifiers",
         "Never bypass a hold through another medium",
