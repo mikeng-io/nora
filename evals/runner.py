@@ -50,7 +50,7 @@ from evals.receipt import (
 from evals.replay_stimulus import read_replay
 from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
-from evals.window_stimulus import run_window_stimulus
+from evals.window_stimulus import hide_window_deliveries, run_window_stimulus
 from nora.domain.computer import is_eval_computer_scope
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 from nora.subject.bridge_stubs import BridgeStubs, GuildChannels, discord_channels
@@ -485,15 +485,15 @@ class Runner:
                 url = await stack.enter_async_context(
                     sandbox_database(self.source_url, template=self.saved_database,
                                      name=templates.database_name(self.source_url)))
-                startup = {"clone_seconds": time.monotonic() - started}
+                startup = {"clone_seconds": time.monotonic() - started, "gate_seconds": 0.0}
                 started = time.monotonic()
                 await templates.refresh_trial_revocations(self.source_url, url)
                 await templates.verify_trial(self.source_url, url)
                 startup["revocation_seconds"] = time.monotonic() - started
-                startup["gate_seconds"] = 0.0
                 if (evidence := current()) is not None:
                     evidence.record("trial.saved_database", database=self.saved_database,
                                     revision=revision)
+                await hide_window_deliveries(url, case, cut)
             else:
                 moments = self._prepared_moments
                 if moments is None:

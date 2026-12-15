@@ -586,3 +586,44 @@ async def test_window_capture_without_polling_fails_immediately_when_no_row_exis
     with pytest.raises(EvidenceError, match="graph capture found no canonical row"):
         await graph.record("ask-window", cause, {"reminder": "intention"}, 60.0, poll=False)
     assert time.monotonic() - started < 1.0
+
+
+async def test_intentions_set_check_handles_many_to_many_and_revisions(scenario):
+    await scenario.item("ask-a", at=AT)
+    await scenario.item("ask-b", at=AT + timedelta(seconds=10))
+    id_a = await _message_source_id(scenario, "ask-a")
+    id_b = await _message_source_id(scenario, "ask-b")
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM, rooms=(_ROOM,))
+    spec = {"cites_items": [id_a, id_b], "states": ["ended"]}
+
+    # No matching intention yet -> must fail, never vacuously pass.
+    assert not await graph.matches("intentions", spec)
+
+    # Open two intentions across the two ask items, plus a revision chain on the second.
+    await seed_due(
+        scenario, "rem-a1", state="ended", ending="achieved", ended_at=AT, **{"pass": "w1"},
+    )
+    await write_edge(scenario, "rem-a1", "ask-a", "cites")
+    await seed_due(scenario, "rem-b1", state="superseded", **{"pass": "w1"})
+    await write_edge(scenario, "rem-b1", "ask-b", "cites")
+    await seed_due(scenario, "rem-b2", state="open", replaces="rem-b1", **{"pass": "w2"})
+
+    # Head of rem-b1's chain (rem-b2) is still open -> fails even though rem-b1 is superseded.
+    assert not await graph.matches("intentions", spec)
+
+    # Ending rem-b2 closes every head intention citing {id_a, id_b} -> passes.
+    async with scenario.engine.begin() as conn:
+        await conn.execute(
+            sa.update(INTENTION).where(INTENTION.c.unit == UNIT, INTENTION.c.id == "rem-b2")
+            .values(state="ended", ending="dropped", ended_at=AT + timedelta(minutes=1)),
+        )
+    assert await graph.matches("intentions", spec)
+
+    # Opening another intention citing id_a turns the set check back to False.
+    await seed_due(scenario, "rem-a2", state="open", **{"pass": "w3"})
+    await write_edge(scenario, "rem-a2", "ask-a", "cites")
+    assert not await graph.matches("intentions", spec)
+
+    # Unknown item id fails closed with EvidenceError.
+    with pytest.raises(EvidenceError, match="item"):
+        await graph.matches("intentions", {"cites_items": [id_a, 999_999], "states": ["ended"]})

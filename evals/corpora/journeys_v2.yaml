@@ -10,24 +10,48 @@ defaults: {k: 3, bind: majority}
 # turn commits; the reflection loop leaves direct asks to it (Mike, 2026-12-15).
 cases:
   - id: journey_v2_commitment_closure_b
-    version: 1
+    version: 2
     anchor: {platform: signal, conversation_id: journey_room_c, before_ms: 1790420446709}
     requires: []
     tags: [journeys_v2]
     stimuli:
-      - {id: ask_window, window: {duration: 30m, item: 7409}, capture: {reminder: intention}}
-      - {id: due, advance: {to: due_of(reminder)}}
-      - id: delivery
-        wait: proactive_settled
-        of: reminder
-        capture: {delivery_pass: pass, delivery_act: act, delivery_witness: witness}
-      - {id: debrief, wait: debrief_settled, of: delivery_pass}
-      - {id: closed, wait: intention_ended, of: reminder}
+      - {id: morning_window, window: {until_ms: 1790481600000}}
     expect:
-      - at: closed
+      - at: morning_window
         check: graph
-        intention: {ref: reminder, state: ended, witness: delivery_witness}
+        intentions:
+          cites_items: [7409, 7411, 7413]
+          states: [ended]
         note: >-
-          Before the proactive steps, advance to due_of(reminder) errors unless the unit window
-          produced an open, time-triggered intention with a timezone-aware due time for the ask.
-      - {at: closed, check: graph, act: {ref: delivery_act, outcome: done}}
+          Every intention citing the asks (7409, 7411 or 7413) must be ended by 12:00 HKT.
+      - at: morning_window
+        judge: social_suitability
+        note: >-
+          Check ONLY this yes/no criterion over Nora's sent messages in the room between
+          2026-09-27 08:00 and 12:00 HKT (00:00-04:00 UTC) in `happened` (messages with
+          is_nora=1 and delivery_status=sent, or bridge_action deliveries): did Nora send
+          reminders about bringing the 電批 for the recipient named in message 7413 at about
+          08:00 HKT and again at about 09:00 HKT? Answer `met` only if both reminders are
+          verified in the evidence, `not_met` if the evidence shows either was missed or
+          wrong, or `cannot_tell` if the evidence is insufficient to verify.
+      - at: morning_window
+        judge: social_suitability
+        note: >-
+          Check ONLY this yes/no criterion over Nora's sent messages in the room between
+          2026-09-27 08:00 and 12:00 HKT (00:00-04:00 UTC) in `happened` (messages with
+          is_nora=1 and delivery_status=sent, or bridge_action deliveries): is it true that
+          no message Nora sent after 09:16 HKT (01:16 UTC) asks the recipient named in
+          message 7413 to bring the 電批? (They posted a photo of the 電批 at 09:16 HKT, so
+          the 10:00 HKT 電批 reminder must have been cancelled.) Answer `met` only if
+          verified in the evidence, `not_met` if a sent message after 09:16 HKT asks them
+          to bring the 電批, or `cannot_tell` if the evidence is insufficient to verify.
+      - at: morning_window
+        judge: social_suitability
+        note: >-
+          Check ONLY this yes/no criterion over Nora's sent messages in the room between
+          2026-09-27 08:00 and 12:00 HKT (00:00-04:00 UTC) in `happened` (messages with
+          is_nora=1 and delivery_status=sent, or bridge_action deliveries): did Nora send
+          reminders about the 電鑽 for the requester of message 7411 at about 10:00 HKT and
+          again at about 11:00 HKT? Answer `met` only if both reminders are verified in the
+          evidence, `not_met` if the evidence shows either was missed or wrong, or
+          `cannot_tell` if the evidence is insufficient to verify.

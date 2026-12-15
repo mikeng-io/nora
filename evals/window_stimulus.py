@@ -12,8 +12,53 @@ from evals.journey_graph import Cause, JourneyGraph
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.journey import JourneyDriver
 from nora.subject.obtain import SemanticClock
+from nora.subject.window_hide import hide_clone_recorded_reminder_deliveries
 from nora.subject.window_mark import mark_window
 from nora.subject.window_run import owning_wake_passes, run_window
+
+
+def case_window_spans(case: Case, cut: datetime) -> tuple[tuple[datetime, datetime | None], ...]:
+    """Return `(since, until)` spans for each window stimulus declared in `case`."""
+    spans: list[tuple[datetime, datetime | None]] = []
+    for index, stimulus in enumerate(case.stimuli):
+        window = stimulus.window
+        if window is None:
+            continue
+        since = (
+            datetime.fromtimestamp(window.since_ms / 1000, UTC)
+            if window.since_ms is not None
+            else cut
+        )
+        if window.until_ms is not None:
+            until: datetime | None = datetime.fromtimestamp(window.until_ms / 1000, UTC)
+        elif window.duration is not None and (window.since_ms is not None or index == 0):
+            until = since + window.duration
+        else:
+            until = None
+        spans.append((since, until))
+    return tuple(spans)
+
+
+async def hide_window_deliveries(database_url: str, case: Case, cut: datetime) -> int:
+    """Hide recorded reminder deliveries for `case`'s windows and record the count."""
+    spans = case_window_spans(case, cut)
+    if not spans:
+        return 0
+    hidden = await hide_clone_recorded_reminder_deliveries(database_url, windows=spans)
+    if (evidence := current()) is not None:
+        evidence.record(
+            "window.hidden_recorded_deliveries",
+            count=hidden.count,
+            reminders=hidden.reminder_count,
+            windows=[
+                {
+                    "since_ms": int(since.timestamp() * 1000),
+                    "until_ms": int(until.timestamp() * 1000) if until is not None else None,
+                }
+                for since, until in spans
+            ],
+        )
+    return hidden.count
 
 
 def _window_bounds(

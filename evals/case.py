@@ -308,9 +308,26 @@ def _graph_spec(spec: dict[str, Any]) -> None:
         "claim": {"current_cites"}, "intention": {"state"}, "act": {"outcome"},
         "lesson": {"cites", "used_by"},
     }
-    if len(spec) != 1 or spec.keys() - fields.keys():
+    if len(spec) != 1:
         raise ValueError("graph check requires one canonical kind")
     kind, value = next(iter(spec.items()))
+    if kind == "intentions":
+        row = _mapping(
+            value, kind, required={"cites_items", "states"}, allowed={"cites_items", "states"},
+        )
+        items = _rows(row["cites_items"], "graph.cites_items")
+        if not items:
+            raise ValueError("graph.cites_items must be non-empty")
+        for item in items:
+            _positive_int(item, "graph.cites_items")
+        states = _names(row["states"], "graph.states")
+        if not states:
+            raise ValueError("graph.states must be non-empty")
+        if any(state not in {"open", "ended", "superseded"} for state in states):
+            raise ValueError("unknown intention state")
+        return
+    if kind not in fields:
+        raise ValueError("graph check requires one canonical kind")
     required = fields[kind] | {"ref"}
     allowed = required | ({"ending", "witness"} if kind == "intention" else set())
     row = _mapping(value, kind, required=required, allowed=allowed)

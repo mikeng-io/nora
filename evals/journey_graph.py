@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -482,7 +482,11 @@ class JourneyGraph:
             return Settled("settled", receipt)
         raise EvidenceError("closed proactive pass has no owned outcome")
 
-    async def matches(self, kind: str, spec: Mapping[str, str]) -> bool:
+    async def matches(self, kind: str, spec: Mapping[str, Any]) -> bool:
+        if kind == "intentions":
+            async with self.engine.connect() as conn:
+                conn = await conn.execution_options(isolation_level="REPEATABLE READ")
+                return await self._intentions(conn, spec["cites_items"], spec["states"])
         ref = self.ref(spec["ref"], kind)
         async with self.engine.connect() as conn:
             conn = await conn.execution_options(isolation_level="REPEATABLE READ")
@@ -495,6 +499,51 @@ class JourneyGraph:
             if kind == "claim":
                 return await self._claim(conn, ref.id, item)
             return await self._lesson(conn, ref.id, item, self.cause(spec["used_by"]).passes)
+
+    async def _intentions(
+        self, conn: AsyncConnection, cites_items: Sequence[int], states: Sequence[str],
+    ) -> bool:
+        item_ids: list[str] = []
+        for source_id in dict.fromkeys(int(item) for item in cites_items):
+            graph_id = await self.message_id(conn, Cause(source_id=source_id))
+            if graph_id is None:
+                raise EvidenceError(f"graph intentions: item {source_id} not in scope")
+            item_ids.append(graph_id)
+        rows = await _rows(conn, """
+            WITH RECURSIVE seed AS (
+                SELECT i.id, i.state, i.replaces
+                FROM intention AS i
+                WHERE i.unit = :unit
+                  AND NOT nora_graph_revoked(i.unit, i.id)
+                  AND (NOT :direct_scope OR i.origin_room = ANY(:direct_refs))
+                  AND (i.origin_room IS NULL
+                       OR NOT (i.origin_room = ANY(:excluded_direct)))
+                  AND EXISTS (
+                      SELECT 1 FROM edge AS e
+                      WHERE e.unit = :unit AND e.type = 'cites'
+                        AND e.src_id = i.id AND e.dst_id = ANY(:items)
+                        AND NOT nora_graph_revoked(e.unit, e.id)
+                  )
+            ), chain AS (
+                SELECT id, state, replaces FROM seed
+                UNION
+                SELECT nxt.id, nxt.state, nxt.replaces
+                FROM intention AS nxt
+                JOIN chain ON chain.id = nxt.replaces
+                WHERE nxt.unit = :unit
+                  AND NOT nora_graph_revoked(nxt.unit, nxt.id)
+            )
+            SELECT DISTINCT head.id, head.state
+            FROM chain AS head
+            WHERE NOT EXISTS (
+                SELECT 1 FROM intention AS nxt
+                WHERE nxt.unit = :unit AND nxt.replaces = head.id
+                  AND NOT nora_graph_revoked(nxt.unit, nxt.id)
+            )
+            """, unit=self.unit, items=item_ids, direct_scope=self._direct_scope,
+            direct_refs=list(self._direct_refs), excluded_direct=list(self._excluded_direct))
+        allowed = set(states)
+        return bool(rows) and all(row["state"] in allowed for row in rows)
 
     async def _act(self, conn: AsyncConnection, act_id: str, outcome: str) -> bool:
         row = _unique(await _rows(conn, """

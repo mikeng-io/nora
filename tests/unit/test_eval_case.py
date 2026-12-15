@@ -378,6 +378,33 @@ def test_window_stimulus_parses_and_rejects_invalid_bounds(tmp_path):
             _load(tmp_path / "bad.yaml", _corpus("generated", broken))
 
 
+def test_intentions_set_graph_check_validation(tmp_path):
+    valid = _case("generated.intentions_set", 1, [])
+    valid["stimuli"] = [{"id": "morning", "window": {"until_ms": 5000}}]
+    valid["expect"] = [{
+        "at": "morning",
+        "check": "graph",
+        "intentions": {"cites_items": [7409, 7411, 7413], "states": ["ended"]},
+    }]
+    loaded = _load(tmp_path / "valid.yaml", _corpus("generated", valid))
+    assert loaded.cases[0].expect[0].spec == {
+        "intentions": {"cites_items": [7409, 7411, 7413], "states": ["ended"]},
+    }
+
+    for bad, match in (
+        ({"cites_items": [], "states": ["ended"]}, "non-empty"),
+        ({"cites_items": [7409], "states": []}, "non-empty"),
+        ({"cites_items": ["7409"], "states": ["ended"]}, "positive integer"),
+        ({"cites_items": [7409], "states": ["bogus"]}, "unknown intention state"),
+        ({"cites_items": [7409], "states": ["ended"], "extra": 1}, "unknown intentions key"),
+    ):
+        broken = _case("generated.bad_intentions_set", 1, [])
+        broken["stimuli"] = [{"id": "morning", "window": {"until_ms": 5000}}]
+        broken["expect"] = [{"at": "morning", "check": "graph", "intentions": bad}]
+        with pytest.raises(ValueError, match=match):
+            _load(tmp_path / "bad.yaml", _corpus("generated", broken))
+
+
 def test_journeys_v2_loads_and_preserves_in_range_v1_obligations():
     corpora_dir = Path(__file__).resolve().parents[2] / "evals" / "corpora"
     v2 = load_corpus(
@@ -386,11 +413,18 @@ def test_journeys_v2_loads_and_preserves_in_range_v1_obligations():
     )
     assert v2.corpus == "journeys_v2"
     assert [c.id for c in v2.cases] == ["journey_v2_commitment_closure_b"]
-    for case in v2.cases:
-        first = case.stimuli[0]
-        assert first.window is not None and first.window.item is not None
-        assert first.capture == {"reminder": "intention"}
-        assert [s.id for s in case.stimuli] == [
-            "ask_window", "due", "delivery", "debrief", "closed",
-        ]
-        assert len(case.expect) == 2
+    case = v2.cases[0]
+    assert case.version == 2
+    assert len(case.stimuli) == 1
+    first = case.stimuli[0]
+    assert first.window is not None
+    assert first.window.until_ms == 1790481600000
+    assert first.capture == {}
+    graph_checks = [row for row in case.expect if row.check == "graph"]
+    judge_checks = [row for row in case.expect if row.judge is not None]
+    assert len(graph_checks) == 1
+    assert graph_checks[0].spec == {
+        "intentions": {"cites_items": [7409, 7411, 7413], "states": ["ended"]},
+    }
+    assert len(judge_checks) == 3
+    assert any(row.note and "09:16" in row.note and "電批" in row.note for row in judge_checks)
