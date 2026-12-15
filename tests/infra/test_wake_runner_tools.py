@@ -52,7 +52,7 @@ async def test_wake_offers_only_graph_tools_and_its_one_objective(scenario):
     assert model.tools == {"graph_propose", "graph_commit", "graph_search", "graph_read"}
     instruction = DreamerInstructions(Path("nora/dreamer"), metrics=Metrics()).for_objective("wake")
     assert model.system == instruction.text
-    assert set(instruction.versions) == {"wake", "dreamer"}
+    assert set(instruction.versions) == {"wake"}
 
 
 async def test_wake_guidance_follows_the_offered_surface(scenario):
