@@ -165,7 +165,7 @@ def trial_axes(trial: Trial) -> tuple[str, str]:
         execution, validity = ERROR, UNKNOWN
     elif trial.verdict == ERROR:
         validity = ERROR
-    elif any(unresolved_world_response(item)
+    elif not trial.window and any(unresolved_world_response(item)
              for projection in trial.projections for item in projection.happened):
         validity = UNKNOWN
     if trial.subject_identity_error is not None:

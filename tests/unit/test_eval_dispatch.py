@@ -139,6 +139,16 @@ def test_a_world_gap_in_a_replay_window_does_not_decide_the_trial_alone():
     assert roll_up(projection, checked, (), window=True) == PASS
     assert roll_up(projection, [CheckResult(FAIL, "not met")], (), window=True) == FAIL
 
+
+def test_a_world_gap_in_a_replay_window_leaves_its_validity_measured():
+    from evals.receipt import trial_axes
+    from evals.runner import Trial
+
+    hit = EvidenceItem("bnd:hit", "world.unavailable", (("service", "s"),))
+    projection = _projection("a", DELIVERED, happened=[hit])
+    assert trial_axes(Trial(PASS, (projection,))) == (PASS, UNKNOWN)
+    assert trial_axes(Trial(PASS, (projection,), window=True)) == (PASS, PASS)
+
 def _standing_revision(citation: str, platform: str, conv: str, body: str, at_ms: int):
     payload = {
         "ref": f"standing:standing_revision:{citation}",
