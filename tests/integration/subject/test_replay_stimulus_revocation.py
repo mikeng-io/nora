@@ -112,7 +112,7 @@ async def test_replay_knows_when_the_source_mentioned_noras_own_account(
     engine = create_sql_engine(pg_url)
     try:
         async with engine.begin() as conn:
-            for number, graph_id in enumerate(("nora-said", "asked"), start=1):
+            for graph_id in ("nora-said", "asked"):
                 await conn.execute(sa.insert(REGISTRY).values(
                     unit=UNIT, id=graph_id, kind="item", table_name="messages",
                 ))

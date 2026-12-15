@@ -409,14 +409,12 @@ class JourneyGraph:
     async def wait(self, driver: JourneyDriver, kind: str, name: str, seconds: float) -> Settled:
         if kind == "debrief_settled":
             ref = self._refs.get(name)
-            if ref is None:
-                ids = self.cause(name).passes
-            elif ref.kind == "pass":
-                ids = (ref.id,)
-            elif ref.kind in {"message", "stimulus"}:
-                ids = self.cause(ref.origin).passes
-            else:
+            if ref is not None and ref.kind not in {"pass", "message", "stimulus"}:
                 raise EvidenceError("debrief wait requires a pass or stimulus")
+            cause = self.cause(ref.origin if ref else name)
+            if cause.admitted and (reason := cause.admitted.rejection):
+                return Settled("declined_at_admission", {"of": name, "wait": kind}, reason)
+            ids = (ref.id,) if ref and ref.kind == "pass" else cause.passes
         else:
             ids = (self.ref(name, "intention").id,)
         if not ids:

@@ -10,10 +10,10 @@ action rows its owner left behind.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
-from nora.subject.eval_evidence import EvidenceError
+from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.journey import DECLINED_AT_ADMISSION, Envelope, JourneyDriver, message_from_dict
 
 State = Literal["delivered", "silent", "declined_at_admission", "settled"]
@@ -27,6 +27,17 @@ class Admitted:
     event: dict[str, Any]
     work: list[dict[str, Any]]
 
+    @property
+    def rejection(self) -> str | None:
+        """Only admission can rule out a turn before it has a debrief owner."""
+        if self.event.get("outcome") == DECLINED_AT_ADMISSION:
+            return self.event.get("outcome_reason") or DECLINED_AT_ADMISSION
+        turn = next((row for row in self.work if row["kind"] == "turn"), None)
+        if turn is None:
+            return (self.event.get("admission") or {}).get("reason")
+        reason = (turn.get("result") or {}).get("admission")
+        return reason if isinstance(reason, str) else None
+
 
 @dataclass(frozen=True, slots=True)
 class Settled:
@@ -36,6 +47,12 @@ class Settled:
     receipt: dict[str, Any]
     reason: str | None = None
     text: str | None = None
+
+    def record(self, driver: JourneyDriver, stimulus_id: str) -> None:
+        evidence = current()
+        assert evidence is not None
+        evidence.record("stimulus.settled", stimulus_id=stimulus_id,
+                        at_ms=driver.semantic_now_ms(), **asdict(self))
 
 
 def _sends(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:

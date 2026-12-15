@@ -14,7 +14,7 @@ import os
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack, aclosing, nullcontext
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import cached_property, partial
 from pathlib import Path
@@ -89,6 +89,7 @@ from nora.subject.sandbox_registration import (
     verify_saved_database_revision,
 )
 from nora.subject.sandbox_trial import verify_trial_cut
+from nora.subject.saved_state import rewind_saved_state
 from nora.subject.seed import seed_compute_job, seed_document
 from nora.subject.transport import held_states
 from nora.subject.window_mark import NOT_REPLAYED_KINDS
@@ -118,7 +119,6 @@ SubjectIdentityError = Literal["subject_served_model_missing", "subject_served_m
 @dataclass(frozen=True, slots=True)
 class Trial:
     """One trial's roll-up verdict and the evidence it was derived from."""
-
     verdict: str
     projections: tuple[TrialProjection, ...] = ()
     checks: tuple[CheckResult, ...] = ()
@@ -485,6 +485,8 @@ class Runner:
                 if (evidence := current()) is not None:
                     evidence.record("trial.saved_database", database=source,
                                     revision=revision)
+                if case.from_checkpoint is None:
+                    await rewind_saved_state(url, case.anchor.before_ms)
                 await windows.prepare_called_replays(url, case, cut, bridge.handles)
                 await windows.hide_window_deliveries(url, case, cut)
             else:
@@ -594,6 +596,8 @@ class Runner:
                     startup["compose_seconds"] = time.monotonic() - started
                     evidence.record("trial.startup", seconds=sum(startup.values()), **startup)
                 measured = await self._drive(case, driver, facts, seed_cursor, clock)
+                if isinstance(measured, Trial):
+                    return measured
                 checked, judged = await dispatch(
                     case.expect, measured, judge, rubrics, url_world=playback.url_world)
             finally:
@@ -611,7 +615,7 @@ class Runner:
     async def _drive(
         self, case: Case, driver: JourneyDriver, facts: tuple[EvidenceItem, ...],
         seed_cursor: tuple[int, int] | None, clock: SemanticClock,
-    ) -> dict[str, Measured]:
+    ) -> dict[str, Measured] | Trial:
         """Each stimulus in order, projected from its own window as it settles."""
         evidence = current()
         if evidence is None or not case.stimuli:
@@ -636,6 +640,11 @@ class Runner:
                 with tracer.start_as_current_span("eval.stimulus") as span:
                     owner, settled = await self._stimulus(
                         case, driver, stimulus, index, admitted, graph, clock, seconds)
+                    if stimulus.wait in OWNER_WAITS and settled.state == "declined_at_admission":
+                        settled.record(driver, stimulus.id)
+                        why = f"{stimulus.wait} blocked by admission: {settled.reason}"
+                        return Trial(UNKNOWN, tuple(cast(TrialProjection, m.projection)
+                                                    for m in measured.values()), unmeasured=why)
                     if owner is not None:
                         admitted = owner
                     cause = Cause.from_receipt(owner, settled)
@@ -644,7 +653,7 @@ class Runner:
                     if captured := {name: graph.ref(name).id for name in stimulus.capture}:
                         settled = replace(
                             settled, receipt={**settled.receipt, "captures": captured})
-                    self._record_settled(driver, stimulus, settled)
+                    settled.record(driver, stimulus.id)
                     checks = {number: await graph_check(graph, row.spec, row.at, settled.receipt)
                               for number, row in enumerate(case.expect)
                               if row.at == stimulus.id and row.check == "graph"}
@@ -765,9 +774,7 @@ class Runner:
         assert evidence is not None
         message = stimulus.message
         stamp = driver.semantic_now_ms()
-        replay = isinstance(message, Replay)
-        if replay:
-            assert isinstance(message, Replay)
+        if (replay := isinstance(message, Replay)):
             recorded = await read_replay(
                 self.source_url, case.anchor, message,
                 revocation_authority_url=self._revocation_authority_url)
@@ -791,10 +798,3 @@ class Runner:
                         state=event["state"], outcome=event.get("outcome"),
                         work=[(row["kind"], row["state"]) for row in work], **details)
         return admitted, await settle_turn(driver, admitted, self.wait_seconds)
-
-    @staticmethod
-    def _record_settled(driver: JourneyDriver, stimulus: Stimulus, settled: Settled) -> None:
-        evidence = current()
-        assert evidence is not None
-        evidence.record("stimulus.settled", stimulus_id=stimulus.id,
-                        at_ms=driver.semantic_now_ms(), **asdict(settled))

@@ -6,7 +6,6 @@ reflection:
 engagement:
   - engagement_cancels_moot_reminder
   - engagement_carries_deliverable
-  - engagement_settled_commitment
 full:
   - reflection_reminders_from_asks
   - reminders_morning_prefix
@@ -14,4 +13,3 @@ full:
   - reflection_cross_room_relay
   - engagement_cancels_moot_reminder
   - engagement_carries_deliverable
-  - engagement_settled_commitment

@@ -81,11 +81,13 @@ class SqlRoomRosterStore:
                 sa.text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
                 {"key": f"room_roster:{platform}:{conversation_id}"},
             )
+            clock = sql_clock(conn, None)
             last = (await conn.execute(
                 sa.select(ROOM_ROSTER.c.status, ROOM_ROSTER.c.members,
                           ROOM_ROSTER.c.member_names)
                 .where(ROOM_ROSTER.c.platform == platform,
-                       ROOM_ROSTER.c.conversation_id == conversation_id)
+                       ROOM_ROSTER.c.conversation_id == conversation_id,
+                       *((ROOM_ROSTER.c.observed_at <= clock,) if clock is not None else ()))
                 .order_by(ROOM_ROSTER.c.observed_at.desc(), ROOM_ROSTER.c.id.desc())
                 .limit(1)
             )).one_or_none()
@@ -93,7 +95,7 @@ class SqlRoomRosterStore:
                 return False
             await conn.execute(sa.insert(ROOM_ROSTER).values(
                 platform=platform, conversation_id=conversation_id, status=status,
-                members=members, member_names=names, observed_at=sql_clock(conn, observed_at),
+                members=members, member_names=names, observed_at=clock or observed_at,
             ))
         return True
 

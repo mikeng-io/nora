@@ -8,10 +8,12 @@ collector being a change-recorder rather than a sampler.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 
 from nora.domain.presence import PresenceFix, WireState
-from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.engine import bind_sql_clock, create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.presence import PresenceStore
 from tests.fixtures.presence_places import PLACE_UNIT, registered_place_store
@@ -56,6 +58,40 @@ async def test_record_fix_writes_a_row_when_ts_is_new(store):
     assert latest is not None
     assert latest.ts == 1000
     assert latest.wire_state is WireState.LIVE
+
+
+async def test_replay_only_sees_fixes_and_places_observed_by_its_clock(
+    clean_pg_url, persons,  # noqa: F811 - pytest fixture
+):
+    from nora.domain.presence import SavedPlace
+
+    engine = create_sql_engine(clean_pg_url)
+    store = registered_place_store(
+        engine, persons, room="place-room", person="miles_novak", circles=("c1",),
+    )
+    try:
+        initial = _fix(ts=1000)
+        await store.record_fix(fix=initial)
+        await store.record_fix(fix=_fix(ts=2000, recorded_at=4000))
+        await store.record_fix(fix=_fix(ts=5000))
+        await store.replace_places(circle_id="c1", places=[
+            SavedPlace(circle_id="c1", place_id="p1", name="Home", lat=initial.lat,
+                       lng=initial.lng, radius_m=80.0, updated_ms=4000),
+        ])
+        now = datetime.fromtimestamp(3, UTC)
+        bind_sql_clock(engine, lambda: now)
+        for bound in (None, 6000):
+            fix = await store.latest_fix(circle_id="c1", person_id="p1", as_of_ms=bound)
+            assert fix and fix.ts == 1000
+        rows = await store.window(circle_id="c1", person_id="p1", since_ts=0, until_ts=6000)
+        assert [row.ts for row in rows] == [1000]
+        assert not await store.places_for(circle_id="c1", unit=PLACE_UNIT)
+        now = datetime.fromtimestamp(4, UTC)
+        fix = await store.latest_fix(circle_id="c1", person_id="p1")
+        assert fix and fix.ts == 2000
+        assert len(await store.places_for(circle_id="c1", unit=PLACE_UNIT)) == 1
+    finally:
+        await store.aclose()
 
 
 async def test_an_unmoved_member_is_recorded_once(store):

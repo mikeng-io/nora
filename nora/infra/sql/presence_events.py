@@ -73,7 +73,8 @@ async def _proof(
     low, high = proof_interval(
         event.kind, event.at_ts, previous_fix=previous, next_fix=following,
     )
-    observed_at = datetime.fromtimestamp(observed_ms / 1000, UTC)
+    # An unclocked fold may still carry the initial, non-calendar watermark.
+    observed_at = datetime.fromtimestamp(observed_ms / 1000, UTC) if clocked else None
     polls = [
         HealthRow("presence", row.scope, "poll", row.outcome, row.at_ms)
         for row in await conn.execute(sa.select(h.scope, h.outcome, h.at_ms).where(
