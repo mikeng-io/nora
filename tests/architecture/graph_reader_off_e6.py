@@ -31,7 +31,7 @@ _SNAPSHOT_READS = {
     },
 }
 _SPIKE = "scripts.memory_graph_spike"
-_SPIKE_SOURCE = "4150170ce8c307d52b67"
+_SPIKE_SOURCE = "a3c897ae500a66ad9f87"
 SPIKE_SCOPE_REVIEW = "70ac3e92bfe583af7d47203638d62f4f667204d5"
 SPIKE_SITES = frozenset({
     Site(_SPIKE, "cypher", "7e14a0329ef8269e866d"),
