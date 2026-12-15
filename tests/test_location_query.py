@@ -1,9 +1,8 @@
 """`location_query`: the derived-history tool and its disclosure seam.
 
-The guard matrix must fail closed exactly as `location_read` does (room ⊄ circle → `refused`, an unnamed account → `refused`,
-a degraded room → `unavailable`, the `location_trusted` waiver counted). The mobility store is a FAKE: the decision is
-room-side and the store tests own the SELECT shapes. The `unlabeled` third state and the no-egress assertions are the other legs.
-"""
+The guard matrix fails closed exactly as `location_read` does (room ⊄ circle or unnamed account →
+`refused`, degraded room → `unavailable`, the `location_trusted` waiver counted). The mobility
+store is a FAKE: the decision is room-side and the store tests own the SELECT shapes."""
 
 from __future__ import annotations
 
@@ -206,7 +205,7 @@ def _location_query(
     persons, mobility, *, members, fail=False, location_trusted=False,
     now_ms=NOW_MS, metrics=None, with_pat=False, tagger=None, fixes=None, supplied_unit=None,
 ):
-    """The built `location_query` closure through `build_tool_specs`, with the registry's clock and the guard's circles as composition threads them."""
+    """The built `location_query` closure via `build_tool_specs`, wired as composition wires it."""
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None,
@@ -276,7 +275,7 @@ async def test_location_query_refuses_an_unnamed_account(persons):
 async def test_location_query_degraded_room_is_unavailable_not_refused(persons):
     """A room she cannot READ is an ERROR, not a policy decision, as `location_read` splits it.
 
-    `fail=True` plus a tagger is the TRUE degraded path (`Room.scope` narrows with `degraded=True`); without the tagger it hits `available=False`."""
+    `fail=True` with a tagger is the TRUE degraded path; without one it is `available=False`."""
     mobility = _FakeMobility()
     metrics = Metrics()
     tagger = persons.resolve("signal", "+85290000101")
@@ -897,7 +896,7 @@ async def test_the_day_names_a_saved_place_by_its_name_and_an_unsaved_one_near_i
 
 
 async def test_no_rollup_build_yet_is_unavailable_not_nothing_found(persons, clean_pg_url):
-    """A fresh SQL store without a build is unavailable; a current empty build is the positive control for `nothing_found`."""
+    """A SQL store without a build is unavailable; an empty current build is `nothing_found`."""
     from nora.infra.sql import create_sql_engine
     from nora.infra.sql.mobility import SqlMobilityStore
 

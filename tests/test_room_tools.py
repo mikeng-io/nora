@@ -1,9 +1,8 @@
 """`member_list`, `member_search`: the room-scoped tools.
 
-The model names WHAT and Nora resolves WHERE: neither declares a conversation, peer id or phone number. Scope is enforced at ASSEMBLY,
-not egress (a person in `identity.toml` outside this conversation is indistinguishable from one who does not exist), and a tool that
-cannot answer says so in its RETURN VALUE: «asked and nothing known» differs from «could not ask».
-"""
+The model names WHAT, Nora resolves WHERE (no tool declares a conversation or phone number).
+Scope is enforced at ASSEMBLY, not egress, and a tool that cannot answer says so in its RETURN
+VALUE: «asked and nothing known» differs from «could not ask»."""
 
 from __future__ import annotations
 
@@ -125,7 +124,7 @@ async def _call(tool, **kwargs):
 def test_no_room_scoped_tool_asks_the_model_for_anything_nora_already_knows(persons):
     """The model names WHAT, Nora resolves WHERE, asserted on the SCHEMA the model sees.
 
-    `member_list` takes nothing (bound to the tag's conversation); `member_search` takes ONE argument, a name, the only thing the model genuinely decides."""
+    `member_list` takes nothing; `member_search` takes ONE name, the model's only decision."""
     tools = _build(persons=persons)
     assert tools["member_list"].tool_spec["inputSchema"]["json"].get("properties") in (
         None, {},
@@ -406,8 +405,8 @@ async def test_a_phone_number_is_not_a_name_and_resolves_nobody(persons):
 
 
 # ---- the memory channel carries the prefill's demotion ----------------------
-# `prefill._transcript_block` puts a framing sentence above `transcript` and `untrusted="true"` on the tag; `transcript_read`
-# hands the model the SAME group-authored text, so `_memory_result` stamps `untrusted: True` plus the `framing` sentence.
+# `prefill._transcript_block` frames `transcript` and marks the tag `untrusted="true"`;
+# `transcript_read` returns the SAME group-authored text, so `_memory_result` stamps both.
 
 
 async def test_transcript_read_frames_verbatim_group_words_as_untrusted_memory(persons):
@@ -441,7 +440,7 @@ def _twins(tmp_path):
 
 
 async def test_every_non_ok_room_tool_status_carries_a_note(persons, tmp_path):
-    """The descriptions only NAME the statuses; how to report each is the result's `note`. Every non-ok room-tool path is driven here, so one that loses its note, or grows a dash back, goes red."""
+    """Every non-ok room-tool path is driven, so one that loses its `note` goes red."""
     twins = _twins(tmp_path)
     down = _build(persons=persons, roster_fails=True)
     cases = {

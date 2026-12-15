@@ -466,7 +466,7 @@ async def test_traced_read_records_row_count_and_duration_on_success(spans):
 
 
 async def test_traced_read_uses_count_when_the_result_has_no_len(spans):
-    """A read answering an object with no `__len__` would be unmeasured by `_row_count` alone, so `count=` is the caller's own answer.
+    """An object without `__len__` is unmeasured by `_row_count`: `count=` is the caller's answer.
 
     PROBE: make `traced_read` ignore `count` and `nora.store.row_count` disappears."""
     class _Recollection:

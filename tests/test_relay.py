@@ -397,8 +397,8 @@ async def test_empty_text_sends_nothing():
 async def test_a_destination_that_is_not_up_is_never_tried(script, says, heals):
     """She must not call `room_send` into a network `<presence>` says is down.
 
-    The guard reads the destination's transport through the SAME reader the block renders from; anything but `up` answers `unavailable`
-    without touching the fire path. A health read that raises or hangs is «could not be checked» and refuses too: fail-closed."""
+    The guard reads transport through the SAME reader the block renders from; anything but `up`,
+    or a failing health read, answers `unavailable` without touching the fire path."""
     from nora.obs.metrics import Metrics
 
     metrics = Metrics()

@@ -151,8 +151,8 @@ async def wiring(tmp_path, record_pg_url):
         return {t.tool_name: t for t in tools}["media_fetch"]
 
     def build_all(**kw):
-        """Every tool, not just `media_fetch`: `transcript_read` is the EIGHTH transcript builder, in this same closure,
-        so its media join is reachable only through the full registry; `conversation_id` builds them for another room."""
+        """Every tool, not just `media_fetch`: `transcript_read` is the EIGHTH transcript
+        builder, so its media join is reachable only through the full registry."""
         cid = kw.pop("conversation_id", "g1")
         tools = build_tools(
             store=store, conversation_id=cid, conversation_type="group",

@@ -1,9 +1,8 @@
 """The three-state result is a VALIDATED contract, in three layers.
 
-The vocabulary is pinned by value (`OUTPUT_STATUSES` derived from the core and declared extensions, so none is added silently);
-declarations are read off the SOURCE since `output_contract=None` (NOT VALIDATED) is byte-identical once built; and `adapt()`
-replaces a malformed result with an honest `unavailable`. Whether a `refused` was a real veto is semantic, left to tool authors.
-"""
+The vocabulary is pinned by value (none is added silently); declarations are read off the SOURCE
+since `output_contract=None` (NOT VALIDATED) is byte-identical once built; and `adapt()` replaces
+a malformed result with an `unavailable`. Whether a `refused` was a real veto is left to authors."""
 
 import ast
 import logging
@@ -107,8 +106,8 @@ def test_the_vocabulary_is_derived_from_the_core_and_the_extensions() -> None:
 
 
 def test_the_contract_table_pins_what_each_shape_requires() -> None:
-    """`messages` must NOT require a status: a universal `required: ["status"]` turned every SUCCESSFUL
-    `transcript_read` into `unavailable`/`malformed_result`, killing the recall ladder's middle rung silently."""
+    """`messages` must NOT require a status: `required: ["status"]` turned every SUCCESSFUL
+    `transcript_read` into `malformed_result`, silently killing the recall ladder's middle rung."""
     assert set(OUTPUT_CONTRACTS) == {"three_state", "messages"}
     assert OUTPUT_CONTRACTS["three_state"] == {"status"}
     assert OUTPUT_CONTRACTS["messages"] == {"messages"}
@@ -224,9 +223,9 @@ def test_the_structural_reader_sees_the_whole_built_table() -> None:
 
 @pytest.mark.parametrize("tool", sorted(n for n, r in BUILT.items() if r == "dict"))
 def test_every_dict_returning_tool_declares_an_output_contract(tool: str) -> None:
-    """A result with a shape is a result the harness checks: every tool returning the status axis declares a contract, action verbs included.
+    """Every tool returning the status axis declares a contract, action verbs included.
 
-    The set derives from the RETURN TYPE, not `source_tier`, which misses `room_send` and the events family where honesty matters most."""
+    Derived from the RETURN TYPE: `source_tier` misses `room_send` and the events family."""
     assert NATIVE_TOOLS[tool].output_contract is not None, (
         f"{tool} returns a dict to the model and declares no output contract"
     )
@@ -246,9 +245,9 @@ def test_a_declared_contract_names_one_this_module_can_validate(tool: str) -> No
 
 
 def test_only_a_shaped_result_declares_a_contract() -> None:
-    """The other direction, derived rather than name-listed: `clock_read` (string) and `reply_send` (bool) have no object to validate.
+    """The other direction: `clock_read` (string) and `reply_send` (bool) have nothing to validate.
 
-    Declaring `three_state` on one would fail every success closed; `skills` is `plugin=True`, which this registry does not build."""
+    A `three_state` declaration on one would fail every success closed."""
     unshaped = {n for n, ret in BUILT.items() if ret != "dict"}
     unshaped |= {n for n, s in NATIVE_TOOLS.items() if s.plugin}
     assert unshaped, "no unshaped tools found — the reader stopped classifying"
@@ -306,8 +305,8 @@ def test_no_agent_module_returns_a_status_outside_the_vocabulary() -> None:
         for node in ast.walk(tree):
             if not isinstance(node, ast.Dict):
                 continue
-            # A Strands `ToolResult` (`status` beside a `content` LIST) speaks Strands' own words, `success`
-            # and `error`, to a sub-agent's model, not the three-state vocabulary (a Nora tool returns one).
+            # A Strands `ToolResult` (`status` beside a `content` LIST) speaks Strands' own
+            # `success`/`error` to a sub-agent's model, not the three-state vocabulary.
             if any(isinstance(k, ast.Constant) and k.value == "content"
                    and isinstance(v, ast.List)
                    for k, v in zip(node.keys, node.values, strict=True)):
@@ -402,9 +401,9 @@ async def test_a_result_that_fails_its_contract_is_replaced(
 
 
 async def test_a_tool_declaring_no_contract_is_not_validated() -> None:
-    """`None` means NOT VALIDATED, at runtime too: `reply_send` (bool) and `clock_read` (string) must not become `unavailable`.
+    """`None` means NOT VALIDATED at runtime too: `reply_send` and `clock_read` must not break.
 
-    Asserted with a value that WOULD fail `three_state`, so a wrapper quietly validating everything cannot pass by luck."""
+    Asserted with a value that WOULD fail `three_state`, so no wrapper passes by luck."""
     tool = adapt(_adapted(None, True))
     assert await tool._tool_func(thing="x") is True
 

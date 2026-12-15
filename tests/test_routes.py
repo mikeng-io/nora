@@ -1,9 +1,8 @@
-"""`route_search`: Google routing + place resolution, offline against a local `aiohttp` server behaving like the two real endpoints.
+"""`route_search`: Google routing + place resolution, offline against a local `aiohttp` server.
 
-A route is TWO endpoints (Places Text Search resolves names, Routes computes the journey), so the fake serves each only over its own
-verb (a GET on either is `405`), returns 200-with-zero-results for `not_found` (distinct from a 500's `unavailable`) and `{}` for
-`no_route`, and records every request so a blocked query is shown to reach NEITHER. Payloads are trimmed copies of live v2 responses.
-"""
+A route is TWO endpoints (names, journey), so the fake serves each only over its own verb,
+returns 200-with-zero-results for `not_found` (not a 500's `unavailable`) and `{}` for
+`no_route`, and records every request so a blocked query is shown to reach NEITHER."""
 
 from __future__ import annotations
 
@@ -687,7 +686,7 @@ async def test_place_read_not_found_is_distinct_from_unavailable(google):
 
 
 async def test_locate_returns_the_coordinate_for_a_service_and_place_read_still_does_not(google):
-    """`locate` is the ONE method that returns a coordinate, for `DocumentService`; `place_read` (the tool's) is unchanged."""
+    """`locate` is the ONE method that returns a coordinate, for `DocumentService`."""
     located = await google.client.locate("Yoho Mall")
     assert located["status"] == "ok" and located["name"] == "YOHO Mall"
     assert isinstance(located["lat"], float) and isinstance(located["lng"], float)
@@ -708,7 +707,7 @@ async def test_place_read_unavailable_when_places_is_down(google):
 
 
 async def test_place_read_tool_refuses_a_person(google):
-    """At place_read's egress a person's name must not go to Google as a place: `陳生` (alias of the wired Tyler) is refused before any call."""
+    """A person's name must not go to Google as a place: `陳生` is refused before any call."""
     wiring = _tool_wiring(google.client)
     out = await _call(wiring["place_read"], name="陳生")
     assert out["status"] == "refused"

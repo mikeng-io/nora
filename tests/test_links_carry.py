@@ -1,8 +1,7 @@
 """The link a tool minted reaches the group even when the model drops it.
 
-THE PROBE: four restaurant recommendations, a `place_read` `maps_url` minted for each, and not one link in any reply. The end-to-end
-assertion at the bottom matters (the tools and the sender share ONE carrier and a named place carries its link out); the rest is narrowness.
-"""
+THE PROBE: four recommendations, a `place_read` `maps_url` for each, and not one link in any
+reply. The end-to-end assertion matters: tools and sender share ONE carrier."""
 
 import pytest
 

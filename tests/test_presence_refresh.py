@@ -1,6 +1,5 @@
-"""`HttpLocationRefresher`: the location_read→collector /refresh call. A 200 is a fresh True (person_id rides the query);
-anything else, non-200 or unreachable, is False and NEVER raises, so location_read falls back to the stored fix.
-"""
+"""`HttpLocationRefresher`, the location_read→collector /refresh call: a 200 is a fresh True;
+anything else is False and NEVER raises, so location_read falls back to the stored fix."""
 
 from __future__ import annotations
 

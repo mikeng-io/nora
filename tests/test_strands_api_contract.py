@@ -51,8 +51,8 @@ def test_obligation_3_hook_events_expose_cancel_tool_and_retry():
         or set(dir(AfterToolCallEvent))
     for attr in ("result", "exception", "retry"):
         assert attr in after, f"DRIFT: AfterToolCallEvent.{attr} is gone"
-    # Load-bearing: this hook fires for a call `_before_tool` CANCELLED as well as one that ran (`exception`
-    # stays None), and only `cancel_message` tells them apart; without it a vetoed `reply_send` would end the turn in silence.
+    # Load-bearing: this hook also fires for a call `_before_tool` CANCELLED, and only
+    # `cancel_message` tells them apart; without it a vetoed `reply_send` ends the turn in silence.
     assert "cancel_message" in after, (
         "DRIFT: AfterToolCallEvent.cancel_message is gone — ReplyGuard can no "
         "longer tell a cancelled terminal call from one that ran (DEC-32)"

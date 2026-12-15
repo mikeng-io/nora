@@ -200,8 +200,8 @@ async def test_a_failed_write_increments_the_writes_counter_as_failed():
 
 
 # ---- end-to-end: the whole chain, through the REAL wired path -----------
-# The cases above drive `ToolCallLog._after_tool_async` with a hand-built event and cannot catch a WIRING defect between the real
-# tools, `FakeAgentRunner` and `ReplyGuard`: `FakeAgentRunner` threads the tool's REAL return into the after-tool hook, via `specs()` and `adapt()`.
+# The cases above drive `ToolCallLog._after_tool_async` with a hand-built event and cannot catch a
+# WIRING defect: `FakeAgentRunner` threads the tool's REAL return into the after-tool hook.
 
 CONVERSATION = "conv-e2e"
 MILES = PersonRef(person_id="miles", name="Miles Novak")
@@ -236,8 +236,8 @@ def _e2e_room() -> Room:
 
 
 async def _run_the_chain(*, tool_call_log_clock=None) -> tuple[Metrics, FakeToolCallLogStore]:
-    """Build the real tools, guard and `ToolCallLog` as `deliver.build` wires them, replay place_read → recall_lookups, and return the `Metrics` and `FakeToolCallLogStore`."""
-    # `tool_call_log_clock` defaults to None (no `clock=` override, as the one production site); a caller may pass naive `datetime.now` to reproduce the naive-clock failure.
+    """The real tools, guard and `ToolCallLog` wired as `deliver.build` does, replaying lookups."""
+    # No clock override, as in production; a naive `datetime.now` reproduces the failure.
     metrics = Metrics()
     store = FakeToolCallLogStore()
     registry = ToolRegistry(route=_FakeRoute())
