@@ -74,17 +74,15 @@ the tool is, never which store or legacy subsystem serves it.
 | pass | reads | graph_propose | graph_commit | message_send |
 |---|---|---|---|---|
 | called, ambient | yes | no | only what the reply promises | yes |
-| proactive | yes | no | only revising the intention it delivers | yes |
-| debrief, closing every engagement pass | its pass's items and the open intentions | no | yes, as its structured output; after a proactive pass, no new delivery | no |
+| proactive | yes | no | only revising or closing the intention it delivers | yes |
 | wake | yes, and her own computer and browser | yes | yes | no |
 | wake, over history | yes | yes, never lessons | no | no |
 | review (the judge) | the graded rows and their later evidence | grades only | no | no |
 
 The engagement loop never proposes understanding; the reflection loop writes
-it from the recorded passes. A proactive pass and its debrief may revise or
-move only the intention being delivered, so a delivery never creates another
-delivery. The debrief has no tools: its output is a list of `graph_commit`
-operations, admitted exactly as the tool's would be.
+it from the recorded passes and their [leftovers](loop.md#what-a-pass-leaves).
+A proactive pass may revise, move or close only the intention being
+delivered, so a delivery never creates another delivery.
 
 ## Admission
 

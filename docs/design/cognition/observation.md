@@ -3,7 +3,8 @@ class: design
 subject: "sources, aggregates and stimuli"
 owns:
   - exchange: "a computed episode of one room's consecutive messages read as one unit, cut by code at a quiet gap or a size bound"
-  - stimulus: "a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict or a correction; code surfaces it and the model decides what it means"
+  - stimulus: "a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict, a correction or a pass's leftovers; code surfaces it and the model decides what it means"
+  - urgent: "a stimulus that needs a quicker look, decided by code from its structure, with one retained word cue: the wake evaluator considers its unit within a short quiet period, under the same brakes"
 area: cognition
 links:
   - {to: docs/design/cognition/README.md, rel: uses}
@@ -115,7 +116,8 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 | a presence change: arriving at or leaving a place, starting or ending travel, starting or stopping play | record: a presence event, or a play item; never a computed episode |
 | an intention due, a review time, a valid-to time ending, a deadline passing | the clock |
 | a verdict written | study's verify |
-| a person's correction aimed at Nora, or a person's statement about themselves | record, by an addressing or self-reference cue; a **strong cue**, so a wake follows quickly |
+| a person's correction aimed at Nora, or a person's statement about themselves | record |
+| an engagement pass that left [leftovers](loop.md#what-a-pass-leaves) | stimulate, once per pass, carrying the pass's item refs |
 | a row revised, retired or contradicted that others draw on or rest on | admission; names the row, its new revision and the dependents |
 
 **Rules**
@@ -125,10 +127,30 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 - A presence change is a stimulus only when the collector kept its person
   locatable across the event's proof interval; a co-location or other computed
   episode is context, never a stimulus.
-- Nora's own acts never stimulate by themselves; what people do next does. A
-  revision's dependency stimulus is the exception: it names work the revision
-  made due.
+- Nora's own acts never stimulate by themselves; what people do next does.
+  Two stimuli are the exception, because each names work her own run made
+  due: a revision's dependency stimulus, and a pass's leftovers.
 - An aggregate change rides with a wake started for any reason; it is context
   for judgement, never a rule that forces speech.
 - Source health is an item and never a stimulus: a probe or a transition is
   context for a wake started for any reason.
+
+**Urgent**
+
+A stimulus is urgent when it needs a quicker look: the wake evaluator considers
+its unit within a short quiet period instead of waiting for the input to
+settle, under the same brakes ([execution](execution.md#waking)). Code decides
+it from structure, which holds in every language:
+
+- a message that addresses Nora: in a direct room, by mention, or as a reply
+  to her message;
+- a pass's [leftovers](loop.md#what-a-pass-leaves), only when the pass was
+  not called and ended in a veto, a timeout or a refused commit; a called
+  pass's leftovers stay ordinary;
+- a new item that bears on an open intention. How code decides that an item
+  bears on one without reading its meaning is an open design point.
+
+Structure is primary. The one exception kept is a word cue, the first-person
+pattern: in the languages it covers it may also mark a stimulus urgent. A
+message in another language loses nothing by it, because its structure decides
+the same way.

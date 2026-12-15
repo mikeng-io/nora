@@ -27,7 +27,7 @@
 | design | [design/cognition/execution.md](design/cognition/execution.md) | executors, tool calls and their wait window, waking, replay, time and settlement |
 | design | [design/cognition/graph.md](design/cognition/graph.md) | basis and scope, the planes, the five kinds, intentions, edges and presentations |
 | design | [design/cognition/learning.md](design/cognition/learning.md) | verdicts, track records, and lessons graded by consequences |
-| design | [design/cognition/loop.md](design/cognition/loop.md) | the OODAS stages, the engagement and reflection loops, passes and the debrief |
+| design | [design/cognition/loop.md](design/cognition/loop.md) | the OODAS stages, the engagement and reflection loops, passes and what a pass leaves |
 | design | [design/cognition/observation.md](design/cognition/observation.md) | sources, aggregates and stimuli |
 | design | [design/cognition/query-engine.md](design/cognition/query-engine.md) | the query engine every graph read goes through, and what every read may cost |
 | design | [design/cognition/retrieval.md](design/cognition/retrieval.md) | one read semantics for prefetch and read tools |

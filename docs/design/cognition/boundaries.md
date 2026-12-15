@@ -74,7 +74,7 @@ people's responses to her acts, never only her own earlier words.
 - **Separate purposes are separate agents**, each with its own units — never a
   private silo inside one Nora.
 - **Public surfaces without a unit** — a public comment summons — read and
-  write no graph state: no prefetch, no debrief, no claims. They keep their own
+  write no graph state: no prefetch, no intentions, no claims. They keep their own
   public ledger and an authored minimum of seed and practice.
 
 ## Egress

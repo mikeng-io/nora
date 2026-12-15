@@ -25,8 +25,8 @@ settles.
 | **watch poller** | observe's receive for watched sources |
 | **wake evaluator** | claiming stimuli and admitting a wake pass, with no model call |
 | **Dreamer runtime** | the reflection loop's wake pass (the reflection session): admission, single-flight per unit, global concurrency, cancellation, the model call, budgets |
-| **tag pipeline** | the engagement loop's called pass for one room, followed by its debrief |
-| **fire path** | the engagement loop's ambient and proactive passes for one room, each followed by its debrief |
+| **tag pipeline** | the engagement loop's called pass for one room |
+| **fire path** | the engagement loop's ambient and proactive passes for one room |
 | **bridge work runner** | durable intake from transport bridges: owns each event before acknowledging it, and launches the pass |
 | **job executors** | delegated work: sub-agent jobs, computer and browser tasks, handed-over tool calls ([acts](acts.md)) |
 | **verifier** | study's verify and report |
@@ -58,7 +58,8 @@ never a pass.
   mean something only inside their pass.
 - The handed-over work and its report are intentions like those of any
   delegated work: the pass commits them when its reply promises the result,
-  and the debrief commits what the pass left. A proactive pass delivers the
+  and the reflection loop commits them from the pass's
+  [leftovers](loop.md#what-a-pass-leaves) otherwise. A proactive pass delivers the
   report once the work's outcome is recorded and may stay silent. A proactive
   pass that hands over a call moves its own intention to that outcome rather
   than creating another.
@@ -77,8 +78,8 @@ uncertain when an effect may have happened ([acts](acts.md)).
 
 ## Waking
 
-The wake evaluator considers a unit when its input has settled, a strong cue
-needs a quicker look, enough work has accumulated, the oldest input has waited
+The wake evaluator considers a unit when its input has settled, an
+[urgent](observation.md#stimuli) stimulus needs a quicker look, enough work has accumulated, the oldest input has waited
 too long, or a clock stimulus is due. These are reasons to consider a pass,
 never reasons to speak.
 
@@ -128,11 +129,12 @@ clock in the same way.
 
 - A pass is open until its outcome is durable, and closing settles its claims
   atomically. An engagement pass settles on its **reply outcome** — the send or
-  the silence, recorded. The reply is never retried because its debrief failed.
-- A debrief that fails leaves a durable **debrief-pending** obligation for that
-  pass, retried on its own: in the room's next slot first, otherwise by a wake.
-  A standalone retry takes the room's slot like any pass. The debrief settles
-  its own obligation, never the pass.
+  the silence, recorded. The room's slot is released at the reply, and nothing
+  after it waits on another model call.
+- Every engagement pass that ends, closed or failed — a veto, a timeout, a
+  bound — records its outcome and its [leftovers](loop.md#what-a-pass-leaves)
+  stimulus. A leftovers write that fails stays pending and is recovered from
+  the pass's recorded items, never by replaying the reply.
 - An inbound event is acknowledged only once its owner and work are durable.
   A started act whose outcome is uncertain is read back by identity, never
   replayed.

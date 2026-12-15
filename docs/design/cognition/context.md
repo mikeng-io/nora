@@ -61,12 +61,12 @@ connects to; what she can use.
 
 ## Per pass
 
-| | called, ambient | proactive | debrief | wake | review |
-|---|---|---|---|---|---|
-| floor | doctrine; the message and what it quotes, or the room window; transcript; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; transcript; members; clock and presence; the tool catalogue | the pass's items and recorded outcome; the room's messages since the last debrief | doctrine; the agenda; clock; the members and presence of each room with a claimed change; the transcript; rooms; read scope; the agenda rooms' document index; lesson evidence: corrections and closed response episodes past the lessons cursor | the rows due for verification or grading, their current revisions, later evidence and source health |
-| presentations | profile per subject, Standing, lessons, related | profile per subject, Standing, lessons, related | Standing | profile per subject, Standing, lessons with their handles, related | none |
-| pull | read tools | read tools | none | read tools | read tools |
-| settles on | its reply outcome; then the debrief | its reply outcome; then the debrief | its admitted operations | its own commits | its grades and verdicts |
+| | called, ambient | proactive | wake | review |
+|---|---|---|---|---|
+| floor | doctrine; the message and what it quotes, or the room window; transcript; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; transcript; members; clock and presence; the tool catalogue | doctrine; the agenda; clock; the members and presence of each room with a claimed change; the transcript; rooms; read scope; the agenda rooms' document index; lesson evidence: corrections and closed response episodes past the lessons cursor | the rows due for verification or grading, their current revisions, later evidence and source health |
+| presentations | profile per subject, Standing, lessons, related | profile per subject, Standing, lessons, related | profile per subject, Standing, lessons with their handles, related | none |
+| pull | read tools | read tools | read tools | read tools |
+| settles on | its reply outcome | its reply outcome | its own commits | its grades and verdicts |
 
 **A wake shows each changed message once.** A message that woke the pass is
 shown in the transcript or in the agenda, never in both: two copies of one
@@ -83,7 +83,8 @@ message read as two pieces of evidence.
   claimed by this wake.
 - **The agenda is every claimed change the transcript did not render** — an
   attachment, a reaction, an edit, a post, an arrival or departure, a clock or
-  verdict stimulus — each naming its room when it has one, and the open
+  verdict stimulus, a pass's [leftovers](loop.md#what-a-pass-leaves) with the
+  items they carry — each naming its room when it has one, and the open
   intentions the claims touch. It also says how many claimed messages the
   transcript holds, so an agenda with no rows
   never reads as nothing new.
