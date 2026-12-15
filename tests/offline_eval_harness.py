@@ -351,15 +351,9 @@ async def run_case(
         sent = list(adapter.texts)
         stop_reason = _stop_reason_from_metrics(metrics)
         silent_failures = _silent_failures_from_metrics(metrics)
-        # WHAT ACTUALLY RAN, on both paths. Falling back to the names in the
-        # SCRIPT would make every offline evaluator grade the script rather
-        # than the run: `NoSendWithoutTrigger` would assert «reply_send called
-        # 0 times» about a list the harness had been handed, and mutating
-        # `nora.tag.is_tagged` to return True for every message would leave
-        # `--suite no_trigger` green.
-        #
-        # A scripted turn drives the REAL tool registry, so the counters move
-        # for it too — the same thing that made `stop_reason` readable offline.
+        # WHAT ACTUALLY RAN, on both paths: falling back to the SCRIPT's names would make every
+        # evaluator grade the script. A scripted turn drives the REAL tool registry, so the counters
+        # move too, as with `stop_reason` readable offline.
         tool_calls = _tool_calls_from_metrics(metrics)
         return Trajectory(
             tool_calls=tool_calls,
