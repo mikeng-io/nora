@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -80,6 +81,36 @@ def trial_moments(trials: Sequence[tuple[str, Case, int]]) -> tuple[datetime, ..
 
 async def _unavailable_model(_request: web.Request) -> web.StreamResponse:
     raise web.HTTPServiceUnavailable(text="no offline model supplied")
+
+
+async def _offline_reflection_stub(request: web.Request) -> web.StreamResponse:
+    """End each reflection wake cleanly with no model call; refuse other requests."""
+    body = await request.json()
+    tools = {tool["function"]["name"] for tool in body.get("tools", ())}
+    user_text = "\n".join(
+        content if isinstance(content := m.get("content"), str)
+        else "".join(b.get("text", "") for b in (content or ()) if isinstance(b, dict))
+        for m in body.get("messages", ()) if m.get("role") == "user"
+    )
+    if "graph_commit" not in tools or "<agenda" not in user_text:
+        raise web.HTTPServiceUnavailable(text="offline stub admits reflection wakes only")
+    model = "offline-reflection-stub"
+    base = {"id": "offline-stub", "object": "chat.completion.chunk", "created": 0, "model": model}
+    chunks = (
+        {**base, "choices": [{"index": 0, "delta": {
+            "role": "assistant", "content": "Nothing to write.",
+        }, "finish_reason": None}]},
+        {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+        {**base, "choices": [], "usage": {
+            "prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2,
+        }},
+    )
+    payload = (
+        "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n"
+    ).encode()
+    return web.Response(
+        body=payload, content_type="text/event-stream", headers={"x-omniroute-model": model},
+    )
 
 
 def _diagnose(
@@ -215,6 +246,8 @@ class OfflineRun:
         ):
             raise ValueError("--saved-database cannot be combined with template options")
         prepared = await self.preflight(args)
+        if getattr(args, "offline_stub", False) and prepared.plan.model_gateway is not None:
+            raise ValueError("--offline-stub cannot be combined with a --live plan")
         if saved_database is None and any(
             s.window is not None for _, case, _ in prepared.trials for s in case.stimuli
         ):
@@ -384,6 +417,10 @@ def run_main(argv: Sequence[str], *, offline: OfflineRun | None = None) -> int:
                         help="the kept root's cut, for a plan that covers part of its chain")
     parser.add_argument("--saved-database", metavar="NAME",
                         help="clone each trial from this saved registered database")
+    parser.add_argument("--corpora", type=Path, default=CORPORA,
+                        help="corpus directory (default: evals/corpora)")
+    parser.add_argument("--offline-stub", action="store_true",
+                        help="answer reflection wakes with a local no-op stub (no model calls)")
     source_option(parser)
     config_option(parser)
     parser.add_argument("--identity", type=Path, default=Path("identity.toml"))
@@ -392,7 +429,11 @@ def run_main(argv: Sequence[str], *, offline: OfflineRun | None = None) -> int:
         os.environ.get("NORA_EVAL_EXCHANGES", str(trusted_path().parent))))
     args = parser.parse_args(argv)
     try:
-        return asyncio.run((offline or OfflineRun()).run(args))
+        runner = offline or OfflineRun(
+            model=_offline_reflection_stub if args.offline_stub else _unavailable_model,
+            corpora=args.corpora,
+        )
+        return asyncio.run(runner.run(args))
     except (OSError, KeyError, yaml.YAMLError):
         message = "required run inputs are malformed or unavailable"
     except (ValueError, ApprovalError, LockError, EvidenceError, EvalLockHeldError) as exc:

@@ -322,6 +322,8 @@ def plan_main(
         "--exclude", action="append", default=[], metavar="SELECTOR",
         help="drop the cases another selector names; repeatable")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--corpora", type=Path, default=corpora,
+                        help="corpus directory (default: evals/corpora)")
     source_option(parser)
     config_option(parser)
     parser.add_argument("--live", action="store_true", help="plan the configured model gateway")
@@ -333,7 +335,7 @@ def plan_main(
         if args.live and args.max_requests is None:
             raise ValueError("--live requires an explicit --max-requests")
         sha = clean_head(root)
-        planned, estimate = _selection(args.selector, discover_corpora(corpora), args.exclude)
+        planned, estimate = _selection(args.selector, discover_corpora(args.corpora), args.exclude)
         lock = load_lock(lock_path) if lock_path is not None else load_lock()
         cfg = read_eval_model_config(args.config, lock.subject_model)
         gateway = live_gateway(cfg, lock) if args.live else None
