@@ -394,8 +394,8 @@ async def test_one_lookup_serves_a_whole_window():
 
 async def test_every_blob_in_a_backfill_is_joined_in_bounded_batches():
     """**A cap on distinct blobs is data loss on the one caller that is a backfill.** Keeping the
-    LAST N drops the oldest; a backfill reads OLDEST FIRST once, so those blobs enter memory as
-    bare handles with no second pass. Batching bounds each QUERY at `query_blobs` losslessly."""
+    LAST N drops the oldest, and a backfill reads OLDEST FIRST once. Each query is capped at
+    `query_blobs`; the caller's row limit bounds how many queries run."""
 
     class _Counting(FakeMediaObjectStore):
         queries: ClassVar[list[int]] = []

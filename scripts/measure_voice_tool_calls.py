@@ -1,8 +1,9 @@
 """Count the tools Nora calls on VOICE turns, against text turns in the same rooms.
 
-The measured half of `NativeTool.hot_on`: which tools a spoken turn reaches for often enough that a
-`tool_load` hop costs more than resident schemas. Re-run before changing a tool's occasions and put
-the output in the PR. Prints AGGREGATES only, never a message body, sender or conversation id."""
+The measured half of `NativeTool.hot_on`: which tools a spoken turn reaches for often enough that
+a `tool_load` hop costs more than resident schemas. Re-run before changing a tool's occasions and
+put the output in the PR. Read-only; prints AGGREGATES, never a message body, sender or
+conversation id."""
 
 # A voice utterance is a `messages` row whose `raw_json` carries `"voice": true`. Its turn is the
 # first `tag_trace` row in that conversation completed within `--match-seconds` whose recorded model

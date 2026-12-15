@@ -401,7 +401,7 @@ async def test_transcript_read_reads_the_bound_conversation_and_nothing_else(wir
 async def test_transcript_read_returns_only_model_relevant_fields(wiring):
     rows = (await _call(wiring["tools"]["transcript_read"], limit=40))["messages"]
     # No raw_json, no ids; `reply_to` is absent, not null, on an unthreaded row. `when`, never the
-    # raw `ts`: the epoch integer is a handle that must stay off the wire.
+    # raw `ts`: a raw epoch is an unreadable time and an exposed handle.
     assert set(rows[0]) == {"sender", "body", "when"}
 
 
@@ -510,7 +510,8 @@ async def test_transcript_read_clamps_a_hostile_limit(wiring, monkeypatch):
 
 
 async def test_transcript_read_clamps_the_top_end_to_the_declared_ceiling(wiring, monkeypatch):
-    """The top end of the `limit` clamp: a `transcript_read(200)` costs thousands of tokens.
+    """The top end of the `limit` clamp: a large transcript stays in context and costs tokens on
+    every later call.
 
     `limit` is MODEL-supplied, so this asserts what reaches the store, even on a short chat."""
     seen = _watch_transcript_limits(wiring["store"], monkeypatch)

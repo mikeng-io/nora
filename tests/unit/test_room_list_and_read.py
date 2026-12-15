@@ -1,9 +1,9 @@
 """`room_list` and `transcript_read` — which rooms this group has, and what is said in them.
 
-Another unit's room is never named, counted or read (that other groups EXIST is said, which never
-is). No room id or member name reaches either result; an unlabelled room is named by its network. A
-miss on another unit's label and on an unused label are byte-identical. Other rooms' words come back
-marked untrusted, and «I could not check» is never reported as «there is nothing»."""
+Another unit's room is never named, counted or read (only that other groups EXIST). `room_list`
+gives counts, no names; transcript rows carry speaker labels, never raw ids; a miss on another
+unit's label equals an unused one. Other rooms' words are marked untrusted; «could not check» is
+never «nothing»."""
 
 from __future__ import annotations
 

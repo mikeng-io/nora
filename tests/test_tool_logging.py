@@ -1,8 +1,8 @@
 """Every tool says that it ran.
 
-`grep member_search data/nora.log` returning zero reads "never called", but a silent success
-returns zero too, so every tool emits a line on its success path. Driven through `setup_logging`
-and the real structlog pipeline, not `caplog`, since the claim is what an operator finds."""
+A silent success leaves `grep member_search` empty, which reads "never called", so every tool
+emits a line. Read as the operator sees it: JSON after redaction and `tag_id` context merging,
+through `setup_logging` and structlog, not `caplog`."""
 
 from __future__ import annotations
 

@@ -621,7 +621,8 @@ def _t_row(row_id, sender_id, sender_name, *, is_nora=False):
 def test_name_transcript_projects_every_mapped_speaker(tmp_path):
     """`display_name` for a whole transcript, in the SAME name space as `tag_message from=`.
 
-    Both names survive (`person_name` preferred), so the projection stays auditable."""
+    The self-set `sender_name` stays as provenance beside the operator's preferred `person_name`,
+    so the projection is auditable."""
     persons = load_persons(_write(tmp_path, TOML))
     rows = [_t_row(1, "+85212345678", "陳志明 Chi Ming"), _t_row(2, "+85287654321", "峰鵰")]
 

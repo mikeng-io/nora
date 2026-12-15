@@ -1,7 +1,7 @@
-"""The `<subagents>` block: this room's sub-agent jobs from the last day, read on the tag turn.
+"""`<subagents>`: this room's running jobs and jobs finished within 24 h, read on each tag turn.
 
-Pinned: absent with no view, no job in the window or `[subagent]` off; running jobs show progress
-or say it is unknown, finished ones outcome, age, report and whether the room was told; this room
+Pinned: absent with no view, no job to show or `[subagent]` off; running jobs show progress or
+say it is unknown, finished ones outcome, age, report and whether the room was told; this room
 only; five-row cap plus a count; `row.error` never reaches the block; values one line, cut,
 escaped; after `<documents>`; the fire path never gets the reader."""
 

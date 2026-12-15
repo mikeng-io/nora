@@ -1,9 +1,9 @@
 """`nora/doctrine/` is split into scope folders, and this keeps the split real, not cosmetic.
 
-This is a SECOND check that a file's `applies_to` audiences agree with its directory (the loader
-reads no folder). `core/` reaches ALL FOUR room audiences and `summons`; `rooms/` SOME, never one
-`core/` lacks; `instruments/` is for measurement models; `public/` reaches EXACTLY `summons`, so
-a room file never tells strangers about the room. A folder is added only in this dict."""
+A SECOND check that a file's `applies_to` agrees with its directory (the loader reads no folder).
+`core/` reaches ALL FOUR room audiences and `summons`; `rooms/` a subset of the four, never
+`summons`; `instruments/` measurement models; `public/` EXACTLY `summons`, so a room file never
+tells strangers about the room."""
 
 from __future__ import annotations
 

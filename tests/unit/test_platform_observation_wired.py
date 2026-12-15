@@ -1,9 +1,9 @@
-"""The platform-observation acceptance paths: the REAL surfaces a turn runs, not the helpers.
+"""The platform-observation acceptance paths: turn assembly and bridge refusal on REAL surfaces.
 
-Each test drives a real owner (`TranscriptInjection.assemble`, `build_tools` tools,
-`build_grounder` under a REAL `CognitionSessionRunner` + `WakeEvaluator`, `observation_from_dict`
-for the wire contract). `FakeObservationStore` is bound to its SQL twin by a contract suite.
-Rooms, people and refs are generated, never a real row."""
+Each test drives a real owner of the native observation contract (`TranscriptInjection.assemble`,
+`build_tools` tools, `build_grounder` under a REAL `CognitionSessionRunner` + `WakeEvaluator`,
+`observation_from_dict` on the wire). `FakeObservationStore` is bound to its SQL twin by a
+contract suite. Rooms, people and refs are generated."""
 
 from __future__ import annotations
 

@@ -1,9 +1,9 @@
 """`ToolRegistry.surface()` — the one builder every loop takes its tools from.
 
-Pinned: `defer=False` is byte-for-byte the plain build (same tools, no loader); the catalogue,
-resident set and shelf derive from ONE admitted set, so the catalogue cannot advertise a tool the
-turn cannot reach; `tool_load` works inside a Strands loop (absent from the first call's `tools`,
-present in the next, dispatches), run against the real SDK rather than asserted from reading it."""
+Pinned: `defer=False` is byte-for-byte the plain build (no loader); catalogue, resident set and
+shelf derive from ONE admitted set, so the catalogue cannot advertise an unreachable tool;
+`tool_load` is resident, and the requested tool first appears on the next call and dispatches, on
+the real Strands SDK."""
 
 from __future__ import annotations
 
@@ -309,9 +309,9 @@ async def test_a_shelved_tool_is_absent_then_loaded_then_dispatched():
 
 
 def test_a_loaded_schema_is_never_a_lookup_for_r97():
-    """`tool_load` is read-only AND `three_state`, which is what `lookup_tools()` derives a lookup
-    from; a successful load answering «yes» would let the false-speak rule silence a reply after a
-    lookup that found nothing."""
+    """`tool_load` is read-only AND `three_state`, which is what `lookup_tools()` derives a
+    lookup from; counting a successful load as evidence would permit an otherwise empty
+    participation reply."""
     lookups = ToolRegistry().lookup_tools()
     assert LOADER_TOOL not in lookups
     assert "web_search" in lookups  # positive control: the derivation still runs
@@ -403,9 +403,8 @@ _VOICE_MEASURED = frozenset({
     "music_play", "music_update", "music_cancel", "music_read",
 })
 
-#: Schema tokens (cl100k, `json.dumps(tool_spec)`) a voice turn carries on top of a text turn's
-#: resident set, on every call: 658 (play 218, volume 118, top 158, status 84, stop 80); the ceiling
-#: holds one more small verb. A `hot_on` member that overflows re-sets it with its own count.
+#: Schema tokens (cl100k, `json.dumps(tool_spec)`) a voice turn may add over a text turn's resident
+#: set, on every call. A `hot_on` member that overflows re-sets it with its own count.
 _VOICE_EXTRA_TOKEN_CEILING = 750
 
 

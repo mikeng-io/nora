@@ -1,9 +1,8 @@
-"""Proves `build_offline_pipeline`'s remaining tier collaborators (`notes`/`standing`, via
-`build_assembler`) reach the model-visible prompt, not just that they are accepted and dropped.
+"""`build_offline_pipeline`'s called pass renders the graph floor: `<standing>` unavailable and no
+legacy notes, as the model-visible prompt.
 
-Drives one real message through a real `Dispatcher` with in-memory doubles. The `TagContext` the
-pipeline assembled is recovered from `FakeAgentRunner`'s `on_call` log (the same `ctx=`
-production passes), so it checks the SAME object a live turn renders from."""
+Drives one real message through a real `Dispatcher` with in-memory doubles and reads the
+`tag_message` that `FakeAgentRunner`'s `on_call` log recorded."""
 
 from __future__ import annotations
 

@@ -1,9 +1,8 @@
-"""The Cognitive Graph is the only memory: the retired backend is gone from code and config.
+"""The Cognitive Graph is the only memory: no retired backend in `nora/`, Compose or templates.
 
 Runs the locked `git grep -niE 'honcho' -- nora docker-compose.yml config.example.toml
-identity.example.toml`, the production tree, Compose and config templates (exit 1 is clean, other
-nonzero fails). The positive control runs it over this file, so a blind or case-sensitive
-instrument cannot pass."""
+identity.example.toml` (exit 1 is clean, any other nonzero fails). The positive control runs it
+over this file, so a blind or case-sensitive instrument cannot pass."""
 
 from __future__ import annotations
 

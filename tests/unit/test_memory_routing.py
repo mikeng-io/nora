@@ -1,6 +1,6 @@
-"""Which Nora workspaces and (unit, workspace) scopes a person belongs to, read from `policy.toml`
-(`nora.app.memory_routing`). Placeholder names throughout, except the shape that mirrors the
-operator's live mapping by its own names (`67`, `ridgeline`)."""
+"""Which Nora workspaces and (unit, workspace) scopes a person belongs to, from `policy.toml`
+(`nora.app.memory_routing`): their rooms determine their units, and those units' workspaces.
+Placeholder names, except the shape mirroring the operator's live mapping (`67`, `ridgeline`)."""
 
 from __future__ import annotations
 

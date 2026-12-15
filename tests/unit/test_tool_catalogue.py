@@ -61,7 +61,7 @@ def _lines() -> list[str]:
 
 
 def _tag_catalogue(platform: str, *, graph: bool = False) -> list[str]:
-    """Catalogue lines a TAG turn on `platform` sees (scope-admitted; graph-pass-only excluded)."""
+    """Tag catalogue lines for this platform and graph state, graph-pass-only tools excluded."""
     scope = ToolScope(platform=platform, dreamer=False)
     return [
         line for line in _lines()
@@ -162,7 +162,7 @@ def test_the_hot_set_is_marked_and_matches_the_one_declaration():
 
 
 def test_reply_send_is_resident_whatever_its_usage_share():
-    """Structural, not measured: `reply_send` is the terminal verb (the turn ends by `ReplyGuard`
-    observing it), so a turn that had to fetch it first can fail to end. Re-deriving the hot set
-    from fresh call counts must never drop it."""
+    """Structural, not measured: `message_send` is the terminal verb (`ReplyGuard` ends the turn
+    on observing it), so a turn that had to fetch it first can fail to end. Re-deriving the hot
+    set from call counts must never drop it."""
     assert "message_send" in HOT_TOOLS

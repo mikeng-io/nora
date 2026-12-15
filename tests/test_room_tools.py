@@ -441,7 +441,8 @@ def _twins(tmp_path):
 
 
 async def test_every_non_ok_room_tool_status_carries_a_note(persons, tmp_path):
-    """Every non-ok room-tool path is driven, so one that loses its `note` goes red."""
+    """Descriptions name the statuses; each non-ok result supplies its reporting note. Every
+    non-ok room-tool path is driven, so one that loses its `note` goes red."""
     twins = _twins(tmp_path)
     down = _build(persons=persons, roster_fails=True)
     cases = {
