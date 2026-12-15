@@ -20,12 +20,12 @@ how each runtime does a step is in [.agents/runtimes/](../../.agents/runtimes/RE
 delegate, reconcile evidence, triage, land and report.
 
 - **Do it yourself**: small changes, and unmapped work (a hotfix, a debug-and-fix
-  loop, a failing test or eval, no settled brief): investigate, fix, test the
-  real thing, repeat. A worker would split the context and has no brief to meet.
+  loop, a failing test or eval, no settled brief) is done by the orchestrator, not
+  delegated; its lifecycle route's gates still govern landing.
 - **Delegate mapped work** (a brief settles Done-when), parallel work or an operator
   hand-off, when capability outweighs the briefing cost, by the brief rules.
-- **Review by what can break**: in a fix loop, add a reviewer only for an
-  architectural change or a full trigger; the test showing the fix is the check.
+- **Review by what can break**: a fix loop adds a reviewer for an architectural, full or
+  security trigger, else the fix's test checks each round; merge review and CI are unchanged.
 - **Lanes are the operator's table.** Which model orchestrates, builds and
   reviews, its fallbacks and the standing authorities: [.agents/lanes.md](../../.agents/lanes.md).
 - One committing agent per isolated worktree; reviews run read-only in their
