@@ -37,6 +37,10 @@ def connection_clock(conn: AsyncConnection) -> datetime | None:
     return sql_clock(conn, None)
 
 
+class WindowStopped(Exception):  # noqa: N818 -- a requested stop, not a failure
+    """The caller asked the window to stop; every wake it started has settled."""
+
+
 @dataclass(frozen=True, slots=True)
 class RecordedWake:
     """One wake attempt observed during a window run."""
@@ -336,8 +340,13 @@ async def run_window(
     driver: JourneyDriver, clock: SemanticClock, *, since: datetime, until: datetime,
     advance: Callable[[datetime, str], None],
     timeout_seconds: float = 300.0, max_steps: int = 200, max_wakes: int = DEFAULT_MAX_WAKES,
+    stop: Callable[[], bool] | None = None,
 ) -> WindowRun:
-    """Advance `(since, until]` admission-by-admission through the real wake poller."""
+    """Advance `(since, until]` admission-by-admission through the real wake poller.
+
+    `stop` is read after every drain: when it returns True the window raises
+    `WindowStopped` with no wake of its own in flight.
+    """
     if since.utcoffset() is None or until.utcoffset() is None or until <= since:
         raise EvidenceError("window requires aware instants with since < until")
     poller = driver.subject.deps.wake_poller
@@ -362,6 +371,8 @@ async def run_window(
             while True:
                 driver._require_running()
                 await _drain_poller(driver, poller)
+                if stop is not None and stop():
+                    raise WindowStopped
                 debrief_pending, debrief_parked = await _debrief_state(
                     engine, unit, opening_debrief,
                 )
