@@ -627,3 +627,21 @@ async def test_intentions_set_check_handles_many_to_many_and_revisions(scenario)
     # Unknown item id fails closed with EvidenceError.
     with pytest.raises(EvidenceError, match="item"):
         await graph.matches("intentions", {"cites_items": [id_a, 999_999], "states": ["ended"]})
+
+
+async def test_intentions_set_check_counts_only_reminders_due_by_its_bound(scenario):
+    await scenario.item("ask", at=AT)
+    item = await _message_source_id(scenario, "ask")
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM, rooms=(_ROOM,))
+    await seed_due(scenario, "reminder", state="ended", ending="achieved", ended_at=DUE,
+                   **{"pass": "w1"})
+    await write_edge(scenario, "reminder", "ask", "cites")
+    await seed_due(scenario, "follow-up", trigger={
+        "kind": "time", "at": (DUE + timedelta(days=1)).isoformat(), "zone": "UTC"},
+        **{"pass": "w2"})
+    await write_edge(scenario, "follow-up", "ask", "cites")
+    bound = int(DUE.timestamp() * 1000)
+
+    assert not await graph.matches("intentions", {"cites_items": [item], "states": ["ended"]})
+    assert await graph.matches(
+        "intentions", {"cites_items": [item], "states": ["ended"], "due_by_ms": bound})

@@ -313,8 +313,11 @@ def _graph_spec(spec: dict[str, Any]) -> None:
     kind, value = next(iter(spec.items()))
     if kind == "intentions":
         row = _mapping(
-            value, kind, required={"cites_items", "states"}, allowed={"cites_items", "states"},
+            value, kind, required={"cites_items", "states"},
+            allowed={"cites_items", "states", "due_by_ms"},
         )
+        if "due_by_ms" in row:
+            _positive_int(row["due_by_ms"], "graph.due_by_ms")
         items = _rows(row["cites_items"], "graph.cites_items")
         if not items:
             raise ValueError("graph.cites_items must be non-empty")

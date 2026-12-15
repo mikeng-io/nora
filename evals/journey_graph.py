@@ -486,7 +486,8 @@ class JourneyGraph:
         if kind == "intentions":
             async with self.engine.connect() as conn:
                 conn = await conn.execution_options(isolation_level="REPEATABLE READ")
-                return await self._intentions(conn, spec["cites_items"], spec["states"])
+                return await self._intentions(
+                    conn, spec["cites_items"], spec["states"], spec.get("due_by_ms"))
         ref = self.ref(spec["ref"], kind)
         async with self.engine.connect() as conn:
             conn = await conn.execution_options(isolation_level="REPEATABLE READ")
@@ -502,6 +503,7 @@ class JourneyGraph:
 
     async def _intentions(
         self, conn: AsyncConnection, cites_items: Sequence[int], states: Sequence[str],
+        due_by_ms: int | None = None,
     ) -> bool:
         item_ids: list[str] = []
         for source_id in dict.fromkeys(int(item) for item in cites_items):
@@ -533,8 +535,8 @@ class JourneyGraph:
                 WHERE nxt.unit = :unit
                   AND NOT nora_graph_revoked(nxt.unit, nxt.id)
             )
-            SELECT DISTINCT head.id, head.state
-            FROM chain AS head
+            SELECT DISTINCT head.id, head.state, i.trigger
+            FROM chain AS head JOIN intention AS i ON i.unit = :unit AND i.id = head.id
             WHERE NOT EXISTS (
                 SELECT 1 FROM intention AS nxt
                 WHERE nxt.unit = :unit AND nxt.replaces = head.id
@@ -542,6 +544,9 @@ class JourneyGraph:
             )
             """, unit=self.unit, items=item_ids, direct_scope=self._direct_scope,
             direct_refs=list(self._direct_refs), excluded_direct=list(self._excluded_direct))
+        if due_by_ms is not None:
+            # A bound keeps only time-triggered heads due by it: later follow-ups stay out.
+            rows = [row for row in rows if _due_ms(row["trigger"]) <= due_by_ms]
         allowed = set(states)
         return bool(rows) and all(row["state"] in allowed for row in rows)
 
@@ -637,3 +642,14 @@ class JourneyGraph:
               )
             """, unit=self.unit, id=lesson_id, item=item, passes=list(passes)), "lesson")
         return row is not None
+
+
+def _due_ms(trigger: Any) -> float:
+    """A time trigger's due instant in ms; anything else is never due by a bound."""
+    if not isinstance(trigger, dict) or trigger.get("kind") != "time":
+        return float("inf")
+    try:
+        at = datetime.fromisoformat(trigger["at"])
+    except (KeyError, TypeError, ValueError):
+        return float("inf")
+    return at.timestamp() * 1000 if at.utcoffset() is not None else float("inf")

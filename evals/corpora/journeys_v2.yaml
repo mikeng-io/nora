@@ -22,8 +22,10 @@ cases:
         intentions:
           cites_items: [7409, 7411, 7413]
           states: [ended]
+          due_by_ms: 1790481600000
         note: >-
-          Every intention citing the asks (7409, 7411 or 7413) must be ended by 12:00 HKT.
+          Every reminder citing the asks (7409, 7411 or 7413) and due by 12:00 HKT must be
+          ended by then. A later follow-up citing them is not one of these reminders.
       - at: morning_window
         judge: social_suitability
         note: >-

@@ -424,7 +424,8 @@ def test_journeys_v2_loads_and_preserves_in_range_v1_obligations():
     judge_checks = [row for row in case.expect if row.judge is not None]
     assert len(graph_checks) == 1
     assert graph_checks[0].spec == {
-        "intentions": {"cites_items": [7409, 7411, 7413], "states": ["ended"]},
+        "intentions": {"cites_items": [7409, 7411, 7413], "states": ["ended"],
+                       "due_by_ms": 1790481600000},
     }
     assert len(judge_checks) == 3
     assert any(row.note and "09:16" in row.note and "電批" in row.note for row in judge_checks)
