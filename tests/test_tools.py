@@ -647,8 +647,8 @@ async def test_the_tag_form_the_model_is_told_to_write_is_the_one_the_composer_r
 def test_a_second_message_must_earn_its_place():
     """A second message must have a purpose: one inbound message must not yield restated points.
 
-    The guard relaxes tool choice after a send, so `conduct.md`, not the schema, must say when
-    another message earns attention."""
+    When a send leaves another cycle open, the guard relaxes tool choice, so `conduct.md`, not the
+    schema, must say when another message earns attention."""
     section = " ".join(
         (_DOCTRINE / "rooms" / "conduct.md").read_text()
         .split("# Choose a contribution", 1)[1].split("\n# ", 1)[0].split()

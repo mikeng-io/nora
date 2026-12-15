@@ -762,8 +762,7 @@ def test_build_includes_only_the_allowed_mcp_servers_tools():
 
 def test_a_budget_override_moves_exactly_the_named_tool():
     """The number lives with the tool: `[llm.budgets]` states a delta and `budgets()` resolves
-    it, so the advertised cap derives from the resolved value and an override cannot leave the
-    schema's guidance stale."""
+    it, so an override moves the named tool's cap and no other."""
     default = ToolRegistry().budgets()
     overridden = ToolRegistry(budget_overrides={"message_send": 9}).budgets()
 

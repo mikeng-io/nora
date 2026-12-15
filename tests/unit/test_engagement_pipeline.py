@@ -1357,9 +1357,9 @@ async def test_a_platform_that_cannot_react_still_replies_normally():
 
 
 async def test_reactions_do_not_consume_the_reply_budget():
-    """Reactions are not tools and never touch `Deliverer`, so they neither consume nor re-arm
-    the reply budget: (cap+1) `message_send` calls still deliver exactly `cap`, read from the
-    registry, not spelled here, because a literal would go stale."""
+    """Progress reactions (ACK, DONE) are not tools and never touch `Deliverer`, so they neither
+    consume nor re-arm the reply budget: (cap+1) `message_send` calls still deliver exactly `cap`,
+    read from the registry, not spelled here, because a literal would go stale."""
     cap = ToolRegistry().budgets()["message_send"]
     sent = [f"msg{i}" for i in range(cap)]
     adapter = _ReactingAdapter()
@@ -1640,9 +1640,9 @@ async def test_a_pipeline_with_no_roster_source_degrades_instead_of_emptying_the
 
 
 class _RaisedCap(ToolRegistry):
-    """The real registry with only `message_send`'s budget changed, so a scenario runs the real
-    tools and guard. Raising it is how an operator enables multi-message; it IS the cap, since
-    `deliver.build` reads `message_cap` from the same mapping."""
+    """The real registry with only `message_send`'s budget overridden, so a scenario runs the real
+    tools and guard. That budget IS the message cap, since `deliver.build` reads `message_cap` from
+    the same mapping."""
 
     def __init__(self, messages: int) -> None:
         super().__init__()          # DEC-41: the base wires a TransitClient
@@ -1661,9 +1661,8 @@ def _multi_turns(*texts: str) -> list[ScriptedTurn]:
 
 
 async def test_multi_message_is_active_and_the_default_cap_is_three():
-    """The shipped `message_send` budget is 3 and the pipeline delivers up to three distinct
-    messages. Runs the REAL default registry, not an override, so it pins the shipped number and
-    must track any change to it."""
+    """The default registry delivers at least three distinct messages. Runs the REAL default
+    registry, not an override, so a shipped budget lowered below three fails here."""
     adapter = _FakeAdapter()
     metrics = Metrics()
     pipeline, _, _, background = _build_pipeline(

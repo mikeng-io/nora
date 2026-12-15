@@ -32,8 +32,8 @@ ROOT = Path(__file__).resolve().parents[2]
 #: is the controlled state of the world around her (a boundary absent, degraded or held).
 
 #: `signal_rpc_url` is the draw-owned `sendReaction` endpoint, so the real `SignalReactor` meets the
-#: outage. `config` is the `config.toml` in force at the case's instant (None: the eval rebuild),
-#: part of the moment measured, not a module global mutated around an `await`.
+#: outage. `config` is the `config.toml` in force at the case's instant (None: the eval rebuild);
+#: mutating a module global around an `await` instead would let another subject observe it.
 _SEAMS = frozenset({
     "database_url", "workdir", "overrides", "identity", "policy", "now", "room",
     # A journey declares its starting instant or holds the same clock that

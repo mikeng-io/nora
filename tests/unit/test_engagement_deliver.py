@@ -374,9 +374,9 @@ async def test_check_outcome_emits_its_own_span(exported_spans):
 async def test_a_deliberate_silence_and_a_send_failure_are_different_shapes(
     exported_spans,
 ):
-    """A model that never called `message_send` (chose not to speak) and one whose reply the
-    PLATFORM rejected must not read the same in the span. PROBE: pass the coarse `delivered` bool
-    to `annotate(...)` and both collapse to `nora.outcome=False`."""
+    """A deliverer never called and one whose send the PLATFORM rejected must not read the same in
+    the span. PROBE: pass the coarse `delivered` bool to `annotate(...)` and both collapse to
+    `nora.outcome=False`."""
     metrics = Metrics()
 
     silent = build(

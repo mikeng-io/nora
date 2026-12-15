@@ -57,7 +57,7 @@ def _services(cfg: Any) -> dict[str, Any]:
 
 
 async def _graph_seed(engine: Any, unit: str, room: str, *, at_ms: int) -> None:
-    """The room profile and Standing claims of docs/design/cognition/context.md, as graph rows."""
+    """A room anchor and its Standing claim (docs/design/cognition/context.md), as graph rows."""
     graph = SqlCognitiveGraph(engine)
     room_entity = f"{unit}:room:signal:{room}"
     old = datetime.fromtimestamp((at_ms - 30 * 24 * 3_600_000) / 1000, tz=UTC)

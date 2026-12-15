@@ -1151,7 +1151,7 @@
  },
  "tests/unit/test_engagement_pipeline.py": {
   "comment_blocks": 15,
-  "file_lines": 2917,
+  "file_lines": 2916,
   "internal_docstrings": 4
  },
  "tests/unit/test_eval_backbone.py": {
@@ -1393,7 +1393,7 @@
  },
  "tests/unit/test_tool_registry.py": {
   "comment_blocks": 5,
-  "file_lines": 967,
+  "file_lines": 966,
   "functions": {
    "test_budgets_match_todays_table": 143
   }

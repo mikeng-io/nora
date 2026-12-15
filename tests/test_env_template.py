@@ -365,10 +365,10 @@ def test_config_example_still_loads_through_the_config_model(tmp_path, monkeypat
 
 
 def test_both_config_files_agree_on_the_dreamer_runtime_shape(tmp_path, monkeypatch):
-    """The two config files agree on the TYPED dreamer runtime section, not just flattened keys.
+    """The two config files agree on the TYPED dreamer budget map, not just flattened keys.
 
-    A budget in one file only runs under another ceiling; each sets all four axes positive.
-    Enabled state and model may differ."""
+    A budget in one file only runs under another ceiling; each sets all four axes positive. Only
+    budgets are compared; the model and other settings may differ."""
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
     if not (ROOT / "config.toml").is_file():
         pytest.skip(

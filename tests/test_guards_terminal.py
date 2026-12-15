@@ -1,9 +1,8 @@
 """Which verbs END A TURN is a property of the TOOL, not of the guard, tested in two layers.
 
 Unit half: `ReplyGuard` cancels the model call once a terminal tool has used its cap. SDK half:
-that cancellation stops the Strands loop, the only way a turn ends under `required`. Synthetic
-budgets of one and two, with `clock_read` marked terminal: a second terminal verb is a table
-edit."""
+that cancellation stops the Strands loop before the turn limit would. Synthetic budgets of one
+and two, with `clock_read` marked terminal: a second terminal verb is a table edit."""
 
 from __future__ import annotations
 
@@ -26,8 +25,9 @@ from tests.fakes import FixedModelSource, SinkSender
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
 TARGET = ConversationTarget("signal", "g1", "group")
 
-# The terminal verb's budget IS the message cap: the turn ends when no terminal verb can be called
-# AGAIN. Synthetic budgets of one and two separate exhaustion from first use.
+# `clock_read` stands in as the terminal verb, ending the turn once its budget is spent.
+# `message_send` can also close early on a landed local answer, or stay open on `more`. Budgets
+# of one and two separate exhaustion from first use.
 BUDGETS = {"clock_read": 1}
 BUDGETS_TWICE = {"clock_read": 2}
 

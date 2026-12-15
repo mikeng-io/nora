@@ -224,8 +224,8 @@ async def _drain(background) -> None:
 
 
 # `nora_tool_calls_total` covers native tools, `nora_room_lookups_total` room tools; reading only
-# the first is BLIND to them. `media_fetch` has no `tool` label: the intent-graph guard rejects it
-# as unmeasurable (`UNMEASURABLE_LIVE`).
+# the first is BLIND to them. `media_fetch` has no `tool` label, so its calls cannot be
+# reconstructed from these counters.
 _TOOL_CALL_METRICS = ("nora_tool_calls_total", "nora_room_lookups_total")
 
 

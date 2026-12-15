@@ -49,8 +49,8 @@ def _tool():
 class _StubModel(Model):
     """A model that answers like the real one, usage included, so `_reached_own_limit` decides.
 
-    Caps are checked at the TOP of the next cycle, which only a `tool_use` reaches; the fake's
-    tool calls are bounded so the control can finish."""
+    Caps are checked at the TOP of the next cycle, which real turns reach through required tool
+    choice; the fake's `tool_use` calls are bounded so the control can finish."""
 
     def __init__(self, *, tokens_per_call: int, tool_use_calls: int = 1) -> None:
         self._tokens = tokens_per_call

@@ -163,8 +163,8 @@ async def test_start_raw_model_span_swallows_its_own_failure():
 
 async def test_a_broken_tracer_never_costs_a_verdict_already_obtained():
     """Tracing is never load-bearing: a tracer failure must preserve the verdict, or the caller
-    reports a provider failure. Breaks `strands.telemetry.tracer`; remove either `try/except` in
-    `nora.agent.telemetry` and this reds."""
+    reports a provider failure. Here the start raises, leaving no span, so only the start's
+    `try/except` in `nora.agent.telemetry` is exercised."""
     import strands.telemetry.tracer as tracer_module
 
     class _BrokenTracer:

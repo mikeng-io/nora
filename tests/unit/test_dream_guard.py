@@ -259,8 +259,8 @@ def test_the_guard_registers_no_before_model_callback():
 
 def test_the_guard_has_no_terminal_verb_and_nothing_that_could_end_a_turn():
     """The same negative at the object level: the machinery is ABSENT, not unused. `terminal` has
-    no default on `ReplyGuard`; only Cognition disables `per_tool_ceilings`, and neither that nor
-    `result_caps` can end a turn."""
+    no default on `ReplyGuard`; loops disabling `per_tool_ceilings` rely on their session budgets,
+    and neither that nor `result_caps` can end a turn."""
     params = inspect.signature(DreamGuard.__init__).parameters
     assert set(params) == {
         "self", "adaptor", "budgets", "metrics", "result_caps",
@@ -411,9 +411,9 @@ def test_r99_is_off_when_no_param_names_are_given():
 
 
 def test_a_vetoed_unknown_argument_call_never_ran_and_consumes_no_budget():
-    """WIRING PROOF through the SDK's hooks: a vetoed call consumes no budget. `place_read`'s
-    budget is 3; charging a veto leaves less, so it can block a later correction, not the
-    mistake."""
+    """Through the SDK's hooks a vetoed call must not spend budget: charged vetoes can block a
+    later correction. With `place_read`'s budget of 3, this one retry shows only that it stays
+    open, not that the veto cost nothing."""
     g = _guard(param_names={"place_read": frozenset({"name"})})
 
     event = _BeforeToolCall("place_read", {"bogus": "x"})

@@ -199,8 +199,8 @@ def test_every_decoration_comes_from_that_same_object():
 def test_the_audited_body_is_the_composed_text_or_an_explicit_override():
     """The audited body is the composed text, or an explicit `record_text`: no third string.
 
-    Her raw row holds tag bookkeeping, so `MentionRenderer` cannot reconstruct the wire text. The
-    GIF path of `message_send` audits `"<caption> [GIF: <reaction>]"`."""
+    Her raw row holds tag bookkeeping, so `MentionRenderer` cannot reconstruct the wire text. A
+    GIF sent by `message_send` audits `"<caption> [GIF: <search query or title>]"`."""
     fn = _deliver()
     composed = _compose_target(fn)
     for node in ast.walk(fn):

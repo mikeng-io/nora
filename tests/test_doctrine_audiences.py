@@ -33,8 +33,8 @@ AUTHORED = (
 # deduped `name` can silently change it.
 
 # Exact equality catches lost audiences and accidental additions: dropping `proactive` from a core
-# section strips an uncalled turn of its safeguards, unnoticed by per-audience routing tests. `tag`
-# and `proactive` assemble byte-identically, so three assemblies stay separate.
+# section strips an uncalled turn of its safeguards, unnoticed by per-audience routing tests.
+# `heartbeat` and `proactive` resolve to the same authored set and are listed apart.
 HER_AUDIENCES: dict[str, tuple[str, ...]] = {
     "tag": (*AUTHORED, "engagement"),
     "heartbeat": AUTHORED,

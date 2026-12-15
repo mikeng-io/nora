@@ -363,7 +363,7 @@ function loadSkills() {
 const SKILLS = loadSkills();
 
 // ==========================================================================
-// 7. Tools — sample of native tools (budgets 1-6), every registry field value at least once.
+// 7. Tools — a sample of native tools picked for registry field diversity, not exhaustive.
 // ==========================================================================
 
 const TOOLS = [

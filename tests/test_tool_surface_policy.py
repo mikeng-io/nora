@@ -416,7 +416,7 @@ def test_no_text_after_args_is_silently_dropped(tool: str, doc: str) -> None:
 # name, or a dict spreading one, bound only to awaited `*.read(...)` or note-bearing values,
 # failing closed otherwise; (f) `_link_redirect(...)`, trusted by CONTRACT (`nothing_found` + note).
 
-# For (a)/(b)/(d)/(f) the `note` must be PROVABLY non-empty on EVERY return. For (c)/(e) the
+# For (a)/(b)/(d)/(f), a REQUIRED status needs a PROVABLY non-empty `note`. For (c)/(e) the
 # REACHABLE statuses are a per-tool declaration (`_DELEGATE_REACHABLE_STATUSES`), not what an
 # unrelated return proves; the rest must be in `_backend_notes()`. A return fitting no shape FAILS.
 
