@@ -266,7 +266,8 @@ class FakeObservationStore:
             return o.occurred_ms if o.occurred_ms is not None else o.received_ms
         out = sorted(
             (r for r in self._scoped_rows(scope) if at(r) >= since_ms
-             and (before_ms is None or at(r) <= before_ms)),
+             and (before_ms is None or (at(r) <= before_ms
+                                        and r.observation.received_ms <= before_ms))),
             key=lambda r: (at(r), r.id), reverse=True)
         return out[: max(limit, 0)]
 

@@ -538,7 +538,8 @@ class SqlObservationStore:
         at = sa.func.coalesce(OBS.c.occurred_ms, OBS.c.received_ms)
         where = [self._observation_scope(scope), at >= since_ms]
         if before_ms is not None:
-            where.append(at <= before_ms)
+            # A row known only after `before_ms` stays out even when it says it occurred earlier.
+            where += [at <= before_ms, OBS.c.received_ms <= before_ms]
         async with self._engine.connect() as conn:
             rows = (await conn.execute(
                 sa.select(OBS).where(*where)

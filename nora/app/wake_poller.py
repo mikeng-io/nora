@@ -37,6 +37,7 @@ class WakeClaimStore(Protocol):
     async def groups(self, now: datetime) -> tuple[tuple[WakeGroup, ...], int]: ...
     async def recover(
         self, now: datetime, bound: timedelta, running: frozenset[str] = frozenset(),
+        unit: str | None = None,
     ) -> None: ...
     async def claim(
         self, group: WakeGroup, now: datetime, policy: WakePolicy,
@@ -140,18 +141,19 @@ class WakePoller:
         self._store = wrapped
         return wrapped
 
-    async def _recover_at(self, now: datetime) -> None:
+    async def _recover_at(self, now: datetime, unit: str | None = None) -> None:
         # A pass this process is still running is never stale: a moved semantic clock would
-        # otherwise release it mid-run and let a second pass claim the same stimuli.
+        # otherwise release it mid-run and let a second pass claim the same stimuli. A poll
+        # scoped to one unit recovers only that unit's claims.
         await self._store.recover(
-            now, timedelta(seconds=self._timeout), frozenset(self._passes.values()))
+            now, timedelta(seconds=self._timeout), frozenset(self._passes.values()), unit)
 
     async def poll(self, unit: str | None = None) -> None:
         """Claim and start due wakes; `unit` limits it to one unit's groups and reviews."""
         now = self._clock()
         if self._review is not None:
             self._review.poll(now, unit)
-        await self._recover_at(now)
+        await self._recover_at(now, unit)
         groups, unplaced = await self._store.groups(now)
         groups = tuple(g for g in groups if unit is None or g.unit == unit)
         if unplaced:

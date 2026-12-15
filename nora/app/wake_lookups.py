@@ -36,7 +36,7 @@ NOT_REPLAYED = frozenset({
     "social_read", "location_read", "location_query", "routine_read", "place_list",
     "parking_search", "parking_read", "route_search", "place_read", "transit_read",
     "weather_read", "activity_read", "web_search", "web_fetch", "x_read", "x_search",
-    "instagram_read", "instagram_search", "file_fetch", "music_read",
+    "instagram_read", "instagram_search", "file_fetch", "music_read", "web_browse",
 })
 #: Answers that are the same from every room of the unit.
 SAME_FROM_ANY_ROOM = frozenset({

@@ -1,7 +1,7 @@
 """Backfill one unit's stored history through the full Nora (eval subject, bridges stubbed).
 
-Each window marks its stored inputs and runs to completion through `run_window`. Where to
-continue is read from the clone; the checkpoint file is a report.
+One unit per clone. Each window marks its stored inputs and runs to completion through
+`run_window`; where to continue and which wakes went partial are read from the clone.
 """
 
 from __future__ import annotations
@@ -21,19 +21,12 @@ from pathlib import Path
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.run_budget import RunBudget, active_run_budget
-from nora.infra.sql.cognitive_graph_schema import (
-    DEBRIEF_OBLIGATION,
-    GRAPH_STIMULUS,
-    GRAPH_STIMULUS_CLAIM,
-    MEDIA_ITEM,
-)
+from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM, MEDIA_ITEM
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.metadata import METADATA
 from nora.infra.sql.schema import (
     FETCHED_PAGES,
     MESSAGE_DELETE,
@@ -43,39 +36,29 @@ from nora.infra.sql.schema import (
     PLATFORM_OBSERVATION,
     SOCIAL_ITEM,
 )
-from nora.memory import WakeClosed
+from nora.subject import backfill_state as state
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.window_run import WindowStopped, run_window
 from nora.subject.write_clock import BACKFILL_DATABASE
 
-EXIT_DONE, EXIT_FAILED, EXIT_RESUMABLE = 0, 1, 75
+EXIT_DONE, EXIT_FAILED, EXIT_PARTIAL, EXIT_RESUMABLE = 0, 1, 3, 75
 #: Window stops a model or gateway outage produces; each is retried after a backoff.
 RETRYABLE = frozenset({"window wake claim parked", "window debrief obligation parked"})
-#: A retry due after the window's last tick: it belongs to the next window, which runs it.
+#: A retry due after the window's last tick: the next window runs it; the final one cannot.
 CARRIED = frozenset({
     "window ended with stranded released wake claim", "window ended with failed scheduled review",
 })
 _INPUTS = (MESSAGES, MEDIA_ITEM, MESSAGE_EDIT, MESSAGE_REACTION, MESSAGE_DELETE,
            PLATFORM_OBSERVATION, SOCIAL_ITEM, FETCHED_PAGES)
-#: Logs of what a pass read, not what it wrote.
-_PASS_LOGS = frozenset({"tool_call_log", "computer_events"})
-_CURSOR = sa.Table(
-    "backfill_cursor", sa.MetaData(schema="nora_eval_clock"),
-    sa.Column("unit", sa.Text, primary_key=True),
-    sa.Column("since", sa.DateTime(timezone=True), nullable=False),
-    sa.Column("window_seconds", sa.Float, nullable=False),
-    sa.Column("closed_until", sa.DateTime(timezone=True), nullable=False),
-)
 _MAX_STEPS, _MAX_WAKES = 20_000, 5_000
 #: Her replies are already history: no participation, no proactive heartbeat.
 SUBJECT_OVERRIDES = {"participation.enabled": False, "heartbeat.enabled": False}
 
+Grid = tuple[tuple[datetime, datetime], ...]
+
 
 def _at(table: sa.Table) -> Any:
     return sa.func.coalesce(table.c.occurred_at, table.c.asserted_at)
-
-
-Grid = tuple[tuple[datetime, datetime], ...]
 
 
 def windows(since: datetime, until: datetime, size: timedelta) -> Grid:
@@ -108,90 +91,6 @@ async def first_input(engine: AsyncEngine, unit: str) -> datetime | None:
     return min((at for at in found if at is not None), default=None)
 
 
-async def resume(engine: AsyncEngine, unit: str, grid: Grid) -> tuple[int, datetime]:
-    """The window after the cursor's last closed one, and the semantic instant to start at.
-
-    The cursor lives in the clone; a window it does not name as closed is re-entered.
-    The clock starts at that window, or after the unit's latest wake claim.
-    """
-    c = GRAPH_STIMULUS_CLAIM.c
-    async with engine.begin() as conn:
-        await _ensure_cursor(conn)
-        row = (await conn.execute(sa.select(_CURSOR).where(_CURSOR.c.unit == unit))).first()
-        claimed = await conn.scalar(sa.select(sa.func.max(c.claimed)).where(
-            c.unit == unit, c.claimant == "wake"))
-    if row is not None and (row.since, row.window_seconds) != (
-            grid[0][0], (grid[0][1] - grid[0][0]).total_seconds()):
-        raise EvidenceError("the clone's cursor was written for another --since or window size")
-    closed = row.closed_until if row is not None else grid[0][0]
-    index = next((i for i, (lo, _hi) in enumerate(grid) if lo >= closed), len(grid))
-    start = grid[min(index, len(grid) - 1)][0]
-    return index, start if claimed is None else max(start, claimed)
-
-
-async def _ensure_cursor(conn: Any) -> None:
-    # The write clock's schema already belongs to the clone's restore inventory.
-    await conn.execute(sa.text("CREATE SCHEMA IF NOT EXISTS nora_eval_clock"))
-    await conn.run_sync(lambda sync: _CURSOR.create(sync, checkfirst=True))
-
-
-async def close_window(engine: AsyncEngine, unit: str, grid: Grid, until: datetime) -> None:
-    values = {"unit": unit, "since": grid[0][0], "closed_until": until,
-              "window_seconds": (grid[0][1] - grid[0][0]).total_seconds()}
-    async with engine.begin() as conn:
-        await conn.execute(pg_insert(_CURSOR).values(values).on_conflict_do_update(
-            index_elements=[_CURSOR.c.unit], set_={"closed_until": until}))
-
-
-def pass_writes() -> tuple[sa.Table, ...]:
-    """Every table a pass writes under its own pass id (read logs excluded)."""
-    return tuple(sorted((t for t in METADATA.tables.values()
-                         if "pass" in t.c and "unit" in t.c and t.name not in _PASS_LOGS),
-                        key=lambda t: t.name))
-
-
-async def wrote(conn: Any, unit: str, pass_id: str) -> bool:
-    """Whether `pass_id` left any row of its own: such a pass never runs a second time."""
-    d = DEBRIEF_OBLIGATION.c
-    return bool(await conn.scalar(sa.select(sa.or_(
-        *(sa.exists().where(t.c.unit == unit, t.c["pass"] == pass_id) for t in pass_writes()),
-        sa.exists().where(d.unit == unit, d.pass_id == pass_id),
-    ))))
-
-
-@dataclass(frozen=True, slots=True)
-class Recovered:
-    closed: int
-    released: int
-    unparked: int
-
-
-async def recover(engine: AsyncEngine, unit: str, now: datetime) -> Recovered:
-    """Close a dead process's claimed wake if it wrote anything, else release it to run again.
-
-    A closed partial wake loses the rest of that wake, never applies twice. Parked wakes and
-    debriefs are released for another attempt; the caller bounds how often.
-    """
-    c, d = GRAPH_STIMULUS_CLAIM.c, DEBRIEF_OBLIGATION.c
-    closed = released = 0
-    async with engine.begin() as conn:
-        passes = (await conn.scalars(sa.select(c.pass_id).distinct().where(
-            c.unit == unit, c.claimant == "wake", c.state == "claimed"))).all()
-        for pass_id in passes:
-            partial = await wrote(conn, unit, pass_id)
-            await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
-                c.unit == unit, c.claimant == "wake", c.pass_id == pass_id, c.state == "claimed",
-            ).values(state="closed" if partial else "released", settled=now))
-            closed, released = closed + partial, released + (not partial)
-        unparked = (await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
-            c.unit == unit, c.claimant == "wake", c.state == "parked",
-        ).values(state="released", attempts=0, settled=now))).rowcount
-        unparked += (await conn.execute(sa.update(DEBRIEF_OBLIGATION).where(
-            d.unit == unit, d.state == "parked",
-        ).values(state="pending", attempts=0))).rowcount
-    return Recovered(closed, released, unparked)
-
-
 @asynccontextmanager
 async def clone_lock(engine: AsyncEngine) -> AsyncIterator[None]:
     """One backfill process per clone, taken before the app starts; a second start refuses."""
@@ -204,59 +103,6 @@ async def clone_lock(engine: AsyncEngine) -> AsyncIterator[None]:
             yield
         finally:
             await conn.scalar(sa.select(sa.func.pg_advisory_unlock(key)))
-
-
-class PartialSettle:
-    """Settle a failed pass that already wrote as closed: its rest is lost, it never reruns."""
-
-    def __init__(self, store: Any, engine: AsyncEngine) -> None:
-        self._store, self._engine = store, engine
-        self.partial: list[str] = []
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._store, name)
-
-    async def settle(self, claim: Any, outcome: Any, now: datetime) -> int:
-        if outcome.state == "failed":
-            async with self._engine.connect() as conn:
-                if await wrote(conn, claim.group.unit, claim.pass_id):
-                    self.partial.append(claim.pass_id)
-                    outcome = WakeClosed()
-        settled: int = await self._store.settle(claim, outcome, now)
-        return settled
-
-
-async def finalize(engine: AsyncEngine, at: datetime) -> dict[str, int]:
-    """At cutover instant `at`, settle every reminder occurrence due before it as history.
-
-    Occurrences due up to `at` are published first, so recurrence progress counts them;
-    each past one is closed without delivery. Later ones stay for live Nora.
-    """
-    import nora.memory as memory
-
-    s, c = GRAPH_STIMULUS.c, GRAPH_STIMULUS_CLAIM.c
-    await memory.wire.graph_clock(engine, lambda: at).run_once()
-    match = sa.and_(c.unit == s.unit, c.kind == s.kind, c.graph_id == s.graph_id,
-                    c.occurrence == s.occurrence, c.claimant == "proactive")
-    async with engine.begin() as conn:
-        past = (await conn.execute(sa.select(s.unit, s.kind, s.graph_id, s.occurrence).select_from(
-            GRAPH_STIMULUS.outerjoin(GRAPH_STIMULUS_CLAIM, match)).where(
-            s.kind == "intention_due", s.eligible_at < at,
-            sa.or_(c.state.is_(None), c.state.in_(("released", "parked"))),
-        ))).all()
-        if past:
-            pass_id = f"backfill-finalize:{at.isoformat()}"
-            await conn.execute(pg_insert(GRAPH_STIMULUS_CLAIM).values([
-                {"unit": r.unit, "kind": r.kind, "graph_id": r.graph_id,
-                 "occurrence": r.occurrence, "claimant": "proactive", "state": "closed",
-                 "claimed": at, "settled": at, "pass_id": pass_id} for r in past
-            ]).on_conflict_do_update(
-                index_elements=[c.unit, c.kind, c.graph_id, c.occurrence, c.claimant],
-                set_={"state": "closed", "settled": at, "pass_id": pass_id}))
-        future = await conn.scalar(sa.select(sa.func.count()).select_from(
-            GRAPH_STIMULUS.outerjoin(GRAPH_STIMULUS_CLAIM, match)).where(
-            s.kind == "intention_due", s.eligible_at >= at, c.state.is_(None)))
-    return {"closed_as_history": len(past), "kept_future": int(future or 0)}
 
 
 def _iso(value: Any) -> str:
@@ -281,12 +127,14 @@ class Checkpoints:
 
 @dataclass(frozen=True, slots=True)
 class Walk:
+    since: datetime
     grid: Grid
-    start: int
     max_windows: int | None = None
     window_timeout: float = 6 * 3600.0
     retries: int = 3
     backoff_seconds: float = 60.0
+    accept: tuple[str, ...] = ()
+    rerun: tuple[str, ...] = ()
 
 
 Mark = Callable[[datetime, datetime], Awaitable[Mapping[str, int]]]
@@ -310,28 +158,36 @@ class _Spent:
         return dict(zip(("requests", "input_tokens", "output_tokens"), delta, strict=True))
 
 
+async def _partial_stop(engine: AsyncEngine, unit: str, log: Checkpoints, **fields: Any) -> int:
+    open_ = await state.unresolved(engine, unit)
+    log.write("partial", unit=unit, partial=open_, **fields,
+              next="pass --accept-partial <pass> or --rerun-partial <pass> to continue")
+    return EXIT_PARTIAL
+
+
 async def walk(
     driver: Any, clock: Any, plan: Walk, *, mark: Mark, log: Checkpoints,
     stop: Callable[[], bool], usage: Callable[[], tuple[int, int, int]],
-    partial: list[str] | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> int:
-    """Run `plan.grid` from `plan.start`, advancing the clone's cursor; return the exit code.
+    """Run `plan.grid`, advancing the clone's cursor; return the process exit code.
 
-    `partial` collects failed passes settled closed because they had already written.
+    A wake that wrote and then failed or died stops the run until the operator rules on it.
     """
     engine, unit = driver.engine, driver.subject.unit
-    partial = partial if partial is not None else []
-    recovered = await recover(engine, unit, clock())
-    log.write("start", unit=unit, window=plan.grid[min(plan.start, len(plan.grid) - 1)],
-              recovered=asdict(recovered))
-    for ran, (since, until) in enumerate(plan.grid[plan.start:]):
+    recovered = await state.recover(engine, unit, clock())
+    ruled = await state.resolve(engine, unit, accept=plan.accept, rerun=plan.rerun, now=clock())
+    log.write("start", unit=unit, window=plan.grid[0] if plan.grid else None,
+              recovered=asdict(recovered), ruled=ruled)
+    if await state.unresolved(engine, unit):
+        return await _partial_stop(engine, unit, log)
+    for ran, (since, until) in enumerate(plan.grid):
         if plan.max_windows is not None and ran >= plan.max_windows:
             log.write("paused", unit=unit, reason="max_windows", next=since)
             return EXIT_DONE
-        before, attempt = usage(), 0
-        spent = _Spent(usage, before)
-        carried: str | None = None
+        final = (since, until) == plan.grid[-1]
+        spent, attempt, carried = _Spent(usage, usage()), 0, None
+        marked: Mapping[str, int] = {}
         while True:
             try:
                 with clock.held():
@@ -345,39 +201,36 @@ async def walk(
                 wakes = [w.pass_id for w in run.wakes]
             except WindowStopped:
                 log.write("stopped", unit=unit, since=since, until=until, reason="signal",
-                          partial=_drain(partial), **spent())
+                          **spent())
                 return EXIT_DONE
             except EvidenceError as exc:
                 reason = str(exc)
-                if reason in CARRIED:
+                if await state.unresolved(engine, unit):
+                    return await _partial_stop(engine, unit, log, since=since, until=until,
+                                               reason=reason, **spent())
+                if reason in CARRIED and not final:
                     carried, wakes = reason, await _window_passes(engine, unit, since, until)
                 elif reason in RETRYABLE and attempt < plan.retries and not stop():
                     attempt += 1
                     log.write("retry", unit=unit, since=since, until=until, reason=reason,
                               attempt=attempt)
                     await _pause(plan.backoff_seconds * 2 ** (attempt - 1), stop, sleep)
-                    await recover(engine, unit, clock())
+                    await state.recover(engine, unit, clock())
                     continue
                 else:
-                    retryable = reason in RETRYABLE
-                    log.write("stopped" if retryable else "failed", unit=unit, since=since,
-                              until=until, reason=reason, partial=_drain(partial), **spent())
-                    return EXIT_RESUMABLE if retryable else EXIT_FAILED
-            await close_window(engine, unit, plan.grid, until)
+                    resumable = reason in RETRYABLE or reason in CARRIED
+                    log.write("stopped" if resumable else "failed", unit=unit, since=since,
+                              until=until, reason=reason, final=final, **spent())
+                    return EXIT_RESUMABLE if resumable else EXIT_FAILED
+            await state.close_window(engine, unit, plan.since, until)
             log.write("closed", unit=unit, since=since, until=until, marked=dict(marked),
-                      wakes=len(wakes), pass_ids=wakes, carried=carried,
-                      partial=_drain(partial), **spent())
+                      wakes=len(wakes), pass_ids=wakes, carried=carried, **spent())
             break
         if stop():
             log.write("stopped", unit=unit, until=until, reason="signal")
             return EXIT_DONE
-    log.write("done", unit=unit)
+    log.write("done", unit=unit, partial=await state.partials(engine, unit))
     return EXIT_DONE
-
-
-def _drain(passes: list[str]) -> list[str]:
-    drained, passes[:] = list(passes), []
-    return drained
 
 
 async def _window_passes(
@@ -437,16 +290,19 @@ async def _run(args: argparse.Namespace) -> int:
     _require_clone(url)
     if args.census:
         return await _census(url, args.unit)
-    lock_engine = create_sql_engine(url)
+    engine = create_sql_engine(url)
     try:
-        async with clone_lock(lock_engine):
+        async with clone_lock(engine):
+            await prepare_backfill_write_clock(url)
+            await state.ensure_state(engine)
+            if others := await state.other_units_work(engine, args.unit):
+                raise SystemExit(f"refusing: one unit per clone, it holds work for {others}")
             if args.finalize_at is not None:
-                await prepare_backfill_write_clock(url)
-                print(json.dumps(await finalize(lock_engine, args.finalize_at), sort_keys=True))
+                print(json.dumps(await state.finalize(engine, args.unit, args.finalize_at)))
                 return EXIT_DONE
-            return await _compose_and_walk(args, url, lock_engine)
+            return await _compose_and_walk(args, url, engine)
     finally:
-        await lock_engine.dispose()
+        await engine.dispose()
 
 
 async def _compose_and_walk(args: argparse.Namespace, url: str, engine: AsyncEngine) -> int:
@@ -465,18 +321,14 @@ async def _compose_and_walk(args: argparse.Namespace, url: str, engine: AsyncEng
     )
     from nora.subject.sandbox_registration import require_file_identity
     from nora.subject.window_mark import mark_window
-    from nora.subject.write_clock import prepare_backfill_write_clock
 
     since = args.since or await first_input(engine, args.unit)
     if since is None:
         raise SystemExit(f"unit {args.unit!r} has no stored input")
     if args.since is None:
         since = since.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    grid = windows(since, args.until, timedelta(hours=args.window_hours))
-    if not grid:
-        raise SystemExit("nothing to run: until is not after since")
-    await prepare_backfill_write_clock(url)
-    start, begin = await resume(engine, args.unit, grid)
+    boundary, begin = await state.resume_at(engine, args.unit, since)
+    grid = windows(boundary, args.until, timedelta(hours=args.window_hours))
 
     model = tomllib.loads(args.config.read_text(encoding="utf-8"))["llm"]["model"]
     cfg = read_eval_model_config(args.config, model)
@@ -515,16 +367,17 @@ async def _compose_and_walk(args: argparse.Namespace, url: str, engine: AsyncEng
         poller = subject.deps.wake_poller
         if poller is None:
             raise SystemExit("the subject composed no wake poller")
-        settle = poller.wrap_store(lambda store: PartialSettle(store, driver.engine))
+        poller.wrap_store(lambda store: state.PartialSettle(store, driver.engine))
         bridge.wire_actions(driver.runtime, driver.semantic_now_ms, {})
         async with driver:
             return await walk(
                 driver, clock,
-                Walk(grid, start, args.max_windows, args.window_timeout_hours * 3600,
-                     args.retries, args.backoff_seconds),
+                Walk(since, grid, args.max_windows, args.window_timeout_hours * 3600,
+                     args.retries, args.backoff_seconds, tuple(args.accept_partial),
+                     tuple(args.rerun_partial)),
                 mark=lambda lo, hi: _counts(mark_window(driver.engine, subject,
                                                         since=lo, until=hi)),
-                log=log, stop=stopping.is_set, partial=settle.partial,
+                log=log, stop=stopping.is_set,
                 usage=lambda: (budget.requests, budget.input_tokens, budget.output_tokens),
             )
 
@@ -535,11 +388,11 @@ async def _counts(marked: Awaitable[Any]) -> Mapping[str, int]:
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m nora.subject.backfill", description=__doc__)
-    p.add_argument("--config", type=Path, required=True)
-    p.add_argument("--policy", type=Path, required=True)
-    p.add_argument("--identity", type=Path, required=True)
+    p.add_argument("--config", type=Path)
+    p.add_argument("--policy", type=Path)
+    p.add_argument("--identity", type=Path)
     p.add_argument("--database-url", default=os.environ.get("NORA_BACKFILL_DATABASE_URL", ""))
-    p.add_argument("--unit", default="", help="required except with --finalize-at")
+    p.add_argument("--unit", required=True)
     p.add_argument("--room", help="platform:conversation_id; default: the unit's first policy room")
     p.add_argument("--since", type=_instant)
     p.add_argument("--until", type=_instant)
@@ -549,6 +402,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--census", action="store_true", help="print input rows per day; no model")
     p.add_argument("--finalize-at", type=_instant,
                    help="cutover instant: settle reminders due before it as history")
+    p.add_argument("--accept-partial", action="append", default=[], metavar="PASS",
+                   help="close a partial wake as it stands and continue")
+    p.add_argument("--rerun-partial", action="append", default=[], metavar="PASS",
+                   help="release a partial wake's stimuli to run again and continue")
     p.add_argument("--max-requests", type=int, default=1_000_000)
     p.add_argument("--max-output-tokens", type=int, default=1_000_000_000)
     p.add_argument("--window-timeout-hours", type=float, default=6.0)
@@ -559,10 +416,9 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    if not args.census and args.finalize_at is None and args.until is None:
-        raise SystemExit("--until is required unless --census or --finalize-at")
-    if args.finalize_at is None and not args.unit:
-        raise SystemExit("--unit is required unless --finalize-at")
+    walking = not args.census and args.finalize_at is None
+    if walking and (args.until is None or None in (args.config, args.policy, args.identity)):
+        raise SystemExit("a run needs --until, --config, --policy and --identity")
     return asyncio.run(_run(args))
 
 

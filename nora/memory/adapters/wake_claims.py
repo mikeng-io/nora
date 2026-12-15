@@ -250,10 +250,12 @@ class SqlWakeClaims:
 
     async def recover(
         self, now: datetime, bound: timedelta, running: frozenset[str] = frozenset(),
+        unit: str | None = None,
     ) -> None:
+        scope = C.unit == unit if unit is not None else sa.true()
         async with self._engine.begin() as conn:
             await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
-                C.claimant == "wake", C.state == "claimed", C.claimed <= now - bound,
+                scope, C.claimant == "wake", C.state == "claimed", C.claimed <= now - bound,
                 C.pass_id.not_in(sorted(running)),
             ).values(state="released", settled=now))
 

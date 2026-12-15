@@ -12,6 +12,7 @@ targets, partial-vs-complete snapshot semantics, and honest ordering.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
+from dataclasses import replace
 from typing import Any
 from uuid import uuid4
 
@@ -387,6 +388,16 @@ async def test_as_of_is_bounded_and_reports_truncation(store):
     assert more is True
     assert head is not None and head.applied == 1
     assert head.state["votes"] == {}
+
+
+async def test_recent_before_leaves_out_a_row_received_after_it(store):
+    """A replayed pass reads `recent(before_ms=now)`: a poll received after now stays out,
+    even when it says it occurred before."""
+    await _append(store, _obs(object_ref="early", occurred_ms=NOW - 10_000), "u-early")
+    await _append(store, replace(_obs(object_ref="late", occurred_ms=NOW - 10_000),
+                                 received_ms=NOW + 5_000), "u-late")
+    rows = await store.recent(scope=SCOPE, before_ms=NOW)
+    assert [r.observation.object_ref for r in rows] == ["early"]
 
 
 async def test_by_ids_reads_only_inside_the_scope(store):
