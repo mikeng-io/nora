@@ -1,15 +1,7 @@
-"""R-57: a live position `location_read` disclosed this turn may seed a `route_search`
-argument only where the room already trusts you with location.
+"""A live position `location_read` disclosed this turn may seed a `route_search` argument only where the room already trusts you with location.
 
-The block on a `location_read`-derived address entering `route_search` must live in CODE,
-not only in `nora/skills/navigation/SKILL.md` prose — the skill might not even
-load that turn, so prose alone would not stop a live position from reaching
-Google. `route_search`'s R-28 screen already catches an
-identifier, a raw coordinate, and a known person's name; this adds the fourth
-case it never covered — a plain address string, which cannot be told apart
-from a place the user typed by SHAPE alone. The only ground truth is
-provenance: did `location_read` actually say this address, THIS turn. `location_read`
-and `route_search` share one turn-scoped set for exactly that reason.
+The block must live in CODE (the navigation skill might not load that turn). The screen catches identifiers, coordinates and known names;
+a plain address cannot be told from a typed place by SHAPE, so the only ground truth is provenance, one turn-scoped set both tools share.
 """
 
 from __future__ import annotations
@@ -97,17 +89,9 @@ async def _call(tool, **kwargs):
 
 
 async def _disclose_live_address(location_read, place_read):
-    """The two-step journey R-57 screens (DEC-156).
-
-    `location_read` answers a position (saved place + age + lat/lng) and no address.
-    Naming the street is an explicit second call to `place_read`, and that
-    tool is what fills the turn-scoped disclosed set `route_search` screens against.
-
-    Going through BOTH calls is the point, not ceremony: the coordinate has to
-    come from the live fix for the disclosure to be real. Handing
-    `place_read` a literal lat/lng would prove only that the tool talks to
-    the geocoder, never that a LIVE POSITION is what reached `route_search`.
-    """
+    """The two-step journey screened: `location_read` answers a position, and the second call to `place_read` fills the turn-scoped disclosed set `route_search` checks."""
+    # Going through BOTH calls is the point: the coordinate must come from the live fix, or a literal lat/lng
+    # would prove only that the tool talks to the geocoder, never that a LIVE POSITION reached `route_search`.
     position = await _call(location_read, person="Fung")
     assert position["status"] == "ok"
     # No address in this payload — that IS the contract, and a regression that
@@ -143,9 +127,7 @@ async def test_a_disclosed_live_position_may_route_in_a_trusted_room():
 
 
 async def test_an_ordinary_place_name_is_never_screened_by_r57():
-    """A place name nobody's live position ever disclosed routes normally in
-    BOTH trust states — R-57 only ever matches an address `location_read` actually
-    said this turn, never an arbitrary string that merely looks like one."""
+    """A place name nobody's live position ever disclosed routes normally in BOTH trust states: only an address `location_read` actually said this turn matches."""
     for trusted in (False, True):
         _location_read, _place_read, route, client = _tools(location_trusted=trusted)
         out = await _call(route, origin="天水圍站", destination="Yoho Mall")

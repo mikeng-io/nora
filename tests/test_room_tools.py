@@ -1,16 +1,8 @@
-"""`member_list`, `member_search` — the room-scoped tools.
+"""`member_list`, `member_search`: the room-scoped tools.
 
-The rules under test:
-
-* **The model names WHAT, Nora resolves WHERE** (DEC-21/DEC-24). Neither
-  declares a conversation, a peer id or a phone number, so there is
-  nothing for the model to invent and nothing it can address outside this room.
-* **Scope is enforced at ASSEMBLY, not egress.** A person in `identity.toml`
-  who is not in this conversation is indistinguishable from a person who does
-  not exist. R-18 cannot help here — a roster leak carries only names.
-* **A tool that cannot answer says so in its RETURN VALUE.** «asked and nothing
-  known» and «could not ask» are different answers; conflating them would hide
-  a dead `peer_card` endpoint.
+The model names WHAT and Nora resolves WHERE: neither declares a conversation, peer id or phone number. Scope is enforced at ASSEMBLY,
+not egress (a person in `identity.toml` outside this conversation is indistinguishable from one who does not exist), and a tool that
+cannot answer says so in its RETURN VALUE: «asked and nothing known» differs from «could not ask».
 """
 
 from __future__ import annotations
@@ -131,14 +123,9 @@ async def _call(tool, **kwargs):
 
 
 def test_no_room_scoped_tool_asks_the_model_for_anything_nora_already_knows(persons):
-    """DEC-24 asserted on the SCHEMA, which is what the model actually sees.
+    """The model names WHAT, Nora resolves WHERE, asserted on the SCHEMA the model sees.
 
-    `member_list` takes nothing at all — it is bound to the tag's
-    conversation. `member_search` takes ONE argument, a name, because a name is
-    the only thing in the exchange the model genuinely decides. A conversation,
-    a peer id, a phone number would each be a value Nora already holds, so none
-    is declared.
-    """
+    `member_list` takes nothing (bound to the tag's conversation); `member_search` takes ONE argument, a name, the only thing the model genuinely decides."""
     tools = _build(persons=persons)
     assert tools["member_list"].tool_spec["inputSchema"]["json"].get("properties") in (
         None, {},
@@ -419,12 +406,8 @@ async def test_a_phone_number_is_not_a_name_and_resolves_nobody(persons):
 
 
 # ---- the memory channel carries the prefill's demotion ----------------------
-#
-# `prefill._transcript_block` puts a framing sentence above `transcript`
-# and `untrusted="true"` on the tag. `transcript_read` hands the model the SAME
-# text — verbatim group-authored bodies — through a channel that must carry the
-# same demotion: `untrusted: True` plus the `framing` sentence, stamped by
-# `_memory_result`.
+# `prefill._transcript_block` puts a framing sentence above `transcript` and `untrusted="true"` on the tag; `transcript_read`
+# hands the model the SAME group-authored text, so `_memory_result` stamps `untrusted: True` plus the `framing` sentence.
 
 
 async def test_transcript_read_frames_verbatim_group_words_as_untrusted_memory(persons):
@@ -458,9 +441,7 @@ def _twins(tmp_path):
 
 
 async def test_every_non_ok_room_tool_status_carries_a_note(persons, tmp_path):
-    """The descriptions only NAME the statuses; how to report each one is the
-    result's `note` (ADR 0015). Every non-ok path of the room tools is driven
-    here, so one that loses its note, or grows a dash back, goes red."""
+    """The descriptions only NAME the statuses; how to report each is the result's `note`. Every non-ok room-tool path is driven here, so one that loses its note, or grows a dash back, goes red."""
     twins = _twins(tmp_path)
     down = _build(persons=persons, roster_fails=True)
     cases = {

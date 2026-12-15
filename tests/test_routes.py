@@ -1,27 +1,8 @@
-"""`route_search` — Google routing + place resolution (DEC-46, R-28).
+"""`route_search`: Google routing + place resolution, offline against a local `aiohttp` server behaving like the two real endpoints.
 
-Every scenario here is offline, against a local `aiohttp` server that behaves
-like the two real Google endpoints — INCLUDING the shapes they return for the
-wrong call. That is not decoration (CLAUDE.md's «never a fake that answers every
-request the same way»): a route is TWO endpoints — Places Text Search resolves
-each name to a coordinate, then Routes computes the journey — and a fake that
-served both the same way would prove nothing. So the fake below:
-
-* serves Places Text Search only over `POST /v1/places:searchText` and Routes
-  only over `POST /directions/v2:computeRoutes`, answering a GET on either with
-  405 the way the real hosts do;
-* returns a 200-with-zero-results for a name nothing matches (the shape that
-  must read as `not_found`, distinct from a 500 that must read as
-  `unavailable`);
-* returns `{}` — no `routes` — for a pair Google cannot connect (the shape that
-  must read as `no_route`, distinct again from `unavailable`);
-* records every request it received, so a test can assert that a query blocked
-  by R-28 reached NEITHER endpoint.
-
-Payload shapes are trimmed copies of the live v2 responses (天水圍站 → Yoho,
-TRANSIT, 358 s): `duration` is `"358s"`, `distanceMeters`
-an int, transit legs carry `transitLine.nameShort` / `.vehicle.type` /
-`.agencies[].name` and `stopDetails` with RFC 3339 times.
+A route is TWO endpoints (Places Text Search resolves names, Routes computes the journey), so the fake serves each only over its own
+verb (a GET on either is `405`), returns 200-with-zero-results for `not_found` (distinct from a 500's `unavailable`) and `{}` for
+`no_route`, and records every request so a blocked query is shown to reach NEITHER. Payloads are trimmed copies of live v2 responses.
 """
 
 from __future__ import annotations
@@ -706,8 +687,7 @@ async def test_place_read_not_found_is_distinct_from_unavailable(google):
 
 
 async def test_locate_returns_the_coordinate_for_a_service_and_place_read_still_does_not(google):
-    """`locate` is the ONE method that returns a coordinate, for
-    `DocumentService`, and `place_read` (the tool's) is unchanged (DEC-24)."""
+    """`locate` is the ONE method that returns a coordinate, for `DocumentService`; `place_read` (the tool's) is unchanged."""
     located = await google.client.locate("Yoho Mall")
     assert located["status"] == "ok" and located["name"] == "YOHO Mall"
     assert isinstance(located["lat"], float) and isinstance(located["lng"], float)
@@ -728,8 +708,7 @@ async def test_place_read_unavailable_when_places_is_down(google):
 
 
 async def test_place_read_tool_refuses_a_person(google):
-    """R-28 at place_read's egress: a person's name must not go to Google as a
-    place. `陳生` (alias of the wired Tyler) is refused before any call."""
+    """At place_read's egress a person's name must not go to Google as a place: `陳生` (alias of the wired Tyler) is refused before any call."""
     wiring = _tool_wiring(google.client)
     out = await _call(wiring["place_read"], name="陳生")
     assert out["status"] == "refused"

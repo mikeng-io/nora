@@ -89,26 +89,17 @@ def test_after_tool_does_not_count_a_failed_call():
 
 
 def test_after_tool_does_not_count_a_call_the_guard_cancelled():
-    """DEC-33: a vetoed call never ran, so it can have consumed nothing — but
-    Strands fires this hook for it anyway with `exception=None`, so an
-    `exception`-only check would record it. With
-    `NATIVE_TOOLS["reply_send"].budget == 1` that would make a `reply_send("")`
-    refused by R-4 spend the only reply the tag had: the model's own
-    correction would then meet R-7's budget check and be told "you already sent
-    your reply", and the group would hear nothing at all.
-    """
+    """A vetoed call never ran, so it consumed nothing, though Strands fires this hook for it with `exception=None`.
+
+    An `exception`-only check would let a refused `reply_send("")` spend the tag's only reply, so the model's correction would be told "you already sent your reply"."""
     g = _guard()
     g._after_tool(FakeAfterEvent("transcript_read", cancel_message="You already called it."))
     assert g.counts["transcript_read"] == 0
 
 
 def test_the_budget_a_vetoed_call_leaves_is_the_one_the_correction_uses():
-    """The rule stated as the model experiences it: veto, correct, succeed.
-
-    `reply_send`'s budget is 1. The first call is refused by R-4 and the second
-    must still be allowed — the assertion is on `evaluate`, i.e. on what the
-    model is told, not on the counter that feeds it.
-    """
+    """Veto, correct, succeed: `reply_send`'s budget is 1, the first call is refused (empty text) and the second must
+    still be allowed, asserted on `evaluate`, i.e. on what the model is told."""
     g = _guard()
     assert g.evaluate("message_send", {"text": ""}) is not None          # R-4
     g._after_tool(FakeAfterEvent("message_send", cancel_message="Your reply text is empty."))

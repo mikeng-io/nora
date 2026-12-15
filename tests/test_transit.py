@@ -1,20 +1,8 @@
-"""`transit_read` — live bus arrivals from two operators (DEC-40, R-27).
+"""`transit_read`: live bus arrivals from two operators, tested offline against a local `aiohttp` server.
 
-Every scenario here is offline, against a local `aiohttp` server that behaves like
-the two real endpoints — including the shapes they return for the WRONG call.
-That is not decoration. This is a TWO-OPERATOR tool, and a fake answering both
-the same way proves nothing: KMB answers `200 {"data": []}` for a route MTR
-runs, which is byte-identical to "no buses". So the fake below serves KMB only
-over `GET /v1/transport/kmb/route-eta/...` and MTR only over `POST
-.../mtr/bus/getSchedule`, and answers the other verb the way the real hosts do
-— `405`/`404` — so a client that asked the wrong operator would fail rather
-than quietly agree.
-
-The payload fixtures are trimmed copies of live responses captured
-(K73 at 23:15 HKT, 68X at 23:16 HKT), field names and value TYPES verbatim from
-the wire: `service_type` is a string in the KMB route list and an int in a KMB
-ETA row; every MTR number is a string; `status` is `"0"` on both a real route
-and a nonexistent one.
+KMB answers `200 {"data": []}` for a route MTR runs (byte-identical to "no buses"), so the fake serves each operator only over its own
+verb and answers the other `405`/`404` like the real hosts, so a wrong-operator client fails. Fixtures are trimmed live responses
+with field names and TYPES verbatim (`service_type` a string in a route list, an int in an ETA row; MTR numbers are strings).
 """
 
 from __future__ import annotations
@@ -714,10 +702,8 @@ async def test_the_tool_never_raises_into_the_agent_loop(operators):
 
 
 async def test_the_tool_does_not_echo_an_identifier_back_at_the_model(operators):
-    """The `_asked_about`/`math_run` hole, in the third place a MODEL-SUPPLIED
-    string is handed straight back. An identifier inside a tool result costs
-    the whole reply at R-18, which fails closed on the message rather than on
-    the field."""
+    """The `_asked_about`/`math_run` hole in the third place a MODEL-SUPPLIED string is handed back: an identifier inside a tool
+    result costs the whole reply at the egress screen, which fails closed on the message, not the field."""
     class _Parroting:
         async def arrivals(self, route: str, near: str = "") -> dict:
             return {"status": "nothing_found", "route": route, "known_route": False,

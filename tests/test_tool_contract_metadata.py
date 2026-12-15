@@ -154,14 +154,8 @@ def test_not_applied_is_not_a_declarable_side_effect_state() -> None:
 
 
 def test_reply_send_declares_the_r2_latch_policy() -> None:
-    """The ADR's first pinned example, and the one the harness already lives by.
-
-    R-2's latch counts ATTEMPTS, not successes, and v2 has no auto-retry — so a
-    `reply_send` that times out may already have put messages in the room
-    (`nora.engagement.pipeline`: "Messages may ALREADY have gone out — under
-    multi-message that is the common shape"). Pinned by value because the ADR
-    names the values.
-    """
+    """The harness's first pinned example: the latch counts ATTEMPTS, not successes, and v2 has no auto-retry, so a `reply_send`
+    that times out may already have put messages in the room (the common shape under multi-message). Pinned by value."""
     spec = NATIVE_TOOLS["message_send"]
     assert spec.side_effect_state == "unknown"
     assert spec.idempotency == "non_idempotent"
@@ -200,15 +194,9 @@ def test_a_read_only_tool_never_declares_a_side_effect() -> None:
 
 
 def test_no_act_verb_claims_it_changes_nothing() -> None:
-    """The other direction, and the one that actually protects the harness.
+    """The other direction, which protects the harness: an act verb declaring `none` would tell a retry policy that an interrupted `room_send` wrote nothing.
 
-    An act verb declaring `none` would tell a future retry policy that an
-    interrupted `room_send` wrote nothing — the precise wrong answer ADR 0008 §1
-    exists to forbid. `skills` is excluded for the reason
-    `test_every_registered_tool_declares_whether_it_only_reads` excludes it:
-    `plugin=True` means this registry does not build it, so there is no body
-    here to classify; it takes the fail-closed `unknown` instead.
-    """
+    `skills` is excluded as `plugin=True` (this registry does not build it), taking the fail-closed `unknown`."""
     acts = {n for n, s in NATIVE_TOOLS.items() if not s.read_only and not s.plugin}
     assert acts, "no act verbs found — the flags moved"
     offenders = {n for n in acts if NATIVE_TOOLS[n].side_effect_state == "none"}

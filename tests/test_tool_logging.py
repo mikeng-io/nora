@@ -1,16 +1,8 @@
-"""Every tool says that it ran (DEC-28's unfinished half).
+"""Every tool says that it ran.
 
-**The failure this file guards.** `grep member_search data/nora.log` returning
-zero would read as "the tool was never called", yet a tool that logs nothing on
-success returns zero either way. A silence that reads identically whether the
-code ran on every turn or never is not evidence, so every tool emits a line on
-its success path.
-
-Integration-style on purpose, through `setup_logging` and the real structlog
-pipeline rather than `caplog`: the claim being made is about what an operator
-finds in the log — JSON lines on stdout — produced by a chain of processors
-— including the redactor and the `tag_id` contextvar merge — that a caplog
-assertion does not exercise at all.
+`grep member_search data/nora.log` returning zero reads "never called", yet a tool logging nothing on success returns zero either way,
+so every tool emits a line on its success path. Integration-style through `setup_logging` and the real structlog pipeline, not `caplog`,
+since the claim is about what an operator finds: JSON lines via the redactor and the `tag_id` contextvar merge.
 """
 
 from __future__ import annotations
@@ -64,10 +56,7 @@ phone = "+85290000102"
 
 
 class _Store:
-    """Two rows, one of them a reply — so `transcript_read`'s `rows` and `threaded`
-    counts are different numbers and a line that reported one as the other
-    would be visible. A store that answered every call with `[]` would let the
-    counts be anything at all."""
+    """Two rows, one a reply, so `transcript_read`'s `rows` and `threaded` counts differ and a line reporting one as the other is visible; a store answering `[]` would let any count pass."""
 
     def __init__(self) -> None:
         self.rows = [
@@ -229,15 +218,9 @@ async def test_every_tool_leaves_exactly_one_line_naming_itself(wiring):
 
 
 async def test_no_math_run_line_carries_the_expression_the_model_wrote(wiring):
-    """`_log_call` takes COUNTS and statuses, never the model's own argument,
-    and `math_run`'s argument is no different from `member_search`'s `name`.
+    """`_log_call` takes COUNTS and statuses, never the model's own argument: `math_run`'s argument is no different from `member_search`'s `name`.
 
-    `+85290000101 + 0` is valid arithmetic, so a model can put a phone number
-    in this parameter as easily as in that one — and the log is a
-    worse place for one than a tool result is, because nothing scans it on the
-    way out. The expression reaches the TRACE through the tool result, which is
-    where DEC-31 wanted it; it does not reach the log.
-    """
+    `+85290000101 + 0` is valid arithmetic, so a phone number can ride in it, and the log is worse than a tool result because nothing scans it on the way out."""
     await _call(wiring["tools"]["math_run"], expression="+85290000101 + 0")
     await _call(wiring["tools"]["math_run"], expression="1485/7")
     lines = [record for record in _tool_lines(wiring["log"])
@@ -283,20 +266,14 @@ async def test_a_clamped_limit_is_reported_as_the_clamped_value(wiring):
 
 
 async def test_no_tool_line_carries_a_phone_number_or_an_aci(wiring):
-    """The log leaves the process unscanned — nothing redacts identifiers on
-    the way out.
-    `member_search` takes a model-supplied string that has arrived as a phone
-    number or an ACI before (`_asked_about` exists for that) — so it is called
-    here with each."""
+    """The log leaves the process unscanned: `member_search` takes a model-supplied string that has arrived as a phone number or an ACI before, so it is called with each."""
     tools = wiring["tools"]
     await _call(tools["member_search"], name="+85290000101")
     await _call(tools["member_search"], name="+85260000000")
     await _call(tools["member_search"], name="+85290000102")
     await _call(tools["member_search"], name="a1000001-0000-4000-8000-000000000001")
-    # ...and the remaining three, so the scan below covers the whole file
-    # rather than the three lines that happened to be written. `clock_read` emits an
-    # ISO timestamp with a `+08:00` offset, which is the one detail in here
-    # shaped anything like a phone number.
+    # ...and the remaining three, so the scan covers the whole file. `clock_read` emits an ISO timestamp
+    # with a `+08:00` offset, the one detail here shaped anything like a phone number.
     await _call(tools["clock_read"])
     await _call(tools["transcript_read"], limit=40)
     await _call(tools["member_list"])
