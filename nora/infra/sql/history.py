@@ -371,7 +371,9 @@ async def append_only_as_of(
 
 
 async def copy_versions(
-    conn: AsyncConnection, table: str, copies: list[tuple[dict, dict, dict]],
+    conn: AsyncConnection,
+    table: str,
+    copies: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]],
 ) -> None:
     """Give each copy (source key, copy key, overlay) its source's versions, links as they were,
     so a past clock holds it when it held the source. The copy's own insert closes the chain."""
@@ -403,7 +405,7 @@ async def copy_versions(
 
 
 async def relink_versions(
-    conn: AsyncConnection, table: str, column: str, moves: list[dict],
+    conn: AsyncConnection, table: str, column: str, moves: list[dict[str, Any]],
 ) -> None:
     """Point `column` from source to copy in every version in each move's (unit, source, copy)
     unit, whatever the row's live link names now."""

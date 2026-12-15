@@ -67,7 +67,7 @@ class StaleBaseError(Exception):
     """A revision named a base that already has a successor."""
 
 
-def stay_identity(row: Mapping[str, Any]) -> dict[str, Any]:
+def stay_identity(row: Mapping[Any, Any]) -> dict[str, Any]:
     """Identify a stay by its subject, interval and position."""
     return {name: row[name] for name in ("subject_id", "started_ts", "ended_ts", "lat", "lng")}
 

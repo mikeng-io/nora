@@ -34,7 +34,7 @@ def test_the_passes_declare_their_presentations_bounds_and_pull() -> None:
 
 
 def test_bounds_are_positive_and_provisional() -> None:
-    assert "# Provisional bounds, measured in phase 8." in Path(
+    assert "# Provisional bounds." in Path(
         pass_declarations.__file__,
     ).read_text()
     for name in get_args(PassName):
