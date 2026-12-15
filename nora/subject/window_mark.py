@@ -398,14 +398,19 @@ async def mark_unit_window(
         counts["nora_act_outcome"] = await _mark_failed_acts(
             conn, unit=unit, since=since, until=until,
         )
-        counts["presence_event"] = await mark_presence_events(
+        presence = await mark_presence_events(
             conn, registration, unit=unit, members=unit_rooms.members,
             since_ms=since_ms, until_ms=until_ms, gap_ms=gap_ms,
             min_dwell_ms=int(analytics_cfg.stay_min_dwell_seconds * 1000),
             people=people,
         )
+        counts["presence_event"] = presence.count
+    not_replayed = (
+        (*NOT_REPLAYED_KINDS, "presence_event") if presence.not_replayed
+        else NOT_REPLAYED_KINDS
+    )
     return MarkedWindow(
-        unit=unit, since=since, until=until, counts=counts, not_replayed=NOT_REPLAYED_KINDS,
+        unit=unit, since=since, until=until, counts=counts, not_replayed=not_replayed,
     )
 
 

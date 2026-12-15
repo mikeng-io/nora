@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -136,24 +137,28 @@ async def _observation_time(
     raise EvidenceError("presence_event: observation time unavailable for departure")
 
 
-async def _require_proof_inputs(
-    conn: AsyncConnection, event: PresenceEvent, *, observed_ms: int,
-) -> None:
-    """Fail closed when collector health or member-state inputs are absent."""
+@dataclass(frozen=True, slots=True)
+class PresenceMark:
+    count: int
+    not_replayed: bool = False
+
+
+async def _circle_collection_started(
+    conn: AsyncConnection, circle_id: str, *, until_ms: int,
+) -> bool:
+    """True when both collector polls and member-state collection had started by `until_ms`."""
     h, m = SOURCE_HEALTH.c, PRESENCE_MEMBER_STATE.c
     has_poll = await conn.scalar(sa.select(sa.exists().where(
-        h.source == "presence", h.event == "poll", h.scope == event.circle_id,
-        h.at_ms <= observed_ms, _ms(h.recorded_at) <= observed_ms,
+        h.source == "presence", h.event == "poll", h.scope == circle_id,
+        h.at_ms <= until_ms, _ms(h.recorded_at) <= until_ms,
         graph_visible(SOURCE_HEALTH),
     )))
     if not has_poll:
-        raise EvidenceError("presence_event: missing source_health proof inputs")
-    has_state = await conn.scalar(sa.select(sa.exists().where(
-        m.circle_id == event.circle_id, m.person_id == event.person_id,
-        m.at_ms <= observed_ms, _ms(m.recorded_at) <= observed_ms,
-    )))
-    if not has_state:
-        raise EvidenceError("presence_event: missing presence_member_state proof inputs")
+        return False
+    return bool(await conn.scalar(sa.select(sa.exists().where(
+        m.circle_id == circle_id,
+        m.at_ms <= until_ms, _ms(m.recorded_at) <= until_ms,
+    ))))
 
 
 async def _episode_floor_ms(
@@ -226,12 +231,44 @@ async def _load_unit_episodes(
     return stays_by, trips_by, open_by
 
 
+async def _record_or_restimulate(
+    conn: AsyncConnection, registration: SqlItemRegistration, event: PresenceEvent, *,
+    unit: str, observed_ms: int, gap_ms: int,
+) -> bool:
+    e = PRESENCE_EVENT.c
+    observed_at = datetime.fromtimestamp(observed_ms / 1000, UTC)
+    existing = (await conn.execute(sa.select(
+        e.graph_id, e.source_healthy,
+    ).where(
+        e.unit == unit, e.subject_id == event.subject_id,
+        e.event == event.kind, e.episode_ts == event.episode_ts,
+    ))).one_or_none()
+    if existing is not None:
+        if existing.source_healthy:
+            await raise_presence_stimulus(
+                conn, unit=unit, graph_id=existing.graph_id, at=observed_at,
+                subject_id=event.subject_id, kind=event.kind,
+            )
+            return True
+        return False
+    async with at_clock(conn, observed_at) as clocked:
+        await record_presence_events(
+            clocked, registration, (event,),
+            observed_ms=observed_ms, gap_ms=gap_ms, stimulate=True,
+            eligible_ms=observed_ms,
+        )
+    return bool(await conn.scalar(sa.select(e.source_healthy).where(
+        e.unit == unit, e.subject_id == event.subject_id,
+        e.event == event.kind, e.episode_ts == event.episode_ts,
+    )))
+
+
 async def mark_presence_events(
     conn: AsyncConnection, registration: SqlItemRegistration, *,
     unit: str, members: Sequence[str], since_ms: int, until_ms: int,
     gap_ms: int, min_dwell_ms: int,
     people: Mapping[str, PersonScope] | None = None,
-) -> int:
+) -> PresenceMark:
     """Record and stimulate presence boundaries observed in `(since_ms, until_ms]`."""
     build = await _current_build(conn)
     if build is None:
@@ -242,15 +279,31 @@ async def mark_presence_events(
         )))
         if has_any:
             raise EvidenceError("presence_event: current rollup build unavailable")
-        return 0
+        return PresenceMark(0)
     build_id, _ = build
+    circle_ready: dict[str, bool] = {}
+
+    async def ready(circle_id: str) -> bool:
+        if circle_id not in circle_ready:
+            circle_ready[circle_id] = await _circle_collection_started(
+                conn, circle_id, until_ms=until_ms,
+            )
+        return circle_ready[circle_id]
+
+    skipped = False
+    if people is not None:
+        for member in members:
+            if (scope := people.get(member)) is None:
+                continue
+            for circle_id in scope.circles:
+                if not await ready(circle_id):
+                    skipped = True
     stays_by, trips_by, open_by = await _load_unit_episodes(
         conn, build_id=build_id, unit=unit, members=members,
         since_ms=since_ms, until_ms=until_ms, min_dwell_ms=min_dwell_ms,
     )
     subjects = sorted(set(stays_by) | set(trips_by) | set(open_by))
     count = 0
-    e = PRESENCE_EVENT.c
     for subject_id in subjects:
         stays = stays_by.get(subject_id, [])
         trips = trips_by.get(subject_id, [])
@@ -263,6 +316,9 @@ async def mark_presence_events(
         cited_trips: set[int] = set()
         for event in episode_events(stays, trips, open_stay):
             if event.at_ts > until_ms:
+                continue
+            if not await ready(event.circle_id):
+                skipped = True
                 continue
             end_ts = (
                 stay_ends.get(event.episode_ts) if event.kind.startswith("stay_")
@@ -277,37 +333,10 @@ async def mark_presence_events(
             )
             if observed_ms is None or not (since_ms < observed_ms <= until_ms):
                 continue
-            if event.kind.startswith("stay_"):
-                cited_stays.add(event.episode_ts)
-            else:
-                cited_trips.add(event.episode_ts)
-            observed_at = datetime.fromtimestamp(observed_ms / 1000, UTC)
-            existing = (await conn.execute(sa.select(
-                e.graph_id, e.source_healthy,
-            ).where(
-                e.unit == unit, e.subject_id == event.subject_id,
-                e.event == event.kind, e.episode_ts == event.episode_ts,
-            ))).one_or_none()
-            if existing is not None:
-                if existing.source_healthy:
-                    await raise_presence_stimulus(
-                        conn, unit=unit, graph_id=existing.graph_id, at=observed_at,
-                        subject_id=event.subject_id, kind=event.kind,
-                    )
-                    count += 1
-                continue
-            await _require_proof_inputs(conn, event, observed_ms=observed_ms)
-            async with at_clock(conn, observed_at) as clocked:
-                await record_presence_events(
-                    clocked, registration, (event,),
-                    observed_ms=observed_ms, gap_ms=gap_ms, stimulate=True,
-                    eligible_ms=observed_ms,
-                )
-            recorded = await conn.scalar(sa.select(e.source_healthy).where(
-                e.unit == unit, e.subject_id == event.subject_id,
-                e.event == event.kind, e.episode_ts == event.episode_ts,
-            ))
-            if recorded:
+            (cited_stays if event.kind.startswith("stay_") else cited_trips).add(event.episode_ts)
+            if await _record_or_restimulate(
+                conn, registration, event, unit=unit, observed_ms=observed_ms, gap_ms=gap_ms,
+            ):
                 count += 1
         if cited_stays:
             await cite_episode_events(
@@ -319,4 +348,4 @@ async def mark_presence_events(
                 conn, PRESENCE_TRIPS, build=build_id, subject=subject_id,
                 starts=cited_trips,
             )
-    return count
+    return PresenceMark(count=count, not_replayed=skipped)

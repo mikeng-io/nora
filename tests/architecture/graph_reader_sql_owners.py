@@ -176,8 +176,8 @@ WRITE_SQL_OWNERS = {
 } | {
     ("nora.subject.window_presence", name)
     for name in (
-        "_current_build", "_episode_floor_ms", "_observation_time", "_require_proof_inputs",
-        "_load_unit_episodes", "mark_presence_events",
+        "_current_build", "_episode_floor_ms", "_observation_time", "_circle_collection_started",
+        "_load_unit_episodes", "_record_or_restimulate", "mark_presence_events",
     )
 } | {
     # Window poller scheduling reads wake/proactive/debrief operational states; no model read.

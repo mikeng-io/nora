@@ -365,3 +365,81 @@ async def test_saved_database_refreshes_trial_clone_revocations_without_touching
             failed = await eval_runner.run(item)
         assert failed.verdict == ERROR
         assert failed.error is not None and "trial revocation refresh failed" in failed.error
+
+
+async def test_saved_database_window_before_presence_collection_runs_on_and_records_not_replayed(
+    clean_pg_url, pg_template, tmp_path,
+):
+    from nora.infra.sql.schema import PRESENCE_STAYS, ROLLUP_BUILD
+
+    async with sandbox_database(clean_pg_url, template=pg_template) as saved_url:
+        saved_name = make_url(saved_url).database
+        assert saved_name is not None
+        overlay = await capture_restore_revocations(clean_pg_url)
+        msg_ts = CUT_MS + 60_000
+        stay_start = CUT_MS + 120_000
+        stay_end = stay_start + 600_000
+        engine = create_sql_engine(saved_url)
+        try:
+            async with engine.begin() as conn:
+                await install_revocations_in(conn, overlay)
+                await conn.execute(sa.insert(REGISTRY).values([
+                    {"id": "msg:pre-coll", "unit": "generated-unit", "kind": "item",
+                     "table_name": "messages"},
+                    {"id": "agg:stay:pre-coll", "unit": "generated-unit", "kind": "aggregate",
+                     "table_name": "presence_stays"},
+                ]))
+                msg_at = datetime.fromtimestamp(msg_ts / 1000, UTC)
+                await conn.execute(sa.insert(MESSAGES).values(
+                    graph_id="msg:pre-coll", unit="generated-unit",
+                    platform=ROOM[0], conversation_id=ROOM[1], conversation_type="group",
+                    origin_room=ROOM[1], sender_id="+852111", sender_name="Miles",
+                    person_id="miles_novak", identities=["miles_novak"], ts=msg_ts,
+                    platform_message_id="pre-coll-msg",
+                    lineage=Lineage.of({ROW: (message(f"{ROOM[0]}:{ROOM[1]}"),)}).to_json(),
+                    occurred_at=msg_at, asserted_at=msg_at, valid_from=msg_at,
+                    created_at=msg_at.isoformat(),
+                    body=_FACT, raw_json="{}", is_nora=0,
+                ))
+                build_id = int(await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+                    code_version="t", params_sha256="p", status="current",
+                    through_ms=stay_end + 60_000,
+                ).returning(ROLLUP_BUILD.c.id)))
+                await conn.execute(sa.insert(PRESENCE_STAYS).values(
+                    subject_id="miles_novak", person_id="miles_novak", circle_id="circle-pre",
+                    started_ts=stay_start, ended_ts=stay_end, lat=22.3, lng=114.2,
+                    radius_m=30.0, fix_count=3, build_id=build_id,
+                    build_lineage=[["presence", "miles_novak", None]],
+                    unit="generated-unit", graph_id="agg:stay:pre-coll", kind="aggregate",
+                    basis="computed", state="live", writer="SqlMobilityStore",
+                    exposure="location", identities=["miles_novak"],
+                    occurred_at=datetime.fromtimestamp(stay_start / 1000, UTC),
+                    asserted_at=datetime.fromtimestamp(stay_end / 1000, UTC),
+                ))
+        finally:
+            await engine.dispose()
+
+        model = _CognitionModel()
+        item = case(
+            (Stimulus(id="win", window=Window(duration=timedelta(minutes=20))),),
+            (),
+            name="saved-window-pre-presence",
+        )
+        overrides = {
+            **_WAKES, "cognition.quiet_seconds": 60, "cognition.batch_min": 1,
+            "dreamer.enabled": True,
+        }
+        eval_runner = _saved_runner(clean_pg_url, saved_name, model, tmp_path, overrides=overrides)
+        with evidence_run(tmp_path / "pre-coll-win") as evidence:
+            trial = await eval_runner.run(item)
+            events = read_events(evidence.path)
+
+        assert trial.verdict == PASS, (trial.error, trial.checks)
+        expected_skipped = ("aggregate_crossing", "absence", "presence_event")
+        assert trial.not_replayed == expected_skipped
+        marked = [row for row in events if row.get("kind") == "window.marked"]
+        assert len(marked) == 1
+        assert marked[0]["counts"]["presence_event"] == 0
+        assert marked[0]["not_replayed"] == list(expected_skipped)
+        case_results = [row for row in events if row.get("kind") == "case_result"]
+        assert case_results[-1]["result"]["not_replayed"] == list(expected_skipped)

@@ -322,52 +322,75 @@ async def test_open_stay_below_min_dwell_raises_no_presence_stimulus(engine: Asy
             circle_id=_CIRCLE, person_id=_PERSON, state="live", at_ms=t0,
             recorded_at=datetime.fromtimestamp(t0 / 1000, UTC),
         ))
-        count = await mark_presence_events(
+        mark = await mark_presence_events(
             conn, reg, unit=_UNIT, members=(_PERSON,),
             since_ms=_MS, until_ms=t_open + 300_000, gap_ms=gap_ms, min_dwell_ms=min_dwell_ms,
         )
-    assert count == 0
+    assert mark.count == 0 and not mark.not_replayed
     assert [
         s for s in await SqlGraphStimuli(engine).read(_UNIT) if s.kind == "presence_change"
     ] == []
 
 
-async def test_presence_window_tells_missing_proof_inputs_apart_from_unhealthy_coverage(
+async def test_presence_window_marks_pre_collection_not_replayed_and_defers_missing_person_state(
     engine: AsyncEngine,
 ) -> None:
     reg = _registration()
     fixes = PresenceStore(engine, registration=reg)
     health = SqlSourceHealthLog(engine, registration=reg)
     min_dwell_ms = 600_000
-    gap_ms = int(AnalyticsConfig().health_max_poll_gap_seconds * 1000)
     t0 = _MS + 600_000
     t1 = t0 + min_dwell_ms
+    until = datetime.fromtimestamp((t1 + 120_000) / 1000, UTC)
     await _seed_stay_build(engine, reg, started_ms=t0, ended_ms=t1)
     for ts in (t0, t1, t1 + 60_000):
         await fixes.record_fix(fix=PresenceFix(
             _CIRCLE, _PERSON, ts, 22.3, 114.2, WireState.LIVE, ts, accuracy_m=10.0,
         ))
+    rooms, people = _scope()
 
-    with pytest.raises(EvidenceError, match="missing source_health proof inputs"):
-        async with engine.begin() as conn:
-            await mark_presence_events(
-                conn, reg, unit=_UNIT, members=(_PERSON,),
-                since_ms=_MS, until_ms=t1 + 120_000, gap_ms=gap_ms, min_dwell_ms=min_dwell_ms,
-            )
+    # No polls and no member-state rows: collection has not started -> not_replayed, no error.
+    before_polls = await mark_unit_window(
+        engine, unit=_UNIT, since=_AT, until=until, registration=reg,
+        self_ids=lambda _p: _SELF, analytics_cfg=AnalyticsConfig(),
+        unit_rooms=rooms, people=people,
+    )
+    assert before_polls.counts["presence_event"] == 0
+    assert before_polls.not_replayed == ("aggregate_crossing", "absence", "presence_event")
 
+    # Polls exist, but still no presence_member_state for the circle -> still not_replayed.
     await health.record(
-        source="presence", scope=_CIRCLE, event="poll", outcome="error", at_ms=t0,
+        source="presence", scope=_CIRCLE, event="poll", outcome="ok", at_ms=t0,
     )
     await _stamp_health_recorded(engine)
+    before_state = await mark_unit_window(
+        engine, unit=_UNIT, since=_AT, until=until, registration=reg,
+        self_ids=lambda _p: _SELF, analytics_cfg=AnalyticsConfig(),
+        unit_rooms=rooms, people=people,
+    )
+    assert before_state.counts["presence_event"] == 0
+    assert before_state.not_replayed == ("aggregate_crossing", "absence", "presence_event")
+    async with engine.connect() as conn:
+        prior = (await conn.execute(sa.select(PRESENCE_EVENT.c.source_healthy))).scalars().all()
+    assert prior == []
+    assert [
+        s for s in await SqlGraphStimuli(engine).read(_UNIT) if s.kind == "presence_change"
+    ] == []
+
+    # Once collection has started for the circle (another person has state), a person lacking
+    # state is decided by production's _proof / coverage_healthy: unhealthy, no event, no error.
     async with engine.begin() as conn:
         await conn.execute(sa.insert(PRESENCE_MEMBER_STATE).values(
-            circle_id=_CIRCLE, person_id=_PERSON, state="sharing_off", at_ms=t0 - 60_000,
+            circle_id=_CIRCLE, person_id="other-person", state="live", at_ms=t0 - 60_000,
             recorded_at=datetime.fromtimestamp((t0 - 60_000) / 1000, UTC),
         ))
-        await mark_presence_events(
-            conn, reg, unit=_UNIT, members=(_PERSON,),
-            since_ms=_MS, until_ms=t1 + 120_000, gap_ms=gap_ms, min_dwell_ms=min_dwell_ms,
-        )
+    after_collection = await mark_unit_window(
+        engine, unit=_UNIT, since=_AT, until=until, registration=reg,
+        self_ids=lambda _p: _SELF, analytics_cfg=AnalyticsConfig(),
+        unit_rooms=rooms, people=people,
+    )
+    assert after_collection.counts["presence_event"] == 0
+    assert after_collection.not_replayed == ("aggregate_crossing", "absence")
     async with engine.connect() as conn:
         events = (await conn.execute(sa.select(PRESENCE_EVENT.c.source_healthy))).scalars().all()
     assert events == [False, False]
