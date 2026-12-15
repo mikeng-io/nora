@@ -37,7 +37,8 @@ restore the sandboxed production subject as of the case's moment
 The evaluation is one tool (one case model, one runner, one projection,
 deterministic checks, one judge surface, calibration and a command surface)
 holding two suites, one per production loop. Each suite runs mechanics checks
-in CI on recorded runs and behaviour cases live from checkpoints. Its subject boundary is
+offline on recorded runs and behaviour cases live from saved cuts or replay
+checkpoints. Its subject boundary is
 one consolidated production subject: sandbox and restoration, the semantic
 clock, the isolated world and bridge stubs, the front door and evidence. Those
 are parts of one measurement path, not alternative runtimes.

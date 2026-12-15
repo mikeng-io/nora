@@ -16,17 +16,19 @@ Nora works through two loops over the [Cognitive Graph](../design/cognition/READ
 reflection forms and revises understanding and commitments in the background;
 engagement speaks, including the proactive turn that carries out a commitment.
 Evaluation measures each loop's own decisions in its own suite, and measures
-each suite in two modes: mechanics in CI, behaviour live.
+each suite in two modes: mechanics offline, behaviour live.
 
 The [subject](evaluation-subject.md), [coverage](evaluation-coverage.md) and
-[measurement](evaluation-measurement.md) contracts apply unchanged. This file
-adds how cases divide between the loops, the two modes, and the unit window
-and checkpoint that ground them in recorded history.
+[measurement](evaluation-measurement.md) contracts apply, except where this
+file states a unit-window rule: recorded replies, world gaps and the window
+judge's input. This file adds how cases divide between the loops, the two
+modes, and the unit window and replay checkpoint that ground them in recorded
+history.
 
 ## Two suites
 
 A case belongs to the loop that owns the decision it measures. A journey that
-crosses both loops is two cases joined at a checkpoint, never one case whose
+crosses both loops is two cases joined at a replay checkpoint, never one case whose
 verdict mixes them.
 
 | suite | owns the decision | examples |
@@ -42,17 +44,19 @@ other loop's decision, and neither asks one loop to cover for the other.
 
 | mode | answers | model | runs | verdict |
 |---|---|---|---|---|
-| mechanics check | does the plumbing work, whatever the model chose | a recorded run, replayed | every CI event | PASS or FAIL, the same every time |
-| behaviour case | does Nora decide well | live | from a checkpoint, k times | a rate bound by the corpus binding |
+| mechanics check | does the plumbing work, whatever the model chose | a recorded run, replayed | on the evaluation host, offline | PASS or FAIL, the same every time |
+| behaviour case | does Nora decide well | live | from a saved cut or a replay checkpoint, k times | a rate bound by the corpus binding |
 
 - A mechanics check covers one loop's plumbing: clock bounds on every read,
   admission and refusal, linking and closing, batch bounds, hiding and evidence
   scope. A defect found in a live run gets a mechanics check before it is fixed.
 - A recorded run is replayed only as a mechanics check. Its outputs are never a
   behaviour sample, and a replay never counts toward a rate.
-- A recorded run belongs to the build that recorded it. A change to the loop's
-  prompts, tools or passes makes it stale: the check reports stale, never PASS,
-  until a new live trial records it again.
+- A recorded run comes from real history, so it stays on the evaluation host
+  with the saved database; public CI runs generated-fixture tests only.
+- A recorded run belongs to the build that recorded it. When the loop's requests
+  no longer match it, the check reports stale, never PASS, and the next live
+  run records it again. A stale recording never gates a merge.
 - A live run exists to measure behaviour. Finding a mechanics defect live is an
   instrument miss: the mechanics suite gains the check that would have caught it.
 
@@ -80,8 +84,11 @@ recording:
 A replay checkpoint saves a trial's database copy at a decision point, so the costly
 prefix of history runs once and the decision after it runs many times.
 
-- A replay checkpoint records the build, the case and the instant it was cut, and the
-  prefix trial that produced it. A different build makes it stale.
+- A replay checkpoint records the build, the case and the instant it was cut,
+  and the prefix trial that produced it. It is a fixed starting state: a later
+  build may start from it, each trial's receipt names it, and only arms that
+  share one checkpoint are compared. The operator re-saves it when the prefix's
+  own loop changes.
 - The prefix that produced a checkpoint is itself a case in the suite that owns
   it, usually reflection. Its verdict is reported; a behaviour case starting
   from the checkpoint does not inherit it.
@@ -116,7 +123,8 @@ unconfirmed plan or an unrelated photo cannot establish that an event completed.
 
 ## When the evaluation is done
 
-The suites are a fixed set of decision cases, each with a pass-rate target its
-corpus binding states. The evaluation is done when every active case meets its
-target on the current build. New cases come from new product decisions or from
+The suites are a fixed set of decision cases. Each corpus states its trial
+count and binding statistic, and the operator states its pass-rate target. The
+evaluation is done when every active corpus meets its target on the current
+build. New cases come from new product decisions or from
 defects a case missed, not from harness iteration.
