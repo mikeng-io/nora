@@ -604,8 +604,8 @@ def _factor(projection: Projection, sources: dict[str, Source]) -> Projection:
     return Projection(**parts)
 
 
-def _window_reflections(projection: Projection) -> int:
-    """Count distinct closed wake reflections in a window trial that have request evidence."""
+def _window_turns(projection: Projection) -> int:
+    """Count model turns of closed wake reflections in a window trial that have request evidence."""
     closed_passes: set[str] = set()
     for item in (*projection.happened, projection.outcome):
         if item is None or dict(item.fields).get("type") != "settlement":
@@ -624,7 +624,7 @@ def _window_reflections(projection: Projection) -> int:
         }
         listed = {str(p) for p in receipt["window_passes"] if isinstance(p, str) and p}
         closed_passes.update(wakes_closed & listed)
-    if len(closed_passes) <= 1:
+    if not closed_passes:
         return 1
     request_spans = {
         item.citation.split(":shown:", 1)[0]
@@ -633,7 +633,7 @@ def _window_reflections(projection: Projection) -> int:
         and item.citation.startswith("sp:")
         and ":shown:" in item.citation
     }
-    matched_passes: set[str] = set()
+    turns = 0
     for item in projection.did:
         if item.citation not in request_spans or dict(item.fields).get("type") != "model":
             continue
@@ -641,22 +641,24 @@ def _window_reflections(projection: Projection) -> int:
             attrs = json.loads(evidence_text(item, projection)).get("attributes") or {}
         except (EvidenceError, ValueError, AttributeError):
             continue
-        if isinstance(attrs, dict) and (
-            pass_id := attrs.get("wake.pass_id") or attrs.get("nora.tag_id")
-        ):
-            matched_passes.add(str(pass_id))
-    return max(1, len(closed_passes & matched_passes))
+        if isinstance(attrs, dict) and str(
+            attrs.get("wake.pass_id") or attrs.get("nora.tag_id") or ""
+        ) in closed_passes:
+            turns += 1
+    return max(1, turns)
 
 
 def projection_budget(projection: Projection) -> int:
-    """Give encoded tool evidence a bounded allowance separate from other evidence."""
-    base = MAX_PROJECTION_BYTES * _window_reflections(projection)
+    """Give encoded tool evidence a bounded allowance separate from other evidence; a window
+    trial gets both allowances per model turn of its closed reflections."""
+    turns = _window_turns(projection)
+    base = MAX_PROJECTION_BYTES * turns
     if not any(dict(item.fields).get("type") == "tool" for item in projection.did):
         return base
     retained = tuple(item for item in projection.earlier
                      if dict(item.fields).get("source") == "tool_result")
     encoded = _payload([asdict(item) for item in (*projection.did, *retained)])
-    return base + min(len(encoded.encode()), _MAX_TOOL_EVIDENCE_BYTES)
+    return base + min(len(encoded.encode()), _MAX_TOOL_EVIDENCE_BYTES * turns)
 
 
 def fit_projection(projection: Projection, sources: dict[str, Source]) -> Projection:

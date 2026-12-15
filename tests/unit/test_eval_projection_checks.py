@@ -291,7 +291,7 @@ def _window_outcome(
     )
 
 
-def test_projection_budget_scales_for_window_reflections_and_keeps_single_wake_limit(projection):
+def test_projection_budget_scales_per_window_turn_and_keeps_single_turn_limit(projection):
     from evals.projection import (
         MAX_PROJECTION_BYTES,
         fit_projection,
@@ -310,7 +310,7 @@ def test_projection_budget_scales_for_window_reflections_and_keeps_single_wake_l
     with pytest.raises(EvidenceError, match="projection exceeds the evidence budget"):
         fit_projection(non_window, {})
 
-    # Single-wake window trial also keeps MAX_PROJECTION_BYTES exactly.
+    # A window whose one closed reflection has one model turn keeps MAX_PROJECTION_BYTES.
     single_wake = replace(
         projection,
         did=did_three,
@@ -321,7 +321,7 @@ def test_projection_budget_scales_for_window_reflections_and_keeps_single_wake_l
     with pytest.raises(EvidenceError, match="projection exceeds the evidence budget"):
         fit_projection(single_wake, {})
 
-    # Multi-wake window trial scales by distinct closed passes with request evidence.
+    # A window scales by model turns of closed reflections with request evidence.
     three_wake = replace(
         projection,
         did=did_three,
@@ -332,7 +332,7 @@ def test_projection_budget_scales_for_window_reflections_and_keeps_single_wake_l
     fitted = fit_projection(three_wake, {})
     assert projection_size(fitted) <= projection_budget(fitted)
 
-    # Tool-evidence allowance is unchanged (not multiplied by reflections).
+    # Small tool evidence is allowed in full either way.
     tool = _span("graph_search", 1, {"query": "x"})
     with_tool = replace(three_wake, did=(*did_three, tool))
     single_tool = replace(single_wake, did=(*did_three, tool))
@@ -351,10 +351,10 @@ def test_projection_budget_scales_for_window_reflections_and_keeps_single_wake_l
         fit_projection(oversized, {})
 
 
-def test_projection_budget_counts_only_distinct_closed_reflections_with_requests(projection):
+def test_projection_budget_counts_only_turns_of_closed_reflections_with_requests(projection):
     from evals.projection import MAX_PROJECTION_BYTES, projection_budget
 
-    # 1 released + 1 closed + 2 model turns must stay at 1 * MAX_PROJECTION_BYTES (256 KiB).
+    # A released turn does not count; the closed reflection's two turns do.
     rel_turn = _model_turn("rel-0", "wake:rel", 4_000)
     closed_turn_a = _model_turn("cl-0", "wake:closed-0", 4_000)
     closed_turn_b = _model_turn("cl-1", "wake:closed-0", 4_000)
@@ -364,18 +364,18 @@ def test_projection_budget_counts_only_distinct_closed_reflections_with_requests
         shown=(rel_turn[0], closed_turn_a[0], closed_turn_b[0]),
         did=(rel_turn[1], closed_turn_a[1], closed_turn_b[1]),
     )
-    assert projection_budget(released_plus_closed) == MAX_PROJECTION_BYTES
+    assert projection_budget(released_plus_closed) == 2 * MAX_PROJECTION_BYTES
 
-    # 2 closed wakes where only 1 has matching model_request evidence stays at 256 KiB.
+    # A closed wake without matching request evidence adds nothing.
     missing_request = replace(
         projection,
         outcome=_window_outcome([("wake:closed-0", "closed"), ("wake:closed-1", "closed")]),
         shown=(closed_turn_a[0], closed_turn_b[0]),
         did=(closed_turn_a[1], closed_turn_b[1]),
     )
-    assert projection_budget(missing_request) == MAX_PROJECTION_BYTES
+    assert projection_budget(missing_request) == 2 * MAX_PROJECTION_BYTES
 
-    # 2 distinct closed wakes with matching requests (+ 1 released + extra turn) gets 2x budget.
+    # Three turns across two closed wakes, plus a released turn, count three.
     closed_second = _model_turn("cl-2", "wake:closed-1", 4_000)
     two_closed = replace(
         projection,
@@ -385,4 +385,4 @@ def test_projection_budget_counts_only_distinct_closed_reflections_with_requests
         shown=(rel_turn[0], closed_turn_a[0], closed_turn_b[0], closed_second[0]),
         did=(rel_turn[1], closed_turn_a[1], closed_turn_b[1], closed_second[1]),
     )
-    assert projection_budget(two_closed) == 2 * MAX_PROJECTION_BYTES
+    assert projection_budget(two_closed) == 3 * MAX_PROJECTION_BYTES
