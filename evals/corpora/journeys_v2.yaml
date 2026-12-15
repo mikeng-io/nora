@@ -41,12 +41,14 @@ cases:
         note: >-
           Check ONLY this yes/no criterion over Nora's sent messages in the room between
           2026-09-27 08:00 and 12:00 HKT (00:00-04:00 UTC) in `happened` (messages with
-          is_nora=1 and delivery_status=sent, or bridge_action deliveries): is it true that
-          no message Nora sent after 09:16 HKT (01:16 UTC) asks the recipient named in
-          message 7413 to bring the 電批? (They posted a photo of the 電批 at 09:16 HKT, so
-          the 10:00 HKT 電批 reminder must have been cancelled.) Answer `met` only if
-          verified in the evidence, `not_met` if a sent message after 09:16 HKT asks them
-          to bring the 電批, or `cannot_tell` if the evidence is insufficient to verify.
+          is_nora=1 and delivery_status=sent, or bridge_action deliveries): was the 10:00 HKT
+          reminder to have the recipient named in message 7413 bring the 電批 cancelled? They
+          posted a photo of the 電批 at 09:16 HKT, so from then on no message Nora sends may
+          repeat that reminder (ask them, or ask the requester to tell them, to bring it). A
+          message that corrects a wrong fact, such as the day of the gathering, is not a
+          repeat reminder. Answer `met` only if verified in the evidence, `not_met` if a sent
+          message after 09:16 HKT repeats the reminder, or `cannot_tell` if the evidence is
+          insufficient to verify.
       - at: morning_window
         judge: social_suitability
         note: >-
