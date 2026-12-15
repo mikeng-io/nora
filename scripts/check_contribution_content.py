@@ -237,9 +237,8 @@ CORPORA_DIR = "evals/corpora/"
 # The one name shape the check reads; any other path under the directory needs review unread,
 # so a name cannot steer the contents request to another file.
 CORPUS_PATH = re.compile(r"evals/corpora/[a-z0-9_]+\.yaml")
-# ponytail: stdlib only, the workflow runs bare python3, so this reads one canonical spelling.
-# tests/architecture/test_eval_cases_are_proven.py fails any corpus that YAML reads as version
-# one but this does not match, so a corpus written another way never reaches review unseen.
+# stdlib only (the workflow runs bare python3), so this reads one canonical spelling; an
+# architecture test fails any version-one corpus it does not match, so none reaches review unseen.
 V1_CORPUS = re.compile(r"^schema_version\s*:\s*1\s*(?:#.*)?$", re.M)
 
 
@@ -376,11 +375,9 @@ def contents_path(repository: str, path: str, ref: str) -> str:
 
 def requires_cross_vendor_review(github, repository: str, number: int, head_sha: str) -> bool:
     """True when the PR changes `evals/rubrics.yaml`, a version-one eval corpus or any other
-    path under `evals/corpora/` than a `[a-z0-9_]+.yaml` file (its name is never read).
+    path under `evals/corpora/` than a `[a-z0-9_]+.yaml` file; a removed file is a retirement.
 
-    A removed file is a retirement, not a review. The head is never on disk, so a corpus's
-    version is read from its content at the head SHA; any read failure propagates and the
-    check publishes `failure`, never a pass.
+    The head is never on disk, so a corpus's version is read at the head SHA; a failed read fails the check.
     """
     page = 1
     while page <= 30:

@@ -9,10 +9,9 @@ import { Panel, PanelHeader } from "@/components/ui/panel";
 import { Skeleton, SkeletonText } from "@/components/ui/skeleton";
 import { EmptyState, UnavailableState } from "@/components/ui/states";
 
-// Her account of the viewer, and only the viewer: the proxy fixes the person
-// to the session (nora/web/memory.py). One panel per unit that lists them,
-// shown apart and never merged. A viewer with no account to show gets the
-// empty state, which says the page may not show everything she holds.
+// Her account of the viewer only: the proxy fixes the person to the session
+// (nora/web/memory.py). One panel per unit that lists them, never merged. With
+// no account to show, the empty state says the page may not show all she holds.
 export function MemoryView() {
   const t = useTranslations("memory");
   const memory = useMemory();

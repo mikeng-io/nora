@@ -1,35 +1,21 @@
 """Count the tools Nora calls on VOICE turns, against text turns in the same rooms.
 
-The measurement behind `NativeTool.hot_on` (DEC-256): which tools a spoken
-turn reaches for often enough that a `tool_load` hop on every one of them
-costs more than keeping their schemas resident on voice turns. It is the
-measured half of that convention; the declared half is the `hot_on` field
-beside each tool's entry in `nora.agent.tools.NATIVE_TOOLS`. Re-run it before
-adding or removing a tool from an occasion, and put its output in the PR.
-
-Read-only (`create_readonly_sql_engine`: the server refuses a write). Prints
-AGGREGATES only: tool names and counts, never a message body, a sender or a
-conversation id, so the output can go in a PR (`AGENTS.md`, Never list).
-
-How a turn is found. A voice utterance is a `messages` row whose `raw_json`
-carries `"voice": true` (`nora.web.voice` is the only writer of that flag). Its
-turn is the first `tag_trace` row in the same conversation that completed
-within `--match-seconds` of it AND whose recorded model messages contain the
-utterance's opening characters; a turn found by time alone is not counted.
-Text turns are every other `tag_trace` row in the conversations that had a
-voice turn, over the same window. Tool calls are the `toolUse` blocks in the
-turn's recorded model messages (Strands' own shape).
-
-Run on the deploy host, through the container's venv (the script need not be
-in the image; it is read from stdin):
-
-    ssh norty 'cd ~/workspace/nora && python3 ~/workspace/nora/scripts/secret_delivery.py \
-        --runtime-root ~/workspace/nora --compose-exec -T nora \
-        /app/.venv/bin/python - --days 30' < scripts/measure_voice_tool_calls.py
-
-Small samples lie. Every count is printed beside its n and the window it
-covers; a rate over a dozen turns is a direction, not a share.
+The measured half of `NativeTool.hot_on`: which tools a spoken turn reaches for often enough
+that a `tool_load` hop costs more than keeping their schemas resident. Re-run before changing a
+tool's occasions and put the output in the PR. Read-only, and prints AGGREGATES only, never a message body, sender or conversation id.
 """
+
+# A voice utterance is a `messages` row whose `raw_json` carries `"voice": true`. Its turn is the
+# first `tag_trace` row in that conversation completed within `--match-seconds` whose recorded model
+# messages contain the utterance's opening characters; a turn found by time alone is not counted.
+
+# Text turns are every other `tag_trace` row in conversations that had a voice turn, over the same
+# window. Tool calls are the `toolUse` blocks in the recorded model messages. Small samples lie:
+# every count prints beside its n and window; a rate over a dozen turns is a direction.
+
+# Run on the deploy host through the container's venv, the script read from stdin:
+#   ssh norty 'cd ~/workspace/nora && python3 ~/workspace/nora/scripts/secret_delivery.py \
+#     --runtime-root ~/workspace/nora --compose-exec -T nora /app/.venv/bin/python - --days 30' < scripts/measure_voice_tool_calls.py
 
 from __future__ import annotations
 

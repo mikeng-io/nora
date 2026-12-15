@@ -1,44 +1,18 @@
 #!/usr/bin/env node
-// mock-nora.mjs — a development-only stand-in for Nora's read-only web API
-// (nora/web/*.py, registered by nora/web/api.py onto GET /app/v1/*), so the
-// portal (this repo's Next.js app) can be built and screenshot-tested
-// without a live Nora + Life360 + Honcho stack behind it.
-//
-// Zero npm dependencies on purpose: only node:http, node:fs, node:path and
-// node:url. `identity.dev.toml` is read with a tiny hand-rolled parser
-// (below) rather than the real `smol-toml` package the portal itself uses
-// (src/server/allowlist.ts) — this file is not allowed to reach into
-// node_modules, so it re-derives just the subset of TOML this one file
-// needs: tables, array-of-tables, quoted strings, comments.
-//
-// Every value in here is INVENTED. Nothing was copied from a real
-// deployment, a real person, or real Life360 data — see each
-// section's own comment for how its numbers were chosen.
-//
-// -------------------------------------------------------------------------
-// Contract with the rest of this file, and with dev/mock-nora.test.ts:
-//
-//   export function handle(pathname, searchParams, now) -> { status, body }
-//
-// `handle` is pure and synchronous: it never touches the filesystem or the
-// network itself (everything it reads was loaded once, at module import
-// time, below), and every time-relative value it produces is computed from
-// the `now` (epoch ms) it is given rather than from `Date.now()` directly —
-// so a test can hand it a fixed instant and get a fully reproducible
-// response. The HTTP server at the bottom of this file is a thin wrapper:
-// it parses the request URL, calls `handle`, adds the artificial latency,
-// and writes the JSON response.
-//
-// Env knobs (all optional):
-//   MOCK_PORT      — TCP port to listen on (default 9199).
-//   MOCK_LATENCY_MS — mean artificial response latency in ms (default 250),
-//                     ±40% jitter so loading states are visible and vary.
-//   MOCK_FAIL      — comma list of route families to answer 503 on:
-//                     status, memory, doctrine, skills, tools, persons,
-//                     presence, documents.
-//   MOCK_EMPTY     — comma list of the same families to answer with
-//                     genuinely empty data (empty arrays, zero counts)
-//                     instead of their normal generated content.
+// Dev-only stand-in for Nora's read-only web API (nora/web/api.py, GET /app/v1/*),
+// so the portal can be built and screenshot-tested without a live Nora stack.
+// Every value is INVENTED; nothing is copied from a real deployment or person.
+
+// No npm dependencies: this file may not reach into node_modules, so a tiny
+// hand-rolled parser reads identity.dev.toml (tables, array-of-tables, quoted
+// strings, comments) instead of the portal's smol-toml.
+
+// `handle(pathname, searchParams, now)` is pure and synchronous: it reads only
+// what loaded at import, and time-relative values derive from `now` (epoch ms),
+// so a test with a fixed instant gets a reproducible response.
+
+// Env: MOCK_PORT (9199), MOCK_LATENCY_MS (250, ±40% jitter), MOCK_FAIL and
+// MOCK_EMPTY (route families to answer 503 / with empty data).
 
 import { createServer } from "node:http";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -389,15 +363,7 @@ function loadSkills() {
 const SKILLS = loadSkills();
 
 // ==========================================================================
-// 7. Tools — 24 of Nora's real native tools (names, descriptions and
-//    declared registry fields lifted from nora/agent/tools.py's
-//    `NATIVE_TOOLS` table and each tool's own docstring, Args: stripped, as
-//    of the commit this mock was written against). Hand-picked for a
-//    budget in 1-6 (the full table also has a few 8s — route_search/location_read/
-//    location_query/math_run — left out here so every entry in this dev
-//    catalogue sits in the requested range) and for field diversity: only
-//    `reply_send` is terminal, every source_tier/read_only/cacheable/
-//    output_contract value in the real vocabulary appears at least once.
+// 7. Tools — 24 of Nora's real native tools, picked for budget 1-6 and so every registry field value appears once.
 // ==========================================================================
 
 const TOOLS = [

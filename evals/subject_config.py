@@ -1,27 +1,9 @@
 """The config an eval subject composes: the DEPLOYMENT'S Nora, not a fresh install.
 
-`nora/subject/obtain.py` builds the subject from this config rather than
-from `config.example.toml`, whose job is to be a safe template for a NEW
-deployment — so it ships with almost everything off, and with a different
-`llm.model`, `llm.reasoning_effort`, and `participation`,
-`standing`, `culture`, `notes`, `dreamer`, `search`, `online`, `weather_read`,
-`route_search` and `preview` disabled. A case run against the template would measure
-a different model, at a different reasoning effort, with most of Nora switched
-off.
-
-The rule "nothing reaches the model that the deployment would not send"
-constrains the PROMPT; this module constrains the READER.
-
-GENERATED PER RUN, NEVER VENDORED. The output carries the deployment's real
-values — the doctrine canary, room ids, internal endpoints — which is exactly
-what `.gitignore` keeps `config.toml` untracked for. Committing a pre-generated
-copy would re-publish them under a new name. So this module is the tracked
-artefact and its OUTPUT is ignored.
-
-`build()` is PURE — text in, text out — so the rules below are testable against
-fixtures without reaching the deployment. That is deliberate: a guard that
-needed the real config could only skip when it was absent, and a skipping guard
-is the vacuous pass this whole layer exists to refuse.
+`config.example.toml` ships almost everything off, with a different model and reasoning
+effort, so a case run against it would measure a different Nora. Generated per run,
+never vendored (the output carries real values `.gitignore` keeps out of git).
+`build()` is PURE, text in and text out, so a guard needs no real config and cannot skip into a vacuous pass.
 """
 
 from __future__ import annotations

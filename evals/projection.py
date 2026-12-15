@@ -744,15 +744,12 @@ async def project(
     bind: Mapping[str, str | tuple[str, ...]] | None = None,
     span_cursor: tuple[int, int] | None = None,
 ) -> TrialProjection:
-    """Project a settled trial or raise EvidenceError for an invalid measurement.
+    """Project a settled trial, or raise EvidenceError for an invalid measurement.
 
-    The caller records stimulus.started (stimulus_id, input, at_ms) before
-    ingress and stimulus.settled (same stimulus_id, state, at_ms, receipt,
-    optional reason/text) from its owner-bound settlement read. The cursor
-    precedes the trial root. Scope and facts are resolved by the caller. `bind`
-    names span attributes (`nora.bridge.event_id`) whose value ties a trace the
-    root does not parent to this stimulus.
+    The caller records `stimulus.started`/`stimulus.settled` (from its owner-bound read)
+    around the trial; `bind` names span attributes tying an unparented trace to it.
     """
+    # The cursor precedes the trial root; the caller resolves scope and facts.
     window = evidence.since(cursor)
     spans, events = _subject_window(
         evidence.since(span_cursor) if span_cursor is not None else window, root, bind or {})

@@ -1,55 +1,31 @@
-"""The block gate, live: a real tag turn's recorded blocks against the
-same turn rendered from `nora snapshot` at its moment.
-
-The offline form is
-`tests/integration/test_snapshot_renders_the_recorded_blocks.py`; this runs
-the same comparison (`nora.subject.as_of`) against a trace from production.
-Run it ON the deploy host, from a worktree at the source's migration head,
-against the eval clone (never production itself), after the clone was taken
-AFTER the turn:
-
-1. Pick a tag turn in Langfuse (nora-readback has the authenticated read)
-   and note its trace's start time and its tag message. From its agent
-   GENERATION's input, save the SECOND user message's text (the clock line,
-   then the blocks) to a file, e.g. `/tmp/turn-prefill.txt`. The file holds
-   room speech: keep it in /tmp, never in the repo or an issue.
-2. Find the tagging row's `messages.id` in the clone (the row whose `ts` and
-   body match the tag message).
-3. Record the external services the subject and render touch into a
-   recorded-services document (`nora.subject.recorded_services`), one JSON
-   object with `bindings` and `services` — every `base_url` the recorded
-   config resolves bound to a finite sequence of responses. Pass it as
-   `--services`.
-4. Run, with the flags the live `config.toml` had for the three tiers a tag
-   reads from the stores (`notes`, `standing`, `culture` — the recorded
-   `config.toml` under `--workdir` says what they were):
-
-       uv run python scripts/snapshot_block_equivalence.py \
-         --source "$EVAL_SOURCE_URL" --at YYYY-MM-DDTHH:MM:SS+08:00 \\
-         --message-id 123456 --prefill /tmp/turn-prefill.txt \\
-         --services /tmp/turn-services.json \\
-         --workdir /tmp/snap-turn --set notes.enabled=true \\
-         --set standing.enabled=true --set culture.enabled=true
-
-   `--at` is the turn's SYSTEM time (when it ran), which is what the
-   snapshot is taken at; the subject's clock is the tagging row's own `ts`.
-
-The subject composes from the config, policy and identity recorded at `--at`
-— a load that is absent is a named error, never a template fallback — inside
-a case-owned environment (`nora.subject.environment`) that refuses any
-endpoint the recording does not own. The render runs under the eval
-evidence lock with canonical capture, so an unsettled or truncated path is
-an evidence error, not a silent pass.
-
-It prints the blocks compared, excepted (memory: `peer_card`,
-`peer_history`; Live: `tool_catalogue`, `presence`) and any that differ, and
-exits 0 only when every compared block is byte-identical, at least one was
-compared, and no compared block reports `status="unavailable"`. A doctrine,
-Dreamer or deploy load not recorded by `--at`
-is named in the output; a missing `config.toml`, `policy.toml` or
-`identity.toml` load exits 2 because the subject cannot be bound to what
-was actually in force.
+"""The block gate, live: a real tag turn's recorded blocks against the same turn rendered
+from `nora snapshot` at its moment (`nora.subject.as_of`). Exits 0 only when every
+compared block is byte-identical, at least one was compared, and none is `status="unavailable"`.
 """
+
+# Run ON the deploy host from a worktree at the source's migration head, against the eval clone
+# (never production) taken AFTER the turn. Save the SECOND user message of the turn's agent GENERATION
+# (clock line, then blocks) from Langfuse to /tmp/turn-prefill.txt: room speech, never in the repo.
+
+# Find the tagging row's `messages.id` in the clone, and record the external services the
+# subject and render touch into a recorded-services document (`nora.subject.recorded_services`,
+# `bindings` and `services`: every resolved `base_url` bound to a finite sequence of responses).
+
+# Pass the flags the live `config.toml` had for the three tiers a tag reads (`notes`, `standing`,
+# `culture`): `uv run python scripts/snapshot_block_equivalence.py --source "$EVAL_SOURCE_URL"
+# --at <ISO time> --message-id N --prefill FILE --services FILE --workdir DIR --set notes.enabled=true ...`
+
+# `--at` is the turn's SYSTEM time, which is what the snapshot is taken at; the subject's clock
+# is the tagging row's own `ts`. Config, policy and identity load as recorded at `--at`: an
+# absent load is a named error, never a template fallback, and a missing one of the three exits 2.
+
+# The subject runs in a case-owned environment (`nora.subject.environment`) that refuses any
+# endpoint the recording does not own, under the eval evidence lock with canonical capture, so
+# an unsettled or truncated path is an evidence error, not a silent pass.
+
+# The output names the blocks compared, excepted (memory: `peer_card`, `peer_history`; Live:
+# `tool_catalogue`, `presence`) and any that differ; a doctrine, Dreamer or deploy load not
+# recorded by `--at` is named too.
 
 from __future__ import annotations
 
