@@ -27,13 +27,14 @@ from opentelemetry import trace
 
 from evals import recall, situation
 from evals.case import OWNER_WAITS, Case, Message, Replay, Seed, Stimulus
+from evals.checkpoint import checkpoint_database, checkpoint_start, save_trial_checkpoint
 from evals.checks import CheckResult
 from evals.checks import graph as graph_check
 from evals.dispatch import Measured, dispatch, whole_trial
 from evals.frontdoor import SETTLERS, Admitted, Settled, binding, settle_turn
 from evals.journey_graph import Cause, JourneyGraph, wait_bound
 from evals.judge import CanonicalJudge, JudgeResult, unavailable_cause
-from evals.outcome import ERROR, UNKNOWN
+from evals.outcome import ERROR, PASS, UNKNOWN
 from evals.plan import SUBJECT_PINS
 from evals.projection import SEED_WRITTEN, UNSETTLED_SPANS, TrialProjection, project
 from evals.projection_schema import EvidenceItem
@@ -41,10 +42,13 @@ from evals.receipt import (
     MEDIA_INPUT_UNREACHABLE,
     IndexCoverage,
     ReplaySource,
+    checkpoint_source,
     index_coverage,
     media_gap,
+    model_error,
     not_replayed_kinds,
     replay_sources,
+    subject_identities,
     wire_usage,
 )
 from evals.replay_stimulus import read_replay
@@ -132,6 +136,7 @@ class Trial:
     #: Stimulus kinds omitted from window replay (never reported as PASS).
     not_replayed: tuple[str, ...] = ()
     window: bool = False  #: A unit-window trial: a world gap alone neither decides nor voids it.
+    checkpoint: dict[str, Any] | None = None  #: The replay checkpoint the trial started from.
 
 
 def _declared_not_replayed(case: Case) -> tuple[str, ...]:
@@ -142,20 +147,6 @@ def _judge_unavailable(judged: tuple[JudgeResult, ...]) -> str | None:
     causes = (unavailable_cause(result) for result in judged)
     cause = next((cause for cause in causes if cause is not None), None)
     return None if cause is None else f"judge_unavailable:{cause}"
-
-
-def _subject_identities(events: list[dict[str, Any]]) -> set[str | None]:
-    finished = {row["transport_attempt_id"] for row in events
-                if row["kind"] == "transport_finished" and not row.get("error_type")}
-    served: set[str | None] = set()
-    for row in events:
-        if (row["kind"] != "transport_response" or row.get("model_role") == "judge"
-                or row.get("transport_attempt_id") not in finished
-                or not 200 <= row["status"] < 300):
-            continue
-        value = row.get("served_model")
-        served.add(value if isinstance(value, str) and value.strip() else None)
-    return served
 
 
 async def _write_seed(case: Case, subject: Subject, cut: datetime) -> tuple[int, int] | None:
@@ -319,6 +310,7 @@ class Runner:
         moments: tuple[datetime, ...] = (),
         revocation_authority_url: str | None = None,
         saved_database: str | None = None,
+        build_sha: str | None = None,
     ) -> None:
         if saved_database is not None and (not saved_database.strip()
                                            or saved_database != saved_database.strip()):
@@ -328,6 +320,7 @@ class Runner:
         self._moments = tuple(sorted(set(moments), reverse=True))
         self._revocation_authority_url = revocation_authority_url
         self.saved_database = saved_database
+        self.build_sha = build_sha  # recorded on the checkpoints this run saves
         self.spec = subject
         self.model = model
         self.judge_model = judge_model
@@ -425,11 +418,9 @@ class Runner:
                     self._judge_stops[self._judge_scope] = stop
                     trial = replace(trial, verdict=UNKNOWN, unmeasured=stop)
                 events = evidence.since(cursor)
-                if trial.verdict != ERROR and any(
-                        row["kind"] == "call_finished" and row.get("error_type")
-                        and not row.get("retry") for row in events):
+                if trial.verdict != ERROR and model_error(events):
                     trial = replace(trial, verdict=ERROR, error="model_error")
-                served = _subject_identities(events)
+                served = subject_identities(events)
                 identity_error: SubjectIdentityError | None = None
                 if self.served_judge_model is not None:
                     if self.served_judge_model in served:
@@ -450,7 +441,8 @@ class Runner:
                     result_payload["not_replayed"] = list(skipped)
                 evidence.result(result_payload)
                 return replace(trial, usage=wire_usage(events), replays=replay_sources(events),
-                               subject_served_models=tuple(sorted(m for m in served if m)))
+                               subject_served_models=tuple(sorted(m for m in served if m)),
+                               checkpoint=checkpoint_source(events))
         finally:
             active_run_budget.reset(token)
 
@@ -470,7 +462,7 @@ class Runner:
         require_file_identity(subject_identity_backend(self.spec))
         if self._preparation_error is not None:
             raise self._preparation_error
-        cut = datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC)
+        cut = start = datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC)
         room = (case.anchor.platform, case.anchor.conversation_id)
         channels = self._discord_channels
         bridge = BridgeStubs(case.world.transports, case.world.handles, channels)
@@ -478,11 +470,14 @@ class Runner:
             templates = self._registered_templates or RegisteredTemplates(
                 stack, revocation_authority_url=self._revocation_authority_url)
             if self.saved_database is not None:
-                revision = await verify_saved_database_revision(
-                    self.source_url, self.saved_database)
+                source = self.saved_database
+                if case.from_checkpoint is not None:
+                    start = await checkpoint_start(self.source_url, case)
+                    source = checkpoint_database(case.from_checkpoint)
+                revision = await verify_saved_database_revision(self.source_url, source)
                 started = time.monotonic()
                 url = await stack.enter_async_context(
-                    sandbox_database(self.source_url, template=self.saved_database,
+                    sandbox_database(self.source_url, template=source,
                                      name=templates.database_name(self.source_url)))
                 startup = {"clone_seconds": time.monotonic() - started, "gate_seconds": 0.0}
                 started = time.monotonic()
@@ -490,7 +485,7 @@ class Runner:
                 await templates.verify_trial(self.source_url, url)
                 startup["revocation_seconds"] = time.monotonic() - started
                 if (evidence := current()) is not None:
-                    evidence.record("trial.saved_database", database=self.saved_database,
+                    evidence.record("trial.saved_database", database=source,
                                     revision=revision)
                 await hide_window_deliveries(url, case, cut)
             else:
@@ -524,10 +519,10 @@ class Runner:
                          if key not in pins}
             spec = replace(
                 self.spec, database_url=url, workdir=Path(workdir), room=room,
-                now=None, start=cut, semantic_clock=None,
+                now=None, start=start, semantic_clock=None,
                 overrides={**overrides, **bridge.overrides(), **pins, "obs.metrics.port": 0},
             )
-            return await self._compose(case, spec, bridge, rubrics, cut, startup)
+            return await self._compose(case, spec, bridge, rubrics, start, startup)
 
     async def _index_restored(
         self, subject: Subject, custody: SandboxMediaCustody | None,
@@ -552,6 +547,7 @@ class Runner:
         rubrics: dict[str, Rubric], cut: datetime, startup: dict[str, float],
     ) -> Trial:
         started = time.monotonic()
+        cursor = evidence.cursor() if (evidence := current()) is not None else (0, 0)
         await prepare_trial_write_clock(spec.database_url)
         cfg = build_config(replace(spec, environment=IsolatedServices(
             database_url=spec.database_url, applications={},
@@ -605,8 +601,12 @@ class Runner:
                 await judge.aclose()
         rows = list(measured.values())
         window = any(row.is_window for row in rows)
-        return Trial(roll_up(whole_trial(rows), checked, judged, window=window), tuple(
-            cast(TrialProjection, row.projection) for row in rows), checked, judged, window=window)
+        verdict = roll_up(whole_trial(rows), checked, judged, window=window)
+        failed = evidence is not None and model_error(evidence.since(cursor))
+        await save_trial_checkpoint(self.source_url, self.build_sha, case, spec.database_url,
+                                    clock(), passed=verdict == PASS and not failed)
+        return Trial(verdict, tuple(cast(TrialProjection, row.projection) for row in rows),
+                     checked, judged, window=window)
 
     async def _drive(
         self, case: Case, driver: JourneyDriver, facts: tuple[EvidenceItem, ...],

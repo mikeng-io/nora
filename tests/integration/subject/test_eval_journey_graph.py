@@ -645,3 +645,48 @@ async def test_intentions_set_check_counts_only_reminders_due_by_its_bound(scena
     assert not await graph.matches("intentions", {"cites_items": [item], "states": ["ended"]})
     assert await graph.matches(
         "intentions", {"cites_items": [item], "states": ["ended"], "due_by_ms": bound})
+
+
+async def test_intentions_set_check_reads_due_times_done_condition_ending_and_delivery(scenario):
+    await scenario.item("ask", at=AT)
+    item = await _message_source_id(scenario, "ask")
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM, rooms=(_ROOM,))
+    later = DUE + timedelta(hours=1)
+    own = {"done_when_form": "act_event", "done_when": {"own_delivery": True}}
+    await seed_due(scenario, "first", **own, **{"pass": "w1"})
+    await seed_due(scenario, "second", trigger={
+        "kind": "time", "at": later.isoformat(), "zone": "UTC"}, **own, **{"pass": "w2"})
+    for graph_id in ("first", "second"):
+        await write_edge(scenario, graph_id, "ask", "cites")
+    due = [int(DUE.timestamp() * 1000), int(later.timestamp() * 1000)]
+    spec = {"cites_items": [item], "states": ["open"], "done_when": "own_delivery"}
+
+    assert await graph.matches("intentions", {**spec, "due_at_ms": due})
+    # The due instants match as a set: a missing or an extra reminder fails.
+    assert not await graph.matches("intentions", {**spec, "due_at_ms": due[:1]})
+    assert not await graph.matches("intentions", {**spec, "due_at_ms": [*due, due[1] + 1]})
+
+    # Only the first reminder is delivered; both then close achieved.
+    delivery_id = "delivery-1"
+    context = replace(CONTEXT, pass_id=delivery_id, occasion="wake")
+    authority = ActAuthority(UNIT, intention="first", room=ROOM, pass_context=context)
+    act = Act(ActIdentity("platform.reply", context.pass_id, 0), "delivery",
+              f"signal:{ROOM}", authority, "unknown")
+    _, store = wiring(scenario)
+    assert await store.reserve(act)
+    await store.observe(act, Outcome("done"))
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(INTENTION).where(INTENTION.c.unit == UNIT).values(
+            state="ended", ending="achieved", ended_at=later))
+    ended = {**spec, "states": ["ended"], "ending": "achieved"}
+    assert await graph.matches("intentions", ended)
+    assert not await graph.matches("intentions", {**ended, "ending": "dropped"})
+    assert await graph.matches("intentions", {**ended, "due_by_ms": due[0], "delivered": True})
+    assert not await graph.matches("intentions", {**ended, "delivered": True})
+
+    # A reminder that closes on something other than its own delivery fails done_when.
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(INTENTION).where(
+            INTENTION.c.unit == UNIT, INTENTION.c.id == "second",
+        ).values(done_when={"act_id": "other"}))
+    assert not await graph.matches("intentions", ended)

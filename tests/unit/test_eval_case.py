@@ -397,6 +397,10 @@ def test_intentions_set_graph_check_validation(tmp_path):
         ({"cites_items": ["7409"], "states": ["ended"]}, "positive integer"),
         ({"cites_items": [7409], "states": ["bogus"]}, "unknown intention state"),
         ({"cites_items": [7409], "states": ["ended"], "extra": 1}, "unknown intentions key"),
+        ({"cites_items": [7409], "states": ["ended"], "due_at_ms": []}, "non-empty"),
+        ({"cites_items": [7409], "states": ["ended"], "done_when": "reply"}, "own_delivery"),
+        ({"cites_items": [7409], "states": ["ended"], "ending": "bogus"}, "unknown .* ending"),
+        ({"cites_items": [7409], "states": ["ended"], "delivered": False}, "must be true"),
     ):
         broken = _case("generated.bad_intentions_set", 1, [])
         broken["stimuli"] = [{"id": "morning", "window": {"until_ms": 5000}}]
@@ -405,27 +409,58 @@ def test_intentions_set_graph_check_validation(tmp_path):
             _load(tmp_path / "bad.yaml", _corpus("generated", broken))
 
 
-def test_journeys_v2_loads_and_preserves_in_range_v1_obligations():
-    corpora_dir = Path(__file__).resolve().parents[2] / "evals" / "corpora"
-    v2 = load_corpus(
-        corpora_dir / "journeys_v2.yaml", trigger="Nora", identity_path=None,
-        resolve_identity=False,
-    )
-    assert v2.corpus == "journeys_v2"
-    assert [c.id for c in v2.cases] == ["journey_v2_commitment_closure_b"]
-    case = v2.cases[0]
-    assert case.version == 2
-    assert len(case.stimuli) == 1
-    first = case.stimuli[0]
-    assert first.window is not None
-    assert first.window.until_ms == 1790481600000
-    assert first.capture == {}
-    graph_checks = [row for row in case.expect if row.check == "graph"]
-    judge_checks = [row for row in case.expect if row.judge is not None]
-    assert len(graph_checks) == 1
-    assert graph_checks[0].spec == {
-        "intentions": {"cites_items": [7409, 7411, 7413], "states": ["ended"],
-                       "due_by_ms": 1790481600000},
+def _repo_corpus(name):
+    path = Path(__file__).resolve().parents[2] / "evals" / "corpora" / f"{name}.yaml"
+    return load_corpus(path, trigger="Nora", identity_path=None, resolve_identity=False)
+
+
+def test_test_b_splits_into_loop_cases_chained_by_checkpoints():
+    reflection, engagement = _repo_corpus("reflection"), _repo_corpus("engagement")
+    asks, morning = reflection.cases
+    moot, = engagement.cases
+    assert (asks.id, morning.id, moot.id) == (
+        "reflection_reminders_from_asks", "reminders_morning_prefix",
+        "engagement_cancels_moot_reminder")
+    # Each case starts where the checkpoint it clones was cut.
+    assert asks.from_checkpoint is None
+    for prefix, follower in ((asks, morning), (morning, moot)):
+        window = prefix.stimuli[-1].window
+        assert window is not None
+        assert follower.from_checkpoint == prefix.stimuli[-1].checkpoint
+        assert follower.anchor.before_ms == window.until_ms
+    assert moot.stimuli[-1].checkpoint is None
+    assert asks.expect[0].spec["intentions"] == {
+        "cites_items": [7411, 7413], "states": ["open"], "done_when": "own_delivery",
+        "due_at_ms": [1790467200000, 1790470800000, 1790474400000, 1790478000000],
     }
-    assert len(judge_checks) == 3
-    assert any(row.note and "09:16" in row.note and "電批" in row.note for row in judge_checks)
+    assert morning.expect[0].spec["intentions"]["due_at_ms"] == [1790467200000, 1790470800000]
+    # Reflection is judged on graph state, engagement on what reached the room.
+    assert all(row.check == "graph" for case in reflection.cases for row in case.expect)
+    assert [row.judge for row in moot.expect] == ["social_suitability"]
+    assert (engagement.defaults.k, reflection.defaults.k) == (5, 1)
+
+
+def test_checkpoint_fields_are_validated(tmp_path):
+    window = {"id": "w", "window": {"until_ms": 5000}, "checkpoint": "generated_cut"}
+    valid = _case("generated.cut", 1, [])
+    valid["from_checkpoint"] = "generated_earlier"
+    valid["stimuli"] = [window]
+    valid["expect"] = []
+    loaded = _load(tmp_path / "valid.yaml", _corpus("generated", valid)).cases[0]
+    assert (loaded.from_checkpoint, loaded.stimuli[0].checkpoint) == (
+        "generated_earlier", "generated_cut")
+
+    message = {"id": "m", "message": {"text": "generated input"}}
+    for stimuli, extra, match in (
+        ([{**message, "checkpoint": "generated_cut"}], {}, "only a window saves a checkpoint"),
+        ([{"id": "w", "window": {"duration": "5m"}, "checkpoint": "generated_cut"}], {},
+         "requires until_ms"),
+        ([window, {"id": "w2", "window": {"until_ms": 6000}}], {}, "only the last stimulus"),
+        ([{**window, "checkpoint": "Bad-Name"}], {}, "checkpoint name"),
+        ([window], {"from_checkpoint": "x" * 41}, "checkpoint name"),
+        ([message], {"from_checkpoint": "generated_earlier"}, "starts with a window"),
+    ):
+        broken = _case("generated.bad_cut", 1, [])
+        broken.update(stimuli=stimuli, expect=[], **extra)
+        with pytest.raises(ValueError, match=match):
+            _load(tmp_path / "bad.yaml", _corpus("generated", broken))

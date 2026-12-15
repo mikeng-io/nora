@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -486,8 +486,7 @@ class JourneyGraph:
         if kind == "intentions":
             async with self.engine.connect() as conn:
                 conn = await conn.execution_options(isolation_level="REPEATABLE READ")
-                return await self._intentions(
-                    conn, spec["cites_items"], spec["states"], spec.get("due_by_ms"))
+                return await self._intentions(conn, spec)
         ref = self.ref(spec["ref"], kind)
         async with self.engine.connect() as conn:
             conn = await conn.execution_options(isolation_level="REPEATABLE READ")
@@ -501,12 +500,9 @@ class JourneyGraph:
                 return await self._claim(conn, ref.id, item)
             return await self._lesson(conn, ref.id, item, self.cause(spec["used_by"]).passes)
 
-    async def _intentions(
-        self, conn: AsyncConnection, cites_items: Sequence[int], states: Sequence[str],
-        due_by_ms: int | None = None,
-    ) -> bool:
+    async def _intentions(self, conn: AsyncConnection, spec: Mapping[str, Any]) -> bool:
         item_ids: list[str] = []
-        for source_id in dict.fromkeys(int(item) for item in cites_items):
+        for source_id in dict.fromkeys(int(item) for item in spec["cites_items"]):
             graph_id = await self.message_id(conn, Cause(source_id=source_id))
             if graph_id is None:
                 raise EvidenceError(f"graph intentions: item {source_id} not in scope")
@@ -535,7 +531,18 @@ class JourneyGraph:
                 WHERE nxt.unit = :unit
                   AND NOT nora_graph_revoked(nxt.unit, nxt.id)
             )
-            SELECT DISTINCT head.id, head.state, i.trigger
+            SELECT DISTINCT head.id, head.state, i.trigger, i.done_when_form, i.done_when,
+                   i.ending, EXISTS (
+                       SELECT 1 FROM nora_act AS act
+                       JOIN LATERAL (
+                           SELECT verdict FROM nora_act_outcome
+                           WHERE unit = act.unit AND act_id = act.id AND state = 'live'
+                           ORDER BY id DESC LIMIT 1
+                       ) AS outcome ON true
+                       WHERE act.unit = :unit AND act.authority_intention = head.id
+                         AND act.act_kind = 'delivery' AND act.state = 'live'
+                         AND outcome.verdict = 'done'
+                   ) AS delivered
             FROM chain AS head JOIN intention AS i ON i.unit = :unit AND i.id = head.id
             WHERE NOT EXISTS (
                 SELECT 1 FROM intention AS nxt
@@ -544,11 +551,22 @@ class JourneyGraph:
             )
             """, unit=self.unit, items=item_ids, direct_scope=self._direct_scope,
             direct_refs=list(self._direct_refs), excluded_direct=list(self._excluded_direct))
-        if due_by_ms is not None:
+        if (due_by_ms := spec.get("due_by_ms")) is not None:
             # A bound keeps only time-triggered heads due by it: later follow-ups stay out.
             rows = [row for row in rows if _due_ms(row["trigger"]) <= due_by_ms]
-        allowed = set(states)
-        return bool(rows) and all(row["state"] in allowed for row in rows)
+        if not rows or any(row["state"] not in spec["states"] for row in rows):
+            return False
+        # Due instants match as a set: one reminder may serve both asks at the same time.
+        if "due_at_ms" in spec and (
+                {_due_ms(row["trigger"]) for row in rows} != set(map(float, spec["due_at_ms"]))):
+            return False
+        if "done_when" in spec and any(
+                (row["done_when_form"], row["done_when"]) != ("act_event", {"own_delivery": True})
+                for row in rows):
+            return False
+        if "ending" in spec and any(row["ending"] != spec["ending"] for row in rows):
+            return False
+        return not spec.get("delivered") or all(row["delivered"] for row in rows)
 
     async def _act(self, conn: AsyncConnection, act_id: str, outcome: str) -> bool:
         row = _unique(await _rows(conn, """

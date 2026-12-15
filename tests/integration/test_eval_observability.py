@@ -743,7 +743,7 @@ async def test_a_streamed_response_names_its_served_model_without_the_header(
 ):
     from pydantic import BaseModel
 
-    from evals.runner import _subject_identities
+    from evals.receipt import subject_identities
     from nora.agent.structured import ask_structured
     from nora.subject.eval_evidence import read_events
 
@@ -792,4 +792,4 @@ async def test_a_streamed_response_names_its_served_model_without_the_header(
     assert streamed
     assert {(e["served_model"], e["served_source"]) for e in streamed} == {expected}
     assert {e["identity_availability"] for e in streamed} == {"observed"}
-    assert expected[0] in _subject_identities(events)
+    assert expected[0] in subject_identities(events)

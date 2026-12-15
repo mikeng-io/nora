@@ -12,6 +12,7 @@ from uuid import UUID
 import yaml
 
 from evals import pseudonyms
+from evals.checkpoint import checkpoint_database
 from nora.domain.models import PersonRef
 from nora.subject.case_identity import case_sender_resolver
 from nora.subject.case_world import CaseWorld, action_outcomes
@@ -19,7 +20,7 @@ from nora.subject.url_world import http_url
 
 _CASE_KEYS = {
     "id", "version", "anchor", "requires", "counterfactual", "world", "seed",
-    "facts", "stimuli", "expect", "tags",
+    "facts", "stimuli", "expect", "tags", "from_checkpoint",
 }
 _TOOL_KEYS = {
     "any", "all", "forbid", "before", "args_include", "args_exclude", "args_last",
@@ -107,6 +108,8 @@ class Stimulus:
     window: Window | None = None
     of: str | None = None
     capture: Mapping[str, str] = field(default_factory=dict)
+    #: The replay checkpoint this window saves when it settles.
+    checkpoint: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,6 +155,8 @@ class Case:
     stimuli: tuple[Stimulus, ...]
     expect: tuple[Expectation, ...]
     tags: tuple[str, ...]
+    #: A replay checkpoint each trial clones instead of the saved database.
+    from_checkpoint: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -314,10 +319,23 @@ def _graph_spec(spec: dict[str, Any]) -> None:
     if kind == "intentions":
         row = _mapping(
             value, kind, required={"cites_items", "states"},
-            allowed={"cites_items", "states", "due_by_ms"},
+            allowed={"cites_items", "states", "due_by_ms", "due_at_ms", "done_when", "ending",
+                     "delivered"},
         )
         if "due_by_ms" in row:
             _positive_int(row["due_by_ms"], "graph.due_by_ms")
+        if "due_at_ms" in row:
+            due_at = _rows(row["due_at_ms"], "graph.due_at_ms")
+            if not due_at:
+                raise ValueError("graph.due_at_ms must be non-empty")
+            for instant in due_at:
+                _positive_int(instant, "graph.due_at_ms")
+        if row.get("done_when", "own_delivery") != "own_delivery":
+            raise ValueError("graph.done_when supports only own_delivery")
+        if row.get("ending", "achieved") not in {"achieved", "dropped", "ceased"}:
+            raise ValueError("unknown intention ending")
+        if row.get("delivered", True) is not True:
+            raise ValueError("graph.delivered must be true when given")
         items = _rows(row["cites_items"], "graph.cites_items")
         if not items:
             raise ValueError("graph.cites_items must be non-empty")
@@ -382,10 +400,13 @@ def _stimulus(
     default_member: Callable[[Anchor], PersonRef],
 ) -> Stimulus:
     actions = {"message", "wait", "advance", "window"}
-    row = _mapping(value, "stimulus", required={"id"}, allowed=actions | {"id", "capture", "of"})
+    row = _mapping(value, "stimulus", required={"id"},
+                   allowed=actions | {"id", "capture", "of", "checkpoint"})
     identifier = _name(row["id"], "stimulus.id")
     if len(actions & row.keys()) != 1:
         raise ValueError("expected exactly one message, advance, wait or window")
+    if "checkpoint" in row and "window" not in row:
+        raise ValueError("only a window saves a checkpoint")
     capture = _string_map(row.get("capture", {}), "capture")
     if set(capture.values()) - CAPTURE_KINDS:
         raise ValueError("unknown capture kind")
@@ -399,7 +420,13 @@ def _stimulus(
             raise ValueError("window capture requires window.item")
         if set(capture.values()) & {"act", "witness"}:
             raise ValueError("window capture does not support act or witness")
-        return Stimulus(identifier, window=window, capture=capture)
+        checkpoint = None
+        if "checkpoint" in row:
+            checkpoint = _name(row["checkpoint"], "stimulus.checkpoint")
+            checkpoint_database(checkpoint)
+            if window.until_ms is None:
+                raise ValueError("a checkpoint window requires until_ms")
+        return Stimulus(identifier, window=window, capture=capture, checkpoint=checkpoint)
     if "wait" in row:
         wait = _name(row["wait"], "stimulus.wait")
         if wait not in _WAITS | OWNER_WAITS:
@@ -459,6 +486,16 @@ def _case(
     ids = {item.id: index for index, item in enumerate(stimuli)}
     if len(ids) != len(stimuli):
         raise ValueError("duplicate stimulus id")
+    # The copy is cut once the trial's subject stops, so only the last stimulus can save it.
+    if any(item.checkpoint is not None for item in stimuli[:-1]):
+        raise ValueError("only the last stimulus saves a checkpoint")
+    from_checkpoint = None
+    if "from_checkpoint" in row:
+        from_checkpoint = _name(row["from_checkpoint"], "case.from_checkpoint")
+        checkpoint_database(from_checkpoint)
+        # Its clone replays on from the checkpoint, so it opens with a window.
+        if not stimuli or stimuli[0].window is None:
+            raise ValueError("a checkpoint case starts with a window")
     return Case(
         id=_name(row["id"], "case.id"),
         version=_positive_int(row["version"], "case.version"),
@@ -478,6 +515,7 @@ def _case(
         stimuli=stimuli,
         expect=tuple(_expectation(item, ids) for item in _rows(row["expect"], "expect")),
         tags=_names(row.get("tags", []), "tags"),
+        from_checkpoint=from_checkpoint,
     )
 
 

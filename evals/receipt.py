@@ -53,6 +53,34 @@ def replay_sources(events: Sequence[dict[str, Any]]) -> tuple[ReplaySource, ...]
                  and "replay" in (data := row["input"]))
 
 
+def subject_identities(events: Sequence[dict[str, Any]]) -> set[str | None]:
+    """The models that served the subject's successful calls; None where one went unnamed."""
+    finished = {row["transport_attempt_id"] for row in events
+                if row["kind"] == "transport_finished" and not row.get("error_type")}
+    served: set[str | None] = set()
+    for row in events:
+        if (row["kind"] != "transport_response" or row.get("model_role") == "judge"
+                or row.get("transport_attempt_id") not in finished
+                or not 200 <= row["status"] < 300):
+            continue
+        value = row.get("served_model")
+        served.add(value if isinstance(value, str) and value.strip() else None)
+    return served
+
+
+def model_error(events: Sequence[dict[str, Any]]) -> bool:
+    """Whether a model call failed for good: the trial measured a broken subject."""
+    return any(row["kind"] == "call_finished" and row.get("error_type") and not row.get("retry")
+               for row in events)
+
+
+def checkpoint_source(events: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+    """The replay checkpoint a trial cloned: its name, build, cutting run and instant."""
+    found = [{key: row[key] for key in ("name", "build", "run", "instant_ms")}
+             for row in events if row["kind"] == "trial.checkpoint"]
+    return found[-1] if found else None
+
+
 def index_coverage(events: Sequence[dict[str, Any]]) -> IndexCoverage | None:
     """The trial's graph-search index coverage per `table_name`, from `index.restored`."""
     found = [row["kinds"] for row in events
@@ -192,6 +220,8 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
         }
     if trial.replays:
         row["replays"] = list(trial.replays)
+    if trial.checkpoint is not None:
+        row["checkpoint"] = dict(trial.checkpoint)
     declared = (
         NOT_REPLAYED_KINDS
         if record.case is not None and any(s.window is not None for s in record.case.stimuli)
