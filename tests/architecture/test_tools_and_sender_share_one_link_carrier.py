@@ -1,8 +1,8 @@
 """A sending path that builds tools must hand them the carrier it kept.
 
-The link carry has two halves in two modules, and either alone is silent: `place_read` offering a url
-into a `LinkCarry` no `Deliverer` reads, or a `Deliverer` holding an empty carrier, raises, logs and
-counts nothing. For every module calling `deliver.build` (the closed set of senders), each
+The link carry has two halves in two modules, and either alone is silent: `place_read` offering a
+url into a `LinkCarry` no `Deliverer` reads, or a `Deliverer` holding an empty carrier, raises, logs
+and counts nothing. For every module calling `deliver.build` (the closed set of senders), each
 `ToolRegistry.build(...)` call must pass `links=`. AST, not grep: `build` is far too common a name.
 """
 

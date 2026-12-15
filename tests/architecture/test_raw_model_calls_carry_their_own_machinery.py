@@ -1,10 +1,9 @@
 """Every raw `chat.completions.create` carries what the SDK path gets for free.
 
-The lesson check and vision read call the model without Strands (a tools-less adaptor needs no loop),
-so each must carry `RetryPolicy`, bounded turns and tokens, a `MaxTokensReachedException` on cut-off
-and `gen_ai.*` usage: without them a 429 is a silent `no_go`, a truncated body reaches a JSON parser
-(an ERROR reported as a PASS) and cost is invisible. Call sites are DISCOVERED, then required or exempted with a reason.
-"""
+The lesson check and vision read call the model without Strands (no loop needed), so each must carry
+`RetryPolicy`, bounded turns and tokens, a `MaxTokensReachedException` on cut-off and `gen_ai.*`
+usage: without them a 429 is a silent `no_go`, a truncated body reaches a JSON parser (an ERROR
+reported as a PASS) and cost is invisible. Call sites are DISCOVERED, then required or exempted."""
 
 from __future__ import annotations
 
@@ -166,9 +165,9 @@ def _on_the_call_path(
     rel: str, fn: ast.FunctionDef | ast.AsyncFunctionDef, identifier: str,
 ) -> bool:
     """Whether `identifier` appears anywhere on the call path through `fn`."""
-    # BOTH DIRECTIONS: UP, since `VisionClient._create` is bounded by `describe` above it; DOWN, since
-    # `finish_reason` and usage live in a shared helper. The walk starts from a NODE, not a name: by name,
-    # two classes with a `complete` overwrite each other and the gate reads the wrong body.
+    # BOTH DIRECTIONS: UP, since `VisionClient._create` is bounded by `describe` above it; DOWN,
+    # since `finish_reason` and usage live in a shared helper. The walk starts from a NODE, not a
+    # name: two classes with a `complete` would overwrite each other.
     tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
     by_name: dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]] = {}
     for node in ast.walk(tree):
@@ -253,21 +252,9 @@ def test_a_raw_call_bounds_itself(rel: str) -> None:
     "rel", sorted(r for r, facets in REQUIRED.items() if "finish_reason" in facets),
 )
 def test_a_raw_call_reads_finish_reason(rel: str) -> None:
-    """A raw completion does not raise on a cut-off the way a Strands agent's
-    `MaxTokensReachedException` does — it returns `finish_reason="length"` and
-    a silently truncated body, which can still parse as JSON into something
-    shorter and wrong. That is an ERROR reported as a PASS.
-
-    **This is a presence check, not a value check, and the difference is real.**
-    Replacing the gate's `finish_reason=choice.finish_reason or ""` with a
-    literal `finish_reason="stop"` leaves every test in this file green: the
-    token still appears, and what it appears in is no longer the provider's
-    answer. Closing that here would mean dataflow analysis in an AST gate;
-    what closes it instead is a unit test per client that makes the provider
-    report a cut-off and asserts it comes back —
-    `tests/unit/test_gate_model_client_trace.py::test_the_gate_reports_the_providers_own_finish_reason`.
-    So read this file as «the machinery is wired», never as «the machinery is
-    correct»; the second claim is one layer up and is made per call site."""
+    """A raw completion does not raise on a cut-off as Strands' `MaxTokensReachedException` does:
+    it returns `finish_reason="length"` and a truncated body, an ERROR reported as a PASS. This
+    checks presence, not value: a hardcoded `"stop"` passes; a per-client unit test pins it."""
     for fn in _enclosing_functions_with_raw_calls()[rel]:
         assert _on_the_call_path(rel, fn, "finish_reason"), (
             f"{rel}::{fn.name} never reads `finish_reason`, so a truncated "

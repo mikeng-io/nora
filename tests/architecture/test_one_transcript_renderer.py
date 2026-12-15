@@ -1,10 +1,9 @@
 """Every transcript a model reads is rendered by ONE renderer, `render_messages`.
 
-It puts each message in its own element with the handle, age and speaker as ATTRIBUTES, since a separator
-must be something a row's content cannot contain; a builder on `render_rows` flattens a member's paragraph
-into one line. Same construction as the media-join gate: discover, then classify. `markup=False` (the
-operator's Discord review channel) is exempt, but asserted rather than trusted. Row collapsing is the other half.
-"""
+It puts each message in its own element with the handle, age and speaker as ATTRIBUTES, since a
+separator must be something a row's content cannot contain; a builder on `render_rows` flattens a
+member's paragraph into one line. `markup=False` (the operator's Discord review channel) is exempt,
+but asserted rather than trusted. Row collapsing is the other half."""
 
 from __future__ import annotations
 

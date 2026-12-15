@@ -1,17 +1,16 @@
 """A store method with no production caller is pinned here, with a reason.
 
-A green contract suite measures that a verb WORKS, not that it is USED; a method called only by its
-own test is certified by the doer's gate. Wiring a pinned method forces its row OUT. This is an
-inventory, not a to-do: several methods SHOULD NOT be wired, and the NEXT unwired one is classified deliberately.
-"""
+A green contract suite shows a verb WORKS, not that it is USED; a method only its own test calls
+passes the doer's gate. Wiring a pinned method forces its row OUT. An inventory, not a to-do:
+several methods SHOULD NOT be wired, and the NEXT unwired one gets classified."""
 
-# Callers are PARSED `ast.Call`s on a NAME-BOUND receiver (a property is a bare Load): prose in a docstring
-# must not vouch for a method, nor `(await conn.execute(stmt)).all()` certify `.all`. A NAMESAKE is UNCHECKED,
-# never clean: `_AMBIGUOUS`, DERIVED each run. Protocol/ABC declarations are the store's own interface.
+# Callers are PARSED `ast.Call`s on a NAME-BOUND receiver: prose in a docstring must not vouch for a
+# method, nor `(await conn.execute(stmt)).all()` certify `.all`. A NAMESAKE is UNCHECKED, never
+# clean: `_AMBIGUOUS`, DERIVED each run. Protocol/ABC declarations are the store's own interface.
 
-# STILL NOT SEEN: a THIRD-PARTY namesake (`count`: `sa.func.count()`; `close`: a client's) reads `ok`,
-# since only classes under `nora/` are scanned; add the name to `_AMBIGUOUS` by hand. Dynamic dispatch,
-# dead callers, and a call landing on a port bound to another class are also invisible.
+# STILL NOT SEEN: a THIRD-PARTY namesake (`count`: `sa.func.count()`; `close`: a client's) reads
+# `ok`, since only classes under `nora/` are scanned; add the name to `_AMBIGUOUS` by hand. Dynamic
+# dispatch, dead callers, and a call landing on a port bound to another class are also invisible.
 
 from __future__ import annotations
 
@@ -328,9 +327,9 @@ _AMBIGUOUS: frozenset[str] = frozenset(
     }
 )
 
-# THE POSITIVE CONTROL is a LITERAL: every store module with a public method, written out, not globbed.
-# A count has slack to let modules vanish from the walk, and a set computed from the walk's own glob
-# narrows both sides equally: a control derived from the thing it controls is not a control.
+# THE POSITIVE CONTROL is a LITERAL: every store module with a public method, written out, not
+# globbed. A count has slack to let modules vanish from the walk, and a set computed from the walk's
+# own glob narrows both sides equally: a derived control is no control.
 _STORE_MODULES: frozenset[str] = frozenset(
     {
         "account_links.py", "managed_identity.py",

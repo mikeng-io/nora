@@ -180,8 +180,8 @@ def test_the_reverse_geocoder_backends_conform_to_the_port():
 
 
 def test_hko_provider_satisfies_the_weather_provider_port():
-    """`HkoWeatherProvider` is `WeatherProvider`'s only implementation; the port lets another region's provider plug in behind `weather_read`.
-    `isinstance` against the `runtime_checkable` Protocol checks only the `current` name; the behavioural contract lives in the weather tests."""
+    """`HkoWeatherProvider` is `WeatherProvider`'s only implementation (another region can plug
+    in behind `weather_read`). `isinstance` on the Protocol checks only the `current` name."""
     from nora.domain.ports import WeatherProvider
     from nora.infra.weather import HkoWeatherProvider
 

@@ -1,7 +1,7 @@
-"""The Profile store's projection into the memory index: every write keeps its lines' nodes and edges in the write's own transaction.
+"""The Profile store's projection into the memory index, in each write's own transaction.
 
-A line's scope is its account key's, with `cites`, `draws_on` and `supersedes` edges, and a hidden line («forget that») stays out entirely.
-With `index` off (the shadow) a write lands no node; `nora memory rebuild` writes exactly what live projection did. One migrated database, truncated between tests."""
+A line's scope is its account key's, with `cites`, `draws_on` and `supersedes` edges; a hidden
+line stays out. `nora memory rebuild` writes what live projection did."""
 
 from __future__ import annotations
 

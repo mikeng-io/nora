@@ -16,9 +16,9 @@ from nora.agent.catalog.model import NativeTool
 #: conservative intersection, so a name works under any provider.
 _CHARSET = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
-#: The verbs: `read` takes a known subject, `fetch` a URL, `search` free text, `list` enumerates; the rest
-#: act. A new verb is added HERE, in a PR that states why it is not one of these. `query` is a filtered
-#: read over an interval (no one subject, optional free text, enumerates nothing fixed); `rsvp` records a response.
+#: The verbs: `read` takes a known subject, `fetch` a URL, `search` free text, `list` enumerates;
+#: the rest act. A new verb is added HERE, with a PR saying why it is none of these. `query` is a
+#: filtered read over an interval (no one subject); `rsvp` records a response.
 VERBS: tuple[str, ...] = (
     "read", "fetch", "search", "list", "create", "update", "cancel", "send",
     "query", "propose", "revise", "set_status", "rsvp",
@@ -41,8 +41,8 @@ VERBS: tuple[str, ...] = (
     # `export`, and `create`/`write` name the file, not its crossing of the VM
     # boundary. The pair is Claude Code's own words for the two directions.
     "export", "import",
-    # `conclude` records an explicit producer conclusion into the turn's own Record; it writes only the
-    # call itself, which the trace retains and the shared view projects. Neither `write` nor `create` says so.
+    # `conclude` records an explicit producer conclusion into the turn's own Record, writing only
+    # the call itself, which the trace retains. Neither `write` nor `create` says so.
     "conclude",
     # Documents (ADR 0020): `publish` makes a written piece readable in the web
     # app AND is how it is revised, one act with two outcomes (a new document, or

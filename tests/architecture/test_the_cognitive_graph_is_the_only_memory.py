@@ -1,9 +1,8 @@
-"""The Cognitive Graph is the only memory: Honcho is named nowhere in the code, compose file or config templates.
+"""The Cognitive Graph is the only memory: Honcho is named nowhere in code, compose or config.
 
-Runs the locked `git grep -niE 'honcho' -- nora docker-compose.yml config.example.toml identity.example.toml`
-against the tree (exit 1 is clean; any other nonzero exit fails). The positive control runs it over this
-file, which names the backend, so a blind or case-sensitive instrument cannot pass.
-"""
+Runs the locked `git grep -niE 'honcho' -- nora docker-compose.yml config.example.toml
+identity.example.toml` (exit 1 is clean; any other nonzero fails). The positive control runs it
+over this file, which names the backend, so a blind or case-sensitive instrument cannot pass."""
 
 from __future__ import annotations
 

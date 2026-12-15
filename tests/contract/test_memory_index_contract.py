@@ -1,9 +1,8 @@
-"""Shared contract for the memory index's read (`MemoryIndexRead`); every implementation (`SqlMemoryIndex`, the unit tests' `FakeMemoryIndex`) runs every test.
+"""Shared contract for `MemoryIndexRead`: every implementation (SQL, fake) runs every test.
 
-The property is the scope: each read returns only in-scope nodes, a hub only as a direct neighbour. `dense` compares only the asked model's vectors,
-nearest first; `exact` matches a term literally and whole; `index_state` counts vector coverage (omitting nodes the worker gave up on) and, given a window, waiting nodes projected in it.
-One database per module, truncated between tests; texts are whole words, where pg_trgm and the fake's containment agree.
-"""
+Each read returns only in-scope nodes, a hub only as a direct neighbour. `dense` compares only
+the asked model's vectors; `exact` matches a term literally and whole; `index_state` counts
+vector coverage. Texts are whole words, where pg_trgm and the fake's containment agree."""
 
 from __future__ import annotations
 

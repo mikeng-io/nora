@@ -1,8 +1,8 @@
 """The subject an eval composes IS the deployment's Nora, not a fresh install.
 
-`config.example.toml` is a SAFE TEMPLATE shipping most features off with a different model and reasoning
-effort, so building the subject from it would measure a different Nora. No case catches that: the
-prompt would be fine, and what differs is the reader. These tests hold the other half.
+`config.example.toml` is a SAFE TEMPLATE shipping most features off with a different model and
+reasoning effort, so building the subject from it would measure a different Nora. No case catches
+that: the prompt would be fine, and what differs is the reader. These tests hold the other half.
 """
 
 from __future__ import annotations
