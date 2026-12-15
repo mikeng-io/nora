@@ -99,7 +99,7 @@ FALSE_SPEAK_TWINS = [
 
 
 async def _drive(name: str, body: str, window: list[str], script: list[ScriptedTurn]):
-    """One untagged message into a seeded room through the REAL `FirePath.speak`, only the model scripted."""
+    """One untagged message to a seeded room via the REAL `FirePath.speak`, model scripted."""
     case = Case.from_dict({
         "name": name, "input": body, "expect": "silence",
         "seed": {"transcript": window},
@@ -109,9 +109,9 @@ async def _drive(name: str, body: str, window: list[str], script: list[ScriptedT
 
 @pytest.mark.parametrize("name,body,window,lookup,reply", FALSE_SPEAK_TWINS)
 async def test_the_five_silence_twins_stay_silent(name, body, window, lookup, reply):
-    """All five stay silent: each case looks, comes back empty and tries to take the floor to say so.
-    Asserted on `Trajectory.sent`, not the veto, because "reply_send was refused" and "the room heard
-    nothing" are different verdicts and only the second is the one this rule is about."""
+    """All five stay silent: each case looks, comes back empty and tries to take the floor to say
+    so. Asserted on `Trajectory.sent`, not the veto, because "reply_send was refused" and "the room
+    heard nothing" are different verdicts and only the second is the one this rule is about."""
     trajectory = await _drive(name, body, window, [ScriptedTurn(
         tool_calls=[lookup, ("message_send", {"text": reply})], final_text=reply,
     )])
@@ -181,9 +181,9 @@ async def test_a_turn_that_never_looked_still_speaks():
 
 
 async def test_a_tag_turn_that_found_nothing_still_answers():
-    """The occasion boundary, via the real tag path: in tagged mode «I looked and there is nothing» is
-    acceptable (she was called), and arming the rule there would make it `no_send_call`, a silent
-    failure. `final_text=""` is load-bearing: tag turns recover unsent prose, which would mask a firing rule."""
+    """The occasion boundary, via the tag path: in tagged mode «I looked and there is nothing» is
+    acceptable (she was called); arming the rule there makes it `no_send_call`, a silent failure.
+    `final_text=""` is load-bearing: tag turns recover unsent prose, masking a firing rule."""
     case = Case.from_dict({
         "name": "tag", "input": "nora is Mira in this chat?",
         "metadata": {"trigger": True},

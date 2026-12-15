@@ -1,9 +1,9 @@
 """A note title survives the index and resolves back to its note.
 
-This is a JOIN whose two ends are tested separately: the index renders `title=` into a prompt, the model
-types a title back, and `note_handle` normalises both sides for `_resolve_updates`. A mismatch is not a
-failed lookup: the pass CREATES a duplicate note instead of updating. Both the parsed attribute and the
-raw prompt bytes a model copies are checked, because the documented entity limitation breaks the second."""
+A JOIN whose two ends are tested separately: the index renders `title=` into a prompt, the model
+types it back, and `note_handle` normalises both sides for `_resolve_updates`. A mismatch is no
+failed lookup: the pass CREATES a duplicate note. The parsed attribute and the copied raw prompt
+bytes are both checked; the documented entity limitation breaks the second."""
 
 from __future__ import annotations
 

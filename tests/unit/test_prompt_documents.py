@@ -293,9 +293,9 @@ async def render(name: str, body: str = "去邊食", *, who: str = "Grant") -> s
 # ---- the shapes ------------------------------------------------------------
 
 
-#: The document each builder emits, as `outline` writes it. These are OUTLINES, not goldens: no prose
-#: or attribute value, so eval-graded wording can change without touching this dict. They pin the
-#: structure: which elements exist, what contains what, where the marker is, and the framing clause.
+#: The document each builder emits, as `outline` writes it. OUTLINES, not goldens: no prose or
+#: attribute value, so eval-graded wording can change without touching this dict. They pin the
+#: structure: which elements exist, what contains what, where the marker is, the framing clause.
 SHAPES = {
     "arrivals": """
 <transit_remark description fields source>""",

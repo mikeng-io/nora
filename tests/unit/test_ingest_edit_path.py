@@ -92,9 +92,9 @@ async def test_an_edit_is_recorded_beside_its_original_not_as_a_new_message():
 
 
 async def test_an_unchanged_edit_opens_no_turn_but_keeps_the_chain():
-    """Same text and mentions (a style-only Signal edit): no turn, but the row IS written when newer,
-    because the sender's next edit names THIS edit's timestamp and leaving it unrecorded would make
-    every later edit an orphan."""
+    """Same text and mentions (a style-only Signal edit): no turn, but the row IS written when
+    newer, because the sender's next edit names THIS edit's timestamp and leaving it unrecorded
+    would make every later edit an orphan."""
     store = FakeRecordStore()
     metrics = Metrics()
     await store.append(
@@ -158,9 +158,9 @@ async def test_an_edit_whose_timestamp_is_on_record_is_a_redelivery():
 
 
 async def test_a_skewed_clock_edit_cannot_let_a_redelivery_bring_back_old_text():
-    """Phone edits at 1000 (v1); a desktop 200 ms behind edits v1 at 800 (v2, admitted by the waiver),
-    then Signal redelivers the phone's edit. Judged against the version SHOWN (800) it looks newer and
-    resurrects v1; judged against the newest clock on record, it is stale."""
+    """Phone edits at 1000 (v1); a desktop 200 ms behind edits v1 at 800 (v2, admitted by the
+    waiver), then Signal redelivers the phone's edit. Judged against the version SHOWN (800) it
+    looks newer and resurrects v1; judged against the newest clock on record, it is stale."""
     store = FakeRecordStore()
     await store.append(message=_msg("v0", ts=100), person_id="miles")
     pipe = _pipeline(store)

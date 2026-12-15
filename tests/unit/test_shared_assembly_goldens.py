@@ -1,9 +1,9 @@
 """The shared assembly builders render byte-identical to what each occasion built for itself.
 
 The goldens in the context-assembly step-1 fixture were captured BEFORE the refactor, over synthetic
-fixtures, and are the criterion: the whole rendered text each occasion sends, for `assemble` (default
-and `sep=` against each Dreamer adaptor's hand join), the one-line `<today>` block and the row-id
-window. Changing a capture is a model-visible change, never an automatic regeneration."""
+fixtures, and are the criterion: the whole rendered text each occasion sends, for `assemble`
+(default and `sep=` against each Dreamer adaptor's hand join), the one-line `<today>` block and the
+row-id window. Changing a capture is a model-visible change, never an automatic regeneration."""
 
 from __future__ import annotations
 

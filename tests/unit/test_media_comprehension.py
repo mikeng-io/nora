@@ -523,8 +523,8 @@ async def test_a_write_that_did_not_land_is_not_counted_ok():
 
 async def test_a_forwarded_voice_note_does_not_re_write_the_same_words():
     """The shipped default's own path: with `comprehension_text_model = ""` the text pass answers
-    `no_text_describer` every time and `_already_read` keys on title/description, so a forwarded voice
-    note must not re-write the SAME words on every sighting; the words are already stored."""
+    `no_text_describer` every time and `_already_read` keys on title/description, so a forwarded
+    voice note must not re-write the SAME words on every sighting; the words are already stored."""
     store = FakeMediaObjectStore()
     interpreter = FakeMediaInterpreter(available=False, reason="no_text_describer")
     job, spawn = _job(interpreter=interpreter, store=store)

@@ -1,8 +1,8 @@
 """Every `nora_errors_total{stage=...}` a fail-soft path declares is one some call site raises.
 
-Label VALUES are the whole instrument for a fail-soft block (the block is lost, the turn is not), so
-absence is the only symptom and `nora_errors_total` the only tell. A declaration nothing increments
-is the mirror lie: "a declared metric with no call site is a lie". Metric NAMES are covered elsewhere."""
+Label VALUES are the whole instrument for a fail-soft block (the block is lost, the turn is not):
+absence is the only symptom, `nora_errors_total` the only tell. A declaration nothing increments
+is a lie. Metric NAMES are covered elsewhere."""
 
 from __future__ import annotations
 

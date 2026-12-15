@@ -9,9 +9,9 @@ OBJECTIVES = NORA_ROOT / "dreamer" / "objectives"
 
 
 def test_every_shipped_objective_is_read_by_something():
-    """The inversion: catches an objective nobody reads, not a reader with no objective. An objective
-    file is a prompt on the bind mount that can be added, renamed or orphaned with every counter
-    healthy, so the directory is the population; the floor is a quoted reference in the Python source."""
+    """The inversion: catches an objective nobody reads, not a reader with no objective. An
+    objective file is a bind-mounted prompt that can be added, renamed or orphaned with every
+    counter healthy, so the directory is the population; the floor quotes a source reference."""
     source = "\n".join(
         path.read_text(encoding="utf-8")
         for path in NORA_ROOT.rglob("*.py")

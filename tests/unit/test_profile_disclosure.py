@@ -1,8 +1,8 @@
 """A Profile line's `exclude_persons` is a disclosure boundary, held by `profile_lines_for`.
 
-`excluded` denies MORE than a listed-members intersection: a `*` room lists nobody and still denies,
-a person present only in the live roster counts, and a roster that is unreadable, degraded or holds
-an unnamed account denies every excluded line. All four are pinned, plus the clean-roster positive control."""
+`excluded` denies MORE than a listed-members intersection: a `*` room lists nobody yet denies, a
+person only in the live roster counts, and an unreadable, degraded or unnamed-account roster
+denies all. All four pinned, plus a clean-roster control."""
 
 from __future__ import annotations
 

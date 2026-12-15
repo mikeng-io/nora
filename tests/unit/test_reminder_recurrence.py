@@ -602,8 +602,8 @@ def test_an_interval_past_the_ceiling_is_refused_rather_than_overflowing():
 
 def test_every_per_unit_table_covers_every_recurrence():
     """The per-unit table is subscripted BARE, so a table missing a unit would make a sub-day series
-    raise KeyError after claiming the row, a crash on a background path nobody watches. This gate makes
-    adding a unit fail here instead."""
+    raise KeyError after claiming the row, a crash on a background path nobody watches. This gate
+    makes adding a unit fail here instead."""
     repeating = set(Recurrence) - {Recurrence.NONE}
     # UNIT_SECONDS is deliberately PARTIAL — a calendar unit has no fixed
     # period — so it is checked as a subset with the sub-day units required.

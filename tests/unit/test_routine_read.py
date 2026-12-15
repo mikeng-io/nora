@@ -1,5 +1,5 @@
-"""`routine_read`: «Where will Grant be on Wednesday night?» answered from the Tier 4 forecast, behind
-`location_query`'s own guard (`_presence_audience`).
+"""`routine_read`: «Where will Grant be on Wednesday night?» answered from the Tier 4 forecast,
+behind `location_query`'s own guard (`_presence_audience`).
 
 Legs: every status with its note; the guard matrix (refused, unnamed, degraded, waiver counted,
 not_found, ambiguous) with NO store read before it passes; the answer carrying its evidence and no

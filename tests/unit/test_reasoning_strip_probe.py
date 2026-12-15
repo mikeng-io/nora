@@ -55,9 +55,9 @@ async def _clock_read() -> str:
 
 
 class _ScriptedModel(Model):
-    """Calls `clock_read` on every pass, optionally emitting its reasoning first. `reasons=True` is a
-    model at `reasoning_effort != "none"`, whose reasoning the OmniRoute transport cannot carry into the
-    SECOND request; `reasons=False` is the control and the population the tag path runs in."""
+    """Calls `clock_read` on every pass, optionally emitting reasoning first. `reasons=True` is a
+    model at `reasoning_effort != "none"`, whose reasoning the OmniRoute transport cannot carry
+    into the SECOND request; `reasons=False` is the control, the population the tag path runs in."""
 
     def __init__(self, *, reasons: bool, tool_passes: int = 2) -> None:
         self._reasons = reasons
@@ -266,11 +266,11 @@ async def test_the_provenance_on_the_row_is_read_off_the_model_not_from_config()
 
 
 async def test_a_cancelled_model_call_is_not_an_opportunity():
-    """The pass `ReplyGuard` refuses is never formatted, so it strips nothing: `clock_read` is TERMINAL,
-    so the guard cancels the second pass though `agent.messages` holds the reasoning message. The watch
-    registers AFTER the guard in `factory.create_agent`; reorder and the cancelled pass is counted."""
-    # `clock_read` terminal at a budget of ONE, so the turn is over the moment it has run. A turn ends
-    # when no terminal verb can be called AGAIN, so a budget of 4 would not cancel anything.
+    """The pass `ReplyGuard` refuses is never formatted, so it strips nothing: `clock_read` is
+    TERMINAL, so the guard cancels pass two though `agent.messages` holds the reasoning. The
+    watch registers AFTER the guard in `factory.create_agent`; reorder and it counts that pass."""
+    # `clock_read` terminal at a budget of ONE, so the turn is over the moment it has run. A turn
+    # ends when no terminal verb can be called AGAIN, so a budget of 4 would not cancel anything.
     model, _, store, metrics = await _drive(
         reasons=True, terminal={"clock_read"}, budgets={"clock_read": 1},
     )
