@@ -200,7 +200,8 @@ async def _recorded_wakes(
 async def _tick_observe(driver: JourneyDriver) -> None:
     observe = getattr(driver.subject.deps, "graph_observe", None)
     if observe is not None:
-        await observe.tick()
+        # The driven unit only: a window never publishes, matches or verifies another's work.
+        await observe.tick(driver.subject.unit)
 
 
 async def _drain_poller(driver: JourneyDriver, poller: Any) -> None:

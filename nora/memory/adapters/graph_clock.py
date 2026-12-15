@@ -77,14 +77,17 @@ class SqlDueSchedules:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def publish_due(self, tick: int) -> None:
+    async def publish_due(self, tick: int, *, unit: str | None = None) -> None:
         boundary = datetime.fromtimestamp(tick_start_ms(tick) / 1000, UTC)
         async with self._engine.begin() as conn:
-            await self._intentions(conn, tick, boundary)
-            await self._expiries(conn, boundary)
+            await self._intentions(conn, tick, boundary, unit)
+            await self._expiries(conn, boundary, unit)
 
-    async def _intentions(self, conn: AsyncConnection, tick: int, boundary: datetime) -> None:
+    async def _intentions(
+        self, conn: AsyncConnection, tick: int, boundary: datetime, unit: str | None,
+    ) -> None:
         stmt = sa.select(INTENTION).where(
+            *((_I.unit == unit,) if unit is not None else ()),
             _I.state == "open",
             ~sa.func.nora_graph_revoked(_I.unit, _I.id),
             sa.or_(
@@ -111,8 +114,11 @@ class SqlDueSchedules:
         for at in trigger.due_occurrences(tick, published):
             await _publish(conn, row, "intention_due", at)
 
-    async def _expiries(self, conn: AsyncConnection, boundary: datetime) -> None:
+    async def _expiries(
+        self, conn: AsyncConnection, boundary: datetime, unit: str | None,
+    ) -> None:
         stmt = sa.select(_C.unit, _C.id, _C.valid_to, _C.origin_room, _C.identities).where(
+            *((_C.unit == unit,) if unit is not None else ()),
             _C.state == "live", _C.valid_to <= boundary,
             _unpublished_expiry(), ~sa.func.nora_graph_revoked(_C.unit, _C.id),
         ).order_by(_C.unit, _C.id).with_for_update(read=True)

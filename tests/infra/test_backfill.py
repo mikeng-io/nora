@@ -248,11 +248,25 @@ async def test_another_units_stimulus_is_never_claimed(scenario, tmp_path):
     assert await _final(scenario.engine, "affiliate") == []
 
 
-async def test_a_clone_holding_another_units_work_is_refused(scenario):
+async def test_another_unit_blocks_a_switch_only_while_it_is_unsettled(scenario):
     await state.ensure_state(scenario.engine)
-    assert await state.other_units_work(scenario.engine, UNIT) == []
     await state.close_window(scenario.engine, "affiliate", AT, AT + SIZE)
-    assert await state.other_units_work(scenario.engine, UNIT) == ["affiliate"]
+    assert await state.unsettled_units(scenario.engine, UNIT) == []
+    await scenario.item("elsewhere", unit="affiliate", at=ITEMS["first"])
+    await SqlGraphStimuli(scenario.engine).append(GraphStimulus(
+        "affiliate", "new_item", "elsewhere", ITEMS["first"], "messages"))
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(GRAPH_STIMULUS_CLAIM).values(
+            unit="affiliate", kind="new_item", graph_id="elsewhere", occurrence="",
+            claimant="wake", state="claimed", claimed=AT, pass_id=AFFILIATE_PASS))
+    assert await state.unsettled_units(scenario.engine, UNIT) == ["affiliate"]
+    # Settled again, then waiting on a partial ruling: still not a unit to switch away from.
+    assert await state.recover(scenario.engine, "affiliate", AT) == state.Recovered(0, 1, 0)
+    assert await state.unsettled_units(scenario.engine, UNIT) == []
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(state.PARTIAL).values(
+            unit="affiliate", pass_id=AFFILIATE_PASS, stimuli=[], cause="killed", recorded_at=AT))
+    assert await state.unsettled_units(scenario.engine, UNIT) == ["affiliate"]
 
 
 async def test_a_units_poll_never_recovers_another_units_claim(scenario, tmp_path):

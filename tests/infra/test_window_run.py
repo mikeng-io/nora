@@ -63,7 +63,7 @@ class _NoopDebrief:
 
 def _driver(
     scenario: Any, clock: Any, runner: _ScriptedWakePass, *, config: CognitionConfig,
-    review: Any = None, debrief: Any = None,
+    review: Any = None, debrief: Any = None, unit: str = UNIT,
 ) -> Any:
     access = IdentityAccess.for_files(scenario.persons, scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy)
@@ -81,7 +81,7 @@ def _driver(
         heartbeat=SimpleNamespace(enabled=False, tick_seconds=0.1),
         cognition=config,
     )
-    subject = SimpleNamespace(unit=UNIT, deps=deps, cfg=cfg)
+    subject = SimpleNamespace(unit=unit, deps=deps, cfg=cfg)
     return SimpleNamespace(
         subject=subject,
         engine=scenario.engine,

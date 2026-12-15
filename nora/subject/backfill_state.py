@@ -54,15 +54,16 @@ async def ensure_state(engine: AsyncEngine) -> None:
         await conn.run_sync(lambda sync: _STATE.create_all(sync, checkfirst=True))
 
 
-async def other_units_work(engine: AsyncEngine, unit: str) -> list[str]:
-    """Units other than `unit` with a cursor, live wake claims or open debriefs in this clone."""
+async def unsettled_units(engine: AsyncEngine, unit: str) -> list[str]:
+    """Units other than `unit` left mid-wake (a claim in flight) or waiting on a partial ruling.
+
+    Their released, parked and pending work is settled: `unit`'s run never touches it.
+    """
     async with engine.connect() as conn:
-        found = set(await conn.scalars(sa.select(CURSOR.c.unit).where(CURSOR.c.unit != unit)))
-        found |= set(await conn.scalars(sa.select(_C.unit).distinct().where(
-            _C.unit != unit, _C.claimant == "wake",
-            _C.state.in_(("claimed", "released", "parked")))))
-        found |= set(await conn.scalars(sa.select(_D.unit).distinct().where(
-            _D.unit != unit, _D.state.in_(("pending", "parked")))))
+        found = set(await conn.scalars(sa.select(_C.unit).distinct().where(
+            _C.unit != unit, _C.claimant == "wake", _C.state == "claimed")))
+        found |= set(await conn.scalars(sa.select(PARTIAL.c.unit).distinct().where(
+            PARTIAL.c.unit != unit, PARTIAL.c.resolution.is_(None))))
     return sorted(found)
 
 
@@ -241,7 +242,7 @@ async def finalize(engine: AsyncEngine, unit: str, at: datetime) -> dict[str, in
     import nora.memory as memory
 
     boundary = publish_boundary(at)
-    await memory.wire.graph_clock(engine, lambda: boundary).run_once()
+    await memory.wire.graph_clock(engine, lambda: boundary).run_once(unit=unit)
     s = GRAPH_STIMULUS.c
     async with engine.begin() as conn:
         past = (await conn.execute(_claimable_past(unit, at))).all()

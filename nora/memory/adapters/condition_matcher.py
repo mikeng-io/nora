@@ -55,17 +55,20 @@ class SqlConditionMatcher:
         self._graph = graph
         self._matcher = ConditionMatcher()
 
-    async def run_once(self) -> None:
+    async def run_once(self, *, unit: str | None = None) -> None:
         async with self._engine.begin() as conn:
-            await self._matcher.observe(batch=SqlIntentionBatch(conn, self._graph))
+            await self._matcher.observe(batch=SqlIntentionBatch(conn, self._graph, unit=unit))
 
 
 class SqlIntentionBatch:
     def __init__(
         self, conn: AsyncConnection, graph: SqlCognitiveGraph, *, pass_id: str | None = None,
+        unit: str | None = None,
     ) -> None:
         self._conn = conn
         self._graph = graph
+        # Observe one unit only: its open intentions are the only ones this batch matches.
+        self._unit = unit
         # The pass closing intentions in this batch, if a pass is: its edges carry the id.
         self._pass_id = pass_id
         self._sources = ConditionSources(conn)
@@ -80,6 +83,7 @@ class SqlIntentionBatch:
     async def open(self) -> list[Mapping[str, object]]:
         table = INTENTION
         stmt = sa.select(table).where(
+            *((_INTENT.unit == self._unit,) if self._unit is not None else ()),
             _INTENT.state == "open",
             sa.or_(sa.and_(
                 _INTENT.delivery_mode == "choose_moment",

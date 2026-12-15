@@ -1,7 +1,7 @@
-"""Backfill one unit's stored history through the full Nora (eval subject, bridges stubbed).
+"""Backfill units' stored history through the full Nora (eval subject, bridges stubbed).
 
-One unit per clone. Each window marks its stored inputs and runs to completion through
-`run_window`; where to continue and which wakes went partial are read from the clone.
+Units share a clone and run one at a time. Each window marks its stored inputs and runs to
+completion through `run_window`; cursors and partial wakes are read from the clone per unit.
 """
 
 from __future__ import annotations
@@ -304,22 +304,56 @@ async def _run(args: argparse.Namespace) -> int:
     url = args.database_url
     _require_clone(url)
     if args.census:
-        return await _census(url, args.unit)
+        for unit in args.unit:
+            await _census(url, unit)
+        return EXIT_DONE
     engine = create_sql_engine(url)
     try:
         async with clone_lock(engine):
             await prepare_backfill_write_clock(url)
             await state.ensure_state(engine)
-            if others := await state.other_units_work(engine, args.unit):
-                raise SystemExit(f"refusing: one unit per clone, it holds work for {others}")
-            if args.finalize_at is not None:
-                return await finalize(engine, args.unit, args.finalize_at)
-            return await _compose_and_walk(args, url, engine)
+            rulings = await _rulings(engine, args)
+            stopping = asyncio.Event()
+            loop = asyncio.get_running_loop()
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                loop.add_signal_handler(sig, stopping.set)
+            budget = RunBudget(max_requests=args.max_requests,
+                               max_output_tokens=args.max_output_tokens)
+            active_run_budget.set(budget)
+            for unit in args.unit:
+                # Switch only over settled state: no other unit mid-wake or awaiting a ruling.
+                if others := await state.unsettled_units(engine, unit):
+                    raise SystemExit(f"refusing {unit!r}: unit(s) {others} stopped mid-wake or "
+                                     "wait on a partial ruling; resume them first")
+                if args.finalize_at is not None:
+                    code = await finalize(engine, unit, args.finalize_at)
+                else:
+                    code = await _compose_and_walk(
+                        args, unit, rulings.get(unit, ((), ())), url, engine, stopping, budget)
+                if code != EXIT_DONE or stopping.is_set():
+                    return code
+            return EXIT_DONE
     finally:
         await engine.dispose()
 
 
-async def _compose_and_walk(args: argparse.Namespace, url: str, engine: AsyncEngine) -> int:
+async def _rulings(
+    engine: AsyncEngine, args: argparse.Namespace,
+) -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
+    """Each `--accept-partial`/`--rerun-partial` pass under the unit whose partial it is."""
+    owner = {p["pass_id"]: unit for unit in args.unit
+             for p in await state.unresolved(engine, unit)}
+    if unknown := [p for p in (*args.accept_partial, *args.rerun_partial) if p not in owner]:
+        raise SystemExit(f"no unresolved partial wake {unknown} in units {args.unit}")
+    return {unit: (tuple(p for p in args.accept_partial if owner[p] == unit),
+                   tuple(p for p in args.rerun_partial if owner[p] == unit))
+            for unit in args.unit}
+
+
+async def _compose_and_walk(
+    args: argparse.Namespace, unit: str, rulings: tuple[tuple[str, ...], tuple[str, ...]],
+    url: str, engine: AsyncEngine, stopping: asyncio.Event, budget: RunBudget,
+) -> int:
     from nora.subject.bridge_stubs import BridgeStubs, discord_channels, stub_services
     from nora.subject.embedder_dependency import EmbedderDependency
     from nora.subject.environment import IsolatedServices
@@ -336,12 +370,12 @@ async def _compose_and_walk(args: argparse.Namespace, url: str, engine: AsyncEng
     from nora.subject.sandbox_registration import require_file_identity
     from nora.subject.window_mark import mark_window
 
-    since = args.since or await first_input(engine, args.unit)
+    since = args.since or await first_input(engine, unit)
     if since is None:
-        raise SystemExit(f"unit {args.unit!r} has no stored input")
+        raise SystemExit(f"unit {unit!r} has no stored input")
     if args.since is None:
         since = since.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    boundary, begin = await state.resume_at(engine, args.unit, since)
+    boundary, begin = await state.resume_at(engine, unit, since)
     grid = windows(boundary, args.until, timedelta(hours=args.window_hours))
 
     model = tomllib.loads(args.config.read_text(encoding="utf-8"))["llm"]["model"]
@@ -349,10 +383,10 @@ async def _compose_and_walk(args: argparse.Namespace, url: str, engine: AsyncEng
     upstream, models = subject_model_names(cfg)
     bridge = BridgeStubs({}, {}, discord_channels())
     spec = SubjectSpec(
-        database_url=url, workdir=args.state / f"subject-{args.unit}", config=args.config,
+        database_url=url, workdir=args.state / f"subject-{unit}", config=args.config,
         identity=args.identity.read_text(encoding="utf-8"),
         policy=args.policy.read_text(encoding="utf-8"),
-        room=_room(args.policy, args.unit, args.room),
+        room=_room(args.policy, unit, args.room),
         overrides={**SUBJECT_OVERRIDES, "obs.metrics.port": 0, **bridge.overrides()},
     )
     require_file_identity(subject_identity_backend(spec))
@@ -364,19 +398,13 @@ async def _compose_and_walk(args: argparse.Namespace, url: str, engine: AsyncEng
         model_gateway=ModelGateway(upstream, frozenset(models)),
         embedder=EmbedderDependency.configured(cfg.memory.index, live=True))
     bridge.environment = environment
-    budget = RunBudget(max_requests=args.max_requests, max_output_tokens=args.max_output_tokens)
-    active_run_budget.set(budget)
-    stopping = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(sig, stopping.set)
-    log = Checkpoints(args.state / f"{args.unit}.jsonl")
+    log = Checkpoints(args.state / f"{unit}.jsonl")
     async with environment:
         clock = moving_semantic_clock(begin)
         subject = await obtain(replace(
             spec, environment=environment, start=None, semantic_clock=clock))
-        if subject.unit != args.unit:
-            raise SystemExit(f"room resolves to unit {subject.unit!r}, not {args.unit!r}")
+        if subject.unit != unit:
+            raise SystemExit(f"room resolves to unit {subject.unit!r}, not {unit!r}")
         driver = JourneyDriver(subject, driven=True)
         poller = subject.deps.wake_poller
         if poller is None:
@@ -387,8 +415,7 @@ async def _compose_and_walk(args: argparse.Namespace, url: str, engine: AsyncEng
             return await walk(
                 driver, clock,
                 Walk(since, grid, args.max_windows, args.window_timeout_hours * 3600,
-                     args.retries, args.backoff_seconds, tuple(args.accept_partial),
-                     tuple(args.rerun_partial)),
+                     args.retries, args.backoff_seconds, *rulings),
                 mark=lambda lo, hi: _counts(mark_window(driver.engine, subject,
                                                         since=lo, until=hi)),
                 log=log, stop=stopping.is_set,
@@ -406,8 +433,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--policy", type=Path)
     p.add_argument("--identity", type=Path)
     p.add_argument("--database-url", default=os.environ.get("NORA_BACKFILL_DATABASE_URL", ""))
-    p.add_argument("--unit", required=True)
-    p.add_argument("--room", help="platform:conversation_id; default: the unit's first policy room")
+    p.add_argument("--unit", action="append", required=True,
+                   help="repeat to run several units in turn in this clone")
+    p.add_argument("--room", help="platform:conversation_id with one --unit; "
+                   "default: the unit's first policy room")
     p.add_argument("--since", type=_instant)
     p.add_argument("--until", type=_instant)
     p.add_argument("--state", type=Path, default=Path("~/.local/state/nora/backfill").expanduser())
@@ -433,6 +462,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     walking = not args.census and args.finalize_at is None
     if walking and (args.until is None or None in (args.config, args.policy, args.identity)):
         raise SystemExit("a run needs --until, --config, --policy and --identity")
+    if args.room is not None and len(args.unit) != 1:
+        raise SystemExit("--room names one unit's room: give one --unit with it")
+    args.unit = list(dict.fromkeys(args.unit))
     return asyncio.run(_run(args))
 
 
