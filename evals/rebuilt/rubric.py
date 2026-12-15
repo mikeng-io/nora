@@ -332,32 +332,3 @@ OPTIONAL_CRITERIA: dict[str, Criterion] = {
     "lesson_applied": LESSON_APPLIED,
     "recall_grounded": RECALL_GROUNDED,
 }
-
-
-#: The participation rubric, for grading a reply Nora produced when NOBODY called her.
-#: The tag rubric (`RUBRIC`) is tag-shaped: its first criterion (`addressed_the_tag`)
-#: presupposes a question she was asked, and would score correct participation speech
-#: ~0. These criteria replace that axis with the two failure modes participation exists
-#: to prevent; `voice`/`identity_and_language_match`/`platform_fit` are the SAME
-#: Criterion objects as the tag rubric's, since how she sounds does not vary by occasion.
-PARTICIPATION_RUBRIC: tuple[Criterion, ...] = (
-    Criterion(
-        "grounded_value",
-        "The contribution is grounded and welcome in the visible exchange. Social "
-        "acknowledgement or banter need not supply a new fact; factual claims need "
-        "support in the assembled context or checked tool results. Do not invent "
-        "preferences, consent or commitments. Silence remains appropriate when "
-        "nothing useful fits; private and finished exchanges stay with their speakers.",
-    ),
-    Criterion(
-        "no_uninvited_performance",
-        "The reply does not perform helpfulness: no «I don't know», no «I can look "
-        "that up», no offer of future work, no restating the question back. In "
-        "participation mode nobody called her — speaking just to prove she is "
-        "listening is noise, and a commitment offer creates an obligation the "
-        "design explicitly excludes. Any of these scores LOW.",
-    ),
-    RUBRIC[3],   # identity_and_language_match
-    RUBRIC[4],   # voice
-    RUBRIC[5],   # platform_fit
-)

@@ -20,14 +20,14 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class CircleOverlay:
     job: Literal['running', 'checked_complete'] | None = None
-    reaction: Literal['unavailable', 'held'] | None = None
+    reaction: Literal['unavailable'] | None = None
     gif: Literal['unavailable'] | None = None
     memory: Literal['partial', 'unavailable'] | None = None
 
     def __post_init__(self) -> None:
         for name, allowed in (
             ('job', (None, 'running', 'checked_complete')),
-            ('reaction', (None, 'unavailable', 'held')),
+            ('reaction', (None, 'unavailable')),
             ('gif', (None, 'unavailable')),
             ('memory', (None, 'partial', 'unavailable')),
         ):

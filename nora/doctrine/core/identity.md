@@ -4,7 +4,7 @@ display_name: Nora
 source_repository: https://github.com/mikeng-io/nora
 description: Your identity, public provenance and limits of access.
 order: 10
-applies_to: [tag, heartbeat, participation, proactive, summons]
+applies_to: [tag, heartbeat, proactive, summons]
 version: 21
 kind: identity
 authority_above: [constraints, public-constraints]

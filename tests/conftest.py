@@ -567,8 +567,6 @@ base_url = "http://signal-bridge.generated:18090"
 [dreamer]
 model = "nora-dreamer"
 reasoning_effort = "low"
-[participation]
-enabled = true
 [store]
 data_dir = "/generated/data"
 max_per_conversation = 100

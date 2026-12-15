@@ -87,7 +87,7 @@ async def client(tmp_path, monkeypatch, clean_pg_url, aiohttp_client):
     run_migrations(database_url)
     engine = create_sql_engine(database_url)
     store = SqlRecordStore(engine)
-    dispatcher, _engagement, background, _trigger = build_offline_pipeline(
+    dispatcher, _engagement, background = build_offline_pipeline(
         cfg,
         adapter=SinkSender(),
         audit=store,

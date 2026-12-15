@@ -57,9 +57,6 @@ from nora.memory.domain.intention_operations import (
 )
 from nora.memory.domain.pass_declarations import PassName as PassName
 from nora.memory.domain.pass_inputs import (
-    AmbientInput as AmbientInput,
-)
-from nora.memory.domain.pass_inputs import (
     AnchorItem as AnchorItem,
 )
 from nora.memory.domain.pass_inputs import AssembledPass as AssembledPass

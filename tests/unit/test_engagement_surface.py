@@ -12,7 +12,7 @@ from nora.agent.surface import load_onto
 from nora.obs.metrics import Metrics
 from tests.unit.test_tool_registry import _deliverer, _FakePersons, _FakeStore
 
-AMBIENT = frozenset(
+FIRE = frozenset(
     {
         "math_run",
         "file_fetch",
@@ -53,7 +53,7 @@ AMBIENT = frozenset(
         "x_search",
     }
 )
-CALLED = AMBIENT | {
+CALLED = FIRE | {
     "member_update", "subagent_create", "subagent_list", "subagent_read",
     "subagent_cancel", "video_create",
 }
@@ -76,19 +76,19 @@ def _surface(**kwargs):
     )
 
 
-@pytest.mark.parametrize("ambient,expected", [(False, CALLED), (True, AMBIENT)])
+@pytest.mark.parametrize("fire,expected", [(False, CALLED), (True, FIRE)])
 @pytest.mark.parametrize("defer", [False, True])
-def test_the_graph_surface_has_the_pinned_tools(ambient, expected, defer):
-    surface = _surface(fire_turn=ambient, defer=defer)
+def test_the_graph_surface_has_the_pinned_tools(fire, expected, defer):
+    surface = _surface(fire_turn=fire, defer=defer)
     assert surface.admitted == expected
     names = {t.tool_name for t in surface.tools}
     assert names | surface.shelf.names() == expected | ({LOADER_TOOL} if defer else set())
     assert "graph_commit" in surface.resident
 
 
-@pytest.mark.parametrize("ambient", [False, True])
-def test_the_graph_dispute_verb_is_offered_on_the_engagement_surface_with_its_intake(ambient):
-    assert "graph_dispute" not in _surface(fire_turn=ambient).admitted
+@pytest.mark.parametrize("fire", [False, True])
+def test_the_graph_dispute_verb_is_offered_on_the_engagement_surface_with_its_intake(fire):
+    assert "graph_dispute" not in _surface(fire_turn=fire).admitted
     wired = ToolRegistry(
         engagement_graph_retrieval=object(), intention_admission=object(), memory_intake=object(),
     )
@@ -97,13 +97,13 @@ def test_the_graph_dispute_verb_is_offered_on_the_engagement_surface_with_its_in
         persons=_FakePersons(), deliverer=_deliverer(),
         metrics=Metrics(), room=Room(platform="signal", conversation_id="g1",
                                      roster_source=None, persons=_FakePersons()),
-        engagement=True, fire_turn=ambient,
+        engagement=True, fire_turn=fire,
     ).admitted
 
 
-@pytest.mark.parametrize("ambient", [False, True])
-def test_tool_load_cannot_reach_any_retired_tool(ambient):
-    surface = _surface(fire_turn=ambient, defer=True)
+@pytest.mark.parametrize("fire", [False, True])
+def test_tool_load_cannot_reach_any_retired_tool(fire):
+    surface = _surface(fire_turn=fire, defer=True)
     agent = Agent(tools=surface.tools)
     names = sorted({
         "checkpoint_update", "memo_read", "note_read", "note_search",
@@ -117,11 +117,11 @@ def test_tool_load_cannot_reach_any_retired_tool(ambient):
     assert load_onto(agent, surface.shelf, ["graph_read"])["loaded"] == ["graph_read"]
 
 
-@pytest.mark.parametrize("ambient", [False, True])
-def test_transcript_search_remains_loadable_on_the_engagement_surface(ambient):
+@pytest.mark.parametrize("fire", [False, True])
+def test_transcript_search_remains_loadable_on_the_engagement_surface(fire):
     """The attribution read is not a legacy store read: the engagement surface
     keeps it available where granted."""
-    surface = _surface(fire_turn=ambient, defer=True)
+    surface = _surface(fire_turn=fire, defer=True)
     agent = Agent(tools=surface.tools)
     assert "transcript_search" in surface.admitted
     assert load_onto(agent, surface.shelf, ["transcript_search"])["loaded"] == ["transcript_search"]

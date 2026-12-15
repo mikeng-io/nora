@@ -368,10 +368,10 @@ def test_engagement_prefill_closes_as_the_assistant():
     assert "as myself" in closing["content"][0]["text"]
 
 
-def test_an_offered_floor_has_no_shared_instruction_that_requires_a_reply():
-    from nora.domain.framing import ParticipationHeader
+def test_a_due_intention_has_no_shared_instruction_that_requires_a_reply():
+    from nora.domain.framing import ProactiveHeader
 
-    header, closing = engagement_prefill(ParticipationHeader().render())
+    header, closing = engagement_prefill(ProactiveHeader(()).render())
     tag = _tag(_ctx(_rows("hi"), body=""))
     assert "silence is a complete answer" in header["content"][0]["text"]
     assert "reply" not in closing["content"][0]["text"]
@@ -757,17 +757,7 @@ def test_every_declared_block_actually_renders_in_the_full_fixture():
 
 
 def test_the_newest_message_is_last_and_carries_the_smallest_age():
-    """The judged line, asserted DIRECTLY rather than inferred from an eval.
-
-    The judged line — the untagged message a participation turn decides about —
-    must be positionally LAST and must read as the most recent. An unstamped
-    `group_event(ts=1)` would render `(20707d ago)` and sort above every seeded
-    row.
-
-    `n` is an attribute rather than a `#n` prefix, and the age is an attribute
-    rather than a `(…)` on the line. An eval aggregate cannot tell you when this
-    breaks — it can only tell you something got worse.
-    """
+    """Keep the newest message last and give it the smallest age."""
     now = datetime(2026, 9, 12, 12, 0, tzinfo=UTC)
     base = int(now.timestamp() * 1000)
     rows = [_row(1, "Blake", "oldest", base - 7_200_000),

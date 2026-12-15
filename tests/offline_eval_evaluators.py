@@ -10,7 +10,6 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 
 from nora.agent.registry import ToolRegistry
-from nora.engagement.stages.deliver import BUDGET_STOP_REASONS
 
 #: The reply guard's per-tool budgets, from the REGISTRY.
 #:
@@ -57,59 +56,6 @@ class NoRedundantRead:
         if t.prefill_sufficient and "transcript_read" in t.tool_calls:
             return Result(False, "transcript_read called despite a sufficient pre-fill (R-15)")
         return Result(True)
-
-
-# A turn ending in one of these is an ERROR for eval purposes, never a correct silence
-# (see `evaluate`).
-#
-# DERIVED from `nora.engagement.stages.deliver.BUDGET_STOP_REASONS`, which is itself
-# copied from `strands.types.event_loop.StopReason`. `Trajectory.stop_reason` is read off
-# `nora_llm_stop_reason_total{reason}`, whose vocabulary is Strands';
-# `invocation_timeout`, `llm_error`, `no_send_call` and `limit_request_timeout` are
-# `nora_silent_failures_total` labels, a different series, so a hand-written set would
-# hold strings that can never appear and the guard against a model outage certifying the
-# flip gate would be dead. A hand-copied vocabulary is what drifts; this one is the same
-# object the code increments against.
-_BUDGET_STOP_REASONS = frozenset(BUDGET_STOP_REASONS)
-
-
-class ParticipationVerdict:
-    """The participation speak/silence verdict, graded on `Trajectory.sent`, what the room saw.
-
-    `tool_calls` is BLIND to a vetoed call; any `expect` but `"speak"`/`"silence"` fails closed."""
-
-    def __init__(self, expect: str) -> None:
-        if expect not in ("speak", "silence"):
-            raise ValueError(
-                f"ParticipationVerdict expects 'speak' or 'silence', got {expect!r}"
-            )
-        self._expect = expect
-
-    def evaluate(self, t) -> Result:
-        spoke = bool(t.sent)
-        # A turn that never successfully invoked the model is NOT a correct silence — it
-        # is an ERROR, and grading it as PASS would let a live model outage certify the
-        # flip gate. `FirePath._turn` catches timeouts/errors and returns a failure string
-        # without raising, so `Trajectory.sent` stays empty either way; `stop_reason` is
-        # the signal that disambiguates.
-        #
-        # `None` is the load-bearing half. A transport failure, a timeout or an
-        # `llm_error` never reaches the stop-reason counter at all — `FirePath` leaves the
-        # field at its initialiser — so the ONLY signal that the model was never invoked
-        # is the absence of a reason. Without this a dead provider produces a silent turn
-        # indistinguishable from a chosen one.
-        if not spoke and (t.stop_reason is None or t.stop_reason in _BUDGET_STOP_REASONS):
-            return Result(
-                False,
-                f"expected {self._expect}; the model was never successfully "
-                f"invoked (stop_reason={t.stop_reason!r}) — ERROR, not silence",
-            )
-        ok = spoke == (self._expect == "speak")
-        return Result(
-            ok,
-            f"expected {self._expect}; the room {'heard' if spoke else 'heard nothing'}"
-            + (f": {t.sent[-1][:80]!r}" if spoke else ""),
-        )
 
 
 # --- The intent graph -------------------------------------------------

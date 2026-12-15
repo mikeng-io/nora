@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta, timezone
 
 from nora.app.pending import PendingAccount, id_kind
@@ -269,40 +269,4 @@ def render_pending(
             "messages are all older than that is NOT listed. Raise --limit to "
             "see further back."
         )
-    return lines
-
-
-def render_measures(
-    measures: Sequence[object],
-    *,
-    source: str,
-    window: str,
-    refusals: int,
-    refusal_source: str,
-) -> list[str]:
-    """Keep each measure's limitations beside its result so excerpts retain the caveat."""
-    lines = [
-        f"participation measures — {window}",
-        f"  rows: {source}",
-        f"  refusals: {refusals} ({refusal_source})",
-        "",
-    ]
-    for m in measures:
-        name = getattr(m, "name", "?")
-        hits = getattr(m, "hits", ())
-        considered = getattr(m, "considered", 0)
-        rate = getattr(m, "rate", None)
-        # "n/a" and not "0.0%": nothing considered means the measure did not
-        # run, and printing a zero there is the absent-series-read-as-zero
-        # error.
-        shown = "n/a (nothing considered)" if rate is None else f"{rate:.1%}"
-        lines.append(f"{name}: {len(hits)} / {considered} = {shown}")
-        for o in hits[:10]:
-            lines.append(
-                f"    {_when(o.at)}  {o.conversation_id}  {o.subject}"
-            )
-        if len(hits) > 10:
-            lines.append(f"    ... {len(hits) - 10} more")
-        lines.append(f"    ceiling: {getattr(m, 'ceiling', '')}")
-        lines.append("")
     return lines

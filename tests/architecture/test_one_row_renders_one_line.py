@@ -1,9 +1,5 @@
-"""Every renderer that puts a row on a LINE collapses that row to one line.
-
-`one_line` is applied by each renderer joining rows with `"\\n"` as `<something>: <body>` (prefill,
-fold, curator, index, listing, mirror): a body that keeps a newline can forge a further line, and
-`escape` is blind to the line axis. The property is that no renderer is FORGOTTEN, so this is a
-STATIC read: renderers are DISCOVERED and each is collapsed or exempted with a sentence."""
+"""Discover row renderers and require each to collapse newlines in untrusted fields.
+Escaping markup alone cannot stop a forged second line."""
 
 from __future__ import annotations
 
@@ -12,10 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-#: The collapse, by any name it is called under. `nora.ingest.relevance_gate`
-#: imports it as `_one_line` because its call sites and its two tests read that
-#: name, and `nora.agent.prefill` does the same for `age`; a gate that only knew
-#: the public spelling would read that module as un-collapsed.
+#: Accept both spellings of the line collapse.
 _DIRECT_COLLAPSERS = {"one_line", "_one_line"}
 
 #: `render_rows` reaches the collapse for its caller, so a renderer that goes
@@ -116,14 +109,7 @@ def _functions(tree: ast.AST):
 
 
 def _locals_of(fn: ast.AST) -> dict[str, list[ast.expr]]:
-    """`name -> every value assigned to it` inside one function.
-
-    **One level of aliasing is resolved, and it is not a nicety.** A renderer
-    that writes `body = _one_line(row.body or "")` and then interpolates
-    `{escape(body)}` is the shape `relevance_gate` has, and an interpolation-only
-    scan reads it as a module that never collapses anything. The same resolution
-    makes a future `body = escape(row.body)` red instead of unseen.
-    """
+    """Resolve locals so a collapse before interpolation counts."""
     out: dict[str, list[ast.expr]] = {}
     for node in ast.walk(fn):
         if isinstance(node, ast.Assign):

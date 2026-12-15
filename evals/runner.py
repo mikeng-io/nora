@@ -36,7 +36,6 @@ from evals.frontdoor import SETTLERS, Admitted, Settled, binding, settle_turn
 from evals.journey_graph import Cause, JourneyGraph, wait_bound
 from evals.judge import CanonicalJudge, JudgeResult, unavailable_cause
 from evals.outcome import ERROR, PASS, UNKNOWN
-from evals.plan import SUBJECT_PINS
 from evals.projection import SEED_WRITTEN, UNSETTLED_SPANS, TrialProjection, project
 from evals.projection_schema import EvidenceItem
 from evals.receipt import (
@@ -211,7 +210,6 @@ async def _facts(
 def _require(case: Case, subject: Subject) -> None:
     """Each required feature is a flag this deployment holds on, or a tool she is offered."""
     features = {"subagent": subject.cfg.subagent.enabled,
-                "participation": subject.cfg.participation.enabled,
                 "text_trigger": subject.cfg.engagement.trigger.enabled,
                 "computer": bool(subject.environment and subject.environment.computer_endpoint)}
     features.update(dict.fromkeys(surface_tool_names(subject, engagement=True), True))
@@ -509,13 +507,11 @@ class Runner:
                     await verify_trial_cut(url, case.anchor.before_ms, self._template_cut)
                 startup["gate_seconds"] = time.monotonic() - started
             workdir = stack.enter_context(TemporaryDirectory(prefix="nora-eval-trial-"))
-            pins = SUBJECT_PINS.overrides()
-            overrides = {key: value for key, value in (self.spec.overrides or {}).items()
-                         if key not in pins}
+            overrides = self.spec.overrides or {}
             spec = replace(
                 self.spec, database_url=url, workdir=Path(workdir), room=room,
                 now=None, start=start, semantic_clock=None,
-                overrides={**overrides, **bridge.overrides(), **pins, "obs.metrics.port": 0},
+                overrides={**overrides, **bridge.overrides(), "obs.metrics.port": 0},
             )
             return await self._compose(case, spec, bridge, rubrics, start, startup)
 

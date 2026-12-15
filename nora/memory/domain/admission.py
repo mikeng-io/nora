@@ -118,7 +118,6 @@ class _RefusalError(Exception):
 _CREATE_BASIS = {"claim": "inferred", "entity": "inferred", "intention": "committed"}
 _OCCASIONS = {
     "called": ("committed",),
-    "ambient": ("committed",),
     "proactive": ("committed",),
     "debrief": ("committed",),
     "wake": ("committed", "inferred"),

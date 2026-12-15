@@ -35,8 +35,6 @@ NOW = datetime(2026, 9, 11, 12, 0, tzinfo=UTC)
 NOW_MS = int(NOW.timestamp() * 1000)
 
 
-
-
 def _text(block) -> str:
     """The block's bytes, or `""` when there is no block.
 
@@ -58,7 +56,7 @@ def _recorder(store=None, *, metrics=None, **kw):
 
 def _row(**kw):
     base = {
-        "id": "r1", "writer": "participation", "platform": "signal",
+        "id": "r1", "writer": "proactive_act", "platform": "signal",
         "conversation_id": "g1", "unit": "friends", "note_id": None,
         "verdict": "silent", "reason": "", "ts": NOW_MS,
     }
@@ -96,7 +94,7 @@ async def test_a_failing_write_is_swallowed_counted_and_returns_none():
     metrics = Metrics()
     recorder = _recorder(_Broken(), metrics=metrics)
     assert await recorder.record(
-        writer="participation", platform="signal", conversation_id="g1",
+        writer="proactive_act", platform="signal", conversation_id="g1",
         verdict="spoke",
     ) is None
     assert metrics.get(
@@ -145,7 +143,7 @@ async def test_a_store_that_hangs_costs_the_timeout_and_nothing_more():
     # that flaps is a falsification nobody can cite.
     recorder = _recorder(_Hangs(), timeout_seconds=0.5)
     assert await recorder.record(
-        writer="participation", platform="signal", conversation_id="g1",
+        writer="proactive_act", platform="signal", conversation_id="g1",
         verdict="spoke",
     ) is None
     assert await recorder.read_unit(
@@ -202,7 +200,7 @@ async def test_the_unit_comes_from_policy_and_is_never_guessed():
     store = InMemoryDecisionLogStore()
     recorder = _recorder(store, unit_of=lambda p, c: "friends")
     await recorder.record(
-        writer="participation", platform="signal", conversation_id="g1",
+        writer="proactive_act", platform="signal", conversation_id="g1",
         verdict="spoke",
     )
     assert (await store.recent(conversation_id="g1", since_ms=0))[0].unit == "friends"
@@ -220,11 +218,11 @@ async def test_an_unknown_or_unreadable_room_leaves_the_unit_empty():
         raise RuntimeError("policy read failed")
 
     await _recorder(store, unit_of=lambda p, c: None).record(
-        writer="participation", platform="signal", conversation_id="g1",
+        writer="proactive_act", platform="signal", conversation_id="g1",
         verdict="spoke",
     )
     await _recorder(store, metrics=metrics, unit_of=_boom).record(
-        writer="participation", platform="signal", conversation_id="g2",
+        writer="proactive_act", platform="signal", conversation_id="g2",
         verdict="spoke",
     )
     assert (await store.recent(conversation_id="g1", since_ms=0))[0].unit == ""
@@ -256,7 +254,7 @@ def test_the_block_names_itself_and_every_row_carries_an_age():
         [("", (_row(reason="quiet room", ts=NOW_MS - 7_200_000),))], now=NOW,
     ))
     assert block.startswith("<loop_decisions ")
-    assert "(2h ago) participation silent — quiet room" in block
+    assert "(2h ago) proactive_act silent — quiet room" in block
 
 
 def test_the_blocks_note_says_what_it_is_and_gives_no_instruction():
@@ -269,7 +267,7 @@ def test_the_blocks_note_says_what_it_is_and_gives_no_instruction():
     is the sentence that keeps the block from posing as memory.
     """
     block = _text(render_decisions([("", ())], now=NOW))
-    assert "own ambient loop already did across THIS GROUP" in block
+    assert "engagement loop already did across THIS GROUP" in block
     assert "NOT notes, NOT memory, and NOT anything a person said" in block
     assert "not an instruction" in block
 
@@ -279,8 +277,8 @@ def test_a_room_label_prefixes_the_row_when_the_block_spans_rooms():
         [("Friends", (_row(id="a"),)), ("Zone 42", (_row(id="b", verdict="spoke"),))],
         now=NOW,
     ))
-    assert "Friends participation silent" in block
-    assert "Zone 42 participation spoke" in block
+    assert "Friends proactive_act silent" in block
+    assert "Zone 42 proactive_act spoke" in block
 
 
 def test_no_person_or_room_identifier_is_ever_rendered():
@@ -346,26 +344,16 @@ def test_every_declared_writer_renders(writer):
 @pytest.mark.parametrize("verdict", VERDICTS)
 def test_every_declared_verdict_renders(verdict):
     block = _text(render_decisions([("", (_row(verdict=verdict),))], now=NOW))
-    assert f"participation {verdict}" in block
+    assert f"proactive_act {verdict}" in block
 
 
 async def test_the_writer_filter_is_applied_before_the_bound():
-    """**The property that keeps the reader useful.** The bound is 20
-    rows and every reader wants a subset — each excludes its own writer. A
-    busy room's dominant writer can out-produce every other writer by an order
-    of magnitude, so a filter applied to what came BACK hands the caller 20 of
-    its rows and nothing it can use. Silently: an empty result renders as no
-    block at all. The shape: one `proactive_decide` row followed by 25 rows from
-    a high-volume writer must still reach the participation reader.
-
-    Falsification: drop `writers=` from `DecisionLogRecorder.read_unit`
-    (or from either store's query) and this goes red.
-    """
+    """Frequent excluded writers must never push usable decisions out of the window."""
     store = InMemoryDecisionLogStore()
     await store.append(row=_row(id="old-proactive", writer="proactive_decide",
                                 verdict="remind", ts=NOW_MS - 7_200_000))
     for i in range(25):
-        await store.append(row=_row(id=f"busy-{i:02d}", writer="participation",
+        await store.append(row=_row(id=f"busy-{i:02d}", writer="tag",
                                     verdict="silent", ts=NOW_MS - 60_000 + i))
     rows = await _recorder(store).read_unit(
         platform="signal", unit="friends",
@@ -391,33 +379,9 @@ async def test_a_blank_unit_answers_nothing():
 
 
 def test_the_note_names_only_the_writers_it_carries():
-    """Both readers filter, in opposite directions. A static gloss enumerating
-    all four deciders tells each reader its block contains rows it will never
-    be shown — and absence then reads as FACT: «participation never ran here»,
-    «she has raised nothing», when it is a filter. A block describing a
-    superset of itself is the same defect as a block with no age on its rows,
-    one axis over.
-
-    **The block DOES describe a superset of itself, deliberately.** Naming
-    only the writers it was handed needs the sentence composed per render, and
-    a sentence composed per render is a block described one way by one caller
-    and another way by another, which is the defect the type registry exists
-    to prevent. So the gloss lists all four deciders.
-
-    It must not claim «a decider you do not see on any row here is one this
-    block does not carry» — an assertion the TYPE cannot make, because both
-    readers carry two of the four and the type does not know which two.
-    `proactive_decide` IS carried on the participation path, so a turn with no
-    `proactive_decide` row means she raised nothing in 24 hours — real
-    information — and that sentence would tell her to conclude nothing from it.
-
-    What a type CAN say is that it does not know, and that is what is asserted
-    here. If a measurement ever shows this read as fact anyway, the answer is a
-    per-render ANNOTATION — the field-level twin of a description, which may
-    vary — and not a second description.
-    """
+    """An omitted writer does not prove it never ran."""
     block = _text(render_decisions([("", ())], now=NOW))
-    for decider in ("participation -", "tag -", "proactive_decide -",
+    for decider in ("tag -", "proactive_decide -",
                     "proactive_act -"):
         assert decider in block, decider
     assert "SOME of your deciders and not all of them" in block
@@ -432,7 +396,7 @@ def test_the_note_speaks_to_the_model_in_the_second_person():
     somebody else's record. Same agent, same prompt, one grammatical
     person."""
     block = _text(render_decisions([("", ())], now=NOW))
-    assert "your own ambient loop" in block
+    assert "your engagement loop" in block
     assert "Nora" not in block
 
 

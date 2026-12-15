@@ -1,19 +1,4 @@
-"""Config, agent, doctrine, and tag pieces the offline eval harness reads.
-
-Pieces from `nora.agent.factory`, `nora.agent.guards`, `nora.config`,
-`nora.doctrine.loader`, `nora.persons`, and `nora.tag` funnel through here.
-Most names below are straight re-exports or thin pass-through wrappers that
-change no behavior.
-
-This is test support, not deployed code: `nora/__main__.py` does not import it
-and no deployed path reaches it. Its consumer is `tests/offline_eval_harness.py`,
-and `tests/` has no import contract.
-
-Several of the places that build a Nora are in this file, each smaller than
-the deployed construction of the same component. They serve two unit tests —
-R-97's silence twins and the deterministic evaluators — because those run a
-case with a SCRIPTED model and the rebuilt layer cannot.
-"""
+"""Build isolated config, agent and doctrine inputs for scripted evaluations."""
 
 from __future__ import annotations
 
@@ -27,7 +12,6 @@ from typing import Any, cast
 import sqlalchemy as sa
 
 from nora.agent import factory
-from nora.agent import tool_choice as tool_choice_module
 from nora.agent.factory import create_client, create_model_provider
 from nora.agent.guards import LeakGuard
 from nora.agent.registry import ToolRegistry
@@ -39,7 +23,6 @@ from nora.doctrine.loader import Doctrine, DoctrineStore
 from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.domain.notes import Note, NoteRevision
 from nora.domain.standing import Standing
-from nora.engagement.stages.deliver import BUDGET_STOP_REASONS as _BUDGET_STOP_REASONS
 from nora.infra.sql.engine import create_sql_engine
 from nora.obs.metrics import Metrics
 from nora.persons import Persons, load_persons
@@ -98,7 +81,6 @@ __all__ = [
     "Persons",
     "ProductionSeed",
     "build_eval_tool_registry",
-    "build_live_participation_runner",
     "build_live_runner",
     "build_production_seed",
     "create_client",
@@ -108,16 +90,6 @@ __all__ = [
     "load_persons",
     "seed_from_dict",
 ]
-
-
-#: The stop reasons that mean a BUDGET cap ended the turn rather than the
-#: model. Re-exported, never re-typed: `evals` may not import
-#: `nora.engagement`, and the copy that lived in `evals/evaluators.py` was
-#: hand-written and WRONG — five of its six strings never appear in the field
-#: it guarded, so the guard was dead for the life of the participation suite.
-#: One name the code increments against, which is this repo's own rule for a
-#: label vocabulary.
-BUDGET_STOP_REASONS = _BUDGET_STOP_REASONS
 
 
 #: OmniRoute serves cached completions (`x-omniroute-cache: HIT`, ~12ms, zero
@@ -133,21 +105,7 @@ log = logging.getLogger("nora.app.eval_support")
 
 
 def eval_base_url(configured: str) -> str:
-    """The LLM base url a live eval should use.
-
-    `[llm] base_url` is CONTAINER-side (`host.docker.internal`), which does not
-    resolve on the host an eval is usually run from — so every live suite here
-    fails with a bare `APIConnectionError` unless it is run inside the
-    container. `NORA_EVAL_BASE_URL` overrides it.
-
-    One function rather than the same `os.environ.get` at four call sites,
-    because the failure it prevents is not a crash: a suite whose model calls
-    all fail still produces verdicts (the gate fails closed, the agent says
-    nothing), and "the room heard nothing" is the EXPECTED answer for most
-    participation cases. The participation suite reported 10/15 correct and
-    "false-speaks: none" with not one call having succeeded. An override that
-    only some suites honour is how that happens twice.
-    """
+    """Use a host-reachable model endpoint when container DNS is unavailable."""
     return os.environ.get("NORA_EVAL_BASE_URL") or configured
 
 
@@ -233,42 +191,6 @@ def build_live_runner(
         retry=factory.build_retry_policy(timeout_seconds=tier.timeout_seconds),
         # The runner's `skills_dir` is typed `Path | None`; accept str for the
         # caller's convenience and normalize here.
-        skills_dir=Path(skills_dir) if skills_dir is not None else None,
-        agent_name=cfg.agent.name,
-    )
-
-
-def build_live_participation_runner(
-    cfg: Config, *, effort: str | None = None, model: str | None = None,
-    skills_dir: str | Path | None = None,
-) -> LiveAgentRunner:
-    """The participation occasion's live runner, mirroring `composition.build_dependencies`.
-
-    `tool_choice=AFTER_SPEAKING` ("auto"), not the tag tier's `FIRST_CALL` pin: a determination
-    must be able to end in SILENCE. `model` overrides `cfg.llm.model` (`evals.run --model`)."""
-    api_key = os.environ.get(cfg.llm.api_key_env, "")
-    if not api_key:
-        raise ValueError(
-            f"live eval runner needs the LLM key: environment variable "
-            f"{cfg.llm.api_key_env} is not set"
-        )
-    tier = cfg.llm
-    if effort is not None:
-        tier = tier.model_copy(update={"reasoning_effort": effort})
-    if model is not None:
-        tier = tier.model_copy(update={"model": model})
-    client = create_client(base_url=eval_base_url(tier.base_url), api_key=api_key)
-    return LiveAgentRunner(
-        models=factory.ModelSource(
-            client=client,
-            spec=factory.ModelSpec(
-                model=tier.model, max_tokens=tier.max_tokens,
-                temperature=tier.temperature,
-                reasoning_effort=tier.reasoning_effort,
-                tool_choice=tool_choice_module.AFTER_SPEAKING,
-            ),
-        ),
-        retry=factory.build_retry_policy(timeout_seconds=tier.timeout_seconds),
         skills_dir=Path(skills_dir) if skills_dir is not None else None,
         agent_name=cfg.agent.name,
     )
@@ -432,10 +354,8 @@ def _seed_id(n: int, kind: str) -> str:
 
 
 def seed_from_dict(raw: dict[str, Any], *, now_ms: int | None = None) -> ProductionSeed:
-    """Build a `ProductionSeed` from a case file's `seed:` mapping.
-
-    EVERYTHING is keyed to `_EVAL_UNIT`: a row keyed elsewhere vanishes from the unit-keyed note
-    tier. `now_ms` must be a recent instant (it renders as ages), the one `run_case` stamps."""
+    """Seed the transcript, standing and notes under the unit resolved by the eval room.
+    A different unit silently removes the knowledge the case is meant to exercise."""
     if now_ms is None:
         now_ms = int(datetime.now(UTC).timestamp() * 1000)
     recents: list[TranscriptRow] = []

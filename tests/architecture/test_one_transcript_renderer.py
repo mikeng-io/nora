@@ -1,9 +1,4 @@
-"""Every transcript a model reads is rendered by ONE renderer, `render_messages`.
-
-It puts each message in its own element with the handle, age and speaker as ATTRIBUTES, since a
-separator must be something a row's content cannot contain; a builder on `render_rows` flattens a
-member's paragraph into one line. `markup=False` (the operator's Discord review channel) is exempt,
-but asserted rather than trusted. Row collapsing is the other half."""
+"""Require model transcripts to use render_messages. Classify other row renderers explicitly."""
 
 from __future__ import annotations
 
@@ -69,13 +64,6 @@ _NOT_A_TRANSCRIPT = {
     "nora/memory/adapters/review_blocks.py": "renders the judge's due claims and scoped evidence",
 }
 
-#: The operator's surfaces: a Discord review channel, not a prompt. Exempt from
-#: the renderer rule AND asserted to be what they claim — see
-#: `test_an_operator_surface_actually_passes_markup_false`.
-_OPERATOR_SURFACE = {
-    "nora/app/fire.py": "the operator's review channel — `markup=False`",
-}
-
 
 def _calls(rel: str) -> dict[str, list[ast.Call]]:
     """Every `render_rows` / `render_messages` call in one module, by name."""
@@ -131,7 +119,7 @@ def _discovered() -> set[str]:
     return out
 
 
-_CLASSIFIED = {**CONVERTED, **_NOT_A_TRANSCRIPT, **_OPERATOR_SURFACE}
+_CLASSIFIED = {**CONVERTED, **_NOT_A_TRANSCRIPT}
 
 
 def test_every_row_renderer_caller_is_classified():
@@ -145,8 +133,7 @@ def test_every_row_renderer_caller_is_classified():
     assert not unclassified, (
         f"{sorted(unclassified)} render rows and are classified nowhere. "
         "Convert it (render_messages, then add it to CONVERTED), or, if it "
-        "renders no transcript, add it to _NOT_A_TRANSCRIPT or "
-        "_OPERATOR_SURFACE with a reason. There is no list of transcript "
+        "renders no transcript, add it to _NOT_A_TRANSCRIPT with a reason. "
         "builders still on render_rows."
     )
     stale = set(_CLASSIFIED) - discovered
@@ -158,13 +145,12 @@ def test_every_row_renderer_caller_is_classified():
 
 
 def test_no_module_is_classified_twice():
-    """Three dicts, one home each. Two entries for one module means one of them
+    """Two dicts, one home each. Two entries for one module means one of them
     is being silently ignored by `_CLASSIFIED`'s merge."""
     seen: dict[str, list[str]] = {}
     for label, group in (
         ("CONVERTED", CONVERTED),
         ("_NOT_A_TRANSCRIPT", _NOT_A_TRANSCRIPT),
-        ("_OPERATOR_SURFACE", _OPERATOR_SURFACE),
     ):
         for rel in group:
             seen.setdefault(rel, []).append(label)
@@ -193,18 +179,3 @@ def test_a_transcript_builder_on_render_rows_is_caught():
     assert _row_renderers_called(offender) == {"render_rows": 1}
     assert _unclassified({"nora/scratch.py"}) == {"nora/scratch.py"}
     assert _unclassified({next(iter(CONVERTED))}) == set()
-
-
-@pytest.mark.parametrize("rel", sorted(_OPERATOR_SURFACE))
-def test_an_operator_surface_actually_passes_markup_false(rel: str):
-    """The exemption, CHECKED. `markup=False` is what makes a caller an
-    operator surface; a call in an exempt module that omits it is a prompt
-    render hiding behind the exemption, and nothing else in this file looks."""
-    for call in _calls(rel).get("render_rows", []):
-        flag = next((k for k in call.keywords if k.arg == "markup"), None)
-        literal = flag.value if flag is not None else None
-        assert isinstance(literal, ast.Constant) and literal.value is False, (
-            f"{rel}:{call.lineno} is in _OPERATOR_SURFACE but does not pass "
-            "markup=False — either it is a prompt render (convert it) or the "
-            "exemption is wrong"
-        )

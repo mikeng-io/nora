@@ -43,7 +43,6 @@ current schema. The subject has these intentional differences:
 - Trials bind storage and dependency endpoints to case-owned services.
 - The assigned lock supplies `llm.model`. An explicit generator override
   can supply an independent lesson judge.
-- The canonical pins disable participation and relevance gating.
 - Composition replaces the doctrine and Dreamer instruction roots with the
   checkout's roots. Block comparison uses the recorded roots when available.
 - `identity_file` and `policy_file` name the trial's own copies.
@@ -173,7 +172,7 @@ rule for each automatic advance. A wait that cannot settle returns ERROR
 with its cause.
 
 Leases and database-internal deadlines use operational time. Wake polling,
-the participation gate and trigger, bridge queue timestamps, reminder
+bridge queue timestamps, reminder
 publication and envelope stamping receive the semantic clock through their
 production collaborators. Production composition uses wall time and the
 database's normal timestamp defaults.
@@ -201,7 +200,7 @@ the platforms a case needs is not built speculatively.
 
 Evaluation settlement is positive and bound by owner. A message stimulus
 settles when its settled event and the actions owned by that event are
-observed. A direct ambient fire-path case settles on its own sent or silent outcome. A wake
+observed. A wake
 settles when that wake closes. Zero actions alone never settle a case.
 
 ## The world boundary

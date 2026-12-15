@@ -311,15 +311,6 @@ async def test_a_shelved_tool_is_absent_then_loaded_then_dispatched():
     assert any(r.get("result") == "42" for r in model.results)
 
 
-def test_a_loaded_schema_is_never_a_lookup_for_r97():
-    """`tool_load` is read-only AND `three_state`, which is what `lookup_tools()` derives a
-    lookup from; counting a successful load as evidence would permit an otherwise empty
-    participation reply."""
-    lookups = ToolRegistry().lookup_tools()
-    assert LOADER_TOOL not in lookups
-    assert "web_search" in lookups  # positive control: the derivation still runs
-
-
 class _CallDirectly(_LoadThenCall):
     """Calls a SHELVED tool straight from its catalogue line, never loading it."""
 

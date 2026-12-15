@@ -381,17 +381,6 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.app.participation_measures",
-    "symbol": "gather",
-    "fingerprint": "bad263da54466a902e98",
-    "count": 1,
-    "tables": "messages plus decision/log context",
-    "purpose": "Whole declared measurement window on registered-capable message source",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "The standalone participation-measure CLI reads broad message timing and legacy state for diagnostics. It is not part of current turn, replay or evidence assembly."
-  },
-  {
     "module": "nora.infra.sql.act_item_planes",
     "symbol": "executor_item_planes",
     "fingerprint": "277daeea50ccef387bef",

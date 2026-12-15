@@ -222,10 +222,7 @@ def test_check_outcome_cannot_be_called_without_a_stop_reason():
 
 
 def test_check_outcome_cannot_be_called_without_an_audience():
-    """`audience` has no default either: a
-    defaulted "tag" would let a participation failure land inside the budget
-    filtered to `audience="tag"` — invisible, exactly the shape the
-    required keyword exists to refuse."""
+    """A default audience would misattribute failures to the wrong budget."""
     import inspect
 
     param = inspect.signature(deliver.check_outcome).parameters["audience"]

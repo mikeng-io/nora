@@ -80,7 +80,7 @@ async def test_offline_called_pass_uses_the_graph_floor(
     )
 
     try:
-        dispatcher, _, background, _trigger = build_offline_pipeline(
+        dispatcher, _, background = build_offline_pipeline(
             cfg, adapter=adapter, audit=audit,
             access=IdentityAccess.for_files(persons, permissive_policy()),
             doctrine_store=doctrine_store, runner=runner, metrics=metrics,

@@ -10,12 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from nora.agent import tool_choice
 from nora.app.composition import (
     Dependencies,
     build_dependencies,
 )
-from nora.app.fire import FirePath
 from nora.app.startup import StartupError
 from nora.config import load
 from nora.domain.models import NormalizedMessage
@@ -158,12 +156,6 @@ async def test_disabling_the_trigger_removes_only_that_path(cfg):
 
     assert decision.engage is False
     assert decision.reason == "no_trigger"
-
-
-
-
-
-
 
 
 async def test_dependencies_speaker_is_none_when_tts_is_disabled(cfg, monkeypatch):
@@ -530,19 +522,6 @@ async def test_heartbeat_config_wires_only_the_graph_proactive_poller(cfg):
         await deps.background.cancel_all()
 
 
-async def test_the_ambient_fire_path_has_a_runner_that_can_decline(cfg):
-    on = override_config(cfg, {"participation.enabled": True})
-    deps = await build_dependencies(on)
-    try:
-        fire = deps.fire_path
-        assert isinstance(fire, FirePath)
-        runner = fire._participation_runner
-        assert runner is not None
-        assert runner._models._spec.tool_choice == tool_choice.AFTER_SPEAKING
-    finally:
-        await deps.background.cancel_all()
-
-
 def _spawned(deps, qualname: str) -> list:
     """Every live background task running `qualname`, as its `self`."""
     return [
@@ -550,10 +529,6 @@ def _spawned(deps, qualname: str) -> list:
         for task in deps.background._tasks
         if task.get_coro().__qualname__ == qualname
     ]
-
-
-
-
 
 
 async def test_compute_boot_recovery_sweeps_a_stranded_row_even_when_disabled(cfg, clean_pg_url):

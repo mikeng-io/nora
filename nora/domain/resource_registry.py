@@ -55,7 +55,7 @@ class Conversation:
 
     @property
     def absorbed(self) -> bool:
-        """Whether this room feeds memory and ambient processing."""
+        """Whether this room feeds reflection."""
         return not self.discovered or self.ambient
 
 

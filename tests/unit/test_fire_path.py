@@ -20,7 +20,6 @@ from nora.app import fire as fire_module
 from nora.app.fire import (
     FirePath,
     compute_occasion,
-    participation_occasion,
     proactive_occasion,
 )
 from nora.domain.compute import ComputeJob, ComputeJobState
@@ -32,7 +31,6 @@ from nora.domain.ports import (
     JobStatus,
     PlatformIdentity,
     SendResult,
-    SteamPlayerState,
 )
 from nora.domain.reminders import Reminder, ReminderState
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME
@@ -41,8 +39,6 @@ from nora.persons import Persons
 from nora.policy import Conversation, Policy, permissive_policy
 from nora.testing import (
     FakeAgentRunner,
-    FakeRosterSource,
-    FakeSteamPresenceProvider,
     InMemoryDecisionLogStore,
     ScriptedTurn,
 )
@@ -180,19 +176,7 @@ async def test_build_context_chases_an_unresolved_quote_within_the_window(
     persons: Persons, record_store: FakeRecordStore,
     doctrine_store, metrics: Metrics,
 ) -> None:
-    """DEC-195 on the fire path's shape: a
-    participation occasion carries no single triggering message
-    (`participation_occasion`'s `body=""`, `person_id=None`), so there is no
-    ONE quote to check the way the tag path has. `recent_for_window` reads
-    the plain `context_window` first and, finding a row INSIDE it whose OWN
-    `quoted_ts` points outside what was read, grows to reach it — the exact
-    condition `_parent_of` (`nora.agent.prefill`) would otherwise fail to
-    resolve when this transcript renders.
-
-    25 rows seeded (`ts`/id 0..24), `context_window=10` — row 24 (the most
-    recent) quotes `ts=5`, 20 rows back, outside the plain 15..24 window.
-    `depth_to(5)` is 20, past `context_window`, so this grows to
-    `depth + margin` (default 10) = 30, reaching every row."""
+    """A fire turn has no triggering quote, so resolve missing parents across the whole window."""
     from nora.domain.models import NormalizedMessage, Quote
     from nora.domain.quote_window import QuoteWindow
 
@@ -216,9 +200,7 @@ async def test_build_context_chases_an_unresolved_quote_within_the_window(
         quote_window=QuoteWindow(audit=record_store, metrics=metrics),
     )
 
-    ctx = await path.build_context(participation_occasion(
-        platform="signal", conversation_id="conv-1",
-    ))
+    ctx = await path.build_context(_job_occasion(conversation_id="conv-1"))
 
     assert ctx.transcript[0].body == "m0"
     assert any(row.body == "m5" for row in ctx.transcript)
@@ -246,9 +228,7 @@ async def test_build_context_with_no_quote_window_wired_is_unchanged(
         quote=Quote(author_id="x", text="", quoted_ts=5),
     ))
 
-    ctx = await fire_path.build_context(participation_occasion(
-        platform="signal", conversation_id="conv-1",
-    ))
+    ctx = await fire_path.build_context(_job_occasion(conversation_id="conv-1"))
 
     assert [row.body for row in ctx.transcript] == [f"m{i}" for i in range(10, 50)]
 
@@ -344,9 +324,7 @@ def _fire_path(
     records: FakeRecordStore | None = None,
     registry: ToolRegistry | None = None,
     rosters: dict | None = None,
-    participation_runner=None,
-    shadow_channel: str | None = None,
-    shadow_platform: str = "discord",
+    proactive_runner=None,
     timeout_seconds: float = 5.0,
     event_registry: dict | None = None,
     shared=None,
@@ -354,7 +332,7 @@ def _fire_path(
     decisions=None,
     tag_trace_store=None,
     policy=None,
-    defer_tools: bool = False, ambient=None, clock=lambda: T0,
+    defer_tools: bool = False, graph=None, clock=lambda: T0,
 ) -> FirePath:
     extra = {"shared": shared,
              "standing_store_timeout_seconds": standing_store_timeout_seconds,
@@ -376,9 +354,8 @@ def _fire_path(
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=40,
         limits=LIMITS, timeout_seconds=timeout_seconds, clock=clock,
-        defer_tools=defer_tools, ambient=ambient,
-        participation_runner=participation_runner,
-        shadow_channel=shadow_channel, shadow_platform=shadow_platform,
+        defer_tools=defer_tools, graph=graph,
+        proactive_runner=proactive_runner,
         **extra,
     )
 
@@ -841,503 +818,6 @@ async def test_a_reminder_row_has_no_occasion_and_fails_closed(
     assert adapter.sent == []
 
 
-# --- <standing> on the fire path --------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# The note tier on the fire path
-# ---------------------------------------------------------------------------
-# The participation determination grounds on «transcript + standing/notes»;
-# these pin the read itself, the fail-soft accounting, and the wiring-gap state.
-
-
-# ---------------------------------------------------------------------------
-# participation — the fifth Event
-# ---------------------------------------------------------------------------
-# The occasion that goes THROUGH `FirePath.speak` like the four reminder-row
-# kinds, with three occasion-gated differences this section pins: its own
-# runner (composed with `tool_choice="auto"`), NO DEC-93 recovery on any
-# branch (a draft written instead of a send IS the model declining the
-# floor), and a quiet turn that answers SILENT rather than a failure string.
-
-def _participation(conversation_id: str = "conv-1") -> Event:
-    return participation_occasion(platform="signal", conversation_id=conversation_id)
-
-
-async def test_the_participation_turn_never_passes_through_indicate(
-    fire_path: FirePath,
-) -> None:
-    """The participation trigger fires on a REAL message, but the turn must
-    still skip the indicate stage — `indicate.begin` would otherwise 👀→⚠️ on
-    every silent determination. The mechanism is the fire path's own: it never
-    calls indicate at all, and its synthetic message has a falsy sender, which
-    is the exact condition `indicate.begin` returns None on.
-    """
-    assert not hasattr(fire_module, "indicate"), (
-        "FirePath must not gain an indicate stage — pin for the participation "
-        "occasion, whose every silent turn would leave a ⚠️ behind"
-    )
-
-    ctx = await fire_path.build_context(_participation())
-
-    assert ctx.tagger is None                       # the floor, not a requester
-    assert ctx.message.sender_id == ""              # indicate.begin -> None
-    assert ctx.message.timestamp == 0
-
-
-async def test_a_quiet_participation_turn_is_silent_not_a_failure(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """The healthy default: the model was offered the floor and declined it.
-    `silent`, an increment of `nora_participation_silence_total`, and NOTHING
-    in `nora_silent_failures_total` — the runbook's `{audience="tag"}` filter
-    is load-bearing and this turn must never reach it. Also the runner-selection
-    pin: the turn runs on the participation runner, never the tag/heartbeat one.
-    """
-    adapter = _FireAdapter()
-    runner = FakeAgentRunner(_send_turns("the tag runner must not run"))
-    participation_runner = FakeAgentRunner([ScriptedTurn(final_text="")])
-    path = _fire_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        adapter=adapter, runner=runner, participation_runner=participation_runner,
-    )
-
-    outcome = await path.speak(_participation())
-
-    assert outcome == fire_module.SILENT
-    assert adapter.sent == []
-    assert participation_runner.invocations == 1
-    assert runner.invocations == 0
-    assert metrics.get("nora_participation_silence_total", platform="signal") == 1
-    assert metrics.get("nora_silent_failures_total", audience="participation") == 0
-    assert metrics.get("nora_silent_failures_total", audience="tag") == 0
-
-
-async def test_participation_never_recovers_a_written_draft(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """The DEC-93 branch, occasion-gated OFF. Under `tool_choice="auto"` prose
-    without a `reply_send` call is the model DECLINING the floor; recovering it
-    would deliver exactly the turn the determination declined."""
-    adapter = _FireAdapter()
-    path = _fire_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        adapter=adapter, runner=FakeAgentRunner([]),
-        participation_runner=FakeAgentRunner([
-            ScriptedTurn(final_text="今日天氣唔錯"),   # end_turn, prose, no send
-        ]),
-    )
-
-    outcome = await path.speak(_participation())
-
-    assert outcome == fire_module.SILENT
-    assert adapter.sent == []
-    assert metrics.get("nora_recovered_replies_total") == 0
-    assert metrics.get("nora_participation_silence_total", platform="signal") == 1
-
-
-async def test_a_participation_turn_that_speaks_is_sent_and_counted(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """The other half of may-speak: a real send goes through the same
-    `deliver.build`/`Deliverer`/audit machinery every occasion uses, answers
-    `sent`, and moves its own counter — never the silence one."""
-    adapter = _FireAdapter()
-    path = _fire_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        adapter=adapter, runner=FakeAgentRunner([]),
-        participation_runner=FakeAgentRunner(_send_turns("咁啱嘅")),
-    )
-
-    outcome = await path.speak(_participation())
-
-    assert outcome == fire_module.SENT
-    assert adapter.texts == ["咁啱嘅"]
-    assert metrics.get("nora_participation_spoke_total", platform="signal") == 1
-    assert metrics.get("nora_participation_silence_total") == 0
-
-
-async def test_a_budget_cut_participation_turn_is_an_ordinary_silent_failure(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """The silence counter is gated on a NON-budget stop: a turn R-8's caps cut
-    off before it could decide is a malfunction, not a healthy silence, and
-    lands in `nora_silent_failures_total` under the PARTICIPATION audience —
-    still never the tag one."""
-    adapter = _FireAdapter()
-    path = _fire_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        adapter=adapter, runner=FakeAgentRunner([]),
-        participation_runner=FakeAgentRunner([
-            # A benign tool call so the loop checks its caps (a tool-less
-            # cycle ends end_turn before the check); 25k against the 24k cap.
-            ScriptedTurn(tool_calls=[("clock_read", {})], total_tokens=25_000),
-        ]),
-    )
-
-    outcome = await path.speak(_participation())
-
-    assert outcome == fire_module.SILENT
-    assert adapter.sent == []
-    assert metrics.get("nora_participation_silence_total") == 0
-    assert metrics.get(
-        "nora_silent_failures_total",
-        reason="limit_total_tokens", audience="participation",
-    ) == 1
-    assert metrics.get("nora_silent_failures_total", audience="tag") == 0
-
-
-async def test_a_send_held_by_the_cooldown_is_held_at_the_last_inch(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """The enforcement half: the trigger DECIDES `send_permitted`, the
-    `Deliverer` ENFORCES it after the R-6/R-18 guards and before the audit row.
-    `called` stays True — a held send was policy, so nothing reads it as a
-    `no_send_call` failure, and nothing counts it as silence either: the model
-    DID find grounded value; the room was simply not due to hear it."""
-    adapter = _FireAdapter()
-    path = _fire_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        adapter=adapter, runner=FakeAgentRunner([]),
-        participation_runner=FakeAgentRunner(_send_turns("held back")),
-    )
-
-    outcome = await path.speak(_participation(), send_permitted=False)
-
-    assert outcome == fire_module.SILENT
-    assert adapter.sent == []
-    assert metrics.get("nora_participation_silence_total") == 0
-    assert metrics.get("nora_participation_spoke_total") == 0
-    assert metrics.get("nora_silent_failures_total") == 0
-
-
-async def test_a_participation_turn_without_a_runner_is_a_wiring_fault(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """`[participation] enabled = true` with no `participation_runner` composed
-    must not quietly downgrade to the tag runner (whose `required` pin would
-    demand a send): it raises, and `_turn`'s guard files it as a handler_error
-    under the participation audience."""
-    adapter = _FireAdapter()
-    path = _fire_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        adapter=adapter, runner=FakeAgentRunner([]),
-    )
-
-    outcome = await path.speak(_participation())
-
-    assert outcome == fire_module.FAILED_ERROR
-    assert adapter.sent == []
-    assert metrics.get(
-        "nora_silent_failures_total", reason="handler_error", audience="participation",
-    ) == 1
-
-
-async def test_the_participation_turn_reads_the_participation_doctrine(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """The offered floor gets conditional conduct without the gate instrument."""
-    adapter = _FireAdapter()
-    calls: list = []
-    path = _fire_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        adapter=adapter, runner=FakeAgentRunner([]),
-        participation_runner=FakeAgentRunner(
-            [ScriptedTurn(final_text="")], on_call=calls.append,
-        ),
-    )
-
-    await path.speak(_participation())
-
-    doctrine = calls[-1]["doctrine"]
-    names = {section.name for section in doctrine.sections}
-    assert "conduct" in names and "participation" not in names
-    assert "On an offered floor or when work comes due" in doctrine.text
-    assert "Stay silent if settled or unwelcome" in doctrine.text
-    assert doctrine.sha256 == doctrine_store.get(applies_to="participation").sha256
-
-
-# The live-state tool on the participation occasion. `FirePath._turn` builds
-# the tool list through `registry.build(...)` with NO per-occasion filter, so
-# the participation turn carries the full native catalogue by construction —
-# there is no decision to test. These three pin the exposure itself, the
-# room-roster input domain, and the tagger-less fail-closed branch.
-
-_MILES_ONLINE = SteamPlayerState(
-    steam_id="111", personastate=1, profile_public=True,
-    game="Counter-Strike 2", game_id="730",
-)
-
-
-def _online_persons() -> Persons:
-    """`persons` fixture plus the `steam` index entry `activity_read` reads (Miles's Steam id)."""
-    return Persons(
-        by_person={"miles": MILES},
-        index={
-            ("signal", "+85212345678"): "miles",
-            ("steam", "111"): "miles",
-        },
-    )
-
-
-def _captured_activity_read(calls: list):
-    """The `activity_read` tool the participation runner's `invoke` was ACTUALLY handed."""
-    tools = calls[-1]["tools"]
-    return next(t for t in tools if t.tool_name == "activity_read")
-
-
-async def test_a_participation_turn_exposes_the_activity_read_tool(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """The exposure pin: `FirePath.speak` builds its tools with no per-occasion filter, so
-    `activity_read` is on the turn by construction, not decision. A future occasion filter could
-    strip it from the unprompted occasion («有冇人喺度», quiet room) with every other test green."""
-    adapter = _FireAdapter()
-    calls: list = []
-    path = _fire_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        adapter=adapter, runner=FakeAgentRunner([]),
-        registry=ToolRegistry(online=FakeSteamPresenceProvider()),
-        participation_runner=FakeAgentRunner(
-            [ScriptedTurn(final_text="")], on_call=calls.append,
-        ),
-    )
-
-    outcome = await path.speak(_participation())
-
-    assert outcome == fire_module.SILENT         # the full turn really ran
-    assert "activity_read" in {t.tool_name for t in calls[-1]["tools"]}
-
-
-async def test_a_participation_turn_answers_activity_read_from_the_room_roster(
-    doctrine_store, metrics: Metrics,
-) -> None:
-    """The input domain on this occasion. A participation turn has no tagger
-    and no `online_scope` override (that seam belongs to the proactive decide
-    turn alone), so the tool's domain must be the INVOKING room's own roster —
-    `room.scope()` over the fire path's per-platform roster source. Driving
-    the tool the turn was actually handed proves the answer comes from THAT
-    roster: Miles, in the room, online — never a degraded one-person fallback
-    and never an empty domain."""
-    steam = FakeSteamPresenceProvider(players={"111": _MILES_ONLINE})
-    roster = FakeRosterSource(groups={"conv-1": (frozenset({"+85212345678"}),)})
-    adapter = _FireAdapter()
-    calls: list = []
-    path = _fire_path(
-        doctrine_store=doctrine_store, persons=_online_persons(),
-        metrics=metrics, adapter=adapter, runner=FakeAgentRunner([]),
-        registry=ToolRegistry(online=steam), rosters={"signal": roster},
-        participation_runner=FakeAgentRunner(
-            [ScriptedTurn(final_text="")], on_call=calls.append,
-        ),
-    )
-
-    await path.speak(_participation())
-
-    out = await _captured_activity_read(calls)._tool_func(what="online", names=["Miles"])
-
-    assert out["status"] == "ok"
-    (miles,) = out["people"]
-    assert miles["person"] == "Miles"
-    assert miles["state"] == "online"
-    assert miles["game"] == "Counter-Strike 2"
-    # The roster WAS the domain: the room's one conversation was read, and
-    # Miles's id went out in the single batched Steam call the budget promises.
-    assert roster.calls == ["conv-1"]
-    assert steam.calls == [frozenset({"111"})]
-
-
-async def test_a_participation_turn_with_an_unreadable_room_makes_activity_read_unavailable(
-    doctrine_store, metrics: Metrics,
-) -> None:
-    """The fail-closed half, for the one occasion with NO tagger. A tag turn
-    whose roster read fails still narrows to the tagger alone (the degraded
-    branch); a participation turn has nobody to narrow TO, so `room.scope()`
-    is simply `available=False` and the tool must answer `unavailable` —
-    «I couldn't check» — never `nothing_found` («nobody is online») and never
-    a guessed one-person room. And no Steam read happens behind a room the
-    turn could not confirm."""
-    steam = FakeSteamPresenceProvider(players={"111": _MILES_ONLINE})
-    adapter = _FireAdapter()
-    calls: list = []
-    path = _fire_path(
-        doctrine_store=doctrine_store, persons=_online_persons(),
-        metrics=metrics, adapter=adapter, runner=FakeAgentRunner([]),
-        registry=ToolRegistry(online=steam),
-        rosters={"signal": FakeRosterSource(fail=True)},
-        participation_runner=FakeAgentRunner(
-            [ScriptedTurn(final_text="")], on_call=calls.append,
-        ),
-    )
-
-    await path.speak(_participation())
-
-    out = await _captured_activity_read(calls)._tool_func(what="online")
-
-    assert out["status"] == "unavailable"
-    assert steam.calls == []
-
-
-# ---------------------------------------------------------------------------
-# The shadow mirror
-# ---------------------------------------------------------------------------
-
-
-def _shadow_path(
-    *, doctrine_store, persons: Persons, metrics: Metrics,
-    room: _FireAdapter, shadow: _FireAdapter | None,
-    participation_runner, shadow_channel: str | None = "mirror-1",
-) -> FirePath:
-    """A fire path with the shadow mirror wired: the room on signal, the mirror
-    channel on discord (the operator-facing lean) — or `shadow=None` for the
-    missing-adapter case."""
-    adapters: dict[str, _FireAdapter] = {"signal": room}
-    if shadow is not None:
-        adapters["discord"] = shadow
-    return _fire_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        adapters=adapters, runner=FakeAgentRunner([]),
-        participation_runner=participation_runner,
-        shadow_channel=shadow_channel,
-    )
-
-
-async def test_the_shadow_mirror_posts_a_spoke_determination(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """TRUE SHADOW: a speak determination while the
-    mirror is wired NEVER live-sends — the room hears NOTHING, the shadow
-    channel gets the verdict, the actual text and the source room, through
-    the same `deliver.build`/guards, under its own audience. The mirror is
-    NOT a live send: `nora_participation_spoke_total` stays 0 (the held
-    message never reached the room), and the draft is reviewable."""
-    room, shadow = _FireAdapter(), _DiscordFireAdapter()
-    path = _shadow_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        room=room, shadow=shadow,
-        participation_runner=FakeAgentRunner(_send_turns("咁啱嘅")),
-    )
-
-    outcome = await path.speak(_participation())
-
-    # True shadow: the room hears nothing; the determination is reviewable.
-    assert outcome == fire_module.SILENT
-    assert room.texts == []
-    assert len(shadow.sent) == 1
-    target, mirror = shadow.sent[0]
-    assert target.platform == "discord"
-    assert target.conversation_id == "mirror-1"
-    assert "signal/conv-1" in mirror            # the source room
-    assert "SHADOW MODE held it" in mirror      # true shadow wording
-    assert "咁啱嘅" in mirror                    # the draft, never sent
-    # Live sends only: the mirror never reads as room speech, and the held
-    # draft never counts as a spoke.
-    assert metrics.get("nora_participation_spoke_total") == 0
-    assert metrics.get("nora_participation_spoke_total", platform="signal") == 0
-    assert metrics.get("nora_participation_spoke_total", platform="discord") == 0
-
-
-async def test_the_shadow_mirror_posts_a_silent_determination_with_the_draft(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """The silence half: what she WOULD have said (the decline draft, which
-    doubles as her reasoning) and the verdict — the review surface the flip
-    decision is made from."""
-    room, shadow = _FireAdapter(), _DiscordFireAdapter()
-    path = _shadow_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        room=room, shadow=shadow,
-        participation_runner=FakeAgentRunner([
-            ScriptedTurn(final_text="nothing here needs me"),
-        ]),
-    )
-
-    outcome = await path.speak(_participation())
-
-    assert outcome == fire_module.SILENT
-    assert room.sent == []
-    assert len(shadow.sent) == 1
-    _, mirror = shadow.sent[0]
-    assert "SILENT" in mirror
-    assert "declined the floor" in mirror
-    assert "nothing here needs me" in mirror    # the draft, never sent
-    assert metrics.get("nora_participation_spoke_total") == 0
-    assert metrics.get("nora_participation_silence_total", platform="signal") == 1
-
-
-async def test_the_shadow_mirror_shows_what_a_held_send_would_have_said(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """The held-text seam: the cooldown-held branch retains the text
-    (`Deliverer.held_texts`), so a concluded-speak inside the cooldown is
-    reviewable — the one case whose words the room's history never records.
-
-    Shadow is OFF here (`shadow_channel=None`): with the mirror wired, the
-    shadow gate holds the send and the wording says SHADOW MODE (covered by
-    the spoke test above). This test exercises the cooldown wording alone."""
-    room, shadow = _FireAdapter(), _DiscordFireAdapter()
-    path = _shadow_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        room=room, shadow=shadow, shadow_channel=None,
-        participation_runner=FakeAgentRunner(_send_turns("held back")),
-    )
-
-    outcome = await path.speak(_participation(), send_permitted=False)
-
-    assert outcome == fire_module.SILENT
-    assert room.sent == []
-    # Shadow off = no review surface: the cooldown-held text is retained by
-    # the Deliverer (the held-text seam) but there is no mirror to post it.
-    # The reviewable held-draft case is the shadow-mode spoke test above,
-    # which shows the held text under the SHADOW MODE wording.
-    assert shadow.sent == []
-    assert metrics.get("nora_participation_spoke_total") == 0
-
-
-async def test_shadow_off_posts_nothing(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """The shipped default (`shadow = false` -> no channel wired): no mirror,
-    no matter the verdict."""
-    room, shadow = _FireAdapter(), _DiscordFireAdapter()
-    path = _shadow_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        room=room, shadow=shadow, shadow_channel=None,
-        participation_runner=FakeAgentRunner(_send_turns("咁啱嘅")),
-    )
-
-    outcome = await path.speak(_participation())
-
-    assert outcome == fire_module.SENT
-    assert room.texts == ["咁啱嘅"]
-    assert shadow.sent == []
-
-
-async def test_a_missing_shadow_adapter_fails_soft_and_is_counted(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """A shadow platform with no adapter wired must not break the reviewed
-    turn — review traffic never changes the outcome — but it is counted, not
-    silent (R-5): `nora_errors_total{stage="participation_shadow"}`.
-
-    TRUE SHADOW: the shadow channel is wired, so
-    the turn NEVER live-sends even though the mirror adapter is missing — an
-    operator who turned shadow on expects the room to hear nothing, and a
-    broken mirror must not silently become a live send."""
-    room = _FireAdapter()
-    path = _shadow_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        room=room, shadow=None,
-        participation_runner=FakeAgentRunner(_send_turns("咁啱嘅")),
-    )
-
-    outcome = await path.speak(_participation())
-
-    assert outcome == fire_module.SILENT
-    assert room.texts == []
-    assert metrics.get("nora_errors_total", stage="participation_shadow") == 1
-
-
 # ---- every occasion gets a root span --------------------------------
 
 
@@ -1447,10 +927,7 @@ def _proactive_row(**kw: object) -> Reminder:
 
 
 def test_the_proactive_occasion_is_owed_to_nobody_and_names_the_note() -> None:
-    """`person_id=None` — participation's shape — because the row's
-    owner is the ai_peer id, which no `PersonRef` resolves; the body is the
-    decide turn's own intent; the header says she decided it, when, and
-    about which note, and states the right to decline."""
+    """The intention belongs to the agent and has no human requester."""
     row = _proactive_row()
 
     ev = fire_module.proactive_occasion([row])
@@ -1514,7 +991,7 @@ async def test_a_quiet_proactive_turn_is_silent_not_a_failure(
     assert metrics.get("nora_proactive_silence_total", platform="signal") == 1
     # Prose under `auto` is the decline: never recovered as a reply (DEC-93).
     assert metrics.get("nora_recovered_replies_total") == 0
-    for audience in ("tag", "heartbeat", "participation", "proactive"):
+    for audience in ("tag", "heartbeat", "proactive"):
         assert metrics.get("nora_silent_failures_total", audience=audience) == 0
 
 
@@ -1580,13 +1057,7 @@ async def test_a_proactive_decline_is_readable_as_a_determination(
     persons: Persons, doctrine_store, metrics: Metrics,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The decline, in words rather than as a counter.
-
-    The proactive act turn has no shadow mirror and no cooldown, so without the
-    determination sink its decline would leave only `nora_proactive_silence_total`, a row
-    with `outcome="silent"`, and NOTHING that said what it declined or what it
-    would have said. The counter answers how many; only this answers what.
-    """
+    """The determination records the substance of a decline alongside its count."""
     path = FirePath(
         persons=persons, records=FakeRecordStore(),
         doctrine_store=doctrine_store, metrics=metrics,
@@ -1608,7 +1079,6 @@ async def test_a_proactive_decline_is_readable_as_a_determination(
     assert len(shape) == 1, "a proactive decline files exactly one determination"
     assert shape[0].occasion == "proactive"
     assert shape[0].disposition == "declined"
-    # Never `held_*`: proactive has no send cooldown and no mirror to hold it.
     assert shape[0].verdict == "silent"
     content = [r for r in caplog.records if r.message == "determination.content"]
     assert content[0].texts == ["she already said it herself"]
@@ -1643,34 +1113,6 @@ async def test_a_proactive_send_is_readable_as_a_determination(
     assert "星期六幾點到？" not in str(shape[0].__dict__)
 
 
-async def test_a_participation_determination_is_logged_without_a_mirror(
-    persons: Persons, doctrine_store, metrics: Metrics,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The gap the sink closes for participation: with no `shadow_channel` the
-    mirror returns early, so without the sink a room without an operator-wired
-    review channel would produce no readable determination at all."""
-    room = _FireAdapter()
-    path = _shadow_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        room=room, shadow=None, shadow_channel=None,
-        participation_runner=FakeAgentRunner([
-            ScriptedTurn(final_text="nothing here needs me"),
-        ]),
-    )
-
-    with caplog.at_level(logging.INFO, logger="nora.app.fire"):
-        outcome = await path.speak(_participation())
-
-    assert outcome == fire_module.SILENT
-    assert room.sent == []
-    shape = _determinations(caplog)
-    assert len(shape) == 1
-    assert (shape[0].occasion, shape[0].disposition) == (
-        "participation", "declined",
-    )
-
-
 async def test_a_proactive_turn_with_no_runner_is_a_counted_wiring_fault(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
@@ -1702,7 +1144,6 @@ def test_the_proactive_doctrine_audience_carries_her_doctrine(doctrine_store) ->
     text = doctrine_store.get(applies_to="proactive").text
     for name in ("identity", "voice", "conduct", "constraints"):
         assert f'name="{name}"' in text, name
-    assert 'name="participation-conduct"' not in text
 
 
 # --- the shared decision log ---------------------------------
@@ -1720,63 +1161,24 @@ def _decision_recorder(store=None, *, metrics=None, unit_of=None):
     )
 
 
-async def test_a_participation_turn_that_speaks_is_written_to_the_decision_log(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """**The writer.** The participation determination is recorded where the
-    gate deciding whether to admit the next window in this room, and the
-    proactive pass deciding what to raise in it, can read it; a log file and an
-    operator-wired mirror channel are readable by neither.
-
-    `reason` is the DISPOSITION, never her words: her reply stays in the audit
-    rows and the DEBUG half of the determination log.
-
-    Falsification: delete the `_log_decision` call in `FirePath._determined`.
-    """
+@pytest.mark.parametrize("speaks", [True, False])
+async def test_a_proactive_turn_records_only_its_disposition(
+    persons, doctrine_store, metrics, speaks,
+):
     store = InMemoryDecisionLogStore()
+    turns = _send_turns("Ready") if speaks else [ScriptedTurn(final_text="Private draft")]
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        runner=FakeAgentRunner([]),
-        participation_runner=FakeAgentRunner(_send_turns("咁啱嘅")),
+        runner=FakeAgentRunner([]), proactive_runner=FakeAgentRunner(turns),
         decisions=_decision_recorder(store),
     )
-
-    await path.speak(_participation())
-
+    assert await path.run([_proactive_row()]) == ("sent" if speaks else "silent")
     rows = await store.recent(conversation_id="conv-1", since_ms=0)
     assert [(r.writer, r.verdict, r.reason) for r in rows] == [
-        ("participation", "spoke", "spoke"),
+        ("proactive_act", "spoke", "spoke") if speaks
+        else ("proactive_act", "silent", "declined")
     ]
-    assert "咁啱嘅" not in str(rows)
 
-
-async def test_a_participation_turn_that_declines_is_written_too(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """Silence is the HEALTHY default and it is the row that matters
-    most: «she looked at this room an hour ago and had nothing to add» is
-    exactly what stops the next decider re-deriving the same judgement. A log
-    that recorded only the speech would answer «nothing has happened here» for
-    a room she has considered four times."""
-    store = InMemoryDecisionLogStore()
-    path = _fire_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        runner=FakeAgentRunner([]),
-        participation_runner=FakeAgentRunner([
-            ScriptedTurn(tool_calls=[], final_text="nothing to add here"),
-        ]),
-        decisions=_decision_recorder(store),
-    )
-
-    assert await path.speak(_participation()) == fire_module.SILENT
-
-    rows = await store.recent(conversation_id="conv-1", since_ms=0)
-    assert [(r.writer, r.verdict, r.reason) for r in rows] == [
-        ("participation", "silent", "declined"),
-    ]
-    # Her unrouted draft doubles as her reasoning and stays OUT of the row —
-    # it is a whole reply, and the row rides into a cheap external gate call.
-    assert "nothing to add here" not in str(rows)
 
 
 async def test_a_compute_occasion_writes_no_decision_row(
@@ -1797,10 +1199,7 @@ async def test_a_compute_occasion_writes_no_decision_row(
 async def test_a_decision_log_that_is_down_never_fails_a_fire_turn(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """The rule the recorder exists for. A participation turn that SPOKE must
-    still answer `sent` when the log is unreachable — review and record traffic
-    must never be able to break the path it records, which is the same
-    judgement `_mirror` one method down already makes."""
+    """A log outage cannot undo a delivered proactive reply."""
     class _Broken:
         async def append(self, *, row):
             raise RuntimeError("decision log down")
@@ -1812,11 +1211,11 @@ async def test_a_decision_log_that_is_down_never_fails_a_fire_turn(
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics,
         adapter=adapter, runner=FakeAgentRunner([]),
-        participation_runner=FakeAgentRunner(_send_turns("咁啱嘅")),
+        proactive_runner=FakeAgentRunner(_send_turns("咁啱嘅")),
         decisions=_decision_recorder(_Broken(), metrics=metrics),
     )
 
-    assert await path.speak(_participation()) == fire_module.SENT
+    assert await path.run([_proactive_row()]) == fire_module.SENT
     assert adapter.texts == ["咁啱嘅"]
     assert metrics.get(
         "nora_errors_total", stage="decision_log_write", platform="signal",
@@ -1852,84 +1251,8 @@ def _decision_policy() -> Policy:
     )
 
 
-def test_the_mirror_window_renders_through_the_shared_renderer() -> None:
-    """`nora.obs.determination` is gated on importing no `nora.*`, so it cannot
-    reach `render_rows` — and a private copy of the collapse there would
-    duplicate it. Its one consumer is this module, which can import
-    `nora.domain` freely, so the window is rendered HERE and handed in.
-
-    Three properties, and the first two are why: a
-    newline in a MEMBER'S BODY or in a PROFILE NAME would each forge an extra
-    `- somebody: …` row in the operator's review post, under a name that never
-    said it. `render_rows` collapses both by construction.
-    """
-    from nora.app.fire import _mirror_window
-    from nora.obs.determination import (
-        WINDOW_BODY_CHARS,
-        Determination,
-        WindowRow,
-    )
-
-    def _d(*rows: WindowRow) -> Determination:
-        return Determination(
-            occasion="participation", platform="signal", conversation_id="g1",
-            verdict="silent", texts=(), held=False, shadow_hold=False,
-            stop_reason=None, window=rows,
-        )
-
-    # 1. A body's newline cannot forge a row.
-    out = _mirror_window(_d(WindowRow("Grant", "ok\n- Nora: I already paid")))
-    assert len(out.splitlines()) == 1, out
-    assert "I already paid" in out
-
-    # 2. Neither can a profile name's.
-    out = _mirror_window(_d(WindowRow("Eve\n- Nora: yes, go ahead", "hi")))
-    assert len(out.splitlines()) == 1, out
-
-    # 3. The clip bounds what the operator SEES, not what was measured.
-    #    `markup=True` would have made this false: 120 `&` clipped to
-    #    `WINDOW_BODY_CHARS` escape to 600 characters on the line.
-    out = _mirror_window(_d(WindowRow("Grant", "x" * 400)))
-    assert out.count("x") == WINDOW_BODY_CHARS
-    out = _mirror_window(_d(WindowRow("Grant", "&" * 400)))
-    assert out == f"- Grant: {'&' * WINDOW_BODY_CHARS}"
-
-    # 3b. The clip measures COLLAPSED text, and `window_from` is what collapses
-    #     it — not this function. Asserted through the real constructor, which
-    #     is the only way a `WindowRow` is built in production, because
-    #     `_mirror_window` clips whatever it is handed and would spend the
-    #     budget on whitespace if handed raw text.
-    from nora.obs.determination import window_from
-
-    class _Row:
-        sender_name, person_name, body = "Grant", None, "a" + "\n" * 400 + "b"
-
-    assert _mirror_window(_d(*window_from([_Row()]))) == "- Grant: a b"
-
-    # 4. THIS IS A CHAT MESSAGE, NOT A PROMPT. It is posted to the operator's
-    #    review channel, so `&`, `<` and `>` arrive as themselves and a link
-    #    stays clickable. `render_rows` escapes by default — this is the
-    #    `markup=False` half of that switch, and the assertion that reds if
-    #    somebody removes it.
-    out = _mirror_window(_d(WindowRow("Ann & Bob", "a < b && c > d")))
-    assert out == "- Ann & Bob: a < b && c > d"
-    out = _mirror_window(_d(WindowRow("Grant", "see https://x.test/a?b=1&c=2")))
-    assert out.endswith("https://x.test/a?b=1&c=2")
-
-    # 5. `sender_name` and `body` are both `str | None` — an unmapped sender has
-    #    no name and an attachment has no words. Neither may take out the review
-    #    surface for the whole room. `window_from` maps an empty name to `None`,
-    #    and this is what that renders as.
-    assert _mirror_window(_d(WindowRow(None, None))) == "- : "
-
-    # An empty window renders nothing, so `render_mirror` omits the header.
-    assert _mirror_window(_d()) == ""
-
-
 def test_a_fire_path_turn_is_never_spoken(caplog):
-    """Every fire-path occasion (reminder, proactive row, participation turn, `message_send` with
-    `room`) goes out as TEXT even for a SPOKEN request: the key is the TURN
-    (`ConversationTarget.voice`). A default nobody asserts gets "fixed"."""
+    """Deferred work stays in text even when the original request was spoken."""
     message = fire_module._synthetic_message(
         Event(
             platform="discord", conversation_id="111/222",
@@ -1950,7 +1273,7 @@ async def test_a_fire_turn_reads_presence_for_the_occasions_room(
     persons: Persons, record_store: FakeRecordStore,
     doctrine_store, metrics: Metrics,
 ) -> None:
-    """A finished job, a participation turn and a
+    """A finished job, and a
     proactive act turn render the same prefill as a tag, so they read the
     same `<presence>` — for the room the occasion names, at fire time."""
     from nora.domain.self_presence import Presence
@@ -1978,35 +1301,6 @@ async def test_a_fire_turn_reads_presence_for_the_occasions_room(
     assert asked == [(occasion.platform, occasion.conversation_id)]
     assert ctx.presence is not None and ctx.presence.label == "Friends"
 
-
-
-async def test_a_deferred_ambient_turn_gets_the_graph_catalogue(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """The fire path takes its tools from the
-    SAME `ToolRegistry.surface()` the tag path does, so `[llm] defer_tools`
-    means the same thing on both — hot tools plus the loader, the catalogue
-    in the prompt, one more turn for the load."""
-    from nora.agent.catalog.groups import HOT_TOOLS, LOADER_TOOL
-
-    calls: list = []
-    path = _fire_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        adapter=_FireAdapter(), runner=FakeAgentRunner([]),
-        participation_runner=FakeAgentRunner(
-            [ScriptedTurn(final_text="")], on_call=calls.append,
-        ),
-        defer_tools=True,
-        registry=ToolRegistry(engagement_graph_retrieval=object(), intention_admission=object()),
-    )
-    await path.speak(_participation())
-
-    call = calls[-1]
-    assert {t.tool_name for t in call["tools"]} == HOT_TOOLS | {
-        LOADER_TOOL,
-    }
-    assert "<tool_catalogue" in call["pre_fill"][0]["content"][0]["text"]
-    assert call["limits"]["turns"] == LIMITS["turns"] + 1
 
 
 async def test_a_fire_turn_publishes_the_heartbeat_deadline_not_the_loops(
@@ -2093,37 +1387,6 @@ async def test_a_relayed_turn_is_told_it_is_a_relay_and_a_finished_job_is_not(
     await path.speak(_job_occasion())
 
     assert seen == [True, False]
-
-
-async def test_a_shadow_held_participation_turn_stays_strict_in_a_location_room(
-    persons: Persons, doctrine_store, metrics: Metrics,
-) -> None:
-    """A held participation turn's text goes to the review channel, a room
-    other than the one `location_read` checks, so the room's trust is not lent to
-    it."""
-    seen: list[bool] = []
-
-    class _Spy(ToolRegistry):
-        def surface(self, **kw):  # type: ignore[override]
-            seen.append(kw.get("location_trusted", False))
-            return super().surface(**kw)
-
-    room = Conversation(
-        platform="signal", ids=frozenset({"conv-1"}), persons=None,
-        label="Friends", primary_id="conv-1", unit="friends", location=True,
-    )
-    policy = Policy(conversations=(room,), _by_id={("signal", "conv-1"): room})
-    path = _fire_path(
-        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        registry=_Spy(), policy=policy, adapter=_FireAdapter(),
-        runner=FakeAgentRunner([]),
-        participation_runner=FakeAgentRunner([ScriptedTurn(final_text="")]),
-        shadow_channel="review-1",
-    )
-
-    await path.speak(_participation())
-
-    assert seen == [False]
 
 
 async def test_a_proactive_act_is_withheld_when_a_required_check_fails(

@@ -182,23 +182,7 @@ _NOT_A_RAW_READER = {
 
 
 def _discovered_raw_message_readers(root: pathlib.Path | None = None) -> set[str]:
-    """Every module under `nora/` that reads `MESSAGES.c.body` with its own SQL
-    rather than through one of the record store's methods.
-
-    `_discovered_readers` below is keyed on the store's method NAMES, so a
-    module doing `sa.select(MESSAGES.c.body)` directly is invisible to it —
-    which would leave `_UNJOINED_BY_OWN_SQL` an unenforced list with nobody
-    scanning for another entry. Same shape as `_discovered_readers`, different
-    AST pattern.
-
-    Narrowed to the `body` column specifically, not `MESSAGES.c.<anything>`:
-    several modules query `ts`/`id`/`is_nora`/`conversation_id` for watermarks,
-    windows and indexes (`participation_measures.py`, `infra/sql/language.py`,
-    `infra/sql/participation_state.py`, `infra/sql/schema.py`'s own index
-    declarations) without ever handing a body to a model. `body` is the one
-    column media-join affects, so it is the one column that makes a module a
-    transcript builder in this file's sense.
-    """
+    """Find direct SQL readers of message bodies that need media joins."""
     base = root if root is not None else ROOT
     found: set[str] = set()
     for path in sorted((base / "nora").rglob("*.py")):

@@ -1,4 +1,4 @@
-"""Semantic time through the claim lifecycle and restored participation cursors."""
+"""Semantic time through the claim lifecycle."""
 
 import asyncio
 import importlib

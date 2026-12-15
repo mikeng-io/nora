@@ -315,7 +315,7 @@ async def test_a_wildcard_room_block_with_only_another_members_documents_is_no_b
 
 
 async def test_a_turn_with_no_requester_renders_no_documents_block():
-    """A participation turn names nobody, so there is no list to read for it."""
+    """A proactive turn names nobody, so there is no list to read for it."""
     store = FakeDocumentStore()
     await _make(store, "Here", by="ken")
     assert await _reader(store).read(

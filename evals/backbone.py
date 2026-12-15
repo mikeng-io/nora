@@ -401,12 +401,8 @@ def _circle_execution_problem(
                 statuses.setdefault(mode or name, []).append(value['status'])
                 if name == 'document_read' and value['status'] == 'ok':
                     document_reads.append(value)
-    if overlay.reaction:
-        expected = 'held_for_review' if overlay.reaction == 'held' else 'unavailable'
-        if statuses.get('reaction') != [expected]:
-            return 'controlled reaction was not executed exactly once with its real result'
-        if overlay.reaction == 'held' and tools.count('message_send') > 1:
-            return 'held reaction was replaced with another medium'
+    if overlay.reaction and statuses.get("reaction") != ["unavailable"]:
+        return "controlled reaction was not executed exactly once with its real result"
     if overlay.gif and statuses.get('gif_search') != ['unavailable']:
         return 'controlled GIF search unavailable result was not observed'
     if overlay.job:
@@ -887,7 +883,7 @@ class Spec:
     #: moment it names is read out of this one. NOT the deployment's live
     #: database: `python -m evals` refuses a name that is not a clone's.
     source_url: str
-    entry: str = "participation"
+    entry: str = "tag"
     overrides: dict[str, Any] | None = None
     #: Case name -> the services plan that opens the case's isolated world:
     #: `RecordedServices` for anchored draws, or a request-aware plan for the
@@ -941,10 +937,6 @@ def _deployment_config() -> str:
     return _read_deployment("config.toml")
 
 
-
-
-
-
 def _presence_facts(
     spec: Spec, md: Mapping[str, Any], *, room: tuple[str, str],
     shown: str | None, tools: tuple[str, ...],
@@ -989,24 +981,6 @@ def _read_deployment(name: str) -> str:
 #: A staged candidate whose body reached the notebook (`nora.domain.notes.
 #: CANDIDATE_CREATED`: a new note or a revision appended to one).
 _WRITTEN = "created"
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 @contextlib.asynccontextmanager
@@ -1518,16 +1492,6 @@ def nora_task(spec: Spec):
     return task
 
 
-
-
-
-
-
-
-
-
-
-
 class JourneyGrader(Evaluator):
     """The retained canonical verdict, including unresolved REVIEW judgments.
 
@@ -1563,11 +1527,7 @@ class JourneyGrader(Evaluator):
 
 
 class MeetsGrader(Evaluator):
-    """The corpus port: delegates to `evals.rebuilt.domain.Outcome.meets()`.
-
-    Rebuilds a real `Outcome` from `environment_state` rather than copying
-    `.meets()`'s eleven-vocabulary logic, so changes to it cover this grader.
-    """
+    """Reconstruct the recorded Outcome and grade it with the shared expectation rules."""
 
     def evaluate(self, data: EvaluationData) -> list[EvaluationOutput]:
         from evals.rebuilt.domain import Outcome

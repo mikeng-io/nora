@@ -145,7 +145,7 @@ class CausalProtocol:
         self.subagent_model = cfg.endpoint("subagent", cfg.llm.model)[2]
         self.turn_models = {
             cfg.endpoint(purpose, cfg.llm.model)[2]
-            for purpose in ("tag", "participation", "proactive")
+            for purpose in ("tag", "proactive")
         }
         #: The served-request census by occasion: `scenario`, `fold_unit`,
         #: `wake`, `wake-history`, `review`. Served, not inferred —

@@ -1385,7 +1385,7 @@ class StandingStore(Protocol):
 
 @runtime_checkable
 class DecisionLogStore(Protocol):
-    """Append-only ambient decisions shared by subsequent deciders."""
+    """Append-only decisions shared by subsequent deciders."""
 
     async def append(self, *, row: DecisionRow) -> None:
         """Append at turn completion so the decision reflects the actual outcome.
@@ -1403,7 +1403,7 @@ class DecisionLogStore(Protocol):
         self, *, unit: str, since_ms: int,
         writers: Sequence[str] = ..., limit: int = ...,
     ) -> Sequence[DecisionRow]:
-        """Apply the writer filter before limiting across the unit, or frequent gate
-        rows can displace every usable decision. Empty selects all writers.
+        """Apply the writer filter before limiting across the unit, so excluded rows cannot
+        displace usable decisions. Empty selects all active writers.
         Preserve recent's order and tie-break."""
         ...

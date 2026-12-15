@@ -107,7 +107,6 @@ def build_runner(cfg: Any, metrics: Any, models: Any, tier: Any)-> RunnerWiring:
 @dataclass(frozen=True)
 class RunnersWiring:
     limits: Any
-    participation_runner: Any
     proactive_runner: Any
     summons_runner: Any
 
@@ -139,17 +138,6 @@ def runners(
             metrics=metrics,
         )
 
-    # `[participation]`'s own effort, never the tag lane's — see the field's
-    # note: silence is this occasion's default, and more reasoning
-    # produces more of it.
-    participation_runner: LiveAgentRunner | None = None
-    if cfg.participation.enabled:
-        participation_runner = _auto_runner(
-            cfg.participation.reasoning_effort,
-            "[participation] reasoning_effort",
-        )
-    # Keep proactive reasoning effort independent because participation and proactive turns fail in
-    # opposite directions.
     proactive_runner = _auto_runner(
         cfg.proactive.reasoning_effort,
         "[proactive] reasoning_effort",
@@ -184,7 +172,6 @@ def runners(
     )
     return RunnersWiring(
         limits=limits,
-        participation_runner=participation_runner,
         proactive_runner=proactive_runner,
         summons_runner=summons_runner,
     )

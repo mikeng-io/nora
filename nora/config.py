@@ -52,21 +52,6 @@ def _resolve_path(value: Path, base: Path) -> Path:
     return expanded.resolve() if expanded.is_absolute() else (base / expanded).resolve()
 
 
-def _shadow_channel_shape_error(*, section: str, platform: str, channel: str) -> str | None:
-    """Check Discord's two-part ID without interpreting slashes in opaque Signal IDs."""
-    if platform != "discord":
-        return None
-    guild, sep, channel_id = channel.partition("/")
-    if sep and guild and channel_id and "/" not in channel_id:
-        return None
-    return (
-        f"[{section}] shadow_channel must be \"<guild_id>/<channel_id>\" on "
-        f"discord (the same shape policy.toml uses for a Discord room), not "
-        f"{channel!r} — a bare channel id sends to /channels//messages, which "
-        f"Discord refuses with HTTP 405"
-    )
-
-
 def _resolve_context_field(instance: BaseModel, field: str, info: ValidationInfo) -> None:
     """Resolve against the config directory despite the model being frozen."""
     base = (info.context or {}).get("base") if info.context is not None else None
@@ -263,45 +248,9 @@ class ProactiveConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    # Not [participation]'s: at none a proactive turn speaks even where silence is right.
     reasoning_effort: str = "low"
     # Reasoning counts against this turn's separate per-call output ceiling.
     max_tokens: int = Field(default=20000, gt=0)
-
-
-class ParticipationConfig(BaseModel):
-    """Configuration for the ambient fire-path entry."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
-    # DECLARED for this occasion, not inherited from `[llm]`. `none`: more reasoning yields
-    # more silent turns, and silence is this occasion's default, so extra thinking is not a
-    # virtue here; the failure to avoid is a turn that HOLDS the answer and says nothing.
-    reasoning_effort: str = "none"
-    shadow: bool = False
-    # A mirror requires a valid destination at startup. Discord uses guild_id/channel_id.
-    shadow_channel: str = ""
-    shadow_platform: str = "discord"
-
-    @model_validator(mode="after")
-    def _shadow_needs_a_channel(self) -> ParticipationConfig:
-        if self.shadow and not self.shadow_channel:
-            raise ValueError(
-                "[participation] shadow = true requires shadow_channel — the "
-                "mirror's destination channel id on shadow_platform"
-            )
-        # Shape, not just presence: a set-but-unsendable channel fails soft on
-        # every determination exactly as an unset one does, so the two are one
-        # config error and are refused in one place.
-        if self.shadow:
-            problem = _shadow_channel_shape_error(
-                section="participation", platform=self.shadow_platform,
-                channel=self.shadow_channel,
-            )
-            if problem is not None:
-                raise ValueError(problem)
-        return self
 
 
 class ReactionConfig(BaseModel):
@@ -1939,7 +1888,7 @@ class Config(BaseModel):
             raise ValueError("unknown default model provider")
         if not self.llm.provider and not self.llm.base_url:
             raise ValueError("llm requires provider or base_url")
-        purposes = {"tag", "participation", "proactive", "summons", "browse", "vision",
+        purposes = {"tag", "proactive", "summons", "browse", "vision",
                     "speech_format", "reaction", "standing", "lesson_check",
                     "dreamer", "subagent", "eval_judge"}
         for purpose, route in self.model_routes.items():
@@ -1965,13 +1914,9 @@ class Config(BaseModel):
     def reject_retired_keys(cls, data: object) -> object:
         if not isinstance(data, dict):
             return data
-        if "relevance_gate" in data:
-            raise ValueError("[relevance_gate] has been removed; remove the table")
-        participation = data.get("participation")
-        if isinstance(participation, dict):
-            for key in ("settle_seconds", "max_window_messages", "cooldown_minutes"):
-                if key in participation:
-                    raise ValueError(f"[participation] {key} has been removed; delete the key")
+        for section in ("participation", "relevance_gate"):
+            if section in data:
+                raise ValueError(f"[{section}] has been removed; remove the table")
         for section in ("notes", "culture"):
             if section in data:
                 raise ValueError(f"[{section}] has been removed; delete the section")
@@ -2073,7 +2018,6 @@ class Config(BaseModel):
     video_gen: VideoGenConfig = VideoGenConfig()
     # Optional and defaulted — see `ToolsConfig`. Empty means no MCP server is mounted.
     tools: ToolsConfig = ToolsConfig()
-    participation: ParticipationConfig = ParticipationConfig()
     proactive: ProactiveConfig = ProactiveConfig()
     reaction: ReactionConfig = ReactionConfig()
     engagement: EngagementConfig

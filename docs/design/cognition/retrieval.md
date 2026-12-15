@@ -104,7 +104,7 @@ return x1: a transcript, not an answer.
 Each occasion declares its anchors and bounds ([context](context.md)). The
 anchors follow from the pass's input ([loop](loop.md#passes)):
 
-- **called, ambient, proactive, wake**: the input, its room, its people, the
+- **called, proactive, wake**: the input, its room, its people, the
   open intentions they touch, the most recently settled ones and the entities the
   presentations need. A wake on a verdict adds the earlier verdicts of the same
   class; a wake on a pass's [leftovers](loop.md#what-a-pass-leaves) anchors

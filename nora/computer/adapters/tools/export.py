@@ -71,7 +71,7 @@ def _make_computer_export(deps):
         - nothing_found: there is no such file.
         - refused: too large, a web page, an SVG as a link, an artifact_id
           this room did not make, or nobody here asked for it.
-        - held_for_review: made, and held by review or this room's cooldown.
+        - held_for_review: made and held before delivery.
         - unavailable: the computer, or where it was going, could not be reached.
 
         Args:
@@ -633,11 +633,7 @@ async def _computer_export__deliver_chat(c):
             None,
             {
                 "status": "held_for_review",
-                "note": (
-                    "The file is ready and my part "
-                    "is DONE. A review mode or this room's cooldown held the send. Do not send it "
-                    "again."
-                ),
+                "note": "The file is ready. Delivery is on hold. Do not send it again.",
             },
         )
     return (False, None, None)

@@ -1,17 +1,6 @@
-"""A store method with no production caller is pinned here, with a reason.
-
-A green contract suite shows a verb WORKS, not that it is USED; a method only its own test calls
-passes the doer's gate. Wiring a pinned method forces its row OUT. Operator-only methods stay
-outside the daemon, their `scripts/`/`evals/` callers checked separately; the NEXT unwired one
-gets classified."""
-
-# Parsed uses on a NAME-BOUND receiver: a method needs `ast.Call`, a property also a bare load, so
-# prose or `(await conn.execute(stmt)).all()` cannot vouch. A NAMESAKE is UNCHECKED (`_AMBIGUOUS`,
-# DERIVED each run). Protocol/ABC declarations are the store's interface.
-
-# STILL NOT SEEN: a THIRD-PARTY namesake (`count`: `sa.func.count()`; `close`: a client's) reads
-# `ok`, since only classes under `nora/` are scanned; add the name to `_AMBIGUOUS` by hand. Dynamic
-# dispatch, dead callers, and a call landing on a port bound to another class are also invisible.
+"""Require a reason for each store method without a production caller.
+The census distinguishes manual recovery, deferred removal and ambiguous names.
+Calls through aliases can require a separate check against the owning adapter."""
 
 from __future__ import annotations
 

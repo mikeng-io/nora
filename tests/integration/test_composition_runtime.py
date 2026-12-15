@@ -52,12 +52,6 @@ async def test_the_dreamer_runs_on_a_model_that_can_stop(cfg):
     assert model.config["params"]["tool_choice"] == "auto"
 
 
-
-
-
-
-
-
 async def test_graph_debrief_is_wired_without_a_legacy_memory_switch(cfg):
     deps = await build_dependencies(cfg)
     try:
@@ -131,30 +125,6 @@ async def test_an_unusable_reasoning_effort_refuses_to_start(cfg):
             "standing.reasoning_effort": "",
             "llm.reasoning_effort": "hgh",
         }))
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 async def test_the_dreamer_model_is_built_with_the_dreamers_own_effort(cfg):
@@ -262,33 +232,15 @@ async def test_a_valid_inherited_effort_still_starts(cfg):
     assert deps.dreamer_runtime._models._spec.reasoning_effort == "medium"
 
 
-
-
-
-
-
-
-
-
 # --- the proactive adaptor (DEC-162) ------------------------------------
 
 
-
-
-
-
-
-
-
 async def test_the_proactive_runner_thinks_at_its_own_effort(cfg, tmp_path):
-    """The proactive act turn reasons at `[proactive] reasoning_effort`, not
-    `[participation]`'s. With participation ON, the two runners are distinct and each
-    carries its own effort; a shared runner would speak on every case where silence was
-    right at effort `none`."""
+    """The proactive poller and fire path share the configured proactive runner."""
     (tmp_path / "policy.toml").write_text(_HOME_POLICY)
     deps = await build_dependencies(override_config(cfg, {
         "heartbeat.enabled": True,
-        "participation.enabled": True, "participation.reasoning_effort": "none",
+        "compute.enabled": True,
         "proactive.reasoning_effort": "low",
     }))
     try:
@@ -296,9 +248,7 @@ async def test_the_proactive_runner_thinks_at_its_own_effort(cfg, tmp_path):
         path = deps.fire_path
         assert path is not None
         assert poller._proactive._agent.runner is path._proactive_runner
-        assert path._proactive_runner is not path._participation_runner
         assert path._proactive_runner._models._spec.reasoning_effort == "low"
-        assert path._participation_runner._models._spec.reasoning_effort == "none"
         assert path._proactive_runner._models._spec.max_tokens == cfg.proactive.max_tokens
     finally:
         await deps.background.cancel_all()
@@ -459,21 +409,11 @@ async def test_the_document_tools_reach_the_registry_only_while_documents_are_on
     assert on.engagement._tool_registry._documents is on.document_service
 
 
-async def test_the_documents_block_reaches_both_turn_paths_only_while_documents_are_on(cfg):
-    """One `DocumentsContextReader`, built only under `[documents] enabled` (the flag that
-    withholds the two tools), handed to the tag path's assembler and to the fire path.
-    Off, no room renders `<documents>`."""
+async def test_the_documents_block_reaches_the_assembler_only_while_documents_are_on(cfg):
     off = await build_dependencies(cfg)
     assert off.assembler._documents_reader is None
     on = await build_dependencies(override_config(cfg, {"documents.enabled": True}))
     assert on.assembler._documents_reader is not None
-    fire = override_config(cfg, {"documents.enabled": True, "compute.enabled": True})
-    deps = await build_dependencies(fire)
-    try:
-        assert deps.fire_path is not None
-        assert deps.fire_path._documents is deps.assembler._documents_reader
-    finally:
-        await deps.background.cancel_all()
 
 
 async def test_computer_sweeper_and_block_exist_only_while_on(cfg, monkeypatch):
@@ -523,8 +463,6 @@ def test_a_sendable_public_url_or_none_starts(origin) -> None:
     nora.documents.wire._require_a_sendable_public_url(origin)
 
 
-
-
 @pytest.mark.parametrize("missing", ["secret_env", "api_token_env"])
 async def test_otp_refuses_to_start_without_both_secrets(cfg, monkeypatch, missing):
     """DEC-287: `[otp] enabled` with the HMAC key or the API token unset
@@ -554,11 +492,6 @@ async def test_the_senders_hold_identity_toml_as_their_direct_message_allowlist(
 
     assert deps.otp is not None and deps.otp_api_token == "t"  # noqa: S105 — the fixture's token
     assert deps.registry.adapters["signal"]._sender._dm_recipients == frozenset({"+852111"})
-
-
-
-
-
 
 
 async def test_markdown_identity_reaches_the_live_tools(cfg, tmp_path):

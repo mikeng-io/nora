@@ -1,9 +1,5 @@
-"""Every sending path follows the declared delivery chain, and no undeclared caller opens another.
-
-A three-link chain, each checked because breaking one alone opens a path: `Deliverer` is the only
-caller of `adapter.send`; it is built only by `deliver.build` (its `audience` has no default);
-and `deliver.build` has only the `CALLERS`. Matching is by AST, not grep: an adapter's own
-`self._sender.send(...)` is not a caller."""
+"""Check the declared callers of delivery, including staged and controlled sends.
+A silent ingest test alone cannot rule out extra senders."""
 
 from __future__ import annotations
 

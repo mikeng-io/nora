@@ -501,10 +501,7 @@ class EngagementPipeline:
                 # partial delivery and avoid duplicate sends. No canned fallback: it would
                 # forge a partial reply. A max_tokens salvage delivers her own words.
                 salvable = (
-                    # Participation requires a grounded send. A draft alone cannot
-                    # authorize speech.
-                    request.occasion != "participation"
-                    and stop_reason == "max_tokens"
+                    stop_reason == "max_tokens"
                     and _nothing_answered(handle)
                     and final_text.strip()
                 )
@@ -534,10 +531,7 @@ class EngagementPipeline:
             # cutoff can interrupt work after a heads-up, while a deliberate silent end
             # must remain silent.
             cut_off_before_reply = (
-                # Occasion-gated like the salvage above: the participation
-                # occasion's exhaustion is silence, never the canned line.
-                request.occasion != "participation"
-                and stop_reason in deliver.BUDGET_STOP_REASONS
+                stop_reason in deliver.BUDGET_STOP_REASONS
                 and _nothing_answered(handle)
             )
             # Track the delivery path separately because successful delivery alone
@@ -568,11 +562,7 @@ class EngagementPipeline:
             # Some providers accept required tool choice but return only prose. Recover
             # a completed answer only when still owed and eligible for delivery.
             elif (
-                # Occasion-gated like both branches above: on the participation
-                # occasion a draft written outside the tool is a determination
-                # to stay silent that took the wrong exit, not words to rescue.
-                request.occasion != "participation"
-                and stop_reason == "end_turn"
+                stop_reason == "end_turn"
                 # A cancelled call carries the guard's veto text. Never deliver it as
                 # authored prose.
                 and not handle.guard.cancelled_model_call
@@ -708,9 +698,6 @@ class EngagementPipeline:
             # Record disposition on the span because aggregate counters cannot identify
             # an individual turn.
             outcome_label = _outcome_label(trace)
-            # `audience` is in the label set because a participation
-            # outcome landing here unlabelled would be indistinguishable from
-            # a tag's. This pipeline passes the literal — it IS the tag path.
             self._metrics.inc(
                 "nora_engagement_outcomes_total", outcome=outcome_label, audience="tag",
             )

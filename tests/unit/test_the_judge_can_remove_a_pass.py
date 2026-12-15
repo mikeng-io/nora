@@ -54,7 +54,7 @@ def test_a_judge_pass_does_not_rescue_a_structural_failure() -> None:
 @pytest.mark.parametrize("judged", ["", "PASS"])
 def test_an_unjudged_case_is_unaffected(judged: str) -> None:
     """Most corpora are graded structurally and must not change behaviour."""
-    assert Outcome(admitted=False, judged=judged).meets("no_go") is True
+    assert Outcome(admitted=False, judged=judged).meets("no_reply") is True
 
 
 # --- the proactive paths: wiring must not read as a verdict -----------------

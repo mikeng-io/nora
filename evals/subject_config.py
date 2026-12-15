@@ -1,10 +1,5 @@
-"""The config an eval subject composes: the DEPLOYMENT'S Nora, not a fresh install.
-
-`config.example.toml` ships almost everything off, with a different model and reasoning effort, so a
-case run against it would measure a different Nora. Generated per run, never vendored (the output
-carries real values `.gitignore` keeps out of git). `build()` is PURE, text in and text out, so a
-guard needs no real config and cannot skip into a vacuous pass.
-"""
+"""Build the eval reader from deployment settings while enforcing sandbox overrides.
+Generated configuration can contain private values and must remain untracked."""
 
 from __future__ import annotations
 
@@ -34,6 +29,8 @@ from nora.subject.config_schema import (
 )
 
 CUTOVER_REMOVED = (
+    "participation",
+    "relevance_gate",
     "honcho",
     "memory.graph",
     "memory.profile",

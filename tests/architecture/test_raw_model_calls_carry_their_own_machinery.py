@@ -1,9 +1,5 @@
-"""Every raw `chat.completions.create` carries what the SDK path gets for free.
-
-Calls that skip Strands need a timeout, a cut-off check and token usage: without them a slow call
-hangs, a truncated body reaches a JSON parser (an ERROR reported as a PASS) and cost is
-invisible. Call sites are DISCOVERED, then checked for their required facets or exempted with a
-reason."""
+"""Discover raw model calls and check their retry, timeout, truncation and telemetry handling.
+Clients outside the agent loop must supply those controls themselves."""
 
 from __future__ import annotations
 
@@ -237,11 +233,7 @@ def _uses_asyncio_timeout(node: ast.AST) -> bool:
     "rel", sorted(r for r, facets in REQUIRED.items() if "timeout" in facets),
 )
 def test_a_raw_call_bounds_itself(rel: str) -> None:
-    """A bound on the call path.
-
-    The bare `AsyncOpenAI` default is 600s x retries. On the gate that runs
-    while the conversation's slot is HELD, so an unbounded one is not a slow
-    background job — it is a room that stops answering."""
+    """An unbounded model call can block other work in the same room."""
     for fn in _enclosing_functions_with_raw_calls()[rel]:
         assert _on_the_call_path(rel, fn, "wait_for"), (
             f"{rel}::{fn.name} calls the model with no bound on its path"
@@ -252,9 +244,8 @@ def test_a_raw_call_bounds_itself(rel: str) -> None:
     "rel", sorted(r for r, facets in REQUIRED.items() if "finish_reason" in facets),
 )
 def test_a_raw_call_reads_finish_reason(rel: str) -> None:
-    """A raw completion does not raise on a cut-off: `finish_reason="length"` can leave valid but
-    incomplete JSON that a parser accepts. A presence check only; a per-client unit test pins the
-    value."""
+    """A truncated body can still parse as JSON. Confirm the client checks the finish reason.
+    Each client must separately test that the value comes from the provider."""
     for fn in _enclosing_functions_with_raw_calls()[rel]:
         assert _on_the_call_path(rel, fn, "finish_reason"), (
             f"{rel}::{fn.name} never reads `finish_reason`, so a truncated "

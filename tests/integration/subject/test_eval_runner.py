@@ -5,13 +5,11 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-import tomllib
 from datetime import UTC, datetime
 from html import unescape
 from zoneinfo import ZoneInfo
 
 import pytest
-import tomli_w
 import yaml
 from aiohttp import web
 from sqlalchemy import event
@@ -117,21 +115,17 @@ async def test_each_case_is_rolled_up_from_a_message_that_entered_through_the_fr
     assert [len(trial.projections) for trial in trials] == [len(row.stimuli) for row in cases]
 
 
-async def test_direct_runner_pins_both_features_off_before_driving(
+async def test_unknown_features_are_refused_and_untagged_messages_stay_silent(
     clean_pg_url, pg_template, tmp_path, example_config_path,
 ):
-    config = tomllib.loads(example_config_path.read_text())
-    config["participation"]["enabled"] = True
-    example_config_path.write_text(tomli_w.dumps(config))
     model = GeneratedModel()
     run = runner(clean_pg_url, pg_template, model, tmp_path, config=example_config_path)
     ask = (say("ask", mention=False),)
     expected = (check("ask", "outcome", **{"is": "silent:no_trigger"}),)
     with evidence_run(tmp_path) as evidence:
-        for feature in ("participation",):
-            refused = await run.run(case(ask, expected, name=feature, requires=(feature,)))
-            assert (refused.verdict, refused.error) == (
-                ERROR, "EvidenceError: case requires an unknown or unavailable feature")
+        refused = await run.run(case(ask, expected, name="unknown", requires=("unknown",)))
+        assert (refused.verdict, refused.error) == (
+            ERROR, "EvidenceError: case requires an unknown or unavailable feature")
         silent = await run.run(case(ask, expected, name="untagged"))
         admitted = [row for row in read_events(evidence.path) if row["kind"] == "stimulus.admitted"]
     assert silent.verdict == PASS, silent

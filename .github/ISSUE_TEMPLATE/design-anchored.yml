@@ -16,11 +16,10 @@ body:
       description: Which subsystem? Recorded in the body and mapped to existing area labels.
       options:
         - agent (tag turn / tools / agent loop)
-        - participation (ambient / proactive / decision log)
+        - proactive (due intentions / decision log)
         - notes (write / retire / merge)
         - doctrine (voice / conduct / silence / constraints / version pins)
         - cognition (adaptors / schedules / prompts)
-        - relevance-gate
         - discord (channels / voice / mentions / portal)
         - signal / whatsapp (platforms, signal-cli, bridges)
         - media (describe / image-gen / STT-TTS / custody)

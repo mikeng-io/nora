@@ -164,11 +164,7 @@ async def _drive(
     )
     tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
                           budget=budgets["clock_read"]))
-    # THROUGH `invoke.run`, not straight into `LiveAgentRunner`. The stage is
-    # what owns the `await watch.flush()` on the tag and participation paths,
-    # so driving the runner directly would leave the one line that turns a
-    # counted turn into a STORED one untested — and the row is the half a
-    # Prometheus counter cannot give.
+    # The invocation stage flushes the watch and makes the counter durable.
     await invoke.run(
         runner=LiveAgentRunner(models=FixedModelSource(model), retry=RETRY),
         doctrine=_doctrine(), tools=[tool], pre_fill=[],
@@ -414,20 +410,13 @@ def test_every_audience_deliver_build_can_be_given_reaches_the_row():
         assert handle.reasoning_watch._path == audience
 
 
-def test_the_participation_occasion_labels_its_rows_participation():
-    """`path` is `audience`, not a literal.
-
-    The two senders already declare which loop they are, and the label is
-    required with no default there for the reason a second spelling of the same
-    fact would undo — a row labelled `tag` from the participation occasion
-    cannot be read beside `nora_silent_failures_total{audience="participation"}`,
-    and "which path" is one of the questions the row answers.
-    """
+def test_the_proactive_occasion_labels_its_rows_proactive():
+    """Reasoning records must distinguish proactive turns from tags."""
     tag = _handle(audience="tag", store=None)
-    participation = _handle(audience="participation", store=None)
+    proactive = _handle(audience="proactive", store=None)
     assert tag.reasoning_watch._path == "tag"
-    assert participation.reasoning_watch._path == "participation", (
-        "the participation occasion's rows are labelled `tag` — the path column "
+    assert proactive.reasoning_watch._path == "proactive", (
+        "the proactive occasion's rows are labelled `tag` — the path column "
         "no longer distinguishes the two loops"
     )
 

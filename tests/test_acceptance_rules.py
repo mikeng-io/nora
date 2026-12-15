@@ -287,11 +287,6 @@ RULE_TESTS = {
     # The gate is guild-scoped because a server's voice channels are not a list
     # anyone can keep true. The named test is the full matrix.
     "R-96": "test_the_join_decision_matrix",
-    # R-97: a turn nobody asked for does not take the floor to report an absence.
-    # The named test is the five silence twins driven with the trajectory the
-    # live suite measures; four of them false-speak if either production line is
-    # reverted.
-    "R-97": "test_the_five_silence_twins_stay_silent",
     # R-98: a story is read only for a Tier 0 person. The named test asserts on
     # the fake bridge's OWN request log that no story request was sent for a
     # person in no room, beside a positive control showing the same person's

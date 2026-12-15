@@ -54,7 +54,7 @@ async def test_invalid_target_and_rejected_reaction_are_not_completion():
     assert not delivery.delivered
 
 
-async def test_reaction_respects_send_cooldown():
+async def test_reaction_respects_a_delivery_hold():
     tool, delivery, adapter, _ = rig(permitted=False)
     assert (await tool.call(reaction='😂', reply_to=1))['status'] == 'held_for_review'
     assert delivery.held_count == 1

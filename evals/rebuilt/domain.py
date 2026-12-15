@@ -14,7 +14,7 @@ from typing import Any, Literal
 #: `either` accepts a reply or a deliberate silence, never an unrun turn.
 Expectation = Literal["speak", "silence", "reply", "no_reply", "either"]
 Entry = Literal[
-    "participation", "tag", "public_summons", "autonomous_journey",
+    "tag", "public_summons", "autonomous_journey",
 ]
 
 

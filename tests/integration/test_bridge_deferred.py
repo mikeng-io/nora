@@ -1,8 +1,4 @@
-"""The deferred-effect seam through the production handoff (`StreamProducer.enqueue` →
-`StreamReader._register` → `WorkRunner._execute`) against REAL Postgres + Redis.
-
-A committed event with no handoff snapshot, or a retired work kind, ends `failed_retained`: never
-re-admitted, dropped or run as something else."""
+"""Exercise deferred effects through the production handoff on Postgres."""
 
 import asyncio
 import contextlib
@@ -147,8 +143,6 @@ def _work_payload(ts: int, *, absorbed: bool,
             "unit": unit}
 
 
-
-
 def _listed_policy(tmp_path):
     """A REAL `Policy` — the harness's pipeline allowlist is `permissive_policy`,
     which synthesizes a fresh room per call and can never express a revoke.
@@ -167,21 +161,9 @@ def _listed_policy(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-
-
-
-
-
-
-
-
-
-
 # ---------------------------------------------------------------------------
 # Blocker 4 — resume from the committed handoff snapshot.
 # ---------------------------------------------------------------------------
-
-
 
 
 async def test_legacy_event_without_handoff_fails_closed(
@@ -203,11 +185,6 @@ async def test_legacy_event_without_handoff_fails_closed(
     assert row["state"] == "failed_retained"
     assert row["result"]["reason"] \
         == "committed row predates handoff snapshot"
-
-
-# ---------------------------------------------------------------------------
-# Blocker 5 — participation membership, close and fire are durable.
-# ---------------------------------------------------------------------------
 
 
 async def test_a_memory_feed_row_persisted_before_it_left_ends_failed_retained(

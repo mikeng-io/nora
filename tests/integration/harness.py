@@ -29,7 +29,6 @@ from typing import Any
 
 from nora.access import IdentityAccess
 from nora.app.dispatch import Dispatcher
-from nora.app.fire import FirePath
 from nora.app.runtime import BackgroundTasks
 from nora.config import Config
 from nora.doctrine.loader import DoctrineStore
@@ -181,8 +180,6 @@ class Harness:
     _tmp_path: Path
     _identity_toml: str
     _register: Callable[[Harness], None] | None = None
-    # Tests supply `participation_script` to drive the composed fire path directly.
-    fire_path: FirePath | None = None
 
     async def aclose(self) -> None:
         try:
@@ -305,14 +302,11 @@ async def build_handler(
     register: Callable[[Harness], None] | None = None,
     roster: RosterSource | None = None,
     tool_registry=None,
-    participation_script=None,
-    participation_rooms: tuple[str, ...] = ("g1",),
     room_commands=None,
 ) -> Harness:
-    """Assemble real pipelines wired to a tmp db, a tmp COPY of the real doctrine dir and fakes.
-
-    `register`, if given, gets each finished `Harness` for teardown. `script` is a fake runner or
-    `ScriptedTurn`s; `None` becomes an empty fake, so `LiveAgentRunner` is unreachable."""
+    """Build real pipelines with a temporary database, copied doctrine and a scripted runner.
+    Register replacements on restart so teardown closes every harness.
+    Tools remain inert unless the caller provides their dependencies."""
     identity_toml = identity_toml or _DEFAULT_IDENTITY_TOML
     persons_path = tmp_path / "identity.toml"
     persons_path.write_text(identity_toml)
@@ -336,13 +330,7 @@ async def build_handler(
         + "".join(
             f'[[conversations]]\nplatform = "signal"\nid = "{cid}"\n'
             f'label = "{cid}"\npersons = "*"\nunit = "room-{cid}"\n'
-            + (
-                # The participation occasion's room opt-in: only present
-                # when the scenario wired a participation runner at all.
-                "ambient = true\n"
-                if participation_script is not None and cid in participation_rooms
-                else ""
-            )
+            + ("ambient = true\n" if cid == "g1" else "")
             for cid in ("g1", "g2", "a", "A", "b", "B")
         )
     )
@@ -434,16 +422,7 @@ async def build_handler(
         doctrine_store.get(applies_to="tag")     # warm the last-good cache before corrupting
         (doctrine_copy_dir / "core" / "constraints.md").write_text("not valid doctrine content\n")
 
-    # The offline pipeline composes the fire path with this runner, using the
-    # same wiring as the eval harness.
-    participation_runner = None
-    if participation_script is not None:
-        participation_runner = (
-            participation_script
-            if isinstance(participation_script, FakeAgentRunner)
-            else FakeAgentRunner(participation_script, on_call=calls.append)
-        )
-    dispatcher, engagement, background, fire_path = build_offline_pipeline(
+    dispatcher, engagement, background = build_offline_pipeline(
         cfg, adapter=adapter, audit=store,
         access=IdentityAccess.for_files(persons, permissive_policy()),
         doctrine_store=doctrine_store, runner=runner, metrics=metrics,
@@ -451,7 +430,6 @@ async def build_handler(
         roster_source=roster,
         tool_registry=tool_registry,
         tag_trace_store=tag_trace_store,
-        participation_runner=participation_runner,
         # The typed platform-observation Record — the SAME `SqlObservationStore`
         # `build_dependencies` always builds, over this harness's one engine, so
         # a scenario that appends typed source evidence sees it where production
@@ -475,7 +453,6 @@ async def build_handler(
         _tmp_path=tmp_path,
         _identity_toml=identity_toml,
         _register=register,
-        fire_path=fire_path,
     )
     if register is not None:
         register(harness)
