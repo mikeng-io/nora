@@ -1,10 +1,9 @@
 """`escape` may be switched off only where the destination is not a prompt.
 
 `render_rows` escapes every accessor's output because its lines sit inside an XML block; one caller
-posts the shadow mirror to an operator's Discord review channel, where escaping is damage (`&amp;`, dead
-URLs). So the `markup=False` switch must be bounded: the scan finds, never lists, who turns it off. It
-turns off only XML legality: `one_line` and `speaker_label`'s delimiter strip run under both settings.
-"""
+posts the shadow mirror to an operator's Discord review channel, where escaping is damage (`&amp;`).
+So `markup=False` must be bounded: the scan finds, never lists, who turns it off. It turns off only
+XML legality: `one_line` and `speaker_label`'s delimiter strip run under both settings."""
 
 from __future__ import annotations
 

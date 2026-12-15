@@ -13,8 +13,8 @@ writer of that marker, at the trust level of the skill file: nothing a message r
 # unreachable index answers False/None, a failed ingest, never a quiet success. Idempotent.
 
 # Run on the deploy host AFTER the image carrying the skill is up (the handle is read from the
-# container's copy of `nora/skills`): `docker cp` this script and assets/nora-canonical-self.png
-# into `nora`, then run it via scripts/secret_delivery.py with `--compose-exec -T nora uv run --no-sync python`.
+# container's `nora/skills`): `docker cp` the script and assets/nora-canonical-self.png into `nora`,
+# then run it via scripts/secret_delivery.py `--compose-exec -T nora uv run --no-sync python`.
 
 # Config, media key and blob backend are read as the daemon reads them (`/app/config.toml` plus the
 # container environment), via the daemon's own blob builder, so bytes land where the resolver looks.

@@ -248,9 +248,9 @@ def _discovered_readers(root: pathlib.Path | None = None) -> dict[str, set[str]]
     return found
 
 
-#: Every module that reads transcript rows and renders them for a model, with the read that makes it one;
-#: DERIVED-CHECKED to equal the discovered set minus `_NOT_A_BUILDER`. The `path=` label each must pass is
-#: guarded nowhere else: a copy-pasted `path="tag"` would merge two histograms whose buckets differ by 100x.
+#: Every module that reads transcript rows for a model, with the read that makes it one;
+#: DERIVED-CHECKED to equal the discovered set minus `_NOT_A_BUILDER`. Its `path=` label is guarded
+#: nowhere else: a copy-pasted `path="tag"` would merge histograms whose buckets differ 100x.
 PATHS = {
     "nora/engagement/context.py": "tag",
     "nora/app/fire.py": "fire",
@@ -565,7 +565,7 @@ def test_each_builder_labels_its_own_path(rel: str, path: str) -> None:
     """One `path=` per site, and each its own.
 
     The two cost histograms are labelled BY path, so a copy-pasted label would collapse a tag window
-    (a few blobs under a reply's latency) and a thousand-row backfill into one series nobody can see."""
+    (a few blobs) and a thousand-row backfill into one series nobody can see."""
     tree = ast.parse(_source(rel))
     passed = {
         kw.value.value

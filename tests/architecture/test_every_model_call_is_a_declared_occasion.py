@@ -1,9 +1,9 @@
 """Every place Nora sends a prompt to a model is a declared context-assembly occasion, by DISCOVERY.
 
-No list of known violations: a module that builds a prompt must declare a non-empty `_BLOCKS` and call
-`assemble(...)`, or be a MECHANISM, RUNNER or EXEMPT occasion with a reason. The net reads source per
-module, so a call via an imported helper, hand-built text inside a RUNNER, Honcho's `chat`, image
-generation and a dead `_BLOCKS` are left to a person or a purpose-built test.
+No list of known violations: a module that builds a prompt must declare a non-empty `_BLOCKS` and
+call `assemble(...)`, or be a MECHANISM, RUNNER or EXEMPT occasion with a reason. The net reads
+source per module, so a call via an imported helper, hand-built text inside a RUNNER, Honcho's
+`chat`, image generation and a dead `_BLOCKS` are left to a person or a purpose-built test.
 """
 
 from __future__ import annotations
@@ -16,9 +16,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 PKG = ROOT / "nora"
 
-#: Model doors outside `nora/` held to the same rule, one file each: a file joins when its prompt is
-#: declared (a `_BLOCKS` walked by `assemble`, or a MECHANISM, RUNNER or EXEMPT entry). A list of what IS
-#: held to the rule, never of what may ignore it; each addition lets its renderers justify block types.
+#: Model doors outside `nora/` held to the same rule: a file joins when its prompt is declared
+#: (`_BLOCKS` walked by `assemble`, or a MECHANISM, RUNNER or EXEMPT entry). A list of what IS held
+#: to the rule, never of what may ignore it; each addition lets its renderers justify block types.
 EXTRA_MODEL_DOORS = (
     ROOT / "scripts" / "memory_graph_spike.py",
     ROOT / "evals" / "judge.py",

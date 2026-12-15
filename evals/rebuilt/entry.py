@@ -115,11 +115,10 @@ def silently_failed(counted: float, *, said: tuple[str, ...]) -> bool:
 
 
 async def tag(subject: Subject, case: Case, *, now_ms: int) -> Outcome:
-    """`Dispatcher.on_message`, the deployment's own inbound path: every production guard is present.
+    """`Dispatcher.on_message`, the deployment's inbound path: every production guard is present.
 
-    The turn is SPAWNED, not awaited, so `settle()` waits; one that never settles is an
-    ERROR, never a silence.
-    """
+    The turn is SPAWNED, not awaited, so `settle()` waits; one that never settles is an ERROR,
+    never a silence."""
     # The case's input VERBATIM. Nothing is prepended and no trigger is
     # inserted: whether the message engages her is exactly the deployment's
     # decision, made by `nora/tag.py` inside ingest, and it is the whole subject

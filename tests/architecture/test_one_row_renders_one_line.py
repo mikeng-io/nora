@@ -1,10 +1,9 @@
 """Every renderer that puts a row on a LINE collapses that row to one line.
 
-`one_line` is applied by each renderer joining rows with `"\\n"` as `<something>: <body>` (prefill, debrief
-fold, note curator, note-candidate index, standing listing, shadow mirror): a body that keeps a newline
-can forge a further line, and `escape` is blind to the line axis. The property is that no renderer is
-FORGOTTEN, so this is a STATIC read: renderers are DISCOVERED and each is collapsed or exempted with a sentence.
-"""
+`one_line` is applied by each renderer joining rows with `"\\n"` as `<something>: <body>` (prefill,
+fold, curator, index, listing, mirror): a body that keeps a newline can forge a further line, and
+`escape` is blind to the line axis. The property is that no renderer is FORGOTTEN, so this is a
+STATIC read: renderers are DISCOVERED and each is collapsed or exempted with a sentence."""
 
 from __future__ import annotations
 

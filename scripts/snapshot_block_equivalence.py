@@ -4,16 +4,16 @@ compared block is byte-identical, at least one was compared, and none is `status
 """
 
 # Run ON the deploy host from a worktree at the source's migration head, against the eval clone
-# (never production) taken AFTER the turn. Save the SECOND user message of the turn's agent GENERATION
-# (clock line, then blocks) from Langfuse to /tmp/turn-prefill.txt: room speech, never in the repo.
+# (never production) taken AFTER the turn. Save the turn's SECOND user message (clock line, blocks)
+# from Langfuse to /tmp/turn-prefill.txt: room speech, never in the repo.
 
 # Find the tagging row's `messages.id` in the clone, and record the external services the
 # subject and render touch into a recorded-services document (`nora.subject.recorded_services`,
 # `bindings` and `services`: every resolved `base_url` bound to a finite sequence of responses).
 
-# Pass the flags the live `config.toml` had for the three tiers a tag reads (`notes`, `standing`,
-# `culture`): `uv run python scripts/snapshot_block_equivalence.py --source "$EVAL_SOURCE_URL"
-# --at <ISO time> --message-id N --prefill FILE --services FILE --workdir DIR --set notes.enabled=true ...`
+# Pass the live `config.toml` flags for the three tiers a tag reads (`notes`, `standing`,
+# `culture`): `uv run python scripts/snapshot_block_equivalence.py --source "$EVAL_SOURCE_URL" --at
+# <ISO time> --message-id N --prefill FILE --services FILE --workdir DIR --set notes.enabled=true`
 
 # `--at` is the turn's SYSTEM time, which is what the snapshot is taken at; the subject's clock
 # is the tagging row's own `ts`. Config, policy and identity load as recorded at `--at`: an

@@ -369,16 +369,15 @@ def save_text(item: dict) -> None:
 
 
 def contents_path(repository: str, path: str, ref: str) -> str:
-    """The contents request for `path` at `ref`, with the path quoted so it stays one segment run."""
+    """The contents request for `path` at `ref`, with the path quoted to stay one segment run."""
     return f"/repos/{repository}/contents/{quote(path, safe='/')}?ref={quote(ref, safe='')}"
 
 
 def requires_cross_vendor_review(github, repository: str, number: int, head_sha: str) -> bool:
-    """True when the PR changes `evals/rubrics.yaml`, a version-one eval corpus or any other
-    path under `evals/corpora/` than a `[a-z0-9_]+.yaml` file; a removed file is a retirement.
+    """True when the PR changes `evals/rubrics.yaml`, a version-one eval corpus or any other path
+    under `evals/corpora/` than a `[a-z0-9_]+.yaml` file; a removed file is a retirement.
 
-    The head is never on disk, so a corpus's version is read at the head SHA; a failed read fails the check.
-    """
+    The head is not on disk, so a corpus's version is read at the head SHA; a failed read fails."""
     page = 1
     while page <= 30:
         files = github("GET", f"/repos/{repository}/pulls/{number}/files?per_page=100&page={page}")

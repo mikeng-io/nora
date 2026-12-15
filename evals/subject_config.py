@@ -1,9 +1,9 @@
 """The config an eval subject composes: the DEPLOYMENT'S Nora, not a fresh install.
 
-`config.example.toml` ships almost everything off, with a different model and reasoning
-effort, so a case run against it would measure a different Nora. Generated per run,
-never vendored (the output carries real values `.gitignore` keeps out of git).
-`build()` is PURE, text in and text out, so a guard needs no real config and cannot skip into a vacuous pass.
+`config.example.toml` ships almost everything off, with a different model and reasoning effort, so a
+case run against it would measure a different Nora. Generated per run, never vendored (the output
+carries real values `.gitignore` keeps out of git). `build()` is PURE, text in and text out, so a
+guard needs no real config and cannot skip into a vacuous pass.
 """
 
 from __future__ import annotations

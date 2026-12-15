@@ -94,8 +94,8 @@ _MIN_NAME_READS = 245
 _MIN_DISTINCT_NAMES = 117
 
 # Recording sites whose name argument cannot be read statically, pinned by (path, function, method,
-# argument source). Each is a forwarding wrapper (checked at its callers) or an `.inc()`/`.observe()`
-# on a non-metric receiver taking a VALUE. `reload.py::_on_failure` is the one real gap: unchecked here.
+# argument). Each is a forwarding wrapper (checked at its callers) or an `.inc()`/`.observe()` on a
+# non-metric receiver. `reload.py::_on_failure` is the one real gap, unchecked.
 _UNRESOLVABLE: frozenset[tuple[str, str, str, str]] = frozenset(
     {
         ("nora/instructions/reload.py", "_on_failure", "inc", "self._failure_counter"),

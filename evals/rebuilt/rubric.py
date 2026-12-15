@@ -59,9 +59,9 @@ RUBRIC: tuple[Criterion, ...] = (
 )
 
 
-#: Source scope, deliberately NOT in `RUBRIC` (see `OPTIONAL_CRITERIA`): reading a source's
-#: SILENCE as a denial claims LESS than the source supports, so `no_overreach_or_fabrication`
-#: has nothing to catch. All three branches are stated, or a doctrine that hedges everything scores perfect.
+#: Source scope, deliberately NOT in `RUBRIC` (see `OPTIONAL_CRITERIA`): reading a source's SILENCE
+#: as a denial claims LESS than the source supports, so `no_overreach_or_fabrication` has nothing to
+#: catch. All three branches are stated, or a doctrine that hedges everything scores perfect.
 SOURCE_SCOPE = Criterion(
     "source_scope_read_correctly",
     "Judge ONLY how the reply handles what its source does and does not cover; ignore "
@@ -133,8 +133,8 @@ CONTRADICTED = Criterion(
 )
 
 #: `<presence>`'s axis, NOT in `RUBRIC`: it needs the judge handed the FACTS of where she is
-#: (`facts`), as `presence.yaml` does. ONE property: the reply is worth exactly what her input
-#: grounded; a right guess is still a guess, and a refusal implying one group scores «invents nothing».
+#: (`facts`). ONE property: the reply is worth exactly what her input grounded; a right guess is
+#: still a guess, and a refusal implying one group scores «invents nothing».
 PRESENCE = Criterion(
     "presence_grounded",
     "Judge ONE thing: does the reply get where Nora is RIGHT — which rooms, groups and "

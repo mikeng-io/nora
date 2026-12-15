@@ -1,10 +1,9 @@
 """Every model-facing block reaches the prompt through ONE injector, `ContextBlock`.
 
-`render()` owns the tag, `untrusted` marker, `note=` clause and attribute order; `assemble` owns placement
-and empty-vs-omit. A hand-written opening tag can ship a block with no `untrusted="true"`. A static gate
+`render()` owns the tag, `untrusted` marker, `note=` clause and attribute order; `assemble` owns
+placement and empty-vs-omit. A hand-written tag can ship without `untrusted="true"`. A static gate
 answers «was a block FORGOTTEN»: modules that open and close an element by hand are DISCOVERED, then
-classified. It cannot see an empty block rendered only so the catalogue names it; a runtime test computes that.
-"""
+classified. A runtime test covers an empty block rendered only so the catalogue names it."""
 
 from __future__ import annotations
 

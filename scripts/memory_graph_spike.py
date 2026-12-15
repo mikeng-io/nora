@@ -658,9 +658,8 @@ async def index_replay_sandbox(
 ) -> SandboxIndex:
     """Build the derived substrate a recorded-wake replay needs.
 
-    `sandbox_as_of` restores no derived row (`nora.infra.sql.history.NOT_RESTORED`), so the graph
-    read tools get `graph_search` built as a graph-surface eval draw builds it, with vectors adopted, not generated.
-    """
+    `sandbox_as_of` restores no derived row (`NOT_RESTORED`), so `graph_search` is built as a
+    graph-surface eval draw builds it, vectors adopted not generated."""
     index = subject.cfg.memory.index
     if index.embed:
         await check_served_model(index.embedder_url, index.embedder_model)

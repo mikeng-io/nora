@@ -1,9 +1,8 @@
 """No live writer projects the legacy memory index.
 
-The projector stays while the legacy tables do (replay, recovery, and deletion custody still use it);
-what left is the production write-through. The scan resolves imports (aliases, local imports, qualified
-calls), not words; its positive controls prove the scanner and also that only `memory_index.py` writes the tables.
-"""
+The projector stays while the legacy tables do (replay, recovery and deletion custody use it); what
+left is the production write-through. The scan resolves imports (aliases, local, qualified), not
+words; its positive controls prove the scanner and that only `memory_index.py` writes the tables."""
 
 from __future__ import annotations
 
@@ -208,7 +207,7 @@ def _scan(tree: ast.Module) -> list[tuple[str, str, bool]]:
 
 def _writes() -> list[tuple[str, str, str, bool]]:
     """Every write under `_SCAN_ROOTS`: (path, enclosing function, table, projects?)."""
-    # Operator scripts open the deployment database, so a direct write from one reaches the same tables.
+    # Operator scripts open the deployment database, so a direct write reaches the same tables.
     out: list[tuple[str, str, str, bool]] = []
     for root in _SCAN_ROOTS:
         for path in sorted((ROOT / root).rglob("*.py")):
