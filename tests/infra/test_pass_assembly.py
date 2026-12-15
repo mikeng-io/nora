@@ -276,9 +276,14 @@ def _room_list(scenario: Scenario, *, assembler: PassAssembler | None = None, st
 async def test_called_room_list_omits_forgotten_message_activity(
     scenario, clean_pg_url, pg_template, mode,
 ):
-    await scenario.item("retained-local-activity", person=OTHER)
-    await scenario.item("forgotten-room-activity", at=AT + timedelta(minutes=45))
-    await scenario.item("retained-other-activity", room=OTHER_ROOM, person=OTHER)
+    # Activity must have been both sent and recorded before the turn's clock.
+    later = AT + timedelta(minutes=45)
+    await scenario.item("retained-local-activity", person=OTHER, created_at=AT.isoformat())
+    await scenario.item("forgotten-room-activity", at=later, created_at=later.isoformat())
+    await scenario.item("retained-other-activity", room=OTHER_ROOM, person=OTHER,
+                        created_at=AT.isoformat())
+    await scenario.item("late-arrival", created_at=(NOW + timedelta(minutes=1)).isoformat(),
+                        person=OTHER)
     cut = await scenario.now()
     count = f"messages_last_{ROOM_ACTIVITY_WINDOW_HOURS}h"
     speakers = f"speakers_last_{ROOM_ACTIVITY_WINDOW_HOURS}h"

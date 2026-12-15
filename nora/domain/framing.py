@@ -314,13 +314,15 @@ class ClockLine:
     """
 
     stated: str
-
-    @staticmethod
-    def observation(revision: int, read_at: str) -> str:
-        return f" Computer observation {_put(revision)}, machine state read at {_put(read_at)}."
+    revision: int | None = None
+    read_at: str = "unavailable"
 
     def render(self) -> str:
-        return f"Right now it is {_put(self.stated, 'system')}.\n"
+        line = f"Right now it is {_put(self.stated, 'system')}."
+        if self.revision is not None:
+            line += (f" Computer observation {_put(self.revision)}, "
+                     f"machine state read at {_put(self.read_at)}.")
+        return line + "\n"
 
 
 # ---- the Instagram summons' head ---------------------------------------------

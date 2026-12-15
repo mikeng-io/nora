@@ -18,6 +18,7 @@ from ..domain.blocks import (
     restamp,
     speaker_name,
 )
+from ..domain.computer_context import ComputerView
 from ..domain.external_files import render_file_links
 from ..domain.framing import (
     CLOSING_LINE,
@@ -44,10 +45,14 @@ def _message(role: str, text: str) -> dict:
     return {"role": role, "content": [{"text": text}]}
 
 
-def _now_line(now: datetime | None) -> str:
+def _now_line(now: datetime | None, view: ComputerView | None = None) -> str:
     """Supply local time every turn so relative dates need no optional tool call."""
     if now is None:
         now = local_now()
+    if view and view.instance:
+        read_at = (view.state_at.astimezone(now.tzinfo).isoformat(timespec="seconds")
+                   if view.state_at else "unavailable")
+        return ClockLine(state_time(now), view.revision, read_at).render()
     return ClockLine(state_time(now)).render()
 
 
@@ -262,12 +267,7 @@ def engagement_floor(
     now: datetime, catalogue: str, proactive_event: bool = False, due: bool = False,
 ) -> tuple[ContextBlock, ...]:
     """The declared room context for engagement passes."""
-    clock = _now_line(now).strip()
-    if not proactive_event and ctx.computer and ctx.computer.instance:
-        view = ctx.computer
-        read_at = (view.state_at.astimezone(now.tzinfo).isoformat(timespec="seconds")
-                   if view.state_at else "unavailable")
-        clock += ClockLine.observation(view.revision, read_at)
+    clock = _now_line(now, None if proactive_event else ctx.computer).strip()
     blocks = (
         render_tool_catalogue(catalogue) if catalogue else None,
         _room_members_block(ctx),
