@@ -252,18 +252,21 @@ def restore_inputs(argv: Sequence[str]) -> dict[str, str]:
     return inputs
 
 
-def is_repo_corpus(path: Path, root: Path) -> bool:
-    """True when a corpus file lives inside the checkout and is tracked by git."""
+def matches_repo_blob(path: Path, root: Path, commit: str, digest: str) -> bool:
+    """True when captured bytes match the tracked blob at commit in root."""
     resolved_root = root.resolve()
     resolved_path = path.resolve()
     if not resolved_path.is_relative_to(resolved_root):
         return False
-    rel = resolved_path.relative_to(resolved_root)
-    result = subprocess.run(  # noqa: S603
-        ["git", "-C", str(resolved_root), "ls-files", "--error-unmatch", "--", str(rel)],  # noqa: S607
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
-    )
-    return result.returncode == 0
+    rel = resolved_path.relative_to(resolved_root).as_posix()
+    try:
+        result = subprocess.run(  # noqa: S603
+            ["git", "-C", str(resolved_root), "cat-file", "blob", f"{commit}:{rel}"],  # noqa: S607
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+        )
+    except OSError:
+        return False
+    return result.returncode == 0 and hashlib.sha256(result.stdout).hexdigest() == digest
 
 
 def discover_corpus_files(
@@ -315,6 +318,7 @@ def _selection(
     exclude: Sequence[str] = (),
     *,
     root: Path = REPO,
+    subject_sha: str,
 ) -> tuple[list[PlannedCorpus], int]:
     corpora = [corpus for corpus, _, _ in discovered.values()]
     suites = load_suites()
@@ -333,7 +337,7 @@ def _selection(
         if cases:
             k = corpus.defaults.k
             _, path, digest = discovered[corpus.corpus]
-            file_sha = None if is_repo_corpus(path, root) else digest
+            file_sha = None if matches_repo_blob(path, root, subject_sha, digest) else digest
             planned.append(PlannedCorpus(corpus=corpus.corpus, k=k, bind=corpus.defaults.bind,
                                          cases=sorted(map(case_version, cases)), sha256=file_sha))
             estimate += k * sum(sum(stimulus.message is not None or stimulus.advance is not None
@@ -378,7 +382,8 @@ def plan_main(
             raise ValueError("--live requires an explicit --max-requests")
         sha = clean_head(root)
         planned, estimate = _selection(
-            args.selector, discover_corpus_files(args.corpora), args.exclude, root=root,
+            args.selector, discover_corpus_files(args.corpora), args.exclude,
+            root=root, subject_sha=sha,
         )
         lock = load_lock(lock_path) if lock_path is not None else load_lock()
         cfg = read_eval_model_config(args.config, lock.subject_model)

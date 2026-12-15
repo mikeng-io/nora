@@ -253,5 +253,87 @@ def test_repo_tracked_corpus_omits_sha256_and_refuses_external_substitution(
         offline=spoof_offline,
     )
     assert rc == 2
-    assert "outside the repo without a plan digest" in capsys.readouterr().err
+    assert "does not match approved commit blob" in capsys.readouterr().err
+    assert model.requests == [] and not list(inputs.evidence.glob("run-*"))
+
+
+def test_exempt_repo_corpus_captured_bytes_mismatch_commit_blob_is_refused(
+    tmp_path: Path, inputs_for, monkeypatch, capsys,
+) -> None:
+    import hashlib
+    import json
+    import subprocess
+
+    from evals.approvals import append_approval
+    from tests.integration.subject.eval_runner_support import GeneratedModel
+
+    inputs = inputs_for(declared_case("unused"))
+    source = "postgresql+asyncpg://u:p@127.0.0.1:1/src"
+    cut = SourceCut(source="src", alembic_head="head", watermark_ms=CUT_MS)
+    monkeypatch.setenv(
+        "NORA_EVAL_REVOCATION_AUTHORITY_URL", "postgresql+asyncpg://u:p@127.0.0.1:2/nora",
+    )
+
+    async def _cut(_url: str) -> SourceCut:
+        return cut
+
+    repo_corpora = inputs.root / "evals" / "corpora"
+    repo_corpora.mkdir(parents=True)
+    case = declared_case("repo-window")
+    case["stimuli"] = [{"id": "win", "window": {"duration": "30m"}}]
+    case["expect"] = []
+    repo_file = repo_corpora / "repo_day.yaml"
+    repo_file.write_text(yaml.safe_dump({
+        "schema_version": 1, "corpus": "repo_day",
+        "defaults": {"k": 1, "bind": "pass@k"}, "cases": [case],
+    }), encoding="utf-8")
+    subprocess.run(["git", "-C", str(inputs.root), "add", str(repo_file)], check=True)  # noqa: S603
+    subprocess.run(  # noqa: S603
+        ["git", "-C", str(inputs.root), "-c", "user.name=Generated",
+         "-c", "user.email=generated@example.test", "-c", "commit.gpgsign=false",
+         "commit", "-qm", "track repo window corpus"],
+        check=True,
+    )
+
+    repo_plan = tmp_path / "repo-plan.json"
+    assert plan_main(
+        [
+            "repo_day", "--corpora", str(repo_corpora), "--out", str(repo_plan),
+            "--source-url", source, "--config", str(inputs.config),
+        ],
+        root=inputs.root, lock_path=inputs.lock_path, read_cut=_cut,
+    ) == 0
+    repo_plan_bytes = repo_plan.read_bytes()
+    assert "sha256" not in json.loads(repo_plan_bytes)["corpora"][0]
+    append_approval("plan", hashlib.sha256(repo_plan_bytes).hexdigest(), path=inputs.approvals)
+
+    # Simulate a TOCTOU swap: clean_head passes and path resolves inside the repo,
+    # while the bytes captured by read_bytes differ from the commit's blob (30m -> 45m).
+    real_read_bytes = Path.read_bytes
+    altered = repo_file.read_bytes().replace(b"30m", b"45m")
+
+    def _swapped_read_bytes(self: Path) -> bytes:
+        if self.resolve() == repo_file.resolve():
+            return altered
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", _swapped_read_bytes)
+    model = GeneratedModel()
+    offline = runner_cli.OfflineRun(
+        root=inputs.root, corpora=repo_corpora, lock_path=inputs.lock_path,
+        calibration_path=inputs.calibration, approvals_path=inputs.approvals,
+        rubrics=inputs.rubrics, model=model, read_cut=_cut,
+    )
+    capsys.readouterr()
+    rc = runner_cli.run_main(
+        [
+            "--plan", str(repo_plan), "--corpora", str(repo_corpora),
+            "--source-url", source, "--config", str(inputs.config),
+            "--identity", str(inputs.identity), "--policy", str(inputs.policy),
+            "--evidence-root", str(inputs.evidence), "--saved-database", "saved_db",
+        ],
+        offline=offline,
+    )
+    assert rc == 2
+    assert "does not match approved commit blob" in capsys.readouterr().err
     assert model.requests == [] and not list(inputs.evidence.glob("run-*"))

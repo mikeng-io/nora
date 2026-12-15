@@ -46,8 +46,8 @@ from evals.plan import (
     clean_head,
     config_option,
     discover_corpus_files,
-    is_repo_corpus,
     live_gateway,
+    matches_repo_blob,
     read_source_cut,
     source_option,
 )
@@ -228,9 +228,9 @@ class OfflineRun:
             if row.sha256 is not None:
                 if digest != row.sha256:
                     raise ValueError(f"corpus {row.corpus!r} changed after plan approval")
-            elif not is_repo_corpus(path, self.root):
+            elif not matches_repo_blob(path, self.root, plan.subject_sha, digest):
                 raise ValueError(
-                    f"corpus {row.corpus!r} is outside the repo without a plan digest"
+                    f"corpus {row.corpus!r} does not match approved commit blob"
                 )
             if (row.k, row.bind) != (corpus.defaults.k, corpus.defaults.bind):
                 raise ValueError("plan corpus defaults changed")
