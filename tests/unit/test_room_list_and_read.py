@@ -432,6 +432,15 @@ async def test_activity_counts_people_over_24_hours_and_says_when_last(
     assert rooms["Zone 42"]["last_message"] == "none on record"
 
 
+async def test_activity_never_counts_a_message_after_the_turns_clock(policy, persons, store):
+    # A replayed or backfilled turn runs at a past instant; a later row is the future to it.
+    await store.append(message=_msg("whatsapp", "WA-FRIENDS-ID", "wa-b", "Bobby",
+                                    _ms(-timedelta(hours=5)), "later plan"))
+    wa = _by_room(await _call(_tools(policy, persons, store)["room_list"]))["Friends WA"]
+    assert wa["messages_last_24h"] == 2
+    assert wa["last_message"] == "2026-09-24 Thu 10:00 (2h ago)"
+
+
 async def test_a_store_that_fails_is_unchecked_activity_not_a_quiet_room(
     policy, persons, store,
 ):
