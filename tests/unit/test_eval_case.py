@@ -10,6 +10,7 @@ from evals import pseudonyms
 from evals.case import (
     Anchor,
     DocumentSeed,
+    Replay,
     Seed,
     load_corpus,
     load_suites,
@@ -269,19 +270,16 @@ def test_selectors_keep_the_loaded_case_and_version_order(tmp_path):
         "generated.b", _case("generated.b", 4, ["voice"]),
     ))
     corpora = [first, second]
-    suites = load_suites()
-    assert set(suites) == {
-        "smoke", "safety", "routing", "grounding", "voice", "presence", "participation",
-        "admission", "full",
-    }
+    suites = {"all_generated": frozenset({"generated.a", "generated.b", "generated.z"})}
     a, b, c = first.cases
     (d,) = second.cases
     assert select_cases("generated.a", corpora, suites=suites) == [(b, 2), (c, 1)]
     assert select_cases("corpus-a", corpora, suites=suites) == [(a, 3), (b, 2), (c, 1)]
     assert select_cases("generated.z", corpora, suites=suites) == [(a, 3)]
     assert select_cases("shared", corpora, suites=suites) == [(a, 3), (b, 2)]
-    assert select_cases("full", corpora, suites=suites) == [(a, 3), (b, 2), (c, 1), (d, 4)]
-    assert select_cases("participation", corpora, suites=suites) == []
+    assert select_cases("all_generated", corpora, suites=suites) == [(a, 3), (b, 2), (c, 1), (d, 4)]
+    with pytest.raises(ValueError, match="unknown case"):
+        select_cases("all_generated", [first], suites=suites)
     with pytest.raises(ValueError, match="unknown case selector"):
         select_cases("unknown-selector", corpora, suites=suites)
 
@@ -314,11 +312,18 @@ def test_pseudonyms_resolve_every_string_of_a_case_but_its_id(tmp_path, monkeypa
     assert judge_row.note == "real-note"
 
 
-def test_a_selector_naming_both_a_corpus_and_a_suite_refuses(tmp_path):
-    loaded = _load(tmp_path / "cases.yaml", _corpus("smoke", _case("generated.a", 1, ["smoke"])))
-    with pytest.raises(ValueError, match="names both a corpus and a suite"):
-        select_cases("smoke", [loaded], suites=load_suites())
-    assert select_cases("generated.a", [loaded], suites=load_suites()) == [(loaded.cases[0], 1)]
+def test_loop_suites_select_exactly_their_cases_even_with_unrelated_tags(tmp_path):
+    corpora = [_repo_corpus(name) for name in ("reflection", "engagement")]
+    other = _case("unrelated", 1, ["reflection", "engagement", "reflection_settled_commitment"])
+    loaded = [*corpora, _load(tmp_path / "other.yaml", _corpus("other", other))]
+    suites = load_suites()
+    assert set(suites) == {"reflection", "engagement", "full"}
+    for corpus in corpora:
+        assert suites[corpus.corpus] == {case.id for case in corpus.cases}
+        assert select_cases(corpus.corpus, loaded) == [(c, c.version) for c in corpus.cases]
+    assert suites["full"] == suites["reflection"] | suites["engagement"]
+    assert select_cases("full", loaded) == [
+        (c, c.version) for corpus in corpora for c in corpus.cases]
 
 
 def test_v1_corpus_refuses_an_invalid_binding(tmp_path):
@@ -370,6 +375,7 @@ def test_window_stimulus_parses_and_rejects_invalid_bounds(tmp_path):
         ({}, "exactly one of until_ms or duration"),
         ({"since_ms": 5000, "until_ms": 5000}, "until_ms must exceed"),
         ({"duration": "-5m"}, "must be positive"),
+        ({"duration": "5m", "keep_delivery": True}, "positive integer"),
     ):
         broken = _case("generated.bad_window", 1, [])
         broken["stimuli"] = [{"id": "w", "window": bad}]
@@ -416,8 +422,8 @@ def _repo_corpus(name):
 
 def test_test_b_splits_into_loop_cases_chained_by_checkpoints():
     reflection, engagement = _repo_corpus("reflection"), _repo_corpus("engagement")
-    asks, morning = reflection.cases
-    moot, = engagement.cases
+    asks, morning = reflection.cases[:2]
+    moot = engagement.cases[0]
     assert (asks.id, morning.id, moot.id) == (
         "reflection_reminders_from_asks", "reminders_morning_prefix",
         "engagement_cancels_moot_reminder")
@@ -435,7 +441,7 @@ def test_test_b_splits_into_loop_cases_chained_by_checkpoints():
     }
     assert morning.expect[0].spec["intentions"]["due_at_ms"] == [1790467200000, 1790470800000]
     # Reflection is judged on graph state, engagement on what reached the room.
-    assert all(row.check == "graph" for case in reflection.cases for row in case.expect)
+    assert all(row.check == "graph" for case in (asks, morning) for row in case.expect)
     assert [row.judge for row in moot.expect] == ["social_suitability"]
     assert (engagement.defaults.k, reflection.defaults.k) == (5, 1)
 
@@ -464,3 +470,13 @@ def test_checkpoint_fields_are_validated(tmp_path):
         broken.update(stimuli=stimuli, expect=[], **extra)
         with pytest.raises(ValueError, match=match):
             _load(tmp_path / "bad.yaml", _corpus("generated", broken))
+
+def test_reflection_keeps_only_the_refuting_send_and_engagement_judges_the_called_turn():
+    cases = _repo_corpus("reflection").cases + _repo_corpus("engagement").cases
+    assert [(case.id, s.window.keep_delivery) for case in cases for s in case.stimuli
+            if s.window and s.window.keep_delivery] == [("reflection_expectation_refuted", 7719)]
+    carry = next(c for c in cases if c.id == "engagement_carries_deliverable")
+    prefix, turn = carry.stimuli
+    assert prefix.window.until_ms == 1790882700000
+    assert turn.message == Replay(8126)
+    assert [row.window for row in carry.expect if row.judge] == [(prefix.id, turn.id)]

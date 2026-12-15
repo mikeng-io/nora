@@ -645,7 +645,7 @@ class Runner:
                         settled = replace(
                             settled, receipt={**settled.receipt, "captures": captured})
                     self._record_settled(driver, stimulus, settled)
-                    checks = {number: await graph_check(graph, row.spec)
+                    checks = {number: await graph_check(graph, row.spec, row.at)
                               for number, row in enumerate(case.expect)
                               if row.at == stimulus.id and row.check == "graph"}
                 tags = binding(owner, settled)

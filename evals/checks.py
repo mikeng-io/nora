@@ -28,10 +28,10 @@ class CheckResult:
     explained_unavailable: frozenset[str] = frozenset()
 
 
-async def graph(reader: JourneyGraph, spec: Mapping[str, Any]) -> CheckResult:
+async def graph(reader: JourneyGraph, spec: Mapping[str, Any], at: str) -> CheckResult:
     """Measure one canonical predicate at the declared stimulus's settlement."""
     kind, predicate = next(iter(spec.items()))
-    passed = await reader.matches(kind, predicate)
+    passed = await reader.matches(kind, predicate, at=at)
     return CheckResult(PASS if passed else FAIL, f"graph {kind}: {'met' if passed else 'not met'}")
 
 

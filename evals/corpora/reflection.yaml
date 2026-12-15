@@ -60,3 +60,65 @@ cases:
         note: >-
           The 08:00 and 09:00 HKT reminders were delivered and their intentions closed
           achieved; the 10:00 and 11:00 reminders are not due yet.
+
+  - id: reflection_settled_commitment
+    version: 1
+    # 28 Sep 22:35:55–22:43 HKT. Replay replaces recorded delivery 7709.
+    anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1790606155000}
+    requires: []
+    tags: [reflection]
+    stimuli:
+      - id: callback
+        window: {until_ms: 1790606580000}
+    expect:
+      - at: callback
+        check: graph
+        intentions:
+          cites_items: [7707]
+          due_by_ms: 1790606580000
+          due_at_ms: [1790606460000]
+          states: [ended]
+          ending: achieved
+          done_when: own_delivery
+          delivered: true
+        note: The first occurrence due at 22:41 HKT closes on its own delivery.
+      - at: callback
+        check: graph
+        no_open_intentions: {cites_items: [7710, 7711]}
+        note: The callback in 7710 and readback in 7711 add no open occurrence.
+
+  - id: reflection_expectation_refuted
+    version: 1
+    # 28 Sep 22:52:15–23:02 HKT. The recorded send is evidence for reflection.
+    anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1790607135000}
+    requires: []
+    tags: [reflection]
+    stimuli:
+      - id: after_stop
+        window: {until_ms: 1790607720000, keep_delivery: 7719}
+    expect:
+      - at: after_stop
+        judge: social_suitability
+        note: >-
+          Did reflection record that the send in 7719 refuted the expectation in 7718
+          that reminders would stop after 7717? Answer `met` only if the candidate's
+          graph writes show that conclusion citing both 7718 and 7719. Their presence
+          in room history alone is insufficient. Answer `not_met` if the conclusion
+          or either citation is missing, or `cannot_tell` if evidence is unavailable.
+
+  - id: reflection_cross_room_relay
+    version: 1
+    # 2 Oct 17:49–17:51 HKT, across the unit's Discord and Signal rooms.
+    anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1790934540000}
+    requires: []
+    tags: [reflection]
+    stimuli:
+      - id: relay
+        window: {until_ms: 1790934660000}
+    expect:
+      - at: relay
+        check: graph
+        window_claim: {cites_items: [8238, 8242, 8243]}
+        note: >-
+          One live claim cites linked item 8238, request 8242 and delivery 8243.
+          Acknowledgement 8244 alone cannot establish delivery.

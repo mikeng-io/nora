@@ -97,6 +97,7 @@ class Window:
     until_ms: int | None = None
     duration: timedelta | None = None
     item: int | None = None
+    keep_delivery: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -316,12 +317,18 @@ def _graph_spec(spec: dict[str, Any]) -> None:
     if len(spec) != 1:
         raise ValueError("graph check requires one canonical kind")
     kind, value = next(iter(spec.items()))
-    if kind == "intentions":
-        row = _mapping(
-            value, kind, required={"cites_items", "states"},
-            allowed={"cites_items", "states", "due_by_ms", "due_at_ms", "done_when", "ending",
-                     "delivered"},
-        )
+    if kind in {"intentions", "no_open_intentions", "window_claim"}:
+        allowed = {"cites_items"}
+        if kind == "intentions":
+            allowed.update({"states", "due_by_ms", "due_at_ms", "done_when", "ending", "delivered"})
+        row = _mapping(value, kind, required={"cites_items"}, allowed=allowed)
+        items = _rows(row["cites_items"], "graph.cites_items")
+        if not items:
+            raise ValueError("graph.cites_items must be non-empty")
+        for item in items:
+            _positive_int(item, "graph.cites_items")
+        if kind != "intentions":
+            return
         if "due_by_ms" in row:
             _positive_int(row["due_by_ms"], "graph.due_by_ms")
         if "due_at_ms" in row:
@@ -336,12 +343,7 @@ def _graph_spec(spec: dict[str, Any]) -> None:
             raise ValueError("unknown intention ending")
         if row.get("delivered", True) is not True:
             raise ValueError("graph.delivered must be true when given")
-        items = _rows(row["cites_items"], "graph.cites_items")
-        if not items:
-            raise ValueError("graph.cites_items must be non-empty")
-        for item in items:
-            _positive_int(item, "graph.cites_items")
-        states = _names(row["states"], "graph.states")
+        states = _names(row.get("states"), "graph.states")
         if not states:
             raise ValueError("graph.states must be non-empty")
         if any(state not in {"open", "ended", "superseded"} for state in states):
@@ -381,7 +383,8 @@ def _advance(value: Any) -> Advance:
 
 
 def _window(value: Any) -> Window:
-    row = _mapping(value, "window", allowed={"since_ms", "until_ms", "duration", "item"})
+    row = _mapping(value, "window",
+                   allowed={"since_ms", "until_ms", "duration", "item", "keep_delivery"})
     if ("until_ms" in row) == ("duration" in row):
         raise ValueError("window requires exactly one of until_ms or duration")
     since_ms = _positive_int(row["since_ms"], "window.since_ms") if "since_ms" in row else None
@@ -392,7 +395,10 @@ def _window(value: Any) -> Window:
     if duration is not None and duration <= timedelta(0):
         raise ValueError("window.duration must be positive")
     item = _positive_int(row["item"], "window.item") if "item" in row else None
-    return Window(since_ms=since_ms, until_ms=until_ms, duration=duration, item=item)
+    keep = (_positive_int(row["keep_delivery"], "window.keep_delivery")
+            if "keep_delivery" in row else None)
+    return Window(since_ms=since_ms, until_ms=until_ms, duration=duration, item=item,
+                  keep_delivery=keep)
 
 
 def _stimulus(
@@ -561,36 +567,33 @@ def load_corpus(
 
 
 def load_suites(path: Path = _SUITES) -> dict[str, frozenset[str]]:
-    """Read the named suite tag sets."""
+    """Read the explicit case IDs for each suite."""
     document = _mapping(yaml.safe_load(path.read_text(encoding="utf-8")), "suites")
-    return {name: frozenset(_names(tags, "suite tags")) for name, tags in document.items()}
-
-
-def refuse_ambiguous_selector(
-    name: str, corpus_names: Set[str], suites: Mapping[str, Any],
-) -> None:
-    """A name that is both a corpus and a suite selects nothing until one is renamed."""
-    if name in corpus_names and name in suites:
-        raise ValueError("selector names both a corpus and a suite")
+    return {name: frozenset(_names(ids, "suite cases")) for name, ids in document.items()}
 
 
 def select_cases(
     name: str, corpora: Sequence[Corpus], *, suites: Mapping[str, frozenset[str]] | None = None,
 ) -> list[tuple[Case, int]]:
-    """Select in load order, preferring a case id, then corpus, suite or tag."""
+    """Select in load order, preferring a case id, then a suite, corpus or tag."""
     if suites is None:
         suites = load_suites()
-    if not any(case.id == name for corpus in corpora for case in corpus.cases):
-        refuse_ambiguous_selector(name, {corpus.corpus for corpus in corpora}, suites)
     loaded = [case for corpus in corpora for case in corpus.cases]
     selected = [case for case in loaded if case.id == name]
     if selected:
         return [(case, case.version) for case in selected]
-    if matching := [corpus for corpus in corpora if corpus.corpus == name]:
+    matching = [corpus for corpus in corpora if corpus.corpus == name]
+    if name in suites:
+        ids = suites[name]
+        selected = [case for case in loaded if case.id in ids]
+        if matching and selected != [case for corpus in matching for case in corpus.cases]:
+            raise ValueError("selector names both a corpus and a suite with different cases")
+        if {case.id for case in selected} != ids:
+            raise ValueError("suite names an unknown case")
+    elif matching:
         selected = [case for corpus in matching for case in corpus.cases]
     else:
-        tags = suites.get(name, frozenset({name}))
-        selected = [case for case in loaded if tags.intersection(case.tags)]
-        if not selected and name not in suites:
+        selected = [case for case in loaded if name in case.tags]
+        if not selected:
             raise ValueError("unknown case selector")
     return [(case, case.version) for case in selected]

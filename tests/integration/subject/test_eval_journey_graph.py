@@ -9,7 +9,7 @@ import sqlalchemy as sa
 
 from evals.frontdoor import Admitted, Settled
 from evals.journey_graph import Cause, JourneyGraph
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
+from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION, NORA_ACT_OUTCOME
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import Act, ActAuthority, ActEnvelope, DebriefObligation, Outcome
@@ -681,7 +681,13 @@ async def test_intentions_set_check_reads_due_times_done_condition_ending_and_de
     ended = {**spec, "states": ["ended"], "ending": "achieved"}
     assert await graph.matches("intentions", ended)
     assert not await graph.matches("intentions", {**ended, "ending": "dropped"})
-    assert await graph.matches("intentions", {**ended, "due_by_ms": due[0], "delivered": True})
+    first = {**ended, "due_by_ms": due[0], "delivered": True}
+    assert not await graph.matches("intentions", first)
+    async with scenario.engine.connect() as conn:
+        witness = await conn.scalar(sa.select(NORA_ACT_OUTCOME.c.graph_id).where(
+            NORA_ACT_OUTCOME.c.act_id == act.identity.id))
+    await write_edge(scenario, "first", witness, "closed_by")
+    assert await graph.matches("intentions", first)
     assert not await graph.matches("intentions", {**ended, "delivered": True})
 
     # A reminder that closes on something other than its own delivery fails done_when.
@@ -690,3 +696,44 @@ async def test_intentions_set_check_reads_due_times_done_condition_ending_and_de
             INTENTION.c.unit == UNIT, INTENTION.c.id == "second",
         ).values(done_when={"act_id": "other"}))
     assert not await graph.matches("intentions", ended)
+
+async def test_callback_rejects_even_a_later_duplicate_but_allows_no_new_intention(scenario):
+    await scenario.item("callback")
+    await scenario.item("readback", is_nora=1, delivery_status="sent")
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
+    spec = {"cites_items": [await _message_source_id(scenario, name)
+                           for name in ("callback", "readback")]}
+    assert await graph.matches("no_open_intentions", spec)
+    await seed_due(scenario, "duplicate", **{"pass": "wake"})
+    await write_edge(scenario, "duplicate", "callback", "cites")
+    assert not await graph.matches("no_open_intentions", spec)
+
+
+async def test_window_claim_requires_one_current_account_across_both_rooms(scenario):
+    await scenario.item("link")
+    await scenario.item("request")
+    await scenario.item("delivery", room="relay", is_nora=1, delivery_status="sent")
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(MESSAGES).where(
+            MESSAGES.c.graph_id.in_(("link", "request"))).values(platform="discord"))
+    items = [await _message_source_id(scenario, name) for name in ("link", "request", "delivery")]
+    anchor = ("discord", ROOM)
+    graph = JourneyGraph(scenario.engine, UNIT, anchor, rooms=(anchor, ("signal", "relay")))
+    cause = Cause(passes=("wake",), since=AT - timedelta(seconds=1), until=AT)
+    await graph.record("relay", cause, {}, 1)
+    spec = {"cites_items": items}
+    for claim, owner in (("past", "old"), ("account", "wake"), ("other", "wake")):
+        await scenario.claim(claim, **{"pass": owner})
+    for name in ("link", "request", "delivery"):
+        await write_edge(scenario, "past", name, "cites")
+        await write_edge(scenario, "other" if name == "link" else "account", name, "cites")
+    assert not await graph.matches("window_claim", spec, at="relay")
+    await write_edge(scenario, "account", "link", "cites")
+    assert await graph.matches("window_claim", spec, at="relay")
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(CLAIM).where(CLAIM.c.id == "account").values(state="retired"))
+    assert not await graph.matches("window_claim", spec, at="relay")
+    narrow = JourneyGraph(scenario.engine, UNIT, anchor)
+    await narrow.record("relay", cause, {}, 1)
+    with pytest.raises(EvidenceError, match="not in scope"):
+        await narrow.matches("window_claim", spec, at="relay")
