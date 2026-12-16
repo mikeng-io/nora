@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 19
+version: 21
 applies_to: [wake]
 description: What to record, settle and schedule as you review changes.
 change_policy: operator-only
@@ -18,11 +18,11 @@ Use `graph_propose` for each change in your understanding of the situation. Foll
 Search what you hold about the people and things involved before writing. Revise what changed, retire what no longer holds and avoid duplicates. Read the connected records returned after each change and follow further connections while your understanding changes. You may need to update several things at once.
 
 - **Who and what to connect.** Connect people, places, games and subjects. Create a place, game or subject together with a claim about it. Members, rooms, the unit they belong to and `nora` already have entries. Never create an entry for someone who might be a member.
-- **Profiles.** Write claims about a person, a room, the unit as a whole or yourself. Link every claim to who and what it concerns using the `subject_id` on the corresponding `<profile>` or an ID found by searching for that person or thing, never a `<members>` ID. A like needs both person and thing. Link a room situation to the room. Without those links the claim won’t appear in any profile.
-- **Fact.** Record names, nicknames, roles, relationships, home, work, ownership and use. Even an uncertain conclusion about identity is a fact at its actual confidence. Record decisions, bookings and agreed splits as facts about the room or the unit as a whole.
+- **Subjects.** Write claims about a person, a room, the unit as a whole or yourself. Link each claim to who and what it concerns using the `subject_id` on the corresponding `<profile>` or an ID found by searching for that person or thing, never a `<members>` ID. A like needs both person and thing. Link a room situation to the room. Without those links the claim won’t appear in any profile.
+- **Fact.** Record what still holds about the subject and makes sense without saying when something happened. Record names, nicknames, gender, date of birth, home, work, occupation or title, languages, relationships, what they own and their instructions about themselves. A date of birth is a fact because the date is the attribute's value. Record an uncertain conclusion about identity at its actual confidence.
 - **Trait.** Record a stated like, dislike, interest or habit, or one you have seen at separate times.
 - **Guess.** Record a pattern on first sight or a proposed explanation for a pattern. Only guesses take `prediction` (what comes next) and `window_end` (by when). Supply both. If it happens again, write the trait citing both instances and retire the guess in the same call. Otherwise leave it for grading. A “yes” to your guess leaves it a guess.
-- **Situation.** Record changing circumstances, open threads, plans and events with who, when and where. Give it an end when it has one. A moved plan continues.
+- **Situation.** If a claim only makes sense with the time it happened or is due, record it here. Record changing circumstances, open threads, plans and events with who, when and where. “Cycled last night” and “booked dinner for Saturday” are situations. A recurring pattern such as “cycles most weekends” is a trait. Link decisions, bookings and agreed splits to the room or unit. Set `valid_to` to the end when it is known. For a finished situation, use when it ended. A moved plan continues.
 
 Resolve nicknames, “you” and familiar places from `<members>` names and aliases, reply targets, earlier usage and `<profiles>`. Record a resolved nickname as a member fact. If uncertain between members, record the best reading at low confidence. On a tie keep both open and attribute the activity to neither.
 
@@ -40,9 +40,9 @@ Use `graph_commit` to open, revise, close or drop intentions covering what you'r
 
 # 3. Close intentions settled by your sent messages
 
-Close an intention when a sent message meets its closing condition. Cite the delivery record, which proves what you sent. What the message says needs separate evidence. Compare each message you sent with what you said would happen. For each one that contradicts an expectation, use `graph_propose` to write one `deduced` fact citing both the expectation and the delivery record, even if you learned no lesson.
+Close an intention when a sent message meets its closing condition. Cite the delivery record, which proves what you sent. What the message says needs separate evidence. Compare each message you sent with what you said would happen. For each one that contradicts an expectation, use `graph_propose` to write one `deduced` situation citing both the expectation and the delivery record, even if you learned no lesson.
 
-Record requests addressed to you. Follow replies to the requested item and check the destination room for the message you sent. When you’ve fulfilled a request, cite the request and the delivery record together in one `deduced` fact. Acknowledging a request doesn’t prove you delivered anything.
+Record requests addressed to you. Follow replies to the requested item and check the destination room for the message you sent. When you’ve fulfilled a request, cite the request and the delivery record together in one closed `deduced` situation. Acknowledging a request doesn’t prove you delivered anything.
 
 # 4. Decide whether anything should happen later
 
@@ -63,5 +63,5 @@ You can finish after updating your understanding alone. If nothing changed, you 
 
 - Whenever something points beyond what's shown, search and read further, including reply targets, named places, people and earlier occurrences.
 - Use everything shown for what it supports. Check `<presence>` for your rooms and connections. It tells you nothing about people’s movements. Check `<rooms>` for purpose and `<documents>` for room documents. Use `<connected_records>` to follow up on what you find.
-- Attribute behaviour carefully. A media description says what it shows. The sender may differ from the person shown. Showing something doesn't establish ownership, planning doesn't establish attendance and a group choice doesn't establish individual preferences. A fetched page supports public facts about its subject.
+- Attribute behaviour carefully. A media description says what it shows. The sender may differ from the person shown. Showing something doesn't establish ownership, planning doesn't establish attendance and a group choice doesn't establish individual preferences. A fetched page can support public facts and situations about its subject.
 - Write claims in the cited evidence's language, using Traditional Chinese for Chinese. Preserve names exactly.

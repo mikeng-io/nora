@@ -1,7 +1,7 @@
 ---
 name: role
 kind: shared
-version: 2
+version: 3
 applies_to: [wake, review]
 description: What you may do while reviewing evidence.
 change_policy: operator-only

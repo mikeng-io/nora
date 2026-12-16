@@ -12,7 +12,7 @@ owns:
   - reasoning: "how an inferred row was reached, told, deduced, induced or abduced, held at low, medium or high confidence"
   - lineage: "the source restrictions a derived row inherits from what it cites, deciding which rooms may be shown it and checked when context is assembled"
   - presentation: "a read over rows assembled for an occasion, such as a profile, intentions and situations, lessons or likes, which nothing writes"
-  - intentions and situations: "Nora's current position in a room: what she holds open, owes and has on offer, what was recently settled and where the conversation stands, read from intentions and claims"
+  - intentions and situations: "Nora's current position in a room: what she holds open, owes and has on offer, what was recently settled and the open situations, read from intentions and claims"
 area: cognition
 links:
   - {to: docs/design/cognition/README.md, rel: uses}
@@ -262,8 +262,8 @@ presentation.
   defines. A room's or unit's profile is its culture; Nora's is how she has
   come across.
 - **Intentions and situations** — Nora's current position in a room: what she holds open, owes
-  and has on offer, what was recently settled and how, and where the
-  conversation stands. A settled intention shows its content, what it rested
+  and has on offer, what was recently settled and how, and the open
+  [situations](claims.md#situations). A settled intention shows its content, what it rested
   on, its ending and what closed it; how many are shown is bounded by count,
   newest first, never by age. It reads intentions and the reflection loop's claims,
   showing each situation claim's age and how many items arrived since it was

@@ -3,6 +3,7 @@ class: design
 subject: "profile parts, support and precedence, likes and constraints, disputes and decay"
 owns:
   - profile: "the claims about one entity in one unit, read in three parts: facts, traits and guesses, the last shown as unconfirmed"
+  - situation: "a claim about changing circumstances, a plan or an event, which needs the time it happened or is due to make sense; never a profile part"
   - culture: "a room's or unit's profile: the observed collective practice of how they talk and decide, never an average of its members"
 area: cognition
 links:
@@ -20,12 +21,23 @@ A profile is the claims about one entity in one unit, read in three parts.
 
 | part | is | support |
 |---|---|---|
-| **fact** | who or what the entity is: names, roles, relationships, stable attributes, a person's instructions about themselves | a direct statement or a resolved record; authored names and accounts render from identity, never from a claim |
+| **fact** | an attribute that still holds about the entity and needs no time to make sense: its name, gender, date of birth, home, work, title, relationships, ownership, or a person's instruction about themselves | a direct statement or a resolved record; authored names and accounts render from identity, never from a claim |
 | **trait** | a recurring interest, habit, preference, disposition or aim | distinct occasions, counted by code; never message count or the writer's confidence |
 | **guess** | a pattern seen once, or why a pattern occurs | carries a falsifiable prediction and window; an independent verdict confirms, refutes, expires or leaves it unknown |
 
+A date of birth is a fact because the date is the value of the attribute.
+A recurring pattern, such as travelling most years, is a trait.
+
 A collective's profile describes observed collective practice, never an
 average of its members. Nora's profile describes how she has come across.
+
+## Situations
+
+A situation is a claim that only makes sense with the time it happened or is
+due: a changing circumstance, a plan or an event. A trip, meal, booking,
+decision or agreed split is a situation, closed once it is over. Situations
+are not profile parts; they appear in intentions and situations and as
+connected records.
 
 ## Support and precedence
 
