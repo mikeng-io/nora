@@ -58,7 +58,6 @@ async def _folded_exclusion(scenario, read, excluded):
     "revise", "close",
 ])
 async def test_a_unit_wake_never_writes_past_an_exclusion_it_read(scenario, read):
-    from tests.infra.test_condition_matcher import _health
     from tests.infra.test_graph_debrief import AUTHORITY, WALL, send
     from tests.infra.test_graph_propose import claim_payload
 
@@ -81,8 +80,7 @@ async def test_a_unit_wake_never_writes_past_an_exclusion_it_read(scenario, read
         operation = opening(op="revise", base="fixture-base", citations=["source-message"])
     if read == "close":
         _, acts = wiring(scenario, [])
-        witness = await send(acts, replace(AUTHORITY, intention="fixture-base"))
-        await _health(scenario.engine, "platform.reply", "up", unit=UNIT)
+        witness = await send(acts, replace(AUTHORITY, intention="fixture-base"), fulfils=True)
         calls.append(("graph_read", {"id": witness}))
         operation = {"op": "close", "base": "fixture-base", "witness": witness}
     operations = {"operations": [operation]}
