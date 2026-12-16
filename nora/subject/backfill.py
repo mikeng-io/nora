@@ -38,7 +38,7 @@ from nora.infra.sql.schema import (
 )
 from nora.subject import backfill_state as state
 from nora.subject.eval_evidence import EvidenceError
-from nora.subject.window_run import WindowStopped, run_window
+from nora.subject.window_run import WindowFailedError, WindowStopped, run_window
 from nora.subject.write_clock import BACKFILL_DATABASE
 
 EXIT_DONE, EXIT_FAILED, EXIT_PARTIAL, EXIT_RESUMABLE = 0, 1, 3, 75
@@ -220,7 +220,7 @@ async def walk(
             except WindowStopped:
                 return await _stopped(engine, unit, log, since=since, until=until, **spent())
             except EvidenceError as exc:
-                reason = str(exc)
+                reason = exc.reason if isinstance(exc, WindowFailedError) else str(exc)
                 if await state.unresolved(engine, unit):
                     return await _partial_stop(engine, unit, log, since=since, until=until,
                                                reason=reason, **spent())
@@ -236,7 +236,8 @@ async def walk(
                 else:
                     resumable = reason in RETRYABLE or reason in CARRIED
                     log.note("stopped" if resumable else "failed", unit=unit, since=since,
-                              until=until, reason=reason, final=final, **spent())
+                              until=until, reason=reason, detail=str(exc), final=final,
+                              **spent())
                     return EXIT_RESUMABLE if resumable else EXIT_FAILED
             await state.close_window(engine, unit, plan.since, until)
             log.note("closed", unit=unit, since=since, until=until, marked=dict(marked),

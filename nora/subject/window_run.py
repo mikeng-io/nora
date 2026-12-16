@@ -41,6 +41,14 @@ class WindowStopped(Exception):  # noqa: N818 -- a requested stop, not a failure
     """The caller asked the window to stop; every wake it started has settled."""
 
 
+class WindowFailedError(EvidenceError):
+    """A window stop callers classify by `reason`; the message adds what held it."""
+
+    def __init__(self, reason: str, held_by: str) -> None:
+        super().__init__(f"{reason} ({held_by})")
+        self.reason = reason
+
+
 @dataclass(frozen=True, slots=True)
 class RecordedWake:
     """One wake attempt observed during a window run."""
@@ -340,12 +348,11 @@ DEFAULT_MAX_WAKES = 100
 def _refuse_wake_step(status: str) -> None:
     """A wake step the window cannot wait out fails closed, naming the claim."""
     if status == "parked":
-        raise EvidenceError(
-            "window wake claim parked (graph_stimulus_claim claimant=wake state=parked)")
+        raise WindowFailedError(
+            "window wake claim parked", "graph_stimulus_claim claimant=wake state=parked")
     if status == "stranded":
-        raise EvidenceError(
-            "window ended with stranded released wake claim "
-            "(graph_stimulus_claim claimant=wake state=released)")
+        raise WindowFailedError("window ended with stranded released wake claim",
+                            "graph_stimulus_claim claimant=wake state=released")
     if status == "unplaced":
         raise EvidenceError("window wake stimulus has unplaced room")
 
@@ -411,8 +418,8 @@ async def run_window(
                     engine, unit, opening_debrief,
                 )
                 if debrief_parked:
-                    raise EvidenceError(
-                        "window debrief obligation parked (debrief_obligation state=parked)")
+                    raise WindowFailedError(
+                        "window debrief obligation parked", "debrief_obligation state=parked")
                 # Heartbeat off: nothing here claims proactive work, so none is waited on;
                 # a claim a dead process left is the backfill's finalize to settle.
                 proactive_busy, proactive_parked, proactive_due = (
@@ -420,10 +427,8 @@ async def run_window(
                     if heartbeat_on else (False, False, None)
                 )
                 if proactive_parked:
-                    raise EvidenceError(
-                        "window proactive claim parked "
-                        "(graph_stimulus_claim claimant=proactive state=parked)"
-                    )
+                    raise WindowFailedError("window proactive claim parked",
+                                        "graph_stimulus_claim claimant=proactive state=parked")
                 if proactive_busy:
                     owner = "graph_stimulus_claim claimant=proactive state=claimed"
                     await asyncio.sleep(0.02)
@@ -455,7 +460,7 @@ async def run_window(
                     owner = _candidate_owner(rule, step.status)
                     steps += 1
                     if steps > max_steps:
-                        raise EvidenceError(f"window exceeded step bound ({owner})")
+                        raise WindowFailedError("window exceeded step bound", owner)
                     if await _run_candidate(
                         driver, poller, clock, advance, at, rule,
                         poll_on_clock=_is_poller_tick(since, at, tick_seconds),
@@ -463,10 +468,8 @@ async def run_window(
                         last_polled_tick = at
                     continue
                 if debrief_pending:
-                    raise EvidenceError(
-                        "window ended with pending debrief obligation "
-                        "(debrief_obligation state=pending)"
-                    )
+                    raise WindowFailedError("window ended with pending debrief obligation",
+                                        "debrief_obligation state=pending")
                 if clock() < until:
                     advance(until, "window_end")
                     await _tick_observe(driver)
@@ -479,7 +482,7 @@ async def run_window(
                 unclaimed_context = step.unclaimed_context
                 break
     except TimeoutError:
-        raise EvidenceError(f"window exceeded wall-clock bound ({owner})") from None
+        raise WindowFailedError("window exceeded wall-clock bound", owner) from None
     wakes = await _recorded_wakes(engine, unit, opening_passes, hist_id)
     if len(wakes) > max_wakes:
         raise EvidenceError("window exceeded wake count bound")
