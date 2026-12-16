@@ -545,6 +545,16 @@ def test_the_closed_world_clause_lives_in_doctrine_not_a_generated_block(): # DE
     assert "no following up later" not in law
 
 
+def test_conduct_keeps_unfinished_work_open_after_partial_delivery_or_a_blocker():
+    conduct = " ".join(
+        (ROOT / "nora" / "doctrine" / "rooms" / "conduct.md").read_text().split()
+    )
+    assert (
+        "When reporting partial delivery or a blocker, name the agreed parts still "
+        "unfinished and keep them open."
+    ) in conduct
+
+
 def test_the_closed_world_clause_forbids_offers_not_ignorance():
     """It must not collide with the rule beside it. She may always say she
     cannot find something out — `constraints.md` and `rooms/constraints.md` both

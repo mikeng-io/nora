@@ -323,6 +323,11 @@ def _flat(name: str) -> str:
     return " ".join((_DOCTRINE / folder / f"{name}.md").read_text().split())
 
 
+def test_conduct_limits_reminders_to_parts_still_owed():
+    conduct = _flat("conduct")
+    assert "Leave settled parts out of a reminder; send the parts still owed." in conduct
+
+
 def test_the_three_reply_defects_live_in_the_doctrine_not_the_reply_send_schema(wiring):
     """Decisions belong in doctrine. The delivery schema carries no second copy."""
     conduct = _flat("conduct")

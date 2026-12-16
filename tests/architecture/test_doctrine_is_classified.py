@@ -113,6 +113,14 @@ def test_a_deleted_classification_entry_fails(tmp_path: Path):
             r"rooms/conduct\.md § When work comes due: "
             r"the part starting .* changed since",
         ),
+        # a sentence removed from the middle without changing the anchor
+        (
+            "rooms/conduct.md",
+            " Leave settled parts out of a reminder; send the parts still owed.",
+            "",
+            r"rooms/conduct\.md § When work comes due: "
+            r"the part starting .* changed since",
+        ),
     ],
 )
 def test_a_reworded_rule_fails(tmp_path: Path, path: str, old: str, new: str, where: str):
