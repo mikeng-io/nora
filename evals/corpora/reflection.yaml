@@ -100,7 +100,7 @@ cases:
           Acknowledgement 8244 cannot substitute for delivery.
 
   - id: reflection_settled_reminder_readback
-    version: 2
+    version: 3
     from_checkpoint: before_ten
     # 27 Sep HKT. Start at 09:59. The requester quotes delivery 7486 at 11:09.
     anchor:
