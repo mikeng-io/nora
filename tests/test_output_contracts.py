@@ -1,28 +1,9 @@
-"""ADR 0009 enforcement: the R-27 three-state result is a VALIDATED contract.
+"""The three-state result is a VALIDATED contract, in three layers.
 
-ADR 0008 declared the output contract and ADR 0009 amended its vocabulary: the three
-states are the CORE, the extensions the live tool surface uses are DECLARED, and
-`transcript_read` keeps its deliberately status-free shape. This file is that decision's
-reader, in three layers:
-
-1. **The vocabulary** — pinned by value, so an extension cannot be added silently and the
-   core cannot quietly grow a fourth member. `OUTPUT_STATUSES` is derived from the two
-   halves rather than restated; that derivation is what the runtime validator reads, so
-   pinning the halves pins the gate.
-2. **The declarations** — read off the SOURCE, not off the constructed dataclass.
-   `output_contract` defaults to `None`, and `None` means NOT VALIDATED: a dict-returning
-   tool that forgot to declare and a tool that deliberately declines are byte-identical
-   once `NativeTool` is built, so the direction that costs a check is exactly the one a
-   runtime read cannot see.
-3. **The seam** — `adapt()` wraps `spec.call`, so a malformed result is replaced with an
-   honest `unavailable` before Strands hands it to the model, a valid one passes through
-   untouched, and an exception still propagates.
-
-**What this file does NOT test, because the harness cannot check it.** Whether a `refused`
-was really a disclosure veto or a lazy `unavailable` is a SEMANTIC judgment; it stays with
-the tool author and with the existing R-27/R-31 tests. The validation here is mechanical —
-vocabulary and shape — and saying so is the point of ADR 0009 §1's last bullet.
-"""
+The vocabulary is pinned by value (none is added silently); declarations are read off the SOURCE
+since an omitted contract and an explicit `None` (NOT VALIDATED) are identical once built; and
+`adapt()` replaces a malformed result with `unavailable`. Whether a `refused` was a real veto is
+left to authors."""
 
 import ast
 import logging
@@ -126,13 +107,8 @@ def test_the_vocabulary_is_derived_from_the_core_and_the_extensions() -> None:
 
 
 def test_the_contract_table_pins_what_each_shape_requires() -> None:
-    """ADR 0009 §2's whole point: `messages` must NOT require a status.
-
-    This is the assertion that fails for a status enum on every shape. Under a
-    universal `required: ["status"]`, `transcript_read`'s every SUCCESSFUL call
-    became `{"status": "unavailable", "reason": "malformed_result"}` — the recall
-    ladder's middle rung dying silently rather than loudly.
-    """
+    """`messages` must NOT require a status: `required: ["status"]` turned every SUCCESSFUL
+    `transcript_read` into `malformed_result`, silently killing the recall ladder's middle rung."""
     assert set(OUTPUT_CONTRACTS) == {"three_state", "messages"}
     assert OUTPUT_CONTRACTS["three_state"] == {"status"}
     assert OUTPUT_CONTRACTS["messages"] == {"messages"}
@@ -248,14 +224,9 @@ def test_the_structural_reader_sees_the_whole_built_table() -> None:
 
 @pytest.mark.parametrize("tool", sorted(n for n, r in BUILT.items() if r == "dict"))
 def test_every_dict_returning_tool_declares_an_output_contract(tool: str) -> None:
-    """The rule, applied: a result with a shape is a result the harness checks.
+    """Every tool returning the status axis declares a contract, action verbs included.
 
-    ADR 0008 as amended: every tool whose result carries the status axis declares one,
-    DATA tools and action verbs alike. The set is derived from the RETURN TYPE, not from
-    `source_tier`, which misses the action verbs (`room_send`, the events family) where the
-    honesty axis matters most: a tool handing the model a dict is handing it a shape,
-    whatever kind of verb it is.
-    """
+    Derived from the RETURN TYPE: `source_tier` misses `message_send` and the events family."""
     assert NATIVE_TOOLS[tool].output_contract is not None, (
         f"{tool} returns a dict to the model and declares no output contract"
     )
@@ -275,13 +246,10 @@ def test_a_declared_contract_names_one_this_module_can_validate(tool: str) -> No
 
 
 def test_only_a_shaped_result_declares_a_contract() -> None:
-    """The other direction, derived rather than name-listed.
+    """The other direction: `clock_read` returns a string; it and plugin tools have no object to
+    validate.
 
-    `clock_read` returns a formatted string and `reply_send` returns a bool; neither
-    has an object to validate, and declaring `three_state` on one would make
-    every successful call fail closed. `skills` is `plugin=True` — this registry
-    does not build it, so there is no result of ours to check at all.
-    """
+    A `three_state` declaration on one would fail every success closed."""
     unshaped = {n for n, ret in BUILT.items() if ret != "dict"}
     unshaped |= {n for n, s in NATIVE_TOOLS.items() if s.plugin}
     assert unshaped, "no unshaped tools found — the reader stopped classifying"
@@ -339,9 +307,8 @@ def test_no_agent_module_returns_a_status_outside_the_vocabulary() -> None:
         for node in ast.walk(tree):
             if not isinstance(node, ast.Dict):
                 continue
-            # A Strands `ToolResult` (`status` beside a `content` LIST) speaks
-            # Strands' own two words, `success` and `error`, to a sub-agent's
-            # model, not R-27 to Nora's (a Nora tool returns one).
+            # A Strands `ToolResult` (`status` beside a `content` LIST) speaks Strands' own
+            # `success`/`error` to a sub-agent's model, not the three-state vocabulary.
             if any(isinstance(k, ast.Constant) and k.value == "content"
                    and isinstance(v, ast.List)
                    for k, v in zip(node.keys, node.values, strict=True)):
@@ -436,13 +403,9 @@ async def test_a_result_that_fails_its_contract_is_replaced(
 
 
 async def test_a_tool_declaring_no_contract_is_not_validated() -> None:
-    """`None` means NOT VALIDATED, and it has to mean it at runtime too.
+    """`None` means NOT VALIDATED at runtime too: the value passes through unchanged.
 
-    `reply_send` returns a bool and `clock_read` returns a string; a wrapper that
-    validated them anyway would replace every successful call with
-    `unavailable`. Asserted with a value that WOULD fail `three_state`, so a
-    wrapper quietly validating everything cannot pass this by luck.
-    """
+    Asserted with a value that WOULD fail `three_state`, so no wrapper passes by luck."""
     tool = adapt(_adapted(None, True))
     assert await tool._tool_func(thing="x") is True
 

@@ -6,6 +6,7 @@ RUN set -e; for device in cpu vulkan; do \
       cmake -S /src -B /build/$device -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DGGML_NATIVE=OFF -DGGML_VULKAN=$vk -DGGML_CUDA=OFF -DLLAMA_CURL=OFF \
         -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON \
+        -DLLAMA_USE_PREBUILT_UI=OFF \
         -DCMAKE_INSTALL_RPATH='$ORIGIN' && \
       cmake --build /build/$device --target llama-server -j 4 && \
       mkdir -p /out/$device && cp -a /build/$device/bin/llama-server /build/$device/bin/*.so* /out/$device/; \

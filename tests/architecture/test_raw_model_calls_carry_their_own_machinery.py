@@ -160,36 +160,10 @@ def _names_called(node: ast.AST) -> set[str]:
 def _on_the_call_path(
     rel: str, fn: ast.FunctionDef | ast.AsyncFunctionDef, identifier: str,
 ) -> bool:
-    """Whether `identifier` appears anywhere on the call path through `fn`.
-
-    BOTH DIRECTIONS, because each otherwise gives a false positive against
-    correct code:
-
-    * UP, because `VisionClient._create` is bounded by `describe` two frames
-      above it — one `wait_for` around the whole retry loop, which is stronger
-      than one per attempt.
-    * DOWN, because the `finish_reason` check and the usage annotation live in
-      a shared helper. Requiring the token inside the calling function would be
-      a gate that punishes the deduplication it exists to encourage.
-
-    **The walk starts from a NODE, not from a name**, and that is not tidiness.
-    Keyed by name, a module holding two classes with a `complete` method has
-    one of them silently overwrite the other, and the gate then reads the wrong
-    function's body: `nora/app/raw_clients.py` holds two model-client classes
-    with a `complete` each (the debrief's serves the standing fold too), and a
-    name-keyed walk would report the lesson check's correctly bounded
-    `complete` as unbounded because the name resolves to the debrief's. A gate
-    that answers about a different function than the one it names is worse than
-    no gate — it is the proxy-for-identity failure this file's per-function
-    check exists to avoid, reproduced inside the check itself. Same-named
-    functions are still expanded TOGETHER once the walk is under way, which only
-    widens the path and cannot move its start.
-
-    Still not a module-level grep: the path is walked through the module's own
-    call graph from THIS function, so a `wait_for` around something unrelated,
-    or a `finish_reason` read in a function nothing here reaches, does not
-    satisfy it.
-    """
+    """Whether `identifier` appears anywhere on the call path through `fn`."""
+    # BOTH DIRECTIONS: UP, since `VisionClient._create` is bounded by `describe` above it; DOWN,
+    # since `finish_reason` and usage live in a shared helper. The walk starts from a NODE, not a
+    # name: two classes with a `complete` would overwrite each other.
     tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
     by_name: dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]] = {}
     for node in ast.walk(tree):

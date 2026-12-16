@@ -200,19 +200,8 @@ async def test_a_failed_write_increments_the_writes_counter_as_failed():
 
 
 # ---- end-to-end: the whole chain, through the REAL wired path -----------
-#
-# Everything above drives `ToolCallLog._after_tool_async` directly with a
-# hand-built event — necessary for the fast, focused cases above, but it
-# cannot catch a defect in the WIRING between the real tools, the real
-# `FakeAgentRunner` double, and the real `ReplyGuard`. A double that
-# hardcoded `content: [{"text": "True"}]` for every successful call would
-# keep `ToolCallLog` from ever seeing a real payload or writing a real row,
-# so `FakeAgentRunner` threads the tool's REAL return value into the
-# after-tool hook. This test goes through `ToolRegistry.specs()` (the same
-# call `nora.engagement.stages.deliver.build` makes), `adapt()` (the same
-# Strands conversion production uses), and `FakeAgentRunner` — the one
-# test that proves place_read → a written row → recall_lookups seeing it
-# work TOGETHER.
+# The cases above drive `ToolCallLog._after_tool_async` with a hand-built event and cannot catch a
+# WIRING defect: `FakeAgentRunner` threads the tool's REAL return into the after-tool hook.
 
 CONVERSATION = "conv-e2e"
 MILES = PersonRef(person_id="miles", name="Miles Novak")
@@ -247,16 +236,8 @@ def _e2e_room() -> Room:
 
 
 async def _run_the_chain(*, tool_call_log_clock=None) -> tuple[Metrics, FakeToolCallLogStore]:
-    """Builds the real tools + real guard + real ToolCallLog, exactly the
-    shape `deliver.build` wires them, and replays place_read → recall_lookups
-    through `FakeAgentRunner`. Returns the `Metrics` and the
-    `FakeToolCallLogStore` so the caller can inspect the written row.
-
-    `tool_call_log_clock` defaults to None — meaning `ToolCallLog` is
-    constructed WITHOUT a `clock=` override, the same as the one production
-    construction site (`deliver.build`). A caller may pass the naive
-    `datetime.now` here to reproduce the naive-clock failure.
-    """
+    """The real tools, guard and `ToolCallLog` wired as `deliver.build` does, replaying lookups."""
+    # No clock override, as in production; a naive `datetime.now` reproduces the failure.
     metrics = Metrics()
     store = FakeToolCallLogStore()
     registry = ToolRegistry(route=_FakeRoute())

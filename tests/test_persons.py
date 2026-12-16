@@ -619,13 +619,10 @@ def _t_row(row_id, sender_id, sender_name, *, is_nora=False):
 
 
 def test_name_transcript_projects_every_mapped_speaker(tmp_path):
-    """DEC-80. `display_name` for a whole transcript, so the prefill renders the
-    SAME name space as `tag_message from=` / `member_list` / `member_search`.
+    """`display_name` for a whole transcript, in the SAME name space as `tag_message from=`.
 
-    Both names survive: `sender_name` is the self-set platform profile name and
-    stays as provenance, `person_name` is the operator-authored one the renderer
-    prefers. Overwriting `sender_name` in place would make the projection
-    unauditable — you could no longer see what the wire actually said."""
+    The self-set `sender_name` stays as provenance beside the operator's preferred `person_name`,
+    so the projection is auditable."""
     persons = load_persons(_write(tmp_path, TOML))
     rows = [_t_row(1, "+85212345678", "陳志明 Chi Ming"), _t_row(2, "+85287654321", "峰鵰")]
 

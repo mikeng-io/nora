@@ -49,10 +49,9 @@ def test_the_clock_read_states_exactly_the_clock_lines_facts(monkeypatch):
 
 
 def test_the_clock_read_reads_the_injected_clock_not_the_wall(monkeypatch):
-    """A turn whose clock is injected (the fire path's `clock`, frozen at a
-    past instant in an eval sandbox) states that instant on its clock line.
-    `clock_read` must state the same one: reading the wall instead would give a
-    different day mid-turn than the clock line."""
+    """A turn whose clock is injected (the fire path's `clock`, frozen in an eval sandbox) states
+    that instant on its clock line, so `clock_read` must state the same one; reading the wall would
+    give a different day mid-turn."""
     monkeypatch.setenv("TZ", "Asia/Hong_Kong")
     frozen = datetime(2026, 10, 11, 1, 5, tzinfo=UTC)
     monkeypatch.setattr(tools_module, "local_now", lambda: _INSTANT)

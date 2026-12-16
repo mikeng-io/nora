@@ -1,19 +1,9 @@
-"""`HistoricalRead` — the as-of guard the historical (backfill) lane wraps
-every session read in — and the temporal bound the reads themselves carry.
+"""`HistoricalRead` — the as-of guard the historical (backfill) lane wraps every session read in.
 
-The wrapper's job shrank: the BOUND is the session's clock, which every built
-read derives its as-of ceiling from (`ToolRegistry.with_clock` binds
-`now_fn`; `transcript_read`/`transcript_read`/`record_query` then fold rows,
-edits, reactions, deletes and source events at it — see the `_read_window`
-test below, which proves the bound reaches the store seam, not merely a
-rewritten argument string). What the wrapper still owns is the honest
-boundary the record cannot give: the `HISTORICAL_READ_UNAVAILABLE` table of
-current-head folds, answered `unavailable` before the inner tool runs.
-
-No model and no Strands: the wrapped tool is a recording double, and each
-assertion reads either the answer the wrapper emitted or the `tool_use` the
-inner tool was (or was not) called with.
-"""
+The BOUND is the session's clock, from which every built read derives its as-of ceiling
+(`ToolRegistry.with_clock` binds `now_fn`, and the read-window test proves it reaches the store
+seam). The wrapper owns the honest boundary the record cannot give: `HISTORICAL_READ_UNAVAILABLE`
+current-head folds answer `unavailable` before the inner tool runs. No model, no Strands."""
 
 from __future__ import annotations
 

@@ -1,30 +1,7 @@
-"""Write, revise and retire across every store migrated here, snapshot at two
-moments, and get EXACTLY what was held at each.
+"""Write, revise and retire across every migrated store, snapshot twice, get EXACTLY what was held.
 
-WHAT IS HELD is read from the live tables at each moment (`to_jsonb` of
-every row) — the thing the restore claims to reproduce, observed directly,
-never through `row_history`. The restore is then built after the source has
-moved on, into a sandbox database of its own (`sandbox_as_of`, the harness's
-per-case database), and read back the same way. Equality is of whole row
-sets, append-only tables included, so a row too many, a row too few or one
-column carrying a later value all fail.
-
-Per in-place table, six rows keyed 0..5 walk every transition:
-
-- 0 written before t1 and never touched (the parent append-only rows cite);
-- 1 written before t1, revised between t1 and t2, retired after t2;
-- 2 written before t1, retired between t1 and t2;
-- 3 written, revised and retired all before t1;
-- 4 written between t1 and t2, revised after t2;
-- 5 written after t2.
-
-Append-only tables get one row in each of the three stretches.
-
-And one case no store asks for: an edit of message 2, which is pruned
-between t1 and t2. `message_edit.message_id` is ON DELETE CASCADE, so the
-prune deletes the edit with no statement naming it; the edit must be held at
-t1, gone at t2, and kept in history as hidden.
-"""
+WHAT IS HELD is read from the live tables (`to_jsonb` of every row), never `row_history`;
+equality is of whole row sets, so one row too many, too few or with a later value fails."""
 
 from __future__ import annotations
 

@@ -395,14 +395,10 @@ async def test_empty_text_sends_nothing():
     ids=["degraded", "disconnected", "health_raises", "health_hangs", "no_adapter"],
 )
 async def test_a_destination_that_is_not_up_is_never_tried(script, says, heals):
-    """She must not call `room_send` into a network `<presence>` says is down. The
-    guard is mechanical: the destination's transport is read through the SAME
-    reader and mapping the block renders from, and anything but `up` answers
-    `unavailable` in the block's own words without the fire path or the
-    destination's slot ever being touched.
+    """She must not `message_send` with `room` into a network `<presence>` says is down.
 
-    A health read that raises or hangs is «could not be checked», and that
-    refuses too: fail-closed, never read as `up`."""
+    The guard uses the block's reader and mapping, so the refusal names the same transport state;
+    anything but `up`, or a failed health read, is `unavailable`, unfired."""
     from nora.obs.metrics import Metrics
 
     metrics = Metrics()

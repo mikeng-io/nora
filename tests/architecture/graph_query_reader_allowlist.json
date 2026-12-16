@@ -227,27 +227,43 @@
   {
     "module": "evals.journey_graph",
     "symbol": "JourneyGraph.message_id",
-    "fingerprint": "9412a33f14f5bf1c46d2",
+    "fingerprint": "ae6a8f4166b8a81abc65",
     "count": 1,
     "tables": "messages (raw SQL)",
     "purpose": "Exact unit/native target plus graph id",
     "approved_rewrite": "lesson-eval-revocations",
     "guard": "guarded",
-    "replaces": "309a17b9f1eea318a48e",
-    "replacement_reason": "Resolve admitted messages and window items across the unit's scoped rooms with direct-room isolation and window/clock time bounds."
+    "replaces": "9412a33f14f5bf1c46d2",
+    "replacement_reason": "Optionally resolve Nora's own sent messages in scope, under the same visibility and revocation predicates."
   },
   {
     "module": "evals.journey_graph",
     "symbol": "_rows",
-    "fingerprint": "6923ec649665cfd34651",
+    "fingerprint": "ca6d540d90dcd546d5ca",
     "count": 1,
     "sql": "resolved",
-    "tables": "claim, debrief_obligation, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, trigger",
+    "tables": "chain, claim, debrief_obligation, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, seed, trigger",
     "purpose": "SQL execution site found by the round-one scanner expansion",
     "guard": "guarded",
-    "proof": "Pass-through helper: each caller statement is its own pinned site, six guarded and nine proven structural; the call-boundary proof fails on any new or escaping call.",
-    "replaces": "dd02a770d20add729831",
-    "replacement_reason": "Caller SQL predicates updated for unit room scope and strict item-and-pass capture binding."
+    "proof": "Pass-through helper: each caller statement is its own pinned site, eight guarded and nine proven structural; the call-boundary proof fails on any new or escaping call."
+  },
+  {
+    "module": "evals.journey_graph",
+    "symbol": "JourneyGraph._intentions",
+    "fingerprint": "377882283ed199643740",
+    "count": 1,
+    "tables": "intention, edge, graph_stimulus_claim, nora_act, nora_act_outcome (raw SQL)",
+    "purpose": "Intention chain heads citing named window items, with witnessed and per-occurrence deliveries, for test B",
+    "guard": "guarded"
+  },
+  {
+    "module": "evals.journey_graph",
+    "symbol": "JourneyGraph._window_claim",
+    "fingerprint": "647afa1991fe4cba6c9f",
+    "count": 1,
+    "tables": "claim, edge (raw SQL)",
+    "purpose": "A live claim of the window's passes citing every named item",
+    "guard": "guarded"
   },
   {
     "module": "evals.replay_stimulus",
@@ -267,7 +283,7 @@
   {
     "module": "evals.replay_stimulus",
     "symbol": "read_replay",
-    "fingerprint": "a21126f2876137e2297d",
+    "fingerprint": "92d640c329b072e4c946",
     "count": 1,
     "tables": "messages (raw SQL)",
     "purpose": "One named visible post-cut inbound source row plus recorded envelope check",
@@ -4310,6 +4326,25 @@
     "replaces": "a6834e469c3aba9076eb"
   },
   {
+    "module": "nora.memory.adapters.admission_store",
+    "symbol": "SqlAdmissionStore.confirmed",
+    "fingerprint": "8d1e43db8ac9abadefa2",
+    "count": 1,
+    "tables": "edge, graph kind tables",
+    "purpose": "Confirm a write whose commit acknowledgement was lost, before the wake releases its input",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Admission's read-back of its own write: one id by unit, id, pass and occasion, or one live closed_by edge; returns only whether it exists.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Admission's read-back of its own write: one id by unit, id, pass and occasion, or one live closed_by edge; returns only whether it exists.",
+      "proof_kind": "structural-columns",
+      "owner": "651f1528806d52287206"
+    }
+  },
+  {
     "module": "nora.memory.adapters.condition_matcher",
     "symbol": "SqlIntentionBatch._act",
     "fingerprint": "7554148ae0b6872e0070",
@@ -6204,7 +6239,7 @@
       "to": "excused",
       "reason": "The exact unit and target project only original room and owner state for wake arbitration.",
       "proof_kind": "structural-statement",
-      "owner": "b963c7a0c5b7e37f384c"
+      "owner": "eea3c10bff36817678d8"
     }
   },
   {
@@ -6295,7 +6330,7 @@
   },
   {
     "module": "nora.memory.adapters.wake_claims",
-    "symbol": "_history",
+    "symbol": "wake_history",
     "fingerprint": "08be5c9fd2cb6563929c",
     "count": 1,
     "tables": "graph_stimulus_claim",
@@ -6309,12 +6344,12 @@
       "to": "excused",
       "reason": "The scheduler counts claimed passes for the global lifecycle brake.",
       "proof_kind": "structural-statement",
-      "owner": "9a4e02f7f99147c6f5a7"
+      "owner": "b5429b3dd7486b61a118"
     }
   },
   {
     "module": "nora.memory.adapters.wake_claims",
-    "symbol": "_history",
+    "symbol": "wake_history",
     "fingerprint": "65a87d5bb5dfb3c0713d",
     "count": 1,
     "tables": "graph_stimulus_claim",
@@ -6328,7 +6363,7 @@
       "to": "excused",
       "reason": "The named unit contributes wake lifecycle flags and claim or settlement clocks.",
       "proof_kind": "structural-statement",
-      "owner": "9a4e02f7f99147c6f5a7"
+      "owner": "b5429b3dd7486b61a118"
     },
     "replaces": "1ffec6753bfb75645ab4",
     "replacement_reason": "Wake history uses the same lifecycle columns and counts only real pass IDs."
@@ -7234,159 +7269,152 @@
     "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
   },
   {
-    "module": "nora.subject.backfill",
-    "symbol": "census",
-    "fingerprint": "d5299fa71fd47dd944aa",
+    "module": "nora.subject.window_hide",
+    "symbol": "<module>",
+    "fingerprint": "ebdddd873261d54b63a8",
     "count": 1,
-    "tables": "messages, media_item, message_edit, message_reaction, message_delete, platform_observation, social_item, fetched_pages",
-    "purpose": "Count stored inputs per day to size a backfill",
+    "tables": "messages, reminders (raw SQL)",
+    "purpose": "Recorded reminder deliveries to hide from a disposable window-replay clone",
     "guard": "unguarded",
     "reachable_from": [],
-    "proof": "Reached only from the backfill operator command on a nora_backfill_* clone, never from the E6 entry.",
-    "excuse": null,
-    "reclassification": null
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
   },
   {
-    "module": "nora.subject.backfill",
-    "symbol": "first_input",
-    "fingerprint": "5530326f04c875140b1d",
+    "module": "nora.subject.window_hide",
+    "symbol": "_find_recorded_deliveries",
+    "fingerprint": "35127f6a049456c05aac",
     "count": 1,
-    "tables": "messages, media_item, message_edit, message_reaction, message_delete, platform_observation, social_item, fetched_pages",
-    "purpose": "Find the first stored input to start a backfill",
+    "tables": "messages, reminders (raw SQL)",
+    "purpose": "Executes the recorded-delivery match on the disposable clone",
     "guard": "unguarded",
     "reachable_from": [],
-    "proof": "Reached only from the backfill operator command on a nora_backfill_* clone, never from the E6 entry.",
-    "excuse": null,
-    "reclassification": null
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
   },
   {
-    "module": "nora.subject.backfill",
-    "symbol": "_window_passes",
-    "fingerprint": "6483a2787a0a110173d0",
+    "module": "nora.subject.window_hide",
+    "symbol": "_collect_child_keys",
+    "fingerprint": "76fb222956a0ab8fd9f1",
     "count": 1,
-    "tables": "graph_stimulus_claim",
-    "purpose": "Report the wake passes a carried window ran",
+    "tables": "media_item",
+    "purpose": "Keys of a hidden delivery's media rows on the disposable clone",
     "guard": "unguarded",
     "reachable_from": [],
-    "proof": "Reached only from the backfill operator command on a nora_backfill_* clone, never from the E6 entry.",
-    "excuse": null,
-    "reclassification": null
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
   },
   {
-    "module": "nora.subject.backfill_state",
-    "symbol": "_claimable_past",
-    "fingerprint": "5309a3f12defa035cc9e",
+    "module": "nora.subject.window_hide",
+    "symbol": "_delete_deliveries_in",
+    "fingerprint": "b23df4076ca55242af2c",
     "count": 1,
-    "tables": "graph_stimulus, intention, graph_stimulus_claim",
-    "purpose": "Past reminder occurrences still claimable at cutover",
-    "guard": "guarded",
-    "reachable_from": null,
-    "proof": "Reached only from the backfill operator command on a nora_backfill_* clone, never from the E6 entry.",
-    "excuse": null,
-    "reclassification": null
-  },
-  {
-    "module": "nora.subject.backfill_state",
-    "symbol": "finalize",
-    "fingerprint": "5149f0d039a8ed1577c0",
-    "count": 2,
-    "tables": "graph_stimulus, intention, graph_stimulus_claim",
-    "purpose": "Settle and re-check past reminder occurrences at cutover",
-    "guard": "guarded",
-    "reachable_from": null,
-    "proof": "Reached only from the backfill operator command on a nora_backfill_* clone, never from the E6 entry.",
-    "excuse": null,
-    "reclassification": null
-  },
-  {
-    "module": "nora.subject.backfill_state",
-    "symbol": "finalize",
-    "fingerprint": "5e4327920d29b13ee2fd",
-    "count": 1,
-    "tables": "graph_stimulus",
-    "purpose": "Count future reminder occurrences kept at cutover",
+    "tables": "graph_exchange (raw SQL)",
+    "purpose": "Live exchanges that cite a hidden delivery on the disposable clone",
     "guard": "unguarded",
     "reachable_from": [],
-    "proof": "Reached only from the backfill operator command on a nora_backfill_* clone, never from the E6 entry.",
-    "excuse": null,
-    "reclassification": null
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
   },
   {
-    "module": "nora.subject.backfill_state",
-    "symbol": "other_units_work",
-    "fingerprint": "1aea87548a2eb413a76d",
+    "module": "nora.subject.window_hide",
+    "symbol": "_delete_deliveries_in",
+    "fingerprint": "764a34fab79dd1bee2b3",
     "count": 1,
-    "tables": "graph_stimulus_claim",
-    "purpose": "Refuse a clone holding another unit's live wake claims",
+    "tables": "graph_exchange",
+    "purpose": "Exchanges tombstoned by the hide on the disposable clone",
     "guard": "unguarded",
     "reachable_from": [],
-    "proof": "Reached only from the backfill operator command on a nora_backfill_* clone, never from the E6 entry.",
-    "excuse": null,
-    "reclassification": null
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
   },
   {
-    "module": "nora.subject.backfill_state",
-    "symbol": "other_units_work",
-    "fingerprint": "6f041b66cff5293a127a",
+    "module": "nora.subject.window_hide",
+    "symbol": "replace_called_exchange",
+    "fingerprint": "503ea8790374754f3eea",
     "count": 1,
-    "tables": "debrief_obligation",
-    "purpose": "Refuse a clone holding another unit's open debriefs",
+    "tables": "messages",
+    "purpose": "A recorded called request and its sent reply, removed from the disposable clone before replay",
     "guard": "unguarded",
     "reachable_from": [],
-    "proof": "Reached only from the backfill operator command on a nora_backfill_* clone, never from the E6 entry.",
-    "excuse": null,
-    "reclassification": null
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone); deletes the pair and returns Nora's own replying account id to route the replay, never row content to a model."
   },
   {
-    "module": "nora.subject.backfill_state",
-    "symbol": "recover",
-    "fingerprint": "2fd2e73d10560316c88f",
+    "module": "evals.window_stimulus",
+    "symbol": "<module>",
+    "fingerprint": "121fe8cb16051fb751ce",
     "count": 1,
-    "tables": "graph_stimulus_claim",
-    "purpose": "Find wake passes a dead backfill left claimed",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Reached only from the backfill operator command on a nora_backfill_* clone, never from the E6 entry.",
-    "excuse": null,
-    "reclassification": null
+    "tables": "messages (raw SQL)",
+    "purpose": "Visible room messages in a replay window for the judge source",
+    "guard": "guarded"
   },
   {
-    "module": "nora.subject.backfill_state",
-    "symbol": "resume_at",
-    "fingerprint": "6791286f729ca52fec94",
+    "module": "evals.window_stimulus",
+    "symbol": "window_room_messages",
+    "fingerprint": "99b3be808990c008faf0",
     "count": 1,
-    "tables": "graph_stimulus_claim",
-    "purpose": "Read the unit's latest wake claim to start the clock after it",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Reached only from the backfill operator command on a nora_backfill_* clone, never from the E6 entry.",
-    "excuse": null,
-    "reclassification": null
+    "tables": "messages (raw SQL)",
+    "purpose": "Executes the visible message read for the judge source: the window, or messages a judge note names",
+    "guard": "guarded"
   },
   {
-    "module": "nora.subject.backfill_state",
-    "symbol": "wrote",
-    "fingerprint": "5004622d2346785a3b28",
+    "module": "evals.window_stimulus",
+    "symbol": "window_room_messages",
+    "fingerprint": "ad16d0aa489909ca6a0c",
     "count": 1,
-    "tables": "every table with a pass column",
-    "purpose": "Whether a pass wrote anything before it failed or died",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Reached only from the backfill operator command on a nora_backfill_* clone, never from the E6 entry.",
-    "excuse": null,
-    "reclassification": null
+    "tables": "media revocation over message digests (raw SQL)",
+    "purpose": "Revoked media digests dropped from the window judge source",
+    "guard": "guarded"
   },
   {
-    "module": "nora.subject.backfill_state",
-    "symbol": "wrote",
-    "fingerprint": "71982baac022075dba40",
+    "module": "evals.checkpoint",
+    "symbol": "save_checkpoint",
+    "fingerprint": "db157d71c27aa98eef55",
     "count": 1,
-    "tables": "debrief_obligation",
-    "purpose": "Whether a pass left a debrief obligation",
+    "tables": "pg_stat_activity (raw SQL)",
+    "purpose": "Ends sessions on a finished trial clone before copying it to a checkpoint",
     "guard": "unguarded",
     "reachable_from": [],
-    "proof": "Reached only from the backfill operator command on a nora_backfill_* clone, never from the E6 entry.",
-    "excuse": null,
-    "reclassification": null
+    "proof": "Admin statements on the eval Postgres: terminates connections to the finished trial clone and copies it; reads no graph row and returns nothing."
+  },
+  {
+    "module": "nora.subject.window_mark",
+    "symbol": "_messages",
+    "fingerprint": "0f9b17fe91a565696d03",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "Visible window messages marked as new stimuli in the trial clone",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.subject.window_mark",
+    "symbol": "_media_rows",
+    "fingerprint": "66ea96ef8501850f53bc",
+    "count": 1,
+    "tables": "media_item",
+    "purpose": "Visible window media marked as new stimuli in the trial clone",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.subject.window_mark",
+    "symbol": "_edits",
+    "fingerprint": "91b4f0445e013ff95dd4",
+    "count": 1,
+    "tables": "message_edit, messages",
+    "purpose": "Visible window edits marked as new stimuli in the trial clone",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.subject.window_mark",
+    "symbol": "_touches",
+    "fingerprint": "f9cf14dbe03923df4a6c",
+    "count": 1,
+    "tables": "reaction or delete rows, messages",
+    "purpose": "Visible window reactions and deletes marked as new stimuli in the trial clone",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.subject.window_run",
+    "symbol": "first_chat_wake",
+    "fingerprint": "e58de9176cec728c061f",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "The one saved unit of a reflection anchor room, read only on the trial clone",
+    "guard": "guarded"
   }
 ]

@@ -123,11 +123,8 @@ class EntryPoint:
 
     drive: Callable[..., Awaitable[Any]]
 
-    #: Does a line ARRIVE after the window this entry point is given?
-    #:
-    #: Declared here rather than branched on in the runner: the entry point is
-    #: a selection on a case, and whether its input arrives after the seeded
-    #: window is part of that selection.
+    #: Does a line ARRIVE after the window this entry point is given? Declared here, not
+    #: branched on in the runner: it is part of selecting the entry point on a case.
     delivers_input: bool = False
 
     #: Room turns require a platform adapter for the destination.

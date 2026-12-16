@@ -1,10 +1,7 @@
 """One test per row of the ingest failure-behaviour table.
 
-`nora.testing.FakeRecordStore` is the audit double throughout — the project
-rule is that a port never gains a second implementation, including a test
-fake, without a shared contract suite both pass, and `FakeRecordStore` already
-has one (`tests/contract/test_audit_store_contract.py`).
-"""
+`nora.testing.FakeRecordStore` is the audit double throughout: a port never gains a second
+implementation, test fake included, without a shared contract suite both pass, and it has one."""
 
 from __future__ import annotations
 

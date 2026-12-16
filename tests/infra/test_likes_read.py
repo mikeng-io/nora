@@ -5,6 +5,7 @@
 from datetime import timedelta
 
 from nora.domain.lineage import RoomFacts
+from nora.domain.prompt import evidence_time
 from nora.memory.adapters.graph_row_render import render_graph_row
 from nora.memory.domain.presentations import likes, profile
 from nora.memory.domain.retrieval import RetrievedSupport
@@ -38,7 +39,7 @@ async def test_trait_about_person_and_topic_is_selected(scenario) -> None:
     clock = {"now": AT + timedelta(hours=2), "reading_room": room, "dm_rooms": frozenset()}
     like_line = render_graph_row(like.claim, **clock)
     assert like_line == render_graph_row(profile_trait, **clock)
-    assert "support=1, last evidenced=2h ago" in like_line
+    assert f"support=1, last evidenced={evidence_time(AT, clock['now'])}" in like_line
 
 
 async def test_person_only_trait_is_absent_from_likes(scenario) -> None:

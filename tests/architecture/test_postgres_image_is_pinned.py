@@ -1,16 +1,8 @@
 """The Postgres image is one digest-pinned reference, stated once.
 
-`pgvector/pgvector:pg18` is a floating tag: the same commit can pull a
-different Postgres on different days, so tests, compose and CI would not be
-measuring the same image. `deploy/postgres/image` is the one owner; tests, the
-CI pull step derives from it, and the compose files
-— which cannot read a file — name the same literal that this module proves
-still equals the owner. The sweep compares the DIGEST of every reference it
-finds against the owner's, so a literal pinned to a different digest fails
-just as an unpinned tag does, and it asserts the known literals are still
-there to be compared — a sweep that finds nothing fails.
-
-Skipped on purpose: this file names the pattern it enforces, so it would flag itself.
+`pgvector/pgvector:pg18` floats, so tests, compose and CI could measure different images.
+`deploy/postgres/image` owns the digest; CI derives from it and the compose files (which cannot
+read a file) name a literal this sweep proves equals it. A sweep that finds nothing fails.
 """
 
 from __future__ import annotations

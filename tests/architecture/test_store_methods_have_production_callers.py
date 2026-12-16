@@ -74,7 +74,7 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
             "The retired agent retrieval is the last production caller. Preserve the SQL "
             "read surface with the legacy tables until the Legacy-Table-Drop Migration Wave.",
         )
-        for name in ("about", "dense", "exact", "index_state", "media", "neighbours", "places")
+        for name in ("about", "dense", "exact", "index_state", "media", "neighbours")
     },
     **{
         ("memory_graph.py", name): _Pin(
@@ -262,7 +262,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "describe", "enqueue", "get", "history", "lookup", "mark", "put", "read",
         "finish",  # RawSpanRecorder and the store both declare this verb.
         "recent", "record", "resolve", "save", "search",
-        "sweep_firing", "apply",
+        "sweep_firing", "apply", "places",  # `places`: also `_AnchorQueries.places`.
         # Computer session selection and audit reads both use the bound unit scope.
         # Their independent contract suites drive the two production stores.
         "for_scope",
@@ -317,14 +317,9 @@ _AMBIGUOUS: frozenset[str] = frozenset(
     }
 )
 
-# THE POSITIVE CONTROL, and it must be a LITERAL: every store module that
-# defines at least one public method, written out rather than globbed.
-#
-# A bare name COUNT has enough slack that several modules could vanish from the
-# walk with every assertion still green, and a module SET computed from the
-# same glob the walk uses narrows both sides equally. A control derived from the
-# thing it controls is not a control.
-#
+# THE POSITIVE CONTROL is a LITERAL: every store module with a public method, written out, not
+# globbed. A count has slack to let modules vanish from the walk, and a set computed from the walk's
+# own glob narrows both sides equally: a derived control is no control.
 _STORE_MODULES: frozenset[str] = frozenset(
     {
         "account_links.py", "managed_identity.py",

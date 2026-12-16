@@ -32,7 +32,6 @@ from nora.testing.room_slots import FakeRoomSlots
 from tests.fixtures.graph_query_measurements import _statement_count
 from tests.infra.test_called_pass_context import build_called_context
 from tests.infra.test_cognitive_graph_admission import PASS, _rows
-from tests.infra.test_condition_matcher import _health
 from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_pass_assembly import _assembler
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, PERSON, ROOM, UNIT
@@ -108,9 +107,9 @@ def event(use, result, *, cancel=None):
     )
 
 
-async def send(acts, authority=AUTHORITY):
+async def send(acts, authority=AUTHORITY, *, fulfils=False):
     act = Act(ActIdentity("platform.reply", CONTEXT.pass_id, 0), "delivery",
-              f"signal:{ROOM}", authority, "unknown")
+              f"signal:{ROOM}", authority, "unknown", fulfils=fulfils)
     assert await acts.reserve(act)
     await acts.observe(act, Outcome("done", {"text": "Saved send"}))
     return next(item.id for item in await acts.read_pass_items(UNIT, CONTEXT.pass_id)
@@ -328,8 +327,7 @@ async def test_debrief_closes_through_the_matcher_on_its_send_outcome(scenario):
     w, acts = wiring(scenario, [])
     await intention(scenario, "delivered", asserted_at=WALL, done_when={"own_delivery": True})
     authority = replace(AUTHORITY, intention="delivered")
-    witness = await send(acts, authority)
-    await _health(scenario.engine, "platform.reply", "up", unit=UNIT)
+    witness = await send(acts, authority, fulfils=True)
     w.client.answers = iter([[{"op": "close", "base": "delivered", "witness": witness}]])
 
     await run(w, authority)

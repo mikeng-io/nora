@@ -49,10 +49,8 @@ async def _uncancellable() -> None:
 
 
 def test_an_exit_abandoned_mid_close_still_unwinds_the_guard() -> None:
-    """A loop torn down while the shielded `_close` is still pending —
-    here, held open by a task that survives its cancellation sweep —
-    orphans the `__aexit__` coroutine; collecting it must still release
-    the guard."""
+    """A loop torn down while the shielded `_close` is pending (held by a task that survives its
+    cancellation sweep) orphans the `__aexit__` coroutine; collecting it must release the guard."""
     connect, popen_init = socket.socket.connect, subprocess.Popen.__init__
 
     async def suspend_mid_exit() -> tuple[IsolatedServices, Any, Any]:
@@ -74,10 +72,8 @@ def test_an_exit_abandoned_mid_close_still_unwinds_the_guard() -> None:
 @pytest.mark.asyncio
 async def test_a_close_that_never_finishes_still_releases_the_guard(
         monkeypatch: pytest.MonkeyPatch) -> None:
-    """The case task's thread can abandon a suspended `__aexit__` — a stuck
-    `_close` (a child task that ignores its cancellation, a process that
-    ignores its terminate) — and the guard is process-global, so the wait
-    is bounded and the guard is released regardless."""
+    """The case task's thread can abandon a suspended `__aexit__` (a stuck `_close`), and the guard
+    is process-global, so the wait is bounded and the guard is released regardless."""
     connect, popen_init = socket.socket.connect, subprocess.Popen.__init__
     monkeypatch.setattr(environment_module, "_CLOSE_BUDGET", 0.1)
     environment = await _open()
@@ -135,10 +131,9 @@ def test_a_guard_abandoned_on_a_dead_loop_goes_inert() -> None:
 
 
 def test_a_dead_owner_finalized_under_a_live_successor_cannot_strip_it() -> None:
-    """Entry retires the dead owner's patch stack, so a predecessor's exit
-    finalized while a successor is live is a no-op: it cannot restore the
-    originals underneath the live guard, and the successor's own exit
-    restores the real surfaces, not the zombie's wrappers."""
+    """Entry retires the dead owner's patch stack, so a predecessor's exit finalized while a
+    successor is live is a no-op: it cannot restore the originals under the live guard, and the
+    successor's exit restores the real surfaces, not the zombie's wrappers."""
     connect = socket.socket.connect
 
     async def suspend_mid_exit() -> tuple[IsolatedServices, Any, Any]:

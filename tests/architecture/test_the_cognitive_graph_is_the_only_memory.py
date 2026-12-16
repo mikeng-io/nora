@@ -1,16 +1,8 @@
-"""The Cognitive Graph is the only memory: the retired backend, Honcho, is named
-nowhere in the code, the compose file or the two config templates.
+"""The Cognitive Graph is the only memory: no retired backend in `nora/`, Compose or templates.
 
-The test runs the project's locked command itself, against the working tree,
-so the gate and its test cannot drift apart:
-
-    git grep -niE 'honcho' -- nora docker-compose.yml config.example.toml identity.example.toml
-
-`git grep` exits 1 when nothing matches and 0 when something does; any other
-exit is an error and fails here rather than reading as silence. The positive
-control runs the same command over this file, which names the backend in both
-cases, so a blind or case-sensitive instrument cannot pass.
-"""
+Runs the locked `git grep -niE 'honcho' -- nora docker-compose.yml config.example.toml
+identity.example.toml` (exit 1 is clean, any other nonzero fails). The positive control runs it
+over this file, so a blind or case-sensitive instrument cannot pass."""
 
 from __future__ import annotations
 

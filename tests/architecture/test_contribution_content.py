@@ -543,6 +543,17 @@ def test_githubs_update_branch_merge_is_not_held_to_the_authored_merge_rule():
     assert content.pr_problems(pr(), "owner/repo", commits=[plain])
 
 
+def test_githubs_merge_of_a_stacked_pr_is_not_held_to_the_authored_merge_rule():
+    merged = commit("Merge pull request #12 from owner/feat/x\n\nfeat: x\n", parents=2)
+    assert content.pr_problems(pr(), "owner/repo", commits=[merged]) == []
+    squashed = commit("Merge pull request #12 from owner/feat/x\n", parents=1)
+    assert content.pr_problems(pr(), "owner/repo", commits=[squashed])
+    titled = commit("fix(evals): a merged PR given its own subject (#12)\n", parents=2)
+    assert content.pr_problems(pr(), "owner/repo", commits=[titled]) == []
+    unmerged = commit("fix(evals): a plain commit naming a PR (#12)\n", parents=1)
+    assert content.pr_problems(pr(), "owner/repo", commits=[unmerged])
+
+
 def test_commit_errors_are_capped_so_a_long_branch_does_not_flood_the_summary():
     many = [commit("did stuff\n", sha=f"{n:07d}") for n in range(12)]
     errors = content.commit_problems(many)

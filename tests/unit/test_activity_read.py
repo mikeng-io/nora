@@ -1,15 +1,9 @@
 """`activity_read` — the live digital-activity tool and its fail-closed matrix.
 
-The shape mirrors `tests/test_location_query.py`: the tool is driven through
-`build_tool_specs` — the same wiring the tag path uses — against the three
-contracted fakes (`nora.testing.FakeSteamPresenceProvider` /
-`FakeVoicePresenceSource` / `FakeDiscordPresenceSource`), with the room
-resolved through `FakeRosterSource`. The pinned behaviours are the honesty rules:
-away/snooze are never flattened, `profile_hidden` is never "not playing",
-an unwired or failed read is `unavailable` never `nothing_found`, a
-degraded room is `unavailable` never a one-person answer, and a names
-filter narrows the input domain but never widens it past the room.
-"""
+Driven through `build_tool_specs` (the tag path's wiring) against three contracted fakes, with the
+room resolved through `FakeRosterSource`. Pins the honesty rules: away/snooze never flattened,
+`profile_hidden` never "not playing", unwired/failed read or degraded room `unavailable` never
+`nothing_found`, and a names filter narrows the room but never widens it."""
 
 from __future__ import annotations
 
@@ -93,9 +87,7 @@ def _activity_read(
     presence=None, fail=False, tagger=None, metrics=None,
     roster=None,
 ):
-    """The built `activity_read` closure, through `build_tool_specs` — the same
-    wiring the tag path uses (registry -> specs -> call), with the three
-    sources threaded exactly as the composition root threads them."""
+    """The built `activity_read` closure via `build_tool_specs`, wired as the tag path wires it."""
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None,

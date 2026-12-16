@@ -52,13 +52,9 @@ _NOT_A_TRANSCRIPT = {
     # anybody sent, so the transcript rule does not apply; it is here because
     # "calls an element renderer" is the net this gate casts.
     "nora/skills/loader.py": "renders the skill catalogue, not a transcript",
-    # THE EVENT INDEX, not a transcript — one element per recorded event (id, status,
-    # when, venue, revision, the title as content), through the same `render_elements` the
-    # transcripts use. `note_render.py`'s own reason one index over: it renders no
-    # message.
-    # THE SUB-AGENT'S BRIEF, not a transcript: its objective, inputs and documents and
-    # each decision (question, answer, who made it) as elements through `render_elements`.
-    # The worker starts with no conversation at all.
+    # The EVENT INDEX renders one element per recorded event, no message; the SUB-AGENT'S BRIEF
+    # (objective, inputs, documents, decisions as elements) starts the worker with no conversation.
+    # The BROWSE TASK'S BRIEF renders the objective and start page as `part` elements, like it.
     "nora/language/subagent_render.py": "renders a brief, never a transcript",
     # THE BROWSE TASK'S BRIEF, not a transcript — the objective and the start
     # page as `part` elements for the browse agent, like the sub-agent's.

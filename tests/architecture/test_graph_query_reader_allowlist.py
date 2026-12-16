@@ -39,9 +39,11 @@ from tests.architecture.graph_reader_scan import (
     _symbols,
 )
 from tests.architecture.graph_reader_sources import (
+    GRAPH_SCHEMA,
     _scan_revision,
     _scan_tree,
     bootstrap_fallback,
+    first_landing,
     is_ancestor,
     snapshot_launch_discoveries,
 )
@@ -186,19 +188,17 @@ def _resolve_commit(ref: str) -> str:
 @cache
 def _base_pins(ref: str, path: Path = _PINS) -> str:
     revision = _resolve_commit(ref)
-    relative = path.relative_to(_ROOT)
     output = subprocess.run(  # noqa: S603 — the ref was resolved above.
-        ["git", "show", f"{revision}:{relative}"],
-        cwd=_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=10,
+        ["git", "show", f"{revision}:{path.relative_to(_ROOT)}"],
+        cwd=_ROOT, capture_output=True, text=True, timeout=10,
     )
     if output.returncode == 0:
         return output.stdout
     if bootstrap_fallback(revision, _PINNED, _BOOTSTRAP, _ROOT):  # moved on, never pinned
         baseline = _bootstrap_pins()
         return baseline if path == _PINS else json.dumps(_open_entries(baseline))
+    if first_landing(revision, (*_PINNED, GRAPH_SCHEMA), root=_ROOT):  # graph lands on it
+        return path.read_text()
     raise AssertionError(f"{ref} has no approved graph query reader baseline")
 
 

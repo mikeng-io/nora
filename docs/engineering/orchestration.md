@@ -21,9 +21,12 @@ for CI checks. Push fixes to that branch and keep working between checks.
 The eval host tracks the same branch. Verify its commit before using a result.
 Production follows releases through [deployment](../../.agents/skills/nora-deploy/SKILL.md).
 
-The orchestrator owns the whole outcome. Do small changes directly. If others
+The orchestrator owns the whole outcome. Do small changes and unmapped work
+(a hotfix, a debug-and-fix loop, a failing test or eval, no settled brief)
+directly; delegate only mapped work whose brief settles Done-when. If others
 help, give each a separate checkout and a clear boundary, then integrate their
-work on the working branch. Keep one writer per checkout. See
+work on the working branch. A fix loop adds a reviewer only on an architectural,
+full or security trigger; otherwise the fix's test checks each round. Keep one writer per checkout. See
 [handoffs](../../.agents/skills/nora-dispatch/SKILL.md).
 
 ## Run the real thing first
@@ -41,8 +44,13 @@ complete results. Run the full suite locally only at the end of a phase.
 ## Review once before merging
 
 At the end, review the whole change once against the request and the evidence.
-Use a fresh reviewer from a different vendor than every author, including
-any orchestrator who committed. Choose the reviewer and any qualifying fallback
+Use a reviewer in its own session, separate from the builder, from a
+different vendor than every author, including any orchestrator who committed.
+The builder that implemented the change fixes its findings and the same
+reviewer re-checks the whole repair delta, each in its running conversation; a
+new agent starts only when that conversation is gone or broken, or a different
+model or setting is needed. How a session host continues a conversation is in
+`.agents/runtimes/`. Choose the reviewer and any qualifying fallback
 from [lanes](../../.agents/lanes.md). A lane row selects who fills a role when
 this workflow calls for it; it does not add a review round.
 
