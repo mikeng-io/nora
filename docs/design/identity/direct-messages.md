@@ -52,7 +52,7 @@ the **direct** action on the primary unit ([access](access.md)).
 
 ## One scope across accounts
 
-A **DM scope** is the identity paired with the primary unit. Every admitted
+A **DM scope** is the canonical person id paired with the primary unit. Every admitted
 account of that identity on every admitted platform shares it.
 
 - One transcript interleaves platform-marked lines from all linked accounts in

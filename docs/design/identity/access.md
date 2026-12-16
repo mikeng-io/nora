@@ -177,9 +177,6 @@ Authority is scoped by the resource tree; the reading boundary stays the unit
 - Installation authority sets the backend, the first management authority and the
   global identity lifecycle. It is established out of band, never by the first
   identity to issue a command in a room.
-- A local nickname is descriptive and Nora's own, set by scoped operators. A scoped
-  name view uses the nearest nickname up the resource tree, then the global name; siblings never borrow each other's. It follows the disclosure
-  boundary of the context that uses it.
 
 ## One management boundary
 
@@ -240,9 +237,10 @@ reconciliation repairs missed events.
 
 ## Live policy change
 
-Rooms, admission, people, accounts, names, labels, tools and trust flags change
+Room registrations, admission, account bindings, tools and trust flags change
 without recreating any process. Each resident process keeps its last validated
-snapshot.
+snapshot. Platform names refresh through the
+[display name cache](identity.md#display-name-cache).
 
 - A candidate runs the same loaders and cross-file checks as startup and replaces
   the snapshot whole, so no reader sees a half-applied file. A broken edit leaves a

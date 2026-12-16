@@ -56,8 +56,8 @@ authority, then publishes the binding, alias and grants together.
 ## After a link
 
 When both accounts already had identities, linking unifies ownership under the
-approved survivor. The other identity stays resolvable as a **canonical alias**;
-history keeps its original authors and is never rewritten.
+approved survivor. The retired id stays resolvable to the survivor as a
+**canonical alias**, an id redirect. History keeps its original author ids.
 
 - Each side's grants and restrictions carry to the survivor inside the scopes
   they were granted in, with their provenance. Deny always wins, and neither side's
