@@ -1,7 +1,7 @@
 ---
 name: review
 kind: objective
-version: 5
+version: 6
 applies_to: [review]
 description: Grade due guesses and lessons against later evidence.
 change_policy: operator-only
@@ -11,6 +11,7 @@ change_policy: operator-only
 
 Read `<due_for_review>`. Use the time this version of the claim was made and the time each event happened.
 If anything is missing, use `graph_search` and `graph_read` as needed to find more evidence.
+Report unreadable evidence as unavailable. Return an empty result only when readable evidence held nothing relevant.
 
 1. For a guess, choose confirmed or refuted only when evidence within the
 time covered by the prediction supports or contradicts the prediction. Agreement with

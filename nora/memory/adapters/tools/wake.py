@@ -191,7 +191,7 @@ class WakeToolSurface:
             )
 
         async def propose_grade(operations: list[_GradeInput]) -> dict:
-            """Propose grades for the review docket. Call this when later
+            """Propose grades for claims due for review. Call this when later
             evidence supports a guess or lesson grade.
 
             Use the target's shown ID and cite the later evidence. Returns

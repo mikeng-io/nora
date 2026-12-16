@@ -84,7 +84,7 @@ _REFUSALS = {
     "invalid_confidence": "Give the inferred claim a supported confidence level.",
     "told_without_identity": "For told, cite a known person's own message, edit or reaction. "
         "Use deduced, induced or abduced for what a photo, stay or trip shows.",
-    "wrong_unit": "Use rows and room references from this pass's unit.",
+    "wrong_unit": "Use records and rooms available to you in this group.",
     "unresolved_room": "Name one room shown in this pass.",
     "orphan_entity": "Create the entity in the same call as an evidenced claim about it "
         "and link them with about.",
@@ -137,8 +137,9 @@ def _make_graph_commit(deps):
         when an intention needs to be opened, revised, dropped or closed.
 
         On a call or an offered floor, commit only what your reply promises.
-        A proactive pass without a delivered intention can open passive
-        intentions and revise them during the same pass.
+        When acting on your own initiative without an intention to deliver,
+        you can record intentions for when the subject comes up and revise
+        those you recorded during this turn.
         Content says what you intend and why. A revise restates every field
         with base and takes no rooms.
         Condition, awaiting a person's answer (achieve, with a deadline):

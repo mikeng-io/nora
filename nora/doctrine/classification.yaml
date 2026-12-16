@@ -70,7 +70,7 @@ files:
     Where you speak:
       bucket: law
       reason: Destination and relay authority.
-      sha: 21dcdf381f04
+      sha: ce43610fe2e0
     Other people stay private:
       parts:
       - starts: What one person tells you

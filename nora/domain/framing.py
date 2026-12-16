@@ -90,7 +90,7 @@ class ProactiveHeader:
             "so you would come back to it. That time has come — that is why this "
             "turn is happening, and it is the only reason.\n"
             f"{self._decided()}"
-            "The note below is what you wrote to yourself then: an "
+            f"The note in {_put('<message_to_consider>')} below is what you wrote to yourself: an "
             "intention, not a script, and not a fact about the room. Read what "
             "is in front of you NOW — the transcript and the graph context available "
             "for this turn — and decide again. If the thing has "

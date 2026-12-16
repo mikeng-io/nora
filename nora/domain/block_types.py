@@ -207,7 +207,7 @@ BLOCK_TYPES: dict[str, BlockType] = {
         # Hide the apparatus but explicitly allow raising the subject so prohibitions do not
         # silence useful replies or conflict with direct questions.
         "questions this group has left open, carried across every conversation "
-        "in this unit, your own notes, in your own words, written by you "
+        "in this group, your own notes, in your own words, written by you "
         "for yourself: not anything this room said, and not a record of what "
         "happened. Raise what one of them is about whenever it would help, in "
         "your own words and from what the room actually did; each entry carries "
