@@ -97,6 +97,7 @@ class RunEvidence(SpanProcessor, logging.Handler):
                  private_root: Path | None = None, secrets: Iterable[str] = ()) -> None:
         logging.Handler.__init__(self)
         self._redactor = CredentialRedactor(secrets)
+        self.lock_fd = lock_fd
         self.metadata = dict(metadata)
         self.metadata.update(lock_inode=os.fstat(lock_fd).st_ino, pid=os.getpid())
         root = private_root or Path(os.environ.get("NORA_EVAL_EXCHANGES") or (
@@ -241,8 +242,17 @@ class RunEvidence(SpanProcessor, logging.Handler):
         return True
 
     @contextlib.contextmanager
+    def trial(self) -> Iterator[None]:
+        """Keep the SDK task and its subsequent evaluator in the same case scope."""
+        token = _CASE.set(uuid.uuid4().hex)
+        try:
+            yield
+        finally:
+            _CASE.reset(token)
+
+    @contextlib.contextmanager
     def case(self, name: str, *, input: Any, metadata: Any) -> Iterator[None]:
-        case_id = uuid.uuid4().hex
+        case_id = _CASE.get() or uuid.uuid4().hex
         token = _CASE.set(case_id)
         self._active.add(case_id)
         try:

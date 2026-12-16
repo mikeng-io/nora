@@ -214,6 +214,8 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
         "usage": {key: trial.usage.get(key) for key in USAGE},
         "subject_served_models": list(trial.subject_served_models),
     }
+    if trial.case_id is not None:
+        row["case_id"] = trial.case_id
     if (reason := trial.subject_identity_error or trial.unmeasured) is not None:
         row["validity_reason"] = reason
     if trial.index_coverage is not None:
@@ -293,8 +295,10 @@ def _judge_cohort(records: Sequence[RecordedTrial]) -> dict[str, Any]:
     """The served models behind a case's verdicts, and where its judge stopped it."""
     served = sorted({result.served_model for row in records for result in row.result.judgments
                      if result.error is None and result.served_model})
-    stop = next((row for row in records
-                 if (row.result.unmeasured or "").startswith("judge_unavailable:")), None)
+    # An interrupted sibling may precede the actual judge response in trial order.
+    outages = [row for row in records
+               if (row.result.unmeasured or "").startswith("judge_unavailable:")]
+    stop = next((row for row in outages if row.result.judgments), outages[0] if outages else None)
     stopped = None
     if stop is not None:
         judged = stop.result.judgments

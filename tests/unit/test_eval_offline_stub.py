@@ -58,14 +58,23 @@ async def test_offline_stub_refuses_live_plan() -> None:
         ))
 
 
-@pytest.mark.parametrize("flags, resave", [([], False), (["--resave-checkpoints"], True)])
-def test_run_cli_parses_checkpoint_refresh_opt_in(flags, resave) -> None:
+@pytest.mark.parametrize("flags, limit", [([], 3), (["--concurrency", "1"], 1)])
+def test_run_cli_parses_trial_concurrency(flags, limit) -> None:
     class _Recording:
         async def run(self, args):
-            assert args.resave_checkpoints is resave
+            assert args.concurrency == limit
             return 0
 
     assert runner_cli.run_main(["--plan", "p.json", *flags], offline=_Recording()) == 0
+
+
+@pytest.mark.parametrize("flags, reason", [
+    (["--concurrency", "0"], "must be positive"),
+    (["--resave-checkpoints"], "checkpoints are frozen"),
+])
+def test_run_refuses_checkpoint_writes_and_invalid_concurrency(flags, reason, capsys):
+    assert runner_cli.run_main(["--plan", "p.json", *flags]) == 2
+    assert reason in capsys.readouterr().err
 
 
 def test_corpora_and_offline_stub_cli_options(tmp_path: Path, inputs_for, monkeypatch) -> None:

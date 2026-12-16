@@ -35,6 +35,7 @@ from evals.judge_lock import (
     require_calibrated_lock,
 )
 from evals.outcome import ERROR
+from evals.parallel_trials import run_case
 from evals.plan import (
     CORPORA,
     REPO,
@@ -53,7 +54,7 @@ from evals.plan import (
 from evals.receipt import ReceiptDirectory, RecordedTrial
 from evals.rubrics import REGISTRY, load_rubrics, rubric_for
 from evals.runner import Runner
-from evals.runner_sdk import run_experiment, trial_name
+from evals.runner_sdk import trial_name
 from nora.domain.models import PersonRef
 from nora.domain.run_budget import RunBudget
 from nora.subject.case_identity import case_room_member
@@ -114,10 +115,11 @@ async def _offline_reflection_stub(request: web.Request) -> web.StreamResponse:
 
 
 def _diagnose(
-    check: RestoreCheck, source_url: str, run_dir: Path, config: Path, authority: str,
+    check: RestoreCheck, source_url: str, run_dir: Path, config: Path, authority: str, lock_fd: int,
 ) -> bool:
     redactor = CredentialRedactor(read_eval_credentials(config))
     env = os.environ | {"NORA_EVAL_EXCHANGES": str(run_dir), REVOCATION_AUTHORITY_ENV: authority}
+    env["NORA_EVAL_RESTORE_LOCK_FD"] = str(lock_fd)
     argv = list(check.argv)
     for index, flag in enumerate(argv[::2]):
         if flag in check.inputs:
@@ -126,6 +128,7 @@ def _diagnose(
         [sys.executable, "-m", "scripts.snapshot_block_equivalence",
          "--source", source_url, "--workdir", str(run_dir / "restore"), *argv],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, cwd=REPO, check=False,
+        pass_fds=(lock_fd,),
     )
     fd = os.open(run_dir / "restore.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as log:
@@ -243,6 +246,15 @@ class OfflineRun:
         return subject, trials
 
     async def run(self, args: argparse.Namespace) -> int:
+        with eval_host_lock() as lock_fd:
+            return await self._locked_run(args, lock_fd)
+
+    async def _locked_run(self, args: argparse.Namespace, lock_fd: int) -> int:
+        if getattr(args, "resave_checkpoints", False):
+            raise ValueError("checkpoints are frozen")
+        concurrency = getattr(args, "concurrency", 3)
+        if concurrency < 1:
+            raise ValueError("--concurrency must be positive")
         reuse = getattr(args, "reuse_template", None)
         saved_database = getattr(args, "saved_database", None)
         if saved_database is not None and (
@@ -267,9 +279,7 @@ class OfflineRun:
             keep=getattr(args, "keep_templates", False),
             reuse_moments=reuse is not None,
             revocation_authority_url=prepared.revocation_authority_url)
-        # The restore diagnostic takes its own eval host lock in a subprocess.
-        with eval_host_lock():
-            directory.record_sweep(await templates.sweep(args.source_url))
+        directory.record_sweep(await templates.sweep(args.source_url))
         restore_status, stopped = "not_run", None
         records: list[RecordedTrial] = []
         # The runner records the named identity refusal without restoring a database.
@@ -278,7 +288,7 @@ class OfflineRun:
                 restored = (self.diagnose(plan.restore_check, args.source_url, directory.path)
                             if self.diagnose is not None else _diagnose(
                                 plan.restore_check, args.source_url, directory.path, args.config,
-                                prepared.revocation_authority_url))
+                                prepared.revocation_authority_url, lock_fd))
             except (OSError, subprocess.SubprocessError):
                 restored = False
             restore_status = "pass" if restored else "fail"
@@ -291,7 +301,7 @@ class OfflineRun:
                 getattr(args, "computer_scope", None),
                 template_cut=_reuse_cut(args, prepared.trials),
                 saved_database=saved_database,
-                resave_checkpoints=getattr(args, "resave_checkpoints", False))
+                lock_fd=lock_fd, concurrency=concurrency)
         reuse_receipt: dict[str, str | bool] | None = None
         if reuse is not None and templates.reused_template_commit is not None:
             reuse_receipt = {"name": reuse, "commit": templates.reused_template_commit,
@@ -312,7 +322,7 @@ class OfflineRun:
         self, prepared: _Preflight, source_url: str, directory: Path,
         stack: AsyncExitStack, templates: RegisteredTemplates,
         computer_scope: str | None = None, *, template_cut: datetime | None = None,
-        saved_database: str | None = None, resave_checkpoints: bool = False,
+        saved_database: str | None = None, lock_fd: int, concurrency: int,
     ) -> tuple[list[RecordedTrial], dict[str, str] | None]:
         plan, lock = prepared.plan, prepared.lock
         budget = RunBudget(max_requests=plan.budget.max_requests,
@@ -322,43 +332,42 @@ class OfflineRun:
         rest = [trial for trial in prepared.trials if "smoke" not in trial[1].tags]
         secrets = read_eval_credentials(spec.config) if spec.config else ()
         gateway = plan.model_gateway.boundary() if plan.model_gateway else None
-        with eval_host_lock() as lock_fd:
-            _prefill_capture()
-            evidence = RunEvidence(
-                run_id=directory.name, lock_fd=lock_fd, private_root=directory,
-                metadata=plan.model_dump(include={"subject_sha", "revocation_authority"}),
-                secrets=secrets,
-            )
-            records: list[RecordedTrial] = []
-            try:
-                with evidence.capture(trace.get_tracer_provider()):
-                    async with stack:
-                        stack.callback(lambda: evidence.record(
-                            "run_budget_final", **budget.as_metadata()))
-                        stack.push_async_callback(close_private_blank_templates)
-                        runner = Runner(
-                            source_url=source_url, subject=spec, model=self.model,
-                            template_cut=template_cut or latest_cut(prepared.trials),
-                            moments=trial_moments(prepared.trials)
-                            + ((template_cut,) if template_cut else ()),
-                            judge_model=lock.judge_alias, budget=budget, rubrics=self.rubrics,
-                            template=self.template, served_judge_model=lock.served_model,
-                            model_gateway=gateway,
-                            embedder=plan.embedder, computer_scope=computer_scope,
-                            registered_templates=templates,
-                            revocation_authority_url=prepared.revocation_authority_url,
-                            saved_database=saved_database, build_sha=plan.subject_sha,
-                            resave_checkpoints=resave_checkpoints,
-                        )
-                        if prepared.identity_backend != "managed":
-                            await runner.prepare_moments(prepared.trials[0][1])
-                        records, stopped = await _execute(runner, smoke, rest)
-            except EvidenceError as exc:
-                # Capture retains its model-error terminal; affected trials keep their ERROR.
-                if str(exc) != "model_error" or not any(
-                        row.result.verdict == ERROR for row in records):
-                    raise
-            return records, stopped
+        _prefill_capture()
+        evidence = RunEvidence(
+            run_id=directory.name, lock_fd=lock_fd, private_root=directory,
+            metadata=plan.model_dump(include={"subject_sha", "revocation_authority"}),
+            secrets=secrets,
+        )
+        records: list[RecordedTrial] = []
+        try:
+            with evidence.capture(trace.get_tracer_provider()):
+                async with stack:
+                    stack.callback(lambda: evidence.record(
+                        "run_budget_final", **budget.as_metadata()))
+                    stack.push_async_callback(close_private_blank_templates)
+                    runner = Runner(
+                        source_url=source_url, subject=spec, model=self.model,
+                        template_cut=template_cut or latest_cut(prepared.trials),
+                        moments=trial_moments(prepared.trials)
+                        + ((template_cut,) if template_cut else ()),
+                        judge_model=lock.judge_alias, budget=budget, rubrics=self.rubrics,
+                        template=self.template, served_judge_model=lock.served_model,
+                        model_gateway=gateway,
+                        embedder=plan.embedder, computer_scope=computer_scope,
+                        registered_templates=templates,
+                        revocation_authority_url=prepared.revocation_authority_url,
+                        saved_database=saved_database, build_sha=plan.subject_sha,
+                        write_checkpoints=False, concurrency=concurrency,
+                    )
+                    if prepared.identity_backend != "managed":
+                        await runner.prepare_moments(prepared.trials[0][1])
+                    records, stopped = await _execute(runner, smoke, rest)
+        except EvidenceError as exc:
+            # Capture retains its model-error terminal; affected trials keep their ERROR.
+            if str(exc) != "model_error" or not any(
+                    row.result.verdict == ERROR for row in records):
+                raise
+        return records, stopped
 
 
 async def _execute(
@@ -371,7 +380,7 @@ async def _execute(
                 batch, key=lambda trial: (trial[0], case_version(trial[1]))):
             trials = list(group)
             runner.judge_scope(f"{corpus}/{version}")
-            _, results = await run_experiment(runner, [(case, n) for _, case, n in trials])
+            results = await run_case(runner, trials[0][1], [n for _, _, n in trials])
             recorded += [RecordedTrial(trial_name(case, n), corpus, case, result)
                          for (_, case, n), result in zip(trials, results, strict=True)]
         return recorded
@@ -424,8 +433,9 @@ def run_main(argv: Sequence[str], *, offline: OfflineRun | None = None) -> int:
                         help="the kept root's cut, for a plan that covers part of its chain")
     parser.add_argument("--saved-database", metavar="NAME",
                         help="clone each trial from this saved registered database")
-    parser.add_argument("--resave-checkpoints", action="store_true",
-                        help="allow passing prefix trials to replace existing replay checkpoints")
+    parser.add_argument("--concurrency", type=int, default=3,
+                        help="maximum simultaneous trials of one case (default 3)")
+    parser.add_argument("--resave-checkpoints", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--corpora", type=Path, default=CORPORA,
                         help="corpus directory (default: evals/corpora)")
     parser.add_argument("--offline-stub", action="store_true",
