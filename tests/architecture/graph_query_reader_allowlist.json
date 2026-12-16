@@ -4586,7 +4586,9 @@
   {
     "module": "nora.memory.adapters.debrief_store",
     "symbol": "SqlDebriefStore.pending_retries",
-    "fingerprint": "a5f3b153602f8bfd0555",
+    "fingerprint": "ebda4280a7b67d009c86",
+    "replaces": "a5f3b153602f8bfd0555",
+    "replacement_reason": "Retry after one failed attempt using the same scoped obligation fields.",
     "count": 1,
     "census_omission": true,
     "guard": "excused",
@@ -4597,14 +4599,16 @@
       "to": "excused",
       "reason": "The matched pending debrief projects the fixed obligation fields: scope, retry lifecycle and previously recorded graph references.",
       "proof_kind": "structural-statement",
-      "owner": "2e0cdee515ac523c9314"
+      "owner": "ae87e84c7a25487f7906"
     },
     "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.debrief_store",
     "symbol": "SqlDebriefStore.pending_retry",
-    "fingerprint": "c3b2862696a9cd3fd427",
+    "fingerprint": "43837c45f8495c849585",
+    "replaces": "c3b2862696a9cd3fd427",
+    "replacement_reason": "Retry after one failed attempt using the same scoped obligation fields.",
     "count": 1,
     "census_omission": true,
     "guard": "excused",
@@ -4615,7 +4619,7 @@
       "to": "excused",
       "reason": "The exact unit and pass resolve only fixed obligation fields for the allowed retry state.",
       "proof_kind": "structural-statement",
-      "owner": "f1488229550f9fb75f08"
+      "owner": "a5aada38af1ee268cdad"
     },
     "excuse": "operational-metadata"
   },

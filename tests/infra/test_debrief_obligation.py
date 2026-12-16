@@ -213,6 +213,26 @@ async def pending(scenario, pass_id=CONTEXT.pass_id, room=KEY, *,
         ))
 
 
+async def test_wake_retries_a_malformed_proactive_debrief_without_another_turn(scenario):
+    from tests.infra.test_proactive_claims import seed_due
+    from tests.infra.test_proactive_pass import ScriptedRunner, setup
+
+    await seed_due(scenario)
+    runner = ScriptedRunner((("message_send", {"text": "Generated reminder"}),))
+    proactive, sender, debrief = setup(scenario, runner, None, [])
+    await proactive.poll()
+    assert debrief.metrics.get("nora_debrief_total", outcome="malformed") == 1
+    async with scenario.engine.connect() as conn:
+        row = (await conn.execute(sa.select(JOURNAL))).mappings().one()
+    assert (row["state"], row["attempts"]) == ("pending", 1)
+
+    poller, _ = worker(scenario, {}, debrief_wiring=debrief)
+    await tick(poller)
+    assert (await journal(scenario, row["pass_id"]))["state"] == "settled"
+    assert len(debrief.client.prompts) == 2
+    assert sender.texts == ["Generated reminder"]
+
+
 async def test_the_wake_retries_only_the_oldest_pending_debrief_in_a_room(scenario):
     await pending(scenario)
     await pending(scenario, "later-pass", at=AT + timedelta(seconds=1))
@@ -262,17 +282,18 @@ async def test_an_unresolved_room_counts_towards_parking(scenario):
 
 
 async def test_repeated_debrief_failure_parks_the_obligation(scenario):
-    await pending(scenario)
-    w, _ = wiring(scenario, TimeoutError(), RuntimeError("fixture failure"), TimeoutError())
+    await pending(scenario, attempts=1)
+    w, _ = wiring(scenario, TimeoutError(), RuntimeError("fixture failure"), TimeoutError(),
+                  TimeoutError(), TimeoutError())
     poller, _ = worker(scenario, {}, debrief_wiring=w)
 
-    for attempts in (4, 5, 6):
+    for attempts in range(2, 7):
         await tick(poller)
         row = await journal(scenario)
         assert (row["state"], row["attempts"]) == (
             "pending" if attempts < 6 else "parked", attempts,
         )
-    assert len(w.client.prompts) == 3
+    assert len(w.client.prompts) == 5
 
 
 async def test_a_parked_debrief_is_never_taken_again(scenario):

@@ -65,6 +65,7 @@ from tests.architecture.test_graph_reader_physical_metrics import require_physic
 from tests.architecture.test_graph_reader_structural_proofs import (
     DELIVERY_PROJECTIONS,
     HELD_BUILD_IMAGE,
+    JOURNAL_READS,
     MOBILITY_COVERAGE,
     PORTAL_DELETE_SITES,
     computed_registration_writes,
@@ -495,6 +496,9 @@ def _relocated_transcript_readers(
 def _checked_narrowed_projection(old: Site, new: Site, columns: frozenset[str]) -> bool:
     if old == _HEALTH_TRANSITION:
         require_typed_health_projection(new, _current_module)
+        return True
+    if new in JOURNAL_READS and old.fingerprint == JOURNAL_READS[new]:
+        require_bound_structural_statement(new, _current_module)
         return True
     if old == HELD_BUILD_IMAGE:
         require_held_build_key(new, _current_module)
