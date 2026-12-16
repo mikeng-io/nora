@@ -92,14 +92,14 @@ Areas follow [ADR 0037](../../adr/0037-code-is-grouped-by-area-and-depends-inwar
 
 | part | owner |
 |---|---|
-| the graph: registry, entities, claims, intentions, edges, admission, the query engine, retrieval, presentations | `memory/`, which owns Standing, profiles, lessons and the account of herself |
+| the graph: registry, entities, claims, intentions, edges, admission, the query engine, retrieval, presentations | `memory/`, which owns intentions and situations, profiles, lessons and the account of herself |
 | items | the area of their source: `conversation/`, `location/`, `media/`, `social/`, `computer/`, `voice/` |
 | aggregates | `analytics/` for rollups; each area for its own current heads |
 | people, rooms, units, the primary unit | `people/` |
 | delivery triggers, schedules, watches | `agenda/` |
 | delegated work | `subagents/` and `computer/` |
 | the engagement loop | `engagement/`, with the fire path in `app/` |
-| the reflection loop | `dreamer/` |
+| the reflection loop | `app/` runs each pass. `instructions/` combines shared rules with one job from `prompts/reflection/`. The independent doctrine check reads its own instruction alone. |
 | context assembly | `agent/` |
 | the act envelope | `domain/`, the shared kernel; each area's tools implement it |
 

@@ -82,13 +82,13 @@ class ConditionMatcher:
             if isinstance(answer, IdentityEvent) and answer.text is None:
                 witness = await batch.named_answer(intention, answer, witness_id)
                 if witness is None or not await batch.end(intention, "achieved", witness):
-                    return Refusal("witness_not_met", "witness")
+                    return Refusal("closing_evidence_not_met", "closing_evidence")
                 return None
         ending, witness = await self._ending(batch, intention)
         if (ending not in ("achieved", "ceased") or witness is None
                 or witness.graph_id != witness_id
                 or not await batch.end(intention, ending, witness)):
-            return Refusal("witness_not_met", "witness")
+            return Refusal("closing_evidence_not_met", "closing_evidence")
         return None
 
     async def _ending(

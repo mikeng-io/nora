@@ -148,7 +148,7 @@ def test_a_block_with_no_declared_type_is_caught():
 
 def test_engagement_tag_blocks_are_discovered_from_live_constructors():
     tree = ast.parse((ROOT / "nora/agent/prefill.py").read_text(encoding="utf-8"))
-    assert {"replying_to", "tag_message"} <= _literal_block_names(tree)
+    assert {"quoted_message", "message_to_consider"} <= _literal_block_names(tree)
 
 
 def test_every_declared_type_is_actually_rendered():

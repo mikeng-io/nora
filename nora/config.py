@@ -1437,7 +1437,7 @@ class DreamerConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    dir: Path = Path("nora/dreamer")
+    dir: Path = Path("nora/prompts/reflection")
     store_timeout_seconds: float = Field(
         default=DEFAULT_DREAM_STORE_TIMEOUT_SECONDS, gt=0)
     reload: Literal["mtime", "startup"] = "mtime"

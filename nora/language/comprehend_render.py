@@ -13,8 +13,8 @@ from nora.language.computer_render import estimate_tokens
 
 _BLOCKS: tuple[tuple[str, int, BlockKey], ...] = (
     ("memory", 40, "turn"),
-    ("cognition_orient", 60, "global"),
-    ("cognition_act", 70, "global"),
+    ("how_to_use_memory", 60, "global"),
+    ("how_to_act", 70, "global"),
 )
 _ROW = {name: (order, key) for name, order, key in _BLOCKS}
 
@@ -228,7 +228,7 @@ def render_session_system(doctrine: str, skills: str, *, tool_names: frozenset[s
     if tool_names & _NOTEBOOK_TOOLS:
         sections += [skills, _notebook_verbs(tool_names)]
     orient = assemble([restamp(ContextBlock(
-        name="cognition_orient", body=compose_body(
+        name="how_to_use_memory", body=compose_body(
             "\n\n".join(sections))), _ROW)])
     actions = [_HISTORICAL_ACT] if historical else []
     pace = _remind_and_wake_guidance(tool_names)
@@ -236,7 +236,7 @@ def render_session_system(doctrine: str, skills: str, *, tool_names: frozenset[s
         actions.append(pace)
     actions.extend(_guidance(_ACT_GUIDANCE, tool_names))
     act = assemble([restamp(ContextBlock(
-        name="cognition_act", body=compose_body(
+        name="how_to_act", body=compose_body(
             "\n\n".join(actions))), _ROW)])
     orient_marker, act_marker = "<!-- cognition-orient -->", "<!-- cognition-act-skill -->"
     doctrine = (doctrine.replace(orient_marker, orient) if orient_marker in doctrine

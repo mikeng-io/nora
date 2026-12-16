@@ -27,17 +27,17 @@ DOCTRINE_DIR = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 # `applies_to` and the authority fields are not rendered, so editing them moves
 # no sha.
 PINNED: dict[str, tuple[int, str]] = {
-    "identity": (21, "696f13a4dd5f2b15667eea0da6e38f4eddfadb99273a43221b830b8deae9ae56"),
-    "constraints": (21, "a450f82f927c78111a901b6837e607d80d547bfb7d8428a0404ff7dbea027854"),
-    "voice": (27, "817f5dc64dfc706e870187a5c88ba8936a2c47ca45a3ce1f3944066b760143f1"),
-    "conduct": (60, "d29cd6fa12c05dbcf07f6782f38b7e7238278f9dc39e15194441051e6e7bb837"),
-    "room-constraints": (9, "ff5e87d6580b841f78f89a11461b83329dd6517a66c02d6c5b4c2039509a06e2"),
-    "reaction": (7, "34b87ba59346fa4c99b76bf6348647153b9114171476c629474b6c612c34a836"),
-    "speech-format": (3, "103e7e6c28572f48cc372fec47164ee9ff8cb8491167443134088a0e6db4d2de"),
+    "identity": (22, "fe45498180962280247a21f19d92a052e71d09841a109acaebcf28d49cbbdb60"),
+    "constraints": (23, "734970015d596f7641ba336f3ec4d594bc48cf5090f39182f60d646768064b42"),
+    "voice": (28, "c122d7074571763d483b72e93896129d00e106e38fc5c9a87e2853a06937de91"),
+    "conduct": (66, "5846249f42b10ce5843604c485458f79f8a48f4543c03f7b6d148f9853b3c727"),
+    "room-constraints": (11, "3ff72b26f696dbd8642b0520f4d9e1600cf9755811914b717b89c3ee6572294f"),
+    "reaction": (8, "0b1621395101e5f27f54b38d1bcd6943aa4e4236c54b0ada53b3ab65210c005e"),
+    "speech-format": (4, "f42ae8158fdd5ebc3827f63d6040dd5966fd1081b244100489538a72ae8b3713"),
     # The public summons files: loaded only on `applies_to="summons"`.
-    "public-voice": (5, "c10d500a013a14095479320f0e6efc34fb4b8dd2b4eb13d25b4f7596bb94c82e"),
-    "public-conduct": (12, "98a5787be348f5ed0ec50c5b464d04cce4c5bf815b4ccfd7bd221de397a8f1ce"),
-    "public-constraints": (4, "1cee022bf1b7a831f898cf8e8c95278fbf6ef857bce660d2f3e1ee77ae8a90df",
+    "public-voice": (6, "c755f56a332581eea885db69e312429977990a5e639f450c167fa04ad92ae0c0"),
+    "public-conduct": (13, "76895173d0f2bc093fa0dc6afb896fed4a64f619ac9c706a1054dcc5aa3336f2"),
+    "public-constraints": (5, "fc7ae6dee582e3504198f1a202810179885d2fb13c6b8137fe9097261b34ff2a",
     ),
 }
 

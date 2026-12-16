@@ -43,7 +43,7 @@ log = logging.getLogger(__name__)
 REVIEW_RETRY_SECONDS = 300
 
 _BLOCKS: tuple[BlockDeclaration, ...] = (
-    BlockDeclaration("review_docket", 0, "Grade the due rows against later evidence."),
+    BlockDeclaration("due_for_review", 0, "Grade the due rows against later evidence."),
     BlockDeclaration("tool_catalogue", 1, "Choose from the review tools."),
 )
 

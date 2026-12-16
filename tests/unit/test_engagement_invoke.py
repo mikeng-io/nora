@@ -82,7 +82,7 @@ async def _run(runner, *, timeout_seconds=5.0, metrics=None, ctx=None, doctrine=
     metrics = metrics or Metrics()
     return await invoke.run(
         runner=runner, doctrine=doctrine or _Doctrine(), tools=["t1"],
-        pre_fill=[{"role": "user"}], guard="guard", tag_message="<tag_message/>",
+        pre_fill=[{"role": "user"}], guard="guard", tag_message="<message_to_consider/>",
         limits={"turns": 4}, ctx=ctx or _ctx(), timeout_seconds=timeout_seconds,
         metrics=metrics, audience="tag",
     ), metrics
@@ -156,7 +156,7 @@ async def test_the_runner_is_called_with_every_argument():
     assert call["tools"] == ["t1"]
     assert call["pre_fill"] == [{"role": "user"}]
     assert call["guard"] == "guard"
-    assert call["tag_message"] == "<tag_message/>"
+    assert call["tag_message"] == "<message_to_consider/>"
     assert call["limits"] == {"turns": 4}
     assert call["ctx"] is ctx
 

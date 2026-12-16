@@ -185,14 +185,14 @@ async def test_an_eval_turn_carries_the_unit_and_person_accounts_as_of_then(
     ):
         blocks = await render_tag_blocks(restored, message=tag, now=NOW, row_id=row_id)
 
-    handles = re.findall(r'<profile of="([^"]+)"', blocks["profiles"])
+    handles = re.findall(r'<profile subject_id="([^"]+)"', blocks["profiles"])
     assert len(handles) == len(set(handles)), blocks["profiles"]
     for kind, body, hours in (
-        ("unit", "a close group of cyclists", 5),
+        ("group", "a close group of cyclists", 5),
         ("you", "she answers short and dry", 3),
         ("person", "Miles plans, then waits", 2),
     ):
-        profile = re.search(rf'<profile of="[^"]+" kind="{kind}"[^>]*>(.*?)</profile>',
+        profile = re.search(rf'<profile subject_id="[^"]+" kind="{kind}"[^>]*>(.*?)</profile>',
                             blocks["profiles"], re.S)
         assert profile is not None, blocks["profiles"]
         dated = evidence_time(NOW - timedelta(hours=hours), NOW)

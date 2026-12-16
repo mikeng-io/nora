@@ -11,8 +11,8 @@ owns:
   - intention: "a committed row of what Nora has committed to, open until a recorded outcome closes it or it is dropped"
   - reasoning: "how an inferred row was reached, told, deduced, induced or abduced, held at low, medium or high confidence"
   - lineage: "the source restrictions a derived row inherits from what it cites, deciding which rooms may be shown it and checked when context is assembled"
-  - presentation: "a read over rows assembled for an occasion, such as a profile, Standing, lessons or likes, which nothing writes"
-  - Standing: "Nora's current position in a room: what she holds open, owes and has on offer, what was recently settled and where the conversation stands, read from intentions and claims"
+  - presentation: "a read over rows assembled for an occasion, such as a profile, intentions and situations, lessons or likes, which nothing writes"
+  - intentions and situations: "Nora's current position in a room: what she holds open, owes and has on offer, what was recently settled and where the conversation stands, read from intentions and claims"
 area: cognition
 links:
   - {to: docs/design/cognition/README.md, rel: uses}
@@ -261,7 +261,7 @@ presentation.
 - **profile** — the claims about one entity, in the parts [claims](claims.md)
   defines. A room's or unit's profile is its culture; Nora's is how she has
   come across.
-- **Standing** — Nora's current position in a room: what she holds open, owes
+- **Intentions and situations** — Nora's current position in a room: what she holds open, owes
   and has on offer, what was recently settled and how, and where the
   conversation stands. A settled intention shows its content, what it rested
   on, its ending and what closed it; how many are shown is bounded by count,
@@ -289,5 +289,5 @@ presentation.
 | live thread | its state is a claim with a valid-to time; its question is an achieve intention |
 | Character, culture | profile presentation |
 | lesson | claim about Nora's practice |
-| Standing, Register | presentations over intentions and claims |
+| Intentions and situations, Register | presentations over intentions and claims |
 | assess report, tension | aggregate or claim with operator exposure |

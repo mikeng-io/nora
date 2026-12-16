@@ -61,7 +61,7 @@ MULTI_TURN: list[dict] = [
 def _provider() -> OpenAIModel:
     """Built exactly the way production builds it."""
     return create_model_provider(
-        model="nora-dreamer", max_tokens=64, temperature=0.7,
+        model="nora-reflection", max_tokens=64, temperature=0.7,
         client=AsyncOpenAI(api_key="x", base_url="http://127.0.0.1:1/v1"),
         reasoning_effort="low",
     )
@@ -93,7 +93,7 @@ def test_apart_from_the_field_the_request_is_the_sdks_own() -> None:
     changes nothing but the one field, tool messages and order included."""
     carried = _provider().format_request(copy.deepcopy(MULTI_TURN))  # type: ignore[arg-type]
     plain = DashFreeOpenAIModel(
-        model_id="nora-dreamer", client=None,  # type: ignore[arg-type]
+        model_id="nora-reflection", client=None,  # type: ignore[arg-type]
         params=_provider().get_config()["params"],
     ).format_request(copy.deepcopy(MULTI_TURN))  # type: ignore[arg-type]
     _assistant(carried).pop(CARRIED_REASONING_FIELD)
@@ -164,7 +164,7 @@ def test_a_carried_field_counts_only_the_text_that_reached_it() -> None:
     two[1]["content"][0][REASONING_BLOCK_KEY]["reasoningText"]["text"] = "first thought"
     second = {REASONING_BLOCK_KEY: {"reasoningText": {"text": "second thought"}}}
     two[1]["content"].insert(1, second)
-    model = _FirstOnly(model_id="nora-dreamer", client=None,  # type: ignore[arg-type]
+    model = _FirstOnly(model_id="nora-reflection", client=None,  # type: ignore[arg-type]
                        params={"max_tokens": 64, "reasoning_effort": "low"})
     assert dropped_reasoning_blocks(model, two) == 1
     assert dropped_reasoning_blocks(_provider(), two) == 0, "control: both carried"
@@ -191,7 +191,7 @@ def test_the_counter_judges_the_formatted_request_not_a_prediction() -> None:
         )
 
     bypassed = _Bypassed(
-        model_id="nora-dreamer", client=None,  # type: ignore[arg-type]
+        model_id="nora-reflection", client=None,  # type: ignore[arg-type]
         params={"max_tokens": 64, "reasoning_effort": "low"},
     )
     assert REASONING_TEXT not in json.dumps(

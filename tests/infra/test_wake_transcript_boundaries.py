@@ -32,9 +32,9 @@ async def test_a_unit_transcript_survives_a_limited_roster(scenario, degraded):
     members = prompt.find(f"members/room[@name='signal:{OTHER_ROOM}']")
     assert members is not None and members.get("status") == "unavailable"
     other = prompt.find(f"transcript/room[@name='signal:{OTHER_ROOM}']")
-    claimed = other.find("m[@item='second-new']")
+    claimed = other.find("message[@record_to_cite='second-new']")
     assert claimed is not None and claimed.text == "New second room."
-    assert "Earlier second room." in [line.text for line in other.findall("m")]
+    assert "Earlier second room." in [line.text for line in other.findall("message")]
     assert prompt.find("transcript/room[@status]") is None
 
 
@@ -50,10 +50,10 @@ async def test_a_unit_transcript_withholds_restricted_rows(scenario, restriction
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(observation("keep-new"))) == WakeClosed()
     transcript = _prompt_blocks(model).find("transcript")
-    assert [line.text for line in transcript.findall("room/m")] == [
+    assert [line.text for line in transcript.findall("room/message")] == [
         "Earlier fixture context.", "Claimed fixture context.",
     ]
-    assert "Restricted fixture context." not in [line.text for line in transcript.iter("m")]
+    assert "Restricted fixture context." not in [line.text for line in transcript.iter("message")]
 
 
 async def test_a_unit_wake_has_no_synthetic_room_profile(scenario):
@@ -61,6 +61,6 @@ async def test_a_unit_wake_has_no_synthetic_room_profile(scenario):
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(observation("profile-trigger"))) == WakeClosed()
     profiles = _prompt_blocks(model).findall(".//profile")
-    named = [profile.get("of") for profile in profiles]
-    assert ("nora:nora", "you") in {(p.get("of"), p.get("kind")) for p in profiles}
+    named = [profile.get("subject_id") for profile in profiles]
+    assert ("nora:nora", "you") in {(p.get("subject_id"), p.get("kind")) for p in profiles}
     assert all(named) and len(named) == len(set(named))

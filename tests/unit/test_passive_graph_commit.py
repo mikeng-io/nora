@@ -35,7 +35,9 @@ _CASES = (
         "trigger": {**_TIME, "recurrence": {"every": "daily", "count": 5}},
     }, "delivery", id="recurring-delivery"),
     pytest.param({"op": "drop", "base": _OTHER}, "op", id="drop-unrelated"),
-    pytest.param({"op": "close", "base": _OTHER, "witness": _WITNESS}, "op", id="close-unrelated"),
+    pytest.param(
+        {"op": "close", "base": _OTHER, "closing_evidence": _WITNESS}, "op", id="close-unrelated",
+    ),
     pytest.param({**_OPEN, "op": "revise", "base": _OTHER}, "base", id="revise-unrelated"),
 )
 

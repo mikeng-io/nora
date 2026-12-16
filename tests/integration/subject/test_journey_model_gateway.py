@@ -72,7 +72,8 @@ def _foreground_declarations(cfg, request, tool_spec):
                 request(
                     "proactive",
                     cfg.llm.model,
-                    '<due at="2099-01-01 Thu 20:00 (just now)">Generated intention</due>',
+                    '<intention_due_now at="2099-01-01 Thu 20:00 (just now)">'
+                    'Generated intention</intention_due_now>',
                     tools=(tool_spec("message_send", "text", "string"),),
                 ),
                 "proactive",
@@ -146,7 +147,7 @@ def test_generated_subject_answers_every_production_declaration(tmp_path, evalua
             cfg.dreamer_model(),
             user,
             tools=tools,
-            system=f'<dreamer_objective name="{name}">Generated</dreamer_objective>',
+            system=f'<objective name="{name}">Generated</objective>',
         )
 
     def tool_spec(name, arg, arg_type):
@@ -158,7 +159,7 @@ def test_generated_subject_answers_every_production_declaration(tmp_path, evalua
         **_language_declarations(cfg, request, background, tool_spec),
         "nora/app/wake_pass.py": [(
             request(
-                "dreamer", cfg.dreamer_model(), "<agenda/>\n<lesson_evidence/>",
+                "dreamer", cfg.dreamer_model(), "<changes/>\n<outcomes_and_corrections/>",
                 system=wake_instructions.for_objective("wake").text,
                 tools=(tool_spec("graph_propose", "operations", "array"),),
             ),
@@ -167,7 +168,7 @@ def test_generated_subject_answers_every_production_declaration(tmp_path, evalua
         )],
         "nora/app/review_pass.py": [(
             request(
-                "lesson_check", cfg.judge.model, "<review_docket/>",
+                "lesson_check", cfg.judge.model, "<due_for_review/>",
                 system=wake_instructions.for_objective("review").text,
                 tools=(tool_spec("graph_propose", "operations", "array"),),
             ),

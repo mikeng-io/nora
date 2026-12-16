@@ -315,7 +315,7 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     request = Path(__file__).with_name('config-reload.json')
     reload = reload_services(resolved, images, request)
     nora = resolved['services']['nora']
-    if any(v['target'] in ('/app/nora/doctrine', '/app/nora/dreamer')
+    if any(v['target'] in ('/app/nora/doctrine', '/app/nora/prompts/reflection')
            for v in nora.get('volumes', [])):
         raise ValueError('release instructions must come from the image')
     # Pull every candidate before stopping any running service. Infrastructure is excluded.

@@ -157,7 +157,7 @@ def render(compose: dict, images: dict, tag: str, commit: str,
             if not isinstance(mount, str):
                 raise ValueError('review new long-form volume before releasing')
             if mount in ('./nora/doctrine:/app/nora/doctrine:ro',
-                         './nora/dreamer:/app/nora/dreamer:ro'):
+                         './nora/prompts/reflection:/app/nora/prompts/reflection:ro'):
                 continue
             mount = mount.replace(':-./', ':-${NORA_RUNTIME_ROOT:?}/')
             if mount.startswith('./'):

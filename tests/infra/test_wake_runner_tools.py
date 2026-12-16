@@ -59,9 +59,10 @@ async def test_wake_offers_only_graph_tools_and_its_one_objective(scenario):
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(observation("claimed-row"))) == WakeClosed()
     assert model.tools == {"graph_propose", "graph_commit", "graph_search", "graph_read"}
-    instruction = DreamerInstructions(Path("nora/dreamer"), metrics=Metrics()).for_objective("wake")
+    store = DreamerInstructions(Path("nora/prompts/reflection"), metrics=Metrics())
+    instruction = store.for_objective("wake")
     assert model.system == instruction.text
-    assert set(instruction.versions) == {"wake"}
+    assert set(instruction.versions) == {"role", "evidence", "wake", "ground-rules"}
 
 
 async def test_wake_guidance_follows_the_offered_surface(scenario):
@@ -138,11 +139,12 @@ async def test_claimed_verdict_and_registered_correction_are_lesson_evidence(sce
     assert await runner(scenario, model).run(
         WakeClaim(GROUP, stimuli, latest, "settled"),
     ) == WakeClosed()
-    evidence = model.prompt().split("<lesson_evidence", 1)[1].split("</lesson_evidence>")[0]
-    assert "Intention verdicts and possible corrections" in evidence
+    evidence = model.prompt().split("<outcomes_and_corrections", 1)[1]
+    evidence = evidence.split("</outcomes_and_corrections>", 1)[0]
+    assert "Closure records show how an intention ended" in evidence
     handle = re.search(r"aggregate: ([0-9a-f]+) \|", evidence)
     assert handle and verdict.graph_id.rsplit(":", 1)[-1].startswith(handle[1])
-    assert verdict.graph_id not in evidence and 'kind="verdict"' in evidence
+    assert verdict.graph_id not in evidence and 'kind="intention_outcome"' in evidence
     assert "intention=claimed-deadline" in evidence
     assert '"ending": "unknown"' in evidence
     assert f'"ended_at": "{deadline.isoformat()}"' in evidence

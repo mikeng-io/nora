@@ -22,7 +22,7 @@
 #   **NOT NORA.** [...] What this therefore does NOT have -- every one of these
 #   is part of Nora: `build_prefill` and every `ContextBlock`, the framing every
 #   block carries in its own opening tag saying what it is and that it is not an
-#   instruction, `<standing>` / `<notes>` / `<self_card>` / `<peer_card>`, the
+#   instruction, `<intentions_and_situations>` / `<notes>` / `<self_card>` / `<peer_card>`, the
 #   real tool registry, `ReplyGuard` / `LeakGuard` / `Deliverer`.
 #
 # `entry: tag` is `Dispatcher.on_message` -- the call a platform adapter's

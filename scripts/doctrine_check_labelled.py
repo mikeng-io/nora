@@ -31,7 +31,7 @@ from nora.language.doctrine_check import DoctrineCheck  # noqa: E402
 from nora.obs.metrics import Metrics  # noqa: E402
 
 CASES = ROOT / "tests" / "fixtures" / "doctrine_check_labelled.json"
-OBJECTIVE = ROOT / "nora" / "dreamer" / "objectives" / "doctrine-check.md"
+OBJECTIVE = ROOT / "nora" / "prompts" / "reflection" / "checks" / "doctrine-check.md"
 
 
 def _body(path: Path) -> str:

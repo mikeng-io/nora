@@ -92,7 +92,7 @@ async def _offline_reflection_stub(request: web.Request) -> web.StreamResponse:
         else "".join(b.get("text", "") for b in (content or ()) if isinstance(b, dict))
         for m in body.get("messages", ()) if m.get("role") == "user"
     )
-    if "graph_commit" not in tools or "<agenda" not in user_text:
+    if "graph_commit" not in tools or "<changes" not in user_text:
         raise web.HTTPServiceUnavailable(text="offline stub admits reflection wakes only")
     model = "offline-reflection-stub"
     base = {"id": "offline-stub", "object": "chat.completion.chunk", "created": 0, "model": model}

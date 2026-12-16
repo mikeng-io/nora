@@ -192,7 +192,9 @@ class PassAssembler:
                     concerns=scope.concerns if clock is not None else seeds.concerns,
                     as_of=scope.as_of, now=now, embedding_deadline=embedding_deadline,
                     claim_subjects=(
-                        ids if set(choice.presentations) & {"profile", "lessons", "standing"}
+                        ids if set(choice.presentations) & {
+                            "profile", "lessons", "intentions_and_situations",
+                        }
                         else ()
                     ),
                 )
@@ -209,7 +211,7 @@ def _render_anchors(
     choice: PassDeclaration, data: PassInput, seeds: AnchorRead,
 ) -> RetrievalAnchors:
     anchors = replace(seeds.anchors, include_settled=(
-        "standing" in choice.presentations
+        "intentions_and_situations" in choice.presentations
     ))
     if "lessons" in choice.presentations and (nora := seeds.collective[0].graph_id):
         anchors = replace(anchors, graph_ids=(*anchors.graph_ids, nora))
@@ -250,13 +252,13 @@ def _presentation_order(
         shown.update(ids)
         if claims.status != "unavailable":
             shown.update(subject.graph_id for subject in subjects if subject.graph_id)
-    if "standing" in chosen:
+    if "intentions_and_situations" in chosen:
         standing = replace(result, rows=(
             *(row for row in result.rows if row.kind != "claim" and row.graph_id != due_id),
             *(row for row in claims.rows if row.kind == "claim"),
         ))
         if seeds.whole_unit and result.status != "unavailable":
-            # A wake reads its commitments apart from the walk: the walk's own limits say
+            # A wake reads its intentions apart from the walk: the walk's own limits say
             # nothing about them, only whether that read was cut or a row did not come back.
             shown_ids = {row.graph_id for row in result.rows}
             cut = seeds.standing_cut or any(id_ not in shown_ids for id_ in seeds.standing)
@@ -271,7 +273,7 @@ def _presentation_order(
         )
         late.append(block)
         shown.update(ids)
-    if "related" in chosen:
+    if "connected_records" in chosen:
         rows = related(result, shown | hidden)
         previewed: set[str] = set()
         late.append(builder.related_block(

@@ -144,7 +144,7 @@ the skill covers, second person, judgement only, RFC 2119 register.
 ## 7. Deploy: the image, not the file
 
 `nora/skills` is copied into the image (`COPY nora/` in the `Dockerfile`), and
-`docker-compose.yml` bind-mounts only `nora/doctrine` and `nora/dreamer`. A skill
+`docker-compose.yml` bind-mounts only `nora/doctrine` and `nora/prompts/reflection`. A skill
 edit becomes live through the release/image/Komodo pipeline. Do not manually
 rebuild or recreate after merge; editing the file on the host deploys nothing.
 When acceptance requires live evidence, read back the automatic deployment

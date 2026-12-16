@@ -86,7 +86,7 @@ async def _gathering_wake(scenario, post, *, direct, historical):
     roster = FakeRosterSource(groups={DM: (frozenset({DM}),)}) if direct else None
     run = runner(scenario, model, replaying=historical, roster=roster)
     assert isinstance(await run.run(WakeClaim(group, (post,), NOW, "settled")), WakeClosed)
-    related = _prompt_blocks(model).findtext("related") or ""
+    related = _prompt_blocks(model).findtext("connected_records") or ""
     assert post.graph_id in model.prompt()
     return anchors, related
 
@@ -168,7 +168,7 @@ async def test_the_live_wake_on_a_replay_clock_sees_episodes_as_they_stood(scena
         model = WakeModel([])
         run = runner(scenario, model, replaying=replaying)
         assert isinstance(await run.run(WakeClaim(GROUP, (post,), NOW, "settled")), WakeClosed)
-        related = _prompt_blocks(model).findtext("related") or ""
+        related = _prompt_blocks(model).findtext("connected_records") or ""
         [line] = [row for row in related.splitlines()
                   if row.startswith("aggregate: unfinished-then |")]
         assert ("open since" in line) is replaying

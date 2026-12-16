@@ -107,8 +107,8 @@ def test_a_deleted_classification_entry_fails(tmp_path: Path):
         # a sentence APPENDED to the last part of a section
         (
             "rooms/conduct.md",
-            "This occasion grants no new write or coordination authority.",
-            "This occasion grants no new write or coordination authority."
+            "Work coming due gives you no new permission to change records or coordinate actions.",
+            "Work coming due gives you no new permission to change records or coordinate actions."
             " Never speak unless tagged.",
             r"rooms/conduct\.md § When work comes due: "
             r"the part starting .* changed since",
@@ -180,7 +180,7 @@ def test_the_law_subset_is_not_empty_and_carries_the_examples_in_30_section_1():
         "You are an AI. Never pretend to be human",      # she is an AI
         "Never invent quotes, contradictions, motives, habits, history or preferences",
         # a write that did not succeed
-        "Claim recording only after that write succeeds",
+        "Say you recorded something only after the tool succeeds",
         "When it comes back broken, say you could not check",      # "I couldn't check"
         "If a guess matters, ask only someone here who can confirm it, "
         "and only if everyone present may hear it",
@@ -217,7 +217,7 @@ CURRENT_CLASSIFICATION_BOUNDARIES = (
     ("rooms/voice.md", "Learn relationships from what happens here", "character"),
     ("rooms/constraints.md", "When accounts conflict", "law"),
     ("core/constraints.md", "Decline briefly", "practice"),
-    ("rooms/constraints.md", "Write only intentions for your", "law"),
+    ("rooms/constraints.md", "Record only what you intend to do yourself", "law"),
     ("public/conduct.md", "Keep the answer proportionate to the question", "practice"),
     ("public/constraints.md", "Your own reading of a picture never overrules", "law"),
     ("public/constraints.md", "You are not a side in the thread.", "law"),

@@ -26,7 +26,7 @@ class _FakeRequest:
 async def test_offline_reflection_stub_answers_wake_and_refuses_other_calls() -> None:
     wake_req = _FakeRequest({
         "tools": [{"function": {"name": "graph_commit"}}],
-        "messages": [{"role": "user", "content": "<agenda>pending</agenda>"}],
+        "messages": [{"role": "user", "content": "<changes>pending</changes>"}],
     })
     resp = await runner_cli._offline_reflection_stub(wake_req)  # type: ignore[arg-type]
     assert resp.status == 200

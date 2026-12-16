@@ -227,11 +227,7 @@ def _standing(room: str) -> Standing:
 
 
 async def test_the_working_set_ages_against_the_clock_the_read_was_given():
-    """The finding is aged against the shared read's `now_ms`, not the wall
-    clock: the consolidated `<standing>` block draws working-set items through
-    `read_shared`, which drops one whose `found_at` passes the 48-hour TTL —
-    the same instant property the prefill-time render used to enforce, now at
-    the producer so every occasion sees the same answer."""
+    """The shared read applies the finding lifetime using its supplied clock."""
     from nora.agent.shared_state import read_shared
     from nora.testing import InMemoryStandingStore
 

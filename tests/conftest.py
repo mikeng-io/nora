@@ -565,7 +565,7 @@ min_interval_seconds = 5
 account = "generated-signal-account"
 base_url = "http://signal-bridge.generated:18090"
 [dreamer]
-model = "nora-dreamer"
+model = "nora-reflection"
 reasoning_effort = "low"
 [store]
 data_dir = "/generated/data"

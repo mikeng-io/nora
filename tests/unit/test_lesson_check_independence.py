@@ -28,7 +28,7 @@ def test_graph_wake_refuses_the_same_resolved_model_with_legacy_lessons_on_or_of
     metrics = Metrics()
     source = Path(__file__).resolve().parents[2] / "nora"
     doctrine = DoctrineStore(source / "doctrine", metrics=metrics)
-    instructions = DreamerInstructions(source / "dreamer", metrics=metrics)
+    instructions = DreamerInstructions(source / "prompts" / "reflection", metrics=metrics)
 
     def client(purpose):
         assert purpose == "lesson_check"

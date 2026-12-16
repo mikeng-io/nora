@@ -161,7 +161,7 @@ async def test_retrying_the_same_due_intention_renders_identical_bytes(scenario)
     first, second = runner.calls
     assert first["ctx"].tag_id != second["ctx"].tag_id
     assert all(part in first["tag_message"] for part in (
-        "<tool_catalogue ", "Generated room text", "<due ", "intention: scheduled |",
+        "<tool_catalogue ", "Generated room text", "<intention_due_now ", "intention: scheduled |",
     ))
 
     def rendered(call):
@@ -188,23 +188,24 @@ async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_me
     [request] = runner.calls
     prompt = request["tag_message"]
 
-    order = ("<members", "<lessons", "<profiles", "<standing", "<related",
-             "<presence", "<transcript",
-             "Generated room text", "<clock", "<due ", f"{DUE.astimezone():%Y-%m-%d %a %H:%M}",
+    order = ("<members", "<lessons", "<profiles", "<intentions_and_situations",
+             "<connected_records", "<presence", "<transcript",
+             "Generated room text", "<clock", "<intention_due_now ",
+             f"{DUE.astimezone():%Y-%m-%d %a %H:%M}",
              "scheduled", "Generated claim body")
     offsets = []
     for part in order:
         offsets.append(prompt.index(part, offsets[-1] + 1 if offsets else 0))
     for block in ("<peer_card", "<notes", "<past_facts", "<peer_history"):
         assert block not in prompt
-    assert prompt.rstrip().endswith("</due>")
-    assert prompt.count("<standing ") == 1
-    assert BLOCK_TYPES["standing"].description in prompt
+    assert prompt.rstrip().endswith("</intention_due_now>")
+    assert prompt.count("<intentions_and_situations ") == 1
+    assert BLOCK_TYPES["intentions_and_situations"].description in prompt
     assert len(re.findall(r"(?m)^intention: scheduled \|", prompt)) == 1
-    assert "intention: scheduled |" in prompt.split("<due ", 1)[1]
+    assert "intention: scheduled |" in prompt.split("<intention_due_now ", 1)[1]
     assert prompt.count("for all graph reads") == 1
     assert "Nobody called you" in prompt and "otherwise stay silent" in prompt
-    assert "<tag_message" not in prompt
+    assert "<message_to_consider" not in prompt
     assert request["doctrine"].sha256
 
 
@@ -463,8 +464,8 @@ async def test_observe_and_the_proactive_poller_deliver_a_condition_trigger_once
         "waiting", "witness", "closed",
     )
     assert len(sender.sent) == len(runner.calls) == 1
-    due = runner.calls[0]["tag_message"].split("<due ", 1)[1]
-    assert 'witness="witness"' in due and "item: witness |" in due
+    due = runner.calls[0]["tag_message"].split("<intention_due_now ", 1)[1]
+    assert 'evidence_that_made_it_due="witness"' in due and "item: witness |" in due
 
 
 async def test_a_due_reminder_closes_by_its_recorded_delivery_and_cannot_be_claimed_again(scenario):

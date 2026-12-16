@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 __all__ = ["CHECK_OBJECTIVE", "DoctrineCheck", "render_check_input"]
 
-#: The instruction's objective name (`nora/dreamer/objectives/`).
+#: The instruction's objective name (`nora/prompts/reflection/checks/`).
 CHECK_OBJECTIVE = "doctrine-check"
 
 #: What the check reads, in order.

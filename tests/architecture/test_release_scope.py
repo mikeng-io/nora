@@ -112,9 +112,9 @@ def test_shipped_and_build_inputs_qualify(repo, path):
     "path",
     [
         "nora/documents/catalog-prompt.md",
-        "nora/dreamer/objectives/wake.md",
-        "nora/dreamer/objectives/cognition.md",
-        "nora/dreamer/skills/cognition-register.md",
+        "nora/prompts/reflection/passes/wake.md",
+        "nora/prompts/reflection/10_evidence.md",
+        "nora/prompts/reflection/checks/doctrine-check.md",
     ],
 )
 def test_model_prompt_inputs_are_runtime_code(repo, path):

@@ -873,7 +873,7 @@ def test_the_dreamer_directory_resolves_against_the_config_file(toml_path):
     container."""
     cfg = load(toml_path)
     assert cfg.dreamer.dir.is_absolute()
-    assert cfg.dreamer.dir == (toml_path.parent / "nora" / "dreamer").resolve()
+    assert cfg.dreamer.dir == (toml_path.parent / "nora" / "prompts" / "reflection").resolve()
 
 
 def test_a_config_written_before_the_dreamer_section_existed_still_loads(toml_path):
@@ -888,7 +888,7 @@ def test_a_config_written_before_the_dreamer_section_existed_still_loads(toml_pa
     cfg = load(toml_path)
     assert cfg.dreamer.reload == "mtime"
     assert cfg.dreamer.strict is True
-    assert cfg.dreamer.dir == (toml_path.parent / "nora" / "dreamer").resolve()
+    assert cfg.dreamer.dir == (toml_path.parent / "nora" / "prompts" / "reflection").resolve()
     # The runtime half, absent from the file: OFF, no model pinned, no budget declared, still
     # bounded. CLASS default, section deleted: empty falls back to `[llm].model`.
     assert cfg.dreamer.model == ""
@@ -918,13 +918,13 @@ def test_two_configs_do_not_share_one_defaulted_dreamer_section(tmp_path, monkey
     second = copy_example_config(tmp_path / "b")
     a, b = load(first), load(second)
     assert a.dreamer.dir != b.dreamer.dir
-    assert a.dreamer.dir == (first.parent / "nora" / "dreamer").resolve()
+    assert a.dreamer.dir == (first.parent / "nora" / "prompts" / "reflection").resolve()
 
 
 def test_an_invalid_dreamer_reload_mode_is_a_startup_failure(toml_path):
     toml_path.write_text(toml_path.read_text().replace(
-        'dir = "nora/dreamer"\nreload = "mtime"',
-        'dir = "nora/dreamer"\nreload = "inotify"'))
+        'dir = "nora/prompts/reflection"\nreload = "mtime"',
+        'dir = "nora/prompts/reflection"\nreload = "inotify"'))
     with pytest.raises(ConfigError, match="reload"):
         load(toml_path)
 

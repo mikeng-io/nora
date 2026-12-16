@@ -84,7 +84,7 @@ class EngagementGraph:
                 "nora.prefill.size_chars": sum(len(block.body.text) for block in assembled.blocks),
             })
             *context, stimulus = assembled.blocks
-            if stimulus.name != "tag_message":
+            if stimulus.name != "message_to_consider":
                 raise ValueError("Engagement must end with the addressing message")
             prefix = replace(assembled, blocks=tuple(context)).render()
             return engagement_prefill(header, context=prefix), stimulus.render(), assembled.shown
@@ -155,5 +155,5 @@ def _unavailable(floor: Sequence[ContextBlock], cause: str) -> AssembledPass:
     attrs = (("status", "unavailable"), ("cause", cause))
     blocks = tuple(ContextBlock(
         name, compose_body(""), attrs=attrs, when_empty="self_close",
-    ) for name in ("lessons", "profiles", "standing", "related"))
+    ) for name in ("lessons", "profiles", "intentions_and_situations", "connected_records"))
     return AssembledPass(engagement_order((*blocks, *floor)), "unavailable", cause)

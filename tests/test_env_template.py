@@ -193,18 +193,8 @@ _MAY_DIFFER = {
     "dreamer.max_tokens",
     # Env-var NAMES are the operator's choice of what to call a secret.
     "media.encryption_key_env",
-    # The five model lanes route through NAMED OMNIROUTE COMBOS (`nora`, `nora-dreamer`,
-    # `nora-image`). A combo is not a model id; it is a name defined in the operator's own
-    # OmniRoute deployment, resolving to a primary plus a fallback that live entirely
-    # outside this repo. It is the same class of value as `llm.base_url` two blocks up:
-    # the deployment's own topology, which a fresh install cannot possibly have.
-    #
-    # WHAT THIS GIVES UP, stated because it is the cost: the template cannot be checked
-    # against the live lane automatically. The convention is that the template names the
-    # combo's FIRST MEMBER (`ollamacloud/deepseek-v4-flash:0731` is `nora`'s primary), so
-    # a reader of the template still sees the real upstream. Nothing here can verify that,
-    # because combo membership lives in the router, so it is a convention, not a proof,
-    # and a lane retargeted in OmniRoute without touching the template will not be caught.
+    # OmniRoute combos such as `nora-reflection` depend on deployment-specific fallbacks.
+    # The template names the primary upstream. Changes in gateway membership go undetected.
     "llm.model", "dreamer.model",
     "media.vision_model", "media.describe.image.model", "evals.judge_model",
     # Three live opt-ins. Each is the deployment spending something the template must not
@@ -370,10 +360,7 @@ def test_both_config_files_agree_on_the_dreamer_runtime_shape(tmp_path, monkeypa
         loaded[name] = load(dst).dreamer
 
     example, live = loaded["config.example.toml"], loaded["config.toml"]
-    # The TEMPLATE's Dreamer model is pinned to a real upstream: a fresh install must get
-    # something it can actually reach. The LIVE side is not compared: it names the
-    # `nora-dreamer` OmniRoute combo, which resolves outside this repo (see
-    # `_MAY_DIFFER`).
+    # A fresh install must reach an upstream without a local OmniRoute combo.
     assert example.model == "ollamacloud/deepseek-v4-flash:0731", (
         "the template must name a REACHABLE upstream for the Dreamer, not a "
         "combo — a copied config has no OmniRoute combos defined"

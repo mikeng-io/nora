@@ -70,4 +70,4 @@ def render_checkpoint(
         updated = (evidence_time(checkpoint.at, now) if mode == "block"
                    else ago(int((now - checkpoint.at).total_seconds() * 1000)))
         attrs += (("updated", updated),)
-    return ContextBlock(name="subagent_checkpoint", body=compose_body(body), attrs=attrs).render()
+    return ContextBlock(name="worker_progress", body=compose_body(body), attrs=attrs).render()

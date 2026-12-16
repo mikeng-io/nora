@@ -619,7 +619,7 @@ def _t_row(row_id, sender_id, sender_name, *, is_nora=False):
 
 
 def test_name_transcript_projects_every_mapped_speaker(tmp_path):
-    """`display_name` for a whole transcript, in the SAME name space as `tag_message from=`.
+    """A single display name is used in the transcript and the incoming message.
 
     The self-set `sender_name` stays as provenance beside the operator's preferred `person_name`,
     so the projection is auditable."""

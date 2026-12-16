@@ -48,7 +48,7 @@ withdrawal, and never stored as data.
 | source | in the world |
 |---|---|
 | a room of the unit | a district, with its own building and ground |
-| the room's Standing | the district's mood: light, weather, how busy it is |
+| the room's intentions and situations | the district's mood: light, weather, how busy it is |
 | the room's culture | landmarks only that group would recognise |
 | an open matter | an object Nora placed: a framed picture, a ticket stub, a souvenir |
 | a settled matter | a pinned card on the district's board |

@@ -62,11 +62,11 @@ def test_migrations_are_declared_as_package_data():
 
 
 def test_the_dreamer_instructions_are_declared_as_package_data():
-    """`nora/dreamer/` is data, not a package, so `packages.find` skips it:
+    """`nora/prompts/reflection/` is data, not a package, so `packages.find` skips it:
     without this line a wheel ships without the objectives and every adaptor
     fails at startup."""
     text = (ROOT / "pyproject.toml").read_text()
-    assert "dreamer/objectives/*.md" in text
+    assert "prompts/reflection/**/*.md" in text
 
 
 def test_the_dreamer_tree_is_bind_mounted_read_only():
@@ -76,17 +76,13 @@ def test_the_dreamer_tree_is_bind_mounted_read_only():
     reload does not work — when what actually happened is that the container is
     reading the copy baked into the image."""
     text = (ROOT / "docker-compose.yml").read_text()
-    assert "./nora/dreamer:/app/nora/dreamer:ro" in text
+    assert "./nora/prompts/reflection:/app/nora/prompts/reflection:ro" in text
 
 
 def test_the_dreamer_tree_is_data_and_never_a_package():
-    """An `__init__.py` here would make `nora.dreamer` importable and invite
-    code into a directory the keystone puts neither in `nora/agent/` nor
-    `nora/language/`. It is also what makes the bind mount safe: replacing a
-    Python package under a running process is not the same as replacing text
-    it re-reads."""
-    assert not list((ROOT / "nora" / "dreamer").rglob("*.py"))
-    assert not (ROOT / "nora" / "dreamer" / "__init__.py").exists()
+    """The read-only prompt mount must never replace importable Python code."""
+    assert not list((ROOT / "nora" / "prompts" / "reflection").rglob("*.py"))
+    assert not (ROOT / "nora" / "prompts" / "reflection" / "__init__.py").exists()
 
 
 def test_the_baseline_revision_is_on_disk_where_alembic_looks():

@@ -109,7 +109,7 @@ async def test_a_commitment_comes_full_circle(scenario):
     await wire.condition_matcher(scenario.engine).run_once()
     assert (await _rows(scenario.engine, INTENTION))[commitment["id"]]["state"] == "open"
     close = WakeModel([ScriptedTurn(tool_calls=[("graph_commit", {"operations": [{
-        "op": "close", "base": commitment["id"], "witness": "unpredicted-answer",
+        "op": "close", "base": commitment["id"], "closing_evidence": "unpredicted-answer",
     }]})])])
     assert await runner(scenario, close).run(WakeClaim(
         GROUP, (replace(observation("unpredicted-answer"), eligible_at=now),),
@@ -126,7 +126,8 @@ async def test_a_commitment_comes_full_circle(scenario):
         now + timedelta(minutes=1), "recall-lantern",
     )) == WakeClosed()
     prompt = later.prompt()
-    standing = prompt.split("<standing ", 1)[1].split("</standing>", 1)[0]
+    standing = prompt.split("<intentions_and_situations ", 1)[1]
+    standing = standing.split("</intentions_and_situations>", 1)[0]
     assert all(text in standing for text in (_CONTENT, _BELIEF, "achieved", "unpredicted-answer"))
-    profile = prompt.split('of="person-here"', 1)[1].split("</profile>", 1)[0]
+    profile = prompt.split('subject_id="person-here"', 1)[1].split("</profile>", 1)[0]
     assert _BELIEF in profile

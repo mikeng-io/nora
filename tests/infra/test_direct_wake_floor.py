@@ -46,13 +46,14 @@ async def test_a_direct_wake_shows_its_exchange_with_citable_handles(scenario):
                       (replace(observation(asked), room=DM, identity=OTHER),), NOW, "settled")
     assert await runner(scenario, model).run(batch) == WakeClosed()
     transcript = _block(model.prompt(), "transcript")
-    assert dict(re.findall(r'<m [^>]*item="([^"]+)"[^>]*>([^<]+)</m>', transcript)) == {
+    assert dict(re.findall(r'<message [^>]*record_to_cite="([^"]+)"[^>]*>([^<]+)</message>',
+                           transcript)) == {
         "a": "Generated private follow-up.", "c": "Generated private answer.",
     }
     assert "Generated private question." in transcript
     assert "Generated room message." not in transcript
     assert answered in shown
-    assert "The transcript has 1 new message" in _block(model.prompt(), "agenda")
+    assert "The transcript has 1 new message" in _block(model.prompt(), "changes")
 
 
 async def test_a_shared_room_wake_never_shows_direct_lines(scenario):

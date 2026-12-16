@@ -414,7 +414,7 @@ def test_compact_trajectory_preserves_self_closing_agenda_items(position):
                                  ("room", "Generated empty room"), ("unreadable", "2")], "")
     agenda = ([empty] if position in {"before", "both"} else []) + [normal]
     agenda += [empty] if position in {"after", "both"} else []
-    request["messages"][1]["content"] = "<agenda>" + "\n".join(agenda) + "</agenda>"
+    request["messages"][1]["content"] = "<changes>" + "\n".join(agenda) + "</changes>"
     event["attributes"]["nora.model.request.body"] = json.dumps(request)
     parsed = _items(request)
     assert len(parsed) == len(agenda)

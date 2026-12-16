@@ -149,7 +149,7 @@ async def _run_tag(runner: LiveAgentRunner, tag: str) -> None:
         doctrine=_doctrine(tag), tools=[tool], pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
                          metrics=Metrics()),
-        tag_message="<tag_message/>", ctx=_ctx(), trace_attributes={}, limits=LIMITS,
+        tag_message="<message_to_consider/>", ctx=_ctx(), trace_attributes={}, limits=LIMITS,
     )
 
 

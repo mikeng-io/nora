@@ -80,8 +80,10 @@ def _parse_shown(
         elif stack and stack[-1]["tag"] == "item" and "n" in node["attributes"]:
             stack[-1]["rows"].append(RenderedAgendaRow(
                 node["attributes"], "".join(node["text"]), rendered))
-        elif tag == "binding" and len(stack) == 2 and stack[1]["tag"] == "reads":
-            # Only the renderer's own top-level `<reads>` block carries bindings;
+        elif len(stack) == 2 and (stack[1]["tag"], tag) in {
+            ("what_you_can_read", "readable_room"), ("reads", "binding"),
+        }:
+            # Only the renderer's own top-level read scope identifies rooms;
             # one nested inside an item or row is text a message put there.
             bindings.append(RenderedAgendaBinding(node["attributes"], rendered))
 
@@ -99,7 +101,7 @@ def shown_source_rows(agenda: str | Mapping[str, Any]) -> dict[str, dict[str, st
     items, bindings = _parse_shown(agenda)
     by_label: dict[str, list[RenderedAgendaBinding]] = {}
     for binding in bindings:
-        label = binding.attributes.get("label")
+        label = binding.attributes.get("room_name") or binding.attributes.get("label")
         if label:
             by_label.setdefault(label, []).append(binding)
     rows = {}

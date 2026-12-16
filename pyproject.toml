@@ -90,11 +90,8 @@ nora = [
     # alone ships none of them in a WHEEL.
     "doctrine/**/*.md",
     "doctrine/*.yaml",
-    # `nora/dreamer/` has no `__init__.py` and must not get one — it is data,
-    # not a package — so `packages.find` will not install it. Same failure mode
-    # the migrations below are declared for: without these lines a WHEEL ships
-    # without the Dreamer's instructions and every adaptor fails at startup.
-    "dreamer/objectives/*.md",
+    # Include shared Markdown as well as nested passes and the independent check.
+    "prompts/reflection/**/*.md",
     # `nora/subagent/` is data too (no `__init__.py`): the sub-agent worker's doctrine,
     # baked into the image and read by `nora.app.subagent_runner` at startup.
     "subagent/doctrine/*.md",
@@ -293,7 +290,7 @@ source_modules = ["nora.documents.check"]
 forbidden_modules = [
     "nora.access", "nora.agent", "nora.analytics", "nora.app", "nora.config",
     "nora.config_google_cloud", "nora.config_identity",
-    "nora.doctrine", "nora.domain", "nora.dreamer", "nora.engagement", "nora.infra",
+    "nora.doctrine", "nora.domain", "nora.prompts", "nora.engagement", "nora.infra",
     "nora.ingest", "nora.instructions", "nora.language", "nora.obs", "nora.persons",
     "nora.persons_file", "nora.platform",
     "nora.policy", "nora.presence", "nora.skills", "nora.subagent", "nora.subject", "nora.tag",

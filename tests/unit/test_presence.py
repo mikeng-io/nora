@@ -388,7 +388,7 @@ def test_presence_reaches_the_turn_through_assemble_not_a_bare_string():
         platform="discord", label="Zone 42", here_state="up",
         unit_rooms=(), other_groups=False,
     )))
-    assert text.index("<presence ") < text.index("<clock ") < text.index("<tag_message ")
+    assert text.index("<presence ") < text.index("<clock ") < text.index("<message_to_consider ")
     block = text.split("<presence ", 1)[1].split("</presence>", 1)[0]
     assert "You are in «Zone 42» on Discord." in block
 

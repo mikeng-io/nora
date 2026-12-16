@@ -55,7 +55,7 @@ def test_doctrine_markdown_change_selects_all():
 
 
 def test_dreamer_markdown_change_selects_all():
-    assert select(["nora/dreamer/objectives/wake.md"]) == ALL
+    assert select(["nora/prompts/reflection/passes/wake.md"]) == ALL
 
 
 def test_doctrine_change_outranks_docs_only_even_when_mixed_with_real_docs():
@@ -478,19 +478,14 @@ def test_main_falls_back_to_all_when_the_base_ref_cannot_be_resolved(
     assert capsys.readouterr().out.strip() == "ALL"
 
 
-# --- default --base: incremental, not branch-lifetime ----------------------
-#
-# A branch that touched nora/dreamer/** or nora/doctrine/** once must not stay
-# pinned to ALL for every later commit on that branch — only the commit that
-# actually touches those paths should. A clean tree defaults to HEAD~1,
-# not origin/master, which would diff the WHOLE branch.
+# A clean tree compares with HEAD~1 so a prior prompt edit cannot force every later run to ALL.
 
 
 def test_default_base_does_not_re_flag_an_earlier_dreamer_commit(
     tiny_repo, capsys,
 ):
-    (tiny_repo / "nora" / "dreamer").mkdir(parents=True)
-    (tiny_repo / "nora" / "dreamer" / "doctrine.md").write_text("x\n")
+    (tiny_repo / "nora" / "prompts" / "reflection").mkdir(parents=True)
+    (tiny_repo / "nora" / "prompts" / "reflection" / "doctrine.md").write_text("x\n")
     _run_git(tiny_repo, "add", ".")
     _run_git(tiny_repo, "commit", "-q", "-m", "touch dreamer doctrine")
 
@@ -508,8 +503,8 @@ def test_default_base_does_not_re_flag_an_earlier_dreamer_commit(
 def test_default_base_still_selects_all_when_the_latest_commit_is_dreamer(
     tiny_repo, capsys,
 ):
-    (tiny_repo / "nora" / "dreamer").mkdir(parents=True)
-    (tiny_repo / "nora" / "dreamer" / "doctrine.md").write_text("x\n")
+    (tiny_repo / "nora" / "prompts" / "reflection").mkdir(parents=True)
+    (tiny_repo / "nora" / "prompts" / "reflection" / "doctrine.md").write_text("x\n")
     _run_git(tiny_repo, "add", ".")
     _run_git(tiny_repo, "commit", "-q", "-m", "touch dreamer doctrine")
 

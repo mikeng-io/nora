@@ -161,7 +161,7 @@ def test_reactions_never_become_a_fake_utterance():
         [_row(reactions=RowReactions(counts=(("👍", 1),), observed_at=NOW_MS, recorded=1))],
         display_name="Nora", now=NOW,
     )
-    assert out.count("<m ") == 1
+    assert out.count("<message ") == 1
 
 
 # ---- tool render, agreeing with the prompt ----------------------------------

@@ -245,7 +245,7 @@ async def test_a_wake_prefetches_its_peoples_most_confident_homes_and_workplaces
 
     assert await runner(scenario, model).run(claim(*posts)) == WakeClosed()
 
-    related = _prompt_blocks(model).findtext("related") or ""
+    related = _prompt_blocks(model).findtext("connected_records") or ""
     for key in ("generated-home-first", "generated-home-second", "generated-their-work"):
         assert f"aggregate: {key} |" in related, key
     for key in ("generated-home-third", "generated-own-unlabeled",

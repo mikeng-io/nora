@@ -13,15 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 #: calling either is rendering something for somebody, and has to say which.
 _RENDERERS = ("render_rows", "render_messages", "render_elements", "render_row_window")
 
-#: **The element renderers.** `render_messages` is a thin caller of `render_elements` (one
-#: renderer, two entry points), so a builder is converted when it uses EITHER and no
-#: longer uses `render_rows`. Builders whose attribute set is the transcript's —
-#: `n`/`age`/`from`/`replying_to` — call `render_messages`; the ones carrying a different
-#: set (a real row id, a wall clock, a room label, a delivery mark) call `render_elements`
-#: directly rather than bending the transcript's signature around them.
-#: `render_row_window` is `render_elements` with `n` fixed to the row's own id — the same
-#: one renderer, a third entry point — and is what the Cognition agenda calls, so it
-#: counts as converted for the same reason.
+#: All three entry points use the shared element renderer.
 _ELEMENT_RENDERERS = ("render_messages", "render_elements", "render_row_window")
 
 #: **The converted builders.** Module -> what it renders.

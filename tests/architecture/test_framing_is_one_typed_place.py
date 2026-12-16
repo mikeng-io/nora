@@ -1,70 +1,4 @@
-"""The authored framing text around the blocks is built in ONE typed place:
-`nora.domain.framing`.
-
-Fire-turn header paragraphs, the summons' head and the tag prefill's clock
-line, `<context_header>` message and closing line are the same kind of text.
-Nothing but this file stops another from being written inline, escaping its
-values its own way.
-
-Four rules, each with a positive control (a synthetic offender it must catch)
-and a negative control (the real tree it must pass):
-
-1. **The table.** Every kind of fire `Event` built anywhere in `nora/` has
-   exactly one header builder in `framing.FIRE_HEADERS`; the construction site
-   renders that builder and no other, and writes no inline text for its header
-   or its body. A kind with no builder, a builder shared by two kinds, an `Event`
-   whose header is a lambda returning an f-string, all fail.
-2. **One typed builder per piece.** `framing.FRAMING` lists exactly the
-   builders the module defines, each a frozen dataclass, each referenced from
-   somewhere in `nora/`, so a builder cannot exist outside the table, a row
-   cannot outlive its builder, and none is dead.
-3. **One function for every value.** In `framing.py` every interpolation (an
-   f-string placeholder, a `+` or `%` operand, a `.format` argument) is a call
-   to one of the helpers `CLEAN_CALLS` NAMES (and the module defines no helper
-   that list does not), a constant, or a local bound from one, and the
-   person-controlled values enter through `_put`, the only function that calls
-   `escape`. A raw `{self.title}`, or a call to a helper nobody listed, fails.
-   Every value that is NOT escaped (`carried`, `joined`, `system`) is pinned as
-   an exact (builder, expression, kind) triple in `NON_ESCAPED`, so a new one is
-   a visible diff; there is no `bare` kind, and a value marked `system` or
-   `carried` that a person controls is exactly what that pin makes a reviewer
-   look at.
-4. **No prose outside it.** In the modules that consume the text
-   (`nora/app/fire.py`, `nora/domain/summons.py`, `nora/agent/prefill.py`) no
-   string of five words or more is built outside `framing`: not an f-string, not a `+` or
-   `%` or `.format` over literals, not a bare literal returned or assigned.
-   Docstrings, `raise`, `assert` and log messages are not prompt text and are
-   skipped. The few entries that remain are DATA a block carries or a label an
-   attribute carries, each named in `ALLOWED` with why; a stale entry is
-   refused.
-
-**What a test like this cannot see**, so a reviewer knows what is left. None of
-these is closed on purpose; each would cost more than it buys, or is a different
-step's:
-
-* prose built in a module this file does not scan: `nora/app/summons.py`'s
-  `UNSENT_REPLY_FOLLOW_UP`, `nora/agent/clock.py`'s `state_time`,
-  `nora/agent/factory.py`'s `_DRAFT_INSTRUCTION`, the tool-result prose in
-  `nora/agent/relay.py`, `guards.py`, `surface.py` and `dream_guard.py` (the
-  design note lists them with their lines);
-* prose shorter than five words, and a sentence split into fragments of fewer
-  than five words that are joined in a way no rule reads (`" ".join([...])`, a
-  list of parts, text assembled across several statements or through variables);
-  the five-word floor is where the repo's own data lines stop (the longest is
-  the summons' elision note), not a claim about what a sentence is;
-* rule 1 reads a construction written `Event(..., header=...)` or
-  `<module>.Event(..., header=...)` and a `replace(..., header=)` call
-  (`replace(..., body=)` is also how media rows are rewritten, so a body
-  rewritten that way is not seen); it does not see an `Event(**kwargs)`, an
-  `Event` built by a helper outside `nora/`, a header assigned after
-  construction (`Event` is frozen, so only `object.__setattr__` could), or a
-  `kind` that is not a string literal (that one it refuses by name);
-* rule 3 reads `framing.py` only: a helper OUTSIDE it that returns text a
-  builder interpolates is another module's business, and `_put`'s own
-  `"carried"` and `"system"` are labels the pin lists, not proof a person did not
-  write the value; whether a pinned value is really system-computed is a
-  reviewer's call at the one line the pin shows.
-"""
+"""Framing has one builder per piece, controlled interpolation and no inline prompt prose."""
 
 from __future__ import annotations
 
@@ -113,10 +47,10 @@ ALLOWED: dict[tuple[str, str], str] = {
 #: itself; `system` is computed by code, never typed by a person. Nothing reaches the model bare.
 NON_ESCAPED: dict[tuple[str, str, str], str] = {
     ("RequestBody", "text", "joined"): (
-        "the requester's own sentences, the body of `<tag_message>`; joined, so a "
+        "the requester's own sentences, the body of `<message_to_consider>`; joined, so a "
         "non-str refuses as it did on master"
     ),
-    ("ComputeBody", "self.task", "carried"): "the job's task, the body of `<tag_message>`",
+    ("ComputeBody", "self.task", "carried"): "the job's task, the body of `<message_to_consider>`",
     ("ComputeBody", "result.report or result.summary", "carried"): (
         "the worker's report (else its summary), in the body"
     ),
@@ -129,7 +63,7 @@ NON_ESCAPED: dict[tuple[str, str, str], str] = {
     ("ComputeBody", "i", "carried"): "an id that did not read back, named missing in the body",
     ("ComputeBody", "result.url", "carried"): "the backend's link, in the body",
     ("ComputeBody", "result.error or 'no reason given'", "carried"): "the failure, in the body",
-    ("LostJobBody", "self.task", "carried"): "the job's task, the body of `<tag_message>`",
+    ("LostJobBody", "self.task", "carried"): "the job's task, the body of `<message_to_consider>`",
     ("ContextHeader", "self.situation", "system"): (
         "the output of a header builder (or `TAG_HEADER`), already escaped where it "
         "carries a value"

@@ -276,7 +276,7 @@ def _build_config(
         "doctrine.dir": doctrine_dir,
         # The Dreamer's corpus is validated at startup, so it has to point at a
         # real tree; the integration harness has no reason to fork it.
-        "dreamer.dir": REPO_ROOT / "nora" / "dreamer",
+        "dreamer.dir": REPO_ROOT / "nora" / "prompts" / "reflection",
         "identity_file": persons_path,
         "policy_file": policy_path,
     }

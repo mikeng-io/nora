@@ -641,7 +641,7 @@ services:
       # restart. A DIRECTORY mount, not a file mount, so an editor's atomic
       # save — which replaces the inode — keeps working, the same reason the
       # doctrine mount above survives one.
-      - ./nora/dreamer:/app/nora/dreamer:ro
+      - ./nora/prompts/reflection:/app/nora/prompts/reflection:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9100/health"]
       interval: 30s

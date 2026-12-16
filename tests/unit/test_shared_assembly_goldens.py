@@ -35,7 +35,8 @@ def _blocks() -> list[ContextBlock]:
         ContextBlock(name="notes", body=compose_fixture("n body"), order=20),
         ContextBlock(name="today", body=compose_fixture("2026-10-01 Thu"), order=10),
         ContextBlock(name="transcript", body=compose_fixture(""), order=15),
-        ContextBlock(name="tag_message", body=compose_fixture("a & b <c>\nline2"), order=40),
+        ContextBlock(name="message_to_consider",
+                     body=compose_fixture("a & b <c>\nline2"), order=40),
     ]
 
 
@@ -65,15 +66,15 @@ def test_a_separator_joins_and_does_not_terminate():
     """The default closes every block with a newline; a separator goes BETWEEN
     blocks, so the text ends on the last block's closing tag."""
     blocks = _blocks()
-    assert assemble(blocks).endswith("</tag_message>\n")
-    assert assemble(blocks, sep="\n\n").endswith("</tag_message>")
+    assert assemble(blocks).endswith("</message_to_consider>\n")
+    assert assemble(blocks, sep="\n\n").endswith("</message_to_consider>")
     assert assemble([blocks[2]], sep="\n\n") == ""  # an empty body is dropped
 
 
 def test_ordering_by_order_holds_with_a_separator():
     blocks = _blocks()
     rendered = assemble(blocks, sep="\n\n")
-    positions = [rendered.index(f"<{name} ") for name in ("today", "notes", "tag_message")]
+    positions = [rendered.index(f"<{name} ") for name in ("today", "notes", "message_to_consider")]
     assert positions == sorted(positions)
     assert "<transcript" not in rendered
     assert assemble(list(reversed(blocks)), sep="\n\n") == rendered

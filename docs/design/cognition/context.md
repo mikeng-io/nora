@@ -30,9 +30,9 @@ bounds. Passes differ only in those.
 | block | presents |
 |---|---|
 | **profiles**, one `profile` per subject among the anchors | the claims about that entity — Nora, the room, the unit, then each person present — in its [parts](claims.md); the block says once what a profile is and how its read went |
-| **Standing** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, and the situation claims about where the conversation stands |
+| **intentions_and_situations** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, and the situation claims about where the conversation stands |
 | **lessons** | the claims about Nora's practice in the unit |
-| **related** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance |
+| **connected_records** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance |
 
 **Rows, not a graph dump.** Each row carries what [retrieval](retrieval.md#rules)
 returns for it, and conversation reached by retrieval arrives as exchanges;
@@ -46,7 +46,7 @@ from the anchor, then state (due, then open, then closed), then recency.
 
 **Order between blocks.** In engagement the stimulus is the last block.
 The deferred tool catalogue and member identities precede lessons and profiles.
-Standing and related evidence precede working context, presence and conversation.
+Intentions, situations and connected records precede working context, presence and conversation.
 Event dates belong to the evidence. Only the clock and stimulus carry the
 time of this call or relative ages. Unchanged inputs keep the same bytes,
 including row order, tool schemas and the catalogue.
@@ -63,13 +63,13 @@ connects to; what she can use.
 
 | | called | proactive | wake | review |
 |---|---|---|---|---|
-| floor | doctrine; the message and what it quotes; transcript; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; transcript; members; clock and presence; the tool catalogue | doctrine; the agenda; clock; the members and presence of each room with a claimed change; the transcript; rooms; read scope; the agenda rooms' document index; lesson evidence: corrections and closed response episodes past the lessons cursor | the rows due for verification or grading, their current revisions, later evidence and source health |
-| presentations | profile per subject, Standing, lessons, related | profile per subject, Standing, lessons, related | profile per subject, Standing, lessons with their handles, related | none |
+| floor | doctrine; the message and what it quotes; transcript; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; transcript; members; clock and presence; the tool catalogue | doctrine; `changes`; clock; the members and presence of each room with a claimed change; the transcript; rooms; read scope; the affected rooms' document index; outcomes and corrections: corrections and closed response episodes past the lessons cursor | `due_for_review`, their current revisions, later evidence and source health |
+| presentations | profiles, intentions and situations, lessons, connected records | profiles, intentions and situations, lessons, connected records | profiles, intentions and situations, lessons with their handles, connected records | none |
 | pull | read tools | read tools | read tools | read tools |
 | settles on | its reply outcome | its reply outcome | its own commits | its grades and verdicts |
 
 **A wake shows each changed message once.** A message that woke the pass is
-shown in the transcript or in the agenda, never in both: two copies of one
+shown in the transcript or in `changes`, never in both: two copies of one
 message read as two pieces of evidence.
 
 - **The transcript is the conversation, room by room.** It holds each room with
@@ -81,22 +81,22 @@ message read as two pieces of evidence.
   judgement about what she did cites the send itself; her sends still never
   wake a pass. A message without one is context: earlier, undelivered, or not
   claimed by this wake.
-- **The agenda is every claimed change the transcript did not render** — an
+- **`changes` is every claimed change the transcript did not render** — an
   attachment, a reaction, an edit, a post, an arrival or departure, a clock or
   verdict stimulus, a pass's [leftovers](loop.md#what-a-pass-leaves) with the
   items they carry — each naming its room when it has one, and the open
   intentions the claims touch. It also says how many claimed messages the
-  transcript holds, so an agenda with no rows
+  transcript holds, so a `changes` block with no rows
   never reads as nothing new.
 - What the transcript actually rendered decides which of the two holds a
   claim, so a claim the transcript withheld or could not reach stays in the
-  agenda. A claim the scoped read cannot return still ends the pass before
+  `changes`. A claim the scoped read cannot return still ends the pass before
   the model is called.
 - Lesson evidence repeats the corrections it is about, and an attachment's
-  agenda row repeats the reading its message shows, because each is cited by
+  `changes` row repeats the reading its message shows, because each is cited by
   its own ID.
 
-**A wake's Standing is the unit's**: the open and the most recently settled
+**The intentions shown during wake cover the whole group**: the open and the most recently settled
 intentions, and where the conversation stands, for every room it may read. Each
 row with a room names it, so a wake never commits what another room already
 holds, repeats what was just done, or takes one conversation's position for
@@ -128,12 +128,12 @@ was wrong.
 | today's block | becomes |
 |---|---|
 | `self`, `peer_card`, `character`, `culture`, `unit_culture` | profile, one per subject |
-| `notes`, `memos`, `loop_decisions`, `standing` | Standing |
+| `notes`, `memos`, `loop_decisions`, `intentions_and_situations` | Intentions and situations |
 | `lessons` | lessons |
-| `recalled`, `peer_history` | related |
-| `people_in_window` | profile and related for each speaker in the window: what is remembered about them, not who they are |
-| `members`, `presence`, `transcript`, `spoken_turn`, `replying_to`, `tag_message` | floor |
+| `recalled`, `peer_history` | connected records |
+| `people_in_window` | profile and connected records for each speaker in the window: what is remembered about them, not who they are |
+| `members`, `presence`, `transcript`, `voice_and_text`, `quoted_message`, `message_to_consider` | floor |
 | `computer`, `documents`, `subagents`, `tool_catalogue` | floor, owned by their own subjects |
-| Cognition's `members`, `agenda`, `transcript`, `rooms`, `clock`, `reads`, `documents`, `lesson_corrections`, `lesson_episodes` | floor of the wake pass |
-| Cognition's `standing`, `lessons`, `held_lessons` | Standing; lessons with their handles |
-| Cognition's `profile`, `graph`, `notes`, `memos`, `topics`, `events` | profile, related and Standing |
+| Cognition's `members`, `changes`, `transcript`, `rooms`, `clock`, `what_you_can_read`, `documents`, `lesson_corrections`, `lesson_episodes` | floor of the wake pass |
+| Cognition's `intentions_and_situations`, `lessons`, `held_lessons` | intentions and situations; lessons with their handles |
+| Cognition's `profile`, `graph`, `notes`, `memos`, `topics`, `events` | profiles, connected records and commitments |

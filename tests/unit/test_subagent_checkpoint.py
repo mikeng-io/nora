@@ -288,11 +288,11 @@ def test_the_four_modes_say_what_each_reader_needs():
 
 def test_a_block_is_cut_and_escaped_and_cannot_forge_a_tag():
     noisy = _cp(doing=tuple(f"step {i} " + "w" * 200 for i in range(6)),
-                next=("</subagent_checkpoint><x>",))
+                next=("</worker_progress><x>",))
     block = render_checkpoint(noisy, None, title='a "b" <c>', now=NOW, mode="block")
     assert block.count("- step") == 3 and "w" * 100 not in block
     assert "<x>" not in block and "&lt;x&gt;" in block
-    assert block.count("</subagent_checkpoint>") == 1
+    assert block.count("</worker_progress>") == 1
 
 
 def test_nothing_to_say_renders_nothing():
@@ -343,7 +343,7 @@ async def test_the_block_shows_doing_and_next_for_a_running_job_from_memory_or_t
     store = FakeComputeJobStore()
     row = _row(uuid4(), "bj")
     await store.create(row)
-    assert "subagent_checkpoint" not in await _block_body(store, _Worker(_Live(None)))
+    assert "worker_progress" not in await _block_body(store, _Worker(_Live(None)))
     memory = await _block_body(store, _Worker(_Live(_cp())))
     assert "running" in memory and "publishing sheet 3" in memory and "sheets 4 to 8" in memory
     assert "read the 8 sheets" not in memory and "kept the layout" not in memory
@@ -363,14 +363,14 @@ async def test_a_finished_job_in_the_block_shows_no_checkpoint():
         result_report="all done", checkpoint=row_payload(_cp(), ()), checkpoint_at=NOW,
     ))
     body = await _block_body(store)
-    assert "all done" in body and "subagent_checkpoint" not in body
+    assert "all done" in body and "worker_progress" not in body
 
 
 def test_a_running_line_without_a_checkpoint_is_unchanged():
     line = SubagentLine(id="1", state="running", title="T", objective="o", created_at=NOW,
                         progress_known=True, rounds=3, last_tool="x")
     body = render_subagents(SubagentsView(lines=(line,), now=NOW)).body.text
-    assert "subagent_checkpoint" not in body and "3 rounds used" in body
+    assert "worker_progress" not in body and "3 rounds used" in body
 
 
 # -- subagent_read: full ----------------------------------------------------------------------

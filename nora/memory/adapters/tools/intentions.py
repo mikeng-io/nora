@@ -72,7 +72,7 @@ _REFUSALS = {
     "stale_base": "Read the current row and use its current ID as the base.",
     "trigger_without_evidence": "Cite what warrants changing the trigger.",
     "scope_widening": "Use evidence and links that share the intended scope.",
-    "witness_not_met": "Use the observed witness that settles this condition.",
+    "closing_evidence_not_met": "Use the record that meets the closing condition.",
     "untyped_condition": "An untyped condition needs a typed revision before a mechanical close.",
     "not_open": "This intention has already settled.",
     "credential": "Remove credentials from the named field.",
@@ -84,7 +84,7 @@ _REFUSALS = {
     "invalid_confidence": "Give the inferred claim a supported confidence level.",
     "told_without_identity": "For told, cite a known person's own message, edit or reaction. "
         "Use deduced, induced or abduced for what a photo, stay or trip shows.",
-    "wrong_unit": "Use rows and room references from this pass's unit.",
+    "wrong_unit": "Use records and rooms available to you in this group.",
     "unresolved_room": "Name one room shown in this pass.",
     "orphan_entity": "Create the entity in the same call as an evidenced claim about it "
         "and link them with about.",
@@ -96,7 +96,7 @@ _REFUSALS = {
     "unbacked_page_reference": "Cite the fetched page shown for that URL or remove the reference.",
     "unpollable_watch_target": "Choose a page target the watcher supports, or remove the watch.",
     "unsafe_page_reference": "Remove the unsafe page reference or use a shown public source.",
-    "not_a_commit": "Use a commitment operation here and graph_propose for claims.",
+    "not_a_commit": "Use an intention operation here and graph_propose for claims.",
     "lesson_not_about_nora": "Link the lesson to Nora with an inferred about relation.",
     "thin_evidence": "A lesson needs three settled verdicts from separate episodes or a direct "
         "correction. For one episode, record only what happened as a deduced fact, citing the "
@@ -134,16 +134,17 @@ def _make_graph_commit(deps):
 
     async def graph_commit(operations: list[_OperationInput]) -> dict:
         """Commit intentions and return a result for each operation. Call this
-        when a commitment needs to be opened, revised, dropped or closed.
+        when an intention needs to be opened, revised, dropped or closed.
 
         On a call or an offered floor, commit only what your reply promises.
-        A proactive pass without a delivered intention can open passive
-        intentions and revise them during the same pass.
+        When acting on your own initiative without an intention to deliver,
+        you can record intentions for when the subject comes up and revise
+        those you recorded during this turn.
         Content says what you intend and why. A revise restates every field
         with base and takes no rooms.
         Condition, awaiting a person's answer (achieve, with a deadline):
         {form: identity_event, value: {identity_id, platform, room}}. Their
-        answer is the close witness.
+        answer is the closing_evidence.
         For choose_moment, give a trigger; with rooms, a condition's room is
         that room. Trigger, at a time: {kind: time, at, zone}. Trigger, when a
         person says something: {kind: condition, form: identity_event, value:
@@ -226,7 +227,7 @@ def resolve_operation_handles(raw: object) -> object:
     if not isinstance(raw, dict):
         return raw
     raw = _read_times(raw)
-    refs = {"base", "source", "target", "witness", "graph_id"}
+    refs = {"base", "source", "target", "closing_evidence", "graph_id"}
     lists = {"citations", "draws_on", "rests_on", "serves", "about"}
     return {
         key: resolve_graph_handle(value) if key in refs and isinstance(value, str)
@@ -342,7 +343,8 @@ def _entry(outcome: Stored | Refusal | Unavailable, *, claim: bool = False) -> d
             else _REFUSALS.get(note, "This operation was refused.")
         )
         return {
-            "status": "refused", "reason": outcome.reason, "field": outcome.field,
+            "status": "refused", "reason": outcome.reason,
+            "field": outcome.field,
             "note": repair,
         }
     if isinstance(outcome, Unavailable):

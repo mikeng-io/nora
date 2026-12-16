@@ -64,7 +64,7 @@ _NOT_A_LINE = {
         "nora/agent/prefill.py", "_tag_block",
         'escape(render_file_links(ctx.message.body))',
     ): (
-        "`<tag_message>`: the message she is answering, whole, between its own "
+        "`<message_to_consider>`: the message she is answering, whole, between its own "
         "tags. The engagement floor renders the quoted parent separately."
     ),
     (

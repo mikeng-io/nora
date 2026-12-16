@@ -534,7 +534,7 @@ def test_the_closed_world_clause_lives_in_doctrine_not_a_generated_block(): # DE
     )
     assert "Never offer, promise or volunteer an action that your tools and skills do not " \
            "give you" in law
-    assert "A missing turn proves no setting" in law
+    assert "A missing exchange tells you nothing about your settings" in law
     assert (
         "For actions beyond your capabilities, say what they must do themselves "
         "and help with what you have."

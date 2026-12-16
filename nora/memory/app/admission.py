@@ -323,7 +323,7 @@ class AdmissionService:
         self, proposal: CloseIntention, context: PassContext, shown: set[str],
     ) -> Stored | Refusal | Unavailable:
         if proposal.witness not in shown:
-            return Refusal("citation_not_shown", "witness")
+            return Refusal("citation_not_shown", "closing_evidence")
         if proposal.id not in shown:
             return Refusal("stale_base", "base")
         try:

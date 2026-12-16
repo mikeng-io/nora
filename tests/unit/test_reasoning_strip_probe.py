@@ -171,7 +171,7 @@ async def _drive(
         guard=ReplyGuard(conversation_id="g1", budgets=budgets, terminal=terminal,
                          deliverer=deliverer, metrics=metrics),
         reasoning_watch=watch,
-        tag_message="<tag_message/>", ctx=_ctx(), limits=LIMITS,
+        tag_message="<message_to_consider/>", ctx=_ctx(), limits=LIMITS,
         timeout_seconds=30.0, metrics=metrics, audience="tag",
     )
     return model, watch, store, metrics
@@ -362,7 +362,7 @@ async def test_the_budget_exhaustion_draft_is_counted_into_the_same_row():
                          terminal=frozenset(), deliverer=deliverer,
                          metrics=metrics),
         reasoning_watch=watch,
-        tag_message="<tag_message/>", ctx=_ctx(),
+        tag_message="<message_to_consider/>", ctx=_ctx(),
         limits={"turns": 2, "output_tokens": 12_000, "total_tokens": 64_000},
         timeout_seconds=30.0, metrics=metrics, audience="tag",
     )

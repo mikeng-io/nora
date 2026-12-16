@@ -15,15 +15,15 @@ from tests.unit.test_graph_row_render import CLAIM, DM_ROOMS, EARLIER, GROUP, NO
 BOUNDS = RetrievalBounds(2, 8, 40, EARLIER, NOW)
 SUBJECT = EntityAnchor("fixture-entity", "fixture-person")
 NAMES = {"fixture-person": "Fixture <name>"}
-KINDS = ("profiles", "standing", "lessons", "related")
+KINDS = ("profiles", "intentions_and_situations", "lessons", "connected_records")
 
 
 def test_graph_types_describe_their_owning_store() -> None:
     stores = {
         "profiles": "cognitive_graph.profile",
-        "standing": "cognitive_graph.standing",
+        "intentions_and_situations": "cognitive_graph.standing",
         "lessons": "cognitive_graph.lessons",
-        "related": "cognitive_graph.related",
+        "connected_records": "cognitive_graph.related",
     }
     for name, store in stores.items():
         assert BLOCK_TYPES[name].description
@@ -72,8 +72,8 @@ def test_live_standing_renders_the_base_description_and_fields() -> None:
         "signal:room", {SUBJECT.graph_id: "signal:room"},
     )
     assert block.render() == (
-        '<standing status="unavailable" cause="fixture-read-failed" '
-        f'description="{BLOCK_TYPES["standing"].description}" '
+        '<intentions_and_situations status="unavailable" cause="fixture-read-failed" '
+        f'description="{BLOCK_TYPES["intentions_and_situations"].description}" '
         'fields="`cause` is why the graph read is unavailable or incomplete; '
         '`limit` is which retrieval bounds curtailed the read; '
         '`status` is unavailable means the read failed; empty means a successful read held none; '
@@ -91,7 +91,7 @@ def test_profiles_are_one_block_naming_each_subject_by_id_and_identity_name() ->
     rendered = assemble_declared((BlockDeclaration("profiles", 0, "Read claims"),), [block])
     [profiles] = ElementTree.fromstring("<context>" + rendered + "</context>")  # noqa: S314
     assert rendered.count("description=") == 1
-    assert [(row.get("of"), row.get("name")) for row in profiles] == [
+    assert [(row.get("subject_id"), row.get("name")) for row in profiles] == [
         ("fixture-entity", "Fixture <name>"), ("fixture-other-entity", "Another fixture name"),
     ]
 
@@ -104,6 +104,6 @@ def test_nora_and_a_default_unit_without_graph_nodes_stay_two_subjects() -> None
     )
     rendered = assemble_declared((BlockDeclaration("profiles", 0, "Read claims"),), [block])
     [profiles] = ElementTree.fromstring("<context>" + rendered + "</context>")  # noqa: S314
-    assert [(row.get("of"), row.get("kind")) for row in profiles] == [
-        ("nora:nora", "you"), ("unit:nora", "unit"),
+    assert [(row.get("subject_id"), row.get("kind")) for row in profiles] == [
+        ("nora:nora", "you"), ("unit:nora", "group"),
     ]

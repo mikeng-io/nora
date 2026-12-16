@@ -465,7 +465,7 @@ def test_restamp_refuses_a_name_the_caller_never_declared():
     block quietly served with `order=0` — `KeyError`, not a silent default."""
     block = ContextBlock(name="notes", body=compose_fixture("- one open thing"))
     with pytest.raises(KeyError):
-        restamp(block, {"standing": (60, "room")})
+        restamp(block, {"intentions_and_situations": (60, "room")})
 
 
 # --- an empty body, and what assemble does with it ---------------------------

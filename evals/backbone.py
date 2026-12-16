@@ -779,10 +779,10 @@ def _shown_blocks(
         window = next((t for t in texts if _GROUP_TRANSCRIPT.search(t)), None)
         if window is not None:
             blocks = [(m[1], m[0]) for m in _CONTEXT_BLOCK.finditer(window)]
-            if not any(name == "tag_message" for name, _ in blocks):
+            if not any(name == "message_to_consider" for name, _ in blocks):
                 for text in texts:
                     match = _CONTEXT_BLOCK.fullmatch(text.strip())
-                    if match and match[1] == "tag_message":
+                    if match and match[1] == "message_to_consider":
                         blocks.append((match[1], match[0]))
                         break
             return tuple(blocks)

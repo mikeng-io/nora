@@ -659,8 +659,9 @@ def test_an_abandoned_drives_env_cannot_hold_the_guard_past_the_budget(
 def test_window_and_stimulus_must_come_from_the_same_chat_input():
     import json
 
-    window = '<standing status="empty"/>\n<transcript>\n<m>fixture</m>\n</transcript>'
-    stimulus = '<tag_message from="reader">\nask\n</tag_message>'
+    window = ('<intentions_and_situations status="empty"/>\n'
+              '<transcript>\n<m>fixture</m>\n</transcript>')
+    stimulus = '<message_to_consider from="reader">\nask\n</message_to_consider>'
 
     def chat(at, *messages):
         return SimpleNamespace(start_time=at, events=[], attributes={
@@ -670,7 +671,7 @@ def test_window_and_stimulus_must_come_from_the_same_chat_input():
 
     spans = [chat(1, window), chat(2, stimulus)]
     exporter = SimpleNamespace(get_finished_spans=lambda: spans)
-    expected = ("standing", "transcript", "tag_message")
+    expected = ("intentions_and_situations", "transcript", "message_to_consider")
     assert backbone._recall_blocks_problem(backbone._shown_blocks(exporter), expected)
     spans[0].events.append(SimpleNamespace(
         name="gen_ai.client.inference.operation.details",
@@ -678,4 +679,4 @@ def test_window_and_stimulus_must_come_from_the_same_chat_input():
     ))
     blocks = backbone._shown_blocks(exporter)
     assert backbone._recall_blocks_problem(blocks, expected) is None
-    assert blocks[-1] == ("tag_message", stimulus)
+    assert blocks[-1] == ("message_to_consider", stimulus)

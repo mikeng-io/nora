@@ -215,7 +215,7 @@ async def test_all_intention_mutations_yield_to_the_held_origin_room(scenario, o
     else:
         raw = {"op": operation, "base": SUBJECT}
         if operation == "close":
-            raw["witness"] = "generated-witness"
+            raw["closing_evidence"] = "generated-witness"
         proposal = parse_intention_operation(raw, WAKE)
         assert not isinstance(proposal, Refusal)
     result = await service(scenario, room_slots).admit(

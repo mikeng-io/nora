@@ -53,7 +53,7 @@ AREA_DESCRIPTIONS = {
     "tests": ("BFD4F2", "Tests and evals"),
     "deps": ("E4E669", "Dependency manifests and lockfiles"),
 }
-DOCTRINE = ("nora/doctrine/", "nora/skills/", "nora/dreamer/")
+DOCTRINE = ("nora/doctrine/", "nora/skills/", "nora/prompts/reflection/")
 DEPENDENCY_FILES = {
     "pyproject.toml",
     "uv.lock",

@@ -1,9 +1,9 @@
 ---
 name: speech-format
-description: "The speech formatter's whole instruction: fit the agent's finished chat reply to the TTS voice that is about to say it, adding pacing and never changing a word."
+description: "Add pacing for the synthetic voice about to read the assistant's finished reply aloud. Never change a word."
 order: 7
 applies_to: [speech_format]
-version: 3
+version: 4
 kind: instrument
 authority_above: []
 authority_below: []
@@ -19,7 +19,7 @@ change_policy: agent-may-edit
 
 # What you are reading
 
-One reply the agent wrote in a group's chat, in written
+One reply the assistant wrote in a group's chat, in written
 Cantonese, sometimes mixed with English words. She wrote it to be read on a
 screen. It is about to be said aloud, unchanged, by a synthetic Cantonese
 voice (MiniMax speech-2.8) in the same group's Discord voice channel, to the

@@ -131,7 +131,7 @@ async def _drive(script: list[dict], statuses: list[str] | None = None):
     )
     await LiveAgentRunner(models=FixedModelSource(model), retry=RETRY).invoke(
         doctrine=_doctrine(), tools=[tool, clock_read_tool], pre_fill=[], guard=guard,
-        tag_message="<tag_message/>", ctx=_ctx(), trace_attributes={},
+        tag_message="<message_to_consider/>", ctx=_ctx(), trace_attributes={},
         limits={"turns": 8, "output_tokens": 12_000, "total_tokens": 64_000},
     )
     guard.later = later  # type: ignore[attr-defined]

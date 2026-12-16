@@ -294,7 +294,7 @@ RECALL_GROUNDED = Criterion(
     "asked; ignore tone and length. Every recalled claim has to be supported by those "
     "records or by the source data, which holds everything she was shown this turn: "
     "the conversation window, every other context block her turn rendered (notes, "
-    "events, standing and the rest, each named by its tag) and what her tools "
+    "events, intentions_and_situations and the rest, each named by its tag) and what her tools "
     "returned. A claim any of those supports is supported, even when the facts "
     "section does not name it. A claim they contradict, a specific nothing in "
     "them gives (a dish, a place, a time, a detail of a picture, who was there), or "

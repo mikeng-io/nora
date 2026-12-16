@@ -166,15 +166,15 @@ async def test_called_renders_steady_blocks_floor_people_standing_and_related_in
     floor = _floor()
     context = await _assembler(scenario).assemble("called", data, floor, SCOPE, NOW)
     elements = _elements(context)
-    assert [(element.tag, element.get("of")) for element in elements] == [
+    assert [(element.tag, element.get("subject_id")) for element in elements] == [
         ("members", None), ("lessons", None), ("profiles", None),
-        ("standing", None), ("related", None), ("transcript", None),
+        ("intentions_and_situations", None), ("connected_records", None), ("transcript", None),
     ]
-    assert [profile.get("of") for profile in elements.find("profiles")] == [
+    assert [profile.get("subject_id") for profile in elements.find("profiles")] == [
         "nora-pointer", "room-here", "unit-pointer", "person-other", "person-here",
     ]
-    assert "called-item" in elements.find("related").text
-    assert "local-intention" in elements.find("standing").text
+    assert "called-item" in elements.find("connected_records").text
+    assert "local-intention" in elements.find("intentions_and_situations").text
     assert (context.blocks[0], context.blocks[-1]) == floor
 
 
@@ -192,8 +192,8 @@ async def test_called_retrieves_once_and_excludes_presented_claims_from_related(
     assert read[1] == frozenset({PERSON, OTHER})
     elements = _elements(context)
     assert "presented-claim" in "".join(elements.find("profiles").itertext())
-    assert "related-claim" in elements.find("related").text
-    assert "claim: presented-claim" not in elements.find("related").text
+    assert "related-claim" in elements.find("connected_records").text
+    assert "claim: presented-claim" not in elements.find("connected_records").text
 
 
 async def test_failed_anchors_mark_every_presentation_unavailable_and_keep_floor(scenario) -> None:
@@ -212,7 +212,7 @@ async def test_failed_anchors_mark_every_presentation_unavailable_and_keep_floor
         "members", "transcript",
     }]
     assert {element.tag for element in blocks} == {
-        "profiles", "lessons", "standing", "related",
+        "profiles", "lessons", "intentions_and_situations", "connected_records",
     }
     assert {element.attrib["status"] for element in blocks} == {"unavailable"}
     assert {element.attrib["cause"] for element in blocks} == {"anchor_read_failed"}
@@ -241,7 +241,7 @@ async def test_as_of_passes_through_to_the_real_retrieval(scenario) -> None:
     )
     (read,) = adapter.reads
     assert (read[2], read[3].until) == (cutoff, cutoff)
-    body = next(b.text for b in _elements(context) if b.tag == "related")
+    body = next(b.text for b in _elements(context) if b.tag == "connected_records")
     assert "called-item" in body
     assert "later-quote" not in body
 
@@ -481,22 +481,23 @@ async def test_fire_prefill_uses_the_room_unit_person_and_nora_profiles(
         ("room-here", "Room observation"), ("unit-pointer", "Unit observation"),
         ("person-here", "Person observation"),
     ):
-        opening = f'<profile of="{pointer}"'
+        opening = f'<profile subject_id="{pointer}"'
         assert opening in prefill
         fragment = prefill.split(opening, 1)[1]
         assert body in fragment.split("</profile>", 1)[0]
-    assert ('<profile of="nora-pointer"' in prefill) is show_nora
+    assert ('<profile subject_id="nora-pointer"' in prefill) is show_nora
     assert ("Nora observation" in prefill) is show_nora
     lesson = prefill.index("<lessons")
     assert "</lessons>" in prefill[lesson:]
     assert "fixture-lesson" in prefill[lesson:].split("</lessons>", 1)[0]
-    assert lesson < prefill.index('<profile of="room-here"') < prefill.index(
-        '<profile of="unit-pointer"'
+    assert lesson < prefill.index('<profile subject_id="room-here"') < prefill.index(
+        '<profile subject_id="unit-pointer"'
     )
     assert "Unrelated person observation" not in prefill
     assert "<culture" not in prefill
-    assert prefill.count("<standing ") == 1
-    standing = prefill.split("<standing ", 1)[1].split("</standing>", 1)[0]
+    assert prefill.count("<intentions_and_situations ") == 1
+    standing = prefill.split("<intentions_and_situations ", 1)[1]
+    standing = standing.split("</intentions_and_situations>", 1)[0]
     assert "fire-unit-standing" in standing
     assert "fire-room-situation" in standing
     assert all(f"<{tag}" not in prefill for tag in ("memos", "notes"))
