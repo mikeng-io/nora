@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from evals.digest import main
+from evals.digest import _timeline, main
 
 
 @pytest.fixture
@@ -42,7 +42,7 @@ def digest_run(tmp_path):
                 "result": {"status": "success", "content": [{"json": {"status": "ok"}}]}}),
         *trial(2, "FAIL", {"kind": "graph.check", "predicate": "edge", "verdict": "FAIL",
                            "failed_predicate": "missing edge", "rows": [{"id": 1}]}),
-        *trial(3, "FAIL", {"kind": "judge_result", "verdict": "not_met",
+        *trial(3, "FAIL", {"kind": "trial_judge_result", "verdict": "not_met",
                            "reasoning": "The generated criterion was unmet.",
                            "citations": ["bnd:generated"], "served_model": "generated-judge"}),
     ]
@@ -78,8 +78,8 @@ def test_digest_collapses_streams_and_preserves_measured_failures(digest_run, mo
     assert passed["tool_finished"]["status"] == "ok"
     assert graph["graph.check"]["failed_predicate"] == "missing edge"
     assert graph["graph.check"]["rows"] == [{"id": 1}]
-    assert judged["judge_result"]["reasoning"] == "The generated criterion was unmet."
-    assert judged["judge_result"]["served_model"] == "generated-judge"
+    assert judged["trial_judge_result"]["reasoning"] == "The generated criterion was unmet."
+    assert judged["trial_judge_result"]["served_model"] == "generated-judge"
 
     out = digest_run / "digest.md"
     monkeypatch.setattr("sys.argv", ["digest", str(digest_run), "--full", "--out", str(out)])
@@ -88,16 +88,29 @@ def test_digest_collapses_streams_and_preserves_measured_failures(digest_run, mo
     assert out.stat().st_mode & 0o777 == 0o600
 
 
+def _investigation():
+    return {
+        "case": "generated", "run_id": "run-generated", "head": "fixture-head",
+        "status": "partly_explained", "summary": "Fixture summary. A second sentence.",
+        "trials": [{"trial": n, "verdict": verdict, "what_happened": "Fixture.", "evidence": []}
+                   for n, verdict in enumerate(("P", "F", "F"), 1)],
+        "differences": [{"claim": "Generated comparison", "evidence": []}],
+        "first_wrong_step": {"stage": "unknown", "claim": "", "evidence": []},
+        "hypotheses": [{"stage": "context", "claim": "", "supporting": [],
+                        "contradicting": [], "disproved_by": "Inspect the request."}],
+        "code_pointers": [],
+    }
+
+
 @pytest.mark.parametrize(("event_id", "code"), [("e3", 0), ("e11012", 1), ("e99999", 1)])
 def test_check_binds_citations_to_the_cited_trial(digest_run, monkeypatch, event_id, code):
     investigation = digest_run / "investigation.json"
-    investigation.write_text(json.dumps({
-        "case": "generated", "run_id": "run-generated", "head": "fixture-head",
-        "trials": [{"trial": 1, "evidence": [event_id]}],
-        "differences": [{"claim": "Generated comparison", "evidence": [
-            {"trial": 1, "event_id": "e2"}, {"trial": 3, "event_id": "e11017"},
-        ]}],
-    }), encoding="utf-8")
+    data = _investigation()
+    data["trials"][0]["evidence"] = [event_id]
+    data["differences"][0]["evidence"] = [
+        {"trial": 1, "event_id": "e2"}, {"trial": 3, "event_id": "e11017"},
+    ]
+    investigation.write_text(json.dumps(data), encoding="utf-8")
     monkeypatch.setattr("sys.argv", ["digest", str(digest_run), "--check", str(investigation)])
     if code:
         with pytest.raises(SystemExit, match="1"):
@@ -131,12 +144,158 @@ def test_check_distinguishes_repeated_ids_across_streams(digest_run, monkeypatch
     assert timeline[1]["event_id"] == "e2"
 
     investigation = digest_run / "investigation.json"
-    data = {"case": "generated", "run_id": "run-generated", "head": "fixture-head",
-            "trials": [{"trial": 2, "evidence": [timeline[1]["ref"]]}]}
+    data = _investigation()
+    data["trials"][1]["evidence"] = [timeline[1]["ref"]]
     investigation.write_text(json.dumps(data), encoding="utf-8")
     monkeypatch.setattr("sys.argv", ["digest", str(digest_run), "--check", str(investigation)])
     assert main() == 0
-    data["trials"][0]["evidence"] = ["run-worker-1:e2"]
+    data["trials"][1]["evidence"] = ["run-worker-1:e2"]
     investigation.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(SystemExit, match="1"):
         main()
+
+
+@pytest.mark.parametrize(("path", "replacement", "error"), [
+    (("summary",), None, "summary is required"),
+    (("hypotheses", 0, "disproved_by"), None, "disproved_by is required"),
+    (("status",), "unknown", "invalid investigation status"),
+    (("first_wrong_step", "stage"), "retry", "invalid investigation stage"),
+    (("hypotheses", 0, "stage"), "retry", "invalid investigation stage"),
+    (("trials", 2), None, "must list every receipt trial"),
+    (("trials", 1, "trial"), 1, "duplicate or unknown trial"),
+    (("trials", 1, "verdict"), "P", "verdict does not match receipt"),
+])
+def test_check_rejects_invalid_contract(digest_run, monkeypatch, capsys, path, replacement, error):
+    data = _investigation()
+    target = data
+    for key in path[:-1]:
+        target = target[key]
+    if replacement is None:
+        del target[path[-1]]
+    else:
+        target[path[-1]] = replacement
+    investigation = digest_run / "investigation.json"
+    investigation.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["digest", str(digest_run), "--check", str(investigation)])
+    with pytest.raises(SystemExit, match="1"):
+        main()
+    assert error in capsys.readouterr().err
+
+
+def test_check_accepts_e_for_receipt_unknown_and_error(digest_run, monkeypatch):
+    receipt_path = digest_run / "receipt.json"
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    receipt["trials"][1]["behavior"] = "UNKNOWN"
+    receipt["trials"][2]["behavior"] = "ERROR"
+    receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+    data = _investigation()
+    data["trials"][1]["verdict"] = data["trials"][2]["verdict"] = "E"
+    investigation = digest_run / "investigation.json"
+    investigation.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["digest", str(digest_run), "--check", str(investigation)])
+    assert main() == 0
+
+
+def _request(invocation, messages):
+    return {"kind": "event", "name": "nora.model.request", "invocation_id": invocation,
+            "attributes": {"nora.model.request.body": json.dumps({"messages": messages})}}
+
+
+def _references(events):
+    return [{**row, "event_id": f"e{n}", "ref": f"e{n}"} for n, row in enumerate(events, 1)]
+
+
+def test_digest_marks_speech_format_with_unparsed_block_boundaries():
+    events = _references([_request("one", [
+        {"role": "system", "content": "<agenda/> Keep <#x#> as written."},
+        {"role": "user", "content": "<profiles/>"},
+        {"role": "user", "content": "plain text"},
+    ])])
+    request, = _timeline(events, full=False)
+    assert [message["parts"][0]["blocks"] for message in request["messages"]] == [
+        "unparsed", [{"name": "profiles", "bytes": 11}], [],
+    ]
+
+
+def test_digest_follows_replaced_history_and_keeps_full_requests():
+    context = {"role": "system", "content": "<agenda>fixture</agenda>"}
+    tool_calls = [{"id": "lookup", "function": {"name": "lookup", "arguments": "{}"}}]
+    assistant = {"role": "assistant", "content": None, "tool_calls": tool_calls}
+    result = {"role": "tool", "tool_call_id": "lookup", "content": "a result"}
+    events = _references([
+        _request("one", [context]),
+        _request("two", [context]),
+        _request("one", [context, assistant, result]),
+        _request("one", [context, assistant, {**result, "content": "changed"}]),
+        _request("one", [context]),
+    ])
+    first, other, second, replaced, shortened = _timeline(events, full=False)
+    assert other["messages"] == first["messages"]
+    assert second["message_offset"] == 1
+    assert [item["role"] for item in second["messages"]] == ["assistant", "tool"]
+    assert second["messages"][0]["tool_calls"] == tool_calls
+    assert second["messages"][1]["tool_call_id"] == "lookup"
+    assert replaced["message_offset"] == 2
+    assert [item["role"] for item in replaced["messages"]] == ["tool"]
+    assert shortened["message_offset"] == 1
+    assert shortened["messages"] == []
+    assert _timeline(events, full=True)[2]["body"]["messages"] == [context, assistant, result]
+
+
+def test_digest_keeps_failure_signals_with_source_events():
+    failures = [
+        {"kind": "log", "level": "WARNING", "message": "warning"},
+        {"kind": "log", "level": "ERROR", "message": "error"},
+        {"kind": "log", "level": "CRITICAL", "message": "critical"},
+        {"kind": "span_finished", "status": "StatusCode.ERROR", "name": "exception"},
+        {"kind": "world.unavailable", "reason": "unavailable"},
+        {"kind": "world.fetch", "declaration": "undeclared"},
+        {"kind": "window.wake", "state": "open"},
+        {"kind": "window.marked", "not_replayed": ["presence_event"]},
+        {"kind": "window.not_replayed", "not_replayed": ["presence_event"]},
+        {"kind": "stimulus.advanced", "seconds": 1},
+        {"kind": "projection.budget_exceeded", "limit_bytes": 12},
+        {"kind": "trial.cut", "unreverted_updates": {"generated_table": 1}},
+    ]
+    events = _references([*failures, {"kind": "log", "level": "INFO"},
+                          {"kind": "span_finished", "status": "StatusCode.OK"}])
+    assert _timeline(events, full=False) == events[:len(failures)]
+
+
+@pytest.fixture
+def growing_run(tmp_path):
+    stream = tmp_path / "run-growing"
+    stream.mkdir(mode=0o700)
+    path = stream / "events.jsonl"
+    trials = []
+    with path.open("w", encoding="utf-8") as file:
+        order = 0
+        for n in range(1, 4):
+            case_id = f"growing-{n}"
+            trials.append({"id": f"growing@1/{n}", "case_id": case_id,
+                           "corpus": "fixture", "behavior": "FAIL"})
+            messages = [{"role": "system", "content": "<agenda>fixture</agenda><profiles/>"}]
+            for turn in range(30):
+                order += 1
+                row = _request(f"invocation-{n}", messages)
+                file.write(json.dumps({**row, "order": order, "event_id": f"e{order}",
+                                       "case_id": case_id, "run_id": "run-growing"}) + "\n")
+                messages.extend((
+                    {"role": "assistant", "tool_calls": [{"id": str(turn), "function": {
+                        "name": "lookup", "arguments": json.dumps({"index": turn}),
+                    }}]},
+                    {"role": "tool", "tool_call_id": str(turn), "content": "x" * 46_000},
+                ))
+    path.chmod(0o600)
+    (tmp_path / "receipt.json").write_text(json.dumps({
+        "subject_sha": "fixture-head", "trials": trials,
+    }), encoding="utf-8")
+    return tmp_path
+
+
+def test_growing_trial_history_stays_below_100_kb(growing_run, monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["digest", str(growing_run)])
+    assert main() == 0
+    output = capsys.readouterr().out
+    assert output.count('"name":"agenda"') == 3
+    assert len(output.encode()) < 100_000

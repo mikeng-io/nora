@@ -411,7 +411,7 @@ async def test_dispatch_retains_each_judgment_under_its_trial(tmp_path):
             _, judged = await dispatch(expect, measured, RecordingJudge(), RUBRICS,
                                        url_world=UrlWorld(None))
     assert [item.verdict for item in judged] == ["not_met", "not_met"]
-    events = [row for row in read_events(evidence.path) if row["kind"] == "judge_result"]
+    events = [row for row in read_events(evidence.path) if row["kind"] == "trial_judge_result"]
     assert [(row["case_id"], row["index"], row["verdict"], row["reasoning"], row["citations"],
              row["served_model"]) for row in events] == [
         (case_id, index, "not_met", "generated", ["bnd:bad:final"], "generated-judge")

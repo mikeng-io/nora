@@ -254,7 +254,7 @@ async def dispatch(
         )
         if (evidence := current()) is not None:
             evidence.record(
-                "judge_result", index=index, stimulus_id=row.at, rubric=row.judge,
+                "trial_judge_result", index=index, stimulus_id=row.at, rubric=row.judge,
                 verdict=answer.verdict, reasoning=answer.reasoning, citations=answer.citations,
                 served_model=answer.served_model, error=answer.error,
             )

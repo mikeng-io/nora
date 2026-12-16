@@ -42,7 +42,7 @@ it before citing it in an investigation.
 | `trial.saved_database`, `trial.startup`, `trial.cut`, `index.restored`, `seeded` | `evals/runner.py` and `nora/subject/sandbox_trial.py` record saved source/revision, setup timings, cut/template and future-row/orphan checks, graph-search coverage, and injected prerequisite store/row. |
 | `journey_initial_state`, `subject_effects` | `nora/subject/journey_state.py` validates the anchor and restored room/source row IDs; `nora/subject/effect_capture.py` records measured effects or their unavailability per drive. |
 | `graph.check` | `evals/checks.py` records stimulus ID, expectation index, predicate name, verdict, failed predicate, observed rows and omitted count. The full predicate spec is in the case at that expectation index. |
-| `judge_result` | `evals/dispatch.py` records the expectation index, rubric, stimulus, accepted verdict, reasoning, projection citations, served model and error per judge call. Earlier suite captures may only have the judge transport exchange. The separate corpus CLI's `evals/backbone.py` also uses this kind for its case votes and raw grading samples. |
+| `trial_judge_result` | `evals/dispatch.py` records the expectation index, rubric, stimulus, accepted verdict, reasoning, projection citations, served model and error per judge call. Earlier suite captures may only have the judge transport exchange. The separate corpus CLI's `evals/backbone.py` uses `judge_result` for its case votes and raw grading samples. |
 | `projection.budget_exceeded`, `run_budget_final`, `run_budget_spent` | `evals/projection.py`, `evals/runner_cli.py` and `evals/__main__.py` record the oversized projection and section sizes, run consumption/caps, and budget stop reason. |
 | `world.fetch`, `world.unavailable`, `external_service_mismatch`, `fixture_model_request` | `nora/subject/{url_world,environment,journey_world}.py` records fixture fetches and outcomes, blocked/unavailable service observations, mismatched diagnostic fields, and the fixture request body by phase. |
 | `source_copy.built`, `source_copy.reused`, `build.progress`, `registration.restored`, `registration.reused`, `registration.kept`, `registration.pacing` | `nora/subject/sandbox_registration.py` and `evals/templates_cli.py` record source copy names, build step/timing, restored family counts, reused/retained template, cut and pacing. |
@@ -59,6 +59,14 @@ Finished spans can carry `nora.session.started` and `nora.session.terminal`,
 for their attributes. `validate_events` also recognizes
 `transport_failed`, `judge_error`, `judge_verdict` and `decision_input`
 when reading older or externally supplied captures.
+
+In the compact digest, the first request in an invocation shows the full
+message outline. Each later request keeps the preceding request's unchanged
+prefix up to `message_offset` and lists the messages from that offset onward.
+An offset below the previous message count means the request replaced or
+dropped part of its history.
+`--full` retains each entire request. A text part marked `unparsed` has
+context whose block boundaries the digest could not establish.
 
 ## Receipt fields
 

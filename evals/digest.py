@@ -7,14 +7,22 @@ import json
 import os
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from xml.parsers import expat
 
+from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
 from evals.report_html import _trial_events
 from nora.subject.effects import tool_outcome
 from nora.subject.eval_evidence import EvidenceError, read_events
 
 Row = dict[str, Any]
+
+_STATUSES = {"explained", "partly_explained", "insufficient_evidence"}
+_STAGES = {
+    "input", "perception", "encoding", "linking", "retrieval", "context", "decision",
+    "execution", "settlement", "grader", "specification", "unknown",
+}
+_VERDICTS = {PASS: "P", FAIL: "F", ERROR: "E", UNKNOWN: "E"}
 
 _FIELDS = {
     "case_started": ("name", "input"),
@@ -23,7 +31,7 @@ _FIELDS = {
     "case_failed": ("error_type",),
     "trial.checkpoint": ("name", "build", "case", "run", "until_ms", "instant_ms", "generation"),
     "trial.saved_database": ("database", "revision"),
-    "trial.cut": ("template", "status", "phase", "future_rows", "fk_orphans"),
+    "trial.cut": ("template", "status", "phase", "future_rows", "fk_orphans", "unreverted_updates"),
     "call_started": ("call_id", "cancelled"),
     "call_finished": ("call_id", "retry", "cancelled", "error_type"),
     "call_cancelled": ("reason",),
@@ -31,15 +39,25 @@ _FIELDS = {
                            "reasoning_availability"),
     "graph.check": ("stimulus_id", "index", "predicate", "verdict", "failed_predicate",
                     "rows", "rows_omitted"),
-    "judge_result": ("index", "stimulus_id", "rubric", "verdict", "reasoning", "citations",
-                     "served_model", "error"),
+    "trial_judge_result": ("index", "stimulus_id", "rubric", "verdict", "reasoning",
+                           "citations", "served_model", "error"),
+    "log": ("logger", "level", "severity_number", "message"),
+    "span_finished": ("name", "status", "span_id", "parent_span_id"),
+    "world.unavailable": ("service", "method", "path", "reason", "fetch_attempt", "host",
+                          "component"),
+    "world.fetch": ("url", "method", "attempt", "host", "component", "declaration", "matched_row"),
+    "window.wake": ("unit", "pass_id", "at_ms", "item_count", "state"),
+    "window.marked": ("stimulus_id", "since_ms", "until_ms", "counts", "not_replayed"),
+    "window.not_replayed": ("not_replayed",),
+    "projection.budget_exceeded": ("bytes", "limit_bytes", "sections"),
+    "stimulus.advanced": ("stimulus_id", "seconds", "rule", "at_ms"),
     "stimulus.started": ("stimulus_id", "at_ms"),
     "stimulus.admitted": ("stimulus_id", "event", "at_ms"),
     "stimulus.settled": ("stimulus_id", "state", "reason", "text"),
 }
 
 
-def _blocks(text: str) -> list[Row]:
+def _blocks(text: str) -> list[Row] | Literal["unparsed"]:
     """Measure top-level tags in rendered segments without treating nested rows as blocks."""
     payload = f"<root>{text}</root>".encode()
     parser = expat.ParserCreate()
@@ -67,19 +85,31 @@ def _blocks(text: str) -> list[Row]:
     try:
         parser.Parse(payload, True)
     except expat.ExpatError:
-        return []
+        return "unparsed"
     return blocks
 
 
-def _model_request(event: Row, *, full: bool) -> Row:
+def _model_request(event: Row, history: dict[str, list[Row]], *, full: bool) -> Row:
     try:
         request = json.loads(event["attributes"]["nora.model.request.body"])
     except (KeyError, TypeError, ValueError):
         return {"status": "request_body_unavailable"}
     if not isinstance(request, dict):
         return {"status": "request_body_unavailable"}
+    current = request.get("messages", [])
+    invocation = event.get("invocation_id")
+    previous = history.get(invocation) if invocation and not full else None
+    offset = 0
+    if previous is not None:
+        for before, after in zip(previous, current, strict=False):
+            if before != after:
+                break
+            offset += 1
+    if invocation and not full:
+        history[invocation] = current
+
     messages = []
-    for message in request.get("messages", []):
+    for message in current[offset:]:
         content = message.get("content")
         parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
         entries = []
@@ -90,8 +120,16 @@ def _model_request(event: Row, *, full: bool) -> Row:
                                 "blocks": _blocks(body)})
             else:
                 entries.append({"type": part.get("type"), "bytes": len(_json(part).encode())})
-        messages.append({"role": message.get("role"), "parts": entries})
+        entry = {"role": message.get("role"), "parts": entries}
+        for key in ("tool_calls", "tool_call_id"):
+            if key in message:
+                entry[key] = message[key]
+        messages.append(entry)
     out: Row = {"model": request.get("model"), "messages": messages}
+    if invocation:
+        out["invocation_id"] = invocation
+    if previous is not None:
+        out["message_offset"] = offset
     if full:
         out["body"] = request
     return out
@@ -116,11 +154,16 @@ def _timeline(events: list[Row], *, full: bool) -> list[Row]:
     chunks = Counter(row.get("transport_attempt_id") for row in events
                      if row["kind"] == "transport_response")
     result = []
+    history: dict[str, list[Row]] = {}
     for row in events:
         kind = row["kind"]
+        if kind == "log" and row.get("level") not in {"WARNING", "ERROR", "CRITICAL"}:
+            continue
+        if kind == "span_finished" and row.get("status") not in {"StatusCode.ERROR", "ERROR"}:
+            continue
         if row.get("name") == "nora.model.request" and kind == "event":
             kind = "nora.model.request"
-            payload = _model_request(row, full=full)
+            payload = _model_request(row, history, full=full)
         elif kind in ("tool_started", "tool_finished"):
             payload = _tool(row, full=full)
         elif kind in _FIELDS:
@@ -139,7 +182,8 @@ def _timeline(events: list[Row], *, full: bool) -> list[Row]:
                        **{key: row[key] for key in ("attempt_id", "transport_attempt_id")
                           if row.get(key) is not None}})
         if kind == "nora.model.request":
-            result[-1]["transport_attempt_id"] = row["attributes"].get("transport_attempt_id")
+            result[-1]["transport_attempt_id"] = row.get("attributes", {}).get(
+                "transport_attempt_id")
     return result
 
 
@@ -189,14 +233,49 @@ def _number(row: Row) -> int:
     return int(row["id"].rsplit("/", 1)[1])
 
 
+def _require_fields(row: object, **fields: type) -> None:
+    if not isinstance(row, dict):
+        raise ValueError("investigation entries must be objects")
+    for key, expected in fields.items():
+        if key not in row or type(row[key]) is not expected:
+            raise ValueError(f"investigation {key} is required and must be {expected.__name__}")
+
+
 def _check(investigation: Row, identity: Row, trials: list[tuple[Row, list[Row]]]) -> None:
+    _require_fields(investigation, case=str, run_id=str, head=str, status=str, summary=str,
+                    trials=list, differences=list, first_wrong_step=dict, hypotheses=list,
+                    code_pointers=list)
+    if investigation["status"] not in _STATUSES:
+        raise ValueError("invalid investigation status")
     if any(investigation.get(key) != value for key, value in identity.items()):
         raise ValueError("investigation run_id or head does not match")
     # A case repeated in multiple corpora has ambiguous trial numbers under this contract.
     if not trials or len({_number(row) for row, _ in trials}) != len(trials):
         raise ValueError("investigation case is missing or has ambiguous trial numbers")
     owners = {event["ref"]: _number(row) for row, events in trials for event in events}
-    numbers = {_number(row) for row, _ in trials}
+    verdicts = {_number(row): _VERDICTS[row["behavior"]] for row, _ in trials}
+    listed = set()
+    for row in investigation["trials"]:
+        _require_fields(row, trial=int, verdict=str, what_happened=str, evidence=list)
+        number = row["trial"]
+        if number in listed or number not in verdicts:
+            raise ValueError("investigation contains a duplicate or unknown trial")
+        if row["verdict"] != verdicts[number]:
+            raise ValueError(f"investigation verdict does not match receipt for trial {number}")
+        listed.add(number)
+    if listed != verdicts.keys():
+        raise ValueError("investigation must list every receipt trial for the case")
+    for row in investigation["differences"]:
+        _require_fields(row, claim=str, evidence=list)
+    first = investigation["first_wrong_step"]
+    _require_fields(first, stage=str, claim=str, evidence=list)
+    for row in investigation["hypotheses"]:
+        _require_fields(row, stage=str, claim=str, supporting=list, contradicting=list,
+                        disproved_by=str)
+    if any(row["stage"] not in _STAGES for row in [first, *investigation["hypotheses"]]):
+        raise ValueError("invalid investigation stage")
+    if any(not isinstance(pointer, str) for pointer in investigation["code_pointers"]):
+        raise ValueError("investigation code pointers must be strings")
 
     def validate(value: Any, trial: int | None = None) -> None:
         if isinstance(value, list):
@@ -205,7 +284,7 @@ def _check(investigation: Row, identity: Row, trials: list[tuple[Row, list[Row]]
         elif isinstance(value, dict):
             if "trial" in value:
                 trial = value["trial"]
-                if type(trial) is not int or trial not in numbers:
+                if type(trial) is not int or trial not in verdicts:
                     raise ValueError("invalid trial number")
             for key, item in value.items():
                 if key not in {"evidence", "supporting", "contradicting"}:
