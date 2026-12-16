@@ -4,6 +4,7 @@ from datetime import timedelta
 
 import pytest
 
+from nora.domain.identity import room_handle
 from nora.domain.lineage import UNRESOLVED
 from nora.memory import WakeClosed
 from nora.testing.fakes import FakeRosterSource
@@ -29,9 +30,10 @@ async def test_a_unit_transcript_survives_a_limited_roster(scenario, degraded):
     wake = runner(scenario, model, roster=roster, tagger=tagger)
     assert await wake.run(claim(*stimuli)) == WakeClosed()
     prompt = _prompt_blocks(model)
-    members = prompt.find(f"members/rm[@id='signal:{OTHER_ROOM}']")
+    reference = room_handle(f"signal:{OTHER_ROOM}")
+    members = prompt.find(f"members/rm[@id='{reference}']")
     assert members is not None and members.get("status") == "unavailable"
-    other = prompt.find(f"transcript/rm[@id='signal:{OTHER_ROOM}']")
+    other = prompt.find(f"transcript/rm[@id='{reference}']")
     claimed = other.find("m[@r='second-new']")
     assert claimed is not None and claimed.text == "New second room."
     assert "Earlier second room." in [line.text for line in other.findall("m")]

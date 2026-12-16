@@ -1,4 +1,4 @@
-"""Selected managed names reach actual transcript read tools."""
+"""Transcript read tools attribute rows through the selected identity service."""
 
 
 
@@ -86,13 +86,14 @@ async def _tools(policy, *, on_rows=None, services=None):
 @pytest.mark.parametrize("tool_name,arguments", [
     ("transcript_read", {}), ("transcript_read", {"room": "A room"}),
 ])
-async def test_transcript_tools_use_current_selected_names_and_refuse_outages(
+async def test_transcript_tools_use_selected_ids_and_refuse_outages(
     policy, tool_name, arguments,
 ):
     services, tools, _ = await _tools(policy)
     answer = await _stream(tools[tool_name], **arguments)
     assert answer.get('status', 'ok') == 'ok', answer
-    assert answer['messages'][0]['sender'] == NICK
+    assert answer['messages'][0]['sender'] == PERSON
+    assert NICK not in str(answer)
     services.bindings.down = True
     refused = await _stream(tools[tool_name], **arguments)
     assert refused['status'] == 'unavailable'

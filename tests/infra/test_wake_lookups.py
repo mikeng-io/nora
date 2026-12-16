@@ -15,6 +15,7 @@ from nora.app.computer_task_acts import ComputerTaskActs
 from nora.app.wake_lookups import NOT_OFFERED, NOT_REPLAYED, PRIVATE_ACTS, WakeLookups
 from nora.domain.computer import ComputerToolSettings, computer_unit_scope
 from nora.domain.computer_leases import ComputerLeases
+from nora.domain.identity import room_handle
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
@@ -40,7 +41,7 @@ from tests.infra.test_retrieval_scope import DM, OTHER, OTHER_ROOM, PERSON, ROOM
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_runner import WakeModel, claim, observation, runner
 
-FIRST, SECOND = f"signal:{OTHER_ROOM}", f"signal:{ROOM}"
+FIRST, SECOND = room_handle(f"signal:{OTHER_ROOM}"), room_handle(f"signal:{ROOM}")
 #: What a reflection must never hold: each of these reaches a person, starts another
 #: worker or changes something people use.
 SEEN_BY_PEOPLE = frozenset({
@@ -98,7 +99,7 @@ def results(model) -> list[dict]:
 
 
 async def bound(scenario, scope: PassScope, *, replaying: bool = False) -> dict[str, dict]:
-    rooms = {room.label or f"signal:{room.primary_id}": room
+    rooms = {room_handle(f"signal:{room.primary_id}"): room
              for room in scenario.policy.rooms() if room.primary_id in (ROOM, OTHER_ROOM)}
     tools = await WakeLookups(
         Rig(scenario).source, lambda unit: asyncio.sleep(0, dict(sorted(rooms.items()))),
@@ -122,7 +123,7 @@ async def test_a_unit_reflection_holds_every_lookup_and_her_private_tools(scenar
 
     assert "room" not in tools["web_search"]["properties"]
     for name in ("member_list", "transcript_read", "document_read"):
-        assert tools[name]["properties"]["room"]["enum"] == [FIRST, SECOND]
+        assert tools[name]["properties"]["room"]["enum"] == sorted((FIRST, SECOND))
         assert tools[name]["required"].count("room") == 1
 
 
@@ -153,6 +154,7 @@ async def test_a_room_lookup_answers_from_the_room_it_names(scenario):
     assert second != first
     assert unknown["status"] == missing["status"] == "refused"
     assert SECOND in missing["note"]
+    assert ROOM not in missing["note"] and OTHER_ROOM not in missing["note"]
 
 
 async def test_the_catalogue_lists_what_she_must_load_first(scenario):

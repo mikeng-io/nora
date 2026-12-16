@@ -7,6 +7,7 @@ from datetime import datetime
 from nora.agent.egress import LOCATION_WITHHELD, mask_coordinates, text_fragments
 from nora.domain.external_files import render_file_links
 from nora.domain.graph_registration import may_disclose
+from nora.domain.identity import room_handle, sender_handle
 from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.prompt import escape, evidence_time, one_line
 from nora.memory.app.act_scope import graph_handles, remember_internal
@@ -25,12 +26,26 @@ def when(at: datetime | None, now: datetime) -> str:
 _COORD_KEYS = frozenset({"lat", "lng", "latitude", "longitude", "lon"})
 
 
+def _room_reference(room: str, platform: object) -> str:
+    if re.fullmatch("room:[0-9a-f]{12}", room):
+        return room
+    if isinstance(platform, str) and not room.startswith(f"{platform}:"):
+        room = room_key(platform, room)
+    return room_handle(room)
+
+
 def render_graph_content(value: object, now: datetime | None = None) -> str:
     """Describe structured evidence without exposing storage metadata."""
     if isinstance(value, Mapping):
         parts = []
         for key, member in sorted(value.items()):
-            if member is None or key in ("is_nora", "sender_name", "exposure", "distance", "edges"):
+            if member is None or key in (
+                "is_nora", "sender_id", "sender_name", "exposure", "distance", "edges",
+            ):
+                continue
+            if key in ("conversation_id", "room_id", "room", "origin_room"):
+                if isinstance(member, str):
+                    parts.append(f"room {_room_reference(member, value.get('platform'))}")
                 continue
             label = str(key).replace("_", " ")
             text = (LOCATION_WITHHELD if label.casefold() in _COORD_KEYS
@@ -53,7 +68,7 @@ def _item(row: RetrievedRow, now: datetime) -> str:
     data = row.content if isinstance(row.content, Mapping) else {}
     if row.source == "messages":
         author = next((p.id for p in row.identities if p.role == "author"), None)
-        sender = "nora" if data.get("is_nora") else author or "unknown"
+        sender = "nora" if data.get("is_nora") else author or sender_handle(data.get("sender_id"))
         body = data.get("body", row.content)
         sent = when(row.occurred_at or row.asserted_at, now)
         return f"Message from {sender} at {sent}. “{render_graph_content(body)}”"
@@ -63,13 +78,42 @@ def _item(row: RetrievedRow, now: datetime) -> str:
         kind = data.get("media_type") or "Media"
         fetch = f"Use media_fetch with {data['handle']}" if data.get("handle") else ""
         return _sentences([f"{kind}{title}", str(description), fetch])
-    label = {"nora_pass_output": "Your previous decision", "nora_act": "Your action",
-             "nora_act_outcome": "Result of your action", "social_item": "Social post",
-             "source_health": "Source availability", "fetched_pages": "Page read"}.get(
-                 row.source or "", (row.source or "item").replace("_", " ").capitalize())
+    if row.source == "social_item":
+        kind = str(data.get("kind") or "post").replace("_", " ")
+        parts = [f"Social {kind}", str(data.get("caption") or "")]
+        for key, label in (("alt_text", "Image description"), ("location", "Tagged location")):
+            if data.get(key):
+                parts.append(f"{label} {data[key]}")
+        media = data.get("media")
+        if isinstance(media, list):
+            for item in media:
+                if isinstance(item, Mapping):
+                    words = [item.get(k) for k in ("kind", "title", "description", "status")]
+                    parts.append(" — ".join(str(word) for word in words if word))
+        elif media:
+            parts.append(str(media))
+        return _sentences(parts)
+    if row.source == "fetched_pages":
+        return f"Page read at {data.get('url') or 'an unknown address'}"
+    if row.source in ("nora_pass_output", "nora_act", "nora_act_outcome"):
+        label, fields = {
+            "nora_pass_output": ("Your previous decision", (
+                ("output_kind", "Decision"), ("content", ""), ("silence_reason", "Silent because"),
+                ("recheck_reason", "Recheck because"), ("authority_intention", "For intention"))),
+            "nora_act": ("Your action", (("act_kind", "Action"), ("executor", "Performed by"),
+                                        ("fulfils", "Fulfils"))),
+            "nora_act_outcome": ("Result of your action", (("verdict", "Verdict"),
+                                                         ("result", "Result"))),
+        }[row.source]
+        return _sentences([label, *(f"{title} {render_graph_content(data[key], now)}".strip()
+                                    for key, title in fields if data.get(key))])
+    if row.source == "source_health":
+        return _sentences(["Source check", *(str(data[k]) for k in ("source", "event", "outcome")
+                                             if data.get(k))])
+    label = (row.source or "item").replace("_", " ").capitalize()
     if row.source == "presence_event":
         return f"{str(data.get('event', 'Presence change')).capitalize()} recorded"
-    return f"{label}. {render_graph_content(row.content, now)}"
+    return _sentences([label, render_graph_content(row.content, now)])
 
 
 def _claim(row: RetrievedRow, now: datetime) -> str:
@@ -120,10 +164,8 @@ def _condition(value: object, now: datetime) -> str:
         if set(value) == {"at"}:
             return render_graph_content(value["at"], now)
         if value.get("identity_id") and value.get("room"):
-            room = str(value["room"])
-            if value.get("platform") and ":" not in room:
-                room = f"{value['platform']}:{room}"
-            return f"{value['identity_id']} replies in {room}"
+            reference = _room_reference(str(value["room"]), value.get("platform"))
+            return f"{value['identity_id']} replies in {reference}"
         if value.get("kind") == "condition" or ("form" in value and "value" in value):
             inner = value.get("value")
             extra = f" saying “{inner['text']}”" \
@@ -154,6 +196,8 @@ def _entity(row: RetrievedRow, now: datetime) -> str:
     if row.pointer_kind:
         kind = {"identity": "Person", "nora": "You"}.get(
             row.pointer_kind, row.pointer_kind.capitalize())
+        if row.pointer_kind == "room" and row.pointer_ref:
+            return f"Room {room_handle(row.pointer_ref)}"
         return f"{kind} {row.pointer_ref or ''}".rstrip()
     if isinstance(row.content, Mapping) and row.content.get("name"):
         aliases = render_graph_content(row.content.get("aliases"))
@@ -194,9 +238,12 @@ def _aggregate(row: RetrievedRow, now: datetime) -> str:
         return (f"Lesson results at {when(row.asserted_at, now)}. "
                 f"Support {data.get('support')}, contradiction {data.get('contradiction')}")
     if row.source == "graph_exchange":
-        # Stored exchange lines have display labels, without a reliable speaker ID per line.
+        # The exchange writer frames messages within a recorded interval. An unframed
+        # excerpt may itself contain a colon, so do not guess a speaker from punctuation.
         lines = str(row.content or "").splitlines()
-        text = " ".join(f"“{line.split(': ', 1)[-1]}”" for line in lines)
+        if row.valid_from and row.valid_to:
+            lines = [re.sub(r"^[^:\n]{0,80}: ", "", line, count=1) for line in lines]
+        text = " ".join(f"“{line}”" for line in lines if line)
         kind = "Exchange"
     else:
         topic = str(data.get("kind") or row.source or "summary")
@@ -267,7 +314,7 @@ def _line(
         origin = row.room_id or row.origin_room
         if room.is_room(origin):
             origin = room_key(room.platform, room.primary_id or origin.split(":", 1)[-1])
-        parts.append(f"Room {origin}")
+        parts.append(f"Room {room_handle(origin)}")
     for identity in sorted(row.identities, key=lambda i: (i.role, i.id or "")):
         if identity.role == "author" and row.source == "messages":
             continue

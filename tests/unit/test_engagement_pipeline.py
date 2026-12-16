@@ -390,9 +390,7 @@ def _prompt_text(call: dict) -> str:
 
 
 async def test_the_clock_line_states_the_injected_clock():
-    """The tag turn's clock line reads the injected clock, as the fire path and `clock_read` do, so
-    a frozen turn states one time everywhere. Revert `now=` on the pipeline's `engagement_floor`
-    call and this goes RED."""
+    """The injected instant reaches the tag in the local zone."""
     frozen = datetime(2026, 10, 11, 1, 5, tzinfo=UTC)
     pipeline, _metrics, _audit, background = _build_pipeline(
         turn_clock=lambda: frozen,
@@ -400,7 +398,8 @@ async def test_the_clock_line_states_the_injected_clock():
     await pipeline.run(_request())
     await _drain(background)
 
-    assert "Sunday 11 October 2026" in _prompt_text(pipeline._runner.calls[-1])
+    text = _prompt_text(pipeline._runner.calls[-1])
+    assert frozen.astimezone().isoformat(timespec="minutes") in text
 
 async def test_deferring_ships_the_hot_set_the_loader_and_the_catalogue():
     """The switch end to end: the model gets the hot tools plus `tool_load`, the prompt carries

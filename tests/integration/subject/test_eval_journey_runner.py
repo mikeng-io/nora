@@ -24,6 +24,7 @@ from evals.projection import MAX_PROJECTION_BYTES, evidence_text, fit_projection
 from evals.projection_schema import EvidenceItem
 from evals.runner import _applications
 from nora.agent import replay_capture
+from nora.domain.identity import room_handle
 from nora.domain.run_budget import RunBudget, RunBudgetError
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import INTENTION
@@ -192,14 +193,14 @@ def _wake_observations(prompt):
     return {
         value: handle
         for handle, value in re.findall(
-            r'<message [^>]* record_to_cite="([^"]+)"[^>]*>(.*?)</message>', transcript, re.S,
+            r'<m [^>]* r="([^"]+)"[^>]*>(.*?)</m>', transcript, re.S,
         )
     }
 
 
-def _shows_handle(rows, kind, graph_id):
+def _shows_handle(rows, graph_id):
     token = graph_id.rsplit(":", 1)[-1]
-    return any(token.startswith(handle) for handle in re.findall(rf"{kind}: ([0-9a-f]+) \|", rows))
+    return any(token.startswith(handle) for handle in re.findall(r"(?m)^\[([0-9a-f]+)\] ", rows))
 
 
 class _CognitionModel(GeneratedModel):
@@ -220,12 +221,12 @@ class _CognitionModel(GeneratedModel):
             return self._judge(body)
         prompt = _prompt(body)
         tools = {tool["function"]["name"] for tool in body.get("tools", ())}
-        if "graph_propose" in tools and "<changes " in prompt:
+        if "graph_propose" in tools and "<changes" in prompt:
             return await self._reflect(request, body, prompt, tools)
         if "<intention_due_now " in prompt and "message_send" in tools:
             due = prompt.rpartition("<intention_due_now ")[2].partition("</intention_due_now>")[0]
-            assert _shows_handle(due, "intention", self.reminder)
-            assert f"{_DUE.astimezone():%Y-%m-%d %a %H:%M}" in due
+            assert _shows_handle(due, self.reminder)
+            assert _DUE.astimezone().isoformat(timespec="minutes") in due
             if _last_tool(body) is not None:
                 return await self._text(request, body)
             return await self._proactive(request, body)
@@ -234,7 +235,7 @@ class _CognitionModel(GeneratedModel):
                 return await self._tool_call(
                     request, body, "graph_read", {"id": self.original_claim})
             result = body["messages"][-1]["content"]
-            assert _shows_handle(result, "claim", self.current_claim) and _CORRECTION in result
+            assert _shows_handle(result, self.current_claim) and _CORRECTION in result
             return await self._tool_call(request, body, "message_send", {"text": "Cedar Hall."})
         return await self._text(request, body)
 
@@ -259,7 +260,7 @@ class _CognitionModel(GeneratedModel):
                 "content": "Follow up on the generated commitment.",
                 "op": "open", "form": "achieve", "delivery": "choose_moment",
                 "owner": "nora", "owed_to": MILES.person_id,
-                "rooms": [f"{self.room[0]}:{self.room[1]}"],
+                "rooms": [room_handle(":".join(self.room))],
                 "condition": {"form": "act_event", "value": {"own_delivery": True}},
                 "trigger": {"kind": "time", "at": _DUE.isoformat(), "zone": "UTC"},
                 "citations": [observations[_REMINDER]],
@@ -282,7 +283,7 @@ class _CognitionModel(GeneratedModel):
                     return await self._tool_call(
                         request, body, "graph_read", {"id": self.original_claim})
                 result = body["messages"][-1]["content"]
-                assert _shows_handle(result, "claim", self.original_claim) and _FACT in result
+                assert _shows_handle(result, self.original_claim) and _FACT in result
                 operation.update(op="revise", base=self.original_claim)
             return await self._tool_call(
                 request, body, "graph_propose", {"operations": [operation]})

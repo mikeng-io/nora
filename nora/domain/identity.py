@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
 
+from nora.domain.observations import object_handle
+
 # Never match display names because senders control them.
 DISPLAY_NAME_KIND = "display_name"
 
@@ -33,6 +35,16 @@ _ID_KINDS: MappingProxyType[str, frozenset[str]] = MappingProxyType(
         "steam": frozenset({"steam_id"}),
     }
 )
+
+
+def room_handle(key: str) -> str:
+    """Derive a stable reference from the canonical platform room key."""
+    return object_handle("room", key)
+
+
+def sender_handle(sender_id: str | None) -> str:
+    """Distinguish unmapped speakers without exposing their transport accounts."""
+    return object_handle("sender", sender_id) if sender_id else "unknown"
 
 
 def id_kinds(platform: str) -> frozenset[str]:

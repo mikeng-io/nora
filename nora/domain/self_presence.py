@@ -74,8 +74,8 @@ class Presence:
 
 @dataclass(frozen=True)
 class KnownRoom:
-    """Show room names only in the directory, keyed by stable platform id. A members count of
-    None means the roster was unreadable, distinct from zero.
+    """Keep the native ID for routing and derive its public reference when rendering.
+    A member count of None means the roster was unreadable, distinct from zero.
     """
 
     platform: str
@@ -84,7 +84,6 @@ class KnownRoom:
     here: bool
     state: TransportState
     members: int | None = None
-    description: str | None = None
     kind: str | None = None
 
 

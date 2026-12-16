@@ -11,6 +11,7 @@ from nora.agent.toolkit.pages import _without_map_coordinates
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
 from nora.domain.documents import is_handle as _is_document_handle
+from nora.domain.identity import room_handle
 from nora.obs.logging import current_tag_id
 
 log = logging.getLogger("nora.tools")
@@ -540,8 +541,11 @@ async def _document_publish__record(c):
 def _session_target(authority):
     def target(agenda_room: str):
         grant = authority()
-        p, _, cid = agenda_room.partition(":")
-        return (grant, p, cid) if grant is not None and (p, cid) in grant.rooms else (None, "", "")
+        if grant is not None:
+            pairs = [room for room in grant.rooms if room_handle(":".join(room)) == agenda_room]
+            if len(pairs) == 1:
+                return grant, *pairs[0]
+        return None, "", ""
 
     return target
 

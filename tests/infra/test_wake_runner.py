@@ -27,6 +27,7 @@ from nora.app.wake_poller import WakePoller
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import CognitionConfig
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.identity import room_handle
 from nora.domain.media import MediaObject
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import EditTarget, NormalizedMessage, Touch
@@ -463,7 +464,7 @@ async def test_a_unit_wake_reads_each_room_and_each_platform_once(scenario):
     assert health.calls == 1
     prompt = _prompt_blocks(model)
     assert len(prompt.findall("rooms/rm")) == 3
-    quiet = "rm[@id='signal:third-room']"
+    quiet = "rm[@id='room:f8f6f0613a07']"
     assert prompt.find(f"members/{quiet}") is not None
     assert prompt.find(f"transcript/{quiet}") is None
     assert prompt.find(f"documents/{quiet}") is None
@@ -503,7 +504,7 @@ async def test_an_unreadable_room_does_not_hide_the_others(scenario):
     groups = prompt.findall("transcript/rm")
     assert [room.get("status") for room in groups] == [None, "unavailable"]
     agenda = [item for item in prompt.findall("changes/item") if "second-new" in (item.text or "")]
-    assert [item.get("room_id") for item in agenda] == [f"signal:{OTHER_ROOM}"]
+    assert [item.get("room_id") for item in agenda] == [room_handle(f"signal:{OTHER_ROOM}")]
 
 
 async def test_a_unit_wake_shows_every_rooms_intentions_and_situations(scenario):
@@ -516,7 +517,8 @@ async def test_a_unit_wake_shows_every_rooms_intentions_and_situations(scenario)
     assert await runner(scenario, model).run(claim(stimulus)) == WakeClosed()
     standing = _block(model.prompt(), "intentions_and_situations")
     assert "first-intention" in standing and "second-intention" in standing
-    assert f"Room {ORIGIN}" in standing and f"Room signal:{OTHER_ROOM}" in standing
+    assert f"Room {room_handle(ORIGIN)}" in standing
+    assert f"Room {room_handle('signal:' + OTHER_ROOM)}" in standing
     assert "direct-intention" not in standing
 
 
@@ -598,7 +600,8 @@ async def test_a_wake_shows_what_was_just_settled(scenario):
     standing = _block(model.prompt(), "intentions_and_situations")
     assert "Recently settled" in standing
     assert "recent-settlement" in standing and "settlement-witness" in standing
-    assert "achieved" in standing and f"Room {ORIGIN}" in standing
+    assert "achieved" in standing
+    assert f"Room {room_handle(ORIGIN)}" in standing
     assert sentence in standing and "The owner loaned the lantern." in standing
     assert not await SqlGraphStimuli(scenario.engine).read(UNIT)
 
@@ -693,8 +696,8 @@ async def test_a_unit_wake_shows_where_each_conversation_stands(scenario):
                         if f"Fixture position {key}" in line), None)
              for key in ("here", "quiet", "sealed")}
     assert lines["here"] is not None and lines["quiet"] is not None
-    assert f"About room signal:{ROOM}" in lines["here"]
-    assert f"About room signal:{OTHER_ROOM}" in lines["quiet"]
+    assert f"About room {room_handle('signal:' + ROOM)}" in lines["here"]
+    assert f"About room {room_handle('signal:' + OTHER_ROOM)}" in lines["quiet"]
     here_at = evidence_time(AT - timedelta(days=1), NOW.astimezone(HKT))
     assert here_at in lines["here"] and "newer records" in lines["here"]
     assert "Fixture position sealed" not in model.prompt()

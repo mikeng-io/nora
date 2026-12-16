@@ -90,7 +90,7 @@ def _prefill_text(ctx) -> str:
 
 def test_absent_empty_and_unavailable_are_distinguishable():
     assert render_documents(None) is None
-    assert render_documents(_view()).body.text == '<rm id="signal:g-docs"/>'
+    assert render_documents(_view()).body.text == '<rm id="room:b7edbd4a7774"/>'
     failed = render_documents(DocumentsView(lines=(), now=NOW, unavailable=True))
     assert 'status="unavailable"' in failed.render()
     assert "<documents" not in _prefill_text(_ctx(None))
@@ -101,7 +101,7 @@ def test_a_line_carries_title_id_revision_and_age():
     block = render_documents(_view(line))
     assert block is not None
     assert block.body.text == (
-        '<rm id="signal:g-docs">\n'
+        '<rm id="room:b7edbd4a7774">\n'
         f'<d id="{line.document_id}" v="3" at="2026-10-01T10:00+00:00">Hong Kong to Tokyo</d>\n'
         "</rm>"
     )

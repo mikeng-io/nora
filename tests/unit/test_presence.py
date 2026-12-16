@@ -49,14 +49,34 @@ def test_whatsapp_is_named_as_the_room_calls_it_not_by_its_wire_key():
     text = _turn_text(_ctx(platform="whatsapp"))
 
     assert "WhatsApp" in text
-    assert "whatsapp:" in text
+    assert "whatsapp" not in text
 
 
 def test_instagram_is_named_as_the_room_calls_it_not_by_its_wire_key():
     text = _turn_text(_ctx(platform="instagram"))
 
     assert "Instagram" in text
-    assert "instagram:" in text
+    assert "instagram" not in text
+
+
+def test_whatsapp_direct_request_never_contains_the_jid_or_its_phone_number():
+    import json
+    from dataclasses import replace
+
+    from nora.domain.framing import TAG_HEADER
+    from nora.domain.identity import room_handle, sender_handle
+    from nora.domain.models import DeliveryStatus, TranscriptRow
+
+    digits = "85255501987"
+    jid = digits + "@s.whatsapp.net"
+    ctx = _ctx("whatsapp")
+    message = replace(ctx.message, conversation_type="dm", conversation_id=jid,
+                      sender_id=jid, sender_name=digits, timestamp=2000)
+    row = TranscriptRow(1, jid, digits, 1000, "Earlier", False, DeliveryStatus.SENT, None)
+    text = _turn_text(replace(ctx, message=message, transcript=(row,)))
+    request = json.dumps(prefill.engagement_prefill(TAG_HEADER, context=text))
+    assert room_handle(f"whatsapp:{jid}") in request and sender_handle(jid) in request
+    assert "@s.whatsapp.net" not in request and digits not in request
 
 
 # ---- the reader, the renderer, and what they must never say ----------------
@@ -140,10 +160,10 @@ async def _body(reader: PresenceReader, platform="signal", cid="SIGNAL-FRIENDS-I
     return render_presence(presence).body.text
 
 
-async def test_this_units_rooms_are_named_by_network_and_label(policy):
+async def test_presence_identifies_the_current_room_only_by_reference(policy):
     body = await _body(PresenceReader(policy=policy, adapters=_adapters()))
 
-    assert body.startswith("You are in signal:SIGNAL-FRIENDS-ID.")
+    assert body.startswith("You are in room:433db9135932 on Signal.")
     assert "Zone 42" not in body and "Friends WA" not in body
 
 
@@ -197,8 +217,8 @@ async def test_no_room_id_reaches_the_block():
     )
     body = await _body(PresenceReader(policy=policy, adapters=_adapters()))
 
-    assert "signal:SIGNAL-FRIENDS-ID" in body
-    for rid in ("111/222", "WA-FRIENDS-ID", "IG-RIDGELINE-ID"):
+    assert "room:433db9135932" in body
+    for rid in ("SIGNAL-FRIENDS-ID", "111/222", "WA-FRIENDS-ID", "IG-RIDGELINE-ID"):
         assert rid not in body
 
 
@@ -350,7 +370,7 @@ async def test_the_reader_never_raises_through_a_hanging_bridge(policy):
         timeout_seconds=0.05,
     )
     body = await _body(reader)
-    assert body.startswith("You are in signal:SIGNAL-FRIENDS-ID.")
+    assert body.startswith("You are in room:433db9135932 on Signal.")
 
 
 def test_the_block_is_situation_never_capability():
@@ -442,7 +462,8 @@ async def test_server_and_channel_have_distinct_ids_and_labels_only_in_rooms():
     server = Conversation(platform="discord", ids=frozenset(), persons=None,
                           guild="700", label="Fixture server", unit="u")
     channel = Conversation(platform="discord", ids=frozenset({"700/41", "alias"}), persons=None,
-                           primary_id="700/41", label="Fixture channel", unit="u")
+                           primary_id="700/41", label="Fixture channel", unit="u",
+                           description="Operator note")
     policy = Policy(conversations=(server, channel), _by_id={
         ("discord", key): channel for key in channel.ids
     })
@@ -451,8 +472,11 @@ async def test_server_and_channel_have_distinct_ids_and_labels_only_in_rooms():
     text = _turn_text(_ctx(platform="discord", presence=presence))
     before, _, rest = text.partition("<rooms ")
     directory, _, after = rest.partition("</rooms>")
-    assert 'id="discord:700" k="server" n="Fixture server"' in directory
-    assert 'id="discord:700/41" n="Fixture channel"' in directory
+    assert 'id="room:e43937ddc26a" k="server" n="Fixture server"' in directory
+    assert 'id="room:b010310e4a8e" n="Fixture channel"' in directory
     assert "Fixture" not in before + after
-    assert "discord:700/41" in before + after
-    assert "discord:700\"" not in before + after
+    assert "Operator note" not in text
+    assert directory.count('network="Discord"') == 2
+    assert "700/41" not in text and "discord:700" not in text
+    assert "room:b010310e4a8e" in before + after
+    assert "room:e43937ddc26a\"" not in before + after

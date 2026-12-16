@@ -739,3 +739,28 @@ def test_args_last_grades_a_call_recorded_with_empty_arguments():
     assert _label(data) == PASS
     data = _reply_data([("message_send", {})], {"message_send": {"more": True}})
     assert _label(data) == FAIL
+
+
+def test_capture_reads_the_local_day_and_the_graph_status_from_the_rendered_request():
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    from evals.backbone import _circle_execution_problem, _shown_now, date_shown
+    from nora.language.context_render import render_graph_result
+    from nora.subject.circle import CircleOverlay
+
+    stated = "2026-09-26T00:05+08:00 (Asia/Hong_Kong)"
+    text = f"<clock>\n{stated}\n</clock>"
+    span = SimpleNamespace(start_time=1, events=[], attributes={
+        "gen_ai.operation.name": "chat", "messages": json.dumps([{"text": text}]),
+    })
+    shown = _shown_now(SimpleNamespace(get_finished_spans=lambda: [span]))
+    assert shown == stated and date_shown(shown) == datetime(2026, 9, 26)
+
+    def problem(status):
+        result = render_graph_result("graph_search", {"status": status, "note": "partial"})
+        captured = (("graph_search", json.dumps([{"text": result}])),)
+        return _circle_execution_problem(CircleOverlay(memory="partial"), captured, (), ())
+
+    assert problem("partial") is None
+    assert problem("unavailable") is not None

@@ -11,6 +11,7 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.agent.dreamer import MAX_MEMORY_RESULT_CHARS
 from nora.agent.lineage import LineagePolicy
+from nora.agent.ports import ToolSpec
 from nora.agent.room import Room, find_by_name
 from nora.agent.security import scan_identifiers
 from nora.agent.toolkit.clock import _HKT
@@ -20,8 +21,10 @@ from nora.agent.toolkit.results import (
     _record_room,
     _with_note,
 )
+from nora.agent.toolkit.spec import _spec
 from nora.domain.lineage import LiveRoom, RoomFacts, room_key
 from nora.domain.models import PersonRef
+from nora.language.context_render import render_graph_result
 from nora.memory.adapters.graph_row_render import partial_note, render_graph_rows, row_handles
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
@@ -425,6 +428,13 @@ _GRAPH_NOTES = {
     "nothing_found": "No graph rows matched in this scope.",
     "unavailable": "The graph could not be read.",
 }
+
+
+def graph_read_specs(deps) -> dict[str, ToolSpec]:
+    """Both loops present validated reads before the SDK records the tool result."""
+    read = _spec("graph_read", _make_graph_read(deps))
+    search = _spec("graph_search", _make_graph_search(deps))
+    return {spec.name: replace(spec, render_result=render_graph_result) for spec in (read, search)}
 
 
 def _make_graph_search(deps):

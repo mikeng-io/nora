@@ -33,5 +33,7 @@ def test_a_quote_at_a_shared_timestamp_resolves_to_the_first_row_only():
         items, threaded = _transcript_messages(
             rows, now=datetime(2026, 10, 10, tzinfo=UTC), with_ids=with_ids, display_name="Nora",
         )
-        assert [item.get("reply_to") for item in items] == [None, "Miles", "Miles"]
+        assert [item.get("reply_to") for item in items] == [
+            None, "sender:42c350cad523", "sender:42c350cad523",
+        ]
         assert threaded == 2

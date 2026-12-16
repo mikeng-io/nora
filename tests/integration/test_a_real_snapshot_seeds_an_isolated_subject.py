@@ -15,6 +15,7 @@ import psycopg
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.identity import sender_handle
 from nora.domain.models import NormalizedMessage
 from nora.domain.reminders import Reminder, ReminderState
 from nora.domain.standing import Standing
@@ -258,9 +259,10 @@ async def test_the_returned_map_translates_a_source_row_id_into_the_copy(
 async def test_the_judges_source_names_every_speaker_and_marks_hers(sandbox, source) -> None:
     """Attribution uses the same person IDs as the model, never transport IDs."""
     seeded = await _seed(sandbox, source)
+    stranger = sender_handle((await _rows(sandbox))[1].sender_id)
     assert seeded.transcript == (
         '<m n="1" at="2025-07-08T18:30+00:00" s="miles_novak">are we still on for friday</m>',
-        '<m n="2" at="2025-07-08T18:36+00:00" s="unknown">i can\'t make it</m>',
+        f'<m n="2" at="2025-07-08T18:36+00:00" s="{stranger}">i can\'t make it</m>',
         '<m n="3" at="2025-07-08T18:40+00:00" s="nora" d="not delivered">want me to move it?</m>',
     )
     joined = "\n".join(seeded.transcript)

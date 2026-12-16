@@ -4,6 +4,7 @@ strip quotes and escape member-influenced titles so they cannot forge fields, ro
 from __future__ import annotations
 
 from nora.domain.composed import compose_body
+from nora.domain.identity import room_handle
 
 from ..domain.blocks import ContextBlock, render_elements, render_group
 from ..domain.documents_context import TITLE_CHARS, DocumentsView
@@ -34,7 +35,7 @@ def render_documents(view: DocumentsView | None) -> ContextBlock | None:
         body=lambda line: _title(line.title) or "(untitled)",
     )
     attrs = (
-        ("id", view.room),
+        ("id", room_handle(view.room) if view.room else None),
         ("not_listed", str(view.not_listed) if view.not_listed else None),
         ("status", "unavailable" if view.unavailable else None),
     )

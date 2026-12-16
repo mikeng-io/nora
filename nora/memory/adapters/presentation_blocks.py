@@ -6,8 +6,9 @@ from datetime import datetime
 
 from nora.domain.blocks import ContextBlock, render_group
 from nora.domain.composed import compose_body
+from nora.domain.identity import room_handle
 from nora.domain.lineage import RoomFacts
-from nora.domain.prompt import escape, stamp
+from nora.domain.prompt import stamp
 from nora.memory.adapters.graph_row_render import (
     origin_marker,
     render_graph_rows,
@@ -106,11 +107,10 @@ class GraphPresentationBlocks:
             # A subject with no graph node yet is named by its pointer kind and reference.
             handle = (graph_handles({subject.graph_id})[subject.graph_id] if subject.graph_id
                       else ":".join(filter(None, (subject.pointer_kind, subject.pointer_ref))))
-            name = subject.pointer_ref or (entry.name if not _subject_kind(subject) else None)
+            if not subject.graph_id and subject.pointer_kind == "room" and subject.pointer_ref:
+                handle = room_handle(subject.pointer_ref)
             elements.append(render_group(
-                "profile",
-                (("subject_id", handle), ("kind", _subject_kind(subject)),
-                 ("name", name)),
+                "profile", (("subject_id", handle), ("kind", _subject_kind(subject))),
                 "\n".join(f"{part}:\n{self.graph_rows(rows)}" for part, rows in sections),
             ))
         empty = not shown and result.status not in ("unavailable", "partial")
@@ -154,7 +154,7 @@ class GraphPresentationBlocks:
                 subjects = dict.fromkeys(edge.target for edge in row.edges
                                          if edge.type == "about" and edge.target in room_entities)
                 lines.append(self.graph_rows((row,)) + "".join(
-                    f" About room {escape(room_entities[key])}."
+                    f" About room {room_handle(room_entities[key])}."
                     for key in subjects if whole_unit and room_entities[key] != row.origin_room
                 ))
         return (

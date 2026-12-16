@@ -50,13 +50,13 @@ CLAIM = replace(
     [
         pytest.param(
             ITEM,
-            "[row-1] Do not share. Room signal:room. Message from fixture-person at "
+            "[row-1] Do not share. Room room:ee9f4778814f. Message from fixture-person at "
             "2026-11-02T10:00+00:00. “a message” Recorded at 2026-11-02T12:00+00:00.",
             id="item",
         ),
         pytest.param(
             CLAIM,
-            "[row-1] Do not share. Room signal:room. Subject fixture-person. Trait, reported "
+            "[row-1] Do not share. Room room:ee9f4778814f. Subject fixture-person. Trait, reported "
             "with high confidence. a trait. Evidence count 2, latest at "
             "2026-11-02T10:00+00:00. Cites [item-2].",
             id="claim",
@@ -66,7 +66,7 @@ CLAIM = replace(
                     content="keep the room warm",
                     close_when={"holds_while": "the room stays open",
                                 "drop_when": "the pass is cancelled", "deadline": None}),
-            "[row-1] Do not share. Room signal:room. Open intention. keep the room warm. "
+            "[row-1] Do not share. Room room:ee9f4778814f. Open intention. keep the room warm. "
             "Holds while the room stays open. Drop when the pass is cancelled.",
             id="intention",
         ),
@@ -74,20 +74,20 @@ CLAIM = replace(
             replace(ITEM, kind="entity", basis="computed", state="admitted", identities=(),
                     content={"name": "a topic"},
                     edges=(RetrievedEdge("about", "claim-2", "row-1"),)),
-            "[row-1] Do not share. Room signal:room. a topic. [claim-2] is about [row-1].",
+            "[row-1] Do not share. Room room:ee9f4778814f. a topic. [claim-2] is about [row-1].",
             id="entity",
         ),
         pytest.param(
             replace(ITEM, kind="aggregate", basis="computed", identities=(),
                     source="presence_stays", content={"kind": "stay", "address": "Pier"}),
-            "[row-1] Do not share. Room signal:room. Stay at Pier "
+            "[row-1] Do not share. Room room:ee9f4778814f. Stay at Pier "
             "at 2026-11-02T10:00+00:00.",
             id="aggregate",
         ),
         pytest.param(
             replace(ITEM, kind="edge", basis="computed", identities=(),
                     content={"type": "cites", "src_id": "claim-2", "dst_id": "item-2"}),
-            "[row-1] Do not share. Room signal:room. [claim-2] cites [item-2].",
+            "[row-1] Do not share. Room room:ee9f4778814f. [claim-2] cites [item-2].",
             id="edge",
         ),
     ],
@@ -230,6 +230,7 @@ def test_due_settled_and_closure_are_distinct():
 
 def test_exchange_keeps_words_without_claiming_a_speaker_from_a_display_label():
     row = replace(ITEM, kind="aggregate", source="graph_exchange",
+                  valid_from=EARLIER, valid_to=NOW,
                   content="Alias: Meet at the pier?\nAlias: Yes.\nOther: ")
     text = render_graph_row(row, **RENDER)
     assert "Exchange" in text and "“Meet at the pier?” “Yes.”" in text
@@ -244,3 +245,40 @@ def test_structured_content_never_dumps_nested_storage_fields():
     assert "Pier" in shown
     for token in ('{"', "Hidden", "is_nora", "sender_name", "distance", "edges", "exposure"):
         assert token not in shown
+
+
+def test_an_unlabelled_exchange_keeps_the_entire_line_including_a_colon():
+    words = "Meet at noon: bring the map."
+    row = replace(ITEM, kind="aggregate", source="graph_exchange", content=words)
+    assert words in render_graph_row(row, **RENDER)
+
+
+@pytest.mark.parametrize(("source", "data", "expected"), [
+    ("social_item", {"kind": "post", "caption": "A view", "alt_text": "Water"},
+     "Social post. A view. Image description Water."),
+    ("nora_pass_output", {"output_kind": "silence", "silence_reason": "Already answered"},
+     "Your previous decision. Decision silence. Silent because Already answered."),
+    ("nora_act", {"act_kind": "send", "executor": "delivery"},
+     "Your action. Action send. Performed by delivery."),
+    ("nora_act_outcome", {"verdict": "sent", "result": "Delivered"},
+     "Result of your action. Verdict sent. Result Delivered."),
+    ("fetched_pages", {"url": "https://example.test"}, "Page read at https://example.test."),
+])
+def test_item_sources_explain_the_record_without_unselected_fields(source, data, expected):
+    row = replace(ITEM, source=source, content={**data, "private_field": "fixture-secret"})
+    text = render_graph_row(row, **RENDER)
+    assert expected in text and "fixture-secret" not in text
+
+
+def test_room_pointer_origin_and_event_show_only_the_same_opaque_reference():
+    native = "85255501987@s.whatsapp.net"
+    key = f"whatsapp:{native}"
+    pointer = replace(ITEM, graph_id=f"unit:room:{key}", kind="entity", pointer_kind="room",
+                      pointer_ref=key, origin_room=key)
+    event = {"identity_id": "p1", "platform": "whatsapp", "room": native}
+    intention = replace(ITEM, kind="intention", origin_room=key, close_when={"done_when": event})
+    text = render_graph_rows((pointer, intention), **RENDER)
+    from nora.domain.identity import room_handle
+
+    assert text.count(room_handle(key)) == 4
+    assert "85255501987" not in text and "@s.whatsapp.net" not in text

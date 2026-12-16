@@ -11,6 +11,7 @@ import sqlalchemy as sa
 
 from nora.agent.ports import adapt
 from nora.agent.toolkit.spec import _spec
+from nora.domain.identity import room_handle
 from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.schema import MESSAGES
@@ -141,6 +142,30 @@ async def test_a_malformed_operation_leaves_its_valid_sibling_admitted(engine):
     assert admitted["status"] == "admitted"
     assert refused.get("note") and admitted.get("note")
     assert set(await _rows(engine, INTENTION)) == {admitted["id"]}
+
+
+async def test_commit_resolves_the_destination_and_event_rooms_before_storage(engine):
+    room = room_handle("signal:room-1")
+    event = {"identity_id": PERSON.person_id, "platform": "signal", "room": room}
+    graph_id = await _opened(
+        _tool(engine), rooms=[room], delivery="choose_moment",
+        condition={"form": "identity_event", "value": event},
+        trigger={"kind": "condition", "form": "identity_event",
+                 "value": {**event, "text": "ready"}},
+    )
+    row = (await _rows(engine, INTENTION))[graph_id]
+    assert row["origin_room"] == "signal:room-1"
+    assert row["done_when"]["room"] == row["trigger"]["value"]["room"] == "room-1"
+
+
+async def test_other_unit_and_missing_event_references_are_equally_unavailable(engine):
+    for key in ("signal:room-2", "signal:missing"):
+        event = {"identity_id": PERSON.person_id, "platform": "signal", "room": room_handle(key)}
+        with _pass("item-1"):
+            result = await _tool(engine)([_open(condition={"form": "identity_event",
+                                                           "value": event})])
+        assert result["operations"][0]["reason"] == "unresolved_room"
+    assert await _rows(engine, INTENTION) == {}
 
 
 async def test_a_predicate_trigger_is_admitted_through_the_tool(engine):

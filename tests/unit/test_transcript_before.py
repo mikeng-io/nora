@@ -92,12 +92,13 @@ def test_a_date_alone_is_the_end_of_that_day():
 
 def test_a_when_copied_from_a_row_reads_as_its_minute():
     """What she is most likely to pass back: a row's own `when`."""
-    for copied in ("2026-09-24T13:14+00:00", "2026-09-24T21:14+08:00",
+    for copied in ("2026-09-24T13:14Z", "2026-09-24T13:14+00:00", "2026-09-24T21:14+08:00",
                    "2026-09-24 Thu 21:14 (13h ago)", "2026-09-24T21:14",
                    "2026-09-24 21:14 HKT", " 2026-09-24  21:14 "):
         assert _before_bound(copied, NOW) == _at(24, 21, 15), copied
     # An ISO time with seconds names that second, not the minute.
-    assert _before_bound("2026-09-24T21:14:00", NOW) == _at(24, 21, 14, 1)
+    for value in ("2026-09-24T21:14:00", "2026-09-24T21:14:00+08:00", "2026-09-24T13:14:00Z"):
+        assert _before_bound(value, NOW) == _at(24, 21, 14, 1)
 
 
 def test_now_or_later_and_nothing_at_all_are_the_newest_read():

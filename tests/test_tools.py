@@ -416,17 +416,17 @@ async def test_transcript_read_names_speakers_the_same_way_the_prefill_does(wiri
     assert not any(r["sender"] == "陳志明 Chi Ming" for r in rows)
 
 
-async def test_transcript_read_uses_unknown_for_an_unmapped_speaker(wiring):
+async def test_transcript_read_uses_an_opaque_handle_for_an_unmapped_speaker(wiring):
     store = wiring["store"]
     await store.append(message=NormalizedMessage(
         "signal", "g1", "group", "+85299999999", "A Stranger", 7, "hi", {},
     ))
     rows = (await _call(wiring["tools"]["transcript_read"], limit=40))["messages"]
     row = next(r for r in rows if r["body"] == "hi")
-    assert row["sender"] == "unknown"
+    assert row["sender"] == "sender:08fe20eb18ca"
 
 
-async def test_transcript_read_marks_a_reply_with_the_name_it_answers(wiring):
+async def test_transcript_read_marks_a_reply_with_the_person_id_it_answers(wiring):
     """If the prefill teaches `[A ↳ B]` but `transcript_read` returns un-threaded rows, older
     messages read as «not a reply». JSON, not the arrow: the arrow is prompt syntax."""
     store = wiring["store"]
@@ -437,7 +437,7 @@ async def test_transcript_read_marks_a_reply_with_the_name_it_answers(wiring):
     rows = (await _call(wiring["tools"]["transcript_read"], limit=40))["messages"]
     last = rows[-1]
     assert {k: v for k, v in last.items() if k != "when"} == {
-        "sender": "unknown", "body": "你屋企", "reply_to": "miles",
+        "sender": "sender:5d0ee01b2faf", "body": "你屋企", "reply_to": "miles",
     }
     assert last["when"] == "1970-01-01T08:00+08:00"   # ts=9 ms, in HKT
 

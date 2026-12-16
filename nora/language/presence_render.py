@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from nora.domain.blocks import ContextBlock
 from nora.domain.composed import compose_body
+from nora.domain.identity import room_handle
 from nora.domain.prompt import escape
 from nora.domain.self_presence import (
     PLATFORM_NAMES,
@@ -50,7 +51,8 @@ def _here_line(presence: Presence) -> str:
         return f"You are in a direct conversation on {net}."
     for room in presence.directory:
         if room.here:
-            return f"You are in {escape(room.platform)}:{escape(room.conversation_id)}."
+            key = f"{room.platform}:{room.conversation_id}"
+            return f"You are in {room_handle(key)} on {net}."
     return f"You are on {net} right now."
 
 

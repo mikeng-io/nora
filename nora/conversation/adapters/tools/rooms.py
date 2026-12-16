@@ -33,6 +33,7 @@ from nora.agent.toolkit.transcript import (
 )
 from nora.agent.turn_recording import record_requirement
 from nora.domain.graph_registration import may_disclose
+from nora.domain.identity import room_handle
 from nora.domain.lineage import (
     LiveRoom,
     room_key,
@@ -485,7 +486,7 @@ def _culture_preview(read, *, content_checks: bool, location: bool) -> dict[str,
 async def _room_list__finish(c):
     c.listed = [
         {
-            "room": room_key(r.platform, r.conversation_id),
+            "room": room_handle(room_key(r.platform, r.conversation_id)),
             "network": platform_name(r.platform),
             "culture": culture_preview,
             "here": r.here,
@@ -574,7 +575,7 @@ async def _other_transcript__unit(c):
 
 
 async def _other_transcript__build_transcript(c):
-    c.name = room_key(c.target.platform, c.target.conversation_id)
+    c.name = room_handle(room_key(c.target.platform, c.target.conversation_id))
     if not c.rows:
         _record(
             c.metrics,

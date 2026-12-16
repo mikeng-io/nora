@@ -265,10 +265,38 @@ class AdmissionService:
             return Unavailable(data.id, exc.commit_uncertain), related
         return stored, related
 
+    async def _event_room(self, value: object, unit: str) -> object:
+        if not isinstance(value, Mapping):
+            return value
+        key = value.get("room")
+        if not isinstance(key, str) or not key.startswith("room:"):
+            return value
+        room = await self._identity.room(key, unit, platform=value.get("platform"))
+        if room is None:
+            return None
+        return {**value, "room": room.id.partition(":")[2]}
+
     async def _choose(
         self, proposal: Proposal, context: PassContext, shown: set[str],
         rows: Mapping[str, RowFacts], refs: ResolvedReferences, topics: tuple[Proposal, ...],
     ) -> Admitted | Refusal:
+        data = fields(proposal)
+        if isinstance(data, CreateIntention):
+            for field in ("condition", "drop_when"):
+                condition = getattr(data, field)
+                if condition is not None and condition.form == "identity_event":
+                    event = await self._event_room(condition.value, context.unit)
+                    if event is None:
+                        return Refusal("unresolved_room", f"{field}.value.room")
+                    data = replace(data, **{field: replace(condition, value=event)})
+            trigger = data.trigger
+            if isinstance(trigger, Mapping) and trigger.get("form") == "identity_event":
+                event = await self._event_room(trigger.get("value"), context.unit)
+                if event is None:
+                    return Refusal("unresolved_room", "trigger.value.room")
+                trigger = {**trigger, "value": event}
+                data = replace(data, trigger=trigger)
+            proposal = replace(proposal, replacement=data) if isinstance(proposal, Revise) else data
         if not isinstance(proposal, CreateIntention) or not proposal.rooms:
             choice = decide_admission(
                 proposal, context, shown, rows, refs, watch_kinds=self._watch_kinds, topics=topics,

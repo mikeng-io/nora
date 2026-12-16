@@ -17,6 +17,7 @@ from nora.domain.composed import compose_body
 from nora.domain.context_data import MembersView, RoomLine, TranscriptLine
 from nora.domain.documents import DocumentAuthority
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.identity import room_handle
 from nora.domain.lineage import LiveRoom, room_key, split_room
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import DeliveryStatus
@@ -97,7 +98,7 @@ class WakeRoomFloor:
             platform, id_ = split_room(key)
             room = self._policy.conversation(platform, id_) if platform is not None else None
             if room is not None and room.unit == unit and room.absorbed:
-                rooms[key] = room
+                rooms[room_handle(key)] = room
         return rooms
 
     async def scope_for(self, unit: str, reading_room: str | None) -> tuple[PassScope, bool]:
@@ -151,7 +152,7 @@ class WakeRoomFloor:
         room_index = directory.result()
         rooms = []
         for entry in room_index.rooms or ():
-            if self._screen(entry.label) or self._screen(entry.description or ""):
+            if self._screen(entry.label):
                 continue
             activity = await self._audit.room_activity(
                 conversation_id=entry.conversation_id, since_ts=since_ms,
@@ -254,7 +255,7 @@ class WakeRoomFloor:
         for key, task in views.items():
             block, read = task.result()
             documents.append(str(block.body) or render_group(
-                "rm", (("id", key), ("status", "unavailable")), "",
+                "rm", (("id", room_handle(key)), ("status", "unavailable")), "",
             ))
             if read is None:
                 unavailable.append(key)
@@ -270,7 +271,7 @@ class WakeRoomFloor:
             now=now, last_seen=await self._last_seen(tuple(lines), int(now.timestamp() * 1000)),
         )
         notices = render_elements(unavailable, tag="rm", attrs=lambda room, _: (
-            ("id", room), ("status", "unavailable"),
+            ("id", room_handle(room)), ("status", "unavailable"),
         ), body=lambda _: "")
         transcript, shown = self._cited(lines, now, not_listed=more,
                                         withheld=withheld, read_limited=older, notices=notices)
@@ -359,9 +360,9 @@ class WakeRoomFloor:
             return _unavailable("rooms")
         since_ms = int(min((s.eligible_at for s in claim.stimuli), default=now).timestamp() * 1000)
         lines = [RoomLine(r) for r in rooms if r.kind == "server"
-                 and not self._screen(r.label) and not self._screen(r.description or "")]
+                 and not self._screen(r.label)]
         for entry in directory.rooms:
-            if self._screen(entry.label) or self._screen(entry.description or ""):
+            if self._screen(entry.label):
                 continue
             room = self._policy.conversation(entry.platform, entry.conversation_id)
             if room is None or not room.absorbed:  # list only the rooms she can read

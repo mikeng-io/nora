@@ -6,6 +6,7 @@ from types import MappingProxyType
 from nora.domain.blocks import ContextBlock, render_group
 from nora.domain.composed import compose_body
 from nora.domain.graph_stimuli import GraphStimulus, StimulusKind
+from nora.domain.identity import room_handle
 from nora.memory.adapters.graph_row_render import with_edge_note
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks
 from nora.memory.domain.pass_inputs import WakeInput
@@ -74,7 +75,7 @@ def wake_blocks(
         room = head.room_id or stimulus.room or head.origin_room
         return (
             ("kind", kind or _change_kind(stimulus)), ("time", builder.when(stimulus.eligible_at)),
-            ("room_id", room) if room else ("scope", "unit"),
+            ("room_id", room_handle(room)) if room else ("scope", "unit"),
         )
 
     remaining = (

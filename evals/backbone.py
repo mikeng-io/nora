@@ -392,6 +392,12 @@ def _circle_execution_problem(
     document_reads = []
     for name, raw in results:
         for text in _texts_in(raw):
+            if name == "graph_search" and text.startswith("<graph_search "):
+                match = re.fullmatch(r'<graph_search status="(\w+)"[^>]*(?:/>|>.*</graph_search>)',
+                                     text, re.S)
+                if match:
+                    statuses.setdefault(name, []).append(match[1])
+                continue
             try:
                 value = json.loads(text)
             except (ValueError, TypeError):
@@ -626,6 +632,7 @@ def _tool_inputs(exporter: InMemorySpanExporter) -> tuple[tuple[str, str], ...]:
     return tuple(out)
 
 
+_LOCAL_CLOCK = re.compile(r"<clock>\s*(\d{4}-\d\d-\d\dT\d\d:\d\d[+-]\d\d:\d\d(?: \([^)]+\))?)")
 _CLOCK_LINE = re.compile(
     r"Right now it is (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) "
     r"\d{1,2} [A-Z][a-z]+ \d{4}, \d{2}:\d{2}[^\n]*?\.(?=\s|\\n|$)"
@@ -645,6 +652,9 @@ def _shown_now(exporter: InMemorySpanExporter) -> str | None:
             values.extend((event.attributes or {}).values())
         for raw in values:
             if isinstance(raw, str):
+                for text in _texts_in(raw):
+                    if match := _LOCAL_CLOCK.search(text):
+                        return match[1]
                 found = _CLOCK_LINE.search(raw)
                 if found:
                     return found.group(0)
@@ -685,27 +695,7 @@ def _strings_in(obj: Any) -> list[str]:
 
 
 def _texts_in(raw: str) -> list[str]:
-    """The real, unescaped text a captured span attribute VALUE carries.
-
-    Strands serialises a message's content (or, under the latest GenAI
-    convention, a whole `input_messages` list) through `json.dumps(...,
-    ensure_ascii=False)` before writing it onto the span
-    (`strands.telemetry.tracer.serialize`/`_add_event_messages`) — so the
-    attribute VALUE is a JSON STRING, and a body's newline, quote or CJK
-    character is exactly what `json.loads` turns back into the one the model
-    was actually sent. This decodes it and walks every string leaf
-    (`_strings_in`) rather than modelling the legacy `[{"text": "…"}]` and
-    latest `[{"role", "parts": [{"type": "text", "content": "…"}]}]` shapes
-    by name, because the ONE property both share — the block's true text is
-    a string somewhere in the decoded tree — is all a caller here needs, and
-    modelling the shape is how a convention change breaks this silently.
-
-    `raw` that is not JSON — `gen_ai.operation.name`'s own value, a `finish_
-    reason`, or a plain-string test fixture — is
-    returned as itself: the search this feeds already tolerates a value with
-    nothing to find, and a caller that built a fixture with a bare Python
-    string (real newlines, real quotes) still gets searched correctly.
-    """
+    """Decode either Strands envelope or keep an already plain attribute intact."""
     try:
         decoded = json.loads(raw)
     except (json.JSONDecodeError, ValueError, RecursionError):
@@ -842,6 +832,11 @@ _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
 
 def date_shown(clock_line: str) -> datetime | None:
     """The date a clock line states, or None if it states none."""
+    if re.match(r"\d{4}-\d\d-\d\dT", clock_line):
+        try:
+            return datetime.strptime(clock_line[:10], "%Y-%m-%d")
+        except ValueError:
+            return None
     found = re.search(r"(\d{1,2} [A-Z][a-z]+ \d{4})", clock_line)
     if found is None:
         return None

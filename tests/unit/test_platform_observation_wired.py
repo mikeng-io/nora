@@ -197,7 +197,7 @@ async def test_old_poll_pushed_beyond_40_messages_still_surfaces():
     prompt = _prompt(ctx)
     assert "<source_event" in prompt and 'kind="poll"' in prompt
     assert "p1" not in prompt
-    assert 'id="signal:room-a"' in prompt and "acct" not in prompt
+    assert CID not in prompt and 'id="room:7d0b7af28809"' in prompt and "acct" not in prompt
 
 
 async def test_vote_and_close_with_no_new_human_message_still_render():
@@ -866,7 +866,7 @@ async def test_target_context_names_the_author_never_the_actor():
     lines = [ln for ln in prompt.splitlines()
              if ln.startswith("<source_event")]
     good = next(ln for ln in lines if 'target_text' in ln)
-    assert 'target_author="unknown"' in good
+    assert 'target_author="sender:60e4ab9f76cd"' in good
     assert 'target_text="the reacted words"' in good
     # The event's OWN actor is the reactor ("Ada"), never lent the
     # target's authorship.
@@ -886,7 +886,7 @@ async def test_target_context_names_the_author_never_the_actor():
     out = await _call(tools, "transcript_read", limit=40)
     events = [m["source_event"] for m in out["messages"] if "source_event" in m]
     said_ev = next(e for e in events if e.get("target", {}).get("body"))
-    assert said_ev["target"]["sender"] == "unknown"
+    assert said_ev["target"]["sender"] == "sender:60e4ab9f76cd"
     assert said_ev["target"]["body"] == "the reacted words"
     assert said_ev["actor"] == "ada"
     assert sum(1 for e in events if e.get("target_unresolved")) == 3
@@ -897,7 +897,7 @@ async def test_target_context_names_the_author_never_the_actor():
         tools, "observation_query",
         object=object_handle("reaction", "msg:said", account_key="acct"))
     assert detail["status"] == "ok"
-    assert detail["detail"]["target"]["sender"] == "unknown"
+    assert detail["detail"]["target"]["sender"] == "sender:60e4ab9f76cd"
 
 
 async def test_repeated_and_over_bound_targets_stay_bounded_and_explicit():
@@ -1093,7 +1093,7 @@ async def test_off_window_target_uses_self_id_only_for_own_messages(example_conf
     ).assemble(request=_request())
     assert mid not in {row.id for row in ctx.transcript}
     prompt = _prompt(ctx, display_name=cfg.doctrine.display_name)
-    expected = "nora" if own else "unknown"
+    expected = "nora" if own else "sender:f92954b133e6"
     assert f'target_author="{expected}"' in prompt
     assert 'target_text="an older message"' in prompt
     if own:

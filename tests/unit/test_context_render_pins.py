@@ -53,7 +53,7 @@ def test_the_clock_says_how_long_ago_the_last_look_was_to_the_minute():
     assert "You last looked at this unit 42 min ago." in block.body.text
 
 
-def test_each_room_is_one_group_named_once_and_numbers_run_on():
+def test_each_room_run_shows_one_reference_and_message_numbers_continue():
     a1, b1, a2 = seed_rows(
         ["first in a", "first in b", "second in a"], sender_id="+852111",
         sender_name="Miles", person_id="miles_novak", ts_base=1_000_000,
@@ -64,11 +64,11 @@ def test_each_room_is_one_group_named_once_and_numbers_run_on():
         TranscriptLine(row=a2, room="A", platform="signal", conversation_id="a"),
     ]
     rendered = _rendered(lines)
-    assert rendered.count('<rm id="A">') == 1
-    assert rendered.count('<rm id="B">') == 1
-    assert rendered.index('<rm id="A">') < rendered.index("second in a") < rendered.index(
-        '<rm id="B">'
-    )
+    assert rendered.count('<rm id="room:06d458b72576">') == 1
+    assert rendered.count('<rm id="room:7730220e6991">') == 1
+    second = rendered.index("second in a")
+    assert rendered.index('<rm id="room:06d458b72576">') < second
+    assert second < rendered.index('<rm id="room:7730220e6991">')
     assert [line.split('"')[1] for line in rendered.splitlines()
             if line.startswith("<m ")] == [
         "1", "2", "3",

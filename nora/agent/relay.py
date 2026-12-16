@@ -8,6 +8,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from ..domain.identity import room_handle
 from ..domain.lineage import room_key
 from ..domain.managed import Verdict
 from ..domain.models import PersonRef
@@ -158,7 +159,7 @@ class Relay:
             self._count("ambiguous_room")
             return {
                 "status": "ambiguous",
-                "rooms": [room_key(c.platform, c.primary_id) for c in matches],
+                "rooms": [room_handle(room_key(c.platform, c.primary_id)) for c in matches],
                 "note": "Several rooms fit that network. Ask which room they mean; "
                         "nothing was sent.",
             }
@@ -245,9 +246,9 @@ class Relay:
                         "claim it did.",
             }
         self._count("ok")
-        # Keep reporting guidance with the delivery result so the asker learns the actual outcome.
         return {
-            "status": "ok", "room": room_key(destination.platform, destination.primary_id),
+            "status": "ok",
+            "room": room_handle(room_key(destination.platform, destination.primary_id)),
             "note": "It went to the requested room. Tell the person here which room, "
                     "with message_send.",
         }

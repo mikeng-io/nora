@@ -5,6 +5,7 @@ from typing import Any
 
 from nora.agent.room import Room, RoomView, _key, _names_of, tell_apart
 from nora.agent.security import scan_identifiers
+from nora.domain.identity import room_handle, sender_handle
 from nora.domain.lineage import room_key, split_room
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
@@ -51,8 +52,11 @@ def _fold(text: str) -> str:
 
 def _find_room(rooms: Sequence[KnownRoom], asked: str) -> KnownRoom | None:
     """The one room of THIS unit `asked` names, or `None`."""
+    if asked.startswith("room:"):
+        found = [r for r in rooms if room_handle(room_key(r.platform, r.conversation_id)) == asked]
+        return found[0] if len(found) == 1 else None
     if split_room(asked)[0] is not None:
-        return next((r for r in rooms if room_key(r.platform, r.conversation_id) == asked), None)
+        return None
     key = _fold(asked)
     if not key:
         return None
@@ -174,7 +178,7 @@ def _miss(name: str, view: RoomView, *, content_checks: bool = True) -> dict:
 
 def _speaker(row: TranscriptRow, display_name: str = "") -> str:
     """Never use a transport account as a fallback for an unknown person."""
-    return "nora" if row.is_nora else row.person_id or "unknown"
+    return "nora" if row.is_nora else row.person_id or sender_handle(row.sender_id)
 
 
 def _said(body: str | None) -> str:

@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 import pytest
 
 from nora.agent.prefill import engagement_floor
+from nora.domain.identity import sender_handle
 from nora.domain.models import (
     DeliveryStatus,
     NormalizedMessage,
@@ -100,19 +101,22 @@ def test_her_own_lines_are_marked_by_the_flag_not_by_a_name() -> None:
     source = judge_source(
         rows, persons=PERSONS, platform="signal", display_name="諾拉", now=NOW,
     )
-    assert [_speaker(e) for e in source] == ["unknown", "nora"]
+    assert [_speaker(e) for e in source] == [sender_handle(STRANGER_PHONE), "nora"]
 
 
-def test_an_unmapped_sender_falls_back_and_no_account_id_reaches_the_judge() -> None:
+def test_distinct_unmapped_speakers_keep_distinct_stable_private_handles() -> None:
     rows = (
         *ROOM,
         _row(6, "邊個？", sender_id=STRANGER_PHONE, sender_name="Kit", ago_ms=MINUTE),
         _row(7, "…", sender_id=STRANGER_PHONE, sender_name=None, ago_ms=MINUTE // 2),
+        _row(8, "Hi", sender_id="other-account", sender_name="Kit", ago_ms=1),
     )
     source = _source(rows)
-    assert [_speaker(e) for e in source[-2:]] == ["unknown", "unknown"]
+    first, again, other = map(_speaker, source[-3:])
+    assert first == again == sender_handle(STRANGER_PHONE)
+    assert first != other and re.fullmatch(r"sender:[0-9a-f]{12}", other)
     joined = "\n".join(source)
-    for raw in (MILES_PHONE, GRANT_UUID, STRANGER_PHONE, "nora-self", "+852"):
+    for raw in (MILES_PHONE, GRANT_UUID, STRANGER_PHONE, "other-account", "nora-self", "+852"):
         assert raw not in joined
 
 
@@ -150,7 +154,7 @@ def test_one_element_per_row_whatever_a_body_carries() -> None:
     source = _source(rows)
     assert len(source) == 3
     assert "line one\nline two" in source[0]
-    assert [_speaker(e) for e in source] == ["miles_novak", "unknown", "grant"]
+    assert [_speaker(e) for e in source] == ["miles_novak", sender_handle(STRANGER_PHONE), "grant"]
 
 
 @pytest.mark.parametrize(

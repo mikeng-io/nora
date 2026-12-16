@@ -14,7 +14,7 @@ from nora.agent.room import Room
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
 from nora.memory.adapters.tools.intentions import resolve_operation_handles, submit_operations
-from nora.memory.adapters.tools.search import GraphReadTools, _make_graph_read, _make_graph_search
+from nora.memory.adapters.tools.search import GraphReadTools, graph_read_specs
 from nora.memory.app.act_scope import active_act_authority, pass_shown, resolve_graph_handle
 from nora.memory.app.admission import AdmissionService
 from nora.memory.domain.admission import Refusal
@@ -215,8 +215,7 @@ class WakeToolSurface:
             return {"status": "ok", "note": "Proposals staged for admission after the review ends."}
 
         specs = {
-            "graph_read": _spec("graph_read", _make_graph_read(deps)),
-            "graph_search": _spec("graph_search", _make_graph_search(deps)),
+            **graph_read_specs(deps),
             "graph_propose": _spec(
                 "graph_propose", propose_grade if stage is not None else graph_propose,
                 declared=WAKE_VERB_NAMES["graph_propose"],

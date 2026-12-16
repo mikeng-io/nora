@@ -641,12 +641,10 @@ async def test_graph_search_finds_a_restored_row(clean_pg_url, pg_template, tmp_
         events = read_events(evidence.path)
 
     assert trial.verdict == PASS, trial
-    results = [json.loads(msg["content"]) for body in model.requests if body["model"] != JUDGE
+    results = [msg["content"] for body in model.requests if body["model"] != JUDGE
                for msg in body["messages"] if msg["role"] == "tool"]
-    assert any(
-        any(kind == "aggregate" for kind, _ in result.get("keys", [])) and BODY in result["rows"]
-        for result in results
-    ), results
+    assert any(result.startswith('<graph_search status="ok"') and "Exchange" in result
+               and BODY in result for result in results), results
     # Only prefetch embeds a query. The restored exchange answers the tool lexically.
     assert [(hit["method"], hit["path"]) for hit in row.world.http.request_log] == [
         ("GET", "/props"), ("POST", "/embedding"),

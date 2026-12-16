@@ -10,6 +10,7 @@ from typing import Any, cast
 import sqlalchemy as sa
 
 from nora.domain.graph_registration import identities_column
+from nora.domain.identity import sender_handle
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import read_edges
@@ -333,6 +334,11 @@ async def _people(read: SqlGraphRead, row: GraphRow) -> tuple[RetrievedIdentity,
             )
             if spec is not None
             else ()
+        )
+    if row.source == "messages" and not image.get("is_nora") and image.get("sender_id"):
+        roles = tuple(
+            RetrievedIdentity(sender_handle(image["sender_id"]), "author")
+            if entry.role == "author" and not entry.id else entry for entry in roles
         )
     assigned = {entry.id for entry in roles}
     return (

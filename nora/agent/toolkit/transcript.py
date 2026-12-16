@@ -170,8 +170,12 @@ def _before_bound(before: str | None, now: datetime) -> int | None:
         return None
     if re.fullmatch(r"page-[0-9a-f]{1,15}", text):
         return int(text[5:], 16)
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}[+-]\d{2}:\d{2}", text):
-        moment = datetime.fromisoformat(text) + timedelta(minutes=1)
+    offset = re.fullmatch(
+        r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})", text,
+    )
+    if offset:
+        step = timedelta(seconds=1) if offset[1] else timedelta(minutes=1)
+        moment = datetime.fromisoformat(text) + step
         return None if moment >= now else int(moment.timestamp() * 1000)
     shape = _BEFORE_SHAPE.fullmatch(text)
     if shape is None:

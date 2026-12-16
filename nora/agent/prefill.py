@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any
 
 from nora.domain.composed import Composed, compose_body, legacy_composed
+from nora.domain.identity import room_handle, sender_handle
 
 from ..domain.blocks import (
     BlockKey,
@@ -93,7 +94,7 @@ def _context_header(header: str = TAG_HEADER) -> str:
     return assemble((block,), sep="")
 
 
-def _room_id(ctx: TagContext) -> str:
+def _room_key(ctx: TagContext) -> str:
     if ctx.presence:
         for room in ctx.presence.directory:
             if room.here:
@@ -199,11 +200,12 @@ def _transcript_block(
     if ctx.source_reads_failed:
         rows = "\n".join(filter(None, (rows, '<source_reads status="unavailable"/>')))
     legend = transcript_legend(ctx.transcript, window=True)
+    room = room_handle(_room_key(ctx))
     return _block(
         "transcript",
         attrs=(("legend", legend), ("window", str(len(ctx.transcript))),
               *((("source_more", str(ctx.source_events_more)),) if ctx.source_events_more else ())),
-        body=compose_body(render_group("rm", (("id", _room_id(ctx)),), rows) if rows else ""),
+        body=compose_body(render_group("rm", (("id", room),), rows) if rows else ""),
         when_empty="self_close" if due else "drop",
     )
 
@@ -213,7 +215,7 @@ def _room_members_block(ctx: TagContext) -> ContextBlock | None:
     from nora.domain.context_data import MembersView
     from nora.language.context_render import render_members
 
-    return restamp(render_members(MembersView(room=_room_id(ctx), people=ctx.room_members)), _ROW)
+    return restamp(render_members(MembersView(room=_room_key(ctx), people=ctx.room_members)), _ROW)
 
 
 def _presence_block(ctx: TagContext) -> ContextBlock:
@@ -241,9 +243,10 @@ def _replying_to_block(ctx: TagContext) -> ContextBlock | None:
     parent = _by_ts(ctx.transcript).get(quote.quoted_ts)
     if parent is None:
         return None
+    author = "nora" if parent.is_nora else parent.person_id or sender_handle(parent.sender_id)
     return ContextBlock(
         name="quoted_message",
-        attrs=(("author", "nora" if parent.is_nora else parent.person_id or "unknown"),),
+        attrs=(("author", author),),
         body=legacy_composed(escape(render_file_links(parent.body or ""))),
     )
 
@@ -253,8 +256,8 @@ def _tag_block(ctx: TagContext, now: datetime, quote: str = "") -> ContextBlock:
     # Tags and proactive events share this block. Its contents do not establish a
     # direct call; the occasion header says why the turn opened.
     attrs: tuple[tuple[str, str], ...] = (
-        ("sender_id", tagger.person_id if tagger else "unknown"),
-        ("room_id", _room_id(ctx)), ("at", event_time(ctx.message.timestamp, now)),
+        ("sender_id", tagger.person_id if tagger else sender_handle(ctx.message.sender_id)),
+        ("room_id", room_handle(_room_key(ctx))), ("at", event_time(ctx.message.timestamp, now)),
     )
     if ctx.message.quote:
         parent = _by_ts(ctx.transcript).get(ctx.message.quote.quoted_ts)
@@ -283,10 +286,10 @@ def engagement_floor(
         render_rooms(tuple(RoomLine(r) for r in directory), now=now, activity=False),
         _room_members_block(ctx),
         render_computer(ctx.computer) if not proactive_event else None,
-        render_documents(replace(ctx.documents, room=_room_id(ctx)))
+        render_documents(replace(ctx.documents, room=_room_key(ctx)))
         if ctx.documents and not proactive_event else None,
         render_subagents(ctx.subagents) if not proactive_event else None,
-        render_reads((_room_id(ctx),)),
+        render_reads((_room_key(ctx),)),
         _presence_block(ctx),
         _transcript_block(ctx, display_name, now, context_window, due=due),
         _replying_to_block(ctx) if not proactive_event else None,

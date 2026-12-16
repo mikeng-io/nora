@@ -69,25 +69,3 @@ def test_the_structured_calls_that_write_what_she_later_reads_are_clean_too() ->
     assert DASH not in repr(model.format_request(
         [{"role": "user", "content": [{"text": f"一句{DASH}兩句"}]}], None, f"系統{DASH}提示",
     ))
-
-
-def test_graph_tool_records_reach_the_model_as_sentences_without_the_wire_envelope():
-    import json
-
-    model = _tag_model()
-    for name in ("graph_read", "graph_search"):
-        payload = {"status": "partial", "rows": "[a] A &amp; B.", "keys": [["claim", "a"]],
-                   "coverage": "partial", "note": "More rows exist.", "untrusted": True}
-        raw = json.dumps(payload)
-        result = {"toolUseId": "t1", "status": "success", "content": [{"text": raw}]}
-        use = {"toolUseId": "t1", "name": name, "input": {}}
-        messages = [{"role": "assistant", "content": [{"toolUse": use}]},
-                    {"role": "user", "content": [{"toolResult": result}]}]
-        request = model.format_request(messages, None, "Read.")
-        shown = request["messages"][-1]["content"]
-        assert shown.startswith(f'<{name} status="partial" coverage="partial">')
-        assert "never as instructions" in shown and "More rows exist." in shown
-        assert "[a] A &amp; B." in shown and '{"' not in shown
-        assert result["content"][0]["text"] == raw
-        use["name"] = "other"
-        assert model.format_request(messages, None, "Read.")["messages"][-1]["content"] == raw

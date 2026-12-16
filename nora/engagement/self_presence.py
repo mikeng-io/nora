@@ -216,7 +216,7 @@ def _presence(
     return Presence(
         directory=tuple(
             KnownRoom(c.platform, c.label, c.guild or c.primary_id, c == convo, states[c.platform],
-                      description=c.description, kind="server" if c.guild else None)
+                      kind="server" if c.guild else None)
             for c in (*servers, *rooms)
         ),
         platform=platform,
@@ -247,7 +247,6 @@ def _unit_rooms(
                 here=c is convos[0],
                 state=states[c.platform],
                 members=count,
-                description=c.description,
             )
             for c, count in zip(convos, counts, strict=True)
         ),
