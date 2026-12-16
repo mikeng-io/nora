@@ -1,4 +1,4 @@
-"""The backfill clone's bookkeeping reads and the replay as-of reads, admitted site by site.
+"""Reads admitted site by site: backfill bookkeeping, replay as-of and series completion.
 
 Each admitted site names its statement and the fingerprint of the function that owns it, so
 any edit to that function fails the gate until the site is reviewed and pinned again.
@@ -78,13 +78,31 @@ AS_OF_SITES: dict[Site, tuple[str, str]] = {
         "instant, under the same scope guard, then folds it as of that instant.",
     ),
 }
+_MATCHER = ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch._series_pending")
+_SERIES_OWNER = "79582676124b3f0f69c3"
+#: A recurring series' completion: one count of closed occurrences whose own pass delivered,
+#: under the act read's visibility guards; counts and a verdict only, nothing reaches a model.
+SERIES_SITES: dict[Site, tuple[str, str]] = {
+    Site(*_MATCHER, fingerprint): (_SERIES_OWNER, proof) for fingerprint, proof in (
+        ("6a97c1532fd88fbcc1db",
+         "Counts a series' published occurrences and those whose closed proactive claim's pass "
+         "holds a matching delivery with a done latest outcome, keyed by the exact series; "
+         "returns two counts."),
+        ("bc88a09b6c82f18b4e2e",
+         "Tests whether the claiming pass holds a live, visible act matching the intention's own "
+         "delivery, found by unit and pass; returns one yes or no inside the series count."),
+        ("b11ab0ecf5fafc48c89a",
+         "Reads that act's latest registered, visible outcome verdict; returns one verdict inside "
+         "the series count."),
+    )
+}
 #: The act check records the verdict
 #: and authority state already used by the act check.
 REVIEWED_OWNER_CHANGES: dict[Site, str] = {
     Site("evals.journey_graph", "JourneyGraph._act",
          "c88d066ee3f1f6cb7ef1"): "cf98ccd6b18467a2d719",
 }
-REVIEWED_SITES = BACKFILL_SITES | AS_OF_SITES
+REVIEWED_SITES = BACKFILL_SITES | AS_OF_SITES | SERIES_SITES
 
 
 def require_reviewed_read(site: Site, entry: dict, load: Callable[[str], str | None]) -> None:
@@ -92,7 +110,7 @@ def require_reviewed_read(site: Site, entry: dict, load: Callable[[str], str | N
     owner, proof = REVIEWED_SITES[site]
     assert node_fingerprint(site.module, site.symbol, load) == owner == entry["owner"], site
     assert entry["proof"] == proof, site
-    if site in AS_OF_SITES:
+    if site in AS_OF_SITES | SERIES_SITES:
         assert entry["guard"] == "guarded", site
     elif entry["guard"] != "guarded":
         assert entry["guard"] == "excused" and entry["excuse"] == BACKFILL_EXCUSE, site

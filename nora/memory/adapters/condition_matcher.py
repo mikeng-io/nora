@@ -135,11 +135,6 @@ class SqlIntentionBatch:
     async def _act(
         self, intention: Mapping[str, Any], condition: ActEvent | OwnDelivery, *, trigger: bool,
     ) -> Evaluation:
-        if (
-            isinstance(condition, OwnDelivery) and not trigger
-            and await self._series_pending(intention, condition)
-        ):
-            return Evaluation("unknown")
         unit = intention["unit"]
         stmt = (
             sa.select(NORA_ACT_OUTCOME, _ACT.executor, _ACT.destination)
@@ -167,9 +162,7 @@ class SqlIntentionBatch:
             _witness(row, row["asserted_at"], source=NORA_ACT_OUTCOME.name),
         )
 
-    async def _series_pending(
-        self, intention: Mapping[str, Any], condition: OwnDelivery,
-    ) -> bool:
+    async def _series_pending(self, intention: Mapping[str, Any]) -> bool:
         """A closed claim counts only if its pass delivered; silence also closes one."""
         schedule = decode_time_trigger(intention["trigger"])
         if schedule is None or schedule.recurrence is None:
@@ -182,8 +175,8 @@ class SqlIntentionBatch:
             graph_visible(NORA_ACT_OUTCOME),
         ).order_by(_OUTCOME.id.desc()).limit(1).scalar_subquery()
         delivered = sa.exists().where(
-            _ACT.unit == claim.unit, _ACT.trigger_id == claim.pass_id, _ACT.state == "live",
-            graph_visible(NORA_ACT), self._sources.act_match(intention, condition),
+            _ACT.unit == claim.unit, _ACT["pass"] == claim.pass_id, _ACT.state == "live",
+            graph_visible(NORA_ACT), self._sources.act_match(intention, OwnDelivery()),
             latest == "done",
         )
         published, completed = (await self._conn.execute(sa.select(
@@ -342,12 +335,16 @@ class SqlIntentionBatch:
 
     async def end(
         self, intention: Mapping[str, Any], ending: Ending, witness: Witness,
-    ) -> None:
+    ) -> bool:
+        # Every achieved ending passes here: a recurring series with an owed occurrence stays open.
+        if ending == "achieved" and await self._series_pending(intention):
+            return False
         await self._graph.end_intention_in(
             self._conn, intention, ending,
             witness_id=witness.graph_id, witness_at=witness.recorded_at,
             witness_scope=witness.scope, witness_source=witness.source, pass_id=self._pass_id,
         )
+        return True
 
     async def publish_due(self, intention: Mapping[str, Any], witness: Witness) -> None:
         await SqlGraphStimuli.append_in(self._conn, GraphStimulus(

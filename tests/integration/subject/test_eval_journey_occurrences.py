@@ -16,7 +16,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.memory import Act, ActAuthority, Outcome
 from nora.memory.domain.acts import ActIdentity
-from tests.infra.test_graph_debrief import CONTEXT, wiring
+from tests.infra.test_pass_leftovers import CONTEXT, wiring
 from tests.infra.test_proactive_claims import DUE, seed_due
 from tests.infra.test_retrieval_scope import AT, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario

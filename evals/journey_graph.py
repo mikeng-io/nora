@@ -582,7 +582,7 @@ class JourneyGraph:
                    ) AS delivered, ARRAY(
                        SELECT claim.occurrence FROM graph_stimulus_claim AS claim
                        JOIN nora_act AS act ON act.unit = claim.unit
-                         AND act.trigger_id = claim.pass_id
+                         AND act.pass = claim.pass_id
                        JOIN LATERAL (
                            SELECT o.verdict FROM nora_act_outcome AS o
                            WHERE o.unit = act.unit AND o.act_id = act.id AND o.state = 'live'
