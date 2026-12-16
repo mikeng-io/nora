@@ -632,7 +632,7 @@ class _Admission:
             self.context.unit,
             room,
             dm,
-            identities,
+            tuple(dict.fromkeys(identities)) if isinstance(data, CreateIntention) else identities,
             tuple(dict.fromkeys((*excluded, *self.shown_exclusions))),
             exposure,
             lineage,

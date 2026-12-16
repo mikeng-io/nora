@@ -1047,7 +1047,7 @@
  },
  "tests/test_whereis.py": {
   "comment_blocks": 3,
-  "file_lines": 1218
+  "file_lines": 1239
  },
  "tests/unit/nora_computer_harness.py": {
   "comment_blocks": 2

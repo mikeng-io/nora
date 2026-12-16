@@ -56,7 +56,12 @@ from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
 from nora.domain.computer import is_eval_computer_scope
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
-from nora.subject.bridge_stubs import BridgeStubs, GuildChannels, discord_channels
+from nora.subject.bridge_stubs import (
+    BridgeStubs,
+    GuildChannels,
+    discord_channels,
+    stub_services,
+)
 from nora.subject.computer_dependency import EvalComputer
 from nora.subject.decoder_admission import PinnedDecoders
 from nora.subject.effects import effect_boundary, effect_scope
@@ -217,23 +222,6 @@ def _require(case: Case, subject: Subject) -> None:
         raise EvidenceError("case requires an unknown or unavailable feature")
 
 
-IMAGE_ENDPOINTS = (
-    "image_gen.openai.base_url", "image_gen.xai.base_url", "image_gen.xai.issuer_url",
-    "image_gen.openai_codex.base_url", "image_gen.openai_codex.issuer_url",
-)
-
-
-async def _image_provider_unavailable(_request: web.Request) -> web.Response:
-    return web.Response(status=503, text="no image provider in evaluation")
-
-
-async def _image_issuer_discovery(request: web.Request) -> web.Response:
-    # Discovery names this stand-in's own token endpoint: an unreachable
-    # discovery would make the lane fall back to the provider's real one.
-    return web.json_response(
-        {"token_endpoint": f"{request.scheme}://{request.host}/oauth2/token"})
-
-
 def _applications(
     case: Case, cfg: Any, bridge: BridgeStubs,
     model: Callable[..., Awaitable[web.StreamResponse]] | None,
@@ -250,27 +238,14 @@ def _applications(
                 raise ValueError("a world service serves one platform")
             served[service] = platforms[path]
 
-    def routes(platform: str, app: web.Application, *, fallback_handle: str | None = None,
-               recorded: bool = False) -> None:
+    def recorded(platform: str, app: web.Application) -> None:
         direct = getattr(cfg.platforms, platform).mode == "direct"
-        bridge.add_routes(platform, app, direct=direct, fallback_handle=fallback_handle,
-                          recorded=recorded)
+        bridge.add_routes(platform, app, direct=direct, recorded=True)
 
     apps = playback.applications(
-        before=lambda service, app: (routes(served[service], app, recorded=True)
+        before=lambda service, app: (recorded(served[service], app)
                                      if service in served else None))
-    for path, platform in platforms.items():
-        if path not in apps:
-            apps[path] = app = web.Application()
-            routes(platform, app, fallback_handle=situation.bridge_handle(platform))
-    # The deployment's image providers and their OAuth issuers answer `unavailable`
-    # unless the case world records them: a trial never spends production's
-    # image quota or rotates its logins.
-    unavailable = web.Application()
-    unavailable.router.add_get("/.well-known/openid-configuration", _image_issuer_discovery)
-    unavailable.router.add_route("*", "/{tail:.*}", _image_provider_unavailable)
-    for path in IMAGE_ENDPOINTS:
-        apps.setdefault(path, unavailable)
+    stub_services(cfg, bridge, apps, situation.LIVE_HANDLE_STANDINS)
     model_paths = ("llm.base_url", *(f"providers.{name}.base_url" for name in cfg.providers))
     if model is not None:
         llm = web.Application()
@@ -572,7 +547,8 @@ class Runner:
             seed_cursor = await _write_seed(case, subject, cut)
             with clock.held():
                 await self._index_restored(subject, custody)
-            driver = JourneyDriver(subject)
+            # A case of window stimuli is scheduled by `run_window` alone, like a backfill.
+            driver = JourneyDriver(subject, driven=all(s.window is not None for s in case.stimuli))
             bridge.wire_actions(driver.runtime, driver.semantic_now_ms, case.world.actions)
             facts = await _facts(case, subject, cut, policy)
             base_url, api_key, model = (

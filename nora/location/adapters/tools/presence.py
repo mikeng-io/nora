@@ -23,7 +23,8 @@ def _make_location_read(deps):
     location_trusted = deps.location_trusted
     metrics = deps.metrics
     presence_source = deps.presence_source
-    refresher = deps.refresher
+    # A replayed pass never asks the collector for a fresh reading: it reads the record.
+    refresher = None if deps.historical else deps.refresher
     room = deps.room
 
     async def location_read(person: str) -> dict:
@@ -63,8 +64,9 @@ def _make_location_read(deps):
                 location_trusted=location_trusted,
                 metrics=metrics,
                 content_checks=content_checks,
+                as_of=deps.historical,
             ).locate(
-                person,
+                person, now_ms=deps._now_ms(),
             )
             if str(out.get("status", "")) == "ok":
                 _record(metrics, "location_read", "ok", age_seconds=out.get("age_seconds"))

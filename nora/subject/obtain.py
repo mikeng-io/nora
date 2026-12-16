@@ -399,6 +399,9 @@ def _baseline(cfg: Config, workdir: Path) -> Config:
     # directories. Dreamer validates at startup to avoid silent failures later.
     cfg = _with(cfg, "doctrine.dir", _REPO_ROOT / "nora" / "doctrine")
     cfg = _with(cfg, "dreamer.dir", _REPO_ROOT / "nora" / "dreamer")
+    # A subject measures restored history: the retention sweep would tombstone it mid-run.
+    cfg = _with(cfg, "store.prune_enabled", False)
+    cfg = _with(cfg, "memory.retention.horizon_days", {})
     return cfg
 
 

@@ -80,11 +80,13 @@ def build_wake(
         revisions=debrief.revisions, clock=lambda: clock().astimezone(zone), model=model,
         lookups=WakeLookups(
             lookup_source, floor.shared_rooms, document_service if cfg.documents.enabled else None,
+            replaying=replaying,
         ),
         replaying=replaying,
     )
     room_slots = WakeRoomSlots(policy, slots)
-    retry = WakeDebriefRetry(debrief, debrief.store, room_slots, slots)
+    retry = WakeDebriefRetry(debrief, debrief.store, room_slots, slots,
+                             ceiling=clock if replaying else None)
     review_pass = None
     if review is not None:
         judge, judge_model = review

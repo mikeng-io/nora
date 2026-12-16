@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from nora.agent.egress import LeakGuard, scan_identifiers, scan_reply
 from nora.agent.security import looks_like_coordinate
-from nora.memory.app.act_scope import pass_exclusions
+from nora.memory.app.act_scope import pass_exclusions, resolve_graph_handle
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.app.lesson_review import LessonReview
 from nora.memory.domain.admission import (
@@ -184,8 +184,7 @@ class AdmissionService:
             not isinstance(proposal, CreateIntention) or data.delivery_mode != "choose_moment"
         ):
             return Refusal("invalid_field", "rooms"), ()
-        # IDs supplied by the model grant no additional reads.
-        readable = ids & shown
+        principals = (data.owner, data.owed_to) if isinstance(data, CreateIntention) else ()
         related: tuple[Stored, ...] = ()
         inputs = (data, *(fields(topic) for topic in topics))
         try:
@@ -195,9 +194,21 @@ class AdmissionService:
                                        if part.scope.origin_room is not None)),
                 identities=tuple(ref for part in inputs
                               for ref in (*part.scope.identities, *part.scope.excluded_identities)),
-                principals=(data.owner, data.owed_to) if isinstance(data, CreateIntention) else (),
+                principals=principals,
             )
+            # A short graph handle must never redirect an existing identity ID.
+            entities = {
+                ref: resolve_graph_handle(ref, allow_prefix=False)
+                for ref in principals if identities.get(ref) is None
+            }
+            readable = ids.union(entities.values()) & shown
             rows = await self._store.read(context.unit, frozenset(readable))
+            for ref, key in entities.items():
+                row = rows.get(key)
+                if (key in readable and row is not None and row.unit == context.unit
+                        and row.kind == "entity" and row.state == "admitted"
+                        and row.pointer_kind == "identity" and row.pointer_ref):
+                    identities[ref] = await self._identity.identity(row.pointer_ref)
             if context.occasion == "wake":
                 subject = (proposal.base if isinstance(proposal, (Revise, Retire))
                            else data.source if isinstance(data, AddEdge) else None)

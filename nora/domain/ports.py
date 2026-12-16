@@ -541,7 +541,7 @@ class RecordedOutcome:
 
 @runtime_checkable
 class ObservationStore(Protocol):
-    """Scoped platform observation history and folded object heads."""
+    """Scoped observation history and folded heads; `before_ms` keeps rows known by then."""
 
     async def append(
         self,
@@ -566,14 +566,14 @@ class ObservationStore(Protocol):
 
     async def heads(
         self, *, scope: SourceScope, kind: str | None = None,
-        limit: int = 100,
+        limit: int = 100, before_ms: int | None = None,
     ) -> list[ObservationHead]:
         """The objects with recorded state in this scope, bounded — the
         discovery read (a room's polls, its pin set)."""
         ...
 
     async def head_for_handle(
-        self, *, scope: SourceScope, handle: str,
+        self, *, scope: SourceScope, handle: str, before_ms: int | None = None,
     ) -> ObservationHead | None:
         """Resolve the exact scoped handle across the entire retained history,
         including objects outside the discovery page."""
@@ -581,7 +581,7 @@ class ObservationStore(Protocol):
 
     async def history(
         self, *, scope: SourceScope, kind: str, object_ref: str,
-        after_id: int = 0, limit: int = 1000,
+        after_id: int = 0, limit: int = 1000, before_ms: int | None = None,
     ) -> list[StoredObservation]:
         """The object's retained observations with `id > after_id`,
         ASCENDING — the replay input `rebuild_head`/`as_of` fold."""
@@ -589,10 +589,9 @@ class ObservationStore(Protocol):
 
     async def as_of(
         self, *, scope: SourceScope, kind: str, object_ref: str,
-        through_id: int, limit: int = 1000,
+        through_id: int | None, limit: int = 1000, before_ms: int | None = None,
     ) -> tuple[ObservationHead | None, bool]:
-        """Fold retained history through the requested observation. A head ending
-        earlier is partial."""
+        """Fold history through `through_id` (None: all of it); a head ending earlier is partial."""
         ...
 
     async def recent(
@@ -605,6 +604,7 @@ class ObservationStore(Protocol):
 
     async def by_ids(
         self, *, scope: SourceScope, ids: tuple[int, ...], limit: int = 200,
+        before_ms: int | None = None,
     ) -> list[StoredObservation]:
         """Resolve scoped IDs in ascending order. An empty account key spans
         accounts within the same platform, conversation and thread."""
