@@ -520,6 +520,9 @@ async def obtain(spec: SubjectSpec) -> Subject:
     # Semantic time is controlled; operational leases and deadlines advance.
     deps = await build_dependencies(
         cfg, clock=clock, operational_clock=wall_clock, eval_computer=environment.computer_endpoint,
+        # Only a case-owned clock bounds a called turn's history: a trial's saved database keeps
+        # later rows and stamps its writes with that clock. A frozen `now` reads an exact cut.
+        history_as_of=spec.semantic_clock,
         graph_read_timeout_seconds=spec.graph_read_timeout_seconds,
     )
     subject = None
