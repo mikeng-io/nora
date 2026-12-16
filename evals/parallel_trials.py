@@ -290,8 +290,8 @@ async def run_case(runner: Runner, case: Case, numbers: list[int]) -> list[Trial
         return [await _one(runner, case, number) for number in numbers]
 
     async def refused(exc: Exception, number: int) -> Trial:
+        # The preparation error belongs to this draw. Judge stops belong to the whole case.
         failed = copy(runner)
-        failed._judge_stops = {}
         failed._preparation_error = exc
         return await _one(failed, case, number)
 
