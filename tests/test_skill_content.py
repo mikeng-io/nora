@@ -289,29 +289,18 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
-def test_identitys_anchors_stay_in_step_with_the_skills_spec(store):
+def test_her_appearance_lives_only_in_the_image_skill(store):
     from nora.doctrine.loader import DoctrineStore
     from nora.obs.metrics import Metrics
 
-    identity_body = DoctrineStore(
-        ROOT / "nora" / "doctrine", canary="C", metrics=Metrics(),
-    ).get(applies_to="tag").doctrine_text
-    identity_section = identity_body[identity_body.index('name="identity"'):]
-    identity_section = identity_section[:identity_section.index("</section>")].lower()
-
+    doctrine = DoctrineStore(ROOT / "nora" / "doctrine", canary="C", metrics=Metrics())
     skill_look = _flat(_image_skill(store).instructions).lower()
     skill_look = skill_look.split("## what you look like", 1)[1]
-
     for anchor in ("bun", "clasp", "waistcoat"):
-        assert anchor in identity_section, (
-            f"identity.md no longer names {anchor!r} -- update this test's "
-            "anchor list to match, deliberately"
-        )
-        assert anchor in skill_look, (
-            f"identity.md names {anchor!r} but the skill's own appearance "
-            "section no longer does -- the spec moved and identity.md's "
-            "always-loaded sentence is now stale"
-        )
+        assert anchor in skill_look, f"the image skill's appearance section lost {anchor!r}"
+        for audience in ("tag", "heartbeat", "proactive"):
+            text = doctrine.get(applies_to=audience).doctrine_text.lower()
+            assert not re.search(rf"\b{anchor}\b", text), f"{audience} doctrine names {anchor!r}"
 
 
 def test_the_image_skill_has_one_section_per_configured_model(example_config):
@@ -333,7 +322,7 @@ def test_the_image_skill_is_not_in_the_assembled_doctrine():
         text = store.get(applies_to=audience).doctrine_text
         assert "Eight anchors" not in text
         assert "[image 535e4da5" not in text
-        assert "mascot" in text.lower()
+        assert "mascot" not in text.lower()
     assert not (ROOT / "nora" / "doctrine" / "appearance.md").exists()
 
 
@@ -346,10 +335,10 @@ def self_account() -> str:
         ROOT / "nora" / "doctrine", canary="C", metrics=Metrics(),
     ).get(applies_to="tag")
     bodies = {s.name: s.body for s in doctrine.sections}
-    missing = {"identity", "belonging", "room-constraints"} - set(bodies)
+    missing = {"identity", "voice", "room-constraints"} - set(bodies)
     if missing:
         raise AssertionError(f"{sorted(missing)} must ship and must apply to the tag path")
-    return "\n".join(bodies[n] for n in ("identity", "belonging", "room-constraints"))
+    return "\n".join(bodies[n] for n in ("identity", "voice", "room-constraints"))
 
 
 def _portal_routes() -> tuple[str, ...]:
@@ -500,15 +489,15 @@ def test_the_portal_serves_the_self_account_as_doctrine_only(self_account):
 
     assert {t["name"] for t in build_tools_payload()} == set(ToolRegistry().tool_names())
 
+    # Her place among people lives in voice, beside who she is in identity.
     halves = [s.body.strip() for s in store.get(applies_to="tag").sections
-              if s.name in ("identity", "belonging")]
+              if s.name in ("identity", "voice")]
     assert len(halves) == 2
     assert all(_flat(h) in _flat(self_account) for h in halves)
+    skills = {s["instructions"] for s in asyncio.run(build_skills_payload(skills_dir=SKILLS_DIR))}
     for half in halves:
         assert half in in_her_prompt
-    skills = asyncio.run(build_skills_payload(skills_dir=SKILLS_DIR))
-    for half in halves:
-        assert half not in {s["instructions"] for s in skills}
+        assert not any(_flat(half) in _flat(skill) for skill in skills)
 
 
 def test_portal_access_resolves_the_callers_own_roster_entry():
