@@ -144,9 +144,10 @@ async def test_a_malformed_operation_leaves_its_valid_sibling_admitted(engine):
     assert set(await _rows(engine, INTENTION)) == {admitted["id"]}
 
 
-async def test_commit_resolves_the_destination_and_event_rooms_before_storage(engine):
+@pytest.mark.parametrize("platform", ["signal", "Signal"])
+async def test_commit_resolves_the_destination_and_event_rooms_before_storage(engine, platform):
     room = room_handle("signal:room-1")
-    event = {"identity_id": PERSON.person_id, "platform": "signal", "room": room}
+    event = {"identity_id": PERSON.person_id, "platform": platform, "room": room}
     graph_id = await _opened(
         _tool(engine), rooms=[room], delivery="choose_moment",
         condition={"form": "identity_event", "value": event},
@@ -156,11 +157,13 @@ async def test_commit_resolves_the_destination_and_event_rooms_before_storage(en
     row = (await _rows(engine, INTENTION))[graph_id]
     assert row["origin_room"] == "signal:room-1"
     assert row["done_when"]["room"] == row["trigger"]["value"]["room"] == "room-1"
+    assert row["done_when"]["platform"] == row["trigger"]["value"]["platform"] == "signal"
 
 
-async def test_other_unit_and_missing_event_references_are_equally_unavailable(engine):
-    for key in ("signal:room-2", "signal:missing"):
-        event = {"identity_id": PERSON.person_id, "platform": "signal", "room": room_handle(key)}
+async def test_other_unit_missing_and_mismatched_event_rooms_are_equally_unavailable(engine):
+    for key, platform in (("signal:room-2", "Signal"), ("signal:missing", "signal"),
+                          ("signal:room-1", "Discord")):
+        event = {"identity_id": PERSON.person_id, "platform": platform, "room": room_handle(key)}
         with _pass("item-1"):
             result = await _tool(engine)([_open(condition={"form": "identity_event",
                                                            "value": event})])

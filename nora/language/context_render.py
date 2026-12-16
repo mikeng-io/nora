@@ -25,7 +25,7 @@ from nora.domain.self_presence import platform_name
 
 def transcript_legend(rows: Sequence[TranscriptRow], *, window: bool = False) -> str:
     fields = ["rm = room", "m = message", "n = number for replies", "at = time",
-              "s = sender ID", "r = record to cite", "to = reply to number", "d = delivery"]
+              "s = sender ID", "cite = record ID", "to = reply to number", "d = delivery"]
     if any(row.edit for row in rows):
         fields.extend(("e = edited at", "after = last message number before edit",
                        "was = original text"))
@@ -168,7 +168,7 @@ def transcript_rows(
                 else None
             ),
             extra=lambda x: (
-                ("r", x.item),
+                ("cite", x.item),
                 (
                     "d",
                     (

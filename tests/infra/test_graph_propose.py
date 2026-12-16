@@ -78,10 +78,30 @@ async def test_propose_reads_the_new_claim_and_its_topic_depth_one(scenario):
         assert {entity["id"], claim["id"]} <= pass_shown()
 
 
-async def test_graph_propose_refuses_a_real_citation_the_pass_did_not_see(scenario):
+async def test_wake_can_cite_and_read_the_bracketed_handle_on_a_rendered_row(scenario):
+    from tests.infra.test_graph_read_tools import specs
+
+    key = "item:" + "24c9" * 16
+    await scenario.item(key)
+    read = specs(scenario)["graph_read"]
+    with wake_scope():
+        result = await read(key)
+        handle = result["rows"].split()[0]
+        assert handle == "[24c]"
+        answer = await propose(scenario, [claim_payload(citations=[handle])])
+        assert answer["status"] == "ok", answer
+        assert (await read(handle, depth=0))["keys"] == [["item", "24c"]]
+    async with scenario.engine.connect() as conn:
+        assert await conn.scalar(sa.select(EDGE.c.dst_id).where(
+            EDGE.c.src_id == answer["operations"][0]["id"], EDGE.c.type == "cites",
+        )) == key
+
+
+@pytest.mark.parametrize("citation", ["observed-source", "[observed-source]"])
+async def test_graph_propose_refuses_a_real_citation_the_pass_did_not_see(scenario, citation):
     await scenario.item("observed-source")
     with wake_scope():
-        result = await propose(scenario, [claim_payload()])
+        result = await propose(scenario, [claim_payload(citations=[citation])])
     [refused] = result["operations"]
     assert (refused["status"], refused.get("reason")) == ("refused", "citation_not_shown")
 
@@ -507,7 +527,7 @@ async def test_wake_commit_explains_rests_on_and_refuses_item_target(scenario):
         )])
         admitted = await _call(tools["graph_commit"], operations=[opening(
             content="Follow up on the proposed claim.",
-            rests_on=[claim_handle], citations=["observed-source"],
+            rests_on=[f"[{claim_handle}]"], citations=["observed-source"],
         )])
     assert refused["status"] == "refused", refused
     refusal = refused["operations"][0]

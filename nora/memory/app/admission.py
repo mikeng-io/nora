@@ -271,10 +271,14 @@ class AdmissionService:
         key = value.get("room")
         if not isinstance(key, str) or not key.startswith("room:"):
             return value
-        room = await self._identity.room(key, unit, platform=value.get("platform"))
+        platform = value.get("platform")
+        if not isinstance(platform, str):
+            return None
+        room = await self._identity.room(key, unit, platform=platform.casefold())
         if room is None:
             return None
-        return {**value, "room": room.id.partition(":")[2]}
+        network, _, conversation = room.id.partition(":")
+        return {**value, "platform": network, "room": conversation}
 
     async def _choose(
         self, proposal: Proposal, context: PassContext, shown: set[str],

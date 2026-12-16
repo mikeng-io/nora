@@ -262,7 +262,8 @@ BLOCK_TYPES: dict[str, BlockType] = {
     _t("clock", "", store="clock"),
     _t("what_you_can_read", "Shared room history excludes messages from private conversations.",
        store="reads"),
-    _t("changes", "New messages are counted here and shown in the transcript.", store="agenda"),
+    _t("changes", "Use the ID inside brackets for records and the cite value for messages "
+       "shown in the transcript.", store="agenda"),
     # Share one location description across proactive and tagged turns, independent of the
     # reader's tools.
     _t("computer",

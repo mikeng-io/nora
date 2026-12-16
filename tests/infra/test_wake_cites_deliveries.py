@@ -52,7 +52,7 @@ async def test_a_wake_cites_her_delivered_sends_and_only_those_it_shows(scenario
 
     prompt = _prompt_blocks(model)
     items = {
-        line.text: line.get("r") for line in prompt.findall("transcript/rm/m")
+        line.text: line.get("cite") for line in prompt.findall("transcript/rm/m")
     }
     assert items == {
         "Please tell the other room the venue moved.": "relay-ask",

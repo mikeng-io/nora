@@ -3,6 +3,7 @@
 # ruff: noqa: F811 - pytest resolves imported fixtures by name.
 
 import json
+import re
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import timedelta
@@ -251,7 +252,9 @@ async def test_reflection_delivers_whole_rows_and_only_those_rows_are_citable(sc
         (delivered, *_) = sorted(shown.intersection(items))
         omitted = next(item for item in items if item not in shown)
         if verb == "graph_read":
-            assert f"{omitted.rsplit(':', 1)[1][0]} (read-only)" in result["rows"]
+            marked = re.findall(r"(\[[^\]]+\]) \(read-only\)", result["rows"])
+            read_only = {resolve_graph_handle(h, allow_prefix=False) for h in marked}
+            assert read_only == set(items) - shown
         guard = LeakGuard(Doctrine((), "", "", "fixture-sha", "", 0), "fixture-canary")
         service = wire.admission(
             scenario.engine, scenario.persons, scenario.policy, guard,

@@ -182,6 +182,8 @@ def _handle_token(key: str) -> str:
 def resolve_graph_handle(value: str, *, allow_prefix: bool = True) -> str:
     active = _active_pass.get()
     key = value.removeprefix("graph:")
+    if key.startswith("[") and key.endswith("]"):
+        key = key[1:-1]
     if active is not None:
         for graph_id, handle in active.handles.items():
             if handle == key:

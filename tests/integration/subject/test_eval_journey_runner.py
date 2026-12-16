@@ -193,7 +193,7 @@ def _wake_observations(prompt):
     return {
         value: handle
         for handle, value in re.findall(
-            r'<m [^>]* r="([^"]+)"[^>]*>(.*?)</m>', transcript, re.S,
+            r'<m [^>]* cite="([^"]+)"[^>]*>(.*?)</m>', transcript, re.S,
         )
     }
 

@@ -269,7 +269,7 @@ def _aggregate(row: RetrievedRow, now: datetime) -> str:
 
 def _relation(source: str, verb: str, target: str) -> str:
     label = {"about": "is about", "closed_by": "was closed by"}.get(verb, verb.replace("_", " "))
-    return f"[{source}] {label} [{target}]"
+    return f"{source} {label} {target}"
 
 
 def _edge(row: RetrievedRow, handles: Mapping[str, str]) -> str:
@@ -300,7 +300,7 @@ def _line(
 ) -> str:
     handle = handles[row.graph_id]
     if row.unavailable:
-        return f"[{handle}] Unavailable ({row.unavailable.replace('_', ' ')})."
+        return f"{handle} Unavailable ({row.unavailable.replace('_', ' ')})."
     if row.kind == "intention":
         main = _intention(row, now, row.graph_id in due)
     elif row.kind == "edge":
@@ -336,7 +336,7 @@ def _line(
         parts.append(_relation(handles[edge.source], edge.type, handles[edge.target]))
     if citations:
         parts.append("Cites " + ", ".join(
-            f"[{handles[key]}]" + (" (deleted source)" if deleted else "")
+            handles[key] + (" (deleted source)" if deleted else "")
             for key, deleted in sorted(citations.items())
         ))
     for ref in sorted(row.references, key=lambda r: (r.label, r.graph_id or "")):
@@ -350,14 +350,14 @@ def _line(
             if value and not may_disclose(ref.exposure, room.location):
                 for fragment in (*text_fragments(ref.content), value):
                     remember_internal(mask_coordinates(fragment))
-            reference = f"{label} [{handles[ref.graph_id]}]"
+            reference = f"{label} {handles[ref.graph_id]}"
             if value or ref.label == "intention":
                 reference += f" ({value or 'content unknown'})"
             parts.append(reference)
     if internal:
         for fragment in (*text_fragments(row.content), render_graph_content(row.content), main):
             remember_internal(mask_coordinates(fragment))
-    line = f"[{handle}] {_sentences(parts)}"
+    line = f"{handle} {_sentences(parts)}"
     return mask_coordinates(_GRAPH_ID.sub(lambda match: handles.get(match[0], "[reference]"), line))
 
 
@@ -381,12 +381,12 @@ def render_graph_rows(
     handles: Mapping[str, str] | None = None, citable: Set[str] | None = None,
 ) -> str:
     """Render the rows selected for the reading room, in the reader's time zone."""
-    labels = row_handles(rows) if handles is None else handles
-    if citable is not None:
-        labels = {
-            key: handle if key in citable else f"{handle} (read-only)"
-            for key, handle in labels.items()
-        }
+    if handles is None:
+        handles = row_handles(rows)
+    labels = {
+        key: f"[{handle}]" + (" (read-only)" if citable is not None and key not in citable else "")
+        for key, handle in handles.items()
+    }
     rendered = "\n".join(
         escape(one_line(render_file_links(_line(row, now, reading_room, dm_rooms, due, labels))))
         for row in rows

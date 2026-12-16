@@ -206,14 +206,16 @@ async def test_a_wake_shows_each_claimed_message_once(scenario):
         " Your delivered messages also carry one."
     )
     transcript = _block(model.prompt(), "transcript")
-    assert transcript.count(' r="') == 2
-    assert dict(re.findall(r'<m [^>]*r="([^"]+)"[^>]*>([^<]+)</m>',
+    assert "cite = record ID" in transcript
+    assert "n = number for replies" in transcript
+    assert transcript.count(' cite="') == 2
+    assert dict(re.findall(r'<m [^>]* cite="([^"]+)"[^>]*>([^<]+)</m>',
                            transcript)) == {
         "12a": "I reserved Cedar Hall.", "b": "The doors open at six.",
     }
     for text in ("We still need a venue.", "Thanks for booking.", "I will bring the projector."):
         assert any(
-            text in line and ' r="' not in line
+            text in line and ' cite="' not in line
             for line in transcript.splitlines()[1:]
         )
     assert 'source_id="' not in transcript
@@ -304,9 +306,9 @@ async def test_a_claim_the_transcript_cannot_show_stays_in_the_agenda(scenario, 
     assert handle is not None and target.rsplit(":", 1)[-1].startswith(handle[1])
     assert "The transcript has 1 new message" in agenda
     transcript = _block(model.prompt(), "transcript")
-    assert f'r="{guide}"' in transcript
+    assert f'cite="{guide}"' in transcript
     if target != guide:
-        assert f'r="{handle[1]}"' not in transcript
+        assert f'cite="{handle[1]}"' not in transcript
     if kind.startswith("screened"):
         assert 'withheld="1"' in transcript
         assert "fixture-secret" not in transcript
@@ -419,7 +421,7 @@ async def test_a_unit_wake_shows_each_room_once(scenario):
     assert [line.text for line in transcript] == [
         "Earlier second room.", "New second room.", "Earlier first room.", "New first room.",
     ]
-    assert [line.get("r") for line in transcript if line.get("r")] == [
+    assert [line.get("cite") for line in transcript if line.get("cite")] == [
         "second-new", "first-new",
     ]
     [post] = prompt.findall("changes/item")
@@ -499,7 +501,7 @@ async def test_an_unreadable_room_does_not_hide_the_others(scenario):
     assert await wake.run(claim(*stimuli)) == WakeClosed()
     prompt = _prompt_blocks(model)
     lines = prompt.findall("transcript/rm/m")
-    cited = [line.get("r") for line in lines if line.get("r")]
+    cited = [line.get("cite") for line in lines if line.get("cite")]
     assert cited == ["first-new"]
     groups = prompt.findall("transcript/rm")
     assert [room.get("status") for room in groups] == [None, "unavailable"]

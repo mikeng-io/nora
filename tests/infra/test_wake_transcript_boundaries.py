@@ -34,7 +34,7 @@ async def test_a_unit_transcript_survives_a_limited_roster(scenario, degraded):
     members = prompt.find(f"members/rm[@id='{reference}']")
     assert members is not None and members.get("status") == "unavailable"
     other = prompt.find(f"transcript/rm[@id='{reference}']")
-    claimed = other.find("m[@r='second-new']")
+    claimed = other.find("m[@cite='second-new']")
     assert claimed is not None and claimed.text == "New second room."
     assert "Earlier second room." in [line.text for line in other.findall("m")]
     assert prompt.find("transcript/rm[@status]") is None
