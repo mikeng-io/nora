@@ -1,5 +1,6 @@
 """Stored Record and Rollup registration on generated Postgres data."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 
@@ -228,6 +229,35 @@ async def test_parallel_workers_register_every_probe_once_and_count_unscoped_onc
     assert sorted(at for at, _ in rows) == list(range(1, 26))
     assert all(graph_id is not None for _, graph_id in rows)
     assert registry == 25
+
+
+async def test_a_failed_worker_still_gets_the_sweep_before_its_error_is_raised(engine):
+    await _probes(engine, 10)
+    scope = _rollup_registration().scope
+    placed = scope.health_units
+    calls = 0
+
+    class WorkerFailed(Exception):
+        pass
+
+    async def first_page_fails(source, circle):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            # The other workers take their pages while this one is still locked.
+            await asyncio.sleep(0.5)
+            raise WorkerFailed
+        return await placed(source, circle)
+
+    scope.health_units = first_page_fails
+    with pytest.raises(WorkerFailed):
+        await RegisterStoredRows(SqlStoredRows(engine, scope), batch_size=2, workers=3).run()
+    await asyncio.sleep(1)
+    async with engine.connect() as conn:
+        left = await conn.scalar(sa.select(sa.func.count()).select_from(SOURCE_HEALTH).where(
+            SOURCE_HEALTH.c.graph_id.is_(None),
+        ))
+    assert left == 0
 
 
 async def test_a_page_held_elsewhere_is_left_to_the_plain_pass(engine):

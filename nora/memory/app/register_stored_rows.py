@@ -41,13 +41,17 @@ class RegisterStoredRows:
     async def _register(self, name: str) -> TableRegistration:
         if name not in _INDEPENDENT or self._workers == 1:
             return await self._store.register_table(name, batch_size=self._batch_size)
-        shared = await asyncio.gather(*(
+        settled = await asyncio.gather(*(
             self._store.register_table(name, batch_size=self._batch_size, skip_locked=True)
             for _ in range(self._workers)
-        ))
-        # A worker skips pages another holds; one plain pass then takes whatever a failed
-        # worker released, and counts the rows that stay unscoped exactly once.
+        ), return_exceptions=True)
+        # A page a failed worker rolled back is behind every cursor: the plain pass takes it once
+        # all settle and counts unscoped rows once. The failure is raised after it; batches that
+        # worker committed stay registered.
         sweep = await self._store.register_table(name, batch_size=self._batch_size)
+        if failed := next((r for r in settled if isinstance(r, BaseException)), None):
+            raise failed
+        shared = [r for r in settled if isinstance(r, TableRegistration)]
         return TableRegistration(
             sum(r.registered for r in shared) + sweep.registered, sweep.unscoped,
             sum(r.covered for r in shared) + sweep.covered,
