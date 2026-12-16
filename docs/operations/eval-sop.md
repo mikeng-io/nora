@@ -56,6 +56,23 @@ selected cases can establish.
 - Check host load, the eval lock and the availability of the clone and
   dependencies before reserving the run window.
 
+If a host wrapper loads credentials and changes directories, capture the
+selected checkout and full commit **before** calling it. Run the checkout
+guard inside the wrapper for plan, approval and run so even the relative
+Python executable comes from the selected checkout.
+
+```bash
+checkout=$(git rev-parse --show-toplevel) || exit 1
+subject_sha=$(git -C "$checkout" rev-parse HEAD) || exit 1
+run_eval() {
+  "$ENV_LOADER" "$checkout/scripts/eval_checkout.sh" "$checkout" "$subject_sha" \
+    .venv/bin/python -m evals "$@"
+}
+```
+
+Check that the plan's `subject_sha` matches the captured commit before
+approving its digest. Check the same field in the final receipt.
+
 An older source gets one migrated copy per source host, port and database,
 source-cut JSON with its watermark, code SHA and migration head. A retained
 copy is named `nora_e6_head_<src12>_<digest24>`. `templates list` includes it
