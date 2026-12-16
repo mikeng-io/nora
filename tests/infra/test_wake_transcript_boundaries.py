@@ -49,9 +49,11 @@ async def test_a_unit_transcript_withholds_restricted_rows(scenario, restriction
     await _stored_message(scenario, "keep-new", "Claimed fixture context.")
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(observation("keep-new"))) == WakeClosed()
-    assert [line.text for line in _prompt_blocks(model).findall("transcript/room/m")] == [
+    transcript = _prompt_blocks(model).find("transcript")
+    assert [line.text for line in transcript.findall("room/m")] == [
         "Earlier fixture context.", "Claimed fixture context.",
     ]
+    assert "Restricted fixture context." not in [line.text for line in transcript.iter("m")]
 
 
 async def test_a_unit_wake_has_no_synthetic_room_profile(scenario):
@@ -59,5 +61,6 @@ async def test_a_unit_wake_has_no_synthetic_room_profile(scenario):
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(observation("profile-trigger"))) == WakeClosed()
     profiles = _prompt_blocks(model).findall(".//profile")
-    assert "nora" in {profile.get("of") for profile in profiles}
-    assert all(profile.get("of") for profile in profiles)
+    named = [profile.get("of") for profile in profiles]
+    assert ("nora:nora", "you") in {(p.get("of"), p.get("kind")) for p in profiles}
+    assert all(named) and len(named) == len(set(named))
