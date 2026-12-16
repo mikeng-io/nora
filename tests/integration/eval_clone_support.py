@@ -22,7 +22,7 @@ ROOM = ("signal", "generated-room")
 async def seed_legacy_hidden_message(
     database_url: str, message_id: int, *, attachment: str | None = None,
 ) -> None:
-    command.upgrade(alembic_config(database_url), "0165_graph_registration")
+    command.upgrade(alembic_config(database_url), "0164_resource_registry")
     engine = create_sql_engine(database_url)
     try:
         async with engine.begin() as conn:

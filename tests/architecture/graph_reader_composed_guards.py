@@ -1,6 +1,7 @@
 """Exact shared-guard compositions outside the single-statement SQL scan."""
 
 import ast
+import hashlib
 import json
 from collections import Counter
 from collections.abc import Callable
@@ -8,6 +9,7 @@ from functools import cache
 from importlib.util import resolve_name
 from pathlib import Path
 
+from tests.architecture.graph_preparation_reads import CUTOVER_SQL
 from tests.architecture.graph_reader_scan import (
     Site,
     _fingerprint,
@@ -50,8 +52,8 @@ _PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")
 _COMPOSITIONS = (
     (
         {SOURCE_WATERMARK},
-        _nodes(_SOURCE_CUT, source_snapshot="d120786a8dba8c2a3237",
-               _VISIBLE="d3e9c00acef47f2c5c61", _BEFORE_OVERLAY="c8b3a4e001d3add9a199",
+        _nodes(_SOURCE_CUT, source_snapshot="0b52fb6b55b885db0e03",
+               _VISIBLE="d3e9c00acef47f2c5c61",
                _BEFORE_GRAPH_FORGET="423466ec52c3cff351b8"),
     ),
     (
@@ -79,9 +81,7 @@ _COMPOSITIONS = (
                _media_projection="a3afd6a24cd592fa955c",
                projected_graph_search_rows="e0e9025e9cf5ffc49093")
         | _nodes("nora.memory.adapters.query_engine_rows", media_reading="ed810a3fdb5d400e33b5",
-                 _held_media="836295e15c7e8e527840")
-        | _nodes("nora.infra.sql.migrations.versions.0188_graph_search_scope",
-                 _projection="a56819cb25a8b64c8317"),
+                 _held_media="836295e15c7e8e527840"),
     ),
     (
         _sites(_EFFECTS, ("journey_receipts", "4bf04d400d25bf6a4a1c"),
@@ -181,6 +181,12 @@ def node_fingerprint(module: str, symbol: str, load: Callable[[str], str | None]
 
 
 def composed_guard_sites(load: Callable[[str], str | None]) -> set[Site]:
+    # The former projection builder now lives in the SQL companion.
+    projection = CUTOVER_SQL.read_text().split("-- Synchronize graph search scope", 1)[1]
+    projection = projection.split("-- Index search scope", 1)[0]
+    assert hashlib.sha256(projection.encode()).hexdigest() == (
+        "9775e140bf5e65c7d2d2ee081caa2c0d79d8da3d7485f6cc40c8d99c255c0c46"
+    )
     proven = set()
     for sites, proof in _COMPOSITIONS:
         if all(node_fingerprint(*name.split(":"), load) == expected

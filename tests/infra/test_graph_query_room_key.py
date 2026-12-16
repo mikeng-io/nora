@@ -1,18 +1,14 @@
-"""The stored search room follows the backing row across both upgrade paths."""
+"""The stored search room follows the backing row after graph preparation."""
 
 import asyncio
 
 import pytest
 import sqlalchemy as sa
-from alembic import command
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
-from nora.infra.sql import registry_routes
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations import search_room_key
 from nora.infra.sql.migrations_runner import (
-    alembic_config,
     prepare_graph_query_schema,
     run_migrations,
 )
@@ -24,12 +20,7 @@ from tests.infra.test_retrieval_scope import AT, READ
 from tests.infra.test_retrieval_scope import scenario as scenario
 
 
-@pytest.mark.parametrize("revision", [
-    "0184_presence_fix_unit", "0204_search_lexical_room_ready", "0206_search_room_key_ready",
-    "0207_search_lexical_time",
-])
-async def test_search_room_key_converges_across_upgrade_paths(pg_url, revision, monkeypatch):
-    await asyncio.to_thread(command.downgrade, alembic_config(pg_url), revision)
+async def test_search_room_key_and_vectors_survive_preparation(pg_url):
     db = create_sql_engine(pg_url)
     try:
         async with db.begin() as conn:
@@ -44,49 +35,10 @@ async def test_search_room_key_converges_across_upgrade_paths(pg_url, revision, 
                        embedding_model = 'fixture'
                 WHERE graph_id LIKE '%:concurrent:1'
             """)
-        before_planes = revision == "0184_presence_fix_unit"
-
-        activated = revision.startswith(("0206", "0207"))
-
-        async def check_preparation_is_unvalidated(engine):
-            # The backfill never validates the key; a start past activation stays validated.
-            async with engine.connect() as conn:
-                assert await conn.scalar(ROOM_KEY_READY) == activated
-
-        if before_planes:
-            fill = registry_routes.backfill_search_planes
-
-            async def fill_with_writer(engine):
-                async with engine.begin() as conn:
-                    await _compatible_insert(conn, 4)
-                    assert await conn.scalar(sa.text("""
-                        SELECT lineage_room FROM graph_search WHERE graph_id LIKE '%:concurrent:4'
-                    """)) == ""
-                changed = await fill(engine)
-                await check_preparation_is_unvalidated(engine)
-                return changed
-
-            monkeypatch.setattr(registry_routes, "backfill_search_planes", fill_with_writer)
-        else:
-            forward_fill = search_room_key.backfill_room_key
-
-            async def fill_with_embedding_writer(engine):
-                async with engine.begin() as conn:
-                    assert await conn.scalar(sa.text("""
-                        UPDATE graph_search SET embed_attempts = embed_attempts + 1
-                        WHERE graph_id LIKE '%:concurrent:1' RETURNING lineage_room
-                    """)) == "signal:prior"
-                await forward_fill(engine)
-                await check_preparation_is_unvalidated(engine)
-
-            monkeypatch.setattr(
-                search_room_key, "backfill_room_key", fill_with_embedding_writer,
-            )
         await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
         async with db.connect() as conn:
-            # Media preparation advances through the room-key validation revision.
             assert await conn.scalar(ROOM_KEY_READY)
-            expected = [("", False)] * (2 if before_planes else 1) + [("signal:prior", True)]
+            expected = [("", False), ("signal:prior", True)]
             assert (await conn.execute(sa.text("""
                 SELECT lineage_room, embedding IS NOT NULL FROM graph_search ORDER BY lineage_room
             """))).all() == expected
