@@ -43,10 +43,10 @@ _FIELDS = {
     "trial.saved_database": ("database", "revision"),
     "trial.cut": ("template", "status", "phase", "future_rows", "fk_orphans", "unreverted_updates"),
     "call_started": ("call_id", "cancelled"),
-    "call_finished": ("call_id", "retry", "cancelled", "error_type"),
+    "call_finished": ("call_id", "retry", "cancelled", "error_type", "cancel_cause"),
     "call_cancelled": ("reason",),
-    "transport_finished": ("model_role", "status", "latency_ns", "error_type",
-                           "reasoning_availability"),
+    "transport_finished": ("model_role", "status", "latency_ns", "error_type", "retry",
+                           "cancelled", "reasoning_availability"),
     "graph.check": ("stimulus_id", "index", "predicate", "verdict", "failed_predicate",
                     "rows", "rows_omitted"),
     "trial_judge_result": ("index", "stimulus_id", "rubric", "verdict", "reasoning",
@@ -134,9 +134,13 @@ def _model_request(event: Row, history: dict[str, list[Row]], *, full: bool) -> 
             else:
                 entries.append({"type": part.get("type"), "bytes": len(_json(part).encode())})
         entry = {"role": role, "parts": entries}
-        for key in ("tool_calls", "tool_call_id"):
-            if key in message:
-                entry[key] = message[key]
+        if calls := message.get("tool_calls"):
+            entry["tool_calls"] = calls if full else [
+                {"id": call.get("id"), "name": (call.get("function") or {}).get("name")}
+                for call in calls
+            ]
+        if "tool_call_id" in message:
+            entry["tool_call_id"] = message["tool_call_id"]
         messages.append(entry)
     out: Row = {"model": request.get("model"), "messages": messages}
     if invocation:
@@ -151,7 +155,7 @@ def _model_request(event: Row, history: dict[str, list[Row]], *, full: bool) -> 
 def _tool(event: Row, *, full: bool) -> Row:
     tool = event.get("tool") or {}
     out: Row = {"name": tool.get("name"), "id": tool.get("toolUseId")}
-    if event["kind"] == "tool_started" or tool.get("name") == "message_send":
+    if event["kind"] == "tool_started" or (full and tool.get("name") == "message_send"):
         out["arguments"] = tool.get("input")
     if event["kind"] == "tool_finished":
         result = event.get("result") or {}
@@ -169,14 +173,26 @@ def _log_key(row: Row) -> tuple[str, str, str]:
     return row["logger"], row["level"], message
 
 
+def _call_has_signal(row: Row) -> bool:
+    return (any(row.get(key) for key in ("error_type", "retry", "cancelled", "cancel_cause"))
+            or row.get("status") not in (None, 200))
+
+
 def _timeline(events: list[Row], *, full: bool) -> list[Row]:
     chunks = Counter(row.get("transport_attempt_id") for row in events
                      if row["kind"] == "transport_response")
     result = []
     history: dict[str, list[Row]] = {}
+    requests: dict[str, Row] = {}
     log_samples: dict[tuple[str, str, str], Row] = {}
     for row in events:
         kind = row["kind"]
+        if (not full and kind in {"call_started", "call_finished", "transport_finished"}
+                and not _call_has_signal(row)):
+            attempt = row.get("transport_attempt_id")
+            if kind == "transport_finished" and attempt in requests:
+                requests[attempt]["wire"] = {"ns": row.get("latency_ns"), "chunks": chunks[attempt]}
+            continue
         if kind == "log" and row.get("level") not in {"WARNING", "ERROR", "CRITICAL"}:
             continue
         if kind == "span_finished" and row.get("status") not in {"StatusCode.ERROR", "ERROR"}:
@@ -210,7 +226,10 @@ def _timeline(events: list[Row], *, full: bool) -> list[Row]:
                     sample["last_ref"] = row["ref"]
                 continue
         if kind == "nora.model.request":
-            entry["transport_attempt_id"] = row.get("attributes", {}).get("transport_attempt_id")
+            attempt = row.get("attributes", {}).get("transport_attempt_id")
+            entry["transport_attempt_id"] = attempt
+            if attempt and not full:
+                requests[attempt] = entry
         result.append(entry)
     return result
 

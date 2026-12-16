@@ -34,7 +34,8 @@ def digest_run(tmp_path):
                *({"kind": "transport_response", "transport_attempt_id": "a",
                   "response": {"choices": [{"delta": {"content": "generated fragment"}}]}}
                  for _ in range(11_000)),
-               {"kind": "transport_finished", "transport_attempt_id": "a"},
+               {"kind": "transport_finished", "transport_attempt_id": "a",
+                "status": 200, "latency_ns": 4000},
                {"kind": "tool_started", "tool": {
                    "name": "message_send", "input": {"text": "generated send"},
                }},
@@ -69,7 +70,7 @@ def test_digest_collapses_streams_and_preserves_measured_failures(digest_run, mo
     assert [row["behavior"] for row in trials] == ["PASS", "FAIL", "FAIL"]
     passed, graph, judged = [{row["kind"]: row for row in trial["timeline"]} for trial in trials]
     assert passed["trial.checkpoint"]["name"] == "generated-cut"
-    assert passed["transport_finished"]["response_chunks"] == 11_000
+    assert passed["nora.model.request"]["wire"] == {"ns": 4000, "chunks": 11_000}
     assert passed["nora.model.request"]["messages"][0]["parts"][0]["blocks"] == [
         {"name": "agenda", "bytes": 31}, {"name": "profiles", "bytes": 11},
     ]
@@ -102,7 +103,9 @@ def _investigation():
     }
 
 
-@pytest.mark.parametrize(("event_id", "code"), [("e3", 0), ("e11012", 1), ("e99999", 1)])
+@pytest.mark.parametrize(("event_id", "code"), [
+    ("e3", 0), ("e11005", 0), ("e11012", 1), ("e99999", 1),
+])
 def test_check_binds_citations_to_the_cited_trial(digest_run, monkeypatch, event_id, code):
     investigation = digest_run / "investigation.json"
     data = _investigation()
@@ -234,13 +237,15 @@ def test_digest_follows_replaced_history_and_keeps_full_requests():
     assert other["messages"] == first["messages"]
     assert second["message_offset"] == 1
     assert [item["role"] for item in second["messages"]] == ["assistant", "tool"]
-    assert second["messages"][0]["tool_calls"] == tool_calls
+    assert second["messages"][0]["tool_calls"] == [{"id": "lookup", "name": "lookup"}]
     assert second["messages"][1]["tool_call_id"] == "lookup"
     assert replaced["message_offset"] == 2
     assert [item["role"] for item in replaced["messages"]] == ["tool"]
     assert shortened["message_offset"] == 1
     assert shortened["messages"] == []
-    assert _timeline(events, full=True)[2]["body"]["messages"] == [context, assistant, result]
+    full = _timeline(events, full=True)[2]
+    assert full["body"]["messages"] == [context, assistant, result]
+    assert full["messages"][1]["tool_calls"] == tool_calls
 
 
 def test_digest_keeps_failure_signals_with_source_events():
@@ -357,3 +362,40 @@ def test_digest_collapses_only_matching_trial_logs_and_keeps_raw_citations(
     investigation.write_text(json.dumps(data), encoding="utf-8")
     monkeypatch.setattr("sys.argv", ["digest", str(digest_run), "--check", str(investigation)])
     assert main() == 0
+
+
+def test_compact_call_rows_keep_signals_and_join_success_by_physical_attempt():
+    one = _request("invocation", [])
+    one["attributes"]["transport_attempt_id"] = "one"
+    two = _request("invocation", [])
+    two["attributes"]["transport_attempt_id"] = "two"
+    events = _references([
+        {"kind": "call_started", "cancelled": False},
+        one,
+        two,
+        {"kind": "transport_response", "transport_attempt_id": "two"},
+        {"kind": "transport_response", "transport_attempt_id": "two"},
+        {"kind": "transport_finished", "transport_attempt_id": "two",
+         "status": 200, "latency_ns": 80},
+        {"kind": "transport_finished", "transport_attempt_id": "one",
+         "status": 429, "latency_ns": 500, "body": "error response"},
+        {"kind": "call_finished", "retry": True},
+        {"kind": "call_started", "cancelled": True},
+        {"kind": "call_finished", "error_type": "GeneratedError"},
+        {"kind": "call_finished", "retry": False, "cancelled": False},
+    ])
+    compact = _timeline(events, full=False)
+    assert [row["event_id"] for row in compact] == ["e2", "e3", "e7", "e8", "e9", "e10"]
+    assert "wire" not in compact[0]
+    assert compact[1]["wire"] == {"ns": 80, "chunks": 2}
+    assert compact[2]["status"] == 429
+    assert compact[3]["retry"]
+    assert compact[4]["cancelled"]
+    assert compact[5]["error_type"] == "GeneratedError"
+
+    full = _timeline(events, full=True)
+    assert [row["event_id"] for row in full] == [
+        "e1", "e2", "e3", "e6", "e7", "e8", "e9", "e10", "e11",
+    ]
+    assert full[3]["response_chunks"] == 2
+    assert full[4]["body"] == "error response"
