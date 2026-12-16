@@ -29,12 +29,13 @@ async def test_a_unit_transcript_survives_a_limited_roster(scenario, degraded):
     wake = runner(scenario, model, roster=roster, tagger=tagger)
     assert await wake.run(claim(*stimuli)) == WakeClosed()
     prompt = _prompt_blocks(model)
-    members = prompt.find(f"members/room[@binding='signal:{OTHER_ROOM}']")
+    members = prompt.find(f"members/room[@name='signal:{OTHER_ROOM}']")
     assert members is not None and members.get("status") == "unavailable"
-    claimed = prompt.find("transcript/m[@item='second-new']")
+    other = prompt.find(f"transcript/room[@name='signal:{OTHER_ROOM}']")
+    claimed = other.find("m[@item='second-new']")
     assert claimed is not None and claimed.text == "New second room."
-    assert "Earlier second room." in [line.text for line in prompt.findall("transcript/m")]
-    assert prompt.find("transcript/room") is None
+    assert "Earlier second room." in [line.text for line in other.findall("m")]
+    assert prompt.find("transcript/room[@status]") is None
 
 
 @pytest.mark.parametrize("restriction", ["tombstoned", "unresolved"])
@@ -48,9 +49,11 @@ async def test_a_unit_transcript_withholds_restricted_rows(scenario, restriction
     await _stored_message(scenario, "keep-new", "Claimed fixture context.")
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(observation("keep-new"))) == WakeClosed()
-    assert [line.text for line in _prompt_blocks(model).findall("transcript/m")] == [
+    transcript = _prompt_blocks(model).find("transcript")
+    assert [line.text for line in transcript.findall("room/m")] == [
         "Earlier fixture context.", "Claimed fixture context.",
     ]
+    assert "Restricted fixture context." not in [line.text for line in transcript.iter("m")]
 
 
 async def test_a_unit_wake_has_no_synthetic_room_profile(scenario):
@@ -58,5 +61,6 @@ async def test_a_unit_wake_has_no_synthetic_room_profile(scenario):
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(observation("profile-trigger"))) == WakeClosed()
     profiles = _prompt_blocks(model).findall(".//profile")
-    assert "nora" in {profile.get("of") for profile in profiles}
-    assert all(profile.get("of") for profile in profiles)
+    named = [profile.get("of") for profile in profiles]
+    assert ("nora:nora", "you") in {(p.get("of"), p.get("kind")) for p in profiles}
+    assert all(named) and len(named) == len(set(named))

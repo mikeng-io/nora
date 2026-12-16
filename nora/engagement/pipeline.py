@@ -303,9 +303,15 @@ class EngagementPipeline:
                 request.message.platform).resolve_identity()
             await self._run_admitted(request, identity, indicator, slot_key=slot_key)
 
-    async def _debrief(self, authority: ActAuthority | None, ctx: TagContext | None) -> None:
-        if self._debrief_wiring is not None and ctx is not None and authority is not None:
+    async def _debrief(
+        self, authority: ActAuthority | None, ctx: TagContext | None, tag_id: str,
+    ) -> None:
+        if self._debrief_wiring is None or ctx is None or authority is None:
+            return
+        try:
             await graph_debrief.run(self._debrief_wiring, authority, ctx.message, ctx.transcript)
+        except asyncio.CancelledError:
+            log.info("debrief cancelled (tag=%s); the turn is unaffected", tag_id)
 
     async def _run_admitted(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
@@ -655,7 +661,7 @@ class EngagementPipeline:
             total = time.perf_counter() - started
             # The reply is settled. This stage still owns the room slot.
             try:
-                await self._debrief(authority, ctx)
+                await self._debrief(authority, ctx, request.tag_id)
             except BaseException:
                 log.exception("debrief stage faulted (tag=%s); the turn is unaffected",
                               request.tag_id)

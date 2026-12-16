@@ -315,6 +315,21 @@ async def test_without_a_snapshot_discord_channels_read_unavailable(clean_pg_url
     assert body == {"available": False, "value": None, "reason": "cache_unavailable"}
 
 
+@pytest.mark.parametrize("op", ["status", "play"])
+async def test_discord_music_answers_unavailable_not_an_undeclared_call(clean_pg_url, op):
+    stubs = BridgeStubs({"discord": "up"}, {}, {"100": {}})
+    env = IsolatedServices(
+        database_url=clean_pg_url,
+        applications={"platforms.discord.base_url": _app(stubs, "discord")},
+        promote_denials=True)
+    stubs.environment = env
+    async with env, aiohttp.ClientSession() as session, session.post(
+            env.urls["platforms.discord.base_url"] + f"/v1/music/{op}",
+            json={"room": "discord:100"}) as response:
+        assert response.status == 503
+    assert env.denied == []
+
+
 async def test_any_other_discord_read_is_an_undeclared_world_call(clean_pg_url):
     stubs = BridgeStubs({"discord": "up"}, {}, {"100": {}})
     env = IsolatedServices(

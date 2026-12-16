@@ -38,7 +38,7 @@ from nora.infra.sql.schema import (
 )
 from nora.subject import backfill_state as state
 from nora.subject.eval_evidence import EvidenceError
-from nora.subject.window_run import WindowStopped, run_window
+from nora.subject.window_run import WindowFailedError, WindowStopped, run_window
 from nora.subject.write_clock import BACKFILL_DATABASE
 
 EXIT_DONE, EXIT_FAILED, EXIT_PARTIAL, EXIT_RESUMABLE = 0, 1, 3, 75
@@ -89,6 +89,20 @@ async def first_message(engine: AsyncEngine, unit: str) -> datetime | None:
     async with engine.connect() as conn:
         return await conn.scalar(sa.select(sa.func.min(_at(MESSAGES))).where(
             MESSAGES.c.unit == unit))
+
+
+async def run_start(engine: AsyncEngine, unit: str, since: datetime | None) -> datetime:
+    """`--since`, else the start the clone's cursor was written for, else the first message's
+    UTC midnight. Windows are `(since, until]`, so a first message stamped exactly at midnight
+    starts 1 µs earlier: timestamps are whole microseconds, so the day before stays out."""
+    if since is not None:
+        return since
+    if (saved := await state.saved_since(engine, unit)) is not None:
+        return saved
+    if (first := await first_message(engine, unit)) is None:
+        raise SystemExit(f"unit {unit!r} has no stored message; pass --since")
+    midnight = first.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    return min(midnight, first - timedelta(microseconds=1))
 
 
 @asynccontextmanager
@@ -220,10 +234,10 @@ async def walk(
             except WindowStopped:
                 return await _stopped(engine, unit, log, since=since, until=until, **spent())
             except EvidenceError as exc:
-                reason = str(exc)
+                reason = exc.reason if isinstance(exc, WindowFailedError) else str(exc)
                 if await state.unresolved(engine, unit):
                     return await _partial_stop(engine, unit, log, since=since, until=until,
-                                               reason=reason, **spent())
+                                               reason=reason, detail=str(exc), **spent())
                 if reason in CARRIED and not final:
                     carried, wakes = reason, await _window_passes(engine, unit, since, until)
                 elif reason in RETRYABLE and attempt < plan.retries and not stop():
@@ -236,7 +250,8 @@ async def walk(
                 else:
                     resumable = reason in RETRYABLE or reason in CARRIED
                     log.note("stopped" if resumable else "failed", unit=unit, since=since,
-                              until=until, reason=reason, final=final, **spent())
+                              until=until, reason=reason, detail=str(exc), final=final,
+                              **spent())
                     return EXIT_RESUMABLE if resumable else EXIT_FAILED
             await state.close_window(engine, unit, plan.since, until)
             log.note("closed", unit=unit, since=since, until=until, marked=dict(marked),
@@ -370,11 +385,7 @@ async def _compose_and_walk(
     from nora.subject.sandbox_registration import require_file_identity
     from nora.subject.window_mark import mark_window
 
-    since = args.since or await first_message(engine, unit)
-    if since is None:
-        raise SystemExit(f"unit {unit!r} has no stored message; pass --since")
-    if args.since is None:
-        since = since.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    since = await run_start(engine, unit, args.since)
     boundary, begin = await state.resume_at(engine, unit, since)
     await state.require_no_future_debriefs(engine, unit, begin)
     grid = windows(boundary, args.until, timedelta(hours=args.window_hours))
@@ -438,7 +449,9 @@ def _parser() -> argparse.ArgumentParser:
                    help="repeat to run several units in turn in this clone")
     p.add_argument("--room", help="platform:conversation_id with one --unit; "
                    "default: the unit's first policy room")
-    p.add_argument("--since", type=_instant)
+    p.add_argument("--since", type=_instant,
+                   help="default: the start this clone was resumed from, else the UTC day of "
+                   "the unit's first message")
     p.add_argument("--until", type=_instant)
     p.add_argument("--state", type=Path, default=Path("~/.local/state/nora/backfill").expanduser())
     p.add_argument("--window-hours", type=float, default=24.0)

@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from nora.__main__ import App
 from nora.app.composition import (
     Dependencies,
     build_dependencies,
@@ -498,12 +499,15 @@ async def test_media_disabled_is_off_even_with_a_valid_key(cfg, monkeypatch):
 
 
 async def test_heartbeat_config_wires_only_the_graph_proactive_poller(cfg):
-    """Inspect the spawned fire loops because Dependencies keeps them private."""
+    """Only the live app starts the composed proactive poller in the background."""
     on = override_config(cfg, {
         "heartbeat.enabled": True, "heartbeat.tick_seconds": 42, "heartbeat.timeout_seconds": 71,
     })
     deps = await build_dependencies(on)
     try:
+        App(cfg=on, deps=deps, driven=True)._start_clocks()
+        assert not _spawned(deps, "ProactivePoller.run")
+        App(cfg=on, deps=deps)._start_clocks()
         loops = [
             task.get_coro().cr_frame.f_locals["self"]
             for task in deps.background._tasks

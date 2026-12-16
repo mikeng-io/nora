@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -341,7 +342,7 @@ async def test_window_fails_closed_on_stranded_released_claim_but_allows_unclaim
     driver2 = _driver(
         scenario, clock2, _ScriptedWakePass([WakeFailed("error")]), config=cfg_stranded,
     )
-    with pytest.raises(EvidenceError, match="stranded released wake claim"):
+    with pytest.raises(EvidenceError, match=r"graph_stimulus_claim claimant=wake state=released"):
         await run_window(
             driver2, clock2, since=since, until=until,
             advance=lambda at, _r: clock2.advance_to(at),
@@ -761,3 +762,31 @@ async def test_unclaimed_context_reuses_wake_availability_and_excludes_revoked_a
     )
     assert result.wakes == ()
     assert result.unclaimed_context == 1
+
+
+async def test_window_timeout_names_the_other_pollers_claim(scenario):
+    began, release = asyncio.Event(), asyncio.Event()
+
+    class BlockedWake(_ScriptedWakePass):
+        async def run(self, claimed):
+            began.set()
+            await release.wait()
+            return WakeClosed()
+
+    clock = moving_semantic_clock(AT + timedelta(minutes=2))
+    await scenario.item("busy", at=AT)
+    await SqlGraphStimuli(scenario.engine).append(
+        GraphStimulus(UNIT, "new_item", "busy", AT, "messages", room=ROOM))
+    other = _driver(scenario, clock, BlockedWake([]), config=_config()).subject.deps.wake_poller
+    driver = _driver(scenario, clock, _ScriptedWakePass([]), config=_config())
+    await other.poll(UNIT)
+    try:
+        await asyncio.wait_for(began.wait(), 2)
+        with pytest.raises(EvidenceError, match="graph_stimulus_claim claimant=wake state=claimed"):
+            await run_window(
+                driver, clock, since=AT, until=AT + timedelta(minutes=5),
+                advance=lambda at, _: clock.advance_to(at), timeout_seconds=0.5,
+            )
+    finally:
+        release.set()
+        await other.drain()
