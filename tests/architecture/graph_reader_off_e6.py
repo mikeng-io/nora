@@ -6,6 +6,9 @@ from collections.abc import Callable
 from functools import cache
 from importlib.util import resolve_name
 
+from nora.agent.catalog.entries import NATIVE_TOOLS
+from nora.agent.surface import ToolScope
+from nora.memory.adapters.tools.wake import WAKE_TOOLS
 from tests.architecture.graph_reader_composed_guards import node_fingerprint
 from tests.architecture.graph_reader_scan import Site, _fingerprint, _scoped_nodes, _symbols
 from tests.architecture.test_graph_restore_copy_boundary import _references, production_modules
@@ -40,6 +43,29 @@ SPIKE_SITES = frozenset({
     Site(_SPIKE, "rows", "1513a403e1d2bd6e4d34"),
 })
 SPIKE_TRACE = "Autonomous wake census: real snapshot and freeze, zero legacy spike calls"
+
+
+def reachable_from_e6(entry: dict) -> bool:
+    reach = entry.get("reachable_from")
+    if reach is None:
+        return True
+    if not reach:
+        assert entry["proof"], entry
+        return False
+    for path in reach:
+        occasion, _, tool = path.partition(":")
+        if occasion == "tool":
+            assert tool in NATIVE_TOOLS, (path, entry)
+            if any(ToolScope(platform=platform).admits(tool) for platform in ("signal", "discord")):
+                return True
+        elif occasion == "wake-tool":
+            assert tool in NATIVE_TOOLS, (path, entry)
+            if tool in WAKE_TOOLS:
+                return True
+        else:
+            assert path in {"pass", "replay", "review", "eval-evidence"}, path
+            return True
+    return False
 
 
 def prove_spike_scope_discovery(sites: Counter[Site], load: Callable[[str], str | None]) -> None:
