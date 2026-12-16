@@ -1,8 +1,8 @@
 schema_version: 1
 corpus: reflection
-# One trial per case, bound by pass^k. Proposed target pending operator confirmation
+# Three trials per case, bound by pass^k. Proposed target pending operator confirmation
 # is 100% of cases passing. Only passing prefixes save a checkpoint.
-defaults: {k: 1, bind: pass^k}
+defaults: {k: 3, bind: pass^k}
 # Unit-window cases with recorded inputs and time for the wake to run. Each is judged on
 # graph state. The engagement corpus starts from the checkpoints these cases save.
 cases:
