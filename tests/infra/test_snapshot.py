@@ -22,6 +22,7 @@ from nora.infra.sql.notes import SqlNoteStore
 from nora.infra.sql.reminders import SqlReminderStore
 from nora.infra.sql.snapshot import snapshot
 from nora.infra.sql.standing import SqlStandingStore
+from tests.fixtures.receipt import received_when_sent
 
 T0 = 1_757_000_000_000
 MINUTE = 60_000
@@ -84,7 +85,7 @@ async def engine(_snapshot_db: str) -> AsyncIterator[Any]:
 async def _say(engine: Any, body: str, *, at: int,
                conversation_id: str = CONV, platform: str = PLATFORM,
                is_nora: bool = False) -> int:
-    return await SqlRecordStore(engine).append(
+    row = await SqlRecordStore(engine).append(
         message=NormalizedMessage(
             platform=platform, conversation_id=conversation_id,
             conversation_type="group", sender_id="+852111",
@@ -92,6 +93,16 @@ async def _say(engine: Any, body: str, *, at: int,
         ),
         is_nora=is_nora,
     )
+    # Received when sent: the insert stamps today, and the snapshot cuts by receipt too.
+    await _received_at(engine, row, at)
+    return row
+
+
+async def _received_at(engine: Any, row: int, at: int) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE messages SET created_at = to_timestamp(:at / 1000.0)::text WHERE id = :id"
+        ), {"at": at, "id": row})
 
 
 async def _fold(engine: Any, body: str, *, at: int, fold_count: int) -> None:
@@ -586,6 +597,8 @@ async def test_an_edit_folds_only_once_it_had_happened(engine: Any) -> None:
             edit_of=EditTarget(sent_ts=T0),
         ),
     )
+    async with engine.begin() as conn:
+        await received_when_sent(conn)
 
     before = await _at(engine, T0 + MINUTE)
     assert [r.body for r in before.transcript] == ["dinner at 7"]
@@ -595,6 +608,49 @@ async def test_an_edit_folds_only_once_it_had_happened(engine: Any) -> None:
     assert [r.body for r in after.transcript] == ["dinner at 8"]
     assert after.transcript[0].edit is not None
     assert after.transcript[0].edit.was == "dinner at 7"
+
+
+async def test_a_line_sent_before_but_received_after_the_instant_is_not_there(
+    engine: Any,
+) -> None:
+    """Receipt, not the sender's stamp, says when a line reached the room, as a restore cuts."""
+    await _say(engine, "dinner at 7", at=T0)
+    late = await _say(engine, "running late", at=T0 + MINUTE)
+    await _received_at(engine, late, T0 + 10 * MINUTE)
+
+    seen = await _at(engine, T0 + 2 * MINUTE)
+
+    assert [r.body for r in seen.transcript] == ["dinner at 7"]
+
+
+async def test_an_edit_sent_before_but_received_after_the_instant_does_not_fold(
+    engine: Any,
+) -> None:
+    """An edit recorded after the instant had not reached the room yet, whatever its stamp."""
+    import dataclasses
+
+    from nora.domain.models import EditTarget
+
+    row = await _say(engine, "dinner at 7", at=T0)
+    await SqlRecordStore(engine).append_edit(
+        message_id=row,
+        message=dataclasses.replace(
+            NormalizedMessage(
+                platform=PLATFORM, conversation_id=CONV, conversation_type="group",
+                sender_id="+852111", sender_name="Miles", timestamp=T0 + MINUTE,
+                body="dinner at 8", raw={},
+            ),
+            edit_of=EditTarget(sent_ts=T0),
+        ),
+    )
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE message_edit SET recorded_at = to_timestamp(:at / 1000.0)"
+        ), {"at": T0 + 10 * MINUTE})
+
+    seen = await _at(engine, T0 + 2 * MINUTE)
+
+    assert [r.body for r in seen.transcript] == ["dinner at 7"]
 
 
 # --- a source BEHIND this checkout's migration head --------------------------

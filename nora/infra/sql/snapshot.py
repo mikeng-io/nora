@@ -209,9 +209,9 @@ async def _transcript(
 ) -> tuple[TranscriptRow, ...]:
     """Filter by platform as well as room because networks can reuse conversation ids."""
     # `SqlRecordStore`'s own select and mapping, so an edit folds here as it
-    # does on every live read — bounded AS OF the instant: an edit made after
-    # `before_ms` had not happened yet.
-    select = transcript_select(edits_before=before_ms)
+    # does on every live read — bounded AS OF the instant: a message or edit
+    # sent or received after `before_ms` had not reached the room yet.
+    select = transcript_select(edits_before=before_ms, known_before=before_ms)
     where = (
         MESSAGES.c.platform == platform,
         MESSAGES.c.conversation_id == conversation_id,
