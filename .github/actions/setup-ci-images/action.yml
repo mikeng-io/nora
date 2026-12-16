@@ -1,5 +1,5 @@
 name: Use the CI image mirror
-description: Authenticate to GHCR and refuse direct Docker Hub access on the runner.
+description: Configure public GHCR pulls and refuse direct Docker Hub access on the runner.
 outputs:
   buildkit:
     description: Pinned GHCR BuildKit image for release builds
@@ -9,11 +9,7 @@ runs:
   steps:
     - id: mirror
       shell: bash
-      env:
-        GH_TOKEN: ${{ github.token }}
       run: |
-        printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-        unset GH_TOKEN
         # Testcontainers 4.15.0 prefixes Ryuk before its recursion check.
         ryuk="$(python3 -m scripts.ci_images ref testcontainers/ryuk:0.8.1)"
         echo "RYUK_CONTAINER_IMAGE=$ryuk" >> "$GITHUB_ENV"

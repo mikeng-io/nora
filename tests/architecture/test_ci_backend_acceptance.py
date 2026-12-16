@@ -242,9 +242,7 @@ def test_every_pr_runs_the_read_only_ledger_check_in_contracts():
         "GH_TOKEN": "${{ github.token }}",
     }
     assert ledger["run"] == 'python3 -m scripts.ci_plan ledger --base "$BASE_SHA"'
-    assert contracts["permissions"] == {
-        "contents": "read", "actions": "read", "packages": "read",
-    }
+    assert contracts["permissions"] == {"contents": "read", "actions": "read"}
 
 
 def test_fast_backend_reads_the_record_without_hand_listing_test_files():
@@ -307,7 +305,6 @@ def test_complete_workflow_triggers_permissions_and_bound():
         job: {"contents": "read", "actions": "read"}
         for job in ("complete-plan", "complete-record", "complete-verdict")
     }
-    expected["complete-shard"] = {"contents": "read", "packages": "read"}
     assert {job: settings["permissions"] for job, settings in jobs.items()
             if "permissions" in settings} == expected
     assert jobs["complete-plan"]["needs"] == "classify"
@@ -396,9 +393,7 @@ def test_named_dispatch_is_a_single_ten_minute_job():
     assert named["if"] == "github.event_name == 'workflow_dispatch' && inputs.level == 'named'"
     assert named["runs-on"] == "ubuntu-latest" and named["timeout-minutes"] == 10
     assert "strategy" not in named and "needs" not in named
-    assert named["permissions"] == {
-        "contents": "read", "actions": "read", "packages": "read",
-    }
+    assert named["permissions"] == {"contents": "read", "actions": "read"}
     for name, job in jobs.items():
         if name != "named":
             assert "inputs.level != 'named'" in job["if"], name

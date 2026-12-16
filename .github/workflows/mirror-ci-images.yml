@@ -5,7 +5,7 @@ on:
   schedule:
     - cron: '23 3 * * 1'
   push:
-    branches: [master, ci/mirror-images-to-ghcr]
+    branches: [master]
     paths:
       - '.github/ci-images.txt'
       - '.github/workflows/mirror-ci-images.yml'

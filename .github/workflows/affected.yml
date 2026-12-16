@@ -46,9 +46,6 @@ jobs:
     if: needs.affected-plan.outputs.count != '0'
     timeout-minutes: ${{ needs.affected-plan.outputs.full == 'true' && 20 || 14 }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: read
     strategy:
       fail-fast: false
       matrix:

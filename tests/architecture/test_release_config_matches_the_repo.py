@@ -141,6 +141,11 @@ def test_both_image_channels_share_pinned_tooling_source_and_publication_lane():
     publisher = next(step for step in jobs['build']['steps']
                      if step.get('name') == 'Publish exact selected image')
     assert publisher['env']['BUILDX_BUILDER'] == '${{ steps.buildx.outputs.name }}'
+    assert steps.index(builder) < steps.index(publisher)
+    login_steps = [step for step in steps if 'docker login' in step.get('run', '')]
+    assert login_steps == [publisher]
+    mirror_action = (ROOT / '.github/actions/setup-ci-images/action.yml').read_text()
+    assert 'docker login' not in mirror_action and 'github.token' not in mirror_action
     for name in ('build', 'promote'):
         steps = jobs[name]['steps']
         checkouts = [step for step in steps if step.get('uses', '').startswith('actions/checkout@')]

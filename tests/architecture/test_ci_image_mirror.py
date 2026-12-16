@@ -20,6 +20,11 @@ def on_docker_hub(image: str) -> bool:
     return not slash or host in HUB_HOSTS or ("." not in host and ":" not in host)
 
 
+def test_redis_mirror_matches_deployed_digest():
+    services = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]
+    assert pinned("redis:7.4-alpine") == services["redis"]["image"]
+
+
 def test_ci_fixtures_use_the_inventory_and_keep_their_local_reference(monkeypatch):
     image = (ROOT / "deploy/postgres/image").read_text().strip()
     monkeypatch.delenv("NORA_CI_IMAGE_PREFIX", raising=False)
@@ -28,7 +33,9 @@ def test_ci_fixtures_use_the_inventory_and_keep_their_local_reference(monkeypatc
     assert image_for_ci(image) == PREFIX + image
     with pytest.raises(ValueError, match="exact pin"):
         image_for_ci(image.split("@")[0] + "@sha256:" + "0" * 64)
-    with pytest.raises(ValueError, match="exact pin"):
+    with pytest.raises(
+        ValueError, match=r"\.github/ci-images\.txt, then dispatch Mirror CI images"
+    ):
         image_for_ci("unlisted:latest")
 
 
@@ -44,7 +51,7 @@ def test_ci_compose_services_route_hub_images_through_the_mirror(path):
         image = ref.removeprefix(COMPOSE_PREFIX)
         if on_docker_hub(image) or ref.startswith(COMPOSE_PREFIX):
             assert ref.startswith(COMPOSE_PREFIX), f"{path} would pull {ref} directly"
-            pinned(image)
+            assert image == pinned(image), f"{path}: pin {image} by digest"
 
 
 def dockerfile_images(path: str):

@@ -73,7 +73,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      packages: read
       contents: read
       actions: read
     env:
@@ -208,7 +207,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 15 }}
     permissions:
-      packages: read
       contents: read
       actions: read
     env:
@@ -406,7 +404,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 5 }}
     permissions:
-      packages: read
       contents: read
       actions: read
     outputs:
@@ -583,7 +580,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 5 }}
     permissions:
-      packages: read
       contents: read
       actions: read
     env:
@@ -687,7 +683,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      packages: read
       contents: read
       actions: read
     steps:

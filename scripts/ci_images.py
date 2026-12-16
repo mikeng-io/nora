@@ -35,7 +35,10 @@ def pinned(image: str) -> str:
     tag, separator, _ = image.partition("@")
     ref = inventory().get(tag)
     if ref is None or (separator and image != ref):
-        raise ValueError(f"Add the exact pin for {image} to .github/ci-images.txt")
+        raise ValueError(
+            f"Add the exact pin for {image} to .github/ci-images.txt, "
+            "then dispatch Mirror CI images on the candidate branch."
+        )
     return ref
 
 

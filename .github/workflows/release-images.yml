@@ -121,6 +121,8 @@ jobs:
           PREVIOUS: ${{ fromJSON(needs.prepare.outputs.selection).previous }}
           IMAGE: ${{ matrix.image }}
         run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
           uv run --frozen python "$RUNNER_TEMP/release_bundle.py" build \
             --channel "$CHANNEL" --version "$VERSION" --source "$SOURCE" --image "$IMAGE" \
             --previous-ref "$PREVIOUS"
