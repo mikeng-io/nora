@@ -165,7 +165,7 @@ async def test_the_catalogue_lists_what_she_must_load_first(scenario):
     catalogue = model.prompt().split("<tool_catalogue", 1)[1]
     assert "* graph_search" in catalogue
     assert "- web_search" in catalogue and "- computer_run" in catalogue
-    assert f'<binding room="{SECOND}"' in model.prompt()
+    assert f'<readable_room room="{SECOND}"' in model.prompt()
 
 
 async def test_a_computer_result_comes_back_to_the_pass_and_to_no_room(scenario):
