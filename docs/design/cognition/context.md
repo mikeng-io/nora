@@ -44,12 +44,18 @@ bounds. Passes differ only in those.
 in every block and read tool result. It renders messages and other items,
 claims (facts, traits, guesses, situations and lessons), intentions, outcomes
 that close them, aggregates including exchanges, entities and relationships.
-Each row gives a handle to cite and says in plain words what the record means.
+Each row gives a handle to cite and states what the record means in plain
+sentences, including in read and search results.
 References that cannot be cited remain marked as read-only.
 Provenance appears only where it changes the reading, such as a private
 source, an inference or the evidence that closed an intention. Raw payloads,
 storage flags and traversal details never appear. Conversation reached by
 retrieval arrives as exchanges. The floor keeps a window of individual messages.
+
+**One legend per list.** Transcript messages, members, rooms, readable rooms
+and documents use compact tags and attributes because the same labels recur
+on every entry. Each block defines its short names once in a single
+`legend` attribute, including any delivery and edit details it shows.
 
 **Identity appears once.** Only `members` supplies people's names and aliases.
 Engagement lists the people in its room. Reflection lists every room in the
@@ -75,8 +81,9 @@ The deferred tool catalogue and member identities precede lessons and profiles.
 Intentions, situations and connected records precede working context, presence and conversation.
 
 **One time format.** Every instant shown to the model uses local ISO 8601
-with a numeric offset. Tool time arguments accept the same form. The clock
-states the current instant once. Event dates belong to the evidence.
+with a numeric offset and minute precision, without seconds. Tool time
+arguments accept the same form. The clock states the current instant once.
+Event dates belong to the evidence.
 Only the clock and stimulus carry relative ages.
 
 Unchanged inputs keep the same bytes,
