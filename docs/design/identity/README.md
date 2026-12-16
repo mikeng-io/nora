@@ -21,6 +21,7 @@ is found.
 | part | answers | defined in |
 |---|---|---|
 | **identity** | who a sender is: one identity, many platform accounts | [identity](identity.md) |
+| **display name cache** | how bridges keep platform names current for people and rooms | [identity](identity.md#display-name-cache) |
 | **linking** | how two accounts become one identity, only by both holders | [linking](linking.md) |
 | **resources** | what access can be granted on: workspace, unit, space and room, in one registry | [resources](resources.md) |
 | **access** | one contract of who may do what on which resource: two roles in the file, fine-grained in the managed store | [access](access.md) |
@@ -45,8 +46,6 @@ another unit's understanding.
 - **One identity, many accounts.** An identity is one registered subject, whether
   a person, an agent or a bot; a new platform adds an account to it, never another
   identity.
-- **A display name never authenticates.** A name, handle or nickname is shown,
-  never matched, and never proves ownership of an account.
 - **Ownership is proven, never inferred.** Matching names, a shared room or an
   operator's suggestion do not link accounts; only both holders do.
 - **One authoritative writer per fact.** Identity and grants come from one
@@ -58,10 +57,6 @@ another unit's understanding.
 - **Refused and unable-to-check are different answers**, and neither authorises.
 - **The actor comes from the authenticated invocation**, never from a model
   argument or quoted text.
-- **A room is addressed by identity, not by guess.** Room names are unique within
-  a unit; when two rooms fit, she asks.
-- **Her own situation is generated, not authored.** The rooms, transports and
-  handles she states come from live policy and adapters at the time she speaks.
 
 ## Where it lives in the code
 
