@@ -1,12 +1,9 @@
 """Run reflection proposals through production admission and scoped retrieval."""
 
 from dataclasses import replace
-from importlib import import_module
 
 import pytest
 import sqlalchemy as sa
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
@@ -161,25 +158,29 @@ async def test_graph_propose_indexes_the_about_person_for_search_and_profile(sce
     assert [row.graph_id for row in facts] == [own["id"], peer["id"]]
 
 
+def _wake_claim_backfill():
+    from pathlib import Path
+
+    cutover = (Path(__file__).resolve().parents[2] / "nora/infra/sql/migrations/versions"
+               / "0165_cognitive_graph_cutover.sql")
+    backfill = cutover.read_text().split("-- Backfill wake claim subjects", 1)[1]
+    return backfill.split("\n", 1)[1].split(";", 1)[0]
+
+
 async def test_wake_claim_subject_backfill_refreshes_search_planes(scenario):
     await scenario.entity("person-here", pointer_kind="identity", pointer_ref=PERSON)
     await scenario.claim("older-claim", occasion="wake")
     from tests.infra.test_retrieval_scope import write_edge
 
     await write_edge(scenario, "older-claim", "person-here", "about")
-    migration = import_module("nora.infra.sql.migrations.versions.0223_wake_claim_identities")
-
-    def upgrade(conn):
-        with Operations.context(MigrationContext.configure(conn)):
-            migration.upgrade()
-
+    statement = _wake_claim_backfill()
     async with scenario.engine.begin() as conn:
         index_subjects = sa.select(GRAPH_SEARCH.c.identities).where(
             GRAPH_SEARCH.c.unit == UNIT, GRAPH_SEARCH.c.graph_id == "older-claim",
         )
         assert await conn.scalar(index_subjects) == []
-        await conn.run_sync(upgrade)
-        await conn.run_sync(upgrade)
+        await conn.exec_driver_sql(statement)
+        await conn.exec_driver_sql(statement)
         assert await conn.scalar(index_subjects) == [PERSON]
         assert await conn.scalar(sa.select(CLAIM.c.identities).where(
             CLAIM.c.unit == UNIT, CLAIM.c.id == "older-claim",

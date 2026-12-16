@@ -4115,7 +4115,7 @@ LEDGER_COMMITMENT_REVISION = _ledger_table(
 )
 LEDGER_THREAD_REVISION = _ledger_table("standing_thread_revision", "thread", history=True)
 
-# Legacy generic memory graph stores (design/unified-memory/graph.md), renamed legacy_* by 0164.
+# Legacy generic memory graph stores (design/unified-memory/graph.md), renamed at graph cutover.
 LEGACY_ENTITY = sa.Table(
     "legacy_entity",
     METADATA,
