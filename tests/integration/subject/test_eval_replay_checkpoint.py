@@ -116,8 +116,9 @@ def _follower(name: str, anchor_ms: int = _UNTIL_MS):
                    anchor=Anchor(ROOM[0], ROOM[1], anchor_ms))
 
 
-def _runner(clean_pg_url, saved_name, model, tmp_path, build):
-    runner = _saved_runner(clean_pg_url, saved_name, model, tmp_path, overrides=_OVERRIDES)
+def _runner(clean_pg_url, saved_name, model, tmp_path, build, *, resave_checkpoints=False):
+    runner = _saved_runner(clean_pg_url, saved_name, model, tmp_path, overrides=_OVERRIDES,
+                           resave_checkpoints=resave_checkpoints)
     runner.build_sha = build
     return runner
 
@@ -131,8 +132,9 @@ async def _scalar(url: str, statement: sa.Executable) -> object:
         await engine.dispose()
 
 
-async def test_window_saves_its_trial_copy_as_a_checkpoint_and_a_resave_replaces_it(
-    clean_pg_url, saved, name, tmp_path,
+@pytest.mark.parametrize("resave", [False, True], ids=["default", "explicit-resave"])
+async def test_passing_prefix_saves_first_checkpoint_and_replaces_only_with_opt_in(
+    clean_pg_url, saved, name, tmp_path, resave,
 ):
     saved_name, item = saved
     model = _CognitionModel()
@@ -157,9 +159,22 @@ async def test_window_saves_its_trial_copy_as_a_checkpoint_and_a_resave_replaces
     finally:
         await engine.dispose()
 
-    with evidence_run(tmp_path / "second"):
-        assert (await runner.run(_prefix(name, item))).verdict == PASS
-    assert await _scalar(copy, sa.text("SELECT to_regclass('generated_marker')")) is None
+    second = _runner(clean_pg_url, saved_name, _CognitionModel(), tmp_path, "generated-build-a",
+                     resave_checkpoints=resave)
+    with evidence_run(tmp_path / "second") as evidence:
+        trial = await second.run(_prefix(name, item))
+    assert trial.verdict == PASS, trial.error
+    after = await read_checkpoint(clean_pg_url, name)
+    marker = await _scalar(copy, sa.text("SELECT to_regclass('generated_marker')"))
+    saves = [row for row in read_events(evidence.path) if row["kind"] == "checkpoint.saved"]
+    if resave:
+        assert marker is None
+        assert after.generation and after.generation != point.generation
+        assert [row["generation"] for row in saves] == [after.generation]
+    else:
+        assert marker is not None
+        assert after == point
+        assert saves == []
 
 
 async def test_checkpoint_case_starts_from_its_copy_and_instant_and_records_it(
@@ -178,7 +193,7 @@ async def test_checkpoint_case_starts_from_its_copy_and_instant_and_records_it(
         events = read_events(evidence.path)
     assert trial.verdict == PASS, trial.error
     recorded = {"name": name, "build": "generated-build-a", "run": point.run,
-                "instant_ms": point.instant_ms}
+                "instant_ms": point.instant_ms, "generation": point.generation}
     assert trial.checkpoint == recorded
     row = _trial_row(RecordedTrial("after@1/1", "generated", _follower(name), trial))
     assert row["checkpoint"] == recorded

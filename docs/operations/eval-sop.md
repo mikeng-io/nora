@@ -213,6 +213,10 @@ account. Agents sharing that account must leave approval to the operator.
    ([lanes](../../.agents/lanes.md#standing-authorities)) covers the decision to
    spend, never that approval; check which budget applies before spending.
 
+   A passing replay prefix saves its checkpoint the first time. Pass
+   `--resave-checkpoints` when the run is intended to replace existing
+   checkpoints with copies from passing trials.
+
 ## Durable run evidence
 
 9. Retain the printed receipt path and exit code. Open the private run
@@ -224,6 +228,11 @@ account. Agents sharing that account must leave approval to the operator.
    present. The subject's observed served models are in the trial row; the
    judge's served model is in the committed lock. A missing terminal record
    leaves the evidence incomplete.
+
+   For checkpoint-based trials, compare the `checkpoint` rows in both receipts.
+   They identify the checkpoint by name, producing build, run, replay instant,
+   and generation. Checkpoints saved before generation IDs were introduced have
+   only the earlier provenance fields.
 
    Keep prompts, response bodies, room content, restore inputs and credentials
    on the host. Share only approved summaries, counts and opaque references.

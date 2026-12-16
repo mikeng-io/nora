@@ -58,6 +58,16 @@ async def test_offline_stub_refuses_live_plan() -> None:
         ))
 
 
+@pytest.mark.parametrize("flags, resave", [([], False), (["--resave-checkpoints"], True)])
+def test_run_cli_parses_checkpoint_refresh_opt_in(flags, resave) -> None:
+    class _Recording:
+        async def run(self, args):
+            assert args.resave_checkpoints is resave
+            return 0
+
+    assert runner_cli.run_main(["--plan", "p.json", *flags], offline=_Recording()) == 0
+
+
 def test_corpora_and_offline_stub_cli_options(tmp_path: Path, inputs_for, monkeypatch) -> None:
     inputs = inputs_for(declared_case("unused"))
     private_corpora = tmp_path / "private-corpora"

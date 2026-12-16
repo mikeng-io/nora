@@ -10,15 +10,19 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.subject.eval_evidence import EvidenceError, current
+from nora.subject.sandbox import sandbox_database
 
 if TYPE_CHECKING:
     from evals.case import Case
@@ -36,6 +40,7 @@ class Checkpoint:
     #: The semantic clock when the copy was cut; every row in it is stamped at or before it.
     instant_ms: int
     run: str
+    generation: str | None = None
 
 
 def checkpoint_database(name: str) -> str:
@@ -49,28 +54,47 @@ def _url(source_url: str, database: str) -> str:
 
 
 async def save_checkpoint(
-    source_url: str, trial_url: str, name: str, checkpoint: Checkpoint,
-) -> None:
-    """Copy the finished trial's database to the named checkpoint, replacing any earlier one."""
+    source_url: str, trial_url: str, name: str, checkpoint: Checkpoint, *,
+    replace_existing: bool = False,
+) -> bool:
+    """Publish a finished trial copy, keeping the existing checkpoint by default."""
     target = checkpoint_database(name)
     trial = make_url(trial_url).database
+    if trial is None:
+        raise ValueError("checkpoint trial URL must name a database")
+    generation = uuid4().hex
+    staged = f"nora_eval_stage_{generation}"
     comment = json.dumps(asdict(checkpoint), sort_keys=True).replace("'", "''")
-    admin = create_async_engine(_url(source_url, "postgres"), isolation_level="AUTOCOMMIT")
+    admin = create_async_engine(_url(source_url, "postgres"))
     quote = admin.dialect.identifier_preparer.quote_identifier
     try:
         async with admin.connect() as conn:
-            # Postgres copies only a database nobody is connected to.
-            await conn.execute(sa.text(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = :t AND pid <> pg_backend_pid()"), {"t": trial})
-            await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quote(target)} WITH (FORCE)"))
-            await conn.execute(sa.text(
-                f"CREATE DATABASE {quote(target)} TEMPLATE {quote(str(trial))} "
-                "STRATEGY = FILE_COPY"))
-            # A copy without this comment reads as unreadable, never as a checkpoint.
-            await conn.execute(sa.text(f"COMMENT ON DATABASE {quote(target)} IS '{comment}'"))
+            key = sa.func.hashtextextended(target, 0)
+            # The host's file lock does not cover other clients of this Postgres.
+            await conn.execute(sa.select(sa.func.pg_advisory_lock(key)))
+            try:
+                exists = await conn.scalar(sa.text(
+                    "SELECT 1 FROM pg_database WHERE datname = :name"), {"name": target})
+                if exists and not replace_existing:
+                    return False
+                await conn.commit()
+                async with sandbox_database(source_url, template=trial, name=staged), conn.begin():
+                    await conn.execute(sa.text(
+                        f"COMMENT ON DATABASE {quote(staged)} IS '{comment}'"))
+                    if exists:
+                        backup = f"nora_eval_old_{generation}"
+                        await conn.execute(sa.text(
+                            f"ALTER DATABASE {quote(target)} RENAME TO {quote(backup)}"))
+                    await conn.execute(sa.text(
+                        f"ALTER DATABASE {quote(staged)} RENAME TO {quote(target)}"))
+                    if exists:
+                        await conn.execute(sa.text(
+                            f"ALTER DATABASE {quote(backup)} RENAME TO {quote(staged)}"))
+            finally:
+                await conn.execute(sa.select(sa.func.pg_advisory_unlock(key)))
     finally:
         await admin.dispose()
+    return True
 
 
 async def read_checkpoint(source_url: str, name: str) -> Checkpoint:
@@ -90,15 +114,17 @@ async def read_checkpoint(source_url: str, name: str) -> Checkpoint:
         point = Checkpoint(**record)
         if not (isinstance(point.build, str) and isinstance(point.case, str)
                 and type(point.until_ms) is int and type(point.instant_ms) is int
-                and isinstance(point.run, str) and point.instant_ms >= point.until_ms):
+                and isinstance(point.run, str) and point.instant_ms >= point.until_ms
+                and (point.generation is None or isinstance(point.generation, str))):
             raise TypeError
     except (TypeError, ValueError):
         raise EvidenceError(f"checkpoint {name!r} record unreadable") from None
     return point
 
 
-async def checkpoint_start(source_url: str, case: Case) -> datetime:
-    """The instant a checkpoint case's clock starts at, recorded for the trial's receipt."""
+@asynccontextmanager
+async def checkpoint_start(source_url: str, case: Case) -> AsyncIterator[datetime]:
+    """Use and record the checkpoint only when it stays stable across the clone."""
     assert case.from_checkpoint is not None
     point = await read_checkpoint(source_url, case.from_checkpoint)
     # The case's window must continue where the checkpoint's window ended.
@@ -106,14 +132,16 @@ async def checkpoint_start(source_url: str, case: Case) -> datetime:
         raise EvidenceError(
             f"checkpoint {case.from_checkpoint!r} ends at {point.until_ms}, "
             f"case anchor is {case.anchor.before_ms}")
+    yield datetime.fromtimestamp(point.instant_ms / 1000, UTC)
+    if point != await read_checkpoint(source_url, case.from_checkpoint):
+        raise EvidenceError(f"checkpoint {case.from_checkpoint!r} changed during restore")
     if (evidence := current()) is not None:
         evidence.record("trial.checkpoint", name=case.from_checkpoint, **asdict(point))
-    return datetime.fromtimestamp(point.instant_ms / 1000, UTC)
 
 
 async def save_trial_checkpoint(
     source_url: str, build: str | None, case: Case, database_url: str, now: datetime, *,
-    passed: bool,
+    passed: bool, replace_existing: bool = False,
 ) -> None:
     """Cut a passing trial's copy as its last stimulus's checkpoint; a later case starts there."""
     last = case.stimuli[-1]
@@ -125,6 +153,8 @@ async def save_trial_checkpoint(
     if build is None:
         raise EvidenceError("checkpoint: the run's build SHA is unknown")
     point = Checkpoint(build=build, case=case.id, until_ms=last.window.until_ms,
-                       instant_ms=int(now.timestamp() * 1000), run=evidence.run_id)
-    await save_checkpoint(source_url, database_url, last.checkpoint, point)
-    evidence.record("checkpoint.saved", name=last.checkpoint, **asdict(point))
+                       instant_ms=int(now.timestamp() * 1000), run=evidence.run_id,
+                       generation=uuid4().hex)
+    if await save_checkpoint(source_url, database_url, last.checkpoint, point,
+                             replace_existing=replace_existing):
+        evidence.record("checkpoint.saved", name=last.checkpoint, **asdict(point))
