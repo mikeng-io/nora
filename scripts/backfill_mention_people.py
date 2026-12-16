@@ -8,7 +8,7 @@ from pathlib import Path
 
 import sqlalchemy as sa
 
-from nora.app.composition_wake_history import _graph_reads
+from nora.app.composition_readers import graph_read_dependencies
 from nora.config import load
 from nora.domain.models import parse_mentions_json
 from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
@@ -19,8 +19,8 @@ from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGES
 
 async def backfill(path: Path) -> None:
     async with AsyncExitStack() as stack:
-        policy, persons, engine, access, _ = await _graph_reads(
-            stack, load(path, require_secrets=False), inspect=False
+        policy, persons, engine, access = await graph_read_dependencies(
+            stack, load(path, require_secrets=False),
         )
         scope = RegistrationScope(policy, persons, access=access)
         for table in (MESSAGES, MESSAGE_EDIT):

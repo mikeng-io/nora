@@ -526,31 +526,33 @@ class JourneyGraph:
             if graph_id is None:
                 raise EvidenceError(f"graph intentions: item {source_id} not in scope")
             item_ids.append(graph_id)
+        citation_slots: dict[str, set[int | None]] = {item_id: {None} for item_id in item_ids}
+        for instant, source_id in spec.get("sent_cites_by_due_ms", {}).items():
+            graph_id = await self.message_id(conn, Cause(source_id=source_id), include_sent=True)
+            if graph_id is not None:
+                citation_slots.setdefault(graph_id, set()).add(instant)
         rows = await _rows(conn, """
             WITH RECURSIVE seed AS (
-                SELECT i.id, i.state, i.replaces
+                SELECT DISTINCT i.id, i.state, i.replaces, e.dst_id AS citation_id
                 FROM intention AS i
-                WHERE i.unit = :unit
+                JOIN edge AS e ON e.unit = i.unit AND e.src_id = i.id AND e.type = 'cites'
+                WHERE i.unit = :unit AND e.dst_id = ANY(:items)
                   AND NOT nora_graph_revoked(i.unit, i.id)
+                  AND NOT nora_graph_revoked(e.unit, e.id)
                   AND (NOT :direct_scope OR i.origin_room = ANY(:direct_refs))
                   AND (i.origin_room IS NULL
                        OR NOT (i.origin_room = ANY(:excluded_direct)))
-                  AND EXISTS (
-                      SELECT 1 FROM edge AS e
-                      WHERE e.unit = :unit AND e.type = 'cites'
-                        AND e.src_id = i.id AND e.dst_id = ANY(:items)
-                        AND NOT nora_graph_revoked(e.unit, e.id)
-                  )
             ), chain AS (
-                SELECT id, state, replaces FROM seed
+                SELECT id, state, replaces, citation_id FROM seed
                 UNION
-                SELECT nxt.id, nxt.state, nxt.replaces
+                SELECT nxt.id, nxt.state, nxt.replaces, chain.citation_id
                 FROM intention AS nxt
                 JOIN chain ON chain.id = nxt.replaces
                 WHERE nxt.unit = :unit
                   AND NOT nora_graph_revoked(nxt.unit, nxt.id)
             )
-            SELECT DISTINCT head.id, head.state, head.replaces, i.trigger, i.done_when_form,
+            SELECT head.id, head.state, head.replaces, head.citation_ids,
+                   i.trigger, i.done_when_form,
                    i.done_when, (
                        SELECT min(w.dst_id) FROM edge w
                        WHERE w.unit = :unit AND w.src_id = head.id AND w.type = 'closed_by'
@@ -598,16 +600,23 @@ class JourneyGraph:
                          AND NOT nora_graph_revoked(
                              act.unit, act.graph_id, 'nora_act', act.id::text)
                    ) AS delivered_occurrences
-            FROM chain AS head JOIN intention AS i ON i.unit = :unit AND i.id = head.id
+            FROM (
+                SELECT id, state, replaces,
+                       array_agg(DISTINCT citation_id) AS citation_ids
+                FROM chain GROUP BY id, state, replaces
+            ) AS head JOIN intention AS i ON i.unit = :unit AND i.id = head.id
             WHERE NOT EXISTS (
                 SELECT 1 FROM intention AS nxt
                 WHERE nxt.unit = :unit AND nxt.replaces = head.id
                   AND NOT nora_graph_revoked(nxt.unit, nxt.id)
             )
-            """, unit=self.unit, items=item_ids, direct_scope=self._direct_scope,
+            """, unit=self.unit, items=list(citation_slots), direct_scope=self._direct_scope,
             require_witness=("done_when" in spec and spec.get("ending") == "achieved"),
             direct_refs=list(self._direct_refs), excluded_direct=list(self._excluded_direct))
-        return intentions(rows, spec, no_open=no_open)
+        heads = [{**row, "citation_due_times": {
+            instant for item_id in row["citation_ids"] for instant in citation_slots[item_id]
+        }} for row in rows]
+        return intentions(heads, spec, no_open=no_open)
 
     async def _act(
         self, conn: AsyncConnection, act_id: str, outcome: str,

@@ -227,7 +227,6 @@ async def test_the_newest_settled_intentions_come_back(scenario):
         ("called", CalledInput(AnchorItem(None, "Unrelated question."))),
         ("proactive", ProactiveInput("open-00")),
         ("wake", WakeInput(())),
-        ("wake_history", WakeInput(())),
     ):
         result = await assembler.assemble(name, data, (), SCOPE, NOW)
         block, = (b for b in result.blocks if b.name == "standing")

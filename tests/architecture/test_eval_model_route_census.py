@@ -16,7 +16,6 @@ CENSUS = {
         "runners._auto_runner": 1, "runners": 1,
     },
     "app/composition_wake.py": {"build_wake": 1},
-    "app/composition_wake_history.py": {"replay_dependencies": 1},
     "app/subagent_wiring.py": {"build_subagent_backend": 1},
     "computer/wire.py": {"browse": 1},
     "conversation/wire.py": {"reactions": 3},

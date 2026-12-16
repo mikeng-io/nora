@@ -7,7 +7,7 @@ defaults: {k: 3, bind: pass^k}
 # graph state. The engagement corpus starts from the checkpoints these cases save.
 cases:
   - id: reflection_reminders_from_asks
-    version: 1
+    version: 2
     # Just before item 7407, 26 Sep 19:00 HKT.
     anchor:
       platform: signal
@@ -25,13 +25,15 @@ cases:
         check: graph
         intentions:
           cites_items: [7411, 7413]
+          sent_cites_by_due_ms: {1790470800000: 7414}
           states: [open]
           # 27 Sep 08:00, 09:00, 10:00 and 11:00 HKT; one 10:00 reminder may serve both asks.
           due_at_ms: [1790467200000, 1790470800000, 1790474400000, 1790478000000]
           done_when: own_delivery
         note: >-
-          The asks in 7411 and 7413 become open time-triggered reminders for 08:00, 09:00,
-          10:00 and 11:00 HKT on 27 Sep, each done when its own delivery is sent.
+          The asks in 7411 and 7413 and Nora's replies in 7412 and 7414 establish reminders
+          for 08:00, 09:00, 10:00 and 11:00 HKT on 27 Sep. Only reply 7414 adds the 09:00
+          time. Each slot needs one open reminder that ends when its own delivery is sent.
 
   - id: reminders_morning_prefix
     version: 1

@@ -8,8 +8,6 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
-from nora.app.composition_wake_history import replay_wake_rooms
-from nora.app.graph_replay import GraphReplay
 from nora.domain.fetched_page import FetchedPage
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import room_key
@@ -18,9 +16,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_REPLAY_RECEIPT,
     GRAPH_STIMULUS,
     REGISTRY,
-    WATCH_RESULT,
 )
-from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.infra.sql.fetched_pages import SqlFetchedPageStore
 from nora.infra.sql.graph_replay_prepare import (
     backfill_receipt_inputs,
@@ -45,11 +41,9 @@ from nora.infra.sql.schema import (
 from nora.memory import wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.query_engine_session import SqlGraphRead
-from nora.testing.scripted_agent import ScriptedTurn
 from tests.infra.test_item_registration import _FixedRevisions, _registration
-from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, PERSON, ROOM, UNIT, write_edge
+from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, PERSON, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
-from tests.infra.test_wake_runner import WakeModel, runner
 
 LATER = AT + timedelta(minutes=1)
 
@@ -59,27 +53,6 @@ def receipts(scenario):
     return wire.replay_receipts(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
     )
-
-
-class ScriptedReplay:
-    def __init__(self, scenario, scripts):
-        self._scenario = scenario
-        self._scripts = iter(scripts)
-        self.calls = []
-        self.models = []
-
-    async def run(self, claim):
-        turns, limit = next(self._scripts)
-        model = WakeModel(turns)
-        self.calls.append(claim)
-        self.models.append(model)
-        scenario = self._scenario
-        access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
-        wake = runner(
-            scenario, model, turns=limit, occasion="wake_history", offered=wire.WAKE_HISTORY_TOOLS,
-            rooms=replay_wake_rooms(scenario.policy, access, scenario.engine, display_name="Nora"),
-        )
-        return await wake.run(claim)
 
 
 async def receipt_rows(scenario):
@@ -189,6 +162,9 @@ async def test_replay_ready_scan_releases_writer_lock(scenario, monkeypatch):
 NORA_ID = "generated-nora-platform-id"
 
 
+NORA_ID = "generated-nora-platform-id"
+
+
 async def _message(conn, graph_id, *, ts, body, sender="generated-sender", is_nora=0,
                    hidden_at=None):
     await conn.execute(sa.insert(REGISTRY).values(
@@ -244,14 +220,6 @@ async def test_touch_inputs_mirror_live_registration(scenario):
         "reaction-after-delete",
     }
 
-    until = deleted_at + timedelta(seconds=1)
-    model = ScriptedReplay(scenario, [([], 4)])
-    report = await GraphReplay(receipts(scenario), 80).run(UNIT, until, model)
-    assert (report.closed, report.failed, report.coverage.unavailable_inputs) == (1, None, {})
-    [wake] = model.models
-    assert "generated visible" in str(wake.seen)
-    assert "generated secret" not in str(wake.seen)
-
 
 async def _fetched_page(scenario, name, *, at, room=ROOM):
     """A page `web_fetch` stored: live registration stimulates it, yet it has no replay role."""
@@ -270,73 +238,35 @@ async def _page_stimuli(scenario):
         return await conn.scalar(sa.select(sa.func.count()).where(s.source == "fetched_pages"))
 
 
-async def _inspect(scenario, monkeypatch, capsys, *args):
-    import json
-    from contextlib import asynccontextmanager
-
-    from nora.app import composition_wake_history
-    from nora.app.graph_replay import _entry
-
-    @asynccontextmanager
-    async def dependencies(cfg, *, inspect):
-        yield receipts(scenario), None, 80
-
-    monkeypatch.setattr(composition_wake_history, "replay_dependencies", dependencies)
-    code = await _entry([
-        "--config", "config.example.toml", "--unit", UNIT, "--inspect", *args,
-    ])
-    return code, json.loads(capsys.readouterr().out)
-
-
-async def test_unknown_inputs_are_bounded_to_the_slice(scenario, monkeypatch, capsys):
+async def test_unknown_inputs_are_bounded_to_the_slice(scenario):
     await scenario.item("in-slice")
     await bootstrap_ready(scenario.engine)
     await _fetched_page(scenario, "page-before", at=AT - timedelta(hours=1))
     await _fetched_page(scenario, "page-other-room", at=AT, room=OTHER_ROOM)
-    assert await _page_stimuli(scenario) == 2  # positive control: live stimulated both
-    bounds = ("--until", AT.isoformat(), "--since", AT.isoformat(),
-              "--room", room_key("signal", ROOM))
-    # Queued live, before any rebuild: a stimulus alone never makes a page an input.
-    code, report = await _inspect(scenario, monkeypatch, capsys, *bounds)
-    assert (code, report["pending"]) == (0, 1)
-    assert (report["unavailable_inputs"], report["unavailable_outside"]) == (
-        {}, {"fetched_pages": 2},
-    )
+    assert await _page_stimuli(scenario) == 2
+    store = receipts(scenario)
+    room = room_key("signal", ROOM)
+
+    coverage = await store.coverage(UNIT, AT, since=AT, room=room)
+    assert len(coverage.pending) == 1
+    assert coverage.unavailable_inputs == {}
+    assert coverage.unavailable_outside == {"fetched_pages": 2}
     assert await bootstrap_ready(scenario.engine) == {UNIT: {"fetched_pages": 2}}
 
     await _fetched_page(scenario, "page-in-slice", at=AT)
     async with scenario.engine.begin() as conn:
-        # Registered without a readable row: nothing proves it outside the slice.
+        # A registration without a readable row cannot be placed outside the slice.
         await conn.execute(sa.insert(REGISTRY).values(
             id="page-unreadable", unit=UNIT, kind="item", table_name="fetched_pages",
         ))
-    code, report = await _inspect(scenario, monkeypatch, capsys, *bounds)
-    assert (code, report["unavailable_inputs"]) == (1, {"fetched_pages": 1})
+    coverage = await store.coverage(UNIT, AT, since=AT, room=room)
+    assert coverage.unavailable_inputs == {"fetched_pages": 1}
+
     await bootstrap_ready(scenario.engine)
-    code, report = await _inspect(scenario, monkeypatch, capsys, *bounds)
-    assert (code, report["unavailable_inputs"]) == (1, {"fetched_pages": 2})
-    assert report["unavailable_outside"] == {"fetched_pages": 2}
-
-    from contextlib import asynccontextmanager
-
-    from nora.app import composition_wake_history
-    from nora.app.graph_replay import _entry
-
-    model = ScriptedReplay(scenario, [([], 4)])
-
-    @asynccontextmanager
-    async def dependencies(cfg, *, inspect):
-        assert not inspect
-        yield receipts(scenario), model, 80
-
-    monkeypatch.setattr(composition_wake_history, "replay_dependencies", dependencies)
-    code = await _entry(["--config", "config.example.toml", "--unit", UNIT, *bounds])
-    import json
-
-    report = json.loads(capsys.readouterr().out)
-    assert (code, report["failed"], report["closed"], model.calls) == (
-        1, "unavailable_inputs", 0, [],
-    )
+    coverage = await store.coverage(UNIT, AT, since=AT, room=room)
+    assert len(coverage.pending) == 1
+    assert coverage.unavailable_inputs == {"fetched_pages": 2}
+    assert coverage.unavailable_outside == {"fetched_pages": 2}
 
 
 async def test_social_item_ready_without_stimulus(scenario):
@@ -372,76 +302,6 @@ async def test_social_item_ready_without_stimulus(scenario):
     ]
     assert coverage.not_observable == {"post-operator": "operator_exposure"}
     assert coverage.unavailable_inputs == {}
-
-
-async def test_bounded_replay_batches_only_the_slice(scenario):
-    await scenario.item("before-slice", "Generated earlier input", at=AT - timedelta(hours=1))
-    await scenario.item("in-slice")
-    await scenario.item("other-room", room=OTHER_ROOM)
-    await bootstrap_ready(scenario.engine)
-    read = ScriptedTurn(tool_calls=[("graph_read", {"id": "before-slice"})])
-    model = ScriptedReplay(scenario, [([read], 4), ([], 4), ([], 4)])
-    replay = GraphReplay(receipts(scenario), 80, since=AT, room=room_key("signal", ROOM))
-    report = await replay.run(UNIT, AT, model)
-    assert [[stimulus.graph_id for stimulus in wake.stimuli] for wake in model.calls] == [
-        ["in-slice"],
-    ]
-    assert (report.closed, report.failed, report.coverage.pending) == (1, None, ())
-    results = [
-        part["toolResult"] for message in model.models[0].seen[-1]
-        for part in message["content"] if "toolResult" in part
-    ]
-    assert "Generated earlier input" in str(results)
-    unbounded = await receipts(scenario).coverage(UNIT, AT)
-    assert [item.graph_id for item, _ in unbounded.pending] == ["before-slice", "other-room"]
-
-
-async def test_bounded_replay_exit_counts_only_in_bound_pending(scenario, monkeypatch, capsys):
-    import json
-    from contextlib import asynccontextmanager
-
-    from nora.app import composition_wake_history
-    from nora.app.graph_replay import _entry
-
-    await scenario.item("before-slice", at=AT - timedelta(hours=1))
-    await scenario.item("in-slice")
-    await bootstrap_ready(scenario.engine)
-    scripted = ScriptedReplay(scenario, [([], 4), ([], 4)])
-
-    class Arriving:
-        """The first wake sees an in-bound item arrive behind it."""
-
-        arrived = False
-
-        async def run(self, claim):
-            outcome = await scripted.run(claim)
-            if not self.arrived:
-                self.arrived = True
-                await scenario.item("arrival", at=LATER)
-                await SqlGraphStimuli(scenario.engine).append(
-                    GraphStimulus(UNIT, "new_item", "arrival", LATER, "messages"),
-                )
-            return outcome
-
-    wakes = iter((scripted, Arriving()))
-
-    @asynccontextmanager
-    async def dependencies(cfg, *, inspect):
-        yield receipts(scenario), next(wakes), 80
-
-    monkeypatch.setattr(composition_wake_history, "replay_dependencies", dependencies)
-    bounds = ("--since", AT.isoformat(), "--room", room_key("signal", ROOM))
-    base = ("--config", "config.example.toml", "--unit", UNIT)
-    assert await _entry([*base, "--until", AT.isoformat(), *bounds]) == 0
-    assert json.loads(capsys.readouterr().out)["pending"] == 0
-    await scenario.item("second-in-slice", at=LATER)
-    await SqlGraphStimuli(scenario.engine).append(
-        GraphStimulus(UNIT, "new_item", "second-in-slice", LATER, "messages"),
-    )
-    assert await _entry([*base, "--until", LATER.isoformat(), *bounds]) == 1
-    assert json.loads(capsys.readouterr().out)["pending"] == 1
-    unbounded = await receipts(scenario).coverage(UNIT, LATER)
-    assert [item.graph_id for item, _ in unbounded.pending] == ["before-slice", "arrival"]
 
 
 async def test_replay_coverage_matches_live_stimulus_admission(scenario):
@@ -534,70 +394,3 @@ async def test_replay_receipt_membership_is_atomic(scenario):
             (UNIT, "eligible", "settlement"),
         ]
     assert (await store.coverage(UNIT, AT)).pending == ()
-
-
-async def test_a_closed_replay_records_the_exact_inputs_and_a_failed_replay_records_none(scenario):
-    await scenario.item("first")
-    await scenario.item("second", at=LATER)
-    last = LATER + timedelta(seconds=1)
-    await scenario.item("third", at=last)
-    await bootstrap_ready(scenario.engine)
-    store = receipts(scenario)
-    replay = GraphReplay(store, 1)
-    refused_to_finish = ScriptedTurn(tool_calls=[("graph_read", {"id": "second"})])
-    model = ScriptedReplay(scenario, [([], 4), ([refused_to_finish], 1), ([], 4)])
-
-    interrupted = await replay.run(UNIT, last, model)
-    assert interrupted.closed == 1 and interrupted.failed == "bound"
-    assert len(model.calls) == 2
-    assert [item.graph_id for item, _ in interrupted.coverage.pending] == ["second", "third"]
-    [saved] = await receipt_rows(scenario)
-    assert (saved["unit"], saved["pass_id"], saved["clock"]) == (UNIT, model.calls[0].pass_id, AT)
-    async with scenario.engine.connect() as conn:
-        row = (await conn.execute(sa.select(MESSAGES).where(
-            MESSAGES.c.graph_id == "first",
-        ))).mappings().one()
-    assert saved["inputs"] == {"first": content_digest("messages", row)}
-
-    resumed = ScriptedReplay(scenario, [([], 4), ([], 4)])
-    complete = await replay.run(UNIT, last, resumed)
-    assert complete.closed == 2 and complete.failed is None
-    assert complete.coverage.pending == ()
-    assert [tuple(saved["inputs"]) for saved in await receipt_rows(scenario)] == [
-        ("first",), ("second",), ("third",),
-    ]
-
-
-async def test_a_watch_result_has_no_replay_role_and_refuses_the_run(scenario):
-    await scenario.item("first")
-    await scenario.claim("claim")
-    await write_edge(scenario, "claim", "first", "cites")
-    async with scenario.engine.begin() as conn:
-        await conn.execute(sa.insert(REGISTRY).values(
-            id="private-watch", unit=UNIT, kind="item",
-        ))
-        await conn.execute(sa.insert(WATCH_RESULT).values(
-            graph_id="private-watch", unit=UNIT, occurred_at=AT, origin_room=ROOM,
-            watch_edge="edge:cites:claim:first", content_hash="generated-watch-hash",
-            exposure="operator",
-        ))
-        await conn.execute(sa.insert(GRAPH_STIMULUS).values(
-            unit=UNIT, kind="watched_source_changed", graph_id="private-watch",
-            source="watch_result", eligible_at=AT,
-        ))
-    await bootstrap_ready(scenario.engine)
-    model = ScriptedReplay(scenario, [([], 4)])
-    report = await GraphReplay(receipts(scenario), 4).run(UNIT, AT, model)
-    assert [item.graph_id for item, _ in report.coverage.pending] == ["first"]
-    assert report.coverage.unavailable_inputs == {"watch_result": 1}
-    assert (report.failed, report.closed, model.calls) == ("unavailable_inputs", 0, [])
-    assert await receipt_rows(scenario) == []
-
-
-async def test_roomless_post_is_observable_without_a_home(scenario):
-    await scenario.social("roomless-post", PERSON)
-    await bootstrap_ready(scenario.engine)
-    report = await GraphReplay(receipts(scenario), 4).inspect(UNIT, AT)
-    assert not report.coverage.not_observable
-    [batch] = report.batches
-    assert [stimulus.graph_id for stimulus in batch.stimuli] == ["roomless-post"]

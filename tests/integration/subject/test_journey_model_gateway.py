@@ -156,18 +156,15 @@ def test_generated_subject_answers_every_production_declaration(tmp_path, evalua
     cases = {
         **_foreground_declarations(cfg, request, tool_spec),
         **_language_declarations(cfg, request, background, tool_spec),
-        "nora/app/wake_pass.py": [
-            (
-                request(
-                    "dreamer", cfg.dreamer_model(), "<agenda/>\n<lesson_evidence/>",
-                    system=wake_instructions.for_objective(objective).text,
-                    tools=(tool_spec("graph_propose", "operations", "array"),),
-                ),
-                objective,
-                "Generated background pass completed.",
-            )
-            for objective in ("wake", "wake-history")
-        ],
+        "nora/app/wake_pass.py": [(
+            request(
+                "dreamer", cfg.dreamer_model(), "<agenda/>\n<lesson_evidence/>",
+                system=wake_instructions.for_objective("wake").text,
+                tools=(tool_spec("graph_propose", "operations", "array"),),
+            ),
+            "wake",
+            "Generated background pass completed.",
+        )],
         "nora/app/review_pass.py": [(
             request(
                 "lesson_check", cfg.judge.model, "<review_docket/>",

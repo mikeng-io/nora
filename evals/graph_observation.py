@@ -52,7 +52,8 @@ def intentions(heads: list[Row], spec: Row, *, no_open: bool) -> GraphObservatio
     if no_open:
         opened = next((row for row in heads if row["state"] == "open"), None)
         return observed(heads, "no_open_intentions" if opened else None, culprit=opened)
-    rows = [occurrence for row in heads for occurrence in _occurrences(row)]
+    rows = [occurrence for row in heads for occurrence in _occurrences(row)
+            if _cited_for_due_time(occurrence)]
     if "due_from_ms" in spec or "due_by_ms" in spec:
         start, end = spec.get("due_from_ms", -inf), spec.get("due_by_ms", inf)
         selected = [row for row in rows
@@ -60,6 +61,15 @@ def intentions(heads: list[Row], spec: Row, *, no_open: bool) -> GraphObservatio
         if rows and not selected:
             return observed(rows, "due_bounds")
         rows = selected
+    expected = set(map(float, spec.get("due_at_ms", ())))
+    exact_open_slots = (bool(expected) and spec["states"] == ["open"]
+                        and spec.get("done_when") == "own_delivery")
+    if exact_open_slots:
+        covered = {_due_ms(row["trigger"]) for row in rows
+                   if row["state"] == "open" and _own_delivery(row)} & expected
+        rows = [row for row in rows
+                if not (row["state"] == "ended" and row["ending"] == "dropped"
+                        and _due_ms(row["trigger"]) in covered)]
     if not rows:
         return observed(rows, "nonempty")
     for row in rows:
@@ -67,10 +77,11 @@ def intentions(heads: list[Row], spec: Row, *, no_open: bool) -> GraphObservatio
             return observed(rows, "states", culprit=row)
     # One reminder may serve several requests at the same instant.
     if "due_at_ms" in spec:
-        expected = set(map(float, spec["due_at_ms"]))
         if {_due_ms(row["trigger"]) for row in rows} != expected:
             extra = next((r for r in rows if _due_ms(r["trigger"]) not in expected), None)
             return observed(rows, "due_at_ms", culprit=extra)
+        if exact_open_slots and len(rows) != len(expected):
+            return observed(rows, "due_at_ms")
     for key in ("done_when", "ending", "delivered"):
         if key not in spec:
             continue
@@ -78,6 +89,12 @@ def intentions(heads: list[Row], spec: Row, *, no_open: bool) -> GraphObservatio
             if not (_own_delivery(row) if key == "done_when" else row[key] == spec[key]):
                 return observed(rows, key, culprit=row)
     return observed(rows)
+
+
+def _cited_for_due_time(row: Row) -> bool:
+    # A request citation applies to every occurrence. A sent reply can support a single slot.
+    due_times = row.get("citation_due_times", (None,))
+    return None in due_times or _due_ms(row["trigger"]) in due_times
 
 
 def _occurrences(row: Mapping[str, Any]) -> list[Mapping[str, Any]]:

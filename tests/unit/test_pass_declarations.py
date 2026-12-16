@@ -19,7 +19,6 @@ def test_the_passes_declare_their_presentations_bounds_and_pull() -> None:
         "called": (ALL, ("read",), 2, 8, 40, 180),
         "proactive": (ALL, ("read",), 2, 8, 40, 180),
         "wake": (ALL, ("read",), 3, 10, 80, 365),
-        "wake_history": (ALL, ("read",), 3, 10, 80, 365),
         "review": ((), ("read",), 1, 10, 60, 365),
     }
     assert set(get_args(PassName)) == cases.keys()

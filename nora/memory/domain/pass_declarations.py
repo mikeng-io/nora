@@ -13,7 +13,7 @@ from nora.memory.domain.pass_inputs import (
 )
 from nora.memory.domain.retrieval import RetrievalBounds
 
-PassName = Literal["called", "proactive", "wake", "wake_history", "review"]
+PassName = Literal["called", "proactive", "wake", "review"]
 Presentation = Literal["profile", "standing", "lessons", "related"]
 
 
@@ -49,7 +49,6 @@ _DECLARATIONS: dict[PassName, PassDeclaration] = {
     "called": PassDeclaration(CalledInput, _PRESENTATIONS, ("read",), _ENGAGEMENT),
     "proactive": PassDeclaration(ProactiveInput, _PRESENTATIONS, ("read",), _ENGAGEMENT),
     "wake": PassDeclaration(WakeInput, _PRESENTATIONS, ("read",), _WAKE),
-    "wake_history": PassDeclaration(WakeInput, _PRESENTATIONS, ("read",), _WAKE),
     "review": PassDeclaration(ReviewInput, (), ("read",), _REVIEW),
 }
 
