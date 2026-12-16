@@ -148,6 +148,7 @@ def _make_graph_commit(deps):
         that room. Trigger, at a time: {kind: time, at, zone}. Trigger, when a
         person says something: {kind: condition, form: identity_event, value:
         {identity_id, platform, room, text}}, text being their exact message.
+        For recurrence, give every, optional interval, and inclusive until or count.
         A reminder or recurring achieve is done when sent: condition act_event {own_delivery: true}.
         Put message items in citations. Use rests_on only for shown claims or aggregates
         and serves only for parent intentions.

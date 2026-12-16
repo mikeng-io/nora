@@ -1,6 +1,7 @@
 """graph_commit publishes only what admission accepts, and a refusal names the leaf to repair."""
 
 from dataclasses import replace
+from datetime import datetime, timedelta
 from functools import cache
 from types import SimpleNamespace
 from typing import get_args
@@ -10,10 +11,12 @@ import pytest
 from nora.agent.ports import adapt
 from nora.agent.toolkit.spec import _spec
 from nora.domain.reminders import Recurrence
+from nora.domain.ticks import due_tick_of_at
 from nora.memory.adapters.tools.intentions import _make_graph_commit, _parse_commit
 from nora.memory.adapters.tools.wake import _parse_wake_commit
 from nora.memory.domain.admission import Admitted, Refusal
 from nora.memory.domain.intention_operations import RepeatUnit
+from nora.memory.domain.time_trigger import decode_time_trigger
 from nora.obs.metrics import Metrics
 from tests.tool_view import _wake_specs
 from tests.unit.test_cognitive_graph_admission import INTENTION, PASS, _one
@@ -125,6 +128,29 @@ def _operation(op: str = "open", *, drop: tuple[str, ...] = (), **changes: objec
 
 def _every(unit: object = "daily", **changes: object) -> dict:
     return {**_AT, "recurrence": {"every": unit, "count": 1, **changes}}
+
+
+@pytest.mark.parametrize("surface", ("wake", "engagement"))
+@pytest.mark.parametrize(("bound", "expected"), [
+    ({"until": "2099-01-01T23:00:00+08:00"}, 12),
+    ({"until": "2099-01-01T23:00:00+08:00", "count": 11}, 12),
+    ({"count": 11}, 11),
+], ids=["until-inclusive", "until-overrides-count", "count-only"])
+def test_an_admitted_series_uses_its_end_bound(
+    surface: str, bound: dict[str, int | str], expected: int,
+) -> None:
+    start = datetime.fromisoformat("2099-01-01T21:10:00+08:00")
+    trigger = {
+        **_AT, "at": start.isoformat(), "zone": "Asia/Hong_Kong",
+        "recurrence": {"every": "minutely", "interval": 10, **bound},
+    }
+    admitted = _admit(surface, _operation(condition=_OWN, trigger=trigger))
+    assert isinstance(admitted, Admitted)
+    schedule = decode_time_trigger(admitted.row.trigger)
+    assert schedule is not None
+    assert list(schedule.due_occurrences(due_tick_of_at(start + timedelta(hours=2)), 0)) == [
+        start + timedelta(minutes=10 * index) for index in range(expected)
+    ]
 
 
 @pytest.mark.parametrize("surface", ("wake", "engagement"))
