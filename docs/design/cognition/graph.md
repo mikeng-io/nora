@@ -3,7 +3,7 @@ class: design
 subject: "basis and scope, the planes, the five kinds, intentions, edges and presentations"
 owns:
   - basis: "the first axis of every row and edge, how it is proven (authored, observed, computed, inferred or committed), which decides who may write it and how it is checked"
-  - scope: "the second axis of every row and edge, who it concerns and where it may be read or go: unit, origin room, persons, excluded persons, lineage and exposure"
+  - scope: "the second axis of every row and edge, who it concerns and where it may be read or go: unit, origin room, persons, lineage and exposure"
   - entity: "an anchor row for a person, room, unit, Nora, game, place or topic, computed when code resolves it and inferred when its identity is judged"
   - item: "an observed row of something that happened, appended once and never edited"
   - aggregate: "a computed row derived over items, such as a computed episode, rollup, count, baseline, verdict or track record, recomputed and never edited"
@@ -108,12 +108,11 @@ endpoint kinds. A new meaning is a reviewed edge type, never a new store.
   no origin room. DM evidence keeps its DM. An intention that delivers names
   its destination room.
 - **persons** — the people it concerns, by id.
-- **excluded persons** — people it must not be revealed to or through.
 - **lineage** — the restrictions inherited from its sources: what a
-  row may be rendered as, where, and to whom. Exclusions and exposure always
-  inherit. For DM-origin evidence the raw items stay in the DM, while a claim
-  citing them may be shown to the model in any room of the primary unit, marked
-  with its DM origin ([boundaries](boundaries.md)).
+  row may be rendered as, where, and to whom. Exposure always inherits. For
+  DM-origin evidence the raw items stay in the DM, while a claim citing them
+  may be shown to the model in any room of the primary unit, marked with its
+  DM origin ([boundaries](boundaries.md)).
 - **exposure** — **external** (may reach a room through the guards),
   **location** (may reach rooms with location enabled and stays internal elsewhere),
   **internal** (Nora reads it, it never egresses), or **operator** (Nora never reads it).

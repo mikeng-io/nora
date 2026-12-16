@@ -47,9 +47,10 @@ people's responses to her acts, never only her own earlier words.
 - The **origin room** binds where an act about a row lands, and where the row
   may render. A named room that does not resolve is refused, and so is a
   delivery without one; neither is redirected.
-- **Excluded persons** are never revealed to or through: not in a reply, a
-  reminder or its context. Reflection reads rows that exclude someone, so every
-  row it writes in that pass excludes them too, cited or not.
+- **Nora keeps nothing from the members of the unit she serves.** Within a
+  unit she is transparent: her rooms' limits and a DM's seal are the only
+  boundaries between its members. Something that must be kept from a member
+  does not belong with her.
 - **A row shows where all of its evidence may show.** What was said in a room may
   show in that room, and in another of its unit whose people were all party to
   it. A row drawn from rooms that share no such place shows in none: reflection
