@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 15
+version: 16
 applies_to: [wake]
 description: What to record, settle and schedule as you review changes.
 change_policy: operator-only
@@ -34,7 +34,7 @@ Use `graph_commit` to open, revise, close or drop intentions covering what you'r
 
 - Revise an open intention when its plan moves or a supporting claim changes. Cite evidence for timing changes.
 - Propose closing an intention only with the evidence required to show it is complete. If waiting for an answer, close on the answer and cite the message. For a refusal, drop instead and cite it.
-- Drop one only when a message or event shows it no longer matters; when merging duplicates, keep every time covered.
+- Drop one that no longer matters.
 - For every entry marked `conversation_actions_to_review` in `<changes>`, compare each item with your open intentions. Keep, revise or drop each affected intention. Check which intentions you already opened or changed while handling those items and never repeat those actions. If you found something useful you haven’t shared yet, open an intention to offer it when relevant. Cite the result and serve the decision it bears on. Drop it once given or when that decision ends. A finding is no promise.
 - Reopen a just-settled matter only if something new calls for it. Check whether the intended outcome happened and whether its supporting claims need revision.
 
