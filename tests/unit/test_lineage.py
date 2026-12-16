@@ -2,7 +2,7 @@
 (DEC-222, DEC-225).
 
 One predicate per kind, each with the room it must pass and the room it must
-not; unknown is deny; a surprise withholds; a failing section is withheld independently.
+not; unknown is deny; a failing section is withheld independently.
 
 Rooms, units and people are placeholders.
 """
@@ -17,9 +17,7 @@ import pytest
 from nora.agent.lineage import (
     derived_view,
     entry_permits,
-    excluded,
     section_permits,
-    visible_sections,
 )
 from nora.domain.lineage import (
     BODY,
@@ -177,37 +175,6 @@ def test_an_empty_section_is_unknown():
 def test_every_entry_must_pass():
     assert section_permits((message("signal:a"),), _in(B, live=LIVE_OK), origin="a")
     assert not section_permits((message("signal:a"), unresolved("a")), _in(B), origin="a")
-
-
-# ---- surprises ------------------------------------------------------------------
-
-
-def test_exclude_persons_refuses_a_room_holding_one_of_them():
-    """The revert-and-red target for exclude_persons: A lists p3."""
-    assert excluded(("p3",), _in(A, live=LIVE_OK))
-    assert excluded(("p3",), _in(B, live=LiveRoom(person_ids=frozenset({"p1", "p3"}))))
-
-
-@pytest.mark.parametrize("room, live, why", [
-    (C, LIVE_OK, "a `*` room can hold anyone"),
-    (B, None, "no live roster was read"),
-    (B, LiveRoom(person_ids=frozenset({"p1"}), unnamed=1), "an account nobody can name"),
-    (B, LiveRoom(person_ids=frozenset({"p1"}), degraded=True), "roster degraded"),
-])
-def test_exclude_persons_refuses_what_it_cannot_verify(room, live, why):
-    assert excluded(("p3",), _in(room, live=live)), why
-
-
-def test_exclude_persons_allows_a_verified_room_without_them_and_empty_never_excludes():
-    assert not excluded(("p3",), _in(B, live=LIVE_OK))
-    assert not excluded((), _in(C))
-
-
-def test_a_surprise_withholds_every_section():
-    lineage = own_room_lineage("b", (BODY, WORKING_SET))
-    shown = visible_sections(lineage, (BODY, WORKING_SET), _in(A, live=LIVE_OK),
-                             origin="b", exclude_persons=("p3",))
-    assert shown == {BODY: False, WORKING_SET: False}
 
 
 # ---- the derivation rule ---------------------------------------------------------

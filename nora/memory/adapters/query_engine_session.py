@@ -44,7 +44,7 @@ from nora.memory.adapters.query_engine_search import (
     vector_ids,
 )
 from nora.memory.adapters.query_engine_seeds import confirm_seeds
-from nora.memory.adapters.retrieval_scope import _permits, exclusions, opted_out_rows, unit_permits
+from nora.memory.adapters.retrieval_scope import _permits, opted_out_rows, unit_permits
 from nora.memory.domain.graph import EdgeType, PointerKind
 from nora.memory.domain.pass_inputs import ReviewTarget
 from nora.memory.domain.query_engine import (
@@ -681,9 +681,6 @@ class SqlGraphRead:
             return self._authority in ("mechanical", "operator")
         audience = self._audience
         scope = audience.scope
-        excluded = frozenset(image.get("excluded_identities") or ())
-        if excluded and (not scope.audience_complete or scope.audience & excluded):
-            return False
         origin = image.get("origin_room")
         dm = origin in audience.dm_rooms or image.get("conversation_type") == "dm"
         raw_room_text = route.kind == "item" or route.source == "graph_exchange"
@@ -719,7 +716,6 @@ class SqlGraphRead:
         if route.kind == "edge" and (not removed or image.get("type") in _STRUCTURAL):
             edge = GraphEdge(
                 image["src_id"], image["dst_id"], cast(EdgeType, image["type"]),
-                () if removed else exclusions(image),
             )
         occurred = (
             _instant(image.get("occurred_at") or image.get("asserted_at")) or route.occurred_at

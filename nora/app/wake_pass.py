@@ -154,7 +154,7 @@ class WakePassRunner:
                             len(left_out), len(claimed_ids), ", ".join(left_out),
                             assembled.status)
                 return WakeFailed("error")
-            seed_pass_shown(assembled.shown, assembled.shown_exclusions)
+            seed_pass_shown(assembled.shown)
             tools = as_strands_tools(self._surface.bind(scope, now, room_busy))
             lookups = await self._lookups.bind(scope, now) if self._lookups is not None else ()
             surface = deferred_surface(

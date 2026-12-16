@@ -54,6 +54,7 @@ from tests.fixtures.graph_query_provenance import graph_query_provenance as grap
 from tests.fixtures.graph_query_shapes import (
     COMMON_REVIEW_TERM,
     DENSE_FIXTURE_ROWS,
+    PROBE_NEARER,
     RECALL_MODEL,
     REQUEST_SHAPES,
     REVIEW_PROBE_NOW,
@@ -80,7 +81,6 @@ from tests.fixtures.graph_query_vector_probe import (
 from tests.infra import test_called_pass_context as called_path
 from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_retrieval_scope import (
-    PERSON,
     READ,
     UNIT,
 )
@@ -390,7 +390,7 @@ async def test_dense_half_precision_tie_uses_the_best_examined_candidate(scenari
     retrieval = SqlRetrieval(scenario.engine, access, lineage, "fixture-model")
     vector = [1.0, *([0.0] * 2047)]
     async with scenario.engine.begin() as conn:
-        await seed_ann_probe(conn, UNIT, PERSON, total=DENSE_FIXTURE_ROWS, embeddings=False)
+        await seed_ann_probe(conn, UNIT, total=DENSE_FIXTURE_ROWS, embeddings=False)
     # The search index exists before the claims. Commit each batch of embeddings
     # as the worker does, so the first build measures growth without a reindex.
     for first in range(1, DENSE_FIXTURE_ROWS + 1, 500):
@@ -398,7 +398,10 @@ async def test_dense_half_precision_tie_uses_the_best_examined_candidate(scenari
             await cluster_foreground_vectors(
                 conn, UNIT, total=min(first + 499, DENSE_FIXTURE_ROWS), wide_tie=True, first=first,
             )
-    await _dense_window_size(scenario.engine, "fixture-model", DENSE_FIXTURE_ROWS, record_property)
+    # The probe's nearer neighbours are bound to a room outside the unit-wide window.
+    await _dense_window_size(
+        scenario.engine, "fixture-model", DENSE_FIXTURE_ROWS - PROBE_NEARER, record_property,
+    )
     before_analyze = {"storage": await _vector_storage(scenario.engine), "plans": {
         occasion: await measure_retrieval_vector(
             scenario.engine, retrieval, vector, declaration(occasion).bounds(REVIEW_PROBE_NOW),
@@ -545,7 +548,7 @@ async def test_sparse_above_budget_vector_at_tenfold_history(scenario, record_pr
         definition = await _remove_vector_index(conn)
     await seed_request_history(scenario.engine, UNIT, "small", multiplier=10, vectors=True)
     async with scenario.engine.begin() as conn:
-        await seed_ann_probe(conn, UNIT, PERSON, total=DENSE_FIXTURE_ROWS, diverse=True)
+        await seed_ann_probe(conn, UNIT, total=DENSE_FIXTURE_ROWS, diverse=True)
         await fixture_vector_index_ddl(conn, definition)
     await _analyze_graph_query_tables(scenario.engine, reader_indexes=True)
     read = await measure_vector(

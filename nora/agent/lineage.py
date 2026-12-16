@@ -40,8 +40,6 @@ from .whereis import Circle, DisclosureGuard
 
 class _ProfileDisclosure(Protocol):
     @property
-    def exclude_persons(self) -> tuple[str, ...]: ...
-    @property
     def location(self) -> bool: ...
     @property
     def location_subjects(self) -> tuple[str, ...]: ...
@@ -55,7 +53,6 @@ __all__ = [
     "LineagePolicy",
     "derived_view",
     "entry_permits",
-    "excluded",
     "section_permits",
     "visible_sections",
 ]
@@ -145,8 +142,6 @@ PREDICATES: Mapping[str, Callable[[LineageEntry, RenderRoom], bool]] = {
 def entry_permits(entry: LineageEntry, target: RenderRoom, *, origin: str | None) -> bool:
     """May B be shown something resting on `entry`? `origin` is the room the
     row carrying it was written in. Unknown evidence also keeps its own room."""
-    if excluded(entry.exclude_persons, target):
-        return False
     if entry.subject is not None:
         entry = replace(entry, subject=target.canonical(entry.subject))
     predicate = PREDICATES.get(entry.kind)
@@ -171,30 +166,12 @@ def section_permits(
     return all(entry_permits(e, target, origin=origin) for e in listed)
 
 
-def excluded(exclude_persons: Iterable[str], target: RenderRoom) -> bool:
-    """True when a row naming `exclude_persons` may NOT be shown in B: B lists
-    one of them or anyone (`*`), or B's live roster holds one of them, holds
-    an account Nora cannot name, or could not be read. Empty: never excluded."""
-    names = frozenset(target.canonical(p) for p in exclude_persons)
-    if not names:
-        return False
-    b, live = target.room, target.live
-    if b is None or b.persons is None or names & b.persons:
-        return True
-    if live is None or not live.available or live.degraded or live.unnamed > 0:
-        return True
-    return bool(names & live.person_ids)
-
-
 def visible_sections(
     lineage: Lineage, sections: Iterable[str], target: RenderRoom, *,
-    origin: str | None, exclude_persons: Iterable[str] = (),
+    origin: str | None,
 ) -> dict[str, bool]:
-    """For each of `sections`, whether B may be shown it. A surprise
-    (`exclude_persons`) withholds every section at once."""
+    """For each of `sections`, whether B may be shown it."""
     names = tuple(sections)
-    if excluded(exclude_persons, target):
-        return dict.fromkeys(names, False)
     return {
         name: section_permits(lineage.section(name), target, origin=origin)
         for name in names
@@ -295,7 +272,6 @@ def derived_view(
         n for n in notes
         if visible_sections(
             n.lineage, (ROW,), target, origin=n.established_in,
-            exclude_persons=n.exclude_persons,
         )[ROW]
     )
     held = tuple(notes)
@@ -303,7 +279,6 @@ def derived_view(
         visible_sections(
             standing.lineage, (BODY, WORKING_SET), target,
             origin=room_key(standing.platform, standing.conversation_id),
-            exclude_persons=standing.exclude_persons,
         )
         if standing is not None else {BODY: True, WORKING_SET: True}
     )
@@ -325,16 +300,14 @@ def derived_view(
 async def profile_lines_for(
     lines: tuple[_ProfileItem, ...], target: RenderRoom, room: Room,
 ) -> tuple[_ProfileItem, ...]:
-    """Apply the existing exclusion boundary, reading the roster only if needed."""
-    if any(line.exclude_persons or line.location for line in lines):
+    """Apply the location boundary, reading the roster only if needed."""
+    if any(line.location for line in lines):
         view = await room.scope()
         target = target.with_live(LiveRoom(
             person_ids=frozenset(p.person_id for p in view.people),
             unnamed=view.unnamed, available=view.available, degraded=view.degraded,
         ))
     def permitted(line: _ProfileItem) -> bool:
-        if excluded(line.exclude_persons, target):
-            return False
         if not line.location:
             return True
         subjects = line.location_subjects

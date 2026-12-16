@@ -344,7 +344,6 @@ def _history_scope(table: str, unit: str, rooms: tuple[tuple[str, str], ...],
             image["origin_room"].astext.in_(tuple(room_key(p, r) for p, r in rooms)),
             image["part"].astext.in_(memory.wire.PROFILE_PARTS),
             image["exposure"].astext == "external",
-            image["excluded_identities"] == sa.cast(sa.literal("[]"), image.type),
             image["identities"].contained_by(people),
             ~sa.func.nora_graph_revoked(unit, image["id"].astext),
         )

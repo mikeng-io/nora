@@ -59,7 +59,7 @@ class RetrievalAccess:
                     raise RetrievalUnavailableError("unit_authority_unavailable")
                 unit = room.expected_unit
                 rooms, keys, dm_rooms = await self.unit_room_index(unit)
-                # This view has no human audience. Reads carry exclusions into admission.
+                # This view has no human audience.
                 facts = RoomFacts("", frozenset(), unit, frozenset())
                 target = RenderRoom(facts, rooms=rooms, mode="on")
                 scope = RetrievalScope(
@@ -108,10 +108,6 @@ class RetrievalAccess:
             )
             scope = RetrievalScope(
                 here.unit, key, key in dm_rooms, audience, frozenset(), as_of, room_keys,
-                audience_complete=not room.require_live_for_exclusions or (
-                    here.persons is not None and live is not None and live.available
-                    and not live.degraded and not live.unnamed
-                ),
                 search_rooms=search_rooms,
                 search_dm_rooms=dm_rooms,
             )
@@ -157,14 +153,6 @@ async def scoped_names(
     except Exception as exc:
         raise RetrievalUnavailableError("anchor_identity_unavailable") from exc
     return names
-
-
-def exclusions(image: Mapping[str, Any]) -> tuple[str, ...]:
-    lineage = Lineage.from_json(image.get("lineage"), origin=image.get("origin_room"))
-    return tuple(dict.fromkeys((
-        *(image.get("excluded_identities") or ()),
-        *(person for entry in lineage.entries() for person in entry.exclude_persons),
-    )))
 
 
 async def opted_out_rows(

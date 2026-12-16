@@ -37,7 +37,6 @@ from nora.memory.adapters.delivery_arbitration import (
 )
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
 from nora.memory.adapters.review_grades import check_grade
-from nora.memory.app.act_scope import pass_exclusions
 from nora.memory.app.condition_matcher import ConditionMatcher
 from nora.memory.domain.admission import Admitted, Refusal, fields
 from nora.memory.domain.admission_ports import (
@@ -114,10 +113,6 @@ class SqlAdmissionStore:
                 row = await batch.one(context.unit, intention)
                 if row is None:
                     return Refusal("stale_base", "base")
-                if exclusions := pass_exclusions(context):
-                    row = {**row, "excluded_identities": list(dict.fromkeys((
-                        *cast(list[str], row["excluded_identities"]), *exclusions,
-                    )))}
                 refusal = await self._matcher.close(batch, row, witness)
                 if refusal is not None:
                     return refusal
@@ -306,12 +301,10 @@ async def _carry_inferred_about(
         e.unit == head.unit, e.src_id == base, e.type == "about", e.state == "live",
         e.basis == "inferred",
     ).with_for_update(read=True))
-    head_scope = InputScope(head.excluded_identities, cast(Exposure, head.exposure), head.lineage)
+    head_scope = InputScope(cast(Exposure, head.exposure), head.lineage)
     edges = []
     for old in rows.mappings():
-        old_scope = InputScope(
-            tuple(old["excluded_identities"]), old["exposure"], Lineage.from_json(old["lineage"]),
-        )
+        old_scope = InputScope(old["exposure"], Lineage.from_json(old["lineage"]))
         scope = inherited_scope(
             (head_scope, old_scope), build_lineage=Lineage(), minimum="external",
         )
@@ -322,7 +315,7 @@ async def _carry_inferred_about(
         edges.append({
             **_stamp(context), **_link_values(link), "id": f"edge:{uuid4().hex}",
             "unit": head.unit, "origin_room": head.origin_room, "identities": list(head.identities),
-            "excluded_identities": list(scope.excluded_identities), "exposure": scope.exposure,
+            "exposure": scope.exposure,
             "lineage": scope.lineage.to_json(),
         })
     if edges:
@@ -336,7 +329,7 @@ async def _computed_about(conn: AsyncConnection, row: RowFacts, context: PassCon
         return
     entity = ENTITY.c
     query = sa.select(
-        entity.id, entity.exposure, entity.excluded_identities, entity.lineage,
+        entity.id, entity.exposure, entity.lineage,
     ).where(
         entity.unit == row.unit, entity.pointer_kind == "identity",
         entity.pointer_ref.in_(people), entity.state == "admitted",
@@ -345,19 +338,16 @@ async def _computed_about(conn: AsyncConnection, row: RowFacts, context: PassCon
     if not pointers:
         return
 
-    source = InputScope(row.excluded_identities, cast(Exposure, row.exposure), row.lineage)
+    source = InputScope(cast(Exposure, row.exposure), row.lineage)
     edges = []
     for pointer in pointers:
-        target = InputScope(
-            tuple(pointer["excluded_identities"]), pointer["exposure"],
-            Lineage.from_json(pointer["lineage"]),
-        )
+        target = InputScope(pointer["exposure"], Lineage.from_json(pointer["lineage"]))
         scope = inherited_scope((source, target), build_lineage=Lineage(), minimum="external")
         link = Link(type="about", source=row.id, target=pointer["id"], basis="computed")
         edges.append({
             **_stamp(context), **_link_values(link), "id": f"edge:{uuid4().hex}",
             "unit": row.unit, "origin_room": row.origin_room, "identities": list(row.identities),
-            "excluded_identities": list(scope.excluded_identities), "exposure": scope.exposure,
+            "exposure": scope.exposure,
             "lineage": scope.lineage.to_json(),
         })
     await _register(conn, edges)
@@ -419,7 +409,6 @@ def _serialize(
         "unit": row.unit,
         "origin_room": row.origin_room,
         "identities": list(row.identities),
-        "excluded_identities": list(row.excluded_identities),
         "exposure": row.exposure,
         "lineage": row.lineage.to_json(),
     }

@@ -193,10 +193,8 @@ async def test_newest_lexical_sample_merges_room_keys_with_bounded_lookahead(sce
         """), args)
         await conn.execute(sa.text("""
             INSERT INTO graph_search
-                (graph_id, unit, text, table_name, exposure, excluded_identities,
-                 lineage, occurred_at, asserted_at)
+                (graph_id, unit, text, table_name, exposure, lineage, occurred_at, asserted_at)
             SELECT 'merge-case:' || n, :unit, 'common lexical text', 'messages', 'internal',
-                   ARRAY[]::text[],
                    jsonb_build_array(jsonb_build_array('message', null, 'room:' || n%32)),
                    to_timestamp(1700000000 + n/5),
                    to_timestamp(1700000000 + n/5)

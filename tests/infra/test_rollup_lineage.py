@@ -1,15 +1,7 @@
-"""A Rollup row's lineage, as the writer stores it, read by the lineage
-predicates (DEC-236).
+"""A Rollup row's stored lineage, read by the lineage predicates.
 
-There is one lineage format in the store: an array of
-`[kind, subject, origin]` triples, rooms keyed `platform:conversation_id`.
-A Rollup row carries ONE set for the whole row, so the predicates read it as
-the row's `ROW` section, never as malformed. This writes a real tie through
-`SqlRollupStore.apply`, reads it back through `rows`, and asks the predicates
-about it; and it pins the stored shape the writer produces, so a change on
-either side reddens here.
-
-Rooms, units and people are placeholders.
+A real tie goes through `SqlRollupStore.apply` and back through `rows`; its one set of
+`[kind, subject, origin]` triples reads as the row's `ROW` section, never as malformed.
 """
 
 from __future__ import annotations

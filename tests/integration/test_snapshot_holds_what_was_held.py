@@ -496,8 +496,8 @@ async def test_a_restore_holds_one_item_per_visual_attachment_visible_at_the_cut
     ]
     for item in items:
         message = messages[item["message_id"]]
-        for plane in ("unit", "origin_room", "identities", "excluded_identities", "exposure",
-                      "occurred_at", "asserted_at"):
+        for plane in ("unit", "origin_room", "identities", "exposure", "occurred_at",
+                      "asserted_at"):
             assert item[plane] == message[plane], plane
         assert item["lineage"] == [["message", None, f"signal:{_ROOM}"]]
     assert edges == {(messages[i["message_id"]]["graph_id"], i["graph_id"]) for i in items}

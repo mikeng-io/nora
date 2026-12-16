@@ -15,7 +15,7 @@ from sqlalchemy.dialects import postgresql
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
-from nora.domain.lineage import ROW, Lineage, message
+from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, message
 from nora.engagement.graph_context import EngagementGraph
 from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_SEARCH
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT, GRAPH_REPLAY_RECEIPT
@@ -63,7 +63,7 @@ from tests.fixtures.graph_query_vector_probe import (
     measure_vector,
 )
 from tests.infra import test_called_pass_context as called_path
-from tests.infra.test_retrieval_scope import BOUNDS, OTHER_ROOM, PERSON, READ, UNIT
+from tests.infra.test_retrieval_scope import BOUNDS, OTHER_ROOM, READ, UNIT
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
 
 scenario = scope_scenario
@@ -402,16 +402,15 @@ async def test_vector_seed_returns_exact_visible_neighbour(scenario):
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     store = wire.graph_query_engine(scenario.engine, access, lineage)
     async with scenario.engine.begin() as conn:
-        await seed_ann_probe(conn, UNIT, PERSON)
+        await seed_ann_probe(conn, UNIT)
         eligible = (await conn.execute(sa.text("""
             SELECT graph_id, distance FROM (
                 SELECT graph_id, embedding <=> (ARRAY[1::real] ||
                     array_fill(0::real, ARRAY[2047]))::halfvec(2048) AS distance
                 FROM graph_search
-                WHERE unit = :unit AND exposure != 'operator'
-                  AND NOT excluded_identities && ARRAY[CAST(:person AS text)]
+                WHERE unit = :unit AND exposure != 'operator' AND lineage = '{}'::jsonb
             ) AS eligible ORDER BY distance + 0 LIMIT 1
-        """), {"unit": UNIT, "person": PERSON})).first()
+        """), {"unit": UNIT})).first()
         assert eligible is not None and eligible.graph_id == "fixture-guess:1", eligible
     budget = GraphReadBudget(20, 12, 4, 20, 1, 10)
     async with store.open_audience(
@@ -440,7 +439,7 @@ async def test_vector_model_transition_counts_only_the_query_model(scenario, rec
     await scenario.claim("older-model-text", exposure="external", content={"text": earlier_term})
     search = GRAPH_SEARCH.c
     async with db.begin() as conn:
-        await seed_ann_probe(conn, UNIT, PERSON, nearer=0, total=1)
+        await seed_ann_probe(conn, UNIT, nearer=0, total=1)
         await conn.execute(sa.update(GRAPH_SEARCH).where(
             search.unit == UNIT, search.graph_id.in_(("old-model-text", "older-model-text")),
         ).values(embedding=vector, embedding_model=old_model))
@@ -486,6 +485,10 @@ async def test_vector_model_transition_counts_only_the_query_model(scenario, rec
     }))
 
 
+# Counted by the search scope, refused only at admission in a room without location.
+_UNLOCATED = Lineage.of({ROW: (LineageEntry(PRESENCE, "fixture-located-person"),)})
+
+
 async def test_vector_scope_budget_counts_keys_before_admission(scenario, record_property):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
@@ -493,16 +496,16 @@ async def test_vector_scope_budget_counts_keys_before_admission(scenario, record
     store = wire.graph_query_engine(db, access, lineage)
     model = "fixture-model"
     async with db.begin() as conn:
-        await seed_ann_probe(conn, UNIT, PERSON, nearer=0, total=1)
+        await seed_ann_probe(conn, UNIT, nearer=0, total=1)
     await _seed_model_transition_cohort(db, 2, EXACT_VECTOR_SCOPE_ROWS, model,
                                         angle=0.250, spread=0.400)
     async with db.begin() as conn:
         await conn.execute(sa.text("""
-            UPDATE claim SET excluded_identities = ARRAY[CAST(:person AS text)]
+            UPDATE claim SET lineage = CAST(:lineage AS jsonb)
             WHERE unit=:unit AND id IN (
                 SELECT 'fixture-guess:' || n FROM generate_series(2, 20) n
             )
-        """), {"person": PERSON, "unit": UNIT})
+        """), {"unit": UNIT, "lineage": json.dumps(_UNLOCATED.to_json())})
     await _analyze_graph_query_tables(db, reader_indexes=True)
     exact = await measure_vector(db, store, model=model, candidates=128, compare=False)
     overflow = EXACT_VECTOR_SCOPE_ROWS + 1
@@ -560,8 +563,8 @@ async def test_small_vector_scope_returns_exact_neighbour_with_bounded_work(
     for after, total in ((0, 300), (300, 3000)):
         async with scenario.engine.begin() as conn:
             if not after:
-                await seed_ann_probe(conn, UNIT, PERSON, total=20)
-            await seed_ann_probe(conn, "outside-unit", PERSON, total=total, after=after)
+                await seed_ann_probe(conn, UNIT, total=20)
+            await seed_ann_probe(conn, "outside-unit", total=total, after=after)
         await asyncio.to_thread(
             prepare_graph_query_schema, scenario.engine.url.render_as_string(hide_password=False),
             reader_indexes=True,
@@ -591,11 +594,11 @@ async def test_vector_search_excludes_more_neighbours_than_initial_breadth(scena
     room_denials = tuple(f"fixture-guess:{index}" for index in range(202, 207))
     hides = tuple(f"fixture-guess:{index}" for index in range(207, 227))
     async with scenario.engine.begin() as conn:
-        await seed_ann_probe(conn, UNIT, PERSON, nearer=225)
+        await seed_ann_probe(conn, UNIT, nearer=225)
         await conn.execute(sa.update(CLAIM).where(
             CLAIM.c.unit == UNIT, CLAIM.c.id.in_(room_denials),
         ).values(
-            excluded_identities=[], origin_room=f"signal:{OTHER_ROOM}",
+            origin_room=f"signal:{OTHER_ROOM}",
             lineage=Lineage.of({ROW: (message(f"signal:{OTHER_ROOM}"),)}).to_json(),
         ))
         await conn.execute(sa.update(CLAIM).where(

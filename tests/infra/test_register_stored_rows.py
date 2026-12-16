@@ -98,7 +98,7 @@ async def _legacy_fixture(engine):
             values[column] = sa.text("'{}'::text[]") if column == "identities" else table.c[column]
             values.update(
                 occurred_at=None, valid_from=None, valid_to=None, origin_room=None,
-                excluded_identities=sa.text("'{}'::text[]"), lineage=sa.text("'{}'::jsonb"),
+                lineage=sa.text("'{}'::jsonb"),
             )
             await conn.execute(sa.update(table).values(values))
             await conn.execute(sa.text(
@@ -366,7 +366,7 @@ async def test_rollup_registration_reads_presence_provenance_once_per_page(engin
         await store.register_table(name, batch_size=8)
     async with engine.begin() as conn:
         await conn.execute(sa.update(PRESENCE_STAYS).values(
-            exposure="operator", excluded_identities=["test-excluded"],
+            exposure="operator",
         ))
         await conn.execute(sa.text(
             "ALTER TABLE rollup_colocation DROP CONSTRAINT ck_rollup_colocation_graph_pair",
@@ -393,8 +393,8 @@ async def test_rollup_registration_reads_presence_provenance_once_per_page(engin
     assert report.registered == 5
     assert reads == {"presence_stays": 1, "presence_derived_places": 1}
     async with engine.connect() as conn:
-        planes = (await conn.execute(sa.select(c.exposure, c.excluded_identities))).all()
-    assert planes == [("operator", ["test-excluded"])] * 5
+        planes = (await conn.execute(sa.select(c.exposure))).all()
+    assert planes == [("operator",)] * 5
 
 
 async def test_registration_paces_between_committed_batches(engine):

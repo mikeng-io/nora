@@ -209,12 +209,11 @@ def decide_admission(
     *,
     watch_kinds: Collection[str] = (),
     topics: Iterable[Proposal] = (),
-    shown_exclusions: tuple[str, ...] = (),
 ) -> Admitted | Refusal:
     """Decide a proposal with the evidenced topics it can bring into existence."""
     facts = dict(rows)
     available = set(shown)
-    admission = _Admission(context, available, facts, refs, watch_kinds, shown_exclusions)
+    admission = _Admission(context, available, facts, refs, watch_kinds)
     try:
         data = fields(proposal)
         targets = frozenset(topic_targets(proposal))
@@ -244,14 +243,12 @@ class _Admission:
         rows: Mapping[str, RowFacts],
         refs: ResolvedReferences,
         watch_kinds: Collection[str],
-        shown_exclusions: tuple[str, ...],
     ) -> None:
         self.context = context
         self.shown = shown
         self.rows = rows
         self.refs = refs
         self.watch_kinds = watch_kinds
-        self.shown_exclusions = shown_exclusions
 
     def decide(self, proposal: Proposal, *, topic_evidence: tuple[RowFacts, ...] = ()) -> Admitted:
         data = fields(proposal)
@@ -589,9 +586,6 @@ class _Admission:
         ranked = ExposureOrder
         if scope.exposure is not None and scope.exposure not in ranked:
             raise _RefusalError("invalid_field", "exposure")
-        excluded = tuple(
-            self._identity(ref, "excluded_identities") for ref in scope.excluded_identities
-        )
         private_rooms = {r.origin_room for r in sources if r.room_is_dm}
         if len(private_rooms) > 1:
             raise _RefusalError("scope_widening", "origin_room")
@@ -608,7 +602,7 @@ class _Admission:
             lineage = lineage.union(_lineage(source, unit_pass=unit_pass))
         restrictions = inherited_scope(
             (
-                InputScope(r.excluded_identities, cast(Exposure, r.exposure), r.lineage)
+                InputScope(cast(Exposure, r.exposure), r.lineage)
                 for r in inputs
             ),
             build_lineage=lineage,
@@ -617,10 +611,6 @@ class _Admission:
         exposure = scope.exposure or restrictions.exposure
         if ranked.index(exposure) < ranked.index(restrictions.exposure):
             raise _RefusalError("scope_widening", "exposure")
-        if scope.exposure is None:
-            excluded = tuple(dict.fromkeys((*excluded, *restrictions.excluded_identities)))
-        if not set(restrictions.excluded_identities).issubset(excluded):
-            raise _RefusalError("scope_widening", "excluded_identities")
         identities = tuple(self.refs.identities.get(ref) for ref in scope.identities)
         return RowFacts(
             data.id,
@@ -631,7 +621,6 @@ class _Admission:
             room,
             dm,
             tuple(dict.fromkeys(identities)) if isinstance(data, CreateIntention) else identities,
-            tuple(dict.fromkeys((*excluded, *self.shown_exclusions))),
             exposure,
             lineage,
             form=data.form if isinstance(data, CreateIntention) else None,
@@ -753,8 +742,7 @@ class _Admission:
             self._check_citation(source.kind, source.basis, target, "target")
             exposure = ExposureOrder
             if exposure.index(source.exposure) < exposure.index(target.exposure) or (
-                not set(target.excluded_identities).issubset(source.excluded_identities)
-                or _lineage(source).union(_lineage(target)) != _lineage(source)
+                _lineage(source).union(_lineage(target)) != _lineage(source)
                 or (target.room_is_dm and source.origin_room != target.origin_room)
             ):
                 raise _RefusalError("scope_widening", "source")

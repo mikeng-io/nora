@@ -38,7 +38,6 @@ class FakeGraphVersion:
     recorded_at: datetime
     superseded_at: datetime | None = None
     audience_rooms: frozenset[str] | None = None
-    excluded_identities: frozenset[str] = frozenset()
     text: str = ""
     embedding: tuple[float, ...] = ()
     embedding_model: str | None = None
@@ -70,11 +69,9 @@ class FakeGraphQueryEngine:
         )
         if unit is None or room.expected_unit not in (None, unit):
             raise RetrievalUnavailableError("reading_room_unavailable")
-        audience = concerns | (room.live.person_ids if room.live is not None else frozenset())
         read = _FakeGraphRead(
             unit,
             room.conversation_id,
-            audience,
             time,
             budget,
             tuple(self.versions),
@@ -131,7 +128,6 @@ class FakeGraphQueryEngine:
         read = _FakeGraphRead(
             unit,
             None,
-            frozenset(),
             time,
             budget,
             tuple(self.versions),
@@ -152,7 +148,6 @@ class _FakeGraphRead:
         self,
         unit: str,
         room: str | None,
-        audience: frozenset[str],
         time: GraphReadTime,
         budget: GraphReadBudget,
         versions: tuple[FakeGraphVersion, ...],
@@ -171,7 +166,6 @@ class _FakeGraphRead:
         self._subject = subject
         self._unit = unit
         self._room = room
-        self._audience = audience
         self._time = time
         self._budget = budget
         self._history = history
@@ -230,8 +224,6 @@ class _FakeGraphRead:
             )
             if direct and row.kind != "claim":
                 return None
-        if self._audience & version.excluded_identities:
-            return None
         return version
 
     def _result(
@@ -367,7 +359,7 @@ class _FakeGraphRead:
             v
             for v in self._versions.values()
             if not (
-                v.excluded_identities & self._audience
+                (v.row.exposure == "operator" and self._authority == "audience")
                 or (
                     self._time.event_ceiling is not None
                     and v.row.event_time is not None

@@ -7,7 +7,6 @@ from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from uuid import NAMESPACE_DNS, uuid5
 
 import pytest
 import sqlalchemy as sa
@@ -371,33 +370,6 @@ async def _assert_delivery(scenario, worker, sender, runner, target, *, delivers
     assert len(runner.calls) == int(delivers)
 
 
-@pytest.mark.parametrize(("members", "listed", "delivers"), [
-    pytest.param((PERSON, OTHER), {PERSON, OTHER}, False, id="excluded-listed"),
-    pytest.param((PERSON, OTHER), {PERSON}, False, id="excluded-unlisted"),
-    pytest.param(None, {PERSON}, False, id="unreadable"),
-    pytest.param((), {PERSON}, False, id="empty"),
-    pytest.param(("generated-nora-alias",), {PERSON}, False, id="only-nora"),
-    pytest.param((PERSON, "generated-unknown"), {PERSON}, False, id="unnamed"),
-    pytest.param((PERSON, "generated-nora-alias"), {PERSON}, True, id="nora-alias"),
-])
-async def test_a_delivery_is_withheld_from_an_excluded_person_in_the_room(
-    scenario, members, listed, delivers,
-):
-    scenario, roster = _group_with_roster(scenario, members, listed=frozenset(listed))
-    await seed_due(scenario, excluded_identities=[OTHER],
-                   lineage=Lineage.of({ROW: (message(f"signal:{ROOM}"),)}).to_json())
-
-    class AliasedSender(SinkSender):
-        async def resolve_identity(self):
-            return replace(await super().resolve_identity(),
-                           aliases=frozenset({"generated-nora-alias"}))
-
-    runner = ScriptedRunner((_SEND,))
-    worker, sender, _ = setup(scenario, runner, roster=roster, sender=AliasedSender())
-    await _assert_delivery(scenario, worker, sender, runner,
-                           ConversationTarget("signal", ROOM, "group"), delivers=delivers)
-
-
 @pytest.mark.parametrize("basis", [
     pytest.param(message(f"signal:{OTHER_ROOM}"), id="other-room-speech"),
     pytest.param(LineageEntry(PRESENCE, OTHER, None), id="place"),
@@ -413,44 +385,6 @@ async def test_a_delivery_follows_the_live_room(scenario, basis, delivers):
     worker, sender, _ = setup(scenario, runner, roster=roster, circles=(circle,))
     await _assert_delivery(scenario, worker, sender, runner,
                            ConversationTarget("signal", ROOM, "group"), delivers=delivers)
-
-
-class _WhatsAppSender(SinkSender):
-    platform = "whatsapp"
-
-
-_WA_PHONE = str(10**10)
-_WA_LID = str(10**13)
-
-
-@pytest.mark.parametrize(("platform", "address", "account", "unknown"), [
-    pytest.param("signal", DM, DM, str(uuid5(NAMESPACE_DNS, "fixture-unmapped")), id="signal"),
-    pytest.param("whatsapp", f"{_WA_PHONE}@s.whatsapp.net", f"+{_WA_PHONE}",
-                 f"{10**10 + 1}@s.whatsapp.net", id="whatsapp-phone"),
-    pytest.param("whatsapp", f"{_WA_LID}@lid", _WA_LID, f"{10**13 + 1}@lid", id="whatsapp-lid"),
-])
-@pytest.mark.parametrize("case", ["excludes-other", "excludes-holder", "unresolved-address"])
-async def test_a_delivery_to_a_dm_knows_who_is_there(
-    scenario, platform, address, account, unknown, case,
-):
-    # Keep a known alias so landing identifies the unresolved primary address as a DM.
-    destination = unknown if case == "unresolved-address" else address
-    rooms = tuple(replace(room, platform=platform, primary_id=destination,
-                          ids=frozenset({address, destination}), persons=frozenset())
-                  if room.primary_id == DM else room for room in scenario.policy.rooms())
-    people = replace(scenario.persons, index={(platform, account): OTHER})
-    scenario = replace(scenario, persons=people, policy=Policy(rooms))
-    await seed_due(scenario, origin_room=f"{platform}:{destination}", owed_to="nora", identities=[],
-                   excluded_identities=[OTHER if case == "excludes-holder" else PERSON])
-
-    roster = FakeRosterSource()
-    runner = ScriptedRunner((_SEND,))
-    adapter = _WhatsAppSender() if platform == "whatsapp" else SinkSender()
-    worker, sender, _ = setup(scenario, runner, roster=roster, sender=adapter)
-    await _assert_delivery(scenario, worker, sender, runner,
-                           ConversationTarget(platform, destination, "dm"),
-                           delivers=case == "excludes-other")
-    assert roster.calls == []
 
 
 @pytest.mark.parametrize("mode", ["live", "restored"])

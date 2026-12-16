@@ -157,7 +157,7 @@ async def test_turn_citations_derive_note_disclosure():
     from nora.domain.lineage import ROW, Lineage, LiveRoom
     from nora.infra.sql.notes import _revision_lineage
 
-    req = replace(REQ, location=True, location_subjects=("p2",), exclude_persons=("p2",))
+    req = replace(REQ, location=True, location_subjects=("p2",))
     trace = _trace([[req.to_json()]])
     body = "## Open\n- checked turn(t7)\n"
     note_lineage, _ = await _revision_lineage(
@@ -168,9 +168,7 @@ async def test_turn_citations_derive_note_disclosure():
     denied = _target(replace(B, location=False)).with_live(live)
     assert section_permits(note_lineage.section(ROW), allowed, origin="room-a")
     assert not section_permits(note_lineage.section(ROW), denied, origin="room-a")
-    # The stored JSON round trip preserves exclusions and location together.
+    # The stored JSON round trip preserves location.
     entries = Lineage.from_json(note_lineage.to_json()).section(ROW)
     assert section_permits(entries, allowed, origin=None)
     assert not section_permits(entries, denied, origin=None)
-    assert not section_permits(entries, _target(replace(B, persons=frozenset({"p2"})))
-                               .with_live(live), origin=None)

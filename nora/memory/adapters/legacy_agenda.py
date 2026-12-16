@@ -41,7 +41,7 @@ async def insert_agenda_intention(
     """Keep the source wording as the intention's scoped basis."""
     shared = {
         key: values[key] for key in
-        ("unit", "origin_room", "identities", "excluded_identities", "lineage", "asserted_at")
+        ("unit", "origin_room", "identities", "lineage", "asserted_at")
         if key in values
     }
     shared.update(writer=writer, exposure="internal")

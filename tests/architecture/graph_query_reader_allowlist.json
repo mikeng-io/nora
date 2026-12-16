@@ -4301,7 +4301,9 @@
   {
     "module": "nora.memory.adapters.admission_store",
     "symbol": "_computed_about",
-    "fingerprint": "98356b8fe82e6d0b1735",
+    "fingerprint": "0093e2e285c3bd93ae30",
+    "replaces": "98356b8fe82e6d0b1735",
+    "replacement_reason": "The about-link no longer reads excluded persons.",
     "count": 1,
     "tables": "entity and derived source pointers",
     "purpose": "Pointer fan-out follows selected admitted row",
@@ -4314,7 +4316,7 @@
       "to": "excused",
       "reason": "The computed about-link reads only identity pointer keys and governance planes for the admitted source unit.",
       "proof_kind": "structural-statement",
-      "owner": "223892fe434f2366b3fe"
+      "owner": "3a7faff18d9d7e8392e6"
     }
   },
   {
@@ -5503,7 +5505,9 @@
   {
     "module": "nora.memory.adapters.profile_snapshot",
     "symbol": "profile_snapshot",
-    "fingerprint": "0181f45910ab5bd55f0d",
+    "fingerprint": "2f9a1bd6fbe707ab2741",
+    "replaces": "0181f45910ab5bd55f0d",
+    "replacement_reason": "The profile heads no longer filter on excluded persons.",
     "count": 1,
     "tables": "claim, R, F",
     "purpose": "CLI/operator current graph heads by unit/rooms; distinct from audience profiles",
@@ -5660,9 +5664,11 @@
   {
     "module": "nora.memory.adapters.stored_aggregate_inputs",
     "symbol": "AggregateInputs._load",
-    "fingerprint": "0eb8970dcf33c88b990a",
+    "fingerprint": "e20f888886d28e25b07a",
+    "replaces": "0eb8970dcf33c88b990a",
+    "replacement_reason": "The input planes no longer carry excluded persons.",
     "count": 1,
-    "owner": "fa66a7be5eb39b72681c",
+    "owner": "4d1a0309f2b91eb88dcc",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reads the governance planes of current inputs matching the page's unit and lineage."
@@ -5670,9 +5676,11 @@
   {
     "module": "nora.memory.adapters.stored_aggregate_inputs",
     "symbol": "AggregateInputs.heads",
-    "fingerprint": "d7980f7c9d92dff36443",
+    "fingerprint": "c2cc70477426d8ec1de0",
+    "replaces": "d7980f7c9d92dff36443",
+    "replacement_reason": "The inherited planes no longer carry excluded persons.",
     "count": 1,
-    "owner": "bee7dcd90ad574808079",
+    "owner": "27c48b2c0ef595745050",
     "guard": "excused",
     "reachable_from": null,
     "proof": "Inherits identity and governance planes from retained observations through the head watermark.",
@@ -5681,9 +5689,11 @@
   {
     "module": "nora.memory.adapters.stored_aggregate_inputs",
     "symbol": "AggregateInputs.rollups",
-    "fingerprint": "cfb1e14345cd7d7fed57",
+    "fingerprint": "1744af153d80f04c58a8",
+    "replaces": "cfb1e14345cd7d7fed57",
+    "replacement_reason": "The response target planes no longer carry excluded persons.",
     "count": 1,
-    "owner": "c59d757b6b60343dccc2",
+    "owner": "d62931cb84bdd4a20cba",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reads governance planes from the exact retained response target."
@@ -5884,7 +5894,9 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "550d5c7b1eb672a1f34c",
+    "fingerprint": "c9d3689b2a93cd946df2",
+    "replaces": "550d5c7b1eb672a1f34c",
+    "replacement_reason": "The citation read no longer passes the viewer.",
     "count": 1,
     "tables": "claim, dispute, R, F plus citation anchors",
     "purpose": "Eligible current claim heads in one selected unit. Retention citations remain, forget/hide targets are absent.",
@@ -5893,7 +5905,9 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "e3322a60e116459cd937",
+    "fingerprint": "fa64f39ca018afb6918f",
+    "replaces": "e3322a60e116459cd937",
+    "replacement_reason": "The claim heads no longer filter on excluded persons.",
     "count": 1,
     "tables": "claim, dispute, R, F plus citation anchors",
     "purpose": "Eligible current claim heads in one selected unit. Retention citations remain, forget/hide targets are absent.",
@@ -5922,7 +5936,7 @@
       "to": "excused",
       "reason": "The composed App serves /app/v1/memory. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
       "proof_kind": "structural-statement",
-      "owner": "f7aa04715d9466f53ad0"
+      "owner": "06455c99d48e5e727e47"
     },
     "excuse": "operational-metadata"
   },
@@ -5949,7 +5963,7 @@
       "to": "excused",
       "reason": "The composed App serves /app/v1/memory. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
       "proof_kind": "structural-statement",
-      "owner": "f7aa04715d9466f53ad0"
+      "owner": "06455c99d48e5e727e47"
     },
     "excuse": "operational-metadata"
   },
@@ -6250,7 +6264,7 @@
       "to": "excused",
       "reason": "The legacy history scope checks the owner entity unit and key, without projecting entity content.",
       "proof_kind": "structural-statement",
-      "owner": "f1db468eb85d1668fffc"
+      "owner": "bbd72ba896a1106d2e25"
     }
   },
   {
@@ -6269,7 +6283,7 @@
       "to": "excused",
       "reason": "The legacy history scope checks the owner relation unit and key, without projecting relation content.",
       "proof_kind": "structural-statement",
-      "owner": "f1db468eb85d1668fffc"
+      "owner": "bbd72ba896a1106d2e25"
     }
   },
   {

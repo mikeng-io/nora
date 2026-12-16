@@ -77,7 +77,6 @@ def _messages(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Select[Any]:
     has_edit = latest.c.ts.is_not(None)
     safe_edit = sa.and_(
         latest.c.exposure == m.exposure,
-        latest.c.excluded_identities.contained_by(m.excluded_identities),
         latest.c.lineage == m.lineage,
     )
     body = sa.case((has_edit, latest.c.body), else_=m.body)

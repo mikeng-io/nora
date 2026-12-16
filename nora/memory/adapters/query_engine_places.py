@@ -19,7 +19,7 @@ from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES
 from nora.memory.adapters.query_engine_held import place_at
 from nora.memory.adapters.query_engine_rows import MARKED_PLACE_KINDS
 from nora.memory.adapters.query_engine_session import SqlGraphRead
-from nora.memory.adapters.retrieval_scope import exclusions, scoped_names
+from nora.memory.adapters.retrieval_scope import scoped_names
 from nora.memory.domain.query_engine import GraphRow
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 
@@ -33,10 +33,9 @@ _ROW_UNAVAILABLE = ("aggregate_after_clock", "aggregate_input_revoked")
 
 @dataclass(frozen=True, slots=True)
 class PlaceMark:
-    """Content a row adds, and the identities its added content must not reach."""
+    """Content a row adds."""
 
     content: Mapping[str, object]
-    excluded: tuple[str, ...] = ()
 
 
 async def place_marks(read: SqlGraphRead, rows: Mapping[str, GraphRow]) -> dict[str, PlaceMark]:
@@ -71,10 +70,7 @@ async def place_marks(read: SqlGraphRead, rows: Mapping[str, GraphRow]) -> dict[
             if owners:
                 content[f"{kind}_of"] = list(owners)
         if content:
-            excluded = tuple(dict.fromkeys(
-                person for place in named for person in exclusions(place)
-            ))
-            marks[key] = PlaceMark(content, excluded)
+            marks[key] = PlaceMark(content)
     return marks
 
 

@@ -234,7 +234,7 @@
 | running version | the build stamp baked into the image, the only statement of what this process is |  | [design/agent/version.md](design/agent/version.md) |
 | runtime port | the one interface Nora uses to run commands, read and write files and move bytes in a computer |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
 | sandboxed production subject | Nora obtained through the production composition root and restored to the state she held at the case's moment |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
-| scope | the second axis of every row and edge, who it concerns and where it may be read or go: unit, origin room, persons, excluded persons, lineage and exposure |  | [design/cognition/graph.md](design/cognition/graph.md) |
+| scope | the second axis of every row and edge, who it concerns and where it may be read or go: unit, origin room, persons, lineage and exposure |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | scoped authority |  |  | [design/identity/access.md](design/identity/access.md) |
 | scroll is the timeline | each stage scene is scrubbed by scroll position, plays backwards on scroll up, and never traps the wheel, the keyboard or find-in-page |  | [design/appearance/motion.md](design/appearance/motion.md) |
 | security scan scope | the runtime code a security scan or finding triage judges, and the code behind each trust boundary |  | [engineering/security-triage.md](engineering/security-triage.md) |

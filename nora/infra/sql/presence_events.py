@@ -40,19 +40,18 @@ _EPISODE_EVENTS = {
     "presence_trips": ("trip_began", "trip_ended"),
 }
 _EDGE_PLANES = (
-    "origin_room", "excluded_identities", "exposure", "lineage", "occurred_at", "asserted_at",
+    "origin_room", "exposure", "lineage", "occurred_at", "asserted_at",
 )
 
 
 def presence_scope(subject: str) -> dict[str, Any]:
     """The scope a computed stay or trip of `subject` carries (`AggregateWrites`)."""
     scope = inherited_scope(
-        (InputScope((), "location", Lineage()),),
+        (InputScope("location", Lineage()),),
         build_lineage=Lineage.from_json(lineage_json(presence_lineage(subject))),
         minimum="location",
     )
     return {
-        "excluded_identities": list(scope.excluded_identities),
         "exposure": scope.exposure,
         "lineage": scope.lineage.to_json(),
     }

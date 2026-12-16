@@ -109,7 +109,7 @@ class _Attempt:
         row = self._row
         scope = {
             name: row[name]
-            for name in ("origin_room", "identities", "excluded_identities", "lineage")
+            for name in ("origin_room", "identities", "lineage")
         }
         scope["exposure"] = "operator" if row["exposure"] == "operator" else "internal"
         if digest is None:

@@ -68,12 +68,12 @@ async def test_profile_precedence_keeps_outranked_claims_and_uses_recency(scenar
                     asserted_at=AT + timedelta(hours=age_in_hours))
     await scenario.item("own-item", person=PERSON)
     await scenario.item("other-item", person=OTHER)
-    await scenario.item("excluded-item", excluded_identities=[PERSON])
+    await scenario.item("operator-item", exposure="operator")
     await write_edge(scenario, "own-told", "own-item", "cites")
     await write_edge(scenario, "other-told", "other-item", "cites")
-    await write_edge(scenario, "unseen-author", "excluded-item", "cites")
+    await write_edge(scenario, "unseen-author", "operator-item", "cites")
     result = await anchored(scenario, anchor)
-    assert "excluded-item" not in {row.graph_id for row in result.rows}
+    assert "operator-item" not in {row.graph_id for row in result.rows}
     selected = profile(result, anchor, {})
     assert _ids(selected, "fact") == [
         "own-told", "unseen-author", "other-told", "deduced", "deduced-older", "induced", "abduced",
@@ -128,13 +128,6 @@ async def test_profile_of_a_topic_uses_the_entity_name(scenario) -> None:
     await about(scenario, "topic-claim", anchor.graph_id)
     selected = profile(await anchored(scenario, anchor), anchor, {})
     assert (_ids(selected, "fact"), selected.name) == (["topic-claim"], "Generated topic")
-
-
-async def test_profile_excludes_audience_hidden_claims(scenario) -> None:
-    anchor = await pointer(scenario)
-    await about(scenario, "visible-claim", anchor.graph_id)
-    await about(scenario, "excluded-claim", anchor.graph_id, excluded_identities=[PERSON])
-    assert _ids(profile(await anchored(scenario, anchor), anchor, {}), "fact") == ["visible-claim"]
 
 
 async def test_profile_preserves_unavailable_and_partial_and_identifies_empty(scenario) -> None:

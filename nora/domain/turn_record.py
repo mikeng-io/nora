@@ -50,7 +50,6 @@ def retain_exchange(trace: TagTrace) -> None:
 class DisclosureRequirement:
     origin: str | None
     entries: tuple[LineageEntry, ...]
-    exclude_persons: tuple[str, ...] = ()
     location: bool = False
     location_subjects: tuple[str, ...] = ()
     resolved: bool = True
@@ -71,7 +70,7 @@ class DisclosureRequirement:
     def entry(self) -> LineageEntry:
         """Keep the full requirement in the existing recursive lineage path."""
         return LineageEntry(
-            PERCEPTION, origin=self.origin, exclude_persons=self.exclude_persons,
+            PERCEPTION, origin=self.origin,
             reads=(*self.entries, *(LineageEntry(PRESENCE, p, self.origin)
                                    for p in self.location_subjects if self.location)),
         )
@@ -79,20 +78,19 @@ class DisclosureRequirement:
     def to_json(self) -> dict[str, Any]:
         return {
             "origin": self.origin, "entries": [e.to_json() for e in self.entries],
-            "exclude_persons": list(self.exclude_persons), "location": self.location,
+            "location": self.location,
             "location_subjects": list(self.location_subjects), "resolved": self.resolved,
         }
 
     @classmethod
     def from_json(cls, raw: Any) -> DisclosureRequirement:
-        required = {"origin", "entries", "exclude_persons", "location",
-                    "location_subjects", "resolved"}
+        required = {"origin", "entries", "location", "location_subjects", "resolved"}
         if not isinstance(raw, dict) or not required <= raw.keys():
             return cls(None, (), resolved=False)
         if (
             not isinstance(raw["entries"], list)
-            or not all(isinstance(raw[k], list) and all(isinstance(p, str) for p in raw[k])
-                       for k in ("exclude_persons", "location_subjects"))
+            or not isinstance(raw["location_subjects"], list)
+            or not all(isinstance(p, str) for p in raw["location_subjects"])
             or not isinstance(raw["location"], bool)
             or not isinstance(raw["resolved"], bool)
             or (raw["origin"] is not None and not isinstance(raw["origin"], str))
@@ -100,7 +98,7 @@ class DisclosureRequirement:
             return cls(None, (), resolved=False)
         return cls(
             raw["origin"], tuple(LineageEntry.from_json(e) for e in raw["entries"]),
-            tuple(raw["exclude_persons"]), raw["location"],
+            raw["location"],
             tuple(raw["location_subjects"]), raw["resolved"],
         )
 

@@ -266,7 +266,7 @@ class ProactiveFire:
         )
         live = await self._live_room(target, destination_room)
         scope = PassScope(
-            ReadingRoom(platform, room_id, live=live, require_live_for_exclusions=True),
+            ReadingRoom(platform, room_id, live=live),
             claim.due.unit, nora_name=agent.display_name,
         )
         if getattr(room.records, "delivery_acts", None) is None:

@@ -189,7 +189,6 @@ class SqlExchanges:
             latest.c.ts.label("edit_ts"),
             latest.c.lineage.label("edit_lineage"),
             latest.c.exposure.label("edit_exposure"),
-            latest.c.excluded_identities.label("edit_exclusions"),
         ).select_from(MESSAGES.outerjoin(latest, sa.true())).where(
             m.unit == room[0], m.platform == room[1], m.conversation_id == room[2],
             m.graph_id.is_not(None), m.hidden_at.is_(None), graph_visible(MESSAGES),
@@ -216,7 +215,6 @@ class SqlExchanges:
         inputs = [dict(row) for row in rows]
         inputs.extend({
             "lineage": row["edit_lineage"], "exposure": row["edit_exposure"],
-            "excluded_identities": row["edit_exclusions"],
         } for row in rows if row["edit_exposure"] is not None)
         origin = first["origin_room"]
         graph = SqlCognitiveGraph(conn.engine)
@@ -267,7 +265,7 @@ async def _write_edges(
         r.unit == unit, r.id.in_(tuple(target for _, target in targets)),
     )))
     planes = {key: row[key] for key in (
-        "origin_room", "identities", "excluded_identities", "exposure", "lineage",
+        "origin_room", "identities", "exposure", "lineage",
         "occurred_at", "asserted_at",
     )}
     edges = [

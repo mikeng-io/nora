@@ -82,28 +82,18 @@ def aggregate_graph_id(
 
 @dataclass(frozen=True, slots=True)
 class InputScope:
-    excluded_identities: tuple[str, ...]
     exposure: Exposure
     lineage: Lineage
-
-
-def _excluded(entries: Iterable[LineageEntry]) -> Iterable[str]:
-    for entry in entries:
-        yield from entry.exclude_persons
-        yield from _excluded(entry.reads)
 
 
 def inherited_scope(
     inputs: Iterable[InputScope], *, build_lineage: Lineage, minimum: Exposure,
 ) -> InputScope:
     """Retain every input restriction and the most restrictive exposure."""
-    exclusions = set(_excluded(build_lineage.section(ROW)))
     lineage = build_lineage
     exposure = minimum
     for source in inputs:
-        exclusions.update(source.excluded_identities)
-        exclusions.update(_excluded(source.lineage.section(ROW)))
         if EXPOSURE_ORDER.index(source.exposure) > EXPOSURE_ORDER.index(exposure):
             exposure = source.exposure
         lineage = lineage.union(source.lineage)
-    return InputScope(tuple(sorted(exclusions)), exposure, lineage)
+    return InputScope(exposure, lineage)
