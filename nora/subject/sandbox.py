@@ -369,8 +369,9 @@ async def sandbox_database(
     created = False
 
     async def drop() -> None:
+        quoted = admin.dialect.identifier_preparer.quote_identifier(name)
         async with admin.connect() as conn:
-            await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quote(name)} WITH (FORCE)"))
+            await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quoted} WITH (FORCE)"))
 
     try:
         # A pooled connection prevents Postgres from cloning a template.
