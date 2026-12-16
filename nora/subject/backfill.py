@@ -84,11 +84,11 @@ async def census(engine: AsyncEngine, unit: str) -> dict[date, dict[str, int]]:
     return dict(sorted(days.items()))
 
 
-async def first_input(engine: AsyncEngine, unit: str) -> datetime | None:
+async def first_message(engine: AsyncEngine, unit: str) -> datetime | None:
+    """The default start: the unit's first message. Older inputs (social items) get no wake."""
     async with engine.connect() as conn:
-        found = [await conn.scalar(sa.select(sa.func.min(_at(t))).where(t.c.unit == unit))
-                 for t in _INPUTS]
-    return min((at for at in found if at is not None), default=None)
+        return await conn.scalar(sa.select(sa.func.min(_at(MESSAGES))).where(
+            MESSAGES.c.unit == unit))
 
 
 @asynccontextmanager
@@ -370,9 +370,9 @@ async def _compose_and_walk(
     from nora.subject.sandbox_registration import require_file_identity
     from nora.subject.window_mark import mark_window
 
-    since = args.since or await first_input(engine, unit)
+    since = args.since or await first_message(engine, unit)
     if since is None:
-        raise SystemExit(f"unit {unit!r} has no stored input")
+        raise SystemExit(f"unit {unit!r} has no stored message; pass --since")
     if args.since is None:
         since = since.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     boundary, begin = await state.resume_at(engine, unit, since)

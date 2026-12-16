@@ -27,6 +27,7 @@ from nora.subject.backfill import (
     Checkpoints,
     Walk,
     finalize,
+    first_message,
     walk,
     windows,
 )
@@ -34,7 +35,7 @@ from nora.subject.obtain import moving_semantic_clock
 from tests.infra.test_cognitive_graph_admission import PASS
 from tests.infra.test_cognitive_graph_admission import engine as engine
 from tests.infra.test_graph_commit import _CONTEXT, _WITNESS, _open, _opened, _tool, _witness
-from tests.infra.test_retrieval_scope import AT, ROOM, UNIT
+from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_window_run import (
     _config,
@@ -482,3 +483,11 @@ def test_finalize_publishes_through_the_exact_cut_never_rounding_down():
     boundary = state.publish_boundary(cut)
     assert cut <= boundary < cut + timedelta(minutes=1)
     assert state.publish_boundary(AT) == AT
+
+
+async def test_the_default_start_is_the_units_first_message_not_an_older_social_item(scenario):
+    await scenario.social("older-social", PERSON)
+    assert await first_message(scenario.engine, UNIT) is None
+    for days in (5, 3):
+        await scenario.item(f"message-{days}", at=AT + timedelta(days=days))
+    assert await first_message(scenario.engine, UNIT) == AT + timedelta(days=3)
