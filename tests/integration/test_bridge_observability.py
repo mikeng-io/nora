@@ -43,6 +43,7 @@ from opentelemetry.trace import Link
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.inspection import CONSUMER_GROUP, QueueInspector
+from scripts.ci_images import image_for_ci
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "deploy" / "otel-queue-fixture"
@@ -320,7 +321,7 @@ def redis_server():
     from testcontainers.core.container import DockerContainer
     from testcontainers.core.waiting_utils import wait_for_logs
 
-    container = (DockerContainer("redis:7.4-alpine")
+    container = (DockerContainer(image_for_ci("redis:7.4-alpine"))
                  .with_exposed_ports(6379))
     with container:
         wait_for_logs(container, "Ready to accept connections")

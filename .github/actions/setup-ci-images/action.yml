@@ -1,0 +1,23 @@
+name: Use the CI image mirror
+description: Authenticate to GHCR and refuse direct Docker Hub access on the runner.
+outputs:
+  buildkit:
+    description: Pinned GHCR BuildKit image for release builds
+    value: ${{ steps.mirror.outputs.buildkit }}
+runs:
+  using: composite
+  steps:
+    - id: mirror
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        unset GH_TOKEN
+        # Testcontainers 4.15.0 prefixes Ryuk before its recursion check.
+        ryuk="$(python3 -m scripts.ci_images ref testcontainers/ryuk:0.8.1)"
+        echo "RYUK_CONTAINER_IMAGE=$ryuk" >> "$GITHUB_ENV"
+        echo "NORA_CI_IMAGE_PREFIX=${ryuk%testcontainers/*}" >> "$GITHUB_ENV"
+        buildkit="$(python3 -m scripts.ci_images ref moby/buildkit:buildx-stable-1)"
+        echo "buildkit=$buildkit" >> "$GITHUB_OUTPUT"
+        echo '127.0.0.1 docker.io index.docker.io registry-1.docker.io auth.docker.io registry.hub.docker.com' | sudo tee -a /etc/hosts

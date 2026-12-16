@@ -210,7 +210,7 @@ def test_graph_reader_comparison_has_its_own_pull_request_budget():
     contracts = jobs['contracts']
     comparison = jobs['graph-reader-pins']
     assert comparison['needs'] == contracts['needs'] == 'classify'
-    assert comparison['permissions'] == contracts['permissions']
+    assert comparison['permissions'] == {'contents': 'read', 'actions': 'read'}
     assert comparison['env'] == contracts['env']
     assert comparison['timeout-minutes'] == 5
     assert comparison['if'] == (
@@ -242,7 +242,9 @@ def test_every_pr_runs_the_read_only_ledger_check_in_contracts():
         "GH_TOKEN": "${{ github.token }}",
     }
     assert ledger["run"] == 'python3 -m scripts.ci_plan ledger --base "$BASE_SHA"'
-    assert contracts["permissions"] == {"contents": "read", "actions": "read"}
+    assert contracts["permissions"] == {
+        "contents": "read", "actions": "read", "packages": "read",
+    }
 
 
 def test_fast_backend_reads_the_record_without_hand_listing_test_files():
@@ -301,11 +303,13 @@ def test_complete_workflow_triggers_permissions_and_bound():
     assert automatic["concurrency"]["group"].startswith("ci-")
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
-    assert {job: settings["permissions"] for job, settings in jobs.items()
-            if "permissions" in settings} == {
+    expected = {
         job: {"contents": "read", "actions": "read"}
         for job in ("complete-plan", "complete-record", "complete-verdict")
     }
+    expected["complete-shard"] = {"contents": "read", "packages": "read"}
+    assert {job: settings["permissions"] for job, settings in jobs.items()
+            if "permissions" in settings} == expected
     assert jobs["complete-plan"]["needs"] == "classify"
     assert jobs["complete-shard"]["needs"] == "complete-plan"
     assert jobs["complete-record"]["needs"] == "complete-shard"
@@ -392,7 +396,9 @@ def test_named_dispatch_is_a_single_ten_minute_job():
     assert named["if"] == "github.event_name == 'workflow_dispatch' && inputs.level == 'named'"
     assert named["runs-on"] == "ubuntu-latest" and named["timeout-minutes"] == 10
     assert "strategy" not in named and "needs" not in named
-    assert named["permissions"] == {"contents": "read", "actions": "read"}
+    assert named["permissions"] == {
+        "contents": "read", "actions": "read", "packages": "read",
+    }
     for name, job in jobs.items():
         if name != "named":
             assert "inputs.level != 'named'" in job["if"], name

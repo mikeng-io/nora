@@ -82,6 +82,12 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+      - id: ci-images
+        uses: ./.github/actions/setup-ci-images
+      - name: Pin the BuildKit registry sources
+        run: |
+          python3 -m scripts.ci_images build-policy > "$RUNNER_TEMP/build-sources.json"
+          echo "EXPERIMENTAL_BUILDKIT_SOURCE_POLICY=$RUNNER_TEMP/build-sources.json" >> "$GITHUB_ENV"
       # Keep the reviewed publisher when rebuilding an older tag. It must not
       # regain an old version-only promotion guard from the source being built.
       - run: cp scripts/release_bundle.py "$RUNNER_TEMP/release_bundle.py"
@@ -101,7 +107,9 @@ jobs:
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         with:
           driver: docker-container
-          driver-opts: network=host
+          driver-opts: |
+            network=host
+            image=${{ steps.ci-images.outputs.buildkit }}
           buildkitd-flags: --allow-insecure-entitlement network.host
       - name: Publish exact selected image
         env:
@@ -113,7 +121,6 @@ jobs:
           PREVIOUS: ${{ fromJSON(needs.prepare.outputs.selection).previous }}
           IMAGE: ${{ matrix.image }}
         run: |
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           uv run --frozen python "$RUNNER_TEMP/release_bundle.py" build \
             --channel "$CHANNEL" --version "$VERSION" --source "$SOURCE" --image "$IMAGE" \
             --previous-ref "$PREVIOUS"

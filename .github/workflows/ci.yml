@@ -73,6 +73,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      packages: read
       contents: read
       actions: read
     env:
@@ -82,6 +83,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: ./.github/actions/setup-ci-images
       - name: Check the known-red ledger
         if: github.event_name == 'pull_request'
         env:
@@ -112,6 +114,7 @@ jobs:
           tests/architecture/test_release_scope.py
           tests/architecture/test_release_config_matches_the_repo.py
           tests/architecture/test_release_plan.py
+          tests/architecture/test_ci_image_mirror.py
           tests/architecture/test_ci_plan.py
           tests/architecture/test_ci_backend_acceptance.py
           tests/architecture/test_ci_runs_the_plumbing_guards.py
@@ -205,6 +208,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 15 }}
     permissions:
+      packages: read
       contents: read
       actions: read
     env:
@@ -214,6 +218,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: ./.github/actions/setup-ci-images
       - name: Configure baseline apt indexes
         run: bash scripts/ci-apt-baseline.sh
       - uses: ./.github/actions/setup-python-env
@@ -225,14 +230,14 @@ jobs:
         run: npm exec --prefix app -- playwright install --with-deps chromium
       - name: Pull the pinned journey images
         run: |
-          docker pull "$(cat deploy/postgres/image)"
-          docker pull oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
-          docker pull oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
+          python3 -m scripts.ci_images pull "$(cat deploy/postgres/image)"
+          docker compose -f deploy/ory/compose.yaml pull
       - name: Scoped web retrieval browser journey
         env:
           NORA_TEST_CHROME_REQUIRED: '1'
         run: |
-          export NORA_TEST_CHROME="$(node -e 'process.stdout.write(require("./app/node_modules/playwright").chromium.executablePath())')"
+          NORA_TEST_CHROME="$(node -e 'process.stdout.write(require("./app/node_modules/playwright").chromium.executablePath())')"
+          export NORA_TEST_CHROME
           uv run python -m scripts.pytest_gate tests/integration/test_web_browse_journey.py
       - name: Managed portal browser journey
         run: uv run python -m scripts.pytest_gate tests/integration/test_managed_portal_browser.py
@@ -401,6 +406,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 5 }}
     permissions:
+      packages: read
       contents: read
       actions: read
     outputs:
@@ -412,6 +418,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: ./.github/actions/setup-ci-images
       - name: Configure baseline apt indexes
         if: github.event_name == 'workflow_dispatch'
         run: bash scripts/ci-apt-baseline.sh
@@ -576,6 +583,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 5 }}
     permissions:
+      packages: read
       contents: read
       actions: read
     env:
@@ -585,6 +593,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: ./.github/actions/setup-ci-images
       - uses: ./.github/actions/setup-python-env
       - name: Match the audited Periphery Compose CLI
         if: github.event_name == 'workflow_dispatch'
@@ -678,6 +687,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      packages: read
       contents: read
       actions: read
     steps:
@@ -694,6 +704,7 @@ jobs:
           NAMED_CONTEXT: ${{ inputs.context }}
           NAMED_STRESS: ${{ inputs.stress }}
         run: python3 -m scripts.ci_plan named plan named-plan.json named-results
+      - uses: ./.github/actions/setup-ci-images
       - uses: ./.github/actions/setup-python-env
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
