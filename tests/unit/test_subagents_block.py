@@ -160,7 +160,7 @@ async def test_a_running_job_carries_its_live_progress_and_its_ages():
     worker = _Worker(**{job.backend_job_id: _Status(rounds=7, last_tool="computer_run")})
     body = await _body(await _store(job), worker=worker)
     assert body == (f'running · "Sheet merge" · job {job.id} · description "merge the sheets" · '
-                    'started 2026-10-05 Mon 11:48 · '
+                    'started 2026-10-05T11:48+00:00 · '
                     "7 rounds used, last tool computer_run")
 
 
@@ -193,8 +193,8 @@ async def test_a_delivered_job_says_the_room_was_told_and_carries_report_and_doc
     (line,) = (await _body(await _store(job), documents=_Titles())).splitlines()
     assert line == (
         f'done · "Sheet merge" · job {job.id} · description "merge the sheets" · '
-        'started 2026-10-05 Mon 10:30 · '
-        'finished 2026-10-05 Mon 11:30 · '
+        'started 2026-10-05T10:30+00:00 · '
+        'finished 2026-10-05T11:30+00:00 · '
         'delivered to the room already · report "Merged 4 sheets into one." · '
         f'documents "Sheets, merged" (id {DOC})'
     )
@@ -224,7 +224,7 @@ async def test_a_cancelled_job_says_nothing_was_delivered():
                error="it was cancelled")
     body = await _body(await _store(job))
     assert body.startswith("cancelled, nothing was delivered · ")
-    assert "stopped 2026-10-05 Mon 11:58" in body
+    assert "stopped 2026-10-05T11:58+00:00" in body
 
 
 async def test_a_document_with_no_reader_is_left_out_whole_and_the_job_stays():

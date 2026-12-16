@@ -37,7 +37,7 @@ LIVE_BLOCKS: frozenset[str] = frozenset({"tool_catalogue", "presence"})
 #: One top-level block: its opening tag starts a line, its body is escaped
 #: (so it cannot carry its own closing tag), its closing tag ends a line.
 _BLOCK = re.compile(
-    r"^<([a-z_]+)([^\n>]*[^/\n>])?>\n(.*?)\n</\1>$", re.MULTILINE | re.DOTALL)
+    r"^<([a-z_]+)([^\n>]*[^/\n>])?>(?:\n.*?\n|[^\n<]*)</\1>$", re.MULTILINE | re.DOTALL)
 # Compare self-closing presentations too. Status distinguishes failed reads from successful empty
 # results.
 _PRESENTATION = re.compile(r"^<([a-z_]+)([^\n>]*?)\s*/>$", re.MULTILINE)

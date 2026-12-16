@@ -92,11 +92,13 @@ def test_a_date_alone_is_the_end_of_that_day():
 
 def test_a_when_copied_from_a_row_reads_as_its_minute():
     """What she is most likely to pass back: a row's own `when`."""
-    for copied in ("2026-09-24 Thu 21:14 (13h ago)", "2026-09-24T21:14",
+    for copied in ("2026-09-24T13:14Z", "2026-09-24T13:14+00:00", "2026-09-24T21:14+08:00",
+                   "2026-09-24 Thu 21:14 (13h ago)", "2026-09-24T21:14",
                    "2026-09-24 21:14 HKT", " 2026-09-24  21:14 "):
         assert _before_bound(copied, NOW) == _at(24, 21, 15), copied
     # An ISO time with seconds names that second, not the minute.
-    assert _before_bound("2026-09-24T21:14:00", NOW) == _at(24, 21, 14, 1)
+    for value in ("2026-09-24T21:14:00", "2026-09-24T21:14:00+08:00", "2026-09-24T13:14:00Z"):
+        assert _before_bound(value, NOW) == _at(24, 21, 14, 1)
 
 
 def test_now_or_later_and_nothing_at_all_are_the_newest_read():
@@ -141,7 +143,7 @@ async def test_before_reaches_yesterday_past_a_full_window_of_today(persons):
     assert [m["body"] for m in out["messages"]] == [
         "venue is the rooftop", "7pm on Saturday", "bring cash",
     ]
-    assert out["messages"][0]["when"] == "2026-09-24 Thu 20:00 (14h ago)"
+    assert out["messages"][0]["when"] == "2026-09-24T20:00+08:00"
     assert "note" not in out                  # nothing older, nothing to say
 
 
@@ -151,7 +153,8 @@ async def test_a_full_window_names_the_exact_value_that_reads_further_back(perso
 
     out = await _call(tool, limit=10)
     assert out["messages"][0]["body"] == "line 20"
-    assert 'before="2026-09-24 12:20:00.000"' in out["note"]
+    cursor = out["note"].split('before="')[1].split('"')[0]
+    assert cursor.startswith("page-") and _before_bound(cursor, NOW) == _at(24, 12, 20)
 
 
 async def test_paging_across_a_crowded_minute_moves_on_and_skips_nothing(persons):
@@ -203,7 +206,7 @@ async def test_a_year_past_the_calendar_is_unreadable_not_a_crash(persons):
 
     out = await _call(tool, before="9999-12-31")
     assert out["messages"] == []
-    assert '"YYYY-MM-DD HH:MM"' in out["note"]
+    assert "ISO time with offset" in out["note"]
 
 
 async def test_an_unreadable_before_reads_nothing_and_says_the_format(persons):
@@ -212,7 +215,7 @@ async def test_an_unreadable_before_reads_nothing_and_says_the_format(persons):
 
     out = await _call(tool, before="yesterday")
     assert out["messages"] == []
-    assert '"YYYY-MM-DD HH:MM"' in out["note"]
+    assert "ISO time with offset" in out["note"]
     assert "untrusted" not in out            # no member's words in it
 
 
@@ -287,7 +290,7 @@ async def test_transcript_read_kind_filters_before_limit(persons):
     tool = _transcript_read(persons, store)
     image = (await _call(tool, kind="image", limit=1))["messages"]
     assert len(image) == 1 and image[0]["body"] == "Use this original [image 000001]"
-    assert image[0]["sender"] == "Miles"
+    assert image[0]["sender"] == "miles"
     assert "18:00" in image[0]["when"]
     assert [m["body"] for m in (await _call(tool, kind="video"))["messages"]] == [
         "[video 000002]",

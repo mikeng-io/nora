@@ -49,7 +49,7 @@ _REFUSALS = {
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
     "invalid_field": "Fix the named field and submit that operation again. "
-        "Write a time as shown in your context, such as 2026-10-02 17:45.",
+        "Write a time as shown in your context, such as 2026-10-02T17:45+08:00.",
     "invalid_trigger": "Use a time or an act_event, identity_event or predicate condition.",
     "citation_not_shown": "Cite only rows shown in this pass. "
         "Read a read-only handle before citing it.",
@@ -84,8 +84,8 @@ _REFUSALS = {
     "invalid_confidence": "Give the inferred claim a supported confidence level.",
     "told_without_identity": "For told, cite a known person's own message, edit or reaction. "
         "Use deduced, induced or abduced for what a photo, stay or trip shows.",
-    "wrong_unit": "Use records and rooms available to you in this group.",
-    "unresolved_room": "Name one room shown in this pass.",
+    "wrong_unit": "Use records and rooms available to you in this pass.",
+    "unresolved_room": "Use one room ID shown in this pass.",
     "orphan_entity": "Create the entity in the same call as an evidenced claim about it "
         "and link them with about.",
     "invalid_merge": "Name two distinct, admitted entities shown here and cite evidence "

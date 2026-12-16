@@ -3,6 +3,7 @@
 # ruff: noqa: F811 - pytest resolves imported fixtures by name.
 
 import json
+import re
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import timedelta
@@ -100,6 +101,7 @@ async def test_search_anchors_the_person_pointer_without_registering_one(scenari
     assert "reaches back" not in unmatched["note"]
     assert "not that it was never said" in unmatched["note"]
     found = await search(person="Fixture reader")
+    assert (await search(person=PERSON))["rows"] == found["rows"]
     assert found["status"] == "ok"
     assert ["entity", "person-here"] in found["keys"]
     assert ["claim", "claim:on-person"] in found["keys"]
@@ -250,7 +252,9 @@ async def test_reflection_delivers_whole_rows_and_only_those_rows_are_citable(sc
         (delivered, *_) = sorted(shown.intersection(items))
         omitted = next(item for item in items if item not in shown)
         if verb == "graph_read":
-            assert f"{omitted.rsplit(':', 1)[1][0]} (read-only)" in result["rows"]
+            marked = re.findall(r"(\[[^\]]+\]) \(read-only\)", result["rows"])
+            read_only = {resolve_graph_handle(h, allow_prefix=False) for h in marked}
+            assert read_only == set(items) - shown
         guard = LeakGuard(Doctrine((), "", "", "fixture-sha", "", 0), "fixture-canary")
         service = wire.admission(
             scenario.engine, scenario.persons, scenario.policy, guard,
@@ -346,7 +350,7 @@ async def test_search_narrows_the_time_window(scenario):
     result = await search(phrase, since="2026-11-01", until="2026-11-01")
     assert result["keys"] == [["claim", "claim:current"]]
     assert result["status"] == "ok"
-    assert "2026-11-01 to 2026-11-01" in result["note"]
+    assert "2026-11-01T00:00+08:00 to 2026-11-01T21:00+08:00" in result["note"]
     assert "coverage was not measured" in result["note"]
 
 
@@ -550,7 +554,8 @@ async def test_exact_coverage_counts_scoped_rows_at_the_requested_bound(
     reply = await specs(scenario)["graph_search"](
         exact_terms=[term], since="2026-11-01", until="2026-11-01",
     )
-    assert "Complete exact-term coverage for 2026-11-01 to 2026-11-01" in reply["note"]
+    window = "2026-11-01T00:00+08:00 to 2026-11-01T21:00+08:00"
+    assert f"Complete exact-term coverage for {window}" in reply["note"]
     assert "Other wordings and other dates are not covered" in reply["note"]
     assert ("not that it was never said" in reply["note"]) == (count == 0)
     assert reply["match_count"] == count
@@ -713,16 +718,18 @@ async def test_transcript_search_reads_whole_history_and_honours_hide_and_forget
     found = await search(words=visible)
     assert found["status"] == "ok" and found["coverage"] == "complete", found
     assert found["match_count"] == 1
-    assert found["said_by"] == [{"who": "Fixture reader", "line": visible}]
+    assert found["said_by"] == [{"who": PERSON, "line": visible}]
     empty = await search(words="")
     assert empty["status"] == "nothing_found" and empty["match_count"] == 0
     assert (await search(words=hidden))["status"] == "nothing_found"
     assert (await search(words=forgotten))["status"] == "nothing_found"
     both = await search(words=shared)
     assert "said_by" in both, both
-    assert [hit["who"] for hit in both["said_by"]] == ["Fixture reader", "Fixture other reader"]
-    assert (await search(words=own))["said_by"] == [{"who": "Nora", "line": own}]
-    assert (await search(words=unmapped))["said_by"] == [{"who": "Chi Ming", "line": unmapped}]
+    assert [hit["who"] for hit in both["said_by"]] == [PERSON, OTHER]
+    assert (await search(words=own))["said_by"] == [{"who": "nora", "line": own}]
+    assert (await search(words=unmapped))["said_by"] == [
+        {"who": "generated-unmapped-person", "line": unmapped},
+    ]
 
 
 async def test_reduced_rows_render_inference_and_round_trip_short_handles(scenario):
@@ -748,7 +755,7 @@ async def test_reduced_rows_render_inference_and_round_trip_short_handles(scenar
         handle = result["keys"][0][1]
         assert len(handle) == 1
         assert (await tools["graph_read"](handle, depth=0))["keys"] == result["keys"]
-        assert "inferred (deduced, high confidence)" in result["rows"]
+        assert "inferred with high confidence" in result["rows"]
         assert graph_id not in str(result) and item not in str(mention)
         assert "edges=none" not in mention["rows"] and "source=messages" not in mention["rows"]
         assert "another observed message" in mention["rows"]

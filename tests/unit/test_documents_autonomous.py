@@ -10,6 +10,7 @@ import pytest
 
 from nora.app.documents_service import rooms_named
 from nora.domain.documents import DocumentAuthority
+from nora.domain.identity import room_handle
 from nora.policy import Conversation, Policy
 from tests.unit.test_documents_service import (
     OTHER,
@@ -223,12 +224,13 @@ async def test_deferred_document_tools_read_then_revise_and_refuse_stale_read():
     assert {"document_read", "document_list", "document_revise"} <= surface.shelf.names()
     assert "document_revise" in surface.catalogue
     calls = {s.name: s.call for s in specs}
-    denied = await calls["document_revise"](str(made.document_id), 1, [], ":".join(ROOM))
+    room = room_handle(":".join(ROOM))
+    denied = await calls["document_revise"](str(made.document_id), 1, [], room)
     assert denied["status"] == "refused"
-    read = await calls["document_read"](str(made.document_id), ":".join(ROOM))
+    read = await calls["document_read"](str(made.document_id), room)
     assert read["status"] == "ok" and read["revision"] == 1
     changes = [{"path": "/root/children/0/props/text", "old": "8pm", "new": "9pm", "sources": [7]}]
-    result = await calls["document_revise"](str(made.document_id), 1, changes, ":".join(ROOM))
+    result = await calls["document_revise"](str(made.document_id), 1, changes, room)
     assert result["status"] == "ok" and result["revision"] == 2
     assert (await store.get(document_id=made.document_id)).spec["root"]["children"][0]["props"][
         "text"

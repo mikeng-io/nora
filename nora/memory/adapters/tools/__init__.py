@@ -4,12 +4,9 @@ from nora.agent.toolkit.spec import _spec
 
 
 def build(deps):
-    from nora.memory.adapters.tools.search import _make_graph_search
+    from nora.memory.adapters.tools.search import graph_read_specs
 
-    graph_search = _make_graph_search(deps)
-    from nora.memory.adapters.tools.search import _make_graph_read
-
-    graph_read = _make_graph_read(deps)
+    reads = graph_read_specs(deps)
     from nora.memory.adapters.tools.intentions import _make_graph_commit
 
     graph_commit = _make_graph_commit(deps)
@@ -26,8 +23,8 @@ def build(deps):
 
     checkpoint_update = _make_checkpoint_update(deps)
     return (
-        _spec("graph_search", graph_search),
-        _spec("graph_read", graph_read),
+        reads["graph_search"],
+        reads["graph_read"],
         _spec("graph_commit", graph_commit),
         _spec("graph_dispute", graph_dispute),
         _spec("version_list", version_list),

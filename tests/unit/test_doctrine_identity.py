@@ -125,7 +125,7 @@ def test_live_name_change_keeps_last_good_identity_until_restart(
 
 @pytest.mark.parametrize("name", ["AgentAlpha", "AgentBeta"])
 @pytest.mark.parametrize("builder", ["registry", "wrapper"])
-async def test_canonical_name_reaches_transcript_tools(
+async def test_transcript_search_names_the_speaker_and_read_uses_her_id(
     example_config_path: Path,
     name: str,
     builder: str,
@@ -202,4 +202,5 @@ async def test_canonical_name_reaches_transcript_tools(
     assert said["status"] == "ok"
     assert said["said_by"] == [{"who": name, "line": "I checked the venue"}]
     transcript = await tools["transcript_read"]()
-    assert name in str(transcript) and "PreviousLabel" not in str(transcript)
+    assert transcript["messages"][0]["sender"] == "nora"
+    assert "PreviousLabel" not in str(transcript)

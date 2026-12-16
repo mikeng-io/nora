@@ -12,7 +12,6 @@ from types import SimpleNamespace
 
 from nora.agent.prefill import render_transcript
 from nora.agent.toolkit.transcript import _transcript_messages
-from nora.domain.block_types import BLOCK_TYPES
 from nora.domain.models import (
     REACTION_PAIRS_MAX,
     DeliveryStatus,
@@ -148,7 +147,7 @@ def test_the_prompt_annotates_counts_provenance_and_coverage():
         display_name="Nora", now=NOW,
     )
     assert 'reactions="👍x2 ❤️x1"' in out
-    assert 'reactions_observed="recorded 20m ago"' in out
+    assert 'reactions_observed="recorded 2026-10-31T11:40+00:00"' in out
 
 
 def test_an_unreacted_or_unread_row_carries_no_annotation():
@@ -161,7 +160,7 @@ def test_reactions_never_become_a_fake_utterance():
         [_row(reactions=RowReactions(counts=(("👍", 1),), observed_at=NOW_MS, recorded=1))],
         display_name="Nora", now=NOW,
     )
-    assert out.count("<message ") == 1
+    assert out.count("<m ") == 1
 
 
 # ---- tool render, agreeing with the prompt ----------------------------------
@@ -358,11 +357,12 @@ def test_the_reaction_fields_are_glossed_where_the_model_reads_them():
     """The coverage explanation lives in the block's field glosses, not in a
     docstring: recorded changes include captured clears/snapshots, upstream
     completeness stays unknown, and partial state is explicit."""
-    glosses = dict(BLOCK_TYPES["transcript"].annotations)
-    assert "reactions" in glosses and "reactions_observed" in glosses
-    assert "recorded" in glosses["reactions"]
-    assert "upstream" in glosses["reactions"]
-    assert "partial" in glosses["reactions_observed"]
+    from tests.test_prefill import _body, _ctx, _opening_tag
+
+    row = _row(reactions=RowReactions(counts=(("👍", 1),), observed_at=NOW_MS, recorded=1))
+    legend = _opening_tag(_body(_ctx([row])), "transcript")
+    assert "reactions = recorded counts" in legend and "upstream" in legend
+    assert "reactions_observed" in legend and "partial" in legend
 
 
 async def test_the_tool_result_note_explains_the_counts_are_recorded_only(tmp_path):

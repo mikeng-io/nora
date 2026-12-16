@@ -181,14 +181,7 @@ def test_every_declared_blind_spot_still_exists():
 
 
 def _helper_call_sites() -> set[tuple[str, str]]:
-    """Every `(module, function)` that names a speaker through
-    `nora.domain.blocks.speaker_name`.
-
-    The helper IS the canonical chain — `person_name` first, `sender_name`
-    second, `"unknown"` last, `None` skipped — so a site that calls it satisfies
-    everything the raw-chain assertions in this file check, by construction
-    rather than by repetition.
-    """
+    """Find the shared helpers for speaker names and opaque sender references."""
     found: set[tuple[str, str]] = set()
     for path in sorted((ROOT / "nora").rglob("*.py")):
         rel = path.relative_to(ROOT).as_posix()
@@ -203,7 +196,7 @@ def _helper_call_sites() -> set[tuple[str, str]]:
                 continue
             if any(
                 isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
-                and n.func.id == "speaker_name"
+                and n.func.id in {"speaker_name", "sender_handle"}
                 for n in ast.walk(fn)
             ):
                 found.add((rel, fn.name))
@@ -218,7 +211,8 @@ def test_the_discovered_set_covers_the_renderers_we_know_about():
     """
     chains = set(_speaker_chains()) | _helper_call_sites()
     known = {
-        ("nora/agent/prefill.py", "_label"),
+        ("nora/agent/prefill.py", "_tag_block"),
+        ("nora/agent/prefill.py", "_replying_to_block"),
         ("nora/agent/toolkit/rooms.py", "_speaker"),
         ("nora/language/context_render.py", "transcript_rows"),
     }

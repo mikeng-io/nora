@@ -300,6 +300,13 @@ def _intention(
         raise InvalidFieldError("trigger")
     if mode == "choose_moment" and (field := _trigger_field(trigger)) is not None:
         raise InvalidFieldError(field)
+    if isinstance(trigger, Mapping) and trigger.get("form") == "identity_event":
+        value = trigger.get("value")
+        if isinstance(value, Mapping) and isinstance(value.get("room"), str):
+            platform, room = split_room(value["room"])
+            if platform is not None and platform != value.get("platform"):
+                raise InvalidFieldError("trigger.value.platform")
+            trigger = {**trigger, "value": {**value, "room": room}}
     trigger = _with_until_bound(trigger)
     if "rooms" in raw and (not rooms or mode != "choose_moment"):
         raise InvalidFieldError("rooms")

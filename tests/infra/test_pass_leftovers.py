@@ -12,6 +12,7 @@ import sqlalchemy as sa
 from nora.agent.delivery_acts import DeliveryActs
 from nora.agent.egress import LeakGuard
 from nora.agent.guards import ToolCallLog
+from nora.agent.ports import adapt
 from nora.doctrine.loader import Doctrine
 from nora.infra.sql.cognitive_graph_schema import PENDING_PASS_STIMULUS
 from nora.infra.sql.item_registration import (
@@ -22,6 +23,7 @@ from nora.infra.sql.item_registration import (
 from nora.memory import ActAuthority, ActEnvelope, Outcome, act_pass, settle_pass
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.tools.intentions import _make_graph_commit
+from nora.memory.adapters.tools.search import graph_read_specs
 from nora.memory.domain.acts import Act, ActIdentity
 from nora.memory.wire import admission
 from nora.obs.metrics import Metrics
@@ -109,6 +111,29 @@ async def test_read_only_refused_and_cancelled_tools_are_individual_graph_items(
         rows = await acts.read_pass_items(conn, UNIT, CONTEXT.pass_id)
     assert len(rows) == 3
     assert {json.loads(row.content[0])["status"] for row in rows} == {"ok", "refused", "cancelled"}
+
+
+async def test_unavailable_graph_search_is_recorded_as_unavailable(scenario):
+    w, acts = wiring(scenario)
+    hook = ToolCallLog(conversation_id=ROOM, conversation_type="group",
+                       tag_id=CONTEXT.pass_id, cacheable=frozenset(), store=None,
+                       metrics=w.metrics)
+    deps = SimpleNamespace(graph_retrieval=None, metrics=w.metrics, room=None, pass_scope=None)
+    search = adapt(graph_read_specs(deps)["graph_search"])
+    use = tool_use("graph_search", query="fixture")
+    call = SimpleNamespace(tool_use=use, cancel_message=None)
+    with act_pass(AUTHORITY, ActEnvelope(acts)):
+        hook._before_pass_tool(call)
+        events = [e async for e in search.stream(use, {"agent": None})]
+        call.result = events[-1].tool_result
+        assert call.result["status"] == "success"
+        text = call.result["content"][0]["text"]
+        assert text.startswith('<graph_search status="unavailable"')
+        await hook._record_pass_tool(call)
+
+    async with scenario.engine.connect() as conn:
+        [row] = await acts.read_pass_items(conn, UNIT, CONTEXT.pass_id)
+    assert json.loads(row.content[0])["status"] == "unavailable"
 
 
 async def stimuli(scenario):

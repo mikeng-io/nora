@@ -14,7 +14,7 @@ from nora.agent.room import Room
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
 from nora.memory.adapters.tools.intentions import resolve_operation_handles, submit_operations
-from nora.memory.adapters.tools.search import GraphReadTools, _make_graph_read, _make_graph_search
+from nora.memory.adapters.tools.search import GraphReadTools, graph_read_specs
 from nora.memory.app.act_scope import active_act_authority, pass_shown, resolve_graph_handle
 from nora.memory.app.admission import AdmissionService
 from nora.memory.domain.admission import Refusal
@@ -62,7 +62,7 @@ _CommitInput = Annotated[
 ]
 
 
-_INSTANT = "A time as shown in your context, such as 2026-10-02 17:45, Hong Kong time."
+_INSTANT = "ISO time with offset, such as 2026-10-02T17:45+08:00."
 _INSTANT_FIELDS = frozenset(
     {"at", "until", "deadline", "review_time", "window_end", "valid_from", "valid_to"},
 )
@@ -165,8 +165,8 @@ class WakeToolSurface:
             Condition, awaiting a person's answer (achieve, with a deadline):
             {form: identity_event, value: {identity_id, platform, room}}. Their
             answer is the closing_evidence.
-            To speak at a moment, use delivery choose_moment, rooms naming one
-            shown room (a condition's room is that room), and a trigger.
+            To speak at a moment, use delivery choose_moment, rooms containing one
+            shown room ID (a condition's room is that room), and a trigger.
             Time trigger: {kind: time, at, zone}. For recurrence, give every,
             optional interval, and inclusive until or count. Speech trigger:
             {kind: condition, form: identity_event, value: {identity_id, platform,
@@ -215,8 +215,7 @@ class WakeToolSurface:
             return {"status": "ok", "note": "Proposals staged for admission after the review ends."}
 
         specs = {
-            "graph_read": _spec("graph_read", _make_graph_read(deps)),
-            "graph_search": _spec("graph_search", _make_graph_search(deps)),
+            **graph_read_specs(deps),
             "graph_propose": _spec(
                 "graph_propose", propose_grade if stage is not None else graph_propose,
                 declared=WAKE_VERB_NAMES["graph_propose"],

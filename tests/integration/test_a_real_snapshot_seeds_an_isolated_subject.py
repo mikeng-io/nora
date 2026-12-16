@@ -15,6 +15,7 @@ import psycopg
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.identity import sender_handle
 from nora.domain.models import NormalizedMessage
 from nora.domain.reminders import Reminder, ReminderState
 from nora.domain.standing import Standing
@@ -256,19 +257,13 @@ async def test_the_returned_map_translates_a_source_row_id_into_the_copy(
 
 
 async def test_the_judges_source_names_every_speaker_and_marks_hers(sandbox, source) -> None:
-    """The judge grades «X said Y» against `Sandboxed.transcript`, so
-    each line carries the speaker SHE was shown — the identity's name for a
-    member, the profile name for a sender it does not know, her display name
-    on her own row — and no account id, the source's or the sandbox's minted
-    one, because the judge is a third-party call."""
+    """Attribution uses the same person IDs as the model, never transport IDs."""
     seeded = await _seed(sandbox, source)
+    stranger = sender_handle((await _rows(sandbox))[1].sender_id)
     assert seeded.transcript == (
-        '<message message_number="1" at="2025-07-08 Tue 18:30" sender="Miles" '
-        'author_id="miles_novak">are we still on for friday</message>',
-        '<message message_number="2" at="2025-07-08 Tue 18:36" sender="Miles" '
-        'author_id="unknown">i can\'t make it</message>',
-        '<message message_number="3" at="2025-07-08 Tue 18:40" sender="Nora" author_id="nora" '
-        'delivery="not delivered">want me to move it?</message>',
+        '<m n="1" at="2025-07-08T18:30+00:00" s="miles_novak">are we still on for friday</m>',
+        f'<m n="2" at="2025-07-08T18:36+00:00" s="{stranger}">i can\'t make it</m>',
+        '<m n="3" at="2025-07-08T18:40+00:00" s="nora" d="not delivered">want me to move it?</m>',
     )
     joined = "\n".join(seeded.transcript)
     sender_ids = {r.sender_id for r in await _rows(sandbox)}

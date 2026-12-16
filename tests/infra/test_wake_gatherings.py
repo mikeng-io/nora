@@ -165,13 +165,13 @@ async def test_a_photo_brings_the_preceding_trip_and_its_places(scenario):
     assert await runner(scenario, model).run(claim(picture)) == WakeClosed()
     related = _prompt_blocks(model).findtext("connected_records") or ""
     lines = related.splitlines()
-    trip_line = next(line for line in lines if f"aggregate: {trip} |" in line)
-    assert "exposure=internal" in trip_line
-    assert f"aggregate: {outing} |" in related
+    trip_line = next(line for line in lines if f"[{trip}]" in line)
+    assert "Do not share" in trip_line
+    assert f"[{outing}]" in related
     assert "unrelated-trip" not in related and "obsolete-trip" not in related
     for stay, address in ((departure, "Generated Maple Pier"), (arrival, "Generated Quarry")):
-        stay_line = next(line for line in lines if f"aggregate: {stay} |" in line)
-        assert f'"address": "{address}"' in stay_line
+        stay_line = next(line for line in lines if f"[{stay}]" in line)
+        assert f"Stay at {address}" in stay_line
         assert address not in trip_line
 
     scope = ReadingRoom("", "", expected_unit=UNIT, whole_unit=True)
@@ -208,9 +208,9 @@ async def test_a_post_brings_the_gathering_it_belongs_to(scenario):
     prompt = _prompt_blocks(model)
     related = prompt.findtext("connected_records") or ""
     for key in ("home", "dinner", "earlier"):
-        assert f"aggregate: {key} |" in related
-        assert f"aggregate: {key}-stay-0 |" in related
-    assert "open since" in related and "Fixture other reader" in related
+        assert f"[{key}]" in related
+        assert f"[{key}-stay-0]" in related
+    assert "open since" in related and OTHER in related
     assert "generated-peer-post" in related
     assert "fourth" not in related and "future" not in related
     assert "person-other" not in {block.get("subject_id") for block in prompt.iter("profile")}
@@ -230,7 +230,7 @@ async def test_a_post_brings_the_gathering_it_belongs_to(scenario):
     picture = replace(observation(photo), source="media_item")
     assert await runner(scenario, picture_wake).run(claim(picture)) == WakeClosed()
     records = _prompt_blocks(picture_wake).findtext("connected_records") or ""
-    assert "aggregate: dinner |" in records
+    assert "[dinner]" in records
 
     # More than 80 exact seeds, with room to retain all posts and Standing.
     posts = [post]
@@ -244,8 +244,8 @@ async def test_a_post_brings_the_gathering_it_belongs_to(scenario):
     crowded = WakeModel([])
     assert await runner(scenario, crowded).run(claim(*posts)) == WakeClosed()
     packed = _prompt_blocks(crowded)
-    assert {item.text.split(" |", 1)[0].strip() for item in packed.findall("changes/item")} == {
-        f"item: {stimulus.graph_id}" for stimulus in posts
+    assert {item.text.split()[0] for item in packed.findall("changes/item")} == {
+        f"[{stimulus.graph_id}]" for stimulus in posts
     }
     assert "generated-standing" in (packed.findtext("intentions_and_situations") or "")
     assert "rows" in packed.find("connected_records").get("limit", "")
@@ -320,7 +320,7 @@ async def test_a_gathering_is_whole_in_any_order(scenario, order, write_claim):
         if i == len(order) - 1:
             assert "Meet at the generated pier." in prompt
             assert "Generated gathering story" in prompt
-            assert all(f"aggregate: {key} |" in prompt for key in (*stays, gathering))
+            assert all(f"[{key}]" in prompt for key in (*stays, gathering))
     async with scenario.engine.connect() as conn:
         citations = tuple(await conn.scalars(sa.select(EDGE.c.dst_id).where(
             EDGE.c.type == "cites", EDGE.c.dst_id == gathering,
@@ -346,4 +346,4 @@ async def test_a_wake_past_its_row_bound_still_carries_its_peoples_home(scenario
 
     related = _prompt_blocks(model).find("connected_records")
     assert "rows" in related.get("limit", ""), "the gatherings fill the row bound"
-    assert "aggregate: generated-crowded-home |" in (related.text or "")
+    assert "[generated-crowded-home]" in (related.text or "")

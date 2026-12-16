@@ -123,15 +123,15 @@ async def test_only_a_visible_gathering_brings_its_companion(scenario, reason, h
 
     anchors, related = await _gathering_wake(scenario, post, historical=historical, direct=direct)
     if reason != "forgotten":
-        assert "aggregate: visible-gathering |" in related, anchors.anchors.graph_ids
+        assert "[visible-gathering]" in related, anchors.anchors.graph_ids
     assert "gathering-peer-post" not in related
     assert key not in anchors.anchors.graph_ids
-    assert f"aggregate: {key} |" not in related
+    assert f"[{key}]" not in related
     assert "gathering-peer-pointer" not in anchors.anchors.graph_ids
     assert _COMPANION not in anchors.names
     assert _COMPANION_NAME not in related
     assert not set(stays).intersection(anchors.anchors.graph_ids)
-    assert all(f"aggregate: {stay} |" not in related for stay in stays)
+    assert all(f"[{stay}]" not in related for stay in stays)
 
 
 async def test_a_gathering_uses_the_episodes_open_at_the_wake_clock(scenario):
@@ -147,11 +147,11 @@ async def test_a_gathering_uses_the_episodes_open_at_the_wake_clock(scenario):
     _, live = await _gathering_wake(scenario, post, historical=False, direct=False)
     anchors, history = await _gathering_wake(scenario, post, historical=True, direct=False)
     for key in ("unfinished-then", "unfinished-then-stay-0"):
-        [closed] = [line for line in live.splitlines() if line.startswith(f"aggregate: {key} |")]
-        [opened] = [line for line in history.splitlines() if line.startswith(f"aggregate: {key} |")]
+        [closed] = [line for line in live.splitlines() if line.startswith(f"[{key}]")]
+        [opened] = [line for line in history.splitlines() if line.startswith(f"[{key}]")]
         assert "open since" not in closed
         assert "open since" in opened
-    assert _COMPANION_NAME in history and "gathering-peer-post" in history
+    assert _COMPANION in history and "gathering-peer-post" in history
     assert "future-gathering" not in history and "retired-gathering" not in history
     assert not any(key.startswith(("future-gathering", "retired-gathering"))
                    for key in anchors.anchors.graph_ids)
@@ -170,7 +170,7 @@ async def test_the_live_wake_on_a_replay_clock_sees_episodes_as_they_stood(scena
         assert isinstance(await run.run(WakeClaim(GROUP, (post,), NOW, "settled")), WakeClosed)
         related = _prompt_blocks(model).findtext("connected_records") or ""
         [line] = [row for row in related.splitlines()
-                  if row.startswith("aggregate: unfinished-then |")]
+                  if row.startswith("[unfinished-then]")]
         assert ("open since" in line) is replaying
     assert "future-gathering" not in related
 
@@ -258,6 +258,7 @@ async def test_unit_wake_members_show_only_recent_fixes_known_at_the_pass(scenar
     outcome = await runner(scenario, model, positions=positions, replaying=True).run(batch)
     assert isinstance(outcome, WakeClosed)
     members = model.prompt().partition("<members")[2].partition("</members>")[0]
-    assert f'<last_seen person="{AUTHOR}" at="2026-11-02 Mon 02:20 (28m ago)' in members
-    assert 'address="Generated Orchard Lane"' in members
-    assert members.count("<last_seen ") == 1
+    assert f'<p id="{AUTHOR}"' in members
+    assert 'seen="2026-11-02T02:20+08:00"' in members
+    assert 'where="Generated Orchard Lane"' in members
+    assert members.count(' seen="') == 1

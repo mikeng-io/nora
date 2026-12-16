@@ -320,7 +320,7 @@ async def test_two_rooms_of_one_platform_are_ambiguous_rather_than_picked():
     out = await _send(relay)
 
     assert out["status"] == "ambiguous"
-    assert out["rooms"] == ["Friends", "Friends Overflow"]
+    assert out["rooms"] == ["room:68aa622d51c9", "room:9ad557ac102c"]
     assert "Ask which room" in out["note"]
     assert fire.spoken == []
 
@@ -550,24 +550,25 @@ async def test_a_relay_that_went_tells_her_to_say_so_here():
     """The description's old «afterwards, tell the person here whether it went»
     rides with the `ok` it is about."""
     out = await _send(_relay(_policy())[0])
-    assert out["status"] == "ok" and out["room"] == "Friends"
+    assert out["status"] == "ok" and out["room"] == "room:68aa622d51c9"
+    assert SIGNAL_ROOM not in str(out) and DISCORD_ROOM not in str(out)
     assert "message_send" in out["note"]
 
 
-@pytest.mark.parametrize("address", ["Friends", "  fRiEnDs  ", " SIGNAL "])
-async def test_room_names_fold_and_a_unique_network_still_resolves(address):
+@pytest.mark.parametrize("address", ["room:68aa622d51c9", "Friends", "  fRiEnDs  ", " SIGNAL "])
+async def test_reference_folded_name_and_unique_network_resolve_to_the_same_room(address):
     relay, fire, _ = _relay(_policy())
     out = await _send(relay, room=address)
-    assert out["status"] == "ok" and out["room"] == "Friends"
+    assert out["status"] == "ok" and out["room"] == "room:68aa622d51c9"
     assert fire.spoken == [("signal", SIGNAL_ROOM, "Miles: we're starting")]
-    assert "Friends" in out["note"]
+    assert "requested room" in out["note"] and "Friends" not in out["note"]
 
 
 async def test_another_units_room_and_an_unknown_name_have_the_same_refusal():
     relay, fire, _ = _relay(_policy(other_unit=True))
     other = await _send(relay, room="Friends")
     unknown = await _send(relay, room="No such room")
-    assert other == unknown
+    assert other == unknown == await _send(relay, room="room:68aa622d51c9")
     assert other["status"] == "refused" and fire.spoken == []
 
 
@@ -584,7 +585,7 @@ async def test_two_rooms_on_one_network_send_between_them_but_not_to_itself():
     relay, fire, slots = _relay(policy)
     out = await _send(relay, room="  dInNeR   pLaNs ", from_platform="signal",
                       from_conversation_id=SIGNAL_ROOM)
-    assert out["status"] == "ok" and out["room"] == "Dinner Plans"
+    assert out["status"] == "ok" and out["room"] == "room:9ad557ac102c"
     assert fire.spoken == [("signal", OTHER_ROOM, "Miles: we're starting")]
     assert slots.acquired == slots.released == [("signal", OTHER_ROOM)]
 
@@ -597,7 +598,7 @@ async def test_two_rooms_on_one_network_send_between_them_but_not_to_itself():
     out = await _send(relay, room="signal", from_platform="signal",
                       from_conversation_id=SIGNAL_ROOM)
     assert out["status"] == "ambiguous"
-    assert out["rooms"] == ["Friends", "Dinner Plans"]
+    assert out["rooms"] == ["room:68aa622d51c9", "room:9ad557ac102c"]
     assert len(fire.spoken) == 1
 
 

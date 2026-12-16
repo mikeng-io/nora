@@ -12,6 +12,7 @@ from nora.app.wake_rooms import WakeRoomSlots
 from nora.doctrine.loader import Doctrine
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.models import NormalizedMessage
+from nora.domain.prompt import HKT
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_store import GraphWriteError, SqlCognitiveGraph
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
@@ -141,14 +142,14 @@ async def test_claimed_verdict_and_registered_correction_are_lesson_evidence(sce
     ) == WakeClosed()
     evidence = model.prompt().split("<outcomes_and_corrections", 1)[1]
     evidence = evidence.split("</outcomes_and_corrections>", 1)[0]
-    assert "Closure records show how an intention ended" in evidence
-    handle = re.search(r"aggregate: ([0-9a-f]+) \|", evidence)
+    assert "Messages addressed to you may correct" in evidence
+    handle = re.search(r"\[([0-9a-f]+)\]", evidence)
     assert handle and verdict.graph_id.rsplit(":", 1)[-1].startswith(handle[1])
     assert verdict.graph_id not in evidence and 'kind="intention_outcome"' in evidence
-    assert "intention=claimed-deadline" in evidence
-    assert '"ending": "unknown"' in evidence
-    assert f'"ended_at": "{deadline.isoformat()}"' in evidence
-    assert f"owed_to={scenario.persons.by_person[PERSON].name}" in evidence
+    assert "Intention [claimed-deadline]" in evidence
+    assert "Intention unknown" in evidence
+    assert deadline.astimezone(HKT).isoformat(timespec="minutes") in evidence
+    assert f"Owed to {PERSON}" in evidence
     assert "unclaimed-deadline" not in evidence
     assert "Please use the original title next time." in evidence
     assert "Please use my own title next time." not in evidence

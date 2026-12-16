@@ -11,7 +11,12 @@ links:
 
 A pass's context is what its model is shown: four layers, built the same way
 in both loops through [context assembly](../agent/assembly.md). A
-block is named for what it presents, never for the store it came from.
+block is named for what it presents. Its opening needs at most one short
+sentence to explain a rule or a distinction the name leaves unclear.
+
+Each prompt defines its scope once. In reflection the **unit** is the set
+of rooms and people Nora serves together. In engagement the **room** is
+the conversation in which Nora is participating.
 
 ## Four layers
 
@@ -29,16 +34,42 @@ bounds. Passes differ only in those.
 
 | block | presents |
 |---|---|
-| **profiles**, one `profile` per subject among the anchors | the claims about that entity — Nora, the room, the unit, then each person present — in its [parts](claims.md); the block says once what a profile is and how its read went |
+| **profiles**, one `profile` per subject among the anchors | the claims about that entity — Nora, the room, the unit, then each person present — in its [parts](claims.md); the block reports how the read went |
 | **intentions_and_situations** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, and the situation claims about where the conversation stands |
 | **lessons** | the claims about Nora's practice in the unit |
 | **connected_records** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance |
 
-**Rows, not a graph dump.** Each row carries what [retrieval](retrieval.md#rules)
-returns for it, and conversation reached by retrieval arrives as exchanges;
-the floor's transcript stays a message window. The model reads meaning by
-block, and one renderer per kind renders a row the same way in every block,
-occasion and read tool result.
+**One renderer per kind.** Each record has the same reading
+in every block and read tool result. It renders messages and other items,
+claims (facts, traits, guesses, situations and lessons), intentions, outcomes
+that close them, aggregates including exchanges, entities and relationships.
+Each row gives a handle to cite and states what the record means in plain
+sentences, including in read and search results.
+References that cannot be cited remain marked as read-only.
+Provenance appears only where it changes the reading, such as a private
+source, an inference or the evidence that closed an intention. Raw payloads,
+storage flags and traversal details never appear. Conversation reached by
+retrieval arrives as exchanges. The floor keeps a window of individual messages.
+
+**One legend per list.** Transcript messages, members, rooms, readable rooms
+and documents use compact tags and attributes because the same labels recur
+on every entry. Each block defines its short names once in a single
+`legend` attribute, including any delivery and edit details it shows.
+
+**People and rooms appear by ID.** Only `members` supplies names and aliases
+from the display-name cache, with the person ID as fallback. Engagement lists
+the people in its room. Reflection lists every shared room in the unit and
+its members, including rooms with no claimed change. Each person appears once,
+with their unit-wide last sighting when known. Speakers and resolved mentions
+use canonical person IDs. Distinct unmapped senders keep separate opaque
+references without exposing their accounts.
+
+Only `rooms` supplies room names and networks. A room's configuration note
+is for operators alone. Every block, record and tool uses
+a stable reference derived from the room id, never the native conversation id
+or a label. A server takes its reference from its platform server ID and
+its channels retain distinct references. Tools resolve references
+only within the permitted directory. A reference grants no access by itself.
 
 **Order within a block** is computed, never a model-made score: derived rows
 before the items they cite ([retrieval](retrieval.md#rules)), then distance
@@ -47,8 +78,14 @@ from the anchor, then state (due, then open, then closed), then recency.
 **Order between blocks.** In engagement the stimulus is the last block.
 The deferred tool catalogue and member identities precede lessons and profiles.
 Intentions, situations and connected records precede working context, presence and conversation.
-Event dates belong to the evidence. Only the clock and stimulus carry the
-time of this call or relative ages. Unchanged inputs keep the same bytes,
+
+**One time format.** Every instant shown to the model uses local ISO 8601
+with a numeric offset and minute precision, without seconds. Tool time
+arguments accept the same form. The clock states the current instant once.
+Event dates belong to the evidence.
+Only the clock and stimulus carry relative ages.
+
+Unchanged inputs keep the same bytes,
 including row order, tool schemas and the catalogue.
 The local clock and occasion framing sit beside the request or due intention so the model can judge
 what still needs an answer. A due intention appears once, with its closing
@@ -63,7 +100,7 @@ connects to; what she can use.
 
 | | called | proactive | wake | review |
 |---|---|---|---|---|
-| floor | doctrine; the message and what it quotes; transcript; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; transcript; members; clock and presence; the tool catalogue | doctrine; `changes`; clock; the members and presence of each room with a claimed change; the transcript; rooms; read scope; the affected rooms' document index; outcomes and corrections: corrections and closed response episodes past the lessons cursor | `due_for_review`, their current revisions, later evidence and source health |
+| floor | doctrine; the message and what it quotes; transcript; rooms; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; transcript; rooms; members; clock and presence; the tool catalogue | doctrine; `changes`; clock; members of the whole unit; presence and transcript for rooms with claimed changes; rooms; read scope; the affected rooms' document index; outcomes and corrections: corrections and closed response episodes past the lessons cursor | `due_for_review`, their current revisions, later evidence and source health |
 | presentations | profiles, intentions and situations, lessons, connected records | profiles, intentions and situations, lessons, connected records | profiles, intentions and situations, lessons with their handles, connected records | none |
 | pull | read tools | read tools | read tools | read tools |
 | settles on | its reply outcome | its reply outcome | its own commits | its grades and verdicts |
@@ -73,7 +110,7 @@ shown in the transcript or in `changes`, never in both: two copies of one
 message read as two pieces of evidence.
 
 - **The transcript is the conversation, room by room.** It holds each room with
-  a claimed message as one named run, never interleaved with another room's. A
+  a claimed message as one run keyed by room ID. Runs never interleave. A
   run opens with a fixed number of messages before that room's oldest claimed
   change, as many as a called pass is shown, and ends at the pass instant. A
   room that cannot be read says so and never hides the others. A claimed message carries the graph ID
@@ -84,7 +121,7 @@ message read as two pieces of evidence.
 - **`changes` is every claimed change the transcript did not render** — an
   attachment, a reaction, an edit, a post, an arrival or departure, a clock or
   verdict stimulus, a pass's [leftovers](loop.md#what-a-pass-leaves) with the
-  items they carry — each naming its room when it has one, and the open
+  items they carry — each giving its room ID when it has one, and the open
   intentions the claims touch. It also says how many claimed messages the
   transcript holds, so a `changes` block with no rows
   never reads as nothing new.
@@ -96,21 +133,16 @@ message read as two pieces of evidence.
   `changes` row repeats the reading its message shows, because each is cited by
   its own ID.
 
-**The intentions shown during wake cover the whole group**: the open and the most recently settled
-intentions, and where the conversation stands, for every room it may read. Each
-row with a room names it, so a wake never commits what another room already
-holds, repeats what was just done, or takes one conversation's position for
-another's. Its profiles are the unit's and those of the rooms with a claimed
-change, so a first note about a room has an ID to link to.
+**The intentions shown during wake cover the whole unit.** A wake shows open
+and recently settled intentions and where the conversation stands for every
+room it may read. Each row tied to a room gives its ID so a wake can tell
+which conversation a commitment belongs to and what has already been done.
+Its profiles are the unit's and those of the rooms with a claimed change,
+so a first note about a room has an ID to link to.
 
 **An ID to cite never looks like a message number.** The transcript numbers
 its messages for replies, and a graph handle is never digits alone, so one
 cannot be taken for the other.
-
-**People and rooms appear by ID.** Only `members` gives a person's name, from
-the display-name cache with the ID as fallback, and only `rooms` gives a room's
-name. Transcript speakers and resolved @-mentions render as the person's
-canonical ID, and every other room reference uses the room's reference.
 
 ## Choosing what is shown
 

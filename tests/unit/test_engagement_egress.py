@@ -139,8 +139,8 @@ def _show(content=PRIVATE, *, exposure="internal"):
 
 
 def test_internal_row_is_marked_and_external_row_is_not():
-    assert " | exposure=internal | " in _show()
-    assert "exposure=" not in _show(exposure="external")
+    assert "Do not share." in _show()
+    assert "Do not share." not in _show(exposure="external")
 
 
 @pytest.mark.parametrize(

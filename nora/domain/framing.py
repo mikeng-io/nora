@@ -283,6 +283,7 @@ class ContextHeader:
     def render(self) -> str:
         return (
             f"{_put(self.situation, 'system')}\n"
+            "Your room is the conversation you are taking part in. "
             "Use relevant context within this conversation's permissions. Quote someone "
             "when asked what was said, never to score a point."
         )
@@ -299,7 +300,7 @@ class ClockLine:
     read_at: str = "unavailable"
 
     def render(self) -> str:
-        line = f"Right now it is {_put(self.stated, 'system')}."
+        line = _put(self.stated, "system")
         if self.revision is not None:
             line += (f" Computer observation {_put(self.revision)}, "
                      f"machine state read at {_put(self.read_at)}.")

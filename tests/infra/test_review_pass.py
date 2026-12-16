@@ -170,9 +170,9 @@ async def test_two_review_ticks_page_guesses_and_show_the_lesson_with_its_tally(
     assert len(model.seen) == 2
     dockets = [re.findall(r"<item [^>]+>.*?</item>", call[0]["content"][0]["text"], re.DOTALL)
                for call in model.seen]
-    assert any('role="claim_to_review"' in item and "claim: lesson" in item for item in dockets[0])
+    assert any('role="claim_to_review"' in item and "[lesson]" in item for item in dockets[0])
     assert any(
-        re.search(r"aggregate: [0-9a-f]+ \|", item) and '"contradiction": 1' in item
+        re.search(r"\[[0-9a-f]+\]", item) and 'contradiction 1' in item
         for item in dockets[0]
     )
     assert all(tally["graph_id"] not in item for item in dockets[0])
@@ -227,7 +227,7 @@ async def test_one_review_covers_the_unit(scenario, has_home):
     await review(await scenario.now())
 
     assert model.turn == 1
-    targets = re.findall(r'role="claim_to_review"[^>]*>claim: ([\w-]+)', model.prompt())
+    targets = re.findall(r'role="claim_to_review"[^>]*>\s*\[([\w-]+)\]', model.prompt())
     assert set(targets) == expected
 
 
@@ -349,8 +349,8 @@ async def test_review_records_the_tally_refreshed_between_due_read_and_docket(
     await review(now)
 
     assert refreshed is not None and judge.turn == 1
-    assert '"contradiction": 2' in judge.prompt()
-    assert refreshed["asserted_at"].isoformat() in judge.prompt()
+    assert 'contradiction 2' in judge.prompt()
+    assert refreshed["asserted_at"].isoformat(timespec="minutes") in judge.prompt()
     await review(now + timedelta(seconds=1))
     assert await grade_rows(scenario) == []
     assert judge.turn == 1, f"{judge.turn} judge calls for the same tally revision"
@@ -359,7 +359,8 @@ async def test_review_records_the_tally_refreshed_between_due_read_and_docket(
     await review(now + timedelta(seconds=2))
     assert judge.turn == 2
     prompt = judge.seen[1][0]["content"][0]["text"]
-    assert '"contradiction": 3' in prompt and later["asserted_at"].isoformat() in prompt
+    assert 'contradiction 3' in prompt
+    assert later["asserted_at"].isoformat(timespec="minutes") in prompt
 
 
 @pytest.mark.parametrize("supports", [2, 3])
@@ -386,7 +387,7 @@ async def test_review_caps_counted_verdicts_and_keeps_the_contradiction(scenario
         async def stream(self, *args, **kwargs):
             if self.turn == 0:
                 prompt = args[0][0]["content"][0]["text"]
-                handles = re.findall(r"aggregate: ([0-9a-f]+) \|", prompt)
+                handles = re.findall(r"\[([0-9a-f]+)\] [^\n]*Intention ", prompt)
                 verdict_handles = {
                     verdict["graph_id"]: handle
                     for verdict in verdicts.values() for handle in handles
@@ -404,7 +405,7 @@ async def test_review_caps_counted_verdicts_and_keeps_the_contradiction(scenario
     await review(await scenario.now())
 
     assert model.turn >= 1
-    assert '"contradiction": 1' in model.prompt()
+    assert 'contradiction 1' in model.prompt()
     assert contradiction in shown and len(shown) == 3
     assert all(verdict["graph_id"] not in model.prompt() for verdict in verdicts.values())
     assert [row.grade for row in await grade_rows(scenario)] == ["weakened"]
@@ -421,7 +422,7 @@ async def test_guess_profile_renders_its_refuted_grade(scenario):
     assembled = await _assembler(scenario).assemble("wake", WakeInput(()), (), SCOPE, NOW)
     profile = next(block for block in assembled.blocks if block.name == "profiles")
     assert "guess" in str(profile.body)
-    assert "grade=refuted" in str(profile.body)
+    assert "Graded refuted" in str(profile.body)
 
 
 async def test_weakened_grade_publishes_dependency_on_the_lesson(scenario):
@@ -442,7 +443,7 @@ async def test_weakened_grade_publishes_dependency_on_the_lesson(scenario):
     data = WakeInput(tuple(stimuli))
     assembled = await assembler.assemble("wake", data, (), SCOPE, await scenario.now())
     agenda = next(block for block in assembled.blocks if block.name == "changes")
-    assert "claim: lesson" in str(agenda.body)
+    assert "[lesson]" in str(agenda.body)
     assert assembled.agenda_stimuli == ("lesson",)
 
 

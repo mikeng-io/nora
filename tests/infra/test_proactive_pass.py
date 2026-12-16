@@ -20,7 +20,6 @@ from nora.app.graph_observe import graph_observe
 from nora.app.proactive_fire import FireAgent, FireRoom, ProactiveFire
 from nora.app.proactive_poller import ProactiveLanding, ProactivePoller
 from nora.doctrine.loader import DoctrineStore
-from nora.domain.block_types import BLOCK_TYPES
 from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, message
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import SendResult
@@ -161,7 +160,7 @@ async def test_retrying_the_same_due_intention_renders_identical_bytes(scenario)
     first, second = runner.calls
     assert first["ctx"].tag_id != second["ctx"].tag_id
     assert all(part in first["tag_message"] for part in (
-        "<tool_catalogue ", "Generated room text", "<intention_due_now ", "intention: scheduled |",
+        "<tool_catalogue ", "Generated room text", "<intention_due_now ", "[scheduled]",
     ))
 
     def rendered(call):
@@ -191,7 +190,7 @@ async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_me
     order = ("<members", "<lessons", "<profiles", "<intentions_and_situations",
              "<connected_records", "<presence", "<transcript",
              "Generated room text", "<clock", "<intention_due_now ",
-             f"{DUE.astimezone():%Y-%m-%d %a %H:%M}",
+             DUE.astimezone().isoformat(timespec="minutes"),
              "scheduled", "Generated claim body")
     offsets = []
     for part in order:
@@ -199,11 +198,11 @@ async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_me
     for block in ("<peer_card", "<notes", "<past_facts", "<peer_history"):
         assert block not in prompt
     assert prompt.rstrip().endswith("</intention_due_now>")
-    assert prompt.count("<intentions_and_situations ") == 1
-    assert BLOCK_TYPES["intentions_and_situations"].description in prompt
-    assert len(re.findall(r"(?m)^intention: scheduled \|", prompt)) == 1
-    assert "intention: scheduled |" in prompt.split("<intention_due_now ", 1)[1]
-    assert prompt.count("for all graph reads") == 1
+    assert prompt.count("<intentions_and_situations") == 1
+    assert "<intentions_and_situations" in prompt
+    assert len(re.findall(r"(?m)^\[scheduled\]", prompt)) == 1
+    assert "[scheduled]" in prompt.split("<intention_due_now ", 1)[1]
+    assert "Due intention" in prompt
     assert "Nobody called you" in prompt and "otherwise stay silent" in prompt
     assert "<message_to_consider" not in prompt
     assert request["doctrine"].sha256
@@ -222,7 +221,7 @@ async def test_a_proactive_reply_cannot_quote_its_internal_due_basis(scenario):
     await worker.poll()
 
     [request] = runner.calls
-    assert "exposure=internal" in request["tag_message"] and internal in request["tag_message"]
+    assert "Do not share" in request["tag_message"] and internal in request["tag_message"]
     assert sender.sent == []
     [claim] = await claim_rows(scenario)
     [output] = (await _rows(scenario.engine, NORA_PASS_OUTPUT)).values()
@@ -465,7 +464,7 @@ async def test_observe_and_the_proactive_poller_deliver_a_condition_trigger_once
     )
     assert len(sender.sent) == len(runner.calls) == 1
     due = runner.calls[0]["tag_message"].split("<intention_due_now ", 1)[1]
-    assert 'evidence_that_made_it_due="witness"' in due and "item: witness |" in due
+    assert 'evidence_that_made_it_due="witness"' in due and "[witness]" in due
 
 
 async def test_a_due_reminder_closes_by_its_recorded_delivery_and_cannot_be_claimed_again(scenario):

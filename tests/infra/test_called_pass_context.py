@@ -39,6 +39,8 @@ ROOM_ENTITY = pointer_id(UNIT, "room", ROOM)
 
 
 def elements(rendered):
+    for raw in ('{"', "is_nora", "sender_name", "exposure=internal", "distance=0", "edges="):
+        assert raw not in rendered
     return ElementTree.fromstring(f"<context>{rendered}</context>")  # noqa: S314
 
 
@@ -112,12 +114,12 @@ async def test_called_presents_the_floor_and_scoped_profiles_in_assembled_order(
 
     blocks = elements(rendered)
     assert [b.tag for b in blocks] == [
-        "tool_catalogue", "members", "lessons", "profiles",
+        "tool_catalogue", "rooms", "members", "lessons", "profiles",
         "intentions_and_situations", "connected_records",
-        "presence", "transcript", "quoted_message", "clock",
+        "what_you_can_read", "presence", "transcript", "quoted_message", "clock",
         "why_you_are_here", "message_to_consider",
     ]
-    assert blocks[-1].get("author_id") == PERSON
+    assert blocks[-1].get("sender_id") == PERSON
     profiles = {
         profile.get("subject_id"): profile.text or "" for profile in blocks.find("profiles")
     }
@@ -257,7 +259,7 @@ async def test_a_different_stimulus_reuses_every_byte_before_the_clock(scenario,
     _, original, shown = await _prompt(graph, ctx, row, now)
     _, second, _ = await _prompt(graph, changed, row, now)
     assert shown and original != second and "Explain." in second and "Summarise." in original
-    prefix, clock, _ = original.encode().partition(b"<clock ")
+    prefix, clock, _ = original.encode().partition(b"<clock>")
     assert clock and b"<transcript " in prefix and b"<connected_records " in prefix
     assert second.encode().partition(clock)[0] == prefix
 

@@ -7,6 +7,7 @@ from nora.agent.ports import adapt
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.domain.models import PersonRef
+from nora.language.context_render import render_graph_result
 from nora.obs.metrics import Metrics
 from nora.testing import FakeAgentRunner, FakeToolCallLogStore, ScriptedTurn
 from tests.fakes import SinkSender
@@ -40,6 +41,15 @@ def _log(store=None, clock=None):
 
 def test_unwrap_tool_status_reads_the_real_status_not_strands_own():
     assert _unwrap_tool_status(_wrapped({"status": "ok", "rating": 4.2})) == "ok"
+
+
+def test_only_the_matching_graph_result_can_supply_the_status():
+    for name in ("graph_read", "graph_search"):
+        for status in ("ok", "partial", "nothing_found", "unavailable"):
+            text = render_graph_result(name, {"status": status})
+            result = {"status": "success", "content": [{"text": text}]}
+            assert _unwrap_tool_status(result, name) == status
+            assert _unwrap_tool_status(result, "web_fetch") is None
 
 
 def test_unwrap_tool_status_handles_a_malformed_result():

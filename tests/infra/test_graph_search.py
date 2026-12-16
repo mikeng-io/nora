@@ -472,6 +472,23 @@ async def test_truncation_is_counted_only_when_the_vector_is_stored(
     assert metrics.get("nora_memory_embed_truncated_total", kind="graph_search") == 0
 
 
+async def test_graph_message_uses_the_same_private_sender_reference_as_the_transcript(scenario):
+    from nora.domain.identity import room_handle, sender_handle
+    from tests.infra.test_graph_read_tools import specs
+    from tests.infra.test_retrieval_scope import ROOM
+
+    await scenario.item("item:stranger")
+    sender = "unmapped-account"
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.graph_id == "item:stranger").values(
+            sender_id=sender, sender_name="Private label", person_id=None, identities=[],
+        ))
+    result = await specs(scenario)["graph_read"]("item:stranger")
+    text = result["rows"]
+    assert sender_handle(sender) in text and room_handle(f"signal:{ROOM}") in text
+    assert sender not in text and "Private label" not in text and ROOM not in text
+
+
 async def test_an_intention_is_found_by_what_it_says(scenario):
     from tests.infra.test_graph_read_tools import specs
     from tests.infra.test_retrieval_scope import AT, DM

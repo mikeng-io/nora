@@ -168,6 +168,15 @@ def _before_bound(before: str | None, now: datetime) -> int | None:
     text = fold_time_text(re.sub(r"(?<=\d)T(?=\d)", " ", str(before)))
     if not text:
         return None
+    if re.fullmatch(r"page-[0-9a-f]{1,15}", text):
+        return int(text[5:], 16)
+    offset = re.fullmatch(
+        r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})", text,
+    )
+    if offset:
+        step = timedelta(seconds=1) if offset[1] else timedelta(minutes=1)
+        moment = datetime.fromisoformat(text) + step
+        return None if moment >= now else int(moment.timestamp() * 1000)
     shape = _BEFORE_SHAPE.fullmatch(text)
     if shape is None:
         raise ValueError(before)
@@ -209,8 +218,8 @@ _REACTIONS_NOTE = (
 
 
 _BEFORE_UNREADABLE = (
-    'I could not read that `before`. Give it as "YYYY-MM-DD HH:MM" Hong Kong '
-    'time, or "YYYY-MM-DD" for the end of that day.'
+    'I could not read that `before`. Give it as an ISO '
+    'time with offset, or "YYYY-MM-DD" for the end of that day.'
 )
 
 
@@ -261,12 +270,13 @@ def _trim_window(
 
 def _older_note(rows: Sequence[TranscriptRow], *, filtered: bool = False) -> str:
     """Include paging guidance only when older rows exist."""
-    oldest = datetime.fromtimestamp(rows[0].ts / 1000, tz=_HKT)
+    # An opaque cursor preserves the exact boundary even within a crowded minute.
+    cursor = f"page-{rows[0].ts:x}"
     label = "matching messages" if filtered else "messages"
     same_filter = " with the same filter" if filtered else ""
     return (
         f"Older {label} exist before the first one here. To read further back, "
-        f'call again with before="{oldest:%Y-%m-%d %H:%M:%S}.{rows[0].ts % 1000:03d}"'
+        f'call again with before="{cursor}"'
         f"{same_filter}."
     )
 

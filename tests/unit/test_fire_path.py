@@ -536,7 +536,7 @@ async def test_an_occasion_nobody_asked_for_still_speaks(
     assert outcome == "sent"
     assert adapter.texts == ["其實我識講返自己version㗎"]
     tag_message = calls[-1]["tag_message"]
-    assert 'sender="the people who build you"' in tag_message
+    assert 'sender_id="unknown"' in tag_message and "the people who build you" not in tag_message
     assert "You can ask her which version she is running." in tag_message
 
 

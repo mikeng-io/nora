@@ -10,6 +10,7 @@ from typing import Any, cast
 import sqlalchemy as sa
 
 from nora.domain.graph_registration import identities_column
+from nora.domain.identity import sender_handle
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import read_edges
@@ -119,6 +120,9 @@ async def _load_rows(
                 None if publication_partial else published.get(graph_id, 0)
             )
         count, count_cause = await _room_count(read, row)
+        ref = image.get("pointer_ref")
+        if ref and image.get("pointer_kind") == "room":
+            ref = audience.scope.room_keys.get(ref, ref)
         rows.append(
             RetrievedRow(
                 graph_id,
@@ -145,6 +149,8 @@ async def _load_rows(
                 unavailable=unavailable,
                 part=cast(ClaimPart | None, image.get("part")),
                 pointer_kind=cast(PointerKind | None, image.get("pointer_kind")),
+                pointer_ref=ref if not unavailable else None,
+                room_id=audience.scope.room_keys.get(str(image.get("origin_room") or "")),
                 support=claim_support,
                 lesson_tally=lesson_tally,
                 items_since=count,
@@ -328,6 +334,11 @@ async def _people(read: SqlGraphRead, row: GraphRow) -> tuple[RetrievedIdentity,
             )
             if spec is not None
             else ()
+        )
+    if row.source == "messages" and not image.get("is_nora") and image.get("sender_id"):
+        roles = tuple(
+            RetrievedIdentity(sender_handle(image["sender_id"]), "author")
+            if entry.role == "author" and not entry.id else entry for entry in roles
         )
     assigned = {entry.id for entry in roles}
     return (

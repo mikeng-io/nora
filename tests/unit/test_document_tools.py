@@ -362,11 +362,13 @@ async def _later_turn_block(store: FakeDocumentStore, conversation_id: str = ROO
     return "" if block is None else block.body.text
 
 
-def _id_on(body: str, prefix: str) -> str:
-    import re
+def _packing_list_id(body: str, state: str) -> str:
+    from xml.etree import ElementTree
 
-    (line,) = [row for row in body.splitlines() if row.startswith(prefix)]
-    return re.search(r" · id ([0-9a-f-]{36}) · ", line).group(1)
+    room = ElementTree.fromstring(body)  # noqa: S314
+    (document,) = room.findall("d")
+    assert document.text == "Packing list" and document.get("state", "active") == state
+    return document.attrib["id"]
 
 
 async def test_a_deleted_document_is_restored_from_what_a_later_turn_sees() -> None:
@@ -377,18 +379,19 @@ async def test_a_deleted_document_is_restored_from_what_a_later_turn_sees() -> N
     # Turn 2, «delete that packing list»: the id comes from <documents> only.
     body = await _later_turn_block(store)
     gone = await _tools(_service(store))["document_set_status"](
-        document_id=_id_on(body, '"Packing list"'), state="deleted"
+        document_id=_packing_list_id(body, "active"), state="deleted"
     )
     assert gone["status"] == "ok"
 
     # Turn 3, «bring it back»: the live list is empty, the put-away line carries the id.
     body = await _later_turn_block(store)
-    assert not any(row.startswith('"') for row in body.splitlines())
     back = await _tools(_service(store))["document_set_status"](
-        document_id=_id_on(body, 'deleted · "Packing list"'), state="active"
+        document_id=_packing_list_id(body, "deleted"), state="active"
     )
     assert back["status"] == "ok" and back["previous"] == "deleted"
-    assert (await _later_turn_block(store)).startswith('"Packing list"')
+    assert _packing_list_id(await _later_turn_block(store), "active") == _packing_list_id(
+        body, "deleted",
+    )
 
 
 async def test_a_put_away_document_is_restored_by_the_handle_its_link_carries() -> None:

@@ -308,7 +308,7 @@ async def test_transcript_read_says_a_message_was_edited_and_what_it_first_said(
     out = await _call(tools["transcript_read"], limit=10)
     last = out["messages"][-1]
     assert last["body"] == "2 3 4 5 6 7 8"
-    assert (last["edited"], last["was"]) == ("1970-01-01 Thu 08:00 (59m ago)", "2 3 4 5 7 8")
+    assert (last["edited"], last["was"]) == ("1970-01-01T08:00+08:00", "2 3 4 5 7 8")
     assert all("edited" not in m and "was" not in m for m in out["messages"][:-1])
     assert "`was`" in out["note"] and "`edited`" in out["note"]
     assert "edited_ts" not in out["note"]

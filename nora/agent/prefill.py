@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
 from nora.domain.composed import Composed, compose_body, legacy_composed
+from nora.domain.identity import room_handle, sender_handle
 
 from ..domain.blocks import (
     BlockKey,
@@ -15,10 +17,11 @@ from ..domain.blocks import (
     EmptyBody,
     assemble,
     render_elements,
+    render_group,
     restamp,
-    speaker_name,
 )
 from ..domain.computer_context import ComputerView
+from ..domain.context_data import RoomLine
 from ..domain.external_files import render_file_links
 from ..domain.framing import (
     CLOSING_LINE,
@@ -27,12 +30,14 @@ from ..domain.framing import (
     ClockLine,
     ContextHeader,
 )
+from ..domain.lineage import room_key
 from ..domain.models import TagContext, TranscriptRow
 from ..domain.prompt import escape, event_time
 from ..domain.quote_window import first_by_ts
-from ..domain.self_presence import Presence
+from ..domain.self_presence import KnownRoom, Presence
 from ..language.catalogue_render import render_tool_catalogue
 from ..language.computer_render import render_computer
+from ..language.context_render import render_reads, render_rooms, transcript_legend
 from ..language.documents_render import render_documents
 from ..language.presence_render import render_presence
 from ..language.subagents_render import render_subagents
@@ -50,7 +55,7 @@ def _now_line(now: datetime | None, view: ComputerView | None = None) -> str:
     if now is None:
         now = local_now()
     if view and view.instance:
-        read_at = (view.state_at.astimezone(now.tzinfo).isoformat(timespec="seconds")
+        read_at = (view.state_at.astimezone(now.tzinfo).isoformat(timespec="minutes")
                    if view.state_at else "unavailable")
         return ClockLine(state_time(now), view.revision, read_at).render()
     return ClockLine(state_time(now)).render()
@@ -89,12 +94,12 @@ def _context_header(header: str = TAG_HEADER) -> str:
     return assemble((block,), sep="")
 
 
-def _label(row: TranscriptRow, display_name: str) -> str:
-    """Use identical labels for transcript rows, quote arrows and resolved parents."""
-    if row.is_nora:
-        return display_name
-    # Check after collapsing whitespace because a nonempty raw name can normalize to blank.
-    return speaker_name(row.person_name, row.sender_name)
+def _room_key(ctx: TagContext) -> str:
+    if ctx.presence:
+        for room in ctx.presence.directory:
+            if room.here:
+                return room_key(room.platform, room.conversation_id)
+    return room_key(ctx.message.platform, ctx.message.conversation_id)
 
 
 # Resolve duplicate quote keys to the first row consistently across transcript readers.
@@ -176,10 +181,10 @@ def _transcript_block(
 
     events = sorted(ctx.source_events, key=lambda e: e.at_ms)
     if events:
-        # The `<message>` elements correspond 1:1 to `ctx.transcript` in order;
+        # The `<m>` elements correspond 1:1 to `ctx.transcript` in order;
         # split at element boundaries — an element body cannot contain
-        # `\n<message ` (escape keeps `<` out of every body and attribute).
-        chunks = re.split(r"(?=\n<message )", rows) if rows else []
+        # `\n<m ` (escape keeps `<` out of every body and attribute).
+        chunks = re.split(r"(?=\n<m )", rows) if rows else []
         merged: list[str] = []
         pending = iter(zip(ctx.transcript, chunks, strict=False))
         row, chunk = next(pending, (None, ""))
@@ -193,25 +198,24 @@ def _transcript_block(
             row, chunk = next(pending, (None, ""))
         rows = "\n".join(c for c in merged if c)
     if ctx.source_reads_failed:
-        rows = f"{rows}\n<source_reads unavailable/>" if rows else \
-            "<source_reads unavailable/>"
-    # Show the window bound so absence here cannot imply absence from the full history. The count
-    # shown, not `context_window`: the fetch can run past it to reach a quoted parent.
+        rows = "\n".join(filter(None, (rows, '<source_reads status="unavailable"/>')))
+    legend = transcript_legend(ctx.transcript, window=True)
+    room = room_handle(_room_key(ctx))
     return _block(
         "transcript",
-        attrs=(("window", str(len(ctx.transcript))),
-               ("source_more", str(ctx.source_events_more)))
-        if ctx.source_events_more else (("window", str(len(ctx.transcript))),),
-        body=compose_body(rows), when_empty="self_close" if due else "drop",
+        attrs=(("legend", legend), ("window", str(len(ctx.transcript))),
+              *((("source_more", str(ctx.source_events_more)),) if ctx.source_events_more else ())),
+        body=compose_body(render_group("rm", (("id", room),), rows) if rows else ""),
+        when_empty="self_close" if due else "drop",
     )
 
 
 def _room_members_block(ctx: TagContext) -> ContextBlock | None:
-    """Use only room aliases, never platform IDs, to resolve references to other members."""
+    """List the members of this conversation by person ID."""
     from nora.domain.context_data import MembersView
     from nora.language.context_render import render_members
 
-    return restamp(render_members(MembersView(room="this room", people=ctx.room_members)), _ROW)
+    return restamp(render_members(MembersView(room=_room_key(ctx), people=ctx.room_members)), _ROW)
 
 
 def _presence_block(ctx: TagContext) -> ContextBlock:
@@ -229,7 +233,7 @@ def _spoken_turn_block(ctx: TagContext) -> ContextBlock | None:
     return _block("voice_and_text", body=compose_body(SPOKEN_TURN))
 
 
-def _replying_to_block(ctx: TagContext, display_name: str) -> ContextBlock | None:
+def _replying_to_block(ctx: TagContext) -> ContextBlock | None:
     """Use only resolved parent text because the quoting sender controls the inline quote."""
     quote = ctx.message.quote
     if quote is None:
@@ -239,21 +243,26 @@ def _replying_to_block(ctx: TagContext, display_name: str) -> ContextBlock | Non
     parent = _by_ts(ctx.transcript).get(quote.quoted_ts)
     if parent is None:
         return None
+    author = "nora" if parent.is_nora else parent.person_id or sender_handle(parent.sender_id)
     return ContextBlock(
-        name="quoted_message", attrs=(("author", _label(parent, display_name)),),
+        name="quoted_message",
+        attrs=(("author", author),),
         body=legacy_composed(escape(render_file_links(parent.body or ""))),
     )
 
 
-def _tag_block(ctx: TagContext, tagger_name: str, quote: str = "") -> ContextBlock:
+def _tag_block(ctx: TagContext, now: datetime, quote: str = "") -> ContextBlock:
     tagger = ctx.tagger
     # Tags and proactive events share this block. Its contents do not establish a
     # direct call; the occasion header says why the turn opened.
     attrs: tuple[tuple[str, str], ...] = (
-        ("sender", tagger_name), ("author_id", tagger.person_id if tagger else "unknown"),
+        ("sender_id", tagger.person_id if tagger else sender_handle(ctx.message.sender_id)),
+        ("room_id", room_handle(_room_key(ctx))), ("at", event_time(ctx.message.timestamp, now)),
     )
-    if tagger is not None and tagger.aliases:
-        attrs += (("also_known_as", ", ".join(sorted(tagger.aliases))),)
+    if ctx.message.quote:
+        parent = _by_ts(ctx.transcript).get(ctx.message.quote.quoted_ts)
+        if parent:
+            attrs += (("reply_to_number", str(ctx.transcript.index(parent) + 1)),)
     return ContextBlock(
         name="message_to_consider", attrs=attrs,
         # Use the canonical warning because the framing gate cannot recognize paraphrases.
@@ -268,19 +277,25 @@ def engagement_floor(
 ) -> tuple[ContextBlock, ...]:
     """The declared room context for engagement passes."""
     clock = _now_line(now, None if proactive_event else ctx.computer).strip()
+    directory = ctx.presence.directory if ctx.presence else ()
+    if not directory:
+        directory = (KnownRoom(ctx.message.platform, "", ctx.message.conversation_id, True,
+                               "unknown"),)
     blocks = (
         render_tool_catalogue(catalogue) if catalogue else None,
+        render_rooms(tuple(RoomLine(r) for r in directory), now=now, activity=False),
         _room_members_block(ctx),
         render_computer(ctx.computer) if not proactive_event else None,
-        render_documents(ctx.documents) if not proactive_event else None,
+        render_documents(replace(ctx.documents, room=_room_key(ctx)))
+        if ctx.documents and not proactive_event else None,
         render_subagents(ctx.subagents) if not proactive_event else None,
+        render_reads((_room_key(ctx),)),
         _presence_block(ctx),
         _transcript_block(ctx, display_name, now, context_window, due=due),
-        _replying_to_block(ctx, display_name) if not proactive_event else None,
+        _replying_to_block(ctx) if not proactive_event else None,
         _spoken_turn_block(ctx) if not proactive_event else None,
-        ContextBlock("clock", compose_body(clock),
-                     attrs=(("as_of", now.isoformat(timespec="seconds")),)),
-        None if due else _tag_block(ctx, tagger_name),
+        ContextBlock("clock", compose_body(clock)),
+        None if due else _tag_block(ctx, now),
     )
     return tuple(b for b in blocks if b is not None)
 

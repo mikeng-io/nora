@@ -97,7 +97,7 @@ async def test_past_deadline_review_or_unpublished_occurrence_is_due(scenario, f
         entry, now=NOW, dm_rooms=frozenset(),
         reading_room=RoomFacts("signal", frozenset({ROOM}), UNIT, None),
     )
-    assert " | due | " in rendered
+    assert "Due intention." in rendered
 
 
 async def test_future_deadline_review_and_trigger_are_not_due(scenario) -> None:

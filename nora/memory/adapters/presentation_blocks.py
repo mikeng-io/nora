@@ -6,8 +6,9 @@ from datetime import datetime
 
 from nora.domain.blocks import ContextBlock, render_group
 from nora.domain.composed import compose_body
+from nora.domain.identity import room_handle
 from nora.domain.lineage import RoomFacts
-from nora.domain.prompt import escape, stamp
+from nora.domain.prompt import stamp
 from nora.memory.adapters.graph_row_render import (
     origin_marker,
     render_graph_rows,
@@ -47,21 +48,15 @@ def _graph_block(
 class GraphPresentationBlocks:
     def __init__(
         self, now: datetime, room: RoomFacts, dm_rooms: frozenset[str],
-        names: Mapping[str, str] | None = None,
     ) -> None:
         self._now = now
         self._room = room
         self._dm_rooms = dm_rooms
-        self._names = names
 
     def graph_rows(self, rows: Sequence[RetrievedRow]) -> str:
         return render_graph_rows(
             rows, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
-            names=self._names,
         )
-
-    def room_label(self, ref: str | None) -> str:
-        return (self._names or {}).get(ref, ref) if ref is not None else "whole group"
 
     def when(self, at: datetime) -> str:
         return when(at, self._now)
@@ -89,7 +84,7 @@ class GraphPresentationBlocks:
         if witness is not None and witness.graph_id in ids:
             attrs.append(("evidence_that_made_it_due", handles[witness.graph_id]))
         body = render_graph_rows(rows, now=self._now, reading_room=self._room,
-                                 dm_rooms=self._dm_rooms, handles=handles)
+                                 dm_rooms=self._dm_rooms, handles=handles, due={intention})
         return _graph_block(result, body, name="intention_due_now", attrs=tuple(attrs)), ids
 
     def profiles_block(
@@ -112,9 +107,10 @@ class GraphPresentationBlocks:
             # A subject with no graph node yet is named by its pointer kind and reference.
             handle = (graph_handles({subject.graph_id})[subject.graph_id] if subject.graph_id
                       else ":".join(filter(None, (subject.pointer_kind, subject.pointer_ref))))
+            if not subject.graph_id and subject.pointer_kind == "room" and subject.pointer_ref:
+                handle = room_handle(subject.pointer_ref)
             elements.append(render_group(
-                "profile",
-                (("subject_id", handle), ("kind", _subject_kind(subject)), ("name", entry.name)),
+                "profile", (("subject_id", handle), ("kind", _subject_kind(subject))),
                 "\n".join(f"{part}:\n{self.graph_rows(rows)}" for part, rows in sections),
             ))
         empty = not shown and result.status not in ("unavailable", "partial")
@@ -136,9 +132,7 @@ class GraphPresentationBlocks:
             rows.append(entry.row)
             lines.append("  " * depth + render_open_intention(
                 entry, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
-                names=self._names if whole_unit else None,
-            ) + (f" | room={escape(self.room_label(entry.row.origin_room))}"
-                 if whole_unit and entry.row.origin_room else ""))
+            ))
             for child in entry.children:
                 add_open(child, depth + 1)
 
@@ -149,10 +143,7 @@ class GraphPresentationBlocks:
             for entry in selected.settled:
                 row = entry.row
                 rows.append(row)
-                line = self.graph_rows((row,))
-                if whole_unit and row.origin_room:
-                    line += f" | room={escape(self.room_label(row.origin_room))}"
-                lines.append(line)
+                lines.append(self.graph_rows((row,)))
         # A position written in a direct room stays there, whatever rooms it is about.
         situations = tuple(entry.row for entry in selected.situation
                            if not whole_unit or entry.row.origin_room not in self._dm_rooms)
@@ -163,8 +154,8 @@ class GraphPresentationBlocks:
                 subjects = dict.fromkeys(edge.target for edge in row.edges
                                          if edge.type == "about" and edge.target in room_entities)
                 lines.append(self.graph_rows((row,)) + "".join(
-                    f" | room={escape(self.room_label(room_entities[key]))}"
-                    for key in subjects if whole_unit
+                    f" About room {room_handle(room_entities[key])}."
+                    for key in subjects if whole_unit and room_entities[key] != row.origin_room
                 ))
         return (
             _graph_block(result, "\n".join(lines), name="intentions_and_situations"),
@@ -181,7 +172,7 @@ class GraphPresentationBlocks:
         return _graph_block(
             result, render_related_rows(
                 rows, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
-                names=self._names, previewed=previewed,
+                previewed=previewed,
             ), name="connected_records",
         )
 
@@ -201,7 +192,7 @@ class ProfileRead:
         )[0]
 
 
-_KINDS = {"identity": "person", "room": "room", "unit": "group", "nora": "you"}
+_KINDS = {"identity": "person", "room": "room", "unit": "unit", "nora": "you"}
 
 
 def _subject_kind(subject: EntityAnchor) -> str | None:
