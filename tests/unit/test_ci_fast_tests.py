@@ -164,7 +164,7 @@ def _actual_nodes(directory):
 
 
 def test_gate_runs_exact_fast_and_new_ids_and_full_plumbing_guards(
-    tmp_path, monkeypatch, pytestconfig,
+    tmp_path, monkeypatch,
 ):
     guard, *other_guards = ci_fast_tests.PLUMBING_GUARDS
     rejected = "tests/architecture/test_outside.py::test_outside"
@@ -218,8 +218,6 @@ def test_masked():
                                    f"{_UNIT}::test_a", f"{_UNIT}::TestSlow::test_same"}),
     })
     reports = _reports(tmp_path, monkeypatch, _GitHub([_run(1)], {1: record}))
-    _, generation = pytestconfig.stash[pytest_gate._LEASE]
-    monkeypatch.setenv("_NORA_PYTEST_GENERATION", generation)
     monkeypatch.setenv("PYTHONPATH", str(_ROOT))
     monkeypatch.setenv("PYTEST_ADDOPTS", "")
     monkeypatch.setenv("GH_TOKEN", "test-token")
@@ -270,7 +268,6 @@ def test_an_emptied_phase_requires_execution_in_the_other_phase(
         return first_rc
 
     monkeypatch.setattr(pytest_gate, "_run", run)
-    monkeypatch.setattr(pytest_gate, "LOCK_PATH", tmp_path / "constructed.lock")
     record = ci_fast_tests.FastClass({first} if ran else set(), {first, second})
 
     rc = pytest_gate.main([

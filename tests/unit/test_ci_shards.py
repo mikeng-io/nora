@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import ci_affected, ci_ledger, ci_shards, pytest_gate
+from scripts import ci_affected, ci_ledger, ci_shards
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -68,7 +68,7 @@ def test_fast_class_keeps_exact_ids_only_from_unit_and_domain(tmp_path):
     }
 
 
-def test_a_call_and_teardown_failure_keep_one_node_id(tmp_path, pytestconfig):
+def test_a_call_and_teardown_failure_keep_one_node_id(tmp_path):
     tests = tmp_path / "tests"
     tests.mkdir()
     (tmp_path / "pytest.ini").write_text("[pytest]\naddopts = -p scripts.pytest_gate\n")
@@ -84,12 +84,10 @@ def test_a_call_and_teardown_failure_keep_one_node_id(tmp_path, pytestconfig):
             assert False
     """))
     (tests / "test_other.py").write_text("def test_other():\n    pass\n")
-    _, generation = pytestconfig.stash[pytest_gate._LEASE]
     result = subprocess.run(  # noqa: S603 — generated suite and this interpreter
         [sys.executable, "-m", "scripts.pytest_gate", "--junit-dir", str(tmp_path),
          "tests/test_cases.py", "tests/test_other.py"],
-        cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(ROOT), "PYTEST_ADDOPTS": "",
-                          "_NORA_PYTEST_GENERATION": generation},
+        cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(ROOT), "PYTEST_ADDOPTS": ""},
         capture_output=True, text=True, timeout=60, check=False,
     )
     assert result.returncode == 1, result.stdout + result.stderr

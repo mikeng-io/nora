@@ -113,28 +113,15 @@ Disposable PostgreSQL reuse:
   own), followed by a serial phase for the timing modules declared in that
   runner. Explicit files/node selectors keep their selection. `TEST_WORKERS`
   defaults to two; use zero or one to reduce concurrency. Full-gate stays serial.
-- The runner and direct pytest under `tests/` share a per-user host job limit
-  across worktrees. `NORA_TEST_HOST_JOBS` defaults to three. Use one value across
-  worktrees while jobs are active. Other suites must use the runner or load its
-  plugin. An extra job waits up to `NORA_TEST_WAIT_SECONDS` (default 300).
-  `Nora test host busy` means the wait expired. Invalid settings have their own
-  errors.
-- Ordinary jobs take one slot. Timing jobs, including replays with timing
-  tests, reserve all slots up front. Make gates also reserve all slots for
-  full runs, an `ALL` selection, or a selector error. Direct parallel pytest
-  must exclude timing modules. Workers retain their slots after controller
-  exit and generation checks refuse late stale workers. The runner holds its
-  slots across both phases. The shared guard also excludes jobs from worktrees
-  using the single-job lease protocol.
-- Collection-only reads do not acquire the execution lease or start xdist workers;
-  the rule-to-test catalogue check can collect during an admitted test job.
+- Direct parallel pytest must exclude timing modules. Collection-only reads
+  run without xdist workers or fixtures.
 - Each requesting worker owns a lazy PostgreSQL container. Its data directory
   lives on a 2 GiB tmpfs at `/var/lib/postgresql`. The server runs with
   `fsync`, `synchronous_commit`, and `full_page_writes` off and
   `max_wal_size` at 128 MB. Testcontainers/Ryuk cleans up disposable
   containers. Pure tests need no Docker.
 
-Each executed runner invocation keeps `nora-test-cost-<generation>.json` in its
+Each executed runner invocation keeps `nora-test-cost-<run-id>.json` in its
 worktree's Git directory. It records phase exit status, selected-node digest/count,
 outcomes, shared-fixture setup counts and each owned PostgreSQL server's observed
 pre-teardown WAL/checkpoints/Docker block writes. Custom database-owner calls are
@@ -144,8 +131,7 @@ It measures the test runner, excluding static checks that preceded it.
 An explicit zero block-write reading has status `ok`. A successful stats read
 without write entries has status `no_entries` and records zero bytes.
 Unavailable counters stay unavailable. On macOS, a valid VM window above
-`NORA_TEST_MAX_VM_WRITE_BYTES` (default 512 MiB) exits 2 if the job held all
-slots. Otherwise, a recorded excess warns. Worker collection is counted once. Both
+`NORA_TEST_MAX_VM_WRITE_BYTES` (default 512 MiB) emits a warning. Worker collection is counted once. Both
 functional and serial timing phases share one receipt. Collection-only runs create
 neither containers nor a cost receipt. This record includes failures and is separate
 from a reusable successful gate receipt; counters never grant a cached PASS.
@@ -187,6 +173,5 @@ Local gate receipts:
 - `make gate-fresh` bypasses reuse. `make full-gate` is always fresh and serial.
   Either invalidates the prior receipt before execution, as does any actual gate
   attempt; failures/interruption never leave the old green receipt reusable.
-  Host admission applies before cache lookup and remains held through publication.
 - A `REUSED` line means the earlier matched receipt was used, not new passing tests
   or new performance measurements. PR/issue/report updates do not rerun validation.

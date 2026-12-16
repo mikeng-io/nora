@@ -55,42 +55,16 @@ def job(tmp_path, monkeypatch):
         return context_file.read_text()
 
     monkeypatch.setattr(gate, "PROJECT_ROOT", repo)
-    monkeypatch.setattr(gate, "LOCK_PATH", tmp_path / "pytest.lock")
     monkeypatch.setattr(gate, "context", measured_context)
     monkeypatch.delenv("CI", raising=False)
     monkeypatch.delenv("MAKEOVERRIDES", raising=False)
     monkeypatch.delenv("PYTHONPATH", raising=False)
-    monkeypatch.setenv("NORA_TEST_HOST_JOBS", "1")
-    monkeypatch.setenv("NORA_TEST_WAIT_SECONDS", "0")
     receipt = repo / ".git/nora-gate-receipt.json"
     return repo, calls, control, context_file, receipt
 
 
 def count(calls):
     return calls.read_text().splitlines() if calls.exists() else []
-
-
-def test_gate_reserves_all_slots_only_when_selection_may_reach_timing_tests(job, monkeypatch):
-    from scripts.pytest_gate import TIMING_TESTS
-
-    repo, calls, _, _, _ = job
-    monkeypatch.setenv("NORA_TEST_HOST_JOBS", "2")
-    with gate.host_lease(gate.LOCK_PATH):
-        assert gate.main([]) == 0
-        assert count(calls) == ["code"]
-        assert gate.main(["--full"]) == 2
-        timing = repo / TIMING_TESTS[0]
-        timing.parent.mkdir(parents=True)
-        timing.write_text("def test_timing():\n    assert True\n")
-        assert gate.main(["--fresh"]) == 2
-        timing.unlink()
-        conftest = repo / "tests/conftest.py"
-        conftest.touch()
-        assert gate.main(["--fresh"]) == 2
-        conftest.unlink()
-        git(repo, "update-ref", "-d", "refs/remotes/origin/master")
-        assert gate.main(["--fresh"]) == 2
-        assert count(calls) == ["code"]
 
 
 def test_real_make_runs_once_then_reuses_only_the_identical_success(job):
@@ -193,14 +167,6 @@ def test_changed_context_during_success_is_not_recorded(job):
         driver.read_text().replace("sys.exit(json.loads(control.read_text())['rc'])\n", "")
     )
     assert gate.main([]) == 0 and count(calls) == ["code"] and not receipt.exists()
-
-
-def test_a_cached_success_still_requires_host_admission(job):
-    _, calls, _, _, _ = job
-    assert gate.main([]) == 0
-    with gate.host_lease(gate.LOCK_PATH):
-        assert gate.main([]) == 2
-    assert gate.main([]) == 0 and count(calls) == ["code"]
 
 
 def test_actual_context_digest_tracks_private_environment_dependencies_tools_and_docker(
@@ -344,7 +310,6 @@ def test_interrupting_gate_stops_make_descendants_and_removes_old_success(job):
     code = (
         "import sys\nfrom pathlib import Path\nfrom scripts import gate\n"
         f"gate.PROJECT_ROOT=Path({str(repo)!r})\n"
-        f"gate.LOCK_PATH=Path({str(gate.LOCK_PATH)!r})\n"
         "sys.exit(gate.main(['--fresh']))\n"
     )
     env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[2])}
@@ -384,8 +349,6 @@ def test_interrupting_gate_stops_make_descendants_and_removes_old_success(job):
                 break
             time.sleep(0.05)
         assert child is None
-        with gate.host_lease(gate.LOCK_PATH):
-            pass
     finally:
         if process.poll() is None:
             process.kill()
