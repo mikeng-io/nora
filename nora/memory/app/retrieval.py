@@ -18,6 +18,7 @@ from nora.memory.domain.retrieval import (
     RetrievalResult,
     RetrievalUnavailableError,
     ScopedGraph,
+    edge_cause,
 )
 
 
@@ -125,7 +126,7 @@ class RetrievalService:
         elif any("published_occurrences" in row.close_when
                  and row.close_when["published_occurrences"] is None for row in rows):
             degraded = "occurrences_unavailable"
-        degraded = degraded or walk.cause
+        degraded = degraded or edge_cause(rows) or walk.cause
         return RetrievalResult(
             "partial" if degraded or walk.limits else "ok",
             bounds, rows, tuple(walk.limits), degraded,
@@ -169,15 +170,15 @@ class RetrievalService:
         coverage: Literal["complete", "partial"] | None = None
         if matches.exact_count is not None:
             coverage = "complete" if matches.exact_complete else "partial"
+        cause = ("aggregate_input_revoked" if matches.unavailable_inputs else
+                 edge_cause(rows) or (fresh.cause if fresh else None))
         partial = (
-            coverage == "partial" or matches.filtered_overflow or matches.unavailable_inputs
-            or bool(walk.limits) or bool(fresh and (fresh.cause or fresh.outside_window))
+            coverage == "partial" or matches.filtered_overflow or cause is not None
+            or bool(walk.limits) or bool(fresh and fresh.outside_window)
         )
         return RetrievalResult(
             "partial" if partial else "ok" if rows else "nothing_found",
-            bounds, rows, tuple(walk.limits),
-            ("aggregate_input_revoked" if matches.unavailable_inputs
-             else fresh.cause if fresh else None),
+            bounds, rows, tuple(walk.limits), cause,
             new_count=sum(not row.already_shown for row in rows),
             match_count=matches.exact_count if matches.count_complete else None,
             match_count_at_least=matches.exact_count if not matches.count_complete else None,
@@ -247,6 +248,7 @@ async def _load_claims(
         evidence = await graph.load(keys, frozenset()) if keys else ()
     except RetrievalUnavailableError as exc:
         return RetrievalResult("partial", bounds, rows, cause=str(exc), new_count=len(rows))
+    cause = cause or edge_cause(rows) or edge_cause(evidence)
     return RetrievalResult(
         "partial" if cause else "ok" if rows else "nothing_found",
         bounds, (*rows, *(row for row in evidence if row.kind == "item")),

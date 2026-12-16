@@ -173,11 +173,16 @@ class RetrievedRow:
     prediction: str | None = None
     excluded_identities: tuple[str, ...] = ()
     references: tuple[RetrievedReference, ...] = ()
+    edge_cause: str | None = None
 
     def shown_ids(self) -> tuple[str, ...]:
         own = (self.graph_id,) if self.unavailable is None else ()
         references = (ref.graph_id for ref in self.references if not ref.withheld and ref.graph_id)
         return (*own, *references)
+
+
+def edge_cause(rows: tuple[RetrievedRow, ...]) -> str | None:
+    return next((row.edge_cause for row in rows if row.edge_cause), None)
 
 
 @dataclass(frozen=True, slots=True)

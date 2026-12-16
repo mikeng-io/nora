@@ -327,8 +327,4 @@ class _EngineRetrieval:
 def _cause(result: GraphReadResult) -> str | None:
     if result.status == "unavailable":
         raise RetrievalUnavailableError(result.cause or "graph_read_unavailable")
-    if result.stop is not None:
-        stop = result.stop
-        return f"{stop.operation}_limit" if stop.operation == stop.bound else (
-            f"{stop.operation}_{stop.bound}")
-    return None
+    return result.stop.cause if result.stop else None

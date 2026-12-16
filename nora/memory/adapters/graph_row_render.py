@@ -149,6 +149,10 @@ _DETAILS = {
 }
 
 
+def partial_note(reasons: str) -> str:
+    return f"Graph read is partial: {reasons}."
+
+
 def origin_marker(row: RetrievedRow, room: RoomFacts, dm_rooms: Set[str]) -> str:
     """`origin=DM` for a row born in a direct chat the reading room is not."""
     return "origin=DM" if row.origin_room in dm_rooms and not room.is_room(row.origin_room) else ""
@@ -202,6 +206,7 @@ def _line(
             remember_internal(mask_coordinates(text))
     line = " | ".join(field for field in (
         handles[row.graph_id],
+        partial_note(row.edge_cause) if row.edge_cause else "",
         f"basis={basis}" if basis else "",
         event if row.kind != "aggregate" or row.valid_from is None
         or (row.valid_to is None and not _still_open(row)) else "",

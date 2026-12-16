@@ -167,6 +167,7 @@ async def _load_rows(
                 prediction=cast(str | None, image.get("prediction")),
                 excluded_identities=excluded,
                 references=refs,
+                edge_cause=linked.stop.cause if linked.stop else None,
             )
         )
     return tuple(rows)
