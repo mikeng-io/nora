@@ -492,9 +492,9 @@ class JourneyDriver:
         # `asyncio.wait` never cancels the cleanup task.
         cleanup = asyncio.create_task(self.stop())
         cancelled: asyncio.CancelledError | None = None
-        # The app and its dependencies each get a stop interval. A caller's
-        # cancellation cannot restart the deadline or abandon cleanup.
-        deadline = time.monotonic() + 2 * _STOP_SECONDS
+        # Stop waits on the app, then on its shutdown, then disposes the engine:
+        # one interval each. A caller's cancellation cannot restart the deadline.
+        deadline = time.monotonic() + 3 * _STOP_SECONDS
         while not cleanup.done():
             try:
                 await asyncio.wait({cleanup}, timeout=deadline - time.monotonic())
