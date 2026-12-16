@@ -330,7 +330,10 @@ def test_the_three_reply_defects_live_in_the_doctrine_not_the_reply_send_schema(
     assert "Give decisive details and reasons when asked" in conduct
     assert "Never offer, promise or volunteer an action that your tools and skills " \
            "do not give you" in law
-    assert "say plainly that they will have to do it themselves" in law
+    assert (
+        "For actions beyond your capabilities, say what they must do themselves "
+        "and help with what you have."
+    ) in law
     assert "A challenge is another claim" in law
     assert "Never fake agreement or invent a mistake to concede" in law
     # The dropped link (DEC-89's prose half).

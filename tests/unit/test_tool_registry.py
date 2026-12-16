@@ -528,20 +528,17 @@ def test_web_search_prefers_scoped_sources():
 
 
 def test_the_closed_world_clause_lives_in_doctrine_not_a_generated_block(): # DEC-90
-    """The list of tools must be stated to be the WHOLE list, or she fills the
-    gap: a restaurant answer ending «講清楚我幫你睇埋使唔使訂位» offers to
-    check a booking, which no tool here does and none is planned.
-
-    The rule is law and lives in rooms/constraints.md § What you can do: the
-    offer ban, its concrete family and «say plainly they will have to do it
-    themselves»."""
+    """Pin the capability and completion limits in the room doctrine."""
     law = " ".join(
         (ROOT / "nora" / "doctrine" / "rooms" / "constraints.md").read_text().split()
     )
     assert "Never offer, promise or volunteer an action that your tools and skills do not " \
            "give you" in law
     assert "A missing turn proves no setting" in law
-    assert "say plainly that they will have to do it themselves" in law
+    assert (
+        "For actions beyond your capabilities, say what they must do themselves "
+        "and help with what you have."
+    ) in law
     assert "Never say you have done something that no tool call of yours did" in law
     conduct = (ROOT / "nora" / "doctrine" / "rooms" / "conduct.md").read_text()
     assert "The tool schemas are everything you can do" not in conduct
