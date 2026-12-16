@@ -31,7 +31,7 @@ review_tiers:
     capabilities:
       - Independently check a bounded change and its named acceptance paths.
     required_evidence:
-      - Fresh independent reviewer reports reachable findings against the exact head.
+      - An independent reviewer reports reachable findings against the exact head.
   - id: full
     capabilities:
       - Independently trace affected callers, failure paths and cross-cutting boundaries.

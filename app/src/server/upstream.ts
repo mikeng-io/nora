@@ -1,15 +1,10 @@
-// The allowlist of Nora API reads the browser may make, and how each one
-// reaches her :9100 API. One table instead of one route file per endpoint:
-// Rules the table enforces, each tested in upstream.test.ts:
-//   - GET only; a path not in the table is a 404, never forwarded.
-//   - Only the query parameters a route names are forwarded; anything else
-//     the browser sends is dropped.
-//   - `scope: "self"` routes get `personId` from the SESSION, and a
-//     `personId` the browser sends is ignored: memory is the viewer's own,
-//     (nora/web/memory.py); presence is only the
-//     circles the viewer is in (nora/web/api.py _viewer_circles).
-//   - A path parameter must look like an id (no slashes, no dots-only, a
-//     bounded charset) and is re-encoded before it reaches the upstream URL.
+// The allowlist of Nora API reads the browser may make, one table instead of a
+// route file per endpoint. GET only; a path not in the table is a 404; only named
+// parameters are forwarded; a path parameter is id-shaped and re-encoded.
+
+// `scope: "self"` routes take `personId` from the SESSION and ignore the browser's:
+// memory is the viewer's own (nora/web/memory.py), presence only the viewer's
+// circles (nora/web/api.py _viewer_circles). Each rule is tested in upstream.test.ts.
 
 export interface RouteSpec {
   /** Segments after /api/v1/; ":name" matches one id-shaped segment. */

@@ -4,6 +4,8 @@ the application cannot depend on its measurement."""
 
 from __future__ import annotations
 
+from nora.memory import decode_time_trigger
+
 from .journey_state import SNAPSHOT_KEYS, JourneyState, journey_initial_state
 from .knowledge import (
     AccountSeed,
@@ -96,6 +98,7 @@ __all__ = [
     "close_private_blank_templates",
     "config_default",
     "config_member_of_runtime_map",
+    "decode_time_trigger",
     "deliver",
     "heard",
     "index_sandbox",

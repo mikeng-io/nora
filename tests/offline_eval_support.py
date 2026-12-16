@@ -40,13 +40,9 @@ from nora.testing import (
     transcript_rows,
 )
 
-#: The single person the eval harness identity (`_IDENTITY_TOML`) maps — the
-#: harness's `+852111` sender resolves to this person_id (kept as the REAL
-#: production person id, e.g. "miles_novak", so a `--seed-production` run reads the
-#: actual Honcho card/conclusions instead of a synthetic "miles" that has none).
-#: The eval `Circle`'s roster is exactly this,
-#: so the harness room (also just this person) is a verified subset and the
-#: R-31 disclosure gate PERMITS `location_read`/`place_list`.
+#: The one person `_IDENTITY_TOML` maps: the `+852111` sender resolves to this REAL production id,
+#: which the eval `Circle`'s roster also holds, so the disclosure subset check passes and
+#: `location_read`/`place_list` are PERMITTED.
 _EVAL_PERSON_ID = "miles_novak"
 
 #: The unit `nora.policy.permissive_policy()` resolves EVERY conversation
@@ -205,30 +201,10 @@ def build_eval_tool_registry(
     clock: Any | None = None,
     observations: Any | None = None,
 ) -> ToolRegistry:
-    """A `ToolRegistry` wired with the canned eval backends (F4): `weather_read`,
-    `web_search`, `place_read`, `route_search`, `transit_read`, `location_read` and `place_list`
-    answer `ok` instead of `unavailable`, so the live routing gate no longer
-    confounds a real leak with a fallback-on-failure. `BACKED_TOOLS` names exactly
-    what this backs. The presence tools clear the R-31 subset gate because the
-    eval `Circle`'s roster is the one eval person and the harness room is that same
-    person (a verified subset).
+    """A `ToolRegistry` with the canned eval backends (`BACKED_TOOLS`), so no fallback noise.
 
-    `route_search`/`transit_read` are `cast` because `ToolRegistry` types them as the concrete
-    `RouteClient`/`TransitClient`, not a port — the canned doubles match the one
-    method each tool calls (`place_read`/`route_search`, `arrivals`) but not the class.
-
-    `notes` is the harness's note store. Without one both note readers are
-    registered with a `None` store, so `note_read` and `note_search` answer
-    `unavailable` — and the `<notes>` block renders a title and a description
-    only, never the body. A `-known` knowledge-cut twin would then differ from
-    its `-unknown` twin by one index line containing no answer, backed by a
-    tool that says it cannot look; a pair that cannot flip measures nothing.
-
-    `note_unit` is a constant here rather than a resolver: every seeded
-    row lands in the eval unit by construction (`seed_from_dict`), and a
-    row keyed anywhere else silently never renders.
-
-    """
+    Presence tools clear the subset gate (the roster is the eval person). Observations are wired;
+    route and transit are cast, the registry wanting concrete clients."""
     extra: dict[str, Any] = {}
     if clock is not None:
         extra["clock"] = clock
@@ -249,33 +225,10 @@ def build_eval_tool_registry(
 
 @dataclass(frozen=True)
 class ProductionSeed:
-    """Read-only production-context snapshot an eval can start from.
+    """Read-only production-context snapshot (transcript, `standing`, `notes`).
 
-    `tests.offline_eval_harness.run_case(..., live=True, seed=...)` injects REAL production
-    context into the fake stores so the model sees a prompt SHAPE close to what
-    production assembles — real transcript rows — while
-    every write the run makes still lands in the fakes (zero contamination of
-    the live store, and reproducible across runs because the seed is a fixed
-    snapshot, not a live read).
-
-    Built by `build_production_seed` (the only place allowed to touch the real
-    stores from the eval path) or hand-built in a test. `recents` are
-    `TranscriptRow`s remapped onto the eval room's conversation id.
-
-    These are the read surfaces the eval path exercises (`FakeRecordStore` only
-    serves `recent(...)`, and `InMemoryStandingStore`/`InMemoryNoteStore` serve
-    `standing`/`notes`), so seeding exactly those is what changes the
-    model-visible prompt without pretending the eval is something it is not.
-
-    `standing` is the single latest row across every conversation, remapped
-    onto the eval room by the caller (`tests.offline_eval_harness.run_case`) — there is no
-    "the eval room's own position" in production, so the closest production
-    shape is whatever position Nora most recently held anywhere. `notes` pairs
-    a `Note` with its HEAD `NoteRevision` (what `InMemoryNoteStore.standing`
-    reads), read under `_EVAL_UNIT` so they land where the eval's
-    `permissive_policy()` resolves every room to (see that constant's
-    docstring).
-    """
+    `run_case(..., seed=...)` copies only the transcript rows into the fake record store: a fixed
+    snapshot gives repeatable input, though live model responses vary."""
 
     recents: tuple[TranscriptRow, ...] = ()
     standing: Standing | None = None
@@ -285,22 +238,10 @@ class ProductionSeed:
 async def build_production_seed(
     cfg: Config, *, recents_limit: int = 12,
 ) -> ProductionSeed:
-    """Read a production-shaped context snapshot from the REAL stores
-    (the Postgres transcript, standing and notes), read-only, for `ProductionSeed`.
+    """Read a production-shaped snapshot (transcript, standing, notes) from the REAL stores.
 
-    This is the one place the eval path touches the live stores. It reads
-    exactly what `TranscriptInjection` would
-    assemble in production and returns it as a fixed snapshot — the caller hands
-    it to `run_case`, which injects it into the FAKE stores, so no eval run ever
-    writes to the live database.
-
-    `recents_limit` rows are taken from the transcript, newest-first across
-    EVERY conversation (a production room's id is not the eval room's, and the
-    point is a realistic prompt shape, not one exact thread), remapped onto the
-    eval room. If the deployment env is missing (`cfg.store.database_url_env`)
-    this raises rather than silently seeding an empty snapshot — a
-    seeded run without the deployment env would measure nothing.
-    """
+    The one place the eval path reads live stores (read-only). Rows come from EVERY conversation;
+    the harness assigns the eval room. A missing env raises."""
 
     database_url = os.environ.get(cfg.store.database_url_env, "")
     if not database_url:

@@ -24,11 +24,10 @@ from evals import pseudonyms, situation
 from evals.approvals import ApprovalError
 from evals.case import Anchor, Bind, Case, Corpus, load_corpus, load_suites, select_cases
 from evals.judge_lock import JudgeLock, LockError, file_digest, load_lock, lock_hash
-from nora.app.composition_media import _describe_models
 from nora.domain.models import PersonRef
 from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.eval_evidence import EvidenceError
-from nora.subject.model_gateway import ModelGateway
+from nora.subject.model_gateway import ModelGateway, subject_model_names
 from nora.subject.obtain import read_eval_model_config
 from nora.subject.sandbox import _sibling
 from nora.subject.sandbox_restore import REVOCATION_AUTHORITY_ENV, require_revocation_authority
@@ -166,39 +165,8 @@ def canonical_bytes(payload: dict[str, Any]) -> bytes:
 
 
 def live_model_names(cfg: Any, lock: JudgeLock) -> tuple[str, list[str]]:
-    """The single upstream and request names from the compose-time call-site census."""
-    for modality in ("image", "audio", "video"):
-        describer = cfg.media.describer_for(modality)
-        if describer is not None and describer.enabled and describer.provider != "omniroute":
-            raise ValueError("live plan cannot use a direct-provider media lane")
-
-    tier = cfg.llm.model
-    dream = cfg.dreamer_model()
-    tag = cfg.endpoint("tag", tier)
-    routes = [
-        ("proactive", tier),
-        ("summons", tier),
-        ("summons", tag[2]),  # public_summons uses the composed tag model
-        ("browse", cfg.computer.browse.model),
-        ("vision", cfg.media.vision_model),
-        ("speech_format", cfg.speech.tts.format.model or tier),
-        ("reaction", cfg.reaction.model or tier),
-        ("standing", cfg.standing.model or tier),
-        ("lesson_check", cfg.judge.model),
-        ("dreamer", dream),
-        ("subagent", tier),
-        ("subagent", dream),
-    ]
-    if cfg.media.comprehension_text_model:
-        routes.append(("vision", cfg.media.comprehension_text_model))
-    endpoints = [tag, cfg.endpoint("eval_judge", lock.judge_alias),
-                 *(cfg.endpoint(purpose, model) for purpose, model in routes)]
-    upstreams = {url for url, _, _ in endpoints}
-    if len(upstreams) != 1:
-        raise ValueError("live plan requires one model gateway upstream")
-    # ponytail: a dispatch naming an unlisted model is refused and the trial is ERROR.
-    models = {model for _, _, model in endpoints} | set(_describe_models(cfg).values())
-    return upstreams.pop(), sorted(models)
+    """The subject's census plus the judge's own route, on the one upstream."""
+    return subject_model_names(cfg, ("eval_judge", lock.judge_alias))
 
 
 def live_gateway(cfg: Any, lock: JudgeLock) -> PlannedGateway:

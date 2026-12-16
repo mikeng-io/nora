@@ -91,19 +91,10 @@ def test_every_live_rowstyle_is_in_this_table():
 
 
 def _normalise(expr: str) -> frozenset[str]:
-    """A `RowStyle(...)` call as the set of keywords it sets to a NON-DEFAULT
-    value, order-free.
-
-    Compared this way rather than by string so that reordering the arguments or
-    spelling a default explicitly is not a false failure — what makes two
-    styles the same grammar is which fields they set, not how they were typed.
-
-    Explicitly-spelled defaults are dropped: `RowStyle(handle="none",
-    time="none")` IS the default grammar, so `covered` (which compares
-    field-by-field against `RowStyle()`) reduces it to the empty set, and this
-    function must too or the two could never match.
-
-    """
+    """A `RowStyle(...)` call as the set of keywords it sets to a NON-DEFAULT value, order-free."""
+    # Compared this way, not by string, so reordering or spelling a default is not a false failure.
+    # `RowStyle(handle="none", time="none")` IS the default grammar, which `covered` reduces to the
+    # empty set, so this must too or the two could never match.
     inner = expr[len("RowStyle("):-1].strip()
     written = {
         part.strip().replace('"', "'") for part in inner.split(",") if part.strip()

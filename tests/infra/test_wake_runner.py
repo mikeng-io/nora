@@ -32,7 +32,7 @@ from nora.domain.media import MediaObject
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import EditTarget, NormalizedMessage, Touch
 from nora.domain.ports import AdapterHealth
-from nora.domain.prompt import HKT, stamp
+from nora.domain.prompt import HKT, evidence_time
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
@@ -158,6 +158,7 @@ def runner(
         ),
         instructions=instructions, budget=AdaptorBudget(turns, 5000, 1000, 30.0),
         model="scripted", revisions=revisions.current, occasion=occasion,
+        clock=lambda: NOW.astimezone(HKT),  # production injects the reader's zone
         lookups=(WakeLookups(lookup_source, floor.shared_rooms)
                  if lookup_source is not None else None),
         replaying=replaying,
@@ -288,8 +289,7 @@ async def test_a_claim_the_transcript_cannot_show_stays_in_the_agenda(scenario, 
     agenda = _block(model.prompt(), "agenda").partition(">")[2]
     items = re.findall(r'<item kind="([^"]+)" time="([^"]+)"[^>]*>(.*?)</item>', agenda, re.S)
     assert [(kind, time) for kind, time, _ in items] == [
-        (target_stimulus.kind,
-         stamp(int(target_stimulus.eligible_at.timestamp() * 1000), NOW.astimezone(HKT))),
+        (target_stimulus.kind, evidence_time(target_stimulus.eligible_at, NOW.astimezone(HKT))),
     ]
     handle = re.search(r"(?:item|event): ([^ |]+) \|", items[-1][2])
     assert handle is not None and target.rsplit(":", 1)[-1].startswith(handle[1])
@@ -731,7 +731,8 @@ async def test_a_unit_wake_shows_where_each_conversation_stands(scenario):
     assert lines["here"] is not None and lines["quiet"] is not None
     assert f"room=signal:{ROOM}" in lines["here"]
     assert f"room=signal:{OTHER_ROOM}" in lines["quiet"]
-    assert "(25h ago)" in lines["here"] and "items_since=" in lines["here"]
+    here_at = evidence_time(AT - timedelta(days=1), NOW.astimezone(HKT))
+    assert here_at in lines["here"] and "items_since=" in lines["here"]
     assert "Fixture position sealed" not in model.prompt()
     assert "Fixture position told" not in standing
 

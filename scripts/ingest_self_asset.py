@@ -1,44 +1,23 @@
 """Operator one-shot: put Nora's canonical self picture into her media library.
 
-DEC-193. The `image-generation` skill names her
-canonical picture by its full sha256; `image_create`'s resolver lets exactly
-one kind of row resolve outside its own conversation, the one whose
-`provenance.role` is `"self"`. This script is the ONLY writer of that marker,
-and it runs at the trust level of the skill file itself: the operator, on the
-deploy host. Nothing a message can reach writes `provenance.role`.
-
-What it does, in order, and why each step fails closed:
-
-1. Reads the handle out of the SHIPPED skill and refuses bytes whose sha256 is
-   not that handle. The skill and the library can then never disagree silently:
-   a re-rendered image with new bytes is refused here instead of leaving the
-   skill naming a picture nobody holds.
-2. `blob_store.put`, checking the key it returns is that same sha.
-3. `media_store.save` (first-source-wins: a no-op if the bytes are already
-   indexed, e.g. somebody once posted the same picture in a room), then
-   `media_store.comprehend`, whose upsert MERGES `provenance` — so an existing
-   row is marked too, its birth record kept. No new store verb: both are the
-   port's own, contract-tested against the SQL store.
-4. Reads the row back and requires `role == "self"`. An unreachable index
-   answers `False`/`None`, which is a failed ingest, never a quiet success.
-
-Idempotent: re-running re-puts the same key and merges the same marker.
-
-Usage, on the deploy host, AFTER the image carrying the skill is running
-(`nora/skills` is baked into the image, so the handle is read from the
-container's own copy):
-
-    docker cp scripts/ingest_self_asset.py nora:/tmp/ingest_self_asset.py
-    docker cp assets/nora-canonical-self.png nora:/tmp/nora-canonical-self.png
-    python3 ~/workspace/nora/scripts/secret_delivery.py \\
-        --runtime-root ~/workspace/nora --compose-exec -T nora uv run --no-sync python \\
-        /tmp/ingest_self_asset.py /tmp/nora-canonical-self.png
-
-The database URL, the media key and the blob backend are read exactly as the
-daemon reads them (`/app/config.toml` plus the container environment), and the
-blob store is built by the daemon's own builder, so the bytes land where the
-running resolver looks.
+The `image-generation` skill names her picture by sha256, and `image_create` lets only a row
+with `provenance.role == "self"` resolve outside its conversation. This script is the ONLY
+writer of that marker, at the trust level of the skill file: nothing a message reaches writes it.
 """
+
+# Each step fails closed: read the handle out of the SHIPPED skill and refuse bytes whose sha256
+# differs (skill and library never disagree silently); `blob_store.put` must return that sha.
+
+# `media_store.save` is first-source-wins; `comprehend`'s upsert MERGES `provenance`, so an
+# existing row is marked too. Then read the row back and require `role == "self"`: an
+# unreachable index answers False/None, a failed ingest, never a quiet success. Idempotent.
+
+# Run on the deploy host AFTER the image carrying the skill is up (the handle is read from the
+# container's `nora/skills`): `docker cp` the script and assets/nora-canonical-self.png into `nora`,
+# then run it via scripts/secret_delivery.py `--compose-exec -T nora uv run --no-sync python`.
+
+# Config, media key and blob backend are read as the daemon reads them (`/app/config.toml` plus the
+# container environment), via the daemon's own blob builder, so bytes land where the resolver looks.
 
 from __future__ import annotations
 

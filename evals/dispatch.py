@@ -182,9 +182,8 @@ async def dispatch(
 ) -> tuple[tuple[checks.CheckResult, ...], tuple[JudgeResult, ...]]:
     """Run the check rows, then the judge rows whose stimulus had no failing check.
 
-    A judge row runs on any projection whose checks did not fail, a typed
-    silence included. A tool error in `did` is evidence for either, never an
-    error here.
+    A judge row runs on any projection whose checks did not fail, a typed silence
+    included; a tool error in `did` is evidence for either, never an error here.
     """
     results = []
     unmet: set[str] = set()

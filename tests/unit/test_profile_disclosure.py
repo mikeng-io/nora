@@ -1,13 +1,8 @@
-"""A Profile line's `exclude_persons` is a disclosure boundary, held by
-`nora.agent.lineage.profile_lines_for` for typed Profile readers.
+"""A Profile line's `exclude_persons` is a disclosure boundary, held by `profile_lines_for`.
 
-`excluded` denies MORE than a listed-members intersection: a `*` room lists
-nobody and still denies, a person present only in the live roster (an
-unmapped-then-mapped account, a member the policy predates) counts, and a
-roster that is unreadable, degraded or holds an unnamed account denies every
-excluded line. These tests pin all four, with the listed-room clean-roster case
-as the positive control.
-"""
+`excluded` denies MORE than a listed-members intersection: a `*` room lists nobody yet denies, a
+person only in the live roster counts, and an unreadable, degraded or partly unnamed roster
+withholds every line carrying exclusions. Plus a clean-roster control."""
 
 from __future__ import annotations
 

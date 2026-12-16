@@ -1,13 +1,9 @@
 """`FirePath` — the turn one occasion nobody tagged becomes.
 
-`build_context` is exercised for the blank-sender trap, and `run()` for its
-observability contract: a fire turn that half-arrived, a fault before the
-model, and the two shared LLM series that must say which audience was speaking.
-The model side is the scripted double (`nora.testing.FakeAgentRunner`) replaying
-against the REAL tools and the REAL guards — the same seam the tag path's own
-tests use, so a fire turn here spends the real `reply_send` budget and is cut
-off by the real `limits`.
-"""
+`build_context` is exercised for the blank-sender trap, and `run()` for its observability
+contract: a fire turn that half-arrived, a fault before the model, and the two shared LLM series
+that must say which audience spoke. `FakeAgentRunner` replays against the REAL tools and guards,
+so a fire turn spends the real `message_send` budget and the real `limits`."""
 
 from __future__ import annotations
 
@@ -114,11 +110,9 @@ def fire_path(
 
 
 async def test_the_fire_turn_carries_the_requester(fire_path: FirePath) -> None:
-    """The trap this test exists for: blanking sender_id is correct for
-    reactions (indicate.begin returns None on a falsy author) and wrong for
-    everything that reads it. A blank sender_id resolved through
-    ContextAssembler gives tagger=None, which makes Room.scope() unavailable and every
-    room-scoped tool refuse."""
+    """The blank-sender trap: blanking sender_id is right for reactions (indicate.begin returns None
+    on a falsy author) but wrong for readers. Resolved through ContextAssembler it gives
+    tagger=None, so Room.scope() is unavailable and every room-scoped tool refuses."""
     occasion = _job_occasion()
 
     ctx = await fire_path.build_context(occasion)
@@ -387,7 +381,7 @@ async def test_a_delivered_fire_turn_retains_its_trace(persons, doctrine_store, 
 async def test_a_fire_turn_cut_off_between_messages_is_counted_as_partial(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """DEC-42 counts the reply as partial when the token cap stops R-8's turn after two sends."""
+    """A reply cut off by the token cap after two sends is counted as partial."""
     adapter = _FireAdapter()
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics,
@@ -468,12 +462,9 @@ async def test_the_two_shared_llm_series_say_the_heartbeat_was_speaking(
 async def test_a_fault_before_the_model_is_counted_as_a_heartbeat_handler_error(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """The handler-error probe on the fire path. Everything between `resolve_identity`
-    and the room floor renders before any counter moves, so a wiring fault
-    would reach `HeartbeatLoop._run_turn` as a bare `failed_error` — the same string
-    an ordinary model error writes — with `nora_silent_failures_total` flat.
-    That is R-5's last-resort signal missing exactly where it matters most.
-    """
+    """The handler-error probe: the pre-model render can fault before any counter moves. A wiring
+    fault and a model error both return `failed_error`; without the handler guard only the former
+    leaves `nora_silent_failures_total` flat."""
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics,
         adapter=_FireAdapter(identity_raises=RuntimeError("signal-cli down")),
@@ -496,20 +487,9 @@ async def test_a_fault_before_the_model_is_counted_as_a_heartbeat_handler_error(
 async def test_an_occasion_whose_requester_left_identity_toml_sends_nothing(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """The fire-time identity re-check, pinned on the turn rather than on
-    `build_context`.
-
-    `build_context` reporting `tagger is None` is only half the rule: what
-    matters is what the turn DOES with it — `failed_policy`, nothing sent,
-    nothing counted. Without that assertion, deleting the early return in
-    `_turn` would leave an occasion naming a person identity.toml no longer knows
-    running a full turn on somebody else's behalf.
-
-    All three halves are here, and the counters are the half that is easy to
-    miss: `failed_policy` is not a FAILURE of Nora's, so an R-5 alarm that moved
-    for it would charge a withdrawn grant to the silent-failure budget. The
-    counter that SHOULD move is the caller's own, not this path's.
-    """
+    """The fire-time identity re-check: a named requester who no longer resolves yields
+    `failed_policy`, nothing sent or counted as a Nora failure; person-less occasions stay
+    eligible. Pinned so deleting the early return cannot go unseen."""
     adapter = _FireAdapter()
     runner = FakeAgentRunner(_send_turns("記得食藥"))
     path = _fire_path(
@@ -576,13 +556,9 @@ async def test_an_occasion_nobody_asked_for_still_speaks(
 async def test_an_occasion_that_names_a_missing_person_is_still_refused(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """The control for the test above: relaxing the identity re-check for a person-LESS occasion
-    must not relax it for one that names somebody who has left identity.toml.
-
-    Asserted on `speak` directly, with an occasion built by hand, so it cannot
-    be satisfied by `compute_occasion` happening to be the only caller that
-    sets `person_id`.
-    """
+    """Control for the test above: relaxing the identity re-check for a person-LESS occasion must
+    not relax it for one naming somebody who left identity.toml. Asserted on `speak` with a
+    hand-built occasion, so `compute_occasion` as sole `person_id` setter cannot satisfy it."""
     adapter = _FireAdapter()
     runner = FakeAgentRunner(_send_turns("記得食藥"))
     path = _fire_path(
@@ -604,13 +580,9 @@ async def test_an_occasion_that_names_a_missing_person_is_still_refused(
 async def test_the_fire_path_hands_its_tools_the_turn_provenance(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """`fire_turn` is turn PROVENANCE, threaded from `FirePath._turn` into the
-    surface, and the only thing that tells a tool this turn was not a tag: the
-    tag-only tools are refused on it and the reaction picker stays off.
-
-    So this runs a REAL fire turn through a registry that records what the
-    path asked it for, and asserts the flag arrived set.
-    """
+    """`fire_turn` is turn PROVENANCE, threaded from `FirePath._turn` into the surface: the only
+    thing that tells a tool this turn was not a tag (tag-only tools refused, reaction picker off).
+    Runs a REAL fire turn through a recording registry and asserts the flag arrived set."""
     seen: list[bool] = []
 
     class _Recording(ToolRegistry):
@@ -638,9 +610,8 @@ def test_the_audience_label_is_the_one_constant_every_fire_counter_carries() -> 
 
 # ---- compute_occasion --------------------------------
 #
-# The pure-function half: what a finished — or
-# failed — compute job becomes when it is put to her. `ComputeJobPoller`'s own
-# tests (`tests/unit/test_compute_poller.py`) cover the delivery around it.
+# The pure-function half: what a finished or failed compute job becomes when put to her. The
+# delivery around it is covered by the compute poller's own tests.
 
 
 def _compute_job(**kw: object) -> ComputeJob:
@@ -765,14 +736,9 @@ class _DiscordFireAdapter(_FireAdapter):
 async def test_a_fire_turn_speaks_on_the_platform_the_occasion_names(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """Fire-path eligibility is explicitly NOT platform-specific, so an occasion
-    owed in a Discord channel fires there.
-
-    Speaking every occasion into one platform's adapter regardless of where it
-    was owed would be unrecoverable for an at-most-once occasion: it is CLAIMED
-    for the Discord room and delivered to a Signal one, and the claim bars a
-    second attempt forever.
-    """
+    """Fire-path eligibility is NOT platform-specific: an occasion owed in a Discord channel
+    fires there. One platform's adapter for every occasion is unrecoverable for an at-most-once
+    occasion: claimed for the Discord room, delivered to a Signal one, barred a retry."""
     signal_adapter = _FireAdapter()
     discord_adapter = _DiscordFireAdapter()
     records = FakeRecordStore()
@@ -797,11 +763,9 @@ async def test_a_fire_turn_speaks_on_the_platform_the_occasion_names(
 async def test_a_fire_turn_for_an_unwired_platform_fails_rather_than_speaking(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """The absent-route case, and why `_adapter_for` raises rather than falling
-    back: speaking an occasion into a room on another platform is worse than not
-    speaking it. `_turn`'s outer guard turns the raise into `failed_error` plus
-    `nora_silent_failures_total{reason="handler_error"}` — loud and counted,
-    with nothing delivered."""
+    """The absent-route case, and why `_adapter_for` raises, not falls back: speaking into a room
+    on another platform is worse than silence. `_turn`'s guard turns the raise into
+    `failed_error` plus `nora_silent_failures_total{reason="handler_error"}`: loud, nothing sent."""
     signal_adapter = _FireAdapter()
     fire = _fire_path(
         persons=persons, doctrine_store=doctrine_store, metrics=metrics,
@@ -888,17 +852,9 @@ def fire_spans(monkeypatch, request):
 async def test_a_fire_turn_produces_one_named_root_span(
     persons: Persons, doctrine_store, metrics: Metrics, fire_spans,
 ) -> None:
-    """A fire turn yields one trace with a ROOT span carrying the `nora.*`
-    attributes and the OUTCOME.
-
-    Without a root the spans are siblings with no name and none of the `nora.*`
-    attributes: N traces, not one trace with gaps. An outcome such as
-    `failed_timeout` would then be in Postgres and NOWHERE in the trace, because
-    there is no span to annotate it onto.
-
-    An unprompted path is where this matters most: nobody is waiting on it, so
-    a silent failure has no human to notice it.
-    """
+    """A fire turn yields one trace whose ROOT span carries the `nora.*` attributes and the
+    OUTCOME. Without a common root the spans become separate traces and lose the turn-level
+    outcome, on a path no human watches."""
     adapter = _FireAdapter()
     fire = _fire_path(
         persons=persons, doctrine_store=doctrine_store, metrics=metrics,
@@ -1350,10 +1306,9 @@ async def test_a_fire_turn_reads_presence_for_the_occasions_room(
 async def test_a_fire_turn_publishes_the_heartbeat_deadline_not_the_loops(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """A fire turn is bounded by `[heartbeat].timeout_seconds` (120 in
-    production), while the vision describer is built from the `[llm]` loop
-    (360). Without the heartbeat's own deadline published, one slow read takes
-    the whole heartbeat budget and the fire turn dies (DEC-197)."""
+    """A fire turn is bounded by `[heartbeat].timeout_seconds` (120), while the vision describer is
+    built from the `[llm]` loop (360). Without the heartbeat's own deadline published, one slow read
+    takes the whole heartbeat budget and the fire turn dies."""
     from nora.domain.turn_deadline import seconds_left
 
     seen: list[float | None] = []
@@ -1377,10 +1332,9 @@ async def test_a_fire_turn_publishes_the_heartbeat_deadline_not_the_loops(
 async def test_a_fire_turn_carries_its_rooms_location_trust_into_location_read(
     persons: Persons, doctrine_store, metrics: Metrics, location: bool,
 ) -> None:
-    """DEC-74 on the fire path: the room's `location` flag reaches the tool
-    surface, as it does on a tag. Left at the surface's `False` default,
-    `location_read` would refuse a proactive turn in a `location = true` room whose
-    roster holds sealed-sender accounts, where a tag in the same room answers."""
+    """The room's `location` flag reaches the tool surface on the fire path, as on a tag. At the
+    surface's `False` default `location_read` would refuse a proactive turn in a `location = true`
+    room holding sealed-sender accounts, where a tag in the same room answers."""
     seen: list[bool] = []
 
     class _Spy(ToolRegistry):

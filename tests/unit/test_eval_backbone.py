@@ -129,11 +129,9 @@ def one_path(monkeypatch, unit_dispatch_capture):
     monkeypatch.setattr(backbone, "index_sandbox", indexed)
 
 async def test_drive_captures_a_real_prefill_span_emitted_during_the_drive(monkeypatch, one_path):
-    """Swapping `_prefill_capture()` for a fresh, unattached exporter must
-    redden a test. This drives
-    `_drive()` for real and has the fake port open a genuine
-    `nora.obs.tracing.span("agent.prefill", ...)` the way graph context
-    does, checking `_drive()` actually reads it back."""
+    """Swapping `_prefill_capture()` for a fresh, unattached exporter must redden a test. This
+    drives `_drive()` for real with the fake port opening a genuine `agent.prefill` span the way
+    graph context does, checking `_drive()` actually reads it back."""
     from nora.obs.tracing import annotate, span
 
     async def fake_drive(_subject: object, _case: object, *, now_ms: int) -> Outcome:
@@ -571,10 +569,9 @@ async def test_drive_never_judges_silence(monkeypatch, one_path):
 
     assert judge.calls == []
 
-# `MeetsGrader` — the corpus port. Delegates to the SAME
-# `evals.rebuilt.domain.Outcome.meets()` rather than reimplementing its
-# vocabulary logic: `create`/`update`/`remind`/`either`/a judge's verdict/the
-# corpus's own structural checks.
+# `MeetsGrader` — the corpus port. Delegates to the SAME `evals.rebuilt.domain.Outcome.meets()`
+# rather than reimplementing its vocabulary logic: `create`/`update`/`remind`/`either`/a judge's
+# verdict/the corpus's own structural checks.
 
 def _meets_data(
     *,
@@ -623,10 +620,9 @@ def test_meets_grader_an_error_is_error_regardless_of_expect():
 
 def test_an_abandoned_drives_env_cannot_hold_the_guard_past_the_budget(
         monkeypatch: pytest.MonkeyPatch) -> None:
-    """`run_evaluations` runs `task` through `asyncio.to_thread` and can
-    abandon that future; the executor thread's `asyncio.run` continues, so
-    a drive suspended inside `async with IsolatedServices` must still be
-    cancelled at the drive budget or the process-global guard leaks."""
+    """`run_evaluations` runs `task` via `asyncio.to_thread` and can abandon that future while the
+    thread's `asyncio.run` continues, so a drive suspended inside `async with IsolatedServices` must
+    still be cancelled at the drive budget or the process-global guard leaks."""
     import asyncio
     import socket
     import subprocess

@@ -240,13 +240,8 @@ def test_the_scripted_model_replaces_params_the_way_the_real_one_does():
 
 
 async def test_the_double_relaxes_tool_choice_after_a_terminal_verb_runs():
-    """THE PROBE for the before-model half.
-
-    `clock_read` is terminal with a budget of 2, so the guard permits a second model
-    call and relaxes it — the `required → auto` relaxation sequence. Drop
-    `agent` from `_BeforeModelCall` (or stop passing a model) and this goes red
-    while every other scripted scenario stays green.
-    """
+    """THE PROBE: `clock_read` is terminal with a budget of 2, so the guard relaxes the second
+    call (`required → auto`). Drop `agent` from `_BeforeModelCall` and only this goes red."""
     guard = ReplyGuard(conversation_id="g1", budgets={"clock_read": 2}, terminal={"clock_read"},
                        metrics=Metrics())
     runner = FakeAgentRunner([

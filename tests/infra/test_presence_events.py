@@ -305,7 +305,7 @@ async def test_a_rebuild_makes_each_arrival_a_replay_input_in_source_order_with_
 
 
 class _NoDebrief:
-    async def poll(self) -> None:
+    async def poll(self, unit=None) -> None:
         return None
 
 

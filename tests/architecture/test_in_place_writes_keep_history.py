@@ -87,6 +87,9 @@ _VARIABLE_TARGETS: dict[str, frozenset[str]] = {
         "rollup_colocation", "rollup_outing", "rollup_daybook", "rollup_tie",
         "rollup_response", "platform_object_state",
     }),
+    # Eval-only: hides recorded reminder deliveries from a disposable trial clone.
+    "nora/subject/window_hide.py": frozenset({"graph_search", "graph_replay_ready_input"}),
+    "nora/subject/saved_state.py": frozenset({"event_revision", "event_rsvps"}),
 }
 #: How far above an `on_conflict_do_update` its `insert(T)` may be. The
 #: widest current reach (`media_objects.py`) is well under this, and
@@ -152,13 +155,17 @@ def test_the_scan_sees_the_known_in_place_writers() -> None:
     assert {"messages", "note", "reminders", "standing", "events"} <= set(targets)
 
 
+#: Eval paths that write only a disposable trial clone, capture off; no as-of read comes from it.
+_CLONE_ONLY = frozenset({"nora/subject/saved_state.py"})
+
+
 def test_every_in_place_table_keeps_history_or_names_its_step() -> None:
     # A NOT_RESTORED table serves no as-of read, so its in-place changes need
     # no history: the memory index (0105) is rebuilt from the restored stores.
     uncovered = {
-        table: sorted(paths) for table, paths in _in_place_targets().items()
+        table: sorted(paths - _CLONE_ONLY) for table, paths in _in_place_targets().items()
         if table not in HISTORY_TABLES and table not in DEFERRED
-        and table not in NOT_RESTORED
+        and table not in NOT_RESTORED and paths - _CLONE_ONLY
     }
     assert not uncovered, (
         "these tables are changed in place and keep no row_history: add them "
@@ -174,12 +181,14 @@ def test_only_snapshot_and_preparation_paths_switch_capture_off() -> None:
         and ("CAPTURE_SETTING" in (t := p.read_text(encoding="utf-8")) or CAPTURE_SETTING in t)
     )
     # The three online preparation fills write only NOT_RESTORED derived state:
-    # graph_search and the claim and Rollup revocation tables.
+    # graph_search and the claim and Rollup revocation tables. The two
+    # nora/subject paths write only a disposable eval trial clone.
     assert users == [
         "nora/infra/sql/aggregate_revocations.py", "nora/infra/sql/claim_revocation_prepare.py",
         "nora/infra/sql/history.py", "nora/infra/sql/registry_routes.py",
         "nora/infra/sql/search_short_vector_prepare.py", "nora/infra/sql/snapshot_at.py",
-        "nora/subject/sandbox_trial.py",
+        "nora/subject/sandbox_trial.py", "nora/subject/saved_state.py",
+        "nora/subject/window_hide.py",
     ]
 
 

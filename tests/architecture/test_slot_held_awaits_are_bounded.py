@@ -206,29 +206,18 @@ def _module_awaits(entry: _Module) -> list[tuple[str, bool]]:
             continue
         f = node.func
         if isinstance(f, ast.Name) and f.id not in entry.held:
-            # A write verb such as `standing_revise` is a plain function, not a
-            # method on a collaborator: it takes `store=` as a keyword and makes
-            # its own bounded store call inside itself. A call shaped
-            # `f.value.id.attr` cannot see it — it is a bare `Name` call
-            # (`standing_revise(store=wiring.store, ...)`) — so a collaborator
-            # handed as a KEYWORD ARGUMENT to an awaited bare-name call counts
-            # too, the same rule applies to every stage's own walk.
+            # A write verb such as `standing_revise` is a plain function taking `store=` and
+            # bounding its own store call, so the `f.value.id.attr` shape cannot see it: a
+            # collaborator passed as a KEYWORD ARGUMENT to an awaited bare-name call counts too.
             if not _inside_held(node):
                 continue
             bounded = _in_wait_for(node, parents)
             if not (bounded or isinstance(parents.get(node), ast.Await)):
                 continue
             for kw in node.keywords:
-                # Two shapes of "the receiver is a keyword argument": a bare
-                # name (`store=store`, a stage's own param) and one level of
-                # attribute access on a bundling object (`store=wiring.store`,
-                # a module whose collaborators arrive bundled in `Wiring`, not
-                # as individual parameters). The second shape is checked
-                # against `container_fields`, the store-shaped fields `Wiring`
-                # actually declares, not against "is the base name a receiver"
-                # alone — that weaker check would match
-                # `read_culture(timeout_seconds=wiring.store_timeout_seconds)`,
-                # a plain float, as though it were a collaborator.
+                # A receiver passed as a keyword is a bare name (`store=store`) or an attribute of a
+                # bundle (`store=wiring.store`), checked against `Wiring`'s `container_fields`: the
+                # base name alone would match `timeout_seconds=wiring.store_timeout_seconds`.
                 if isinstance(kw.value, ast.Name) and kw.value.id in receivers:
                     out.append((f"{f.id}({kw.arg}={kw.value.id})", bounded))
                     break

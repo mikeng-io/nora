@@ -1,12 +1,9 @@
-"""`routine_read`.
+"""`routine_read`: «Where will Grant be on Wednesday night?» answered from the Tier 4 forecast,
+behind `location_query`'s own guard (`_presence_audience`).
 
-«Where will Grant be on Wednesday night?» answered from the Tier 4
-forecast, behind `location_query`'s own guard (`_presence_audience`). The legs:
-every status with its note; the guard matrix (refused, unnamed, degraded,
-waiver counted, not_found, ambiguous) with NO store read before it passes; the
-answer carrying its evidence (window, basis, weeks, observed share) and no
-coordinate (R-28); and a weak basis said inside the routine as «roughly».
-"""
+Legs: every status with its note; the guard matrix (refused, unnamed, degraded, waiver counted,
+not_found, ambiguous) with NO store read before it passes; the answer carrying its evidence and no
+coordinate; a weak basis said inside the routine as «roughly»."""
 
 from __future__ import annotations
 

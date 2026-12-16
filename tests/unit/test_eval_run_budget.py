@@ -1,13 +1,8 @@
-"""The run budget's real dispatch path: `factory.create_client` and
-`build_structured_model` under `httpx.MockTransport`.
-
-No paid calls — the transport is the mock. The proofs: every HTTP
-attempt admits BEFORE it reaches the inner transport; the FINAL wire
-body is what the bounds measure (a `beta.parse` schema expansion and
-an `extra_body` merge cannot shrink the measured input or enlarge the
-output ceiling). Invalid usage stays terminal. An interruption settles
-at the known ceiling and releases the reservation once.
-"""
+"""The run budget's real dispatch path: `factory.create_client` and `build_structured_model` under
+`httpx.MockTransport`; no paid calls. Proofs: every HTTP attempt admits BEFORE it reaches the inner
+transport; the FINAL wire body is what the bounds measure (a `beta.parse` schema expansion or
+`extra_body` merge cannot shrink the input or enlarge the output ceiling); invalid usage stays
+terminal; an interruption settles at the known ceiling and releases the reservation once."""
 
 from __future__ import annotations
 

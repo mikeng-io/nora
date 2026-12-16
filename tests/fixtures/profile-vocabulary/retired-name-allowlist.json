@@ -26,12 +26,6 @@
    "persona": 4
   }
  },
- "nora/doctrine/classification.yaml": {
-  "reason": "Generic English persona in immutable doctrine classification, not the typed tier.",
-  "matches": {
-   "persona": 1
-  }
- },
  "nora/infra/sql/history.py": {
   "reason": "Historical applied migration revision ids remain resolvable.",
   "matches": {
