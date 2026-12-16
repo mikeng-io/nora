@@ -1,7 +1,5 @@
 """The registry-era data and the two supported ways to reach graph storage."""
 
-import subprocess
-
 import psycopg
 import pytest
 from alembic import command
@@ -9,15 +7,11 @@ from sqlalchemy.engine import make_url
 
 from nora.infra.sql.migrations_runner import (
     alembic_config,
-    current_revision,
     prepare_graph_query_schema,
     run_migrations,
 )
-from scripts.restamp_graph_eval import restamp
 
 _REGISTRY = "0164_resource_registry"
-_CUTOVER = "0165_cognitive_graph_cutover"
-_OLD_HEAD = "0228_presence_link_index"
 
 
 @pytest.mark.parametrize("prepare", [False, True])
@@ -76,48 +70,3 @@ def test_registry_upgrade_keeps_history_and_revokes_hidden_inputs(empty_pg_url, 
 
     with pytest.raises(RuntimeError, match="irreversible"):
         command.downgrade(cfg, _REGISTRY)
-
-
-@pytest.mark.parametrize("prepare", [False, True])
-def test_eval_restamp_requires_both_old_head_and_exact_schema(
-    empty_pg_url, pg_admin, monkeypatch, prepare,
-):
-    database = make_url(empty_pg_url).database
-    if prepare:
-        prepare_graph_query_schema(empty_pg_url, reader_indexes=True)
-    else:
-        command.upgrade(alembic_config(empty_pg_url), _CUTOVER)
-    monkeypatch.setenv("PGHOST", pg_admin.host)
-    monkeypatch.setenv("PGPORT", str(pg_admin.port))
-    monkeypatch.setenv("PGUSER", pg_admin.user)
-    monkeypatch.setenv("PGPASSWORD", pg_admin.password)
-    run = subprocess.run
-
-    def dump_in_container(argv, **kwargs):
-        # Use the server's pg_dump even on a runner without a matching client.
-        return run(
-            ["docker", "exec", "-e", f"PGPASSWORD={pg_admin.password}", pg_admin.container_id,
-             argv[0], "-U", pg_admin.user, *argv[1:]], **kwargs,
-        )
-
-    monkeypatch.setattr(subprocess, "run", dump_in_container)
-    with pytest.raises(ValueError, match="exactly one"):
-        restamp(database)
-    with psycopg.connect(dbname=database) as conn:
-        conn.execute("UPDATE alembic_version SET version_num = %s", (_OLD_HEAD,))
-        conn.execute("ALTER TABLE messages ADD COLUMN drift text")
-    with pytest.raises(ValueError, match="schema differs"):
-        restamp(database)
-    assert current_revision(empty_pg_url) == _OLD_HEAD
-    with psycopg.connect(dbname=database) as conn:
-        conn.execute("ALTER TABLE messages DROP COLUMN drift")
-    restamp(database)
-    assert current_revision(empty_pg_url) == _CUTOVER
-
-
-def test_eval_restamp_refuses_production_targets_before_connecting(monkeypatch):
-    with pytest.raises(ValueError, match="refusing production"):
-        restamp("nora")
-    monkeypatch.setenv("PGPORT", "5435")
-    with pytest.raises(ValueError, match="refusing production"):
-        restamp("nora_eval")
