@@ -77,9 +77,12 @@ async def _load_rows(
     if linked.status == "unavailable":
         raise RetrievalUnavailableError(linked.cause or "evidence_unavailable")
     all_edges = tuple(row.edge for row in linked.values if row.edge is not None)
+    excluding, endpoints = all_edges, dict(endpoints)
+    if linked.status == "partial":
+        excluding = await _exclusion_edges(read, tuple(base), all_edges, endpoints, fan_out)
     citation_state = {key: row.deleted_source for key, row in endpoints.items()}
     support = await _claim_enrichment(read, base)
-    current_grades = await _current_grades(read, all_edges)
+    current_grades = await _current_grades(read, excluding)
     references, reference_rows = await _reference_rows(read, base, all_edges)
     marks = await place_marks(read, base)
     scheduled = tuple(
@@ -105,6 +108,8 @@ async def _load_rows(
             withheld.note("open_unproven", (graph_id,))
         unavailable = "tombstoned_since" if row.deleted_source else None
         relations, evidence, edge_exclusions = _row_relations(row, base, all_edges, citation_state)
+        if excluding is not all_edges:
+            edge_exclusions = _row_relations(row, base, excluding, citation_state)[2]
         support_row = support.get(("claim_support", graph_id))
         tally_row = support.get(("lesson_tally", graph_id))
         claim_support, lesson_tally = _claim_support(support_row), _lesson_tally(tally_row)
@@ -175,6 +180,23 @@ async def _load_rows(
             )
         )
     return tuple(rows)
+
+
+async def _exclusion_edges(
+    read: SqlGraphRead, keys: tuple[str, ...], loaded: tuple[GraphEdge, ...],
+    endpoints: dict[str, GraphRow], fan_out: int,
+) -> tuple[GraphEdge, ...]:
+    # The cut may drop an edge that excludes someone. Load every such edge, or none.
+    extra, extra_ends = await read_edges(
+        read, keys, (), load_fan_out=fan_out, exclusions_only=True,
+    )
+    if extra.status != "ok":
+        raise RetrievalUnavailableError(extra.cause or "edge_exclusions_unavailable")
+    for key, row in extra_ends.items():
+        endpoints.setdefault(key, row)
+    return tuple(dict.fromkeys(
+        (*loaded, *(row.edge for row in extra.values if row.edge is not None)),
+    ))
 
 
 def _marked(content: object, mark: PlaceMark | None) -> object:

@@ -6,14 +6,17 @@ from datetime import timedelta
 import pytest
 import sqlalchemy as sa
 
-from nora.domain.lineage import RoomFacts
+from nora.domain.lineage import LiveRoom, RoomFacts
 from nora.domain.ticks import tick_of_at
-from nora.infra.sql.cognitive_graph_schema import FORGET_REQUEST, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import EDGE, FORGET_REQUEST, REGISTRY
+from nora.memory import ActAuthority, act_pass, seed_pass_shown
 from nora.memory.adapters.graph_clock import SqlDueSchedules
 from nora.memory.adapters.graph_row_render import render_open_intention
 from nora.memory.adapters.pass_anchors import AnchorRead
 from nora.memory.adapters.pass_assembly import _presentation_order
 from nora.memory.adapters.query_engine_ranges import occurrence_counts
+from nora.memory.app.admission import Stored
+from nora.memory.domain.admission_proposals import Condition, CreateIntention, Scope
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.presentations import standing
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalResult
@@ -21,6 +24,7 @@ from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
     DM,
+    OTHER,
     OTHER_ROOM,
     PERSON,
     READ,
@@ -30,6 +34,8 @@ from tests.infra.test_retrieval_scope import (
     write_edge,
 )
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
+from tests.infra.test_room_busy import WAKE, slots
+from tests.infra.test_room_busy import service as admission
 from tests.infra.test_situation_staleness import intention, refuse_count, serves
 
 scenario = scope_scenario
@@ -308,6 +314,47 @@ async def test_settled_rows_report_a_partial_edge_load(scenario):
         assert body.count("Graph read is partial: edges_limit.") == int(cause is not None)
         assert dict(block.attrs).get("status", "ok") == status
         assert dict(block.attrs).get("cause") == cause
+
+
+async def test_a_cut_edge_load_keeps_the_exclusion_the_pass_writes_inherit(scenario):
+    await intention(scenario, "settled", state="ended", ending="achieved", ended_at=AT)
+    for index in range(33):
+        key = f"premise-{index:02d}"
+        await scenario.claim(key)
+        await write_edge(scenario, "settled", key, "rests_on")
+    await scenario.claim("withheld-premise")
+    # The edge sorts after every premise edge, so the edge bound cuts it first.
+    await scenario.graph.create(EDGE, {
+        "id": "edge:rests_on:settled:zz-withheld", "unit": UNIT, "kind": "edge",
+        "basis": "computed", "state": "live", "exposure": "internal", "writer": "fixture",
+        "type": "rests_on", "src_id": "settled", "dst_id": "withheld-premise",
+        "asserted_at": AT, "excluded_identities": [OTHER],
+    })
+    result = await scenario.service().retrieve(
+        READ, RetrievalAnchors(include_settled=True), replace(BOUNDS, rows=16), now=NOW,
+    )
+    assert (result.status, result.cause) == ("partial", "edges_limit")
+    (row,) = result.rows
+    assert OTHER in row.excluded_identities
+
+    proposal = CreateIntention(
+        content="Follow up on the settled commitment.", id="follow-up", basis="committed",
+        owner="nora", owed_to=PERSON, form="achieve",
+        condition=Condition("act_event", {"own_delivery": True}),
+        scope=Scope(UNIT), citations=("evidence",),
+    )
+    await scenario.item("evidence")
+    # A write inherits what its pass was shown, cited or not.
+    with act_pass(ActAuthority(UNIT, pass_context=WAKE)):
+        seed_pass_shown((row.graph_id,), row.excluded_identities)
+        written = await admission(scenario, slots(scenario)).admit(
+            (proposal,), WAKE, ("settled", "evidence"),
+        )
+    assert written.outcomes == (Stored("follow-up"),)
+    with_other = replace(READ, live=LiveRoom(frozenset({PERSON, OTHER})))
+    for room, shown in ((READ, True), (with_other, False)):
+        read = await scenario.service().retrieve(room, references("follow-up"), BOUNDS, now=NOW)
+        assert any(row.graph_id == "follow-up" for row in read.rows) is shown
 
 
 async def test_withheld_and_tombstoned_rows_do_not_fill_the_settled_slots(scenario):
