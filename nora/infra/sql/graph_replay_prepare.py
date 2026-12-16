@@ -189,8 +189,7 @@ async def _ready_unit(conn: AsyncConnection, unit: str) -> dict[str, int]:
     await conn.execute(sa.delete(GRAPH_REPLAY_READY_INPUT).where(
         GRAPH_REPLAY_READY_INPUT.c.unit == unit,
     ))
-    # Online preparation builds readiness at 0191, before this table exists; 0217
-    # then drops that state, so replay refuses until readiness is built again.
+    # A source copied before graph cutover can lack the unknown-input table.
     keeps_unknowns = await conn.scalar(sa.text(
         "SELECT to_regclass('graph_replay_unknown_input') IS NOT NULL",
     ))

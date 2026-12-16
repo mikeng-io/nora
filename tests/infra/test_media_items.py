@@ -99,7 +99,7 @@ async def test_media_derivation_raises_one_stimulus(scenario):
 
 
 async def _migration_backfill(conn) -> None:
-    for statement in derivation():  # what migration 0215's backfill runs
+    for statement in derivation():  # the graph cutover backfill
         await conn.execute(statement)
 
 

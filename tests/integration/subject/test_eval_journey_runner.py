@@ -421,7 +421,7 @@ def _proactive_runner(source, template, model, tmp_path):
     standing = StandingConfig(store_timeout_seconds=12)
     attempt = standing.timeout_seconds + GRAPH_DEBRIEF_STORE_CALLS * standing.store_timeout_seconds
     slot_hold = 2 * attempt
-    # One inline attempt, one queued-turn retry, two heartbeat ticks and 1 s scheduling margin.
+    # Two debrief attempts, two heartbeat ticks and 1 s scheduling margin.
     wait = slot_hold + 2 * tick + 1
     run = runner(source, template, model, tmp_path, budget=budget, wait_seconds=wait, overrides={
         **_WAKES, "heartbeat.enabled": True, "heartbeat.tick_seconds": tick,
@@ -540,7 +540,6 @@ async def test_failed_act_leaves_the_intention_open(clean_pg_url, pg_template, t
     row["stimuli"] += [
         {"id": "proactive", "wait": "proactive_settled", "of": "reminder",
          "capture": {"proactive_pass": "pass", "failed_act": "act"}},
-        _message("next", "Check the generated follow-up.", mention=True),
         {"id": "debrief", "wait": "debrief_settled", "of": "proactive_pass"},
     ]
     row["expect"] = [
@@ -552,10 +551,11 @@ async def test_failed_act_leaves_the_intention_open(clean_pg_url, pg_template, t
     with evidence_run(tmp_path):
         trial = await _proactive_runner(clean_pg_url, pg_template, model, tmp_path).run(case)
     assert trial.verdict == PASS, (trial.error, trial.checks)
-    proactive, debrief = (_receipt(trial.projections[index]) for index in (2, 4))
+    proactive, debrief = map(_receipt, trial.projections[-2:])
     assert proactive["state"] == "closed" and len(proactive["retry_passes"]) == 1
     assert model.attempts == model.debriefs == 2
-    assert debrief["state"] == "settled" and debrief["attempts"] == 2
+    # In the quiet room the wake retry succeeds, so it adds no failed attempts.
+    assert debrief["state"] == "settled" and debrief["attempts"] == 1
     rows = [projection.resolve(item.citation) for projection in trial.projections
             for item in projection.happened if item.citation.startswith("db:")]
     sends = {row["row"]["action_id"]: row["row"]["state"] for row in rows

@@ -14,7 +14,6 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
-from alembic import command
 
 from nora.domain.media import MediaBlob
 from nora.infra.sql import create_sql_engine, graph_search_embed
@@ -30,7 +29,6 @@ from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT
 from nora.infra.sql.history import APPEND_ONLY, CAPTURE_SETTING, HISTORY_TABLES
 from nora.infra.sql.media_items import derive_media_items
 from nora.infra.sql.migrations_runner import (
-    alembic_config,
     prepare_graph_query_schema,
     run_migrations,
 )
@@ -311,7 +309,6 @@ async def test_a_history_version_missing_a_later_column_restores_it_as_null(
 
 
 async def test_restore_routes_pre_column_registry(pg_url: str, pg_template: str) -> None:
-    command.downgrade(alembic_config(pg_url), "0184_presence_fix_unit")
     engine = create_sql_engine(pg_url)
     message = ROWS["messages"](0)
     rollup = ROWS["rollup_tie"](0)
@@ -334,6 +331,10 @@ async def test_restore_routes_pre_column_registry(pg_url: str, pg_template: str)
             await conn.execute(sa.insert(_table("rollup_tie")).values(
                 {**rollup, "unit": "u", "graph_id": aggregate_id},
             ))
+            # A registry image recorded before routing has no table name.
+            await conn.execute(sa.text("""
+                UPDATE row_history SET image = image - 'table_name' WHERE table_name = 'registry'
+            """))
         cut = await _clock(engine)
     finally:
         await engine.dispose()
@@ -399,7 +400,7 @@ async def test_snapshot_restores_scoped_rollup_written_before_graph_planes(
 
 
 async def _strip_items(engine: Any, message_id: int) -> None:
-    """As before migration 0215: the message is held and its items are not."""
+    """Before media derivation: the message is held and its items are not."""
     async with engine.begin() as conn:
         await conn.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
         items = list(await conn.scalars(sa.select(MEDIA_ITEM.c.graph_id).where(
@@ -447,7 +448,7 @@ async def test_a_restore_holds_one_item_per_visual_attachment_visible_at_the_cut
         await _strip_items(engine, hidden)
         assert await store.hide_message(message_id=hidden, now_ms=base.timestamp + 1)
         at = await _clock(engine)
-        async with engine.begin() as conn:  # migration 0215's backfill, after the cut
+        async with engine.begin() as conn:  # media derivation, after the cut
             assert await derive_media_items(conn) == 1
         later = await append("later")
     finally:

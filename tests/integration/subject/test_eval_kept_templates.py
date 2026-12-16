@@ -55,7 +55,7 @@ pytestmark = pytest.mark.fresh_database
 CUT = datetime.fromtimestamp(CUT_MS / 1000, UTC)
 KEPT_NAME = re.compile(r"nora_e6_kept_[0-9a-f]{12}_[0-9a-f]{24}")
 HEAD_NAME = re.compile(r"nora_e6_head_[0-9a-f]{12}_[0-9a-f]{24}")
-BEHIND = "0184_presence_fix_unit"
+BEHIND = "0164_resource_registry"
 
 
 @pytest.fixture
@@ -64,8 +64,8 @@ async def behind_source(empty_pg_url):
     return empty_pg_url
 
 
-async def test_source_cut_checks_forgets_before_the_overlay_migration(behind_source):
-    engine = create_sql_engine(behind_source)
+async def test_source_cut_checks_forgets_after_the_graph_cutover(clean_pg_url):
+    engine = create_sql_engine(clean_pg_url)
     try:
         async with engine.begin() as conn:
             await conn.execute(text("""
@@ -83,13 +83,13 @@ async def test_source_cut_checks_forgets_before_the_overlay_migration(behind_sou
                        ('signal', 'generated-room', 'group', 'actor', 'Generated',
                         33, 'hidden', 'unit-a', 'hidden-id', 99)
             """))
-        assert (await read_source_cut(behind_source)).watermark_ms == 22
+        assert (await read_source_cut(clean_pg_url)).watermark_ms == 22
         async with engine.begin() as conn:
             await conn.execute(text("""
                 INSERT INTO forget_request (author, targets, delete_now, graph_id, unit)
                 VALUES ('actor', ARRAY['forgotten-id'], false, 'forget-id', 'unit-a')
             """))
-        assert (await read_source_cut(behind_source)).watermark_ms == 11
+        assert (await read_source_cut(clean_pg_url)).watermark_ms == 11
     finally:
         await engine.dispose()
 
