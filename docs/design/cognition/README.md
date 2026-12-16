@@ -99,7 +99,7 @@ Areas follow [ADR 0037](../../adr/0037-code-is-grouped-by-area-and-depends-inwar
 | delivery triggers, schedules, watches | `agenda/` |
 | delegated work | `subagents/` and `computer/` |
 | the engagement loop | `engagement/`, with the fire path in `app/` |
-| the reflection loop | `dreamer/` |
+| the reflection loop | `app/` runs each pass. `instructions/` combines shared rules with one job from `prompts/reflection/`. The independent doctrine check reads its own instruction alone. |
 | context assembly | `agent/` |
 | the act envelope | `domain/`, the shared kernel; each area's tools implement it |
 

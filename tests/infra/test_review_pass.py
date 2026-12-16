@@ -94,7 +94,7 @@ def _review(scenario, model, *, turns=4):
         surface=surface, admission=admission, agent=DreamerAgentRunner(
             runtime=runtime, metrics=metrics, agent_name="review", bound_tool_arguments=True,
         ),
-        instructions=DreamerInstructions(Path("nora/dreamer"), metrics=metrics),
+        instructions=DreamerInstructions(Path("nora/prompts/reflection"), metrics=metrics),
         budget=AdaptorBudget(turns, 5000, 1000, 30.0), model="scripted-judge",
         revisions=dict, policy=scenario.policy, clock=lambda: current,
     )
@@ -466,7 +466,7 @@ def test_review_fails_startup_when_the_resolved_judge_is_the_writer(example_conf
             "dreamer": ModelRoute(model="generated-shared-model"),
         },
     })
-    instructions = DreamerInstructions(Path("nora/dreamer"), metrics=metrics)
+    instructions = DreamerInstructions(Path("nora/prompts/reflection"), metrics=metrics)
     with pytest.raises(StartupError, match="independent model"):
         build_review_runner(
             cfg, instructions, None, lambda _purpose: object(), metrics,

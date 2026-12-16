@@ -43,7 +43,7 @@ async def _recorded(engine: Any, tmp_path: Path) -> Any:
     doctrine_dir = tmp_path / "doctrine"
     dreamer_dir = tmp_path / "dreamer"
     shutil.copytree(REPO / "nora" / "doctrine", doctrine_dir)
-    shutil.copytree(REPO / "nora" / "dreamer", dreamer_dir)
+    shutil.copytree(REPO / "nora" / "prompts" / "reflection", dreamer_dir)
     config = tmp_path / "config.toml"
     config.write_text("# a config\n", encoding="utf-8")
     policy = tmp_path / "policy.toml"

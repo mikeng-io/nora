@@ -213,7 +213,7 @@ def test_no_model_surface_reads_a_tension_row():
 
 def test_the_objective_answers_in_the_shape_the_parser_reads():
     """The instruction's two answer shapes parse as `consistent` and `conflict`."""
-    body = (Path(__file__).resolve().parents[2] / "nora" / "dreamer" / "objectives"
+    body = (Path(__file__).resolve().parents[2] / "nora" / "prompts" / "reflection" / "checks"
             / "doctrine-check.md").read_text(encoding="utf-8")
     assert '{"verdict": "consistent"}' in body
     sample = json.dumps({"verdict": "conflict", "rule": 1, "why": "it shares a place"})

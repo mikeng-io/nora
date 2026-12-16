@@ -100,7 +100,7 @@ def cfg(tmp_path, monkeypatch, clean_pg_url, example_config_path, owned_dependen
         "platforms.signal.base_url": "http://127.0.0.1:18080",
         "platforms.signal.account": "+85290000100",
         "doctrine.dir": ROOT / "nora" / "doctrine",
-        "dreamer.dir": ROOT / "nora" / "dreamer",
+        "dreamer.dir": ROOT / "nora" / "prompts" / "reflection",
     })
 
 

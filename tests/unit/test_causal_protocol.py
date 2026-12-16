@@ -1,11 +1,5 @@
-"""The generated journey world's model dispatch, at the protocol level.
-
-`CausalProtocol` serves the production occasions this world can raise —
-dream-model scenario turns, tag-lane turns, the unit and room folds, and the
-Dreamer's adaptor passes — dispatched by each request's own characteristics
-(model lane, `<dreamer_objective>` tag, offered tool schemas, fold scope),
-and names every unmatched request into `errors`. `JourneyServices` hands a
-request to the judge aliases by declared model, never by the `stream` flag.
+"""Check generated journey dispatch by model, `<objective>`, tool schemas and fold scope.
+Unmatched requests must surface in errors. The declared model selects the judge lane.
 """
 
 import json
@@ -196,7 +190,7 @@ def test_an_interleaved_background_pass_cannot_consume_scenario_progress(protoco
             protocol,
             _body(
                 model,
-                f'<dreamer_objective name="{objective}">close</dreamer_objective>',
+                f'<objective name="{objective}">close</objective>',
             ),
         )
         assert _content(response)
@@ -250,7 +244,7 @@ def test_wrong_schema_unknown_and_exhausted_requests_are_named_errors(protocol):
     refused(
         _body(
             protocol.cfg.dreamer.model,
-            '<dreamer_objective name="profile-person">x</dreamer_objective>',
+            '<objective name="profile-person">x</objective>',
         ),
         "unsupported_objective",
     )
@@ -352,7 +346,7 @@ def test_the_declared_world_keeps_production_cadence_and_lanes(tmp_path):
     cfg = plan._declared_config("sqlite://", tmp_path)
     assert cfg.obs.metrics.port == 0
     assert cfg.heartbeat.enabled
-    assert cfg.llm.model == "nora" and cfg.dreamer.model == "nora-dreamer"
+    assert cfg.llm.model == "nora" and cfg.dreamer.model == "nora-reflection"
     assert cfg.heartbeat.tick_seconds == 60
     assert cfg.cognition.tick_seconds == 30
     assert cfg.cognition.cue_quiet_seconds == 120

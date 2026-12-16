@@ -1,13 +1,10 @@
-"""The Dreamer's instruction store: one objective per job, one hash each.
-
-Each job's system prompt is its own objective, tagged and hashed over exactly
-the text sent. Nora's doctrine gates do not run here; `kind` is descriptive.
-"""
+"""Assemble one reflection job with shared instructions and hash exactly what is sent."""
 
 from __future__ import annotations
 
 import hashlib
 import logging
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,22 +20,19 @@ RELOAD_FAILURES_COUNTER = "nora_dreamer_instruction_reload_failures_total"
 
 OBJECTIVE_KIND = "objective"
 SKILL_KIND = "skill"
-KINDS = (OBJECTIVE_KIND, SKILL_KIND)
+SHARED_KIND = "shared"
+KINDS = (OBJECTIVE_KIND, SKILL_KIND, SHARED_KIND)
+_PASS_POSITION = 50
+_REQUIRED_SHARED = {"role", "evidence", "ground-rules"}
+PROMPT_NAME = re.compile(r"^[a-z0-9_-]{1,64}$")
 
 CHANGE_POLICIES = ("operator-only", "agent-may-edit")
 
-# Objectives are selected by name, so section order and relative authority have no meaning. Only
-# doctrine checks boundary statements.
 REQUIRED = ("name", "kind", "version", "applies_to", "description", "change_policy")
-
-_OBJECTIVES_SUBDIR = "objectives"
-# Their own directory: `nora/dreamer` is bind-mounted, so it can reach an
-# older image that scans only `objectives/`. A new directory is one it never reads.
-_SKILLS_SUBDIR = "skills"
 
 # The tag the objective arrives in, so the model sees where the authored text
 # ends and the XML-framed input begins.
-OBJECTIVE_TAG = "dreamer_objective"
+OBJECTIVE_TAG = "objective"
 
 
 def render_part(*, tag: str, name: str, body: str) -> str:
@@ -77,13 +71,13 @@ class DreamerSkill:
 @dataclass(frozen=True)
 class _Corpus:
     objectives: dict[str, ParsedDocument]
+    shared: dict[int, ParsedDocument]
+    checks: dict[str, ParsedDocument]
     skills: dict[str, ParsedDocument]
 
 
 class DreamerInstructions:
-    """`nora/dreamer/`: `objectives/` (each job's whole prompt) and `skills/`
-    (Cognition session guidance), hot-reloaded on mtime; strict mode raises on
-    a malformed file, lenient skips it and its adaptor then fails loudly."""
+    """Reload reflection passes, shared rules and independent checks as one corpus."""
 
     def __init__(
         self, dir: Path, *, reload: str = "mtime", strict: bool = True,
@@ -96,7 +90,7 @@ class DreamerInstructions:
         self._watcher: DirectoryWatcher[_Corpus] = DirectoryWatcher(
             self._dir, scan=self._scan, metrics=metrics, subject="dreamer_instructions",
             failure_counter=RELOAD_FAILURES_COUNTER, error=InstructionError,
-            log=log, glob="*/*.md", reload=reload,
+            log=log, glob="**/*.md", reload=reload,
         )
 
     @property
@@ -119,20 +113,24 @@ class DreamerInstructions:
         if cached is not None:
             return cached
         objective = self._objective(corpus, name)
-        # The text below IS the hashed string: assembling it one way and hashing
-        # it another is how a digest stops naming what was sent.
-        part = render_part(tag=OBJECTIVE_TAG, name=objective.name, body=objective.body)
+        parts = {**corpus.shared, _PASS_POSITION: objective}
+        ordered = [parts[position] for position in sorted(parts)]
+        body = "\n\n".join(doc.body.strip("\n") for doc in ordered)
+        text = render_part(tag=OBJECTIVE_TAG, name=objective.name, body=body)
         instructions = InstructionSet(
-            text=part,
-            sha256=instruction_sha256(part),
-            versions={objective.name: _version(objective)},
+            text=text,
+            sha256=instruction_sha256(text),
+            versions={doc.name: _version(doc) for doc in ordered},
         )
         self._cache[name] = instructions
         return instructions
 
     def objective_body(self, name: str) -> str:
         """Return the exact on-disk body. Observers reread per tick so live edits take effect."""
-        return self._objective(self._current(), name).body
+        corpus = self._current()
+        if name in corpus.checks:
+            return corpus.checks[name].body
+        return self._objective(corpus, name).body
 
     def _objective(self, corpus: _Corpus, name: str) -> ParsedDocument:
         """One objective by name, or a refusal that names the ones there."""
@@ -140,7 +138,7 @@ class DreamerInstructions:
         if objective is None:
             known = ", ".join(sorted(corpus.objectives)) or "(none)"
             raise InstructionError(
-                f"unknown Dreamer objective {name!r} in {self._dir / _OBJECTIVES_SUBDIR} "
+                f"unknown Dreamer objective {name!r} in {self._dir / 'passes'} "
                 f"— have: {known}"
             )
         return objective
@@ -170,21 +168,32 @@ class DreamerInstructions:
         return corpus
 
     def _scan(self) -> _Corpus:
-        objectives: dict[str, ParsedDocument] = {}
-        for path in sorted((self._dir / _OBJECTIVES_SUBDIR).glob("*.md")):
-            parsed = self._parse(path, expected_kind=OBJECTIVE_KIND)
-            if parsed is None:
-                continue
-            if parsed.name in objectives:
-                raise InstructionError(
-                    f"duplicate objective name {parsed.name!r}: "
-                    f"{objectives[parsed.name].path.name}, {path.name}"
-                )
-            objectives[parsed.name] = parsed
-        return _Corpus(
-            objectives=objectives,
-            skills=self._named(_SKILLS_SUBDIR, SKILL_KIND),
-        )
+        objectives = self._named("passes", OBJECTIVE_KIND)
+        checks = self._named("checks", OBJECTIVE_KIND)
+        shared = self._shared()
+        names = {doc.name for doc in shared.values()}
+        if objectives.keys() & (names | checks.keys()):
+            raise InstructionError("duplicate objective name across reflection files")
+        return _Corpus(objectives, shared, checks, self._named("skills", SKILL_KIND))
+
+    def _shared(self) -> dict[int, ParsedDocument]:
+        shared: dict[int, ParsedDocument] = {}
+        names: set[str] = set()
+        for path in sorted(self._dir.glob("*.md")):
+            match = re.fullmatch(r"([0-9]{2})_.+\.md", path.name)
+            if not match:
+                raise InstructionError(f"{path.name}: expected a two-digit position")
+            position = int(match[1])
+            if position == _PASS_POSITION or position in shared:
+                raise InstructionError(f"{path.name}: position {position} already taken")
+            doc = self._parse(path, expected_kind=SHARED_KIND)
+            if doc is None or doc.name in names:
+                raise InstructionError(f"{path.name}: invalid or duplicate shared instruction")
+            shared[position] = doc
+            names.add(doc.name)
+        if missing := _REQUIRED_SHARED - names:
+            raise InstructionError(f"missing shared Dreamer instructions: {sorted(missing)}")
+        return shared
 
     def _named(self, subdir: str, kind: str) -> dict[str, ParsedDocument]:
         """Index files by name, treating an absent directory as empty."""
@@ -203,7 +212,9 @@ class DreamerInstructions:
 
     def _parse(self, path: Path, *, expected_kind: str) -> ParsedDocument | None:
         try:
-            parsed = parse_document(path, required=REQUIRED, error=InstructionError)
+            parsed = parse_document(path, required=REQUIRED, name_re=PROMPT_NAME)
+            if not parsed.body.strip():
+                raise InstructionError(f"{path.name}: empty instruction")
             kind = str(parsed.meta.get("kind"))
             if kind not in KINDS:
                 raise InstructionError(

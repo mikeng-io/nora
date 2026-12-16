@@ -78,7 +78,7 @@ async def client(tmp_path, monkeypatch, clean_pg_url, aiohttp_client):
         load_example_config(tmp_path),
         {
             "store.data_dir": tmp_path,
-            "dreamer.dir": REPO_ROOT / "nora" / "dreamer",
+            "dreamer.dir": REPO_ROOT / "nora" / "prompts" / "reflection",
             "identity_file": persons_path,
             "policy_file": policy_path,
         },

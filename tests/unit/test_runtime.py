@@ -29,7 +29,7 @@ from nora.tag import Debounce
 from tests.objectives import shipped_objectives
 
 # The `objective` collaborator, wired the way production wires it: the REAL
-# `DreamerInstructions` over the REAL `nora/dreamer/` tree, not a double. A
+# `DreamerInstructions` over the REAL `nora/prompts/reflection/` tree, not a double. A
 # broken objective file fails here rather than on the next Dreamer tick.
 OBJECTIVES = shipped_objectives()
 

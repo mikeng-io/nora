@@ -1,10 +1,4 @@
-"""What was in force at T: the recorder writes each load, `in_force` and
-`materialise` read the newest at or before T.
-
-The corpora are the repo's OWN `nora/doctrine` and `nora/dreamer`, copied
-into a temp directory and loaded by the production stores, so a load here
-is a real scan of real files; a hot edit is a real file write the watcher's
-fingerprint sees.
+"""Record real corpus loads, edit the copies, then restore the load in force at each instant.
 """
 
 from __future__ import annotations
@@ -53,7 +47,7 @@ async def test_each_load_is_recorded_and_in_force_answers_by_time(
     doctrine_dir = tmp_path / "doctrine"
     dreamer_dir = tmp_path / "dreamer"
     shutil.copytree(REPO / "nora" / "doctrine", doctrine_dir)
-    shutil.copytree(REPO / "nora" / "dreamer", dreamer_dir)
+    shutil.copytree(REPO / "nora" / "prompts" / "reflection", dreamer_dir)
     config = tmp_path / "config.toml"
     config.write_text("# a config\n", encoding="utf-8")
     policy = tmp_path / "policy.toml"
@@ -79,7 +73,7 @@ async def test_each_load_is_recorded_and_in_force_answers_by_time(
     await recorder.poll()  # the deploy retried; no corpus moved, so no second row
     first = await _clock(engine)
 
-    objective = sorted((dreamer_dir / "objectives").glob("*.md"))[0]
+    objective = sorted((dreamer_dir / "passes").glob("*.md"))[0]
     objective.write_text(objective.read_text(encoding="utf-8") + "\n", encoding="utf-8")
     await recorder.poll()
     second = await _clock(engine)

@@ -146,7 +146,7 @@ def test_generated_subject_answers_every_production_declaration(tmp_path, evalua
             cfg.dreamer_model(),
             user,
             tools=tools,
-            system=f'<dreamer_objective name="{name}">Generated</dreamer_objective>',
+            system=f'<objective name="{name}">Generated</objective>',
         )
 
     def tool_spec(name, arg, arg_type):

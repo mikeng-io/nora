@@ -59,9 +59,10 @@ async def test_wake_offers_only_graph_tools_and_its_one_objective(scenario):
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(observation("claimed-row"))) == WakeClosed()
     assert model.tools == {"graph_propose", "graph_commit", "graph_search", "graph_read"}
-    instruction = DreamerInstructions(Path("nora/dreamer"), metrics=Metrics()).for_objective("wake")
+    store = DreamerInstructions(Path("nora/prompts/reflection"), metrics=Metrics())
+    instruction = store.for_objective("wake")
     assert model.system == instruction.text
-    assert set(instruction.versions) == {"wake"}
+    assert set(instruction.versions) == {"role", "evidence", "wake", "ground-rules"}
 
 
 async def test_wake_guidance_follows_the_offered_surface(scenario):

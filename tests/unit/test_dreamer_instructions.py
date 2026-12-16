@@ -1,12 +1,12 @@
 """`nora.instructions.dreamer.DreamerInstructions` — the Dreamer's own store.
 
 The `tmp_path` half pins the mechanism; `test_the_shipped_*` reads the real
-`nora/dreamer/` tree for structure only, never wording.
+`nora/prompts/reflection/` tree for structure only, never wording.
 """
 
 import pytest
 
-from nora.instructions.dreamer import DreamerInstructions
+from nora.instructions.dreamer import PROMPT_NAME, DreamerInstructions
 from nora.instructions.frontmatter import InstructionError
 from nora.obs.metrics import Metrics
 from tests.objectives import SHIPPED_DREAMER as SHIPPED
@@ -36,7 +36,7 @@ def _touch_newer(path, text):
 def write_objective(root, *, name="room-language", version=1, body="Objective body.\n",
                     desc="d", kind="objective", applies="room_language_adaptor",
                     change_policy="operator-only", filename=None):
-    d = root / "objectives"
+    d = root / "passes"
     d.mkdir(exist_ok=True)
     path = d / (filename or f"{name}.md")
     path.write_text(
@@ -47,10 +47,21 @@ def write_objective(root, *, name="room-language", version=1, body="Objective bo
     return path
 
 
+def write_shared(root, prefix, name):
+    path = root / f"{prefix}_{name}.md"
+    path.write_text(OBJECTIVE_FM.format(
+        name=name, kind="shared", version=1, applies="wake", desc="d",
+        change_policy="operator-only", body=f"{name}.\n",
+    ))
+    return path
+
+
 @pytest.fixture
 def tree(tmp_path):
     root = tmp_path / "dreamer"
     root.mkdir()
+    for prefix, name in (("00", "role"), ("10", "evidence"), ("90", "ground-rules")):
+        write_shared(root, prefix, name)
     write_objective(root)
     write_objective(root, name="room-exchange", body="Second objective.\n")
     return root
@@ -63,21 +74,46 @@ def _store(root, **kw) -> DreamerInstructions:
 # --- assembly -------------------------------------------------------------
 
 
-def test_the_assembly_is_the_objective_alone(tree):
-    """No shared text rides in front of an objective: the prompt is the job's
-    own file, whole."""
-    text = _store(tree).for_objective("room-language").text
-    assert "Objective body." in text
-    assert "Second objective." not in text
+def test_the_pass_is_inserted_once_at_50_among_numbered_files(tree):
+    write_shared(tree, "51", "after")
+    write_shared(tree, "49", "before")
+    assert _store(tree).for_objective("room-language").text == (
+        '<objective name="room-language">\nrole.\n\nevidence.\n\nbefore.\n\n'
+        'Objective body.\n\nafter.\n\nground-rules.\n</objective>'
+    )
+
+
+@pytest.mark.parametrize("prefix", ["50", "10", "wrong"])
+def test_an_ambiguous_or_invalid_shared_position_is_refused(tree, prefix):
+    write_shared(tree, prefix, "extra")
+    with pytest.raises(InstructionError, match="position"):
+        _store(tree).objective_names()
+
+
+def test_shared_edits_rehash_all_passes_and_missing_rules_keep_last_good(tree):
+    store = _store(tree)
+    before = {n: store.for_objective(n) for n in store.objective_names()}
+    path = tree / "10_evidence.md"
+    _touch_newer(path, path.read_text().replace("version: 1", "version: 2") + "New.\n")
+    after = {n: store.for_objective(n) for n in before}
+    for name, instruction in after.items():
+        assert instruction.sha256 != before[name].sha256
+        assert instruction.versions["evidence"] == 2
+        assert "New." in instruction.text
+    (tree / "90_ground-rules.md").unlink()
+    assert store.for_objective("room-language") == after["room-language"]
+    assert store.reload_failures == 1
+    with pytest.raises(InstructionError, match="ground-rules"):
+        _store(tree, strict=False).objective_names()
 
 
 def test_the_objective_is_wrapped_in_its_own_tag(tree):
     """The authored text is tagged, so the model sees where it ends and the
     XML-framed input begins."""
     text = _store(tree).for_objective("room-language").text
-    assert text.startswith('<dreamer_objective name="room-language">\n')
-    assert text.endswith("\n</dreamer_objective>")
-    assert text.count("<dreamer_objective") == 1
+    assert text.startswith('<objective name="room-language">\n')
+    assert text.endswith("\n</objective>")
+    assert text.count("<objective") == 1
 
 
 def test_the_digest_covers_the_envelope_and_not_only_the_bodies(tree):
@@ -96,7 +132,7 @@ def test_renaming_an_objective_changes_the_digest_with_its_body_untouched(tree):
     actually trip: `name` is rendered into the served tag, so it is part of the
     instruction set's identity even though no body moved."""
     before = _store(tree).for_objective("room-language").sha256
-    (tree / "objectives" / "room-language.md").unlink()
+    (tree / "passes" / "room-language.md").unlink()
     write_objective(tree, name="room-idiom", body="Objective body.\n")
     after = _store(tree).for_objective("room-idiom").sha256
     assert after != before
@@ -116,7 +152,7 @@ def test_the_digest_is_over_the_text_that_is_actually_assembled(tree):
 def test_editing_the_objective_changes_the_digest(tree):
     before = _store(tree).for_objective("room-language").sha256
     _touch_newer(
-        tree / "objectives" / "room-language.md",
+        tree / "passes" / "room-language.md",
         OBJECTIVE_FM.format(name="room-language", kind="objective", version=2,
                             applies="room_language_adaptor", desc="d",
                             change_policy="operator-only", body="Retuned.\n"),
@@ -132,7 +168,9 @@ def test_two_objectives_get_different_digests(tree):
 
 def test_versions_names_the_objective(tree):
     write_objective(tree, name="room-language", version=3)
-    assert _store(tree).for_objective("room-language").versions == {"room-language": 3}
+    assert _store(tree).for_objective("room-language").versions == {
+        "role": 1, "evidence": 1, "room-language": 3, "ground-rules": 1,
+    }
 
 
 def test_an_unknown_objective_raises(tree):
@@ -226,7 +264,7 @@ def test_an_unknown_change_policy_is_refused(tree):
 
 
 def test_a_missing_required_key_names_it(tree):
-    (tree / "objectives" / "room-language.md").write_text(
+    (tree / "passes" / "room-language.md").write_text(
         "---\nname: room-language\nkind: objective\nversion: 1\n---\nBody.\n",
         encoding="utf-8",
     )
@@ -255,7 +293,7 @@ def test_an_edit_is_picked_up_without_reconstruction(tree):
     store = _store(tree)
     assert "Objective body." in store.for_objective("room-language").text
     _touch_newer(
-        tree / "objectives" / "room-language.md",
+        tree / "passes" / "room-language.md",
         OBJECTIVE_FM.format(name="room-language", kind="objective", version=2,
                             applies="x", desc="d", change_policy="operator-only",
                             body="Edited on the bind mount.\n"),
@@ -267,7 +305,7 @@ def test_startup_mode_ignores_later_edits(tree):
     store = _store(tree, reload="startup")
     store.for_objective("room-language")
     _touch_newer(
-        tree / "objectives" / "room-language.md",
+        tree / "passes" / "room-language.md",
         OBJECTIVE_FM.format(name="room-language", kind="objective", version=2,
                             applies="x", desc="d", change_policy="operator-only",
                             body="Edited.\n"),
@@ -280,7 +318,7 @@ def test_a_broken_edit_keeps_the_last_good_set_and_counts_it(tree):
     store = DreamerInstructions(tree, metrics=metrics)
     good = store.for_objective("room-language")
 
-    _touch_newer(tree / "objectives" / "room-language.md", "totally broken")
+    _touch_newer(tree / "passes" / "room-language.md", "totally broken")
     after = store.for_objective("room-language")
 
     assert after.sha256 == good.sha256
@@ -288,12 +326,10 @@ def test_a_broken_edit_keeps_the_last_good_set_and_counts_it(tree):
     assert metrics.get("nora_dreamer_instruction_reload_failures_total") == 1
 
 
-def test_a_broken_corpus_at_startup_raises_instead_of_running_on_nothing(tmp_path):
-    root = tmp_path / "dreamer"
-    root.mkdir()
-    (root / "objectives").mkdir()
-    (root / "objectives" / "room-language.md").write_text("broken", encoding="utf-8")
-    with pytest.raises(InstructionError):
+def test_a_broken_corpus_at_startup_raises_instead_of_running_on_nothing(tree):
+    root = tree
+    (root / "passes" / "room-language.md").write_text("broken", encoding="utf-8")
+    with pytest.raises(InstructionError, match="missing YAML"):
         _store(root).for_objective("room-language")
 
 
@@ -301,7 +337,7 @@ def test_lenient_mode_skips_a_broken_objective_and_the_adaptor_still_fails_loudl
     """Skipping is not silent tolerance. A skipped objective is simply absent,
     and `for_objective` refuses an unknown name — so the adaptor that wanted it
     fails, rather than running with no instruction."""
-    (tree / "objectives" / "room-language.md").write_text("broken", encoding="utf-8")
+    (tree / "passes" / "room-language.md").write_text("broken", encoding="utf-8")
     store = _store(tree, strict=False)
     assert store.objective_names() == ("room-exchange",)
     with pytest.raises(InstructionError, match="unknown Dreamer objective"):
@@ -312,7 +348,7 @@ def test_lenient_mode_skips_a_broken_objective_and_the_adaptor_still_fails_loudl
 
 
 def test_the_shipped_tree_parses_in_strict_mode():
-    """The bind mount is a deploy: `nora/dreamer/` on master is what the running
+    """The bind mount is a deploy: `nora/prompts/reflection/` on master is what the running
     container reads, and a file that does not parse there costs a Dreamer tick
     rather than a test run. This is the check that keeps that from reaching it."""
     store = DreamerInstructions(SHIPPED, reload="startup", strict=True, metrics=Metrics())
@@ -321,9 +357,12 @@ def test_the_shipped_tree_parses_in_strict_mode():
     assert isinstance(store.objective_names(), tuple)
 
 
-def test_no_shared_doctrine_ships():
-    """Each job's prompt is its own objective; a shared file in front of them
-    would come back as a second voice nobody reviews with the objective."""
+def test_the_independent_check_reads_its_body_without_shared_pass_rules():
+    store = shipped_objectives()
+    check = SHIPPED / "checks" / "doctrine-check.md"
+    assert store.objective_body("doctrine-check") == check.read_text().split("---\n", 2)[2]
+    with pytest.raises(InstructionError, match="unknown Dreamer objective"):
+        store.for_objective("doctrine-check")
     assert not (SHIPPED / "doctrine").exists()
 
 
@@ -334,10 +373,16 @@ def test_every_shipped_objective_assembles_inside_its_tag():
     store = shipped_objectives()
     for name in store.objective_names():
         text = store.for_objective(name).text
-        assert text.startswith(f'<dreamer_objective name="{name}">\n'), name
-        assert text.endswith("\n</dreamer_objective>"), name
-        assert text.count(f'<dreamer_objective name="{name}">') == 1, name
-        assert text.count("</dreamer_objective>") == 1, name
+        assert text.startswith(f'<objective name="{name}">\n'), name
+        bodies = [
+            p.read_text().split("---\n", 2)[2].strip()
+            for p in (SHIPPED / "00_role.md", SHIPPED / "10_evidence.md",
+                      SHIPPED / "passes" / f"{name}.md", SHIPPED / "90_ground_rules.md")
+        ]
+        assert text.split("\n", 1)[1].rsplit("\n", 1)[0] == "\n\n".join(bodies)
+        assert text.endswith("\n</objective>"), name
+        assert text.count(f'<objective name="{name}">') == 1, name
+        assert text.count("</objective>") == 1, name
 
 
 def test_no_shipped_description_reaches_the_model():
@@ -349,7 +394,8 @@ def test_no_shipped_description_reaches_the_model():
     for name in store.objective_names():
         text = store.for_objective(name).text
         desc = str(parse_document(
-            SHIPPED / "objectives" / f"{name}.md", required=("name", "description")
+            SHIPPED / "passes" / f"{name}.md", required=("name", "description"),
+            name_re=PROMPT_NAME,
         ).meta["description"])
         assert desc not in text, name
 
@@ -361,9 +407,6 @@ def test_no_shipped_description_reaches_the_model():
 NATIVELY_AUTHORED = {
     "review",
     "wake",
-    # The doctrine check: an instrument's instruction, read through
-    # `objective_body`.
-    "doctrine-check",
 }
 
 

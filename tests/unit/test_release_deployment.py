@@ -49,7 +49,7 @@ def test_release_bundle_covers_all_repository_built_services():
         for mount in svc.get('volumes', []):
             assert not mount.startswith('./')
     volumes = generated['services']['nora']['volumes']
-    assert not any(':/app/nora/doctrine' in v or ':/app/nora/dreamer' in v for v in volumes)
+    assert not any(':/app/nora/doctrine' in v or ':/app/nora/prompts' in v for v in volumes)
     assert any('NORA_RUNTIME_ROOT' in v and '/state:/app/state' in v for v in volumes)
 
 

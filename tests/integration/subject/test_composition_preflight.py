@@ -101,7 +101,7 @@ async def test_cold_composition_preserves_features_and_closes_owned_resources(
     if exit_mode == "startup_error":
         dreamer = tmp_path / "dreamer-missing-wake"
         shutil.copytree(cfg.dreamer.dir, dreamer)
-        (dreamer / "objectives" / "wake.md").unlink()
+        (dreamer / "passes" / "wake.md").unlink()
         spec = replace(spec, overrides={**spec.overrides, "dreamer.dir": str(dreamer)})
     # The process is the production credential seam; no deployed credential is read.
     for name in credential_names(cfg.model_dump()):

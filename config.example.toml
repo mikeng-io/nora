@@ -163,7 +163,7 @@ own_send_lookback_seconds = 1800.0
 own_sends_max = 6
 
 [dreamer]
-dir = "nora/dreamer"
+dir = "nora/prompts/reflection"
 reload = "mtime"
 strict = true
 store_timeout_seconds = 15.0

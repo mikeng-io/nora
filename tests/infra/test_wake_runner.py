@@ -139,7 +139,7 @@ def runner(
         display_name="Nora", record_chars=4000, prompt_window=prompt_window, media_join=media_join,
         positions=positions,
     )
-    instructions = DreamerInstructions(Path("nora/dreamer"), metrics=metrics)
+    instructions = DreamerInstructions(Path("nora/prompts/reflection"), metrics=metrics)
     surface = wire.WakeToolSurface(
         admission or service(scenario, slots(scenario)),
         wire.graph_read_tools(scenario.engine, access, lineage, None, None),

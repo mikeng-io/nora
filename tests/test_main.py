@@ -59,8 +59,8 @@ async def env(tmp_path, monkeypatch, aiohttp_server, clean_pg_url, example_confi
     cfg["store"]["data_dir"] = str(tmp_path)
     cfg["doctrine"]["dir"] = str(ROOT / "nora" / "doctrine")
     # Same reason as the doctrine line above: the config file lives in tmp_path,
-    # which has no `nora/dreamer`, and the corpus is validated at startup.
-    cfg["dreamer"]["dir"] = str(ROOT / "nora" / "dreamer")
+    # which has no `nora/prompts/reflection`, and the corpus is validated at startup.
+    cfg["dreamer"]["dir"] = str(ROOT / "nora" / "prompts" / "reflection")
     cfg["identity_file"] = str(tmp_path / "identity.toml")
     cfg["policy_file"] = str(tmp_path / "policy.toml")
     cfg["obs"]["metrics"]["port"] = 0
@@ -276,11 +276,11 @@ async def test_a_broken_doctrine_refuses_to_start(env, tmp_path, broken):
         await build_app(env)
 
 
-async def test_a_broken_dreamer_objective_refuses_to_start(env, tmp_path):
+async def test_a_broken_reflection_objective_refuses_to_start(env, tmp_path):
     """Composition refuses an invalid objective and names its file."""
     dreamer_dir = tmp_path / "dreamer"
-    shutil.copytree(ROOT / "nora" / "dreamer", dreamer_dir)
-    (dreamer_dir / "objectives" / "broken.md").write_text("no frontmatter")
+    shutil.copytree(ROOT / "nora" / "prompts" / "reflection", dreamer_dir)
+    (dreamer_dir / "passes" / "broken.md").write_text("no frontmatter")
     cfg = tomllib.loads(env.read_text())
     cfg["dreamer"]["dir"] = str(dreamer_dir)
     env.write_text(tomli_w.dumps(cfg))

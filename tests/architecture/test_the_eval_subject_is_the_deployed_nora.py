@@ -57,7 +57,7 @@ enabled = false
 text = "nora"
 min_interval_seconds = 5
 [dreamer]
-model = "nora-dreamer"
+model = "nora-reflection"
 reasoning_effort = "low"
 max_tokens = 6000
 [evals]
@@ -294,7 +294,7 @@ def test_the_generated_config_matches_the_deployment_or_is_refused():
 
 @pytest.mark.parametrize("key,expected", [
     ("llm.model", "nora"),
-    ("dreamer.model", "nora-dreamer"),
+    ("dreamer.model", "nora-reflection"),
     ("evals.judge_model", "nora-judge"),
 ])
 def test_the_models_are_the_deployments_aliases_not_a_raw_upstream_id(
