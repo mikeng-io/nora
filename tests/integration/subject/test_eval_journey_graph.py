@@ -710,3 +710,26 @@ async def test_window_claim_requires_one_current_account_across_both_rooms(scena
     await narrow.record("relay", cause, {}, 1)
     with pytest.raises(EvidenceError, match="not in scope"):
         await narrow.matches("window_claim", spec, at="relay")
+
+
+async def test_sent_citation_covers_only_its_configured_reminder_slot(scenario):
+    await scenario.item("request")
+    await scenario.item("reply", is_nora=1, delivery_status="sent")
+    request = await _message_source_id(scenario, "request")
+    reply = await _message_source_id(scenario, "reply")
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
+    later = DUE + timedelta(hours=1)
+    own = {"done_when_form": "act_event", "done_when": {"own_delivery": True}}
+    await seed_due(scenario, "first", **own, **{"pass": "w1"})
+    await seed_due(scenario, "second", trigger={
+        "kind": "time", "at": later.isoformat(), "zone": "UTC"}, **own, **{"pass": "w2"})
+    await write_edge(scenario, "first", "request", "cites")
+    await write_edge(scenario, "second", "reply", "cites")
+    first, second = (int(at.timestamp() * 1000) for at in (DUE, later))
+    spec = {"cites_items": [request], "states": ["open"], "done_when": "own_delivery",
+            "due_at_ms": [first, second]}
+
+    assert await graph.matches("intentions", {**spec, "sent_cites_by_due_ms": {second: reply}})
+    assert not await graph.matches("intentions", {**spec, "sent_cites_by_due_ms": {first: reply}})
+    await write_edge(scenario, "second", "request", "cites")
+    assert await graph.matches("intentions", {**spec, "sent_cites_by_due_ms": {second: reply}})
