@@ -882,22 +882,39 @@ Restore the database into a fresh `nora`, with the current one renamed aside.
 Never `pg_restore --clean` over the live database: when the database has been
 migrated past the dump, the restore fails on objects that migrations renamed.
 It then leaves the newer tables beside an `alembic_version` that names the old
-revision. The containers and volumes must already exist:
+revision. Every writer must be stopped first: a lingering connection makes the
+rename fail. The containers and volumes must already exist:
 
 ```bash
 tar xzf "$BACKUP/config-state-data.tar.gz"
 docker compose cp "$BACKUP/rustfs/." rustfs:/data
 # If saved: docker compose cp "$BACKUP/audio-controller/." voice-sidecar:/var/lib/audio-controller
 docker compose start db
-DB="python3 $HOME/workspace/nora/scripts/secret_delivery.py --runtime-root $HOME/workspace/nora --compose-exec -T db"
-$DB psql -U nora -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE nora RENAME TO nora_before_restore_$(date +%Y%m%d%H%M%S)"
-$DB createdb -U nora nora
-$DB pg_restore -U nora -d nora --exit-on-error --no-owner < "$BACKUP/postgres.dump"
-$DB psql -U nora -d nora -Atc "SELECT version_num FROM alembic_version"
+(
+  set -euo pipefail
+  DB=(python3 "$HOME/workspace/nora/scripts/secret_delivery.py" --runtime-root "$HOME/workspace/nora" --compose-exec -T db)
+  DUMP="$BACKUP/postgres.dump"
+  want=$("${DB[@]}" pg_restore --data-only --table=alembic_version --file=- < "$DUMP" \
+    | awk '/^COPY /{on=1; next} /^\\\.$/{on=0} on' | sort | paste -sd, -)
+  [ -n "$want" ] || { echo "REFUSED: no alembic revision in the dump"; exit 1; }
+  aside="nora_before_restore_$(date +%Y%m%d%H%M%S)"
+  "${DB[@]}" psql -U nora -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE nora RENAME TO $aside"
+  left=$("${DB[@]}" psql -U nora -d postgres -Atc "SELECT count(*) FROM pg_database WHERE datname = 'nora'")
+  [ "$left" = 0 ] || { echo "REFUSED: a database named nora still exists"; exit 1; }
+  "${DB[@]}" createdb -U nora nora
+  # Serial index builds: a parallel build can exhaust the container's 64 MB /dev/shm.
+  "${DB[@]}" env PGOPTIONS="-c max_parallel_maintenance_workers=0" \
+    pg_restore -U nora -d nora --exit-on-error --no-owner < "$DUMP"
+  got=$("${DB[@]}" psql -U nora -d nora -Atc "SELECT string_agg(version_num, ',' ORDER BY version_num) FROM alembic_version")
+  [ "$got" = "$want" ] || { echo "FAILED: restored revision $got, dump has $want"; exit 1; }
+  echo "RESTORED $want; the replaced database is kept as $aside"
+)
 ```
 
-The last line must print the dump's revision. The renamed database is the
-evidence of what was replaced. Drop it once the restore is verified.
+The sequence stops at the first failure and exits non-zero: it never restores into a
+database that still exists. Resume only after it
+prints `RESTORED` with the dump's revision. The renamed database is the evidence
+of what was replaced; drop it once the restore is verified.
 
 For an ordinary config rollback, keep the current OAuth rotating state; restoring
 an older chain can replay a spent token. Follow [credential recovery](configuration.md#secret-free-functional-readback-and-recovery).

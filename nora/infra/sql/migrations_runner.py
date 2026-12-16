@@ -522,6 +522,7 @@ def prepare_claim_revocations(
     from nora.infra.sql.claim_revocation_prepare import backfill_claim_revocations
     from nora.infra.sql.engine import create_sql_engine
 
+    session_settings = _outwaiting_autovacuum(url, session_settings)
     sync_url = sync_url_for(url, session_settings=session_settings)
     config = alembic_config(sync_url, serial_index_maintenance=True)
     _advance_online(sync_url, config, "0193_claim_revocations")

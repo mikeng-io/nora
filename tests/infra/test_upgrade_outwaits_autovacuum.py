@@ -6,6 +6,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 
+import nora.infra.sql.migrations_runner as runner
 from nora.infra.sql.migrations_runner import _outwaiting_autovacuum, sync_url_for
 
 pytestmark = pytest.mark.fresh_database
@@ -40,3 +41,19 @@ def test_a_role_that_may_not_set_it_keeps_the_server_value(clean_pg_url):
         with admin.connect() as conn:
             conn.execute(sa.text(f"DROP ROLE IF EXISTS {role}"))
         admin.dispose()
+
+
+def test_the_standalone_claim_revocation_step_checks_sooner_too(clean_pg_url, monkeypatch):
+    seen = []
+
+    class Stop(Exception):
+        pass
+
+    def advance(url, config, target):
+        seen.append(make_url(url).query.get("options", ""))
+        raise Stop
+
+    monkeypatch.setattr(runner, "_advance_online", advance)
+    with pytest.raises(Stop):
+        runner.prepare_claim_revocations(clean_pg_url)
+    assert seen == ["-c deadlock_timeout=100ms"]
