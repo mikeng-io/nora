@@ -45,4 +45,13 @@ else
   echo "APT architecture variants are not configured; using baseline package indexes."
 fi
 
+# The runner image ships a Microsoft package source no job installs from. When
+# it answers 403 or lapses its signature, every `apt-get update` fails.
+for source in /etc/apt/sources.list.d/*; do
+  [ -f "$source" ] || continue
+  if grep -q 'packages.microsoft.com' "$source"; then
+    run_logged sudo mv "$source" "$source.disabled"
+  fi
+done
+
 run_logged sudo apt-get update
