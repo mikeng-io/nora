@@ -82,7 +82,11 @@ async def test_claim_revision_rederives_about_from_its_own_persons(engine: Async
     first = await _pointer(engine, PERSON)
     second = await _pointer(engine, OTHER)
     initial = replace(CLAIM_PROPOSAL, scope=Scope(PASS.unit, identities=(PERSON.person_id,)))
-    current = replace(initial, id="claim-2", scope=Scope(PASS.unit, identities=(OTHER.person_id,)))
+    # Omitting about carries the previous subjects into the revision.
+    current = replace(
+        initial, id="claim-2", scope=Scope(PASS.unit, identities=(OTHER.person_id,)),
+        replace_about=True,
+    )
     result = await _service(engine).admit(
         (initial, Revise(base=initial.id, replacement=current)), PASS, initial.citations,
     )
