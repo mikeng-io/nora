@@ -273,13 +273,17 @@ async def test_live_vector_search_uses_ann_index(scenario, record_property):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     retrieval = SqlRetrieval(scenario.engine, access, lineage, RECALL_MODEL)
+    # The test server defaults to async commits. Flush fixture WAL before the
+    # preparation vacuum needs to mark these pages all-visible.
     async with scenario.engine.begin() as conn:
+        await conn.exec_driver_sql("SET LOCAL synchronous_commit = on")
         vector, *_ = await seed_distinguishable_recall(conn, UNIT)
         await grow_distinguishable_recall_scope(conn, UNIT, DENSE_FIXTURE_ROWS)
     await asyncio.to_thread(
         prepare_graph_query_schema,
         scenario.engine.url.render_as_string(hide_password=False),
         reader_indexes=True,
+        session_settings={"synchronous_commit": "on"},
     )
     readings = {}
     for occasion in ("called", "wake"):
