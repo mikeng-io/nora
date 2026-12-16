@@ -235,9 +235,9 @@
   {
     "module": "evals.journey_graph",
     "symbol": "JourneyGraph._intentions",
-    "fingerprint": "06d92d6cbaf44bcc2187",
-    "replaces": "e2e86533ab4a661a827c",
-    "replacement_reason": "Count only registered, visible, fulfilling deliveries, matched to each claim by its pass.",
+    "fingerprint": "c7d5a5860859a50d2c5f",
+    "replaces": "06d92d6cbaf44bcc2187",
+    "replacement_reason": "Carry the due instant of each scoped sent citation through the same guarded intention chain.",
     "count": 1,
     "tables": "intention, edge, graph_stimulus_claim, nora_act, nora_act_outcome (raw SQL)",
     "purpose": "Intention chain heads citing named window items, with witnessed and per-occurrence deliveries, for test B",

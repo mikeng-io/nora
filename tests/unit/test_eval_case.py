@@ -438,16 +438,21 @@ def test_test_b_splits_into_loop_cases_chained_by_checkpoints():
         assert follower.from_checkpoint == prefix.stimuli[-1].checkpoint
         assert follower.anchor.before_ms == window.until_ms
     assert moot.stimuli[-1].checkpoint is None
-    assert asks.expect[0].spec["intentions"] == {
-        "cites_items": [7411, 7413], "states": ["open"], "done_when": "own_delivery",
-        "due_at_ms": [1790467200000, 1790470800000, 1790474400000, 1790478000000],
-    }
     assert morning.expect[0].spec["intentions"]["due_at_ms"] == [1790467200000, 1790470800000]
-    # Reflection is judged on graph state, engagement on what reached the room.
     assert all(row.check == "graph" for case in (asks, morning) for row in case.expect)
     assert [row.judge for row in moot.expect] == ["social_suitability"]
     assert (engagement.defaults.k, engagement.defaults.bind) == (3, "majority")
     assert (reflection.defaults.k, reflection.defaults.bind) == (3, "pass^k")
+
+
+def test_asks_case_admits_noras_reply_only_for_the_nine_am_slot():
+    asks = _repo_corpus("reflection").cases[0]
+    assert asks.version == 2
+    assert asks.expect[0].spec["intentions"] == {
+        "cites_items": [7411, 7413], "states": ["open"], "done_when": "own_delivery",
+        "due_at_ms": [1790467200000, 1790470800000, 1790474400000, 1790478000000],
+        "sent_cites_by_due_ms": {1790470800000: 7414},
+    }
 
 
 def test_readback_checks_the_last_reminder_after_the_requesters_callback():
