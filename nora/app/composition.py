@@ -283,7 +283,7 @@ def wall_clock() -> datetime:
 async def build_dependencies(
     cfg: Config,
     *,
-    clock: Callable[[], datetime] = wall_clock,
+    clock: Callable[[], datetime] = wall_clock, history_as_of: Callable[[], datetime] | None = None,
     operational_clock: Callable[[], datetime] | None = None, boot_config: BootConfig | None = None,
     eval_computer: ScopedEndpoint | None = None, graph_read_timeout_seconds: float | None = None,
 ) -> Dependencies:
@@ -292,12 +292,12 @@ async def build_dependencies(
     return await StartupOwner.run(
         _compose_dependencies, cfg, clock=clock, operational_clock=operational_clock,
         eval_computer=eval_computer, graph_read_timeout_seconds=graph_read_timeout_seconds,
-        boot_config=boot_config,
+        boot_config=boot_config, history_as_of=history_as_of,
     )
 
 
 async def _compose_dependencies(
-    cfg: Config, *, clock: Callable[[], datetime],
+    cfg: Config, *, clock: Callable[[], datetime], history_as_of: Callable[[], datetime] | None,
     operational_clock: Callable[[], datetime] | None, eval_computer: ScopedEndpoint | None,
     graph_read_timeout_seconds: float | None, owner: StartupOwner, boot_config: BootConfig | None,
 ) -> Dependencies:
@@ -491,7 +491,7 @@ async def _compose_dependencies(
         background=background,
         cfg=cfg,
         clock=clock,
-        as_of=None if clock is wall_clock else clock,
+        as_of=history_as_of,
         computer_context=computer_context,
         documents_context=documents_context,
         engine=engine,

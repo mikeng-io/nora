@@ -24,12 +24,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
+import sqlalchemy as sa
 from aiohttp import web
 from opentelemetry import trace
 
 from evals import backbone
 from nora.domain.standing import Standing
 from nora.infra.sql import create_sql_engine
+from nora.infra.sql.history import CAPTURE_SETTING
 from nora.infra.sql.notes import SqlNoteStore
 from nora.infra.sql.standing import SqlStandingStore
 from nora.platform.bridge.service import ActionReply, action_response
@@ -40,6 +42,7 @@ from nora.subject.eval_evidence import EvidenceError, RunEvidence, read_events
 from nora.subject.obtain import _DEFAULT_IDENTITY, default_policy
 from nora.subject.sandbox import eval_host_lock
 from nora.testing.signal_daemon import FakeSignalDaemon, signal_bridge_reads
+from tests.fixtures.receipt import received_when_sent
 
 #: One room, the shape `SubjectSpec`'s defaults give a test.
 ROOM = ("signal", "g1")
@@ -263,6 +266,12 @@ async def seed_source(
                     now_ms=before_ms + offset, anchor_date=note.anchor_date,
                     anchor_entity_ids=note.anchor_entity_ids,
                 )
+            # A seeded line was received when sent. The insert stamps today, past the instant
+            # a partial snapshot cuts at by receipt. Uncaptured, so a full restore's history
+            # holds one version per row, as before.
+            async with engine.begin() as conn:
+                await conn.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
+                await received_when_sent(conn)
         finally:
             await engine.dispose()
     embedded = await embed_graph_source(url)
