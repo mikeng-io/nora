@@ -263,11 +263,11 @@ async def test_the_judges_source_names_every_speaker_and_marks_hers(sandbox, sou
     one, because the judge is a third-party call."""
     seeded = await _seed(sandbox, source)
     assert seeded.transcript == (
-        '<m n="1" at="2025-07-08 Tue 18:30 (10m ago)" from="Miles" '
+        '<m n="1" at="2025-07-08 Tue 18:30" from="Miles" '
         'author_id="miles_novak">are we still on for friday</m>',
-        '<m n="2" at="2025-07-08 Tue 18:36 (4m ago)" from="Miles" '
+        '<m n="2" at="2025-07-08 Tue 18:36" from="Miles" '
         'author_id="unknown">i can\'t make it</m>',
-        '<m n="3" at="2025-07-08 Tue 18:40 (just now)" from="Nora" author_id="nora" '
+        '<m n="3" at="2025-07-08 Tue 18:40" from="Nora" author_id="nora" '
         'delivery="not delivered">want me to move it?</m>',
     )
     joined = "\n".join(seeded.transcript)
