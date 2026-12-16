@@ -6,7 +6,8 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 
-from evals.case import Anchor, Replay
+from evals.case import Anchor, Replay, Stimulus
+from evals.outcome import PASS
 from evals.replay_stimulus import read_replay
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql import create_sql_engine
@@ -131,3 +132,43 @@ async def test_replay_knows_when_the_source_mentioned_noras_own_account(
     recorded = await read_replay(pg_url, Anchor(*ROOM, CUT_MS), Replay(2),
                                  revocation_authority_url=pg_url)
     assert recorded.mentions_self is expected
+
+
+@pytest.mark.parametrize("own", [True, False], ids=["nora", "other"])
+async def test_called_replay_preserves_who_was_quoted(
+    clean_pg_url, pg_template, tmp_path, monkeypatch, own,
+):
+    from tests.integration.subject.eval_runner_support import (
+        GeneratedModel,
+        case,
+        check,
+        evidence_run,
+        runner,
+    )
+
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        async with engine.begin() as conn:
+            room = {"platform": ROOM[0], "conversation_id": ROOM[1], "conversation_type": "group"}
+            await conn.execute(sa.insert(MESSAGES).values(
+                **room, sender_id="recorded-author", sender_name="Author", ts=CUT_MS + 1,
+                body="Generated original.", is_nora=int(own), delivery_status="sent",
+            ))
+            request = await conn.scalar(sa.insert(MESSAGES).values(
+                **room, sender_id="+852111", sender_name="Miles", ts=CUT_MS + 60_000,
+                quoted_ts=CUT_MS + 1, body="Generated follow-up.",
+            ).returning(MESSAGES.c.id))
+    finally:
+        await engine.dispose()
+
+    model = GeneratedModel()
+    replay = case((Stimulus("ask", message=Replay(request)),), (
+        check("ask", "outcome", **{"is": "delivered" if own else "silent:no_trigger"}),
+    ))
+    with evidence_run(tmp_path):
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path, overrides={
+            "engagement.trigger.enabled": False,
+        }).run(replay)
+    assert trial.verdict == PASS, trial.error or trial.checks
+    assert bool(model.requests) is own

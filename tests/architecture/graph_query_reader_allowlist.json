@@ -268,7 +268,9 @@
   {
     "module": "evals.replay_stimulus",
     "symbol": "_quote_author",
-    "fingerprint": "ba677422012adbc6e84f",
+    "fingerprint": "030811bf845904517f69",
+    "replaces": "ba677422012adbc6e84f",
+    "replacement_reason": "Read is_nora with the same unique, revocation-checked quote author to bind replies to the trial account.",
     "count": 1,
     "guard": "guarded",
     "reachable_from": null,
