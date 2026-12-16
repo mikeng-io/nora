@@ -120,7 +120,6 @@ class WakeToolSurface:
             if context is not None and context.ceiling is not None:
                 return context.ceiling
             return max(now, self._clock())
-
         deps = SimpleNamespace(
             graph_retrieval=self._graph, metrics=self._metrics, room=room, pass_scope=scope,
             bound_conversation_id=reading.conversation_id, now_fn=read_now,
@@ -210,9 +209,8 @@ class WakeToolSurface:
             resolved = [resolve_operation_handles(raw) for raw in operations]
             if not stage(self._parse_graph(resolved, context), shown):
                 _record(self._metrics, "graph_propose", "refused")
-                return {
-                    "status": "refused", "note": "Use due targets and evidence shown in this pass.",
-                }
+                return {"status": "refused",
+                        "note": "Use due targets and evidence shown in this pass."}
             _record(self._metrics, "graph_propose", "ok")
             return {"status": "ok", "note": "Proposals staged for admission after the review ends."}
 
