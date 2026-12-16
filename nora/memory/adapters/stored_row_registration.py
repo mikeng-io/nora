@@ -253,7 +253,9 @@ class SqlStoredRows:
         async with self._engine.begin() as conn:
             await self._scope.register_pointers_in(conn)
 
-    async def register_table(self, name: str, *, batch_size: int) -> TableRegistration:
+    async def register_table(
+        self, name: str, *, batch_size: int, skip_locked: bool = False,
+    ) -> TableRegistration:
         if name not in BACKFILL_ITEM_SOURCES and name not in BACKFILL_AGGREGATE_FAMILIES:
             raise ValueError(f"not a stored-row registration source: {name}")
         table = METADATA.tables[name]
@@ -264,6 +266,8 @@ class SqlStoredRows:
             .order_by(*(table.c[name] for name in keys)).limit(batch_size)
             .with_for_update()
         )
+        if skip_locked:  # parallel workers: a page another worker holds is left to the sweep
+            stmt = stmt.with_for_update(skip_locked=True)
         if "id" in table.c:
             stmt = stmt.where(visible_unregistered_row(table))
         if name in {"message_edit", "message_reaction", "message_delete"}:
