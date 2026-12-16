@@ -105,8 +105,9 @@ class GraphPresentationBlocks:
             sections = [(part, rows) for part, rows in entry.parts
                         if rows and entry.status != "unavailable"]
             shown.extend(row.graph_id for _, rows in sections for row in rows)
+            # A subject with no graph node yet is still named by its pointer, never left bare.
             handle = (graph_handles({subject.graph_id})[subject.graph_id]
-                      if subject.graph_id else None)
+                      if subject.graph_id else subject.pointer_ref)
             elements.append(render_group(
                 "profile",
                 (("of", handle), ("kind", _subject_kind(subject.graph_id)), ("name", entry.name)),
