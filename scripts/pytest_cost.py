@@ -8,12 +8,15 @@ import json
 import os
 import subprocess
 import sys
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+RUN_ID_ENV = "_NORA_PYTEST_COST_RUN_ID"
+_RUN_ID = pytest.StashKey[str]()
 _COST = pytest.StashKey[dict[str, Any]]()
 _FIXTURES = frozenset({
     "_pg_container", "pg_template", "pg_module_url", "pg_url", "clean_pg_url",
@@ -32,8 +35,11 @@ def cost(config: pytest.Config) -> dict[str, Any]:
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
-    if not session.config.option.collectonly:
-        cost(session.config)  # controller timestamp precedes worker startup/aggregation
+    config = session.config
+    run_id = os.environ.pop(RUN_ID_ENV, None)
+    if not config.option.collectonly:
+        config.stash[_RUN_ID] = run_id or uuid.uuid4().hex
+        cost(config)  # controller timestamp precedes worker startup/aggregation
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -114,7 +120,14 @@ def pytest_testnodedown(node, error) -> None:
     local["selected_nodes"] = sorted(set(local["selected_nodes"]) | set(remote["selected_nodes"]))
 
 
-def finish(config: pytest.Config, exitstatus: int, generation: str) -> Path | None:
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    config = session.config
+    run_id = config.stash.get(_RUN_ID, None)
+    if run_id is not None:
+        finish(config, exitstatus, run_id)
+
+
+def finish(config: pytest.Config, exitstatus: int, run_id: str) -> Path | None:
     if config.option.collectonly:
         return None
     value = cost(config)
@@ -135,7 +148,7 @@ def finish(config: pytest.Config, exitstatus: int, generation: str) -> Path | No
     outcomes = value.pop("outcomes")
     value["outcome_counts"] = {name: list(outcomes.values()).count(name)
                                for name in sorted(set(outcomes.values()))}
-    path = git_dir / f"nora-test-cost-{generation}.json"
+    path = git_dir / f"nora-test-cost-{run_id}.json"
     document = json.loads(path.read_text()) if path.exists() else {
         "scope": "PG pre-teardown counters include startup; VM includes other daemon activity",
         "fixture_scope": "Named shared fixtures only; custom database owners are not clone counts",
@@ -182,7 +195,7 @@ def vm_snapshot() -> dict[str, Any]:
         return {"status": "unavailable", "reason": type(exc).__name__}
 
 
-def attach_vm(repo: Path, generation: str, before: dict[str, Any], *, exclusive: bool) -> None:
+def attach_vm(repo: Path, run_id: str, before: dict[str, Any]) -> None:
     after = vm_snapshot()
     resolved = subprocess.run(
         ["git", "rev-parse", "--absolute-git-dir"],  # noqa: S607
@@ -191,7 +204,7 @@ def attach_vm(repo: Path, generation: str, before: dict[str, Any], *, exclusive:
     if resolved.returncode:
         return
     git_dir = Path(resolved.stdout.strip())
-    path = git_dir / f"nora-test-cost-{generation}.json"
+    path = git_dir / f"nora-test-cost-{run_id}.json"
     if not path.exists():
         return  # No completed pytest phase; no measured cost receipt.
     document = json.loads(path.read_text())
@@ -212,6 +225,4 @@ def attach_vm(repo: Path, generation: str, before: dict[str, Any], *, exclusive:
         raise RuntimeError("NORA_TEST_MAX_VM_WRITE_BYTES must be a nonnegative integer") from exc
     if result["bytes"] > limit:
         message = f"Docker VM wrote {result['bytes']} bytes, above the {limit}-byte test limit"
-        if exclusive and sys.platform == "darwin":
-            raise RuntimeError(message)
         print(f"warning: {message}", file=sys.stderr, flush=True)

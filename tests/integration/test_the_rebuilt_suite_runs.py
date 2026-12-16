@@ -23,13 +23,11 @@ from tests.sandbox_fixtures import embed_graph_source, offline_drive, seed_sourc
 _NO_PROVIDER = {"llm.base_url": "http://127.0.0.1:9/v1"}
 
 
-def test_route_traces_stay_out_of_the_next_subject(monkeypatch, pytestconfig, capfd):
+def test_route_traces_stay_out_of_the_next_subject(monkeypatch, capfd):
     from scripts import pytest_gate
 
     tests = Path(__file__).resolve().parents[1]
     manifest = tests / "fixtures" / "trace_export_isolation.replay"
-    _, generation = pytestconfig.stash[pytest_gate._LEASE]
-    monkeypatch.setenv("_NORA_PYTEST_GENERATION", generation)
     # A full batch wakes the SDK worker when the route queues its first span.
     monkeypatch.setenv("OTEL_BSP_MAX_EXPORT_BATCH_SIZE", "1")
     monkeypatch.chdir(tests.parent)

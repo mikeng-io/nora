@@ -135,7 +135,6 @@ error.
 uv run python -m scripts.pytest_gate <file-or-node>    # the test you wrote
 ```
 
-Read the exit code, not the tail. A refused test host is unavailable, not a
-pass.
+Read the exit code, not the tail.
 
 Check that the named tests ran and passed. Follow the [workflow](../../../docs/engineering/orchestration.md) for CI.

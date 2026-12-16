@@ -13,19 +13,13 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from scripts import affected_tests
-from scripts.pytest_gate import (
-    _GENERATION_ENV,
-    LOCK_PATH,
-    PROJECT_ROOT,
-    _run,
-    host_lease,
-    partition,
-)
+from scripts.pytest_gate import PROJECT_ROOT, _run
 
 MAX_INPUT_ENTRIES = 4096
 MAX_INPUT_BYTES = 64 * 1024 * 1024
@@ -258,7 +252,7 @@ def context(repo: Path) -> str:
             }
             for c in containers
         ]
-    env = {k: v for k, v in os.environ.items() if k != _GENERATION_ENV}
+    env = dict(os.environ)
     return digest(
         {
             "python": [sys.executable, sys.version],
@@ -285,20 +279,17 @@ def fingerprint(repo: Path) -> dict | None:
         return None  # A context that cannot be verified is never a cache hit.
 
 
-def _scope(repo: Path, full: bool) -> tuple[bool, bool, bool]:
+def _scope(repo: Path, full: bool) -> tuple[bool, bool]:
     docs_only = False
-    exclusive = full
     try:
         changed = affected_tests.git_changed_paths(repo, "origin/master", include_worktree=True)
         docs_only = bool(changed) and all(affected_tests._is_doc_or_data(p, repo) for p in changed)
-        if not exclusive:
-            selected = affected_tests.select(changed, repo)
-            exclusive = not isinstance(selected, list) or (
-                bool(selected) and bool(partition(selected, project=repo)[1])
-            )
+        if not full:
+            # A selector error falls back to the whole suite and must validate afresh.
+            affected_tests.select(changed, repo)
     except Exception:  # noqa: BLE001 - make falls back to the whole suite on selection errors
-        return docs_only, True, True
-    return docs_only, exclusive, False
+        return docs_only, True
+    return docs_only, False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -313,95 +304,90 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--reuse-only cannot request fresh execution")
     repo = PROJECT_ROOT
     receipt = None
-    docs_only, exclusive, selection_failed = _scope(repo, args.full)
+    docs_only, selection_failed = _scope(repo, args.full)
     try:
-        with host_lease(
-            LOCK_PATH, os.environ.pop(_GENERATION_ENV, None), exclusive=exclusive,
-        ) as generation:
-            git_dir = Path(command("git", "rev-parse", "--absolute-git-dir", repo=repo))
-            receipt = git_dir / "nora-gate-receipt.json"
-            # Hosted CI always validates afresh. Local receipts are cooperative, not attestations.
-            key = (
-                None
-                if (
-                    args.full
-                    or selection_failed
-                    or os.environ.get("CI")
-                    or os.environ.get("MAKEOVERRIDES")
-                    or os.environ.get("PYTHONPATH")
-                )
-                else fingerprint(repo)
-            )
-            run = ["make", "--no-print-directory", "--directory", str(repo)]
-            run += (
-                ["_full-gate"]
-                if args.full
-                else ["test-affected", "BASE=origin/master", "INCLUDE_WORKTREE=--include-worktree"]
-                if docs_only
-                else ["_gate"]
-            )
-            try:
-                saved = json.loads(receipt.read_text())
-                completed = datetime.fromisoformat(saved["completed_at"])
-                if completed.tzinfo is None or completed > datetime.now(UTC):
-                    raise ValueError("Invalid receipt completion")
-            except (OSError, ValueError, TypeError, KeyError):
-                saved = {}
+        git_dir = Path(command("git", "rev-parse", "--absolute-git-dir", repo=repo))
+        receipt = git_dir / "nora-gate-receipt.json"
+        # Hosted CI always validates afresh. Local receipts are cooperative, not attestations.
+        key = (
+            None
             if (
-                not args.fresh
-                and not args.full
-                and key is not None
-                and isinstance(saved, dict)
-                and type(saved.get("rc")) is int
-                and set(saved) == {"key", "rc", "command", "completed_at"}
-                and saved["key"] == key
-                and saved["rc"] == 0
-                and saved["command"] == run
-                and isinstance(saved["completed_at"], str)
-            ):
-                print(
-                    "gate receipt: REUSED successful identical candidate/context; no checks rerun",
-                    flush=True,
-                )
-                return 0
-            if args.reuse_only:
-                print("gate receipt: MISS; no checks run (--reuse-only)", flush=True)
-                return 2
-            # Invalidate BEFORE execution: a later failure/interrupt cannot leave an old green hit.
-            receipt.unlink(missing_ok=True)
+                args.full
+                or selection_failed
+                or os.environ.get("CI")
+                or os.environ.get("MAKEOVERRIDES")
+                or os.environ.get("PYTHONPATH")
+            )
+            else fingerprint(repo)
+        )
+        run = ["make", "--no-print-directory", "--directory", str(repo)]
+        run += (
+            ["_full-gate"]
+            if args.full
+            else ["test-affected", "BASE=origin/master", "INCLUDE_WORKTREE=--include-worktree"]
+            if docs_only
+            else ["_gate"]
+        )
+        try:
+            saved = json.loads(receipt.read_text())
+            completed = datetime.fromisoformat(saved["completed_at"])
+            if completed.tzinfo is None or completed > datetime.now(UTC):
+                raise ValueError("Invalid receipt completion")
+        except (OSError, ValueError, TypeError, KeyError):
+            saved = {}
+        if (
+            not args.fresh
+            and not args.full
+            and key is not None
+            and isinstance(saved, dict)
+            and type(saved.get("rc")) is int
+            and set(saved) == {"key", "rc", "command", "completed_at"}
+            and saved["key"] == key
+            and saved["rc"] == 0
+            and saved["command"] == run
+            and isinstance(saved["completed_at"], str)
+        ):
             print(
-                "gate receipt: MISS; "
-                + (
-                    "full serial gate"
-                    if args.full
-                    else "document readers"
-                    if docs_only
-                    else "static + affected tests"
-                ),
+                "gate receipt: REUSED successful identical candidate/context; no checks rerun",
                 flush=True,
             )
-            # Keep ownership across make, both pytest phases and receipt publication.
-            env = {**os.environ, _GENERATION_ENV: generation}
-            rc = _run(run, env, group=True)
-            if rc == 0 and key is not None and fingerprint(repo) == key:
-                temporary = receipt.with_suffix(f".{generation}.tmp")
-                fd = os.open(
-                    temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600
+            return 0
+        if args.reuse_only:
+            print("gate receipt: MISS; no checks run (--reuse-only)", flush=True)
+            return 2
+        # Invalidate BEFORE execution: a later failure/interrupt cannot leave an old green hit.
+        receipt.unlink(missing_ok=True)
+        print(
+            "gate receipt: MISS; "
+            + (
+                "full serial gate"
+                if args.full
+                else "document readers"
+                if docs_only
+                else "static + affected tests"
+            ),
+            flush=True,
+        )
+        rc = _run(run, dict(os.environ), group=True)
+        if rc == 0 and key is not None and fingerprint(repo) == key:
+            temporary = receipt.with_suffix(f".{uuid.uuid4().hex}.tmp")
+            fd = os.open(
+                temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600
+            )
+            with os.fdopen(fd, "w") as stream:
+                json.dump(
+                    {
+                        "key": key,
+                        "rc": 0,
+                        "command": run,
+                        "completed_at": datetime.now(UTC).isoformat(),
+                    },
+                    stream,
+                    sort_keys=True,
                 )
-                with os.fdopen(fd, "w") as stream:
-                    json.dump(
-                        {
-                            "key": key,
-                            "rc": 0,
-                            "command": run,
-                            "completed_at": datetime.now(UTC).isoformat(),
-                        },
-                        stream,
-                        sort_keys=True,
-                    )
-                temporary.replace(receipt)
-                print("gate receipt: STORED successful unchanged candidate/context", flush=True)
-            return rc if rc >= 0 else 128 - rc
+            temporary.replace(receipt)
+            print("gate receipt: STORED successful unchanged candidate/context", flush=True)
+        return rc if rc >= 0 else 128 - rc
     except KeyboardInterrupt:
         if receipt is not None:
             receipt.unlink(missing_ok=True)
