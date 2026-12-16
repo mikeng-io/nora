@@ -2322,8 +2322,10 @@ CREATE INDEX idx_presence_derived_places_subject_kind ON public.presence_derived
 CREATE INDEX idx_presence_member_state_at ON public.presence_member_state USING btree (circle_id, person_id, at_ms);
 CREATE INDEX idx_presence_member_ts ON public.presence_fixes USING btree (circle_id, person_id, ts DESC);
 CREATE INDEX idx_presence_stays_build_subject ON public.presence_stays USING btree (build_id, subject_id, started_ts);
+CREATE INDEX idx_presence_stays_place ON public.presence_stays USING btree (place_id);
 CREATE INDEX idx_presence_stays_subject_ts ON public.presence_stays USING btree (subject_id, started_ts DESC);
 CREATE INDEX idx_presence_trips_build_subject ON public.presence_trips USING btree (build_id, subject_id, started_ts);
+CREATE INDEX idx_presence_trips_corridor ON public.presence_trips USING btree (corridor_id);
 CREATE INDEX idx_presence_trips_subject_started ON public.presence_trips USING btree (subject_id, started_ts DESC);
 CREATE INDEX idx_profile_dispute_key ON public.profile_dispute USING btree (profile_key, written_at);
 CREATE INDEX idx_profile_line_key ON public.profile_line USING btree (profile_key, written_at);

@@ -253,7 +253,9 @@ class SqlStoredRows:
         async with self._engine.begin() as conn:
             await self._scope.register_pointers_in(conn)
 
-    async def register_table(self, name: str, *, batch_size: int) -> TableRegistration:
+    async def register_table(
+        self, name: str, *, batch_size: int, skip_locked: bool = False,
+    ) -> TableRegistration:
         if name not in BACKFILL_ITEM_SOURCES and name not in BACKFILL_AGGREGATE_FAMILIES:
             raise ValueError(f"not a stored-row registration source: {name}")
         table = METADATA.tables[name]
@@ -262,7 +264,7 @@ class SqlStoredRows:
         stmt = (
             sa.select(table).where(table.c.graph_id.is_(None))
             .order_by(*(table.c[name] for name in keys)).limit(batch_size)
-            .with_for_update()
+            .with_for_update(skip_locked=skip_locked)
         )
         if "id" in table.c:
             stmt = stmt.where(visible_unregistered_row(table))
