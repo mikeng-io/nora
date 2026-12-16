@@ -195,7 +195,8 @@ async def settled_event(
 class JourneyDriver:
     """Owns `App.run` and the journey's SQL-visible completion signals."""
 
-    def __init__(self, subject: Any) -> None:
+    def __init__(self, subject: Any, *, driven: bool = False) -> None:
+        """`driven`: the caller schedules every wake and observe tick itself (`run_window`)."""
         from nora.__main__ import App
 
         self.subject = subject
@@ -203,7 +204,7 @@ class JourneyDriver:
         if runtime is None:
             raise EvidenceError("the subject composed no bridge runtime")
         self.runtime = runtime
-        self.app = App(cfg=subject.cfg, deps=subject.deps)
+        self.app = App(cfg=subject.cfg, deps=subject.deps, driven=driven)
         self.engine = create_sql_engine(subject.database_url)
         bind_sql_clock(self.engine, subject.deps.clock)
         self.task: asyncio.Task | None = None

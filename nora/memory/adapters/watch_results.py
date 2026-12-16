@@ -40,7 +40,9 @@ class SqlWatchResults:
         self._kinds = tuple(kinds)
 
     @asynccontextmanager
-    async def next(self, after: WatchKey | None) -> AsyncIterator[WatchAttempt | None]:
+    async def next(
+        self, after: WatchKey | None, unit: str | None = None,
+    ) -> AsyncIterator[WatchAttempt | None]:
         e, i, target = EDGE.c, INTENTION.c, ENTITY.c
         order = (e.unit, e.id)
         stmt = (
@@ -51,6 +53,7 @@ class SqlWatchResults:
                 )
             )
             .where(
+                *((e.unit == unit,) if unit is not None else ()),
                 e.type == "watches",
                 e.state == "live",
                 i.state == "open",

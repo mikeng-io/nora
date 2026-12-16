@@ -42,6 +42,7 @@ from nora.subject import sandbox_as_of
 from nora.subject.evidence import EvidenceUnavailableError, evidence_at
 from nora.testing import FakeBlobStore
 from tests.fakes import SinkSender
+from tests.fixtures.receipt import received_when_sent
 from tests.infra.test_item_registration import _FixedRevisions
 from tests.test_media_fetch import RED_PNG, CountingVision
 from tests.unit import test_transcript_before as transcript
@@ -64,10 +65,13 @@ def _registration(persons):
 
 async def _append(store, offset, text, attachments, *, room="g1"):
     body = " ".join([text, *(f"[image {blob.handle}]" for blob in attachments)])
-    return await store.append(person_id="miles", message=NormalizedMessage(
+    row = await store.append(person_id="miles", message=NormalizedMessage(
         "signal", room, "group", "+852111", "Miles", transcript._at(24, 18, offset),
         body, {}, media_blobs=attachments,
     ))
+    async with store._engine.begin() as conn:  # the tools read as of their fixed clock
+        await received_when_sent(conn)
+    return row
 
 
 def _tools(persons, audit, index, blobs, vision, room_id):

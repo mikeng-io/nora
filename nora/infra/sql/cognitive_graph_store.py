@@ -496,7 +496,7 @@ class SqlCognitiveGraph:
     async def end_intention_in(
         self, conn: AsyncConnection, intention: RowData, ending: str, *,
         witness_id: str, witness_at: datetime, witness_scope: Mapping[str, Any],
-        witness_source: str,
+        witness_source: str, pass_id: str | None = None,
     ) -> None:
         origin = witness_scope.get("origin_room") or witness_scope.get("conversation_id")
         platform = witness_scope.get("platform")
@@ -536,6 +536,8 @@ class SqlCognitiveGraph:
             "id": f"edge:{uuid4().hex}", "unit": unit, "kind": "edge",
             "src_id": intention_id, "dst_id": witness_id, "type": "closed_by",
             "basis": "computed", "state": "live", "writer": "ConditionMatcher",
+            # The closing pass, in the update's transaction: what it wrote is attributable.
+            "pass": pass_id,
             "origin_room": intention["origin_room"], "occurred_at": witness_at,
             "asserted_at": ended, "identities": intention["identities"],
             **limits,
