@@ -146,6 +146,7 @@ order of the commands and the check after each; a new skill adds both at once.
 | reading a trace, a metric, a row or a log as evidence | `nora-readback` |
 | investigating a failure to its root cause, or an architecture verdict | `nora-diagnose` |
 | checking model behavior on real data or comparing authorized eval runs | `nora-eval` |
+| investigating why an eval case failed, across its trials | `nora-eval-investigate` |
 | writing or changing a test under `tests/` | `nora-test` |
 | proving a fix is guarded (revert, watch a named test go red, restore) | `nora-prove-fix` |
 | adding a module, or moving or splitting code | `nora-structure` |
