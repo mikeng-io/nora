@@ -1,6 +1,6 @@
 """Engineering policy/interchange shapes, not proof of a live dispatcher or run.
 
-Exercise the actual documented examples; vocabularies come from the schema,
+Exercise the sample task and run records; vocabularies come from the schema,
 capability/evidence definitions from the root policy. Invalid cases describe
 the ownership/state mistakes this contract must detect.
 """
@@ -8,7 +8,6 @@ the ownership/state mistakes this contract must detect.
 from __future__ import annotations
 
 import json
-import re
 from copy import deepcopy
 from pathlib import Path
 
@@ -17,15 +16,10 @@ import yaml
 from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).resolve().parents[2]
-DOCUMENT = (ROOT / "ORCHESTRATION.md").read_text(encoding="utf-8")
 SCHEMA = json.loads((ROOT / ".agents/orchestration.schema.json").read_text(encoding="utf-8"))
 VALIDATOR = Draft202012Validator(SCHEMA)
-FRONTMATTER = re.match(r"\A---\n(.*?)\n---\n", DOCUMENT, re.DOTALL)
-assert FRONTMATTER, "ORCHESTRATION.md needs policy YAML frontmatter"
-POLICY = yaml.safe_load(FRONTMATTER.group(1))
-EXAMPLE_BLOCK = re.search(r"```yaml\n(.*?)\n```", DOCUMENT, re.DOTALL)
-assert EXAMPLE_BLOCK, "ORCHESTRATION.md needs synthetic interchange examples"
-EXAMPLES = yaml.safe_load(EXAMPLE_BLOCK.group(1))
+POLICY = yaml.safe_load((ROOT / ".agents/orchestration.policy.yaml").read_text(encoding="utf-8"))
+EXAMPLES = yaml.safe_load((ROOT / "tests/fixtures/orchestration.yaml").read_text(encoding="utf-8"))
 
 
 def test_schema_and_canonical_policy() -> None:
@@ -38,7 +32,7 @@ def test_schema_and_canonical_policy() -> None:
         assert [tier["id"] for tier in POLICY[catalogue]] == SCHEMA["$defs"][vocabulary]["enum"]
 
 
-def test_documented_examples_are_valid_and_cover_every_state() -> None:
+def test_examples_are_valid_and_cover_every_state() -> None:
     """Positive control: actual examples exist, including a resolved worker."""
     assert EXAMPLES
     for record in EXAMPLES.values():

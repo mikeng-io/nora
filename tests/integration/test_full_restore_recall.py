@@ -32,6 +32,7 @@ from evals.recall import recall_facts
 from nora.domain.media_join import HANDLE_CHARS
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.notes import SqlNoteStore
+from nora.infra.sql.schema import ROLLUP_OUTING
 from nora.subject import (
     Knowledge,
     Message,
@@ -41,6 +42,7 @@ from nora.subject import (
     sandbox_as_of,
 )
 from nora.subject.evidence import EvidenceUnavailableError
+from tests.infra.rollup_fixtures import insert_rollup_row
 from tests.sandbox_fixtures import ROOM, offline_subject, seed_source
 
 MINUTE = 60_000
@@ -115,13 +117,12 @@ async def _seed(
         ), {"t": seeded_until})).scalar_one()
 
         async def outing(unit: str, start: int) -> int:
-            return int((await conn.execute(sa.text(
-                "INSERT INTO rollup_outing (build_id, unit, lineage, valid_from_ms, "
-                "valid_to_ms, as_of_ms, persons, lat, lng, place_label) VALUES "
-                "(:b, :u, '[]'::jsonb, :f, :t, :t, ARRAY['miles_novak', 'not_in_roster'], "
-                ":lat, 114.15, :p) RETURNING id"
-            ), {"b": build, "u": unit, "f": start, "t": start + 60 * MINUTE,
-                "lat": LAT, "p": PLACE})).scalar_one())
+            end = start + 60 * MINUTE
+            return await insert_rollup_row(
+                conn, ROLLUP_OUTING, build_id=build, unit=unit, build_lineage=[],
+                valid_from_ms=start, valid_to_ms=end, as_of_ms=end, lat=LAT, lng=114.15,
+                persons=["miles_novak", "not_in_roster"], place_label=PLACE,
+            )
 
         inside = await outing("nora", seeded_until - 2 * DAY)
         outside = await outing("nora", seeded_until - 10 * DAY)
@@ -167,10 +168,20 @@ async def test_a_full_restore_hands_the_drive_an_identity_map_and_the_evidence_a
 
     at = datetime.fromtimestamp(at_ms / 1000, tz=UTC)
     async with (
-        sandbox_as_of(clean_pg_url, at, template=pg_template) as (url, _report),
+        sandbox_as_of(
+            clean_pg_url,
+            at,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report),
         offline_subject(_spec(url, tmp_path, at_ms)) as subject,
     ):
-        seeded = await restored_room(subject, source_url=clean_pg_url, before_ms=at_ms)
+        seeded = await restored_room(
+            subject,
+            revocation_authority_url=clean_pg_url,
+            source_url=clean_pg_url,
+            before_ms=at_ms,
+        )
         assert seeded.now_ms == at_ms
         assert seeded.rows == {i: i for i in seed["ids"]}, "ids are copied verbatim"
         assert late not in seeded.rows
@@ -235,7 +246,12 @@ async def test_a_full_restore_hands_the_drive_an_identity_map_and_the_evidence_a
         finally:
             await sandbox.dispose()
         with pytest.raises(ValueError, match="identity"):
-            await restored_room(subject, source_url=clean_pg_url, before_ms=at_ms)
+            await restored_room(
+                subject,
+                revocation_authority_url=clean_pg_url,
+                source_url=clean_pg_url,
+                before_ms=at_ms,
+            )
 
 
 @pytest.mark.asyncio
@@ -246,15 +262,32 @@ async def test_a_full_restore_refuses_a_room_that_held_nothing_and_a_clock_off_t
     seed = await _seed(clean_pg_url, pg_template, engine, tmp_path)
     at_ms = seed["at_ms"]
     at = datetime.fromtimestamp(at_ms / 1000, tz=UTC)
-    async with sandbox_as_of(clean_pg_url, at, template=pg_template) as (url, _report):
+    async with sandbox_as_of(
+        clean_pg_url,
+        at,
+        revocation_authority_url=clean_pg_url,
+        template=pg_template,
+    ) as (url, _report):
         async with offline_subject(_spec(url, tmp_path, at_ms, room=("signal", "g2"))) as empty:
             with pytest.raises(ValueError, match="held no row"):
-                await restored_room(empty, source_url=clean_pg_url, before_ms=at_ms)
+                await restored_room(
+                    empty,
+                    revocation_authority_url=clean_pg_url,
+                    source_url=clean_pg_url,
+                    before_ms=at_ms,
+                )
         async with offline_subject(_spec(url, tmp_path, at_ms)) as subject:
             with pytest.raises(ValueError, match="clock"):
-                await restored_room(subject, source_url=clean_pg_url, before_ms=at_ms - 1)
+                await restored_room(
+                    subject,
+                    revocation_authority_url=clean_pg_url,
+                    source_url=clean_pg_url,
+                    before_ms=at_ms - 1,
+                )
             with pytest.raises(ValueError, match="own database"):
-                await restored_room(subject, source_url=url, before_ms=at_ms)
+                await restored_room(
+                    subject, revocation_authority_url=url, source_url=url, before_ms=at_ms
+                )
 
 
 def _uuid(head: str, tail: int) -> str:
@@ -306,11 +339,13 @@ async def _refusal_extras(conn: Any, seed: dict[str, Any]) -> dict[str, Any]:
         "INSERT INTO rollup_build (code_version, params_sha256, status, through_ms) "
         "VALUES ('t', 'old', 'superseded', :t) RETURNING id"
     ), {"t": until - DAY})).scalar_one()
-    stale = int((await conn.execute(sa.text(
-        "INSERT INTO rollup_outing (build_id, unit, lineage, valid_from_ms, valid_to_ms, "
-        "as_of_ms, persons, lat, lng, place_label) VALUES (:b, 'nora', '[]'::jsonb, :f, :t, "
-        ":t, ARRAY['miles_novak'], 22.1, 114.1, 'somewhere') RETURNING id"
-    ), {"b": old_build, "f": until - 3 * DAY, "t": until - 3 * DAY + 60 * MINUTE})).scalar_one())
+    start = until - 3 * DAY
+    end = start + 60 * MINUTE
+    stale = await insert_rollup_row(
+        conn, ROLLUP_OUTING, build_id=old_build, unit="nora", build_lineage=[],
+        valid_from_ms=start, valid_to_ms=end, as_of_ms=end, persons=["miles_novak"],
+        lat=22.1, lng=114.1, place_label="somewhere",
+    )
     return {
         "other_room": other_room, "events": events, "secret": secret, "stale": stale,
     }
@@ -332,7 +367,12 @@ async def test_every_scope_and_screen_on_the_evidence_holds(
     events = seed["events"]
     at = datetime.fromtimestamp(at_ms / 1000, tz=UTC)
     async with (
-        sandbox_as_of(clean_pg_url, at, template=pg_template) as (url, _report),
+        sandbox_as_of(
+            clean_pg_url,
+            at,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report),
         offline_subject(_spec(url, tmp_path, at_ms)) as subject,
     ):
         async def facts(evidence: dict[str, Any]) -> str:
@@ -359,8 +399,8 @@ async def test_every_scope_and_screen_on_the_evidence_holds(
 
         for evidence, why in (
             ({"messages": [seed["other_room"]]}, "own room"),
-            ({"events": [events["outside"][:8]]}, "neither in the case's room"),
-            ({"events": ["e4e4e4e4"]}, "2 events rows"),
+            ({"events": [events["outside"][:8]]}, "no unique held events record"),
+            ({"events": ["e4e4e4e4"]}, "no unique held events record"),
             ({"rollup_outings": [seed["stale"]]}, "build"),
         ):
             with pytest.raises(EvidenceUnavailableError, match=why):
@@ -385,7 +425,12 @@ async def test_a_rollup_with_two_current_builds_answers_no_outing(
     at_ms = seed["at_ms"]
     at = datetime.fromtimestamp(at_ms / 1000, tz=UTC)
     async with (
-        sandbox_as_of(clean_pg_url, at, template=pg_template) as (url, _report),
+        sandbox_as_of(
+            clean_pg_url,
+            at,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report),
         offline_subject(_spec(url, tmp_path, at_ms)) as subject,
     ):
         for evidence in ({"rollup_window_days": 7}, {"rollup_outings": [seed["inside"]]}):

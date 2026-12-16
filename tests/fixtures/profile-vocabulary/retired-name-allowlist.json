@@ -7,56 +7,6 @@
    "persona": 22
   }
  },
- "GLOSSARY.md": {
-  "reason": "Retired-term note and historical decision references.",
-  "matches": {
-   "Persona": 2,
-   "persona": 3
-  }
- },
- "design/09-decision-index.md": {
-  "reason": "Historical design provenance; only the requested standing-ledger call sites change.",
-  "matches": {
-   "Persona": 15,
-   "PersonaStore": 1,
-   "SqlPersonaStore": 3,
-   "_persona": 1,
-   "_persona_settled_at": 1,
-   "nora_persona_reload_failures_total": 1,
-   "persona": 8,
-   "persona_dispute": 1,
-   "persona_leak": 1,
-   "persona_line": 2,
-   "persona_no_change": 1,
-   "persona_sha256": 1,
-   "persona_span": 1,
-   "persona_write": 3
-  }
- },
- "design/13-trace-content-and-redaction.md": {
-  "reason": "Historical design provenance; only the requested standing-ledger call sites change.",
-  "matches": {
-   "PERSONA": 2
-  }
- },
- "design/17-prompt-substrate.md": {
-  "reason": "Historical design provenance; only the requested standing-ledger call sites change.",
-  "matches": {
-   "Persona": 3,
-   "PersonaSection": 1,
-   "PersonaStore": 1,
-   "nora_persona": 2,
-   "persona": 14,
-   "persona_sha256": 1,
-   "persona_store": 1
-  }
- },
- "design/computer-unit-scope/00-contract.md": {
-  "reason": "Historical design provenance; only the requested standing-ledger call sites change.",
-  "matches": {
-   "Persona": 1
-  }
- },
  "docs/adr/0026-the-character-tier-names-its-entry-parts-profile-traits-hypotheses.md": {
   "reason": "Historical decision text, including superseded ADR 0026 and the ADR 0029 rename contract.",
   "matches": {
@@ -76,162 +26,11 @@
    "persona": 4
   }
  },
- "nora/config.py": {
-  "reason": "Explicit startup rejection names the retired section and its replacement.",
-  "matches": {
-   "persona": 1
-  }
- },
- "nora/doctrine/classification.yaml": {
-  "reason": "Generic English persona in immutable doctrine classification, not the typed tier.",
-  "matches": {
-   "persona": 1
-  }
- },
  "nora/infra/sql/history.py": {
   "reason": "Historical applied migration revision ids remain resolvable.",
   "matches": {
    "_persona": 2,
    "_persona_dispute": 1
-  }
- },
- "nora/infra/sql/migrations/versions/0117_persona.py": {
-  "reason": "Applied schema history or the reversible rename translating predecessor names.",
-  "matches": {
-   "<path> nora/infra/sql/migrations/versions/0117_persona.py": 1,
-   "Persona": 1,
-   "_persona": 2,
-   "ck_persona_entity_kind": 1,
-   "ck_persona_has_a_key": 1,
-   "ck_persona_has_a_unit": 1,
-   "ck_persona_line_abduced_explains": 1,
-   "ck_persona_line_cites": 1,
-   "ck_persona_line_deduced_premises": 1,
-   "ck_persona_line_draws_on": 1,
-   "ck_persona_line_has_a_unit": 1,
-   "ck_persona_line_kind_part": 1,
-   "ck_persona_line_mode_part": 1,
-   "ck_persona_line_names_its_writer": 1,
-   "ck_persona_line_not_self": 1,
-   "ck_persona_line_part": 1,
-   "ck_persona_line_prediction": 1,
-   "ck_persona_line_state": 1,
-   "ck_persona_line_support_count": 1,
-   "ck_persona_line_text": 1,
-   "ck_persona_line_told_by": 1,
-   "ck_persona_line_verdict": 1,
-   "ck_persona_line_verdict_by": 1,
-   "ck_persona_line_verdict_part": 1,
-   "ck_persona_revision": 1,
-   "idx_persona_line_key": 2,
-   "persona": 10,
-   "persona_key": 2,
-   "persona_line": 8,
-   "uq_persona_line_supersedes": 3
-  }
- },
- "nora/infra/sql/migrations/versions/0118_place_area.py": {
-  "reason": "Applied schema history or the reversible rename translating predecessor names.",
-  "matches": {
-   "_persona": 3
-  }
- },
- "nora/infra/sql/migrations/versions/0120_persona_settled_at.py": {
-  "reason": "Applied schema history or the reversible rename translating predecessor names.",
-  "matches": {
-   "<path> nora/infra/sql/migrations/versions/0120_persona_settled_at.py": 1,
-   "Persona": 1,
-   "_persona_settled_at": 2,
-   "persona": 3,
-   "persona_no_change": 1
-  }
- },
- "nora/infra/sql/migrations/versions/0121_persona_dispute.py": {
-  "reason": "Applied schema history or the reversible rename translating predecessor names.",
-  "matches": {
-   "<path> nora/infra/sql/migrations/versions/0121_persona_dispute.py": 1,
-   "Persona": 1,
-   "SqlPersonaStore": 1,
-   "_persona": 1,
-   "_persona_dispute": 2,
-   "_persona_settled_at": 3,
-   "ck_persona_dispute_claim": 1,
-   "ck_persona_dispute_has_a_key": 1,
-   "ck_persona_dispute_has_a_unit": 1,
-   "ck_persona_dispute_kind": 1,
-   "ck_persona_dispute_who": 1,
-   "idx_persona_dispute_key": 2,
-   "persona": 1,
-   "persona_dispute": 5,
-   "persona_key": 3,
-   "persona_line": 1
-  }
- },
- "nora/infra/sql/migrations/versions/0122_message_mention_persons.py": {
-  "reason": "Applied schema history or the reversible rename translating predecessor names.",
-  "matches": {
-   "Persona": 1,
-   "_persona_dispute": 3
-  }
- },
- "nora/infra/sql/migrations/versions/0123_persona_line_index.py": {
-  "reason": "Applied schema history or the reversible rename translating predecessor names.",
-  "matches": {
-   "<path> nora/infra/sql/migrations/versions/0123_persona_line_index.py": 1,
-   "Persona": 1,
-   "_persona_line_index": 2,
-   "persona": 1,
-   "persona_line": 5
-  }
- },
- "nora/infra/sql/migrations/versions/0124_typed_identity.py": {
-  "reason": "Applied schema history or the reversible rename translating predecessor names.",
-  "matches": {
-   "_persona_line_index": 1,
-   "persona_line": 2
-  }
- },
- "nora/infra/sql/migrations/versions/0125_persona_source_revision.py": {
-  "reason": "Applied schema history or the reversible rename translating predecessor names.",
-  "matches": {
-   "<path> nora/infra/sql/migrations/versions/0125_persona_source_revision.py": 1,
-   "Persona": 1,
-   "_persona_source_revision": 1
-  }
- },
- "nora/infra/sql/migrations/versions/0126_social_backfill_end.py": {
-  "reason": "Applied schema history or the reversible rename translating predecessor names.",
-  "matches": {
-   "_persona_source_revision": 1
-  }
- },
- "nora/infra/sql/migrations/versions/0127_character_content.py": {
-  "reason": "Applied schema history or the reversible rename translating predecessor names.",
-  "matches": {
-   "ck_persona_line_kind_part": 4,
-   "persona_line": 6
-  }
- },
- "nora/infra/sql/migrations/versions/0130_profile_names.py": {
-  "reason": "Applied schema history or the reversible rename translating predecessor names.",
-  "matches": {
-   "persona": 5,
-   "persona_dispute": 3,
-   "persona_key": 5,
-   "persona_line": 4
-  }
- },
- "nora/infra/sql/schema.py": {
-  "reason": "Historical applied migration revision ids remain resolvable.",
-  "matches": {
-   "_persona": 1,
-   "_persona_dispute": 1
-  }
- },
- "tests/architecture/code_size_baseline.json": {
-  "reason": "Generated size baseline naming a function its source file already allowlists.",
-  "matches": {
-   "_persona": 1
   }
  },
  "tests/architecture/test_profile_vocabulary.py": {
@@ -245,34 +44,6 @@
    "persona": 3,
    "persona_line": 1,
    "personas": 1
-  }
- },
- "tests/infra/test_profile_names_migration.py": {
-  "reason": "Synthetic predecessor schema seeds and downgrade assertions for the migration.",
-  "matches": {
-   "persona": 17,
-   "persona_dispute": 2,
-   "persona_key": 2,
-   "persona_line": 7
-  }
- },
- "tests/integration/test_snapshot_holds_what_was_held.py": {
-  "reason": "Historical applied migration revision ids remain resolvable.",
-  "matches": {
-   "_persona": 2,
-   "_persona_dispute": 1
-  }
- },
- "tests/test_config.py": {
-  "reason": "Retired config spellings are tested only to prove startup refusal and the new destination.",
-  "matches": {
-   "persona": 3
-  }
- },
- "tests/unit/test_profile_render.py": {
-  "reason": "Negative control proves the retired configuration section is rejected.",
-  "matches": {
-   "persona": 2
   }
  }
 }

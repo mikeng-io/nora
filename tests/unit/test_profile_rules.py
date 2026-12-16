@@ -1,5 +1,5 @@
 """The Profile write's rules (`nora.domain.profile.plan_write`), one test per
-rule of design/unified-memory/profiles.md: each test fails if its rule is
+rule of docs/design/cognition/graph.md: each test fails if its rule is
 taken out. The store's transaction and CHECKs are `tests/infra/test_profile_store.py`.
 """
 
@@ -189,7 +189,7 @@ def test_a_told_line_records_who_told_it() -> None:
     assert _reasons(_plan([_told(by=None)])) == ["told_by_missing"]
 
 
-def test_told_by_is_who_said_the_cited_message() -> None:
+def test_told_by_is_transcript_search_the_cited_message() -> None:
     assert _reasons(_plan([_told(by=OTHER, cites=("101",))])) == ["told_by_not_speaker"]
     assert not _plan([_told(by=OTHER, cites=("201",))]).refused
 

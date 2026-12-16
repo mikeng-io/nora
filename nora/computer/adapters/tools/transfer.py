@@ -7,7 +7,9 @@ import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from functools import partial
 from types import SimpleNamespace
+from urllib.parse import unquote
 
+from nora.agent.egress import scan_outside
 from nora.agent.toolkit.files import (
     _FILE_COPY_NOTES,
     _FILE_STATUS_NOTES,
@@ -84,10 +86,12 @@ def _make_computer_import(deps):
         c = SimpleNamespace(
             code=code,
             link=link,
+            content_checks=deps.content_checks,
             blob_store=deps.blob_store,
             external_files=deps.external_files,
             google_account=deps.google_account,
             store=deps.store,
+            media_store=deps.media_store,
             _computer_copy_in=_make__computer_copy_in(deps),
             _media_window=deps._media_window,
             _now_ms=deps._now_ms,
@@ -124,7 +128,7 @@ def _make__computer_copy_in(deps):
         take: Callable[[], Awaitable[_Inbound | _Stopped]],
         copied: Callable[[_Inbound, str], dict[str, object]],
     ) -> dict[str, object]:
-        """Copy one file into this room's `inbox/`, `computer_import`'s write"""
+        """Copy a file into this room's inbox for computer_import."""
         started = now_fn()
         operation_id = uuid.uuid4()
         if not computer_ready or computer is None:
@@ -207,7 +211,7 @@ def _make__computer_copy_in(deps):
 
 
 async def _copy_in_put(*, runtime, scope, max_bytes, got, copied):
-    """One leased workspace write for the import path: cap check, the"""
+    """Check limits and write the imported file under one lease."""
     data, sha256 = got.data, got.sha256
     if len(data) > max_bytes:
         return (
@@ -277,6 +281,10 @@ async def _computer_import__resolve_link(c):
         and (_recognise_file_link(c.code) is not None or "://" in c.code.lower())
     ):
         c.code, c.link = ("", c.code)
+    if c.link and scan_outside(unquote(c.link), content_checks=c.content_checks):
+        return (True, None, {
+            "status": "refused", "note": "I cannot copy a link carrying private material."
+        })
     c.linked = (
         (
             c.external_files.recognise(url=c.link)
@@ -379,7 +387,6 @@ async def _computer_import__define_copied(c):
 
     c.copied = copied
     return (True, None, await c._computer_copy_in("computer_import", c.request, c.take, c.copied))
-    return (False, None, None)
 
 
 async def _computer_import__take__fetch(c):
@@ -422,6 +429,7 @@ async def _computer_import__take__fetch(c):
                 conversation_id=c.bound_conversation_id,
                 now_ms=c._now_ms(),
                 window=c._media_window,
+                media=c.media_store,
             )
             c.seen = c.reach.sightings
         except Exception:
@@ -431,7 +439,7 @@ async def _computer_import__take__fetch(c):
                 None,
                 _Stopped(
                     "unavailable",
-                    {"code": c.hex_handle, "reason": ("transcript unreadable")},
+                    {"reason": "transcript unreadable"},
                     {
                         "status": "unavailable",
                         "reason": "the chat could not be read",
@@ -456,7 +464,7 @@ async def _computer_import__take__fetch(c):
                 None,
                 _Stopped(
                     "unavailable",
-                    {"code": c.hex_handle, "reason": ("link lookup unreadable")},
+                    {"reason": "link lookup unreadable"},
                     {
                         "status": "unavailable",
                         "reason": "the chat could not be read",
@@ -495,7 +503,7 @@ async def _computer_import__take__locate(c):
             None,
             _Stopped(
                 "unavailable",
-                {"code": c.hex_handle, "reason": ("search reach truncated")},
+                {"reason": "search reach truncated"},
                 {
                     "status": "unavailable",
                     "reason": "the search was cut short",
@@ -511,10 +519,9 @@ async def _computer_import__take__locate(c):
             None,
             _Stopped(
                 "nothing_found",
-                {"code": c.hex_handle},
+                {},
                 {
                     "status": ("nothing_found"),
-                    "code": c.hex_handle,
                     "note": "Nothing sent in this chat in the "
                     "last 90 days has that code. Say you can't find it rather than guessing.",
                 },
@@ -565,7 +572,6 @@ async def _computer_import__take__verify(c):
         None,
         _Inbound(data=c.data, sha256=c.sha256, media_type=c.media_type, filename=c.filename),
     )
-    return (False, None, None)
 
 
 async def _computer_import__take(

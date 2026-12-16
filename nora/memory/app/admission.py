@@ -1,0 +1,399 @@
+"""Protect model output, decide its form, and commit only admitted proposals."""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import fields as data_fields
+from dataclasses import is_dataclass, replace
+from urllib.parse import unquote
+from uuid import uuid4
+
+from nora.agent.egress import LeakGuard, scan_identifiers, scan_reply
+from nora.agent.security import looks_like_coordinate
+from nora.memory.app.act_scope import pass_exclusions, resolve_graph_handle
+from nora.memory.app.admission_identity import AdmissionIdentity
+from nora.memory.app.lesson_review import LessonReview
+from nora.memory.domain.admission import (
+    Admitted,
+    Refusal,
+    decide_admission,
+    fields,
+    pending_topics,
+    row_references,
+    topic_targets,
+)
+from nora.memory.domain.admission_ports import (
+    AdmissionResult as AdmissionResult,
+)
+from nora.memory.domain.admission_ports import (
+    AdmissionStore,
+    AdmissionUnavailableError,
+    AdmissionWriteRefusedError,
+    RoomSlots,
+    Stored,
+)
+from nora.memory.domain.admission_ports import (
+    Unavailable as Unavailable,
+)
+from nora.memory.domain.admission_proposals import (
+    AddEdge,
+    CloseIntention,
+    CreateClaim,
+    CreateIntention,
+    MergeEntities,
+    PassContext,
+    Proposal,
+    ProposalFields,
+    ResolvedReferences,
+    Retire,
+    Revise,
+    RoomReference,
+    RowFacts,
+    SourceReference,
+)
+from nora.memory.domain.delivery_identity import DuplicateDeliveryError
+from nora.memory.domain.graph import StaleBaseError
+
+
+class AdmissionService:
+    def __init__(
+        self,
+        store: AdmissionStore,
+        identity: AdmissionIdentity,
+        leak_guard: LeakGuard,
+        *,
+        content_checks: bool,
+        room_slots: RoomSlots,
+        watch_kinds: Collection[str] = (),
+        lesson_review: LessonReview | None = None,
+    ) -> None:
+        self._store = store
+        self._identity = identity
+        self._leak_guard = leak_guard
+        self._content_checks = content_checks
+        self._room_slots = room_slots
+        self._watch_kinds = watch_kinds
+        self._lesson_review = lesson_review
+
+    async def confirmed(self, context: PassContext, proposal: Proposal) -> bool:
+        witness = proposal.witness if isinstance(proposal, CloseIntention) else None
+        return await self._store.confirmed(context, fields(proposal).id, witness)
+
+    async def admit(
+        self,
+        proposals: Iterable[Proposal],
+        context: PassContext,
+        shown: Iterable[str],
+    ) -> AdmissionResult:
+        """Process each proposal once, with only confirmed writes visible to its siblings."""
+        proposals = tuple(proposals)
+        screened = [self._protect(proposal) for proposal in proposals]
+        try:
+            context_or_refusal = await self._context(context)
+        except AdmissionUnavailableError as exc:
+            unavailable = tuple(
+                refusal or Unavailable(fields(proposal).id, exc.commit_uncertain)
+                for proposal, refusal in zip(proposals, screened, strict=True)
+            )
+            return AdmissionResult(unavailable, (), ())
+        if isinstance(context_or_refusal, Refusal):
+            refused = tuple(refusal or context_or_refusal for refusal in screened)
+            return AdmissionResult(refused, (), ())
+        context = context_or_refusal
+        shown_ids = set(shown)
+        unknown: set[str] = set()
+        outcomes: dict[int, Stored | Refusal | Unavailable] = {
+            index: refusal for index, refusal in enumerate(screened) if refusal is not None
+        }
+        pending = pending_topics({
+            index: proposal for index, proposal in enumerate(proposals) if index not in outcomes
+        })
+        created_claims = {entry.id for entry in proposals if isinstance(entry, CreateClaim)}
+        promotions = {
+            index for index, entry in enumerate(proposals)
+            if isinstance(entry, Retire) and entry.confirmed_by in created_claims
+        }
+        deferred = set(pending.values()) | promotions
+        for index, proposal in enumerate(proposals):
+            if index in outcomes or index in deferred:
+                continue
+            topics = tuple(
+                proposals[pending[key]] for key in topic_targets(proposal) if key in pending
+            )
+            outcome, related = await self._try(proposal, context, shown_ids, unknown, topics)
+            outcomes[index] = outcome
+            if isinstance(outcome, Unavailable) and outcome.commit_uncertain:
+                unknown.add(outcome.id)
+                if isinstance(proposal, (Revise, Retire)):
+                    unknown.add(proposal.base)
+                elif isinstance(proposal, MergeEntities):
+                    unknown.add(proposal.source)
+                for topic in related:
+                    unknown.add(topic.id)
+                    if topic.base is not None:
+                        unknown.add(topic.base)
+                    outcomes[pending.pop(topic.id)] = Unavailable(topic.id, commit_uncertain=True)
+            if isinstance(outcome, Stored):
+                shown_ids.update((outcome.id, *outcome.other_deliveries))
+                for topic in related:
+                    shown_ids.add(topic.id)
+                    outcomes[pending.pop(topic.id)] = topic
+        for index in pending.values():
+            outcomes[index], _ = await self._try(proposals[index], context, shown_ids, unknown)
+        for index in sorted(promotions - outcomes.keys()):
+            outcomes[index], _ = await self._try(proposals[index], context, shown_ids, unknown)
+        ordered = tuple(outcomes[index] for index in range(len(proposals)))
+        revisions = tuple(outcome for proposal, outcome in zip(proposals, ordered, strict=True)
+                          if isinstance(proposal, Revise) and isinstance(outcome, Stored))
+        retirements = tuple(outcome for proposal, outcome in zip(proposals, ordered, strict=True)
+                            if isinstance(proposal, Retire) and isinstance(outcome, Stored))
+        return AdmissionResult(ordered, revisions, retirements)
+
+    async def _context(self, context: PassContext) -> PassContext | Refusal:
+        if self._identity.resolve_admission_unit(context.unit) is None:
+            return Refusal("wrong_unit", "unit")
+        if context.room is None:
+            return context
+        room = await self._identity.room(context.room, context.unit)
+        if room is None:
+            return Refusal("unresolved_room", "origin_room")
+        if room.unit != context.unit:
+            return Refusal("wrong_unit", "origin_room")
+        return replace(context, room=room.id, room_is_dm=context.room_is_dm or room.is_dm)
+
+    async def _try(
+        self,
+        proposal: Proposal,
+        context: PassContext,
+        shown: set[str],
+        unknown: set[str],
+        topics: tuple[Proposal, ...] = (),
+    ) -> tuple[Stored | Refusal | Unavailable, tuple[Stored, ...]]:
+        data = fields(proposal)
+        if not isinstance(data, ProposalFields):
+            return Refusal("unknown_kind", "kind"), ()
+        ids = frozenset().union(*(row_references(part) for part in (proposal, *topics)))
+        if ids & unknown:
+            return Unavailable(data.id, commit_uncertain=False), ()
+        if isinstance(proposal, CloseIntention):
+            if context.occasion in {"operator", "wake_history", "review"}:
+                return Refusal("occasion_basis", "basis"), ()
+            return await self._close(proposal, context, shown), ()
+        destinations = data.rooms if isinstance(data, CreateIntention) else ()
+        if isinstance(data, CreateIntention) and destinations and (
+            not isinstance(proposal, CreateIntention) or data.delivery_mode != "choose_moment"
+        ):
+            return Refusal("invalid_field", "rooms"), ()
+        principals = (data.owner, data.owed_to) if isinstance(data, CreateIntention) else ()
+        related: tuple[Stored, ...] = ()
+        inputs = (data, *(fields(topic) for topic in topics))
+        try:
+            rooms, identities = await self._identity.references(
+                context.unit,
+                rooms=(*destinations, *(part.scope.origin_room for part in inputs
+                                       if part.scope.origin_room is not None)),
+                identities=tuple(ref for part in inputs
+                              for ref in (*part.scope.identities, *part.scope.excluded_identities)),
+                principals=principals,
+            )
+            # A short graph handle must never redirect an existing identity ID.
+            entities = {
+                ref: resolve_graph_handle(ref, allow_prefix=False)
+                for ref in principals if identities.get(ref) is None
+            }
+            readable = ids.union(entities.values()) & shown
+            rows = await self._store.read(context.unit, frozenset(readable))
+            for ref, key in entities.items():
+                row = rows.get(key)
+                if (key in readable and row is not None and row.unit == context.unit
+                        and row.kind == "entity" and row.state == "admitted"
+                        and row.pointer_kind == "identity" and row.pointer_ref):
+                    identities[ref] = await self._identity.identity(row.pointer_ref)
+            if context.occasion == "wake":
+                subject = (proposal.base if isinstance(proposal, (Revise, Retire))
+                           else data.source if isinstance(data, AddEdge) else None)
+                if subject is not None and (refusal := self._wake_room(rows.get(subject))):
+                    return refusal, ()
+            choice = await self._choose(
+                proposal, context, shown, rows, ResolvedReferences(rooms, identities), topics,
+            )
+            if isinstance(choice, Refusal):
+                return choice, ()
+            if context.occasion == "wake":
+                for entry in (choice, *choice.topics, *choice.deliveries):
+                    if refusal := self._wake_room(entry.row):
+                        return refusal, ()
+                    for link in entry.links:
+                        if link.source != entry.row.id and (
+                            refusal := self._wake_room(rows.get(link.source))
+                        ):
+                            return refusal, ()
+            references = [part.row.source_ref for part in (choice, *choice.topics)]
+            references.extend(
+                rows[link.target].source_ref
+                for link in choice.links if link.type == "watches" and link.target != choice.row.id
+            )
+            if any(_unsafe_page(ref) for ref in references):
+                return Refusal("unsafe_page_reference", "source_ref"), ()
+            checked_law = None
+            if isinstance(data, CreateClaim) and data.part == "lesson":
+                if self._lesson_review is None or not isinstance(data.content, str):
+                    return Refusal("check_unavailable", "content"), ()
+                result = await self._lesson_review.review(
+                    self._store, data.content, data.citations,
+                    choice.held_lesson, choice.lesson_evidence_at, context,
+                )
+                if isinstance(result, Refusal):
+                    return result, ()
+                checked_law = result
+            stored = Stored(
+                choice.row.id, choice.base.id if choice.base is not None else None,
+                tuple(extra.row.id for extra in choice.deliveries),
+            )
+            related = tuple(Stored(topic.row.id, topic.base.id if topic.base else None)
+                            for topic in choice.topics)
+            await self._store.persist_admitted_proposal(
+                choice, context, stored, checked_law=checked_law,
+            )
+        except AdmissionWriteRefusedError as exc:
+            return exc.refusal, ()
+        except StaleBaseError:
+            return Refusal("stale_base", "base"), ()
+        except DuplicateDeliveryError as exc:
+            return Refusal(exc.anonymous_reason or "duplicate_delivery", exc.intention), ()
+        except AdmissionUnavailableError as exc:
+            return Unavailable(data.id, exc.commit_uncertain), related
+        return stored, related
+
+    async def _choose(
+        self, proposal: Proposal, context: PassContext, shown: set[str],
+        rows: Mapping[str, RowFacts], refs: ResolvedReferences, topics: tuple[Proposal, ...],
+    ) -> Admitted | Refusal:
+        exclusions = pass_exclusions(context)
+        if not isinstance(proposal, CreateIntention) or not proposal.rooms:
+            choice = decide_admission(
+                proposal, context, shown, rows, refs, watch_kinds=self._watch_kinds, topics=topics,
+                shown_exclusions=exclusions,
+            )
+            if isinstance(choice, Refusal) or choice.row.delivery_mode != "choose_moment":
+                return choice
+            data = fields(proposal)
+            prior = choice.base.origin_room if choice.base is not None else context.room
+            if data.scope.origin_room is not None:
+                destination = refs.rooms[data.scope.origin_room]
+                if choice.base is not None and not data.citations and (
+                    destination is None or destination.id != prior
+                ):
+                    return Refusal("scope_widening", "origin_room")
+            else:
+                destination = await self._identity.room(prior, context.unit) if prior else None
+            if destination is None or destination.unit != context.unit:
+                return Refusal("unresolved_room", "origin_room")
+            return await self._check_destination(choice, destination, "origin_room")
+        choices: list[Admitted] = []
+        destinations: set[str] = set()
+        for index, room in enumerate(proposal.rooms):
+            graph_id = proposal.id if index == 0 else f"intention:{uuid4().hex}"
+            part = _in_room(proposal, room, graph_id)
+            choice = decide_admission(
+                part, context, shown, rows, refs, watch_kinds=self._watch_kinds, topics=topics,
+                shown_exclusions=exclusions,
+            )
+            if isinstance(choice, Refusal):
+                return choice
+            destination = refs.rooms[room]
+            if destination is None or destination.unit != context.unit:
+                return Refusal("unresolved_room", "rooms")
+            checked = await self._check_destination(choice, destination, "rooms")
+            if isinstance(checked, Refusal):
+                return checked
+            if destination.id in destinations:
+                return Refusal("invalid_field", "rooms")
+            destinations.add(destination.id)
+            choices.append(choice)
+        return replace(choices[0], deliveries=tuple(choices[1:]))
+
+    async def _check_destination(
+        self, choice: Admitted, destination: RoomReference, field: str,
+    ) -> Admitted | Refusal:
+        if destination.id != choice.row.origin_room or not await self._identity.delivery_permits(
+            choice.row, destination,
+        ):
+            return Refusal("scope_widening", field)
+        return choice
+
+    async def _close(
+        self, proposal: CloseIntention, context: PassContext, shown: set[str],
+    ) -> Stored | Refusal | Unavailable:
+        if proposal.witness not in shown:
+            return Refusal("citation_not_shown", "witness")
+        if proposal.id not in shown:
+            return Refusal("stale_base", "base")
+        try:
+            if context.occasion == "wake":
+                rows = await self._store.read(context.unit, frozenset({proposal.id}))
+                if refusal := self._wake_room(rows.get(proposal.id)):
+                    return refusal
+            return await self._store.close(proposal.id, proposal.witness, context)
+        except AdmissionUnavailableError as exc:
+            return Unavailable(proposal.id, exc.commit_uncertain)
+
+    def _wake_room(self, row: RowFacts | None) -> Refusal | None:
+        if row is None or row.kind != "intention" or row.origin_room is None:
+            return None
+        room = self._room_slots.resolve(row.origin_room, row.unit)
+        if room is None:
+            return Refusal("unresolved_room", "origin_room")
+        if self._room_slots.held(room):
+            return Refusal("room_busy", "origin_room")
+        return None
+
+    def _protect(self, proposal: Proposal) -> Refusal | None:
+        for field, text in _text(proposal):
+            if scan_identifiers(text, content_checks=False):
+                return Refusal("credential", field)
+            if self._leak_guard.check(text):
+                return Refusal("doctrine", field)
+            if self._content_checks and scan_reply(text, content_checks=True):
+                return Refusal("content", field)
+        return None
+
+
+def _in_room(proposal: CreateIntention, room: str, graph_id: str) -> CreateIntention:
+    links = tuple(replace(
+        link,
+        source=graph_id if link.source == proposal.id else link.source,
+        target=graph_id if link.target == proposal.id else link.target,
+    ) for link in proposal.links)
+    return replace(
+        proposal, id=graph_id, links=links, rooms=(),
+        scope=replace(proposal.scope, origin_room=room),
+    )
+
+
+def _unsafe_page(ref: SourceReference | None) -> bool:
+    if ref is None or ref.kind != "page":
+        return False
+    decoded = unquote(ref.value)
+    return scan_identifiers(decoded) is not None or looks_like_coordinate(decoded)
+
+
+def _text(value: object, field: str = "") -> Iterable[tuple[str, str]]:
+    if isinstance(value, str):
+        yield field, value
+    elif is_dataclass(value) and not isinstance(value, type):
+        for entry in data_fields(value):
+            if entry.name != "provenance":
+                name = f"{field}.{entry.name}" if field else entry.name
+                yield from _text(getattr(value, entry.name), name)
+    elif isinstance(value, Mapping):
+        for key, inner in value.items():
+            yield from _text(key, field)
+            if isinstance(key, str) and type(inner) in (int, float):
+                yield field, f"{key}: {inner}"
+            yield from _text(inner, field)
+    elif isinstance(value, (tuple, list)):
+        if len(value) == 2 and all(type(x) in (int, float) for x in value):
+            yield field, f"{value[0]}, {value[1]}"
+        for inner in value:
+            yield from _text(inner, field)

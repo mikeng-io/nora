@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import copy
+import re
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 
@@ -11,7 +14,9 @@ from scripts import check_contribution_content as content
 BODY = (
     "## What\nFix a documentation typo.\n\n## Gate on the merged tree\n"
     "make gate: exit 0; 50 passed.\n\n"
-    "## Authored by\nagent: Claude in Claude Code; reviewed by Kimi.\n"
+    "## Produced by\n| role | Environment | Agent | Model |\n|---|---|---|---|\n"
+    "| builder | T3 Code | Claude Code | claude-opus-5-5 (effort high) |\n"
+    "| reviewer | T3 Code | Codex | gpt-6.2-sol (effort high) |\n"
 )
 
 
@@ -216,12 +221,12 @@ def test_design_issue_accepts_both_form_fields_and_the_documented_prose_anchor()
     item = {
         "title": "Memory: build the specified recall",
         "labels": [{"name": "design-anchored"}],
-        "body": "**Design:** design/recall.md §2 (recall behavior).\n"
+        "body": "**Design:** docs/design/recall.md §2 (recall behavior).\n"
         + "\n".join(f"## {name}\nA concrete explanation.\n" for name in content.DESIGN),
     }
     assert not content.issue_problems(item)
     item["body"] = item["body"].replace(
-        "**Design:** design/recall.md §2 (recall behavior).",
+        "**Design:** docs/design/recall.md §2 (recall behavior).",
         "### Design anchor\ndesign/recall.md §2\n### What it covers\nRecall behavior.",
     )
     assert not content.issue_problems(item)
@@ -241,11 +246,27 @@ class GitHub:
         self.item = item
         self.calls = []
         self.comments = []
+        self.files = []  # {"filename", "status"} rows of the PR's changed files
+        self.contents = {}  # path -> text at the head commit
+        self.master = {}  # path -> text on the default branch
+        self.encoding = "base64"  # GitHub sends `none` for a file past 1 MB
 
     def __call__(self, method, path, body=None):
         self.calls.append((method, path, body))
         if (method, path) == ("GET", "/repos/owner/repo/pulls/104"):
             return self.item
+        files = r"/repos/owner/repo/pulls/104/files\?per_page=100&page=(\d+)"
+        if method == "GET" and (page := re.fullmatch(files, path)):
+            first = (int(page[1]) - 1) * 100
+            return self.files[first : first + 100]
+        if method == "GET" and path.startswith("/repos/owner/repo/contents/"):
+            # GitHub's reading of the URL: the path stops at `?` and `#`, is percent-decoded,
+            # and a request without `ref` reads the default branch.
+            url = urlsplit(path)
+            name = unquote(url.path.removeprefix("/repos/owner/repo/contents/"))
+            ref = parse_qs(url.query).get("ref", ["master"])[0]
+            text = (self.contents if ref == self.item["head"]["sha"] else self.master)[name]
+            return {"encoding": self.encoding, "content": base64.b64encode(text.encode()).decode()}
         if method == "GET" and path == "/repos/owner/repo/pulls/104/commits?per_page=100&page=1":
             return getattr(self, "commits", GOOD_COMMITS)
         if method == "POST" and path == "/repos/owner/repo/check-runs":
@@ -502,8 +523,8 @@ def test_metadata_read_failure_replaces_old_success_on_event_head():
 
 
 def test_authored_by_is_required_for_a_human_pr():
-    body = BODY.split("## Authored by")[0]
-    assert any("Authored by" in e for e in content.pr_problems(pr(body=body), "owner/repo"))
+    body = BODY.split("## Produced by")[0]
+    assert any("Produced by" in e for e in content.pr_problems(pr(body=body), "owner/repo"))
 
 
 def test_every_commit_of_a_pr_is_judged_by_the_hooks_own_rules():
@@ -520,6 +541,17 @@ def test_githubs_update_branch_merge_is_not_held_to_the_authored_merge_rule():
     assert content.pr_problems(pr(), "owner/repo", commits=[update]) == []
     plain = commit("Merge branch 'master' into docs/setup\n", parents=1)
     assert content.pr_problems(pr(), "owner/repo", commits=[plain])
+
+
+def test_githubs_merge_of_a_stacked_pr_is_not_held_to_the_authored_merge_rule():
+    merged = commit("Merge pull request #12 from owner/feat/x\n\nfeat: x\n", parents=2)
+    assert content.pr_problems(pr(), "owner/repo", commits=[merged]) == []
+    squashed = commit("Merge pull request #12 from owner/feat/x\n", parents=1)
+    assert content.pr_problems(pr(), "owner/repo", commits=[squashed])
+    titled = commit("fix(evals): a merged PR given its own subject (#12)\n", parents=2)
+    assert content.pr_problems(pr(), "owner/repo", commits=[titled]) == []
+    unmerged = commit("fix(evals): a plain commit naming a PR (#12)\n", parents=1)
+    assert content.pr_problems(pr(), "owner/repo", commits=[unmerged])
 
 
 def test_commit_errors_are_capped_so_a_long_branch_does_not_flood_the_summary():
@@ -617,7 +649,7 @@ def test_issue_required_sections_reject_embedded_unfilled_prompts(label):
     )
     item["body"] = "\n".join(f"## {name}\nConcrete evidence.\n" for name in headings)
     if label == "design-anchored":
-        item["body"] = "**Design:** design/recall.md §2\n" + item["body"]
+        item["body"] = "**Design:** docs/design/recall.md §2\n" + item["body"]
     assert content.issue_problems(item) == []
     item["body"] += "\n- **TODO**\n"
     assert content.issue_problems(item)
@@ -628,3 +660,49 @@ def test_internal_issue_title_requires_a_populated_area_and_gap(title):
     item = issue()
     item["title"] = title
     assert content.issue_problems(item)
+
+
+# ---- provenance (docs/engineering/documents.md «Provenance»)
+
+PRODUCED = (
+    BODY.split("## Produced by")[0]
+    + "## Produced by\n| role | Environment | Agent | Model |\n|---|---|---|---|\n"
+)
+ROWS = [
+    "| builder | T3 Code | Claude Code | claude-opus-5-5 (effort high) |",
+    "| builder | T3 Code | Devin | swe-2-1-medium |",
+    "| reviewer | T3 Code | Codex | gpt-6.2-sol (effort high) |",
+]
+
+
+def _problems(rows):
+    return content.pr_problems(pr(body=PRODUCED + "\n".join(rows) + "\n"), "owner/repo")
+
+
+def test_a_pr_with_two_builders_and_a_reviewer_passes():
+    assert _problems(ROWS) == []
+
+
+@pytest.mark.parametrize("row", range(len(ROWS)))
+@pytest.mark.parametrize("cell", [1, 2, 3])
+@pytest.mark.parametrize("blank", ["", " ", "-"])
+def test_each_missing_field_in_any_row_is_refused(row, cell, blank):
+    rows = list(ROWS)
+    cells = rows[row].strip("|").split("|")
+    cells[cell] = f" {blank} "
+    rows[row] = "|" + "|".join(cells) + "|"
+    assert any("missing its" in e for e in _problems(rows))
+
+
+def test_a_pr_with_no_builder_is_refused():
+    assert any("at least one builder" in e for e in _problems(ROWS[2:]))
+
+
+def test_an_unknown_role_is_refused():
+    problems = _problems([ROWS[0], "| author | a | b | c |"])
+    assert any("role of builder or reviewer" in e for e in problems)
+
+
+def test_the_retired_authored_by_heading_is_refused():
+    body = BODY.split("## Produced by")[0] + "## Authored by\nagent: Claude in Claude Code.\n"
+    assert content.pr_problems(pr(body=body), "owner/repo")

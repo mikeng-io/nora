@@ -20,6 +20,8 @@ from openai.types.chat import ChatCompletion, ChatCompletionChunk
 from evals.services import load_services
 from nora.agent import factory
 from nora.agent.speech_format import render_input
+from nora.instructions.dreamer import DreamerInstructions
+from nora.obs.metrics import Metrics
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey_world import make_causal_protocol
 from nora.subject.obtain import SubjectSpec, build_config
@@ -65,6 +67,18 @@ def _foreground_declarations(cfg, request, tool_spec):
                 "Generated & spoken.",
             ),
         ],
+        "nora/agent/prefill.py": [
+            (
+                request(
+                    "proactive",
+                    cfg.llm.model,
+                    '<due at="2099-01-01 Thu 20:00 (just now)">Generated intention</due>',
+                    tools=(tool_spec("message_send", "text", "string"),),
+                ),
+                "proactive",
+                "",
+            ),
+        ],
         "nora/domain/summons.py": [
             (
                 request(
@@ -76,96 +90,28 @@ def _foreground_declarations(cfg, request, tool_spec):
                 "",
             ),
         ],
-        "nora/engagement/debrief_render.py": [
+        "nora/engagement/stages/graph_debrief.py": [
             (
-                request("standing", cfg.standing.model, "<standing_prior/>"),
-                "fold_room",
-                {"standing": "Generated protocol acknowledgement.", "working_set": []},
-            ),
-            (
-                request(
-                    "standing",
-                    cfg.standing.model,
-                    "<standing_prior/>",
-                    system="Scope of this call: UNIT",
-                ),
-                "fold_unit",
-                {"items": []},
-            ),
-        ],
-        "nora/ingest/relevance_gate.py": [
-            (
-                request(
-                    "relevance_gate",
-                    cfg.relevance_gate.model,
-                    '<transcript window="1"/>\n{"verdict": "go" | "no_go", "relevance_score": 0.0}',
-                    raw=True,
-                ),
-                "relevance_gate",
-                {"verdict": "no_go", "relevance_score": 0},
+                request("standing", cfg.standing.model, '<debrief_items occasion="called"/>'),
+                "debrief",
+                {"operations": []},
             ),
         ],
     }
 
 
 def _language_declarations(cfg, request, background, tool_spec):
-    profiles = tool_spec("profile_no_change", "why", "string")
     return {
-        "nora/language/character.py": [
-            (background(name), name, "Generated protocol retains the previous account.")
-            for name in ("character-nora", "character-person", "character-unit")
-        ],
-        "nora/language/culture.py": [
-            (
-                background(
-                    "culture", tools=(tool_spec("character_no_change", "entity", "string"),)
-                ),
-                "culture",
-                (
-                    "character_no_change",
-                    {
-                        "entity": "room",
-                        "why": "Generated protocol retains the previous account.",
-                    },
-                ),
-            ),
-        ],
         "nora/language/doctrine_check.py": [
             (
                 request(
                     "lesson_check",
-                    cfg.lessons.check_model,
+                    cfg.judge.model,
                     '<law_rules key="turn"/><lesson_to_check key="turn"/>',
                     raw=True,
                 ),
                 "doctrine_check",
                 {"verdict": "consistent"},
-            ),
-        ],
-        "nora/language/profile.py": [
-            (
-                background("profile-person", tools=(profiles,)),
-                "profile-person",
-                ("profile_no_change", {"why": "Generated protocol retains the previous account."}),
-            ),
-        ],
-        "nora/language/profile_collective.py": [
-            (
-                background(name, tools=(profiles,)),
-                name,
-                ("profile_no_change", {"why": "Generated protocol retains the previous account."}),
-            )
-            for name in ("profile-nora", "profile-room", "profile-unit")
-        ],
-        "nora/language/profile_verdict.py": [
-            (
-                background(
-                    "profile-verdict",
-                    '<profile_verdict_docket><guess id="H1"/></profile_verdict_docket>',
-                    tools=(tool_spec("profile_verdict", "verdicts", "array"),),
-                ),
-                "profile-verdict",
-                ("profile_verdict", {"verdicts": [{"line": "H1", "verdict": "unknown"}]}),
             ),
         ],
         "nora/language/subagent_render.py": [
@@ -213,23 +159,37 @@ def test_generated_subject_answers_every_production_declaration(tmp_path, evalua
     def tool_spec(name, arg, arg_type):
         return name, {"type": "object", "required": [arg], "properties": {arg: {"type": arg_type}}}
 
+    wake_instructions = DreamerInstructions(cfg.dreamer.dir, metrics=Metrics())
     cases = {
         **_foreground_declarations(cfg, request, tool_spec),
         **_language_declarations(cfg, request, background, tool_spec),
+        "nora/app/wake_pass.py": [
+            (
+                request(
+                    "dreamer", cfg.dreamer_model(), "<agenda/>\n<lesson_evidence/>",
+                    system=wake_instructions.for_objective(objective).text,
+                    tools=(tool_spec("graph_propose", "operations", "array"),),
+                ),
+                objective,
+                "Generated background pass completed.",
+            )
+            for objective in ("wake", "wake-history")
+        ],
+        "nora/app/review_pass.py": [(
+            request(
+                "lesson_check", cfg.judge.model, "<review_docket/>",
+                system=wake_instructions.for_objective("review").text,
+                tools=(tool_spec("graph_propose", "operations", "array"),),
+            ),
+            "review", "Generated background pass completed.",
+        )],
     }
-    # These three builders share the scripted turn, cognition and fold journey.
+    # These builders share the scripted turn, cognition and fold journey.
     scripted = {
-        "nora/agent/prefill.py",
-        "nora/language/cognition_render.py",
         "nora/language/comprehend_render.py",
     }
-    # These declarations are reached by an offline diagnostic or an eval arm.
-    offline = {
-        "nora/app/profile_spike.py",
-        "nora/language/confirmation_render.py",
-        "nora/subject/context_selector_render.py",
-        "scripts/memory_graph_spike.py",
-    }
+    # This declaration is reached by an offline diagnostic.
+    offline = {"scripts/memory_graph_spike.py", "evals/judge.py"}
     modules = _modules()
     declared = {path for path, tree in modules.items() if declares_blocks(tree)}
     # test_registered_web_browse_journey exercises both retrieval model requests.
@@ -258,14 +218,6 @@ def test_generated_subject_answers_every_production_declaration(tmp_path, evalua
                 usage, found = reply.usage, reply.choices[0].message.content
             assert usage and usage.total_tokens == usage.prompt_tokens + usage.completion_tokens > 0
             assert (json.loads(found) if isinstance(expected, dict) else found) == expected
-            if isinstance(expected, tuple) and occasion in {
-                "profile-person", "profile-room", "profile-unit", "profile-nora", "profile-verdict",
-            }:
-                continuation = dict(body, messages=[
-                    *body["messages"], {"role": "tool", "content": '{"status":"ok"}'},
-                ])
-                status, answer = protocol.dispatch(continuation)
-                assert status == 200 and _content(answer) == "Generated pass settled."
     _drive(protocol)
     status, response = protocol.dispatch(background("generated-unregistered"))
     assert status == 422 and "unsupported_objective" in response["error"]

@@ -1,30 +1,7 @@
-"""`SubagentRunner` — runs ONE sub-agent job to a report.
-
-Built on `nora.agent.dreamer.DreamerRuntime.run_agent`'s shape: one `DreamGuard`
-per run (a ledger is spent state), `factory.create_subagent` (the only constructor allowed
-to build the agent), `factory.invoke` under `factory.build_limits`, `turn_deadline` and
-`asyncio.wait_for`. It differs in three ways:
-
-- **its tools are its own** (`nora.agent.subagent_tools`): a closed list built from the job's
-  recorded room facts, with the requester as tagger and no deliverer;
-- **its guard has no call ceiling of any kind** (DEC-247): `per_tool_ceilings=False`,
-  every tool budget 0 and no memory or pass-wide budget, so what the guard keeps is R-7 (a tool
-  it does not hold), R-99 (an argument a tool does not declare) and the result size cap. The
-  worker is bounded by the loop's turns and tokens and by a wall clock, and by nothing per tool;
-- **its answer is a report**: the final assistant text. Its `document_ids` are the ids of the
-  `document_publish` results that came back `ok` (`SubagentProgress`), never parsed out of
-  the report, which is prose the model wrote and may name a document that was never stored.
-
-A bound that stops the loop (`LIMIT_STOP_REASONS`) or the wall clock ends the job `failed` with
-that reason, never as a normal finish: Strands RETURNS from a limit stop without raising, and a
-caller that reads only "it returned" takes a loop that ran out of rounds for one that finished.
-
-The limits live in code and in `[dreamer.budgets.subagent]` and are never written into the
-prompt (a cap stated in words makes a model decline work instead of spending less).
-
-**Cancellation propagates.** `asyncio.CancelledError` is not an outcome of this class; the
-backend owns it and records the job `cancelled`.
-"""
+"""Use a fresh guard per job because the ledger holds spent budget. Accept document IDs only from
+successful tool results because reports may invent them. Treat timeouts and limit stops as failures
+because Strands can return normally at a cap. Propagate cancellation. Limits stay out of the
+prompt: a cap stated in words makes a model decline work instead of spending less."""
 
 from __future__ import annotations
 
@@ -39,10 +16,10 @@ from typing import Any
 
 from nora.agent import factory
 from nora.agent.dream_guard import DreamGuard
+from nora.agent.dreamer import AdaptorBudget
 from nora.agent.reasoning_strip import ReasoningStripWatch
 from nora.agent.subagent_progress import SubagentProgress
 from nora.agent.subagent_tools import SKILLS_TOOL, SubagentToolsError, SubagentToolSource
-from nora.app.cognition_session import AdaptorBudget
 from nora.domain.errors import PartialReplyError
 from nora.domain.ports import LaunchRequest
 from nora.domain.reasoning_strip import dreamer_path
@@ -98,7 +75,7 @@ class SubagentOutcome:
 
 def load_system_prompt(doctrine: Path, constraints: Path) -> str:
     """The worker's system prompt: its own doctrine, then `core/constraints.md` as is. Room
-    doctrine (voice, belonging, conduct, participation) is about speaking in a room and does
+    doctrine (voice, belonging, conduct) is about speaking in a room and does
     not apply. The frontmatter is dropped; both files must parse."""
     parts = [
         parse_document(doctrine, required=("kind",)).body.strip(),
@@ -113,6 +90,7 @@ class SubagentRunner:
         tools: SubagentToolSource, system_prompt: str, skills_dir: Path,
         budget: AdaptorBudget, clock: Callable[[], datetime], tz: str,
         result_caps: Mapping[str, int] | None = None,
+        skill_variants: Mapping[str, str] | None = None,
     ) -> None:
         self._models = models
         self._retry = retry
@@ -120,6 +98,7 @@ class SubagentRunner:
         self._tools = tools
         self._system_prompt = system_prompt
         self._skills_dir = skills_dir
+        self._skill_variants: dict[str, str] = dict(skill_variants or {})
         self._budget = budget
         self._clock = clock
         self._tz = tz
@@ -221,9 +200,7 @@ class SubagentRunner:
     async def _stage(
         self, job_id: str, room: Mapping[str, str], folder: str, inputs: list[str],
     ) -> bool:
-        """Create the job's folder and copy the brief's inputs into it, through the worker's
-        OWN `computer_run` (so it is audited as actor `subagent`, under the job's lease key).
-        True when it ran and exited 0."""
+        """Stage through the worker's own computer tool to preserve subagent audit identity."""
         copies = "".join(
             f" && cp -a -- {shlex.quote(path)} {shlex.quote(folder)}/" for path in inputs
         )
@@ -236,10 +213,7 @@ class SubagentRunner:
         return out.get("status") == "ok" and out.get("exit_code") == 0
 
     def _guard(self, tool_names: list[str]) -> DreamGuard:
-        """One `DreamGuard` for a job, with NO call ceiling of any kind (DEC-247): not per tool,
-        not over the memory cluster, not over every verb. The
-        names are the membership set (R-7's unknown-tool veto and R-99 still run); `skills` is
-        the activation tool the agent factory wires, so it is a member too."""
+        """Retain tool membership checks without imposing per-tool call counts."""
         names = [*tool_names, SKILLS_TOOL]
         return DreamGuard(
             adaptor="subagent",
@@ -261,6 +235,7 @@ class SubagentRunner:
         agent = factory.create_subagent(
             model=self._models.create(), system_prompt=self._system_prompt, tools=tools,
             guard=guard, progress=progress, skills_dir=self._skills_dir,
+            skill_variants=self._skill_variants,
             reasoning_watch=ReasoningStripWatch(
                 path=dreamer_path("subagent"), metrics=self._metrics,
             ),

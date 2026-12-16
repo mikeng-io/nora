@@ -1,4 +1,4 @@
-FROM node:24-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea
+FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
 WORKDIR /app
 ARG NORA_VERSION=""
 ENV OTEL_SERVICE_VERSION=${NORA_VERSION}
@@ -10,6 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl \
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY *.js ./
+ENV NORA_BRIDGE_SESSION_DIR=/app/session
 # Non-root, matching every other container in this compose project (M-1).
 USER node
 EXPOSE 18081

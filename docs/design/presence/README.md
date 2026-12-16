@@ -1,0 +1,154 @@
+---
+class: design
+subject: presence sources, the spatial collector, its episodes and digital activity
+owns: [spatial collector, episode emission, digital activity]
+area: presence
+links:
+  - {to: docs/design/cognition/observation.md, rel: uses}
+  - {to: docs/design/cognition/boundaries.md, rel: uses}
+  - {to: docs/design/cognition/graph.md, rel: uses}
+---
+
+# Presence
+
+Presence is where people are and whether they are online, playing or listening.
+[Observation](../cognition/observation.md#aggregates) defines the **presence head**,
+folded per person from every source's latest items, with the source, time and health
+of each part. This bundle owns the two sources that feed it: the spatial collector
+and digital activity.
+
+## The spatial collector
+
+The collector is a separate process from the agent. It reads people's positions from
+a provider at a cadence, and it is the only holder of the provider's credentials and
+the only owner of raw position fixes. It shares a database with Nora and nothing
+else, so either can be down without the other.
+
+- **It records a change, not a repeat.** A fix is written only when a person's
+  position advances; a phone that holds still is one fix, not one per poll. The fix
+  keeps both the age of the position and the age of the observation, and what she
+  reports is the position's age.
+- **Cadence is adaptive.** It reads often while anyone is moving, backs off while
+  everyone is still, and backs off exponentially after a failure with a ceiling, so a
+  rejected credential is never hammered.
+- **Known states are not gaps.** Sharing off, no fix and a failed read are distinct
+  records: each change in a member's sharing state, and a member a read stops
+  listing, is kept beside the fixes; after a restart the first read is compared
+  with the states last recorded, never with an empty memory. A failed read is never summed with a person
+  having stopped sharing; it is the source being unhealthy, and an absence read
+  through it proves nothing.
+- **Health is recorded per poll** as source health, and a collector that never
+  succeeded shows a climbing age rather than no signal, so "not running" and "up but
+  never collecting" look different.
+- **Circles are selected explicitly** in deployment configuration. Each fix resolves
+  its provider account to an identity under the active backend, and managed
+  collection does so under the mutation boundary ([identity](../identity/identity.md)).
+  An account that does not resolve is uncollected. A provider observation never
+  registers an identity or grants access.
+- **Current roster observations are volatile.** They expire and vanish on a source
+  failure or a restart; historical fixes cannot restore them. They are served
+  through an authenticated service-private read without credentials or coordinates,
+  and a failed source supplies no file fallback.
+- Saved places are static landmarks refreshed on a slow schedule that never outpaces
+  the back-off. Each saved place is its own place, with its own id and name, and is
+  never merged with another, even one at the same spot in another circle; a stay
+  belongs to the nearest saved place that reaches it.
+- A live read may ask the collector to refresh one person now. The collector paces
+  that request against its own back-off, never past it.
+
+## Episodes: what the graph records
+
+Fixes run to thousands a day and stay with the collector. **Episode emission** folds
+one person's fixes, in source-time order, into stays and the trips between them, and
+emits each boundary it observes as a **presence event**: a stay began, a stay ended, a
+trip began, a trip ended. A presence event is an observed
+[item](../cognition/graph.md#five-kinds) of one presence source, recorded once when it
+is emitted, with its person, its source time and the stay or trip it bounds. The stays
+and trips themselves, and the co-locations and outings computed over them, are
+computed episodes: [aggregates](../cognition/observation.md#aggregates), recomputed
+by a rebuild, never items.
+
+A presence event's arrival is its [presence-change stimulus](../cognition/observation.md#stimuli),
+as any item's arrival is. It carries no room, so it wakes the unit's reflection pass
+read through its home room, and only where that room may show the person's presence
+([lineage](../cognition/boundaries.md)): a room without location sharing, or whose
+roster cannot be read, closes the stimulus unread and counted, never as a failed pass.
+Only presence events stimulate: a computed episode never does, so a co-location rides
+as context in what that pass reads and never wakes one. History is the same items: a
+rebuild emits the events of every stay and trip it recomputes at their source times,
+once each. A history replay may read one only through the audience as it stood at its
+source time; where that audience is not recorded, the event is reported as
+unreconstructable, never admitted and never dropped unseen.
+
+- A fix is never a graph row, an edge or a stimulus. The interval of fixes behind an
+  episode is provenance in the collector's store, not an edge.
+- A computed episode cites the presence events it rests on, so a read that reaches
+  either reaches the other.
+- Each presence event carries its **proof interval**: from the last admitted fix
+  before an arrival, or from a departure until the admitted fix or the clock that
+  closed it; a fix the fold does not admit never bounds it. It is
+  healthy only if the collector polled without failure or gap and the person stayed
+  locatable across that whole interval; otherwise it is recorded but stimulates
+  nothing, live or in replay. A stretch with no fix because the source was unhealthy,
+  or the person stopped sharing, is not evidence that anyone arrived or left
+  ([observation](../cognition/observation.md#stimuli)).
+- Routines, co-locations and baselines are aggregates computed over episodes
+  ([observation](../cognition/observation.md#aggregates)); where a person is going is
+  a guess she writes from their routines, never presence.
+- Raw fixes are never indexed, rendered or disclosed. Presence events and computed
+  episodes are the read surface; neither carries a coordinate into model prose or an
+  outside query ([boundaries](../cognition/boundaries.md#egress)).
+
+## Digital activity
+
+Online status, play and listening are the digital half of presence, from the same
+head and the same rules, never confused with where someone is. Sources are a game
+platform's public profile reads and a chat platform's presence: per-person status,
+what they are playing or listening to, and which voice channel they are in.
+
+- Each source enters through an intake adapter. It records a change of state, never a
+  repeated read, so a status that flaps does not flood the graph.
+- **Away is never flattened to online.** A profile that hides what someone is playing
+  is hidden, not offline, and she never claims "not playing" when the field is merely
+  withheld. Voice-channel membership is a narrow fact, never the meaning of online.
+- A source that cannot be read is unavailable, never nothing found. A person with no
+  linked account on a source reads as nothing found for it, never a guessed identity.
+- **The audience is the room.** A live read answers only about the invoking room's own
+  members; a name outside the roster is filtered, and asking about an outsider reads
+  as nothing found. That audience already sees each other's presence, so it carries
+  no location guard. In a direct message it answers only about the asker.
+- A live read is the present instant and never renders as history. History is
+  episodes and aggregates.
+
+## Using presence
+
+A pass sees the head of each person it concerns in its floor, so a request can be
+related to where they are without being asked to look. A claim about someone's state
+is checked against live presence before it is spoken: a note saying someone is
+unwell is not repeated aloud while they are mid-game. Presence is context for
+judgement; it never forces speech.
+
+A presence row is shown only through its audience: the room's location setting, its
+roster and the location-sharing circles ([boundaries](../cognition/boundaries.md)).
+That audience is recorded as it changes, so a past time can be read through it
+([past time](../cognition/query-engine.md#past-time)).
+
+- **The audience is the agent's, recorded before it is served.** The agent records
+  each policy and identity it serves, at boot and on every reload, before serving
+  it: the room settings and the identity file's circles. A load refused, or whose
+  record fails, is not served and is retried; a roster read whose record fails is
+  served as unavailable.
+- The collector, analytics and the platform bridges load the same files but decide
+  no audience, so their loads are not this record.
+- A room's roster is recorded whenever a read sees a different membership or a
+  member listed under different names. A roster that could not be read is recorded as
+  unreadable, never as empty.
+- A subject on a past clock (an eval, a replay) reads each room's members from this
+  record as it stood at its clock; a room with no record by then is unavailable.
+  For an eval database, the time before a room's first recorded roster is filled once
+  from its speakers and marked rebuilt in the record; the block she reads is the same.
+- A past-time read takes circles only from a recorded source: where the identity
+  backend in force at τ keeps its circles outside this record, they are
+  unavailable.
+- The record holds membership and settings only: never message content, and never a
+  position.

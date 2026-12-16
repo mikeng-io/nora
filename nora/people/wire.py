@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -27,10 +27,8 @@ from nora.people.adapters.tools import build as _build
 
 
 def room_management(services, *, rosters=None):
-    """The in-room management invocation (`!!!member`, `member_update`)
-    over ONE services graph — file services answer `denied` inside
-    `invoke`, which is why composition always builds this rather than
-    branching on the backend."""
+    """Build one invocation for command and tool on either backend because invoke handles file-mode
+    denial."""
     from nora.people.app.room_invocation import RoomManagement
 
     return RoomManagement(services, rosters=dict(rosters or {}))
@@ -44,53 +42,13 @@ log = logging.getLogger("nora.app.composition")
 
 
 @dataclass(frozen=True)
-class NoteMapsWiring:
-    pass
-
-
-def note_maps(allowlist) -> NoteMapsWiring:
-    # The join from a note to its room's account (DEC-207): EVERY id a room is known by —
-    # `Note.established_in` holds whichever one the note was born under — within the note's
-    # UNIT, since ids are unique per platform and a note carries no platform.
-    note_rooms: Mapping[tuple[str, str], tuple[str, str | None]] = LiveMapping(
-        lambda: {
-            (cid, conv.unit): (conv.primary_id, conv.label or None)
-            for conv in allowlist.rooms()
-            if conv.primary_id and conv.unit
-            for cid in conv.ids
-        }
-    )
-
-    def note_room_for(cid: str, unit: str) -> tuple[str, str | None] | None:
-        return note_rooms.get((cid, unit))
-
-    # THE SAME JOIN, for the name resolver: every id a room is known by, within the note's
-    # unit, to the room's platform — what `Persons.name_transcript` needs and
-    # `Note.established_in` alone cannot supply, since a note carries no platform of its…
-    note_platforms: Mapping[tuple[str, str], str] = LiveMapping(
-        lambda: {
-            (cid, conv.unit): conv.platform
-            for conv in allowlist.rooms()
-            if conv.primary_id and conv.unit
-            for cid in conv.ids
-        }
-    )
-
-    def note_platform_for(cid: str, unit: str) -> str | None:
-        return note_platforms.get((cid, unit))
-
-    return NoteMapsWiring()
-
-
-@dataclass(frozen=True)
 class UnitRoomsWiring:
     unit_rooms: Any
 
 
 def unit_rooms(allowlist) -> UnitRoomsWiring:
-    # The one Standing view (design/notebook-memory-types/20-standing.md): ONE reader over
-    # the canonical stores, held by the tag assembler, the fire path and the cognition
-    # session — a second copy per path would be the second store the design rules out.…
+    # Share one Standing reader over canonical stores across tag, fire and cognition to avoid
+    # duplicate state.
     unit_rooms = LiveMapping(
         lambda: {
             unit: [(c.platform, c.primary_id) for c in allowlist.rooms() if c.unit == unit]
@@ -101,44 +59,13 @@ def unit_rooms(allowlist) -> UnitRoomsWiring:
 
 
 @dataclass(frozen=True)
-class UnitScopesWiring:
-    unit_scopes: Any
-
-
-def unit_scopes(allowlist) -> UnitScopesWiring:
-    # The same closure over the OTHER key. Sorted and de-duplicated: two rooms of one unit
-    # are one unit of work, and a set would reorder the tick between runs of the same build
-    # — which turns "did adaptor X run for unit Y this tick" into a question you cannot…
-    unit_scopes: Callable[[], Sequence[str]] = lambda: tuple(  # noqa: E731
-        sorted(
-            {conv.unit for conv in allowlist.rooms() if conv.unit}
-        )
-    )
-    return UnitScopesWiring(unit_scopes=unit_scopes)
-
-
-@dataclass(frozen=True)
-class HomesWiring:
-    proactive_homes: Any
-
-
-def homes(allowlist) -> HomesWiring:
-    # The participation occasion's runner — a SECOND `ModelSource`, the shape the Dreamer
-    # below uses, and for the same reason: `tool_choice` lives on `ModelSpec`. The
-    # determination must be able to end in SILENCE, and the tag runner's `FIRST_CALL`…
-    proactive_homes = LiveMapping(lambda: allowlist.home_rooms())
-    return HomesWiring(proactive_homes=proactive_homes)
-
-
-@dataclass(frozen=True)
 class SteamWiring:
     steam_client: Any
 
 
 def steam(cfg) -> SteamWiring:
-    # `online_now`'s Steam half is wired ONLY when `[online] enabled` AND the key the
-    # section NAMES is present — the enabled-AND-keyed gate `search` uses. Off, or keyless,
-    # leaves the registry without a provider and the `online`/`playing` arms answer…
+    # Steam activity requires enablement and the configured key. Without either there is no
+    # provider.
     steam_client: SteamPresenceProvider | None = None
     if cfg.online.enabled:
         steam_key = cfg.credentials.get(cfg.online.api_key_env, "")
@@ -147,12 +74,13 @@ def steam(cfg) -> SteamWiring:
 
             steam_client = SteamPresenceClient(
                 api_key=steam_key,
+                base_url=cfg.online.base_url,
                 timeout_seconds=cfg.online.timeout_seconds,
             )
         else:
             log.warning(
                 "online enabled but the variable [online] api_key_env names is unset — "
-                "online_now's Steam arms stay unavailable",
+                "activity_read's Steam arms stay unavailable",
             )
     return SteamWiring(steam_client=steam_client)
 
@@ -164,7 +92,7 @@ class LineageWiring:
 
 def lineage(allowlist, cfg, persons, access=None) -> LineageWiring:
     # LINEAGE: the ONE value that says who each room of the policy is, held by the fire path
-    # below and by `record_query` through the registry. The tag path's assembler builds the
+    # below. The tag path's assembler builds the
     # same value from the same three inputs (`build_assembler`).
     lineage = LineagePolicy.from_policy(
         allowlist, circles=LiveSequence(lambda: circles_from_persons(persons)),
@@ -172,11 +100,7 @@ def lineage(allowlist, cfg, persons, access=None) -> LineageWiring:
     return LineageWiring(lineage=lineage)
 
 
-# ---------------------------------------------------------------------------
-# Managed identity (`design/managed-identity-access/`): reached only through `nora.people`.
-# ---------------------------------------------------------------------------
-
-
+# Access managed identity only through nora.people.
 def file_services(persons, policy):
     """The `file` backend's services over the loaded Persons/Policy —
     reads answer, every managed mutator refuses (`denied`)."""
@@ -208,15 +132,9 @@ def managed_services(
     freshness: ObservationFreshness | None = None,
     circle_observations: CircleObservations | None = None,
 ) -> ManagedServices:
-    """The `managed` backend's services: PostgreSQL bindings, the Keto
-    authority engine, Kratos identity records — topology still read from the
-    loaded `Policy`, because topology stays Nora configuration in every
-    backend (`authorization.md`).
-
-    `managed` is a validated `ManagedOryConfig`; `session` the shared
-    aiohttp session the runtime owns. `credentials` is Config.credentials:
-    private secret values with explicit environment overrides.
-    """
+    """Build PostgreSQL, Keto and Kratos services with the runtime session and private credentials
+    including explicit environment overrides. Policy retains topology across backends because
+    Nora owns configuration."""
     from nora.infra.ory import KetoClient, KratosClient
     from nora.infra.sql.account_links import SqlLinkRequests
     from nora.infra.sql.managed_identity import SqlBindingStore
@@ -261,11 +179,8 @@ def holder_links(
     *,
     signal_delivery: LinkChallengeDelivery | None = None,
 ) -> HolderLinkService:
-    """The holder-facing link lifecycle (`account-linking.md`) over one
-    `ManagedServices` — request, private view, decision and holder-exact
-    unlink. `signal_delivery` (a `LinkChallengeDelivery`) is injected per
-    deployment: absent, no challenge is pushed and the holder's
-    authenticated view still carries their own side."""
+    """Share one managed graph for requests, private views, decisions and exact unlink. Without
+    Signal delivery, challenges remain visible only through the holder's own authenticated view."""
     from nora.people.app.holder_link import HolderLinkService
 
     return HolderLinkService(

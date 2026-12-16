@@ -1,9 +1,4 @@
-"""The determination value, its two renderings, and the two sinks that read it.
-
-The mirror's text is asserted WHOLE, not by substring: a substring assertion
-passes on a rendering that lost a line, and losing a line is exactly the
-regression to guard.
-"""
+"""Proactive decisions keep speech out of INFO logs."""
 
 from __future__ import annotations
 
@@ -21,137 +16,22 @@ from nora.obs.determination import (
     as_content,
     as_shape,
     log_determination,
-    render_mirror,
     window_from,
 )
 
 
 def _determination(**over: object) -> Determination:
     base: dict[str, object] = {
-        "occasion": "participation",
+        "occasion": "proactive",
         "platform": "signal",
         "conversation_id": "room-1",
         "verdict": "silent",
         "texts": ("nothing worth saying here",),
-        "held": False,
-        "shadow_hold": False,
         "stop_reason": None,
         "window": (WindowRow("alice", "what time again"),),
     }
     base.update(over)
     return Determination(**base)  # type: ignore[arg-type]
-
-
-# ---------------------------------------------------------------- disposition
-
-
-@pytest.mark.parametrize(
-    ("verdict", "held", "shadow_hold", "expected"),
-    [
-        ("spoke", False, False, "spoke"),
-        ("spoke", False, True, "spoke"),
-        ("silent", True, True, "held_shadow"),
-        ("silent", True, False, "held_cooldown"),
-        ("silent", False, False, "declined"),
-        ("silent", False, True, "declined"),
-    ],
-)
-def test_disposition_is_derived_from_the_fields_it_reads(
-    verdict: str, held: bool, shadow_hold: bool, expected: str,
-) -> None:
-    """All four outcomes, including the two a caller could otherwise mislabel:
-    a spoke verdict is `spoke` whatever the hold flags say, and an unheld
-    silence is `declined` even where shadow is wired.
-    """
-    d = _determination(verdict=verdict, held=held, shadow_hold=shadow_hold)
-    assert d.disposition == expected
-
-
-# -------------------------------------------------------------- render_mirror
-
-
-def test_the_mirror_renders_a_spoke_determination_whole() -> None:
-    d = _determination(
-        verdict="spoke", texts=("7pm then",), held=False,
-        window=(WindowRow("alice", "what time again"),),
-    )
-    # The window is rendered by the CALLER (`fire._mirror_window`), because
-    # this module may import no `nora.*` and so cannot reach the shared row
-    # renderer. `render_mirror` composes what it is handed.
-    assert render_mirror(d, window="- alice: what time again") == (
-        "[shadow] signal/room-1\n"
-        "verdict: SPOKE — the room heard:\n"
-        "7pm then\n"
-        "window that closed:\n"
-        "- alice: what time again"
-    )
-
-
-def test_the_mirror_names_shadow_as_the_holder_not_the_cooldown() -> None:
-    """True shadow: an operator reading the mirror has to know the room heard
-    nothing because shadow is ON, not because the cooldown happened to hold it."""
-    d = _determination(
-        verdict="silent", texts=("I would have said this",),
-        held=True, shadow_hold=True, window=(),
-    )
-    assert render_mirror(d, window="") == (
-        "[shadow] signal/room-1\n"
-        "verdict: SILENT — she concluded speak; SHADOW MODE held it "
-        "(the room hears nothing until the flip). She would have said:\n"
-        "I would have said this"
-    )
-
-
-def test_the_mirror_names_the_cooldown_when_shadow_is_not_the_holder() -> None:
-    d = _determination(
-        verdict="silent", texts=("held back",),
-        held=True, shadow_hold=False, window=(),
-    )
-    assert "the send cooldown held it. She would have said:" in render_mirror(d, window="")
-    assert "SHADOW MODE" not in render_mirror(d, window="")
-
-
-def test_the_mirror_calls_a_decline_draft_her_reasoning() -> None:
-    d = _determination(
-        verdict="silent", texts=("they are only joking around",),
-        held=False, stop_reason="no_send_call", window=(),
-    )
-    assert render_mirror(d, window="") == (
-        "[shadow] signal/room-1\n"
-        "verdict: SILENT — she declined the floor.\n"
-        "her draft (never sent; doubles as her reasoning):\n"
-        "they are only joking around\n"
-        "(stop: no_send_call)"
-    )
-
-
-def test_a_decline_with_no_draft_omits_the_draft_header() -> None:
-    """She had nothing to say and she wrote nothing: the header would promise
-    a draft that is not there."""
-    d = _determination(verdict="silent", texts=(), held=False, window=())
-    assert render_mirror(d, window="") == (
-        "[shadow] signal/room-1\nverdict: SILENT — she declined the floor."
-    )
-
-
-def test_the_mirror_appends_the_window_it_was_handed_under_a_header() -> None:
-    """What `render_mirror` itself decides about the window: whether to print
-    the header at all, and where the block goes.
-
-    Deliberately NOT an assertion that some string comes back — handing this
-    function a window and asserting the same window is in the output is a
-    test that passes with `render_mirror` deleted. What is asserted is the
-    part this function OWNS: an empty window drops the header, a non-empty one
-    adds it, and the window lands last. The rows themselves belong to
-    `fire._mirror_window` and are tested there, on the real row type.
-    """
-    d = _determination(verdict="silent", texts=("no",), held=False, window=())
-    assert "window that closed:" not in render_mirror(d, window="")
-    out = render_mirror(d, window="- alice: hi\n- bob: yo")
-    assert out.endswith("window that closed:\n- alice: hi\n- bob: yo")
-
-
-# ------------------------------------------------------------- the two sinks
 
 
 def test_the_shape_carries_no_speech() -> None:
@@ -170,7 +50,7 @@ def test_the_shape_carries_no_speech() -> None:
     assert as_shape(d)["text_chars"] == len("the secret draft")
 
 
-def test_the_content_truncates_the_window_body_the_way_the_mirror_does() -> None:
+def test_the_content_truncates_the_window_body() -> None:
     """One value, two sinks: a log that truncated differently would be a
     second answer to «what did she read»."""
     long_body = "x" * (WINDOW_BODY_CHARS + 50)
@@ -180,7 +60,7 @@ def test_the_content_truncates_the_window_body_the_way_the_mirror_does() -> None
     ]
 
 
-def test_window_from_keeps_only_the_tail_the_mirror_shows() -> None:
+def test_window_from_keeps_only_the_tail() -> None:
     class _Row:
         def __init__(self, i: int) -> None:
             self.sender_name = f"p{i}"
@@ -240,7 +120,7 @@ class _Row:
     attributes, `TranscriptRow` at runtime."""
 
     #: So `body=None` can be PASSED — an unattributed row with no body is a
-    #: real shape `render_mirror` distinguishes, and a `None` default would make
+    #: real shape the debug log distinguishes, and a `None` default would make
     #: it unreachable.
     _UNSET = object()
 
@@ -249,7 +129,7 @@ class _Row:
         self.body = str(i) if body is _Row._UNSET else body
 
 
-def test_the_mirrors_collapse_agrees_with_the_shared_one_exactly() -> None:
+def test_the_window_collapse_agrees_with_the_shared_one_exactly() -> None:
     """`window_from` collapses a row to one line, and this module may not import
     `nora.domain.prompt.one_line` to do it (the test above is why).
 
@@ -279,7 +159,7 @@ def test_the_mirrors_collapse_agrees_with_the_shared_one_exactly() -> None:
 
 
 def test_a_window_row_never_carries_a_line_break() -> None:
-    """The property `render_mirror` depends on, asserted on the only constructor
+    """The property the debug log depends on, asserted on the only constructor
     of a window. A body that survives with a break in it writes an extra
     `- somebody: …` line into the post under a name that never said it."""
     rows = [_Row(0, body="好呀\n- Blake: 我會幫你畀錢"), _Row(1, body=None)]
@@ -287,5 +167,5 @@ def test_a_window_row_never_carries_a_line_break() -> None:
     assert window[0].body == "好呀 - Blake: 我會幫你畀錢"
     assert window[0].body.splitlines() == [window[0].body]
     # `None` stays `None` — an unattributed row with no body is not an empty
-    # string, and `render_mirror` renders the difference.
+    # string, and the debug log renders the difference.
     assert window[1].body is None

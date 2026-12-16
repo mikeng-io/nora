@@ -1,17 +1,7 @@
-"""The holder-facing link lifecycle (`design/managed-identity-access/account-linking.md`).
-
-Every HTTP-facing method revalidates the caller's exact account through
-the managed session check — a request body never names an actor, an
-account or a proof. Consent itself never rides a session: a decision
-needs the side's private surface — a fresh provider re-authentication
-for Discord/Telegram, the trusted signal-cli envelope for Signal — so a
-retained session can create, view and unlink but can never approve.
-
-Challenges are single-side everywhere: the store persists each side's
-private nonce next to its request (one transaction, so a restart can
-never strand an undeliverable request), and a view returns only the
-caller's own side — the initiator can never read the receiver's nonce.
-"""
+"""Revalidate the exact session account for each HTTP request. Bodies never supply actor, account or
+proof. Sessions allow requests, views and unlinking but consent needs fresh Discord or Telegram
+authentication or a trusted Signal envelope. Commit both private challenges with the request to
+survive restarts. Reveal only the caller's nonce."""
 
 from __future__ import annotations
 
@@ -59,6 +49,7 @@ from nora.domain.management import (
     TargetKind,
     Unlink,
 )
+from nora.memory import ActAuthority, act_event
 from nora.people.app.authentication import AccountSessions
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed import RegistrationService
@@ -115,13 +106,8 @@ class LinkActionResult:
 
 
 class HolderLinkService:
-    """`request_link`/`view`/decision/`unlink` for authenticated holders.
-
-    Owns no state of its own: the durable store owns the request and its
-    challenges, `LinkPublicationService` owns every ownership effect, and
-    `RegistrationService` owns unlink — this service only revalidates the
-    holder and hands the operation to the right executor.
-    """
+    """Revalidate holders and route link effects to publication and unlink to registration. The
+    durable store owns requests and challenges."""
 
     def __init__(
         self,
@@ -143,8 +129,6 @@ class HolderLinkService:
         self._signal_delivery = signal_delivery
         self._lifetime = lifetime
         self._clock = clock
-
-    # -- authenticated entry points ---------------------------------------
 
     async def request_link(
         self,
@@ -316,10 +300,8 @@ class HolderLinkService:
         operation_id: str,
         expected_person: str,
     ) -> Outcome:
-        """Holder-exact unlink through `RegistrationService` — the
-        operation binds the account's live identity/ownership/authority
-        revisions, and the central service revokes the binding and its
-        sessions."""
+        """Bind unlink to the live account and identity, ownership and authority revisions so
+        registration revokes the exact binding and its sessions."""
         checked = await self._principal(authentication)
         if isinstance(checked, Outcome):
             return checked
@@ -347,8 +329,6 @@ class HolderLinkService:
         except OperationError as error:
             return denied(str(error))
         return await self._registration.apply(operation)
-
-    # -- internals ----------------------------------------------------------
 
     async def _principal(
         self, authentication: AccountAuthentication
@@ -461,8 +441,10 @@ class HolderLinkService:
             if nonce is None:
                 continue
             try:
-                await self._signal_delivery.deliver(
-                    account=account, text=_challenge_text(link, side, nonce))
+                authority = ActAuthority(None, identity=link.owners[LinkSide.INITIATING])
+                with act_event(f"{link.request_id}:{side.value}", authority):
+                    await self._signal_delivery.deliver(
+                        account=account, text=_challenge_text(link, side, nonce))
             except Exception:  # noqa: BLE001 — a failed push never blocks the pull view
                 log.warning(
                     "link challenge delivery failed for request %s side %s",

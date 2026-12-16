@@ -1,12 +1,5 @@
-"""The managed operations' journal plumbing — snapshots, replay and the
-per-step bookkeeping both services share (`design/managed-identity-access/`).
-
-Every mutation journals its intended effect before applying it; these
-helpers build the snapshot an `OperationRecord` carries, re-read it after a
-restart, and mark the steps a replay resumes. Nothing here revalidates an
-actor — authority was proved at first commitment, and the journaled effect
-is the warrant for finishing it.
-"""
+"""Journal intended effects before applying them and track pending steps across restarts. Replay
+uses the stored commitment because authority was verified when the operation committed."""
 
 from __future__ import annotations
 
@@ -336,11 +329,8 @@ async def _person_authority(
 
 @dataclass(frozen=True)
 class _ReplayOp:
-    """The write side of a journaled operation, rebuilt from the journal
-    snapshot — NOT a fresh `Operation`: no actor (authority was validated at
-    first commitment; the journaled effect is the warrant for finishing it),
-    and no re-admission, so replay cannot be refused by a check the original
-    commitment already passed."""
+    """Rebuild only the write effect. A fresh operation would readmit an actor already checked at
+    commitment and could prevent replay."""
 
     operation_id: str
     kind: str
@@ -395,4 +385,3 @@ def _rebuild(record: OperationRecord) -> _ReplayOp | None:
         )
     except (KeyError, ValueError, TypeError):
         return None
-

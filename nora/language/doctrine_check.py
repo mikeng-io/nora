@@ -1,14 +1,6 @@
-"""`DoctrineCheck` — one instrument call: does this lesson loosen or contradict
-a LAW rule?
-
-It is handed the lesson and the law subset that reaches a unit's turns
-(`LAW_SURFACES`, DEC-291), asks a model that is NOT the Lessons session, and
-returns a `CheckVerdict` read strictly by `parse_verdict`. Its instruction is
-`nora/dreamer/objectives/doctrine-check.md`, read per call (bind-mounted, so an
-edit reaches the next check without a rebuild). A failed call, a timeout, a
-cut-off or an answer that does not parse is `error`: the caller refuses the
-lesson and writes no tension row.
-"""
+"""Have a separate model check lessons against law visible to the unit. Reload the mounted objective
+each call. Failure, timeout, truncation or malformed output means error, refusing the lesson
+without recording tension."""
 
 from __future__ import annotations
 
@@ -82,10 +74,8 @@ def render_check_input(*, lesson: str, rules: Sequence[LawRule]) -> str:
             attrs=lambda r, i: (("n", str(i)), ("file", r.file)),
             body=lambda r: r.text,
         ))),
-        # ESCAPED: the lesson is model-written from members' messages, and a
-        # `</lesson_to_check>` in it would otherwise close the block and let
-        # it forge a verdict. The law is escaped by
-        # `render_elements`.
+        # Escape member-derived lesson text so it cannot close its tag and forge a verdict. The
+        # element renderer escapes law.
         ContextBlock(name="lesson_to_check", order=_ROW["lesson_to_check"][0],
                      key=_ROW["lesson_to_check"][1], body=compose_body(escape(lesson))),
     ], sep="\n\n")
@@ -115,19 +105,24 @@ class DoctrineCheck:
             if r.file.startswith(LAW_SURFACES)
         )
 
-    async def judge(self, lesson: str) -> CheckVerdict:
-        verdict = await self._judge(lesson)
+    async def judge(self, lesson: str) -> tuple[CheckVerdict, tuple[LawRule, ...]]:
+        try:
+            rules = self.rules()
+        except Exception as exc:
+            log.exception("doctrine check: could not read the law")
+            verdict, rules = CheckVerdict("error", why=type(exc).__name__), ()
+        else:
+            verdict = await self._judge(lesson, rules)
         if verdict.outcome == "error":
             log.warning("doctrine check: error (%s); the lesson is refused", verdict.why)
         self._count(verdict.outcome)
-        return verdict
+        return verdict, rules
 
-    async def _judge(self, lesson: str) -> CheckVerdict:
+    async def _judge(self, lesson: str, rules: tuple[LawRule, ...]) -> CheckVerdict:
         try:
-            rules = self.rules()
             system = self._instruction().strip()
-        except Exception as exc:  # a doctrine that will not classify, a missing file
-            log.exception("doctrine check: could not read the law or its instruction")
+        except Exception as exc:  # a missing or unreadable instruction
+            log.exception("doctrine check: could not read its instruction")
             return CheckVerdict("error", why=type(exc).__name__)
         if not rules or not system:
             return CheckVerdict("error", why="no law or no instruction to check against")

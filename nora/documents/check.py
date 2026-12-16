@@ -1,35 +1,7 @@
-"""The document checker: the one place a model-written document is judged.
-
-It runs in Nora's container, never in the sandbox VM: the VM is untrusted, and a
-second copy of the check inside it would be a second implementation to keep in
-step. `computer_export(to="document")` calls
-`check_document` and, on a refusal, hands the model the `Finding`s so it can fix
-the file and export again.
-
-Three outcomes, never collapsed: `ok` (every rule held), `refused` (the document
-breaks a rule; the findings say which, and where), `error` (the checker itself
-failed; nothing is known about the document, and it is never treated as `ok`).
-
-What it checks, in order, stopping at the first group that fails:
-
-1. **Shape.** Whatever arrives, dict included, is written to JSON first, so one path
-   applies to all input: size, UTF-8, JSON (no NaN or Infinity, no duplicate key, no
-   unpaired surrogate), then node count, depth and width measured with an explicit
-   stack before anything recursive touches the tree, then no control character in
-   any string (Postgres refuses NUL).
-2. **Schema.** `document.schema.json`, generated from the catalog: closed vocabulary,
-   strict props, allowlisted Mermaid source, depth capped at 8. JSON Schema cannot
-   count nodes, which is why step 1 does. Its messages are rewritten for a model: a
-   plain sentence per rule, in document terms, never the offending content at length.
-3. **Rules the schema cannot state:** a Card inside a Card, a Stat inside a Card,
-   a table row of the wrong width, an `asOf` that is not a real date.
-
-On success it also returns what the rest of the system needs, computed ONCE here
-and never re-derived by a reader: the title, the plain text the search indexes,
-the canonical serialisation and its sha256. The canonical form is normalised first
-(NFC on every string and key, `2.0` written `2`, `-0.0` written `0`) so one document
-has one hash.
-"""
+"""Check exports in Nora because the sandbox VM is untrusted. Stop at the first failed group;
+a refusal is repairable and a checker error is never ok. Bound nodes before recursion because schema
+cannot count them, then check schema and cross-field rules. Derive title, search text, canonical
+bytes and hash once. Normalize NFC and integral floats so each document has one hash."""
 
 from __future__ import annotations
 
@@ -108,7 +80,6 @@ def _validator() -> Draft202012Validator:
     return Draft202012Validator(schema)
 
 
-# ------------------------------------------------------------------ 1. shape
 def _no_constant(name: str) -> Any:
     raise ValueError(f"{name} is not a JSON number")
 
@@ -123,14 +94,10 @@ def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _to_bytes(raw: bytes | str | dict[str, Any]) -> tuple[bytes | None, Finding | None]:
-    """Everything is written to JSON bytes first, a dict included, so one path
-    judges all input. A dict skipped the size cap, NaN, duplicate and recursion
-    guards of the bytes path, and a dict subclass could lie to `.get`; written out
-    and read back, it is plain JSON. (An object that lies
-    while it is written is judged on what it wrote: callers store `Checked.canonical`,
-    never the object they passed in.)"""
+    """Round-trip even dicts through JSON so all limits apply and subclass lookups cannot lie."""
     if isinstance(raw, bytes):
         return raw, None
+    # Judge the serialized value because callers store only the checked canonical bytes.
     try:
         text = raw if isinstance(raw, str) else json.dumps(raw, allow_nan=False, ensure_ascii=False)
         return text.encode("utf-8"), None
@@ -159,10 +126,7 @@ _CONTEXT_CHARS = 28
 
 
 def _where_it_broke(text: str, exc: json.JSONDecodeError) -> str:
-    """The parser's own message plus the characters around the break, marked, so a writer who sent
-    a long spec as text can find the one bad character. A bare «Expecting ',' delimiter: line 1
-    column 7248» gives a model nothing to fix in a long text. The usual cause is a straight double
-    quote inside a string that was not escaped, so the hint names it."""
+    """Mark the break in context and hint at unescaped quotes, hard to locate by offset alone."""
     start = max(0, exc.pos - _CONTEXT_CHARS)
     before = text[start : exc.pos].replace("\n", "\\n")
     after = text[exc.pos : exc.pos + _CONTEXT_CHARS].replace("\n", "\\n")
@@ -175,8 +139,7 @@ def _where_it_broke(text: str, exc: json.JSONDecodeError) -> str:
 
 
 def _walk(node: Any, path: str = "") -> Iterator[tuple[dict[str, Any], str, int]]:
-    """Every node below `node`, depth first, with its JSON Pointer and depth (the
-    root is 0). An explicit stack: nothing here recurses on the document's depth."""
+    """Walk depth first from depth zero using a stack to avoid recursion."""
     stack: list[tuple[Any, str, int]] = [(node, path, 0)]
     while stack:
         current, where, depth = stack.pop()
@@ -202,10 +165,8 @@ def _shape(document: Any) -> Finding | None:
     return None
 
 
-# C0 controls except tab, newline and carriage return; DEL; lone surrogates (a JSON
-# `\ud800` escape decodes to one, and cannot be written as UTF-8 or stored).
-# Also the bidi overrides and isolates (U+202A-202E, U+2066-2069): a title or a code
-# line that displays reversed is a way to show a reader something the text does not say.
+# Postgres rejects NUL and UTF-8 cannot encode lone surrogates. Bidi overrides and isolates could
+# misrepresent titles or code.
 _BAD_CHAR = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\u202a-\u202e\u2066-\u2069]")
 # A terminal colour or cursor sequence, which a runbook's pasted output carries.
 _ANSI = re.compile("\x1b\\[[0-9;?]*[ -/]*[@-~]")
@@ -216,11 +177,7 @@ def _pointer(path: str, key: object) -> str:
 
 
 def _characters(document: Any) -> Finding | None:
-    """No NUL or other control character, and no unpaired surrogate, in any string
-    or key. Postgres `text` refuses NUL and `jsonb` refuses \\u0000, and a control
-    character in a document is never something a person meant. ESC alone is let
-    through in a Code block's `text` (pasted terminal output); `_strip_ansi` removes
-    the colour sequences and refuses what is left. Iterative."""
+    """Allow ESC only for terminal output in Code text, where stripping rejects stray escapes."""
     stack: list[tuple[Any, str, bool]] = [(document, "", False)]
     while stack:
         value, path, code_text = stack.pop()
@@ -246,7 +203,6 @@ def _characters(document: Any) -> Finding | None:
     return None
 
 
-# ----------------------------------------------------------------- 2. schema
 _PATTERNS = {
     "url": "must be an http(s) address of printable ASCII, with no spaces",
     "asOf": "must be a date written YYYY-MM-DD",
@@ -261,9 +217,7 @@ _PATTERNS = {
 
 
 def _describe(error: ValidationError) -> str:
-    """A rule in document terms. The offending content is named, never repeated at
-    length: a finding goes back to a model, and a long echo of a hostile value is a
-    way to hand it instructions."""
+    """Describe failures without echoing long hostile values that could instruct the model."""
     # The stubs type these as `Any | Unset`; a ValidationError raised by iter_errors always
     # carries all three, so they are read as plain values.
     rule = str(error.validator)
@@ -331,15 +285,12 @@ def _schema_findings(document: Any) -> list[Finding]:
     return out
 
 
-# ------------------------------------------------------------------ 3. rules
 def _minutes(clock: str) -> int:
     return int(clock[:2]) * 60 + int(clock[3:])
 
 
 def _schedule_findings(props: dict[str, Any], where: str) -> list[Finding]:
-    """A Schedule's blocks are placed by their times, so a block that runs backwards,
-    leaves the axis or overlaps its neighbour in the same row draws wrongly, and the
-    schema cannot compare two fields."""
+    """Compare times across fields because schema cannot detect invalid schedule placement."""
     out: list[Finding] = []
     start, end = _minutes(props["start"]), _minutes(props["end"])
     if end <= start:
@@ -469,14 +420,10 @@ def _rule_findings(document: dict[str, Any]) -> list[Finding]:
     return out
 
 
-# ------------------------------------------------------------- normalisation
 def _normalise(document: Any) -> tuple[Any, Finding | None]:
-    """The form that is judged, hashed and stored: NFC on every string and key, an
-    integral float written as an int, `-0.0` as `0`. It runs BEFORE validation: run
-    after, a value that passed could grow past its limit or turn into a statement the
-    Mermaid allowlist refuses (U+0958 x 40 becomes 80 characters, U+212A becomes `K`).
-    Without it the same document would have several hashes.
-    Iterative, because it runs on structure the schema has not yet bounded."""
+    """Normalize before checks so equivalent documents hash alike and NFC cannot bypass limits."""
+    # Use NFC for strings and keys and canonicalize integral floats including -0.0 to integers. NFC
+    # can expand text or change Mermaid tokens. Iterate because depth remains unbounded.
     box: dict[str, Any] = {}
     stack: list[tuple[Any, Any, Any, str]] = [(document, box, "root", "")]
     while stack:
@@ -513,13 +460,8 @@ def _normalise(document: Any) -> tuple[Any, Finding | None]:
 
 
 def _strip_ansi(document: Any) -> Finding | None:
-    """Terminal colour and cursor sequences are removed from a Code block's text;
-    an ESC that is not part of one is refused. Anywhere else ESC was refused already.
-    It runs BEFORE normalisation and the schema, so the text that is validated,
-    normalised and hashed is the text that is stored: run after them, stripping left
-    an empty string that passed `minLength`, and joined characters that NFC had not
-    seen side by side, so the same document hashed two ways.
-    Nothing is assumed about the tree yet: the schema has not run."""
+    """Strip before NFC and validation so empty or newly adjacent text is checked as stored."""
+    # Only Code text can still contain ESC. Reject stray escapes even before schema checks.
     root = document.get("root") if isinstance(document, dict) else None
     for node, where, _ in _walk(root, "/root"):
         props = node.get("props")
@@ -539,9 +481,8 @@ def _strip_ansi(document: Any) -> Finding | None:
     return None
 
 
-# ---------------------------------------------------------------- extraction
-# Each pattern is linear: a class that excludes the delimiter it is scanning for, so
-# no start rescans to the end (a quadratic pattern on a long run of `[` is a denial of service).
+# Exclude delimiters from each scan so long runs of opening brackets cannot trigger quadratic
+# rescans.
 _LINK = re.compile(r"\[([^\[\]]*)\]\([^()]*\)")
 _REFERENCE = re.compile(r"(?m)^[ \t]*\[[^\[\]]*\]:[ \t]*\S+.*$")
 _AUTOLINK = re.compile(r"<[a-zA-Z][a-zA-Z0-9+.-]*:[^<>\s]*>|\b(?:https?|ftp)://\S+")
@@ -573,8 +514,7 @@ def _diagram(text: str) -> str:
 
 
 def _strings(kind: str, p: dict[str, Any]) -> list[str]:
-    """The human-readable strings of one node, in reading order. A URL, a media
-    code, a colour word or an enum is not text a person searches for."""
+    """Yield searchable text in reading order, excluding URLs, media codes, colours and enums."""
     items = p.get("items", [])
     match kind:
         case "Page":
@@ -680,8 +620,7 @@ def _strings(kind: str, p: dict[str, Any]) -> list[str]:
 
 
 def _text(document: dict[str, Any]) -> str | None:
-    """The plain text, or None once it passes the cap (checked as it grows, so a
-    hostile document is refused early instead of being extracted in full)."""
+    """Return None as soon as the cap is exceeded to bound work on hostile input."""
     parts: list[str] = []
     total = 0
     for node, _, _ in _walk(document["root"]):
@@ -695,7 +634,6 @@ def _text(document: dict[str, Any]) -> str | None:
     return "\n".join(parts)
 
 
-# --------------------------------------------------------------------- entry
 def check_document(raw: bytes | str | dict[str, Any]) -> Checked:
     """Judge one document. Never raises: a failure of the checker itself is
     `status="error"`, which no caller may read as `ok`."""

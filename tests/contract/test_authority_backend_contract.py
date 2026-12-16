@@ -100,3 +100,17 @@ async def test_failed_reads_are_unavailable_rather_than_empty(kind):
             result = await backend.scope_relations_on(scope=ROOM)
     assert isinstance(result, CheckResult)
     assert result.verdict is Verdict.UNAVAILABLE
+
+
+async def test_file_admin_holds_the_management_permit_without_writing(tmp_path):
+    path = tmp_path / "policy.toml"
+    path.write_text(POLICY + '\n[admin]\npersons = ["fixture-admin"]\n')
+    backend = FileAuthorityBackend(load_policy(path))
+    workspace = Scope(ScopeKind.WORKSPACE, "home")
+    for person_id, expected in (("fixture-admin", Verdict.ALLOWED), ("miles", Verdict.DENIED)):
+        assert (await backend.check(
+            scope=workspace, person_id=person_id, permit="manage_grants",
+        )).verdict is expected
+    assert (await backend.put_relation(
+        scope=workspace, relation="grant_speak", person_id="miles",
+    )).status is OutcomeStatus.DENIED

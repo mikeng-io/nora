@@ -39,7 +39,7 @@ def _make__movement_person(deps):
         live: dict | None,
         with_evidence: bool = False,
     ) -> dict | str | None:
-        """One person's usual arrival at (or departure from) a place, as"""
+        """Describe usual arrival or departure at a place."""
         from nora.location.adapters.tools.routes import _make__bind_place
 
         c = SimpleNamespace(
@@ -86,7 +86,7 @@ def _make_routine_read(deps):
         """Usual whereabouts by hour of the week. Call this when somebody asks
         where someone will be.
 
-        Never for right now (`where_is`) or the past (`where_been`).
+        Never for right now (`location_read`) or the past (`location_query`).
 
         Returns `status`: ok, nothing_found, unavailable, refused, not_found or
         ambiguous, with a `note` on how to report it.
@@ -224,7 +224,7 @@ def _movement_person__targets(c):
     c._when = _when
 
     def _hedged(habits: tuple, total: int, *, thin: bool) -> str:
-        """The usual time as a friend says it: «should … around 19:20»,"""
+        """Express a usual time approximately."""
         act = f"gets to {c.named}" if c.arrival else f"leaves {c.named}"
         if not habits or not total:
             return f"{act} at no fixed time"
@@ -326,7 +326,6 @@ def _movement_person__evidence(c):
                 f"{('there' if c.arrival else 'gone')} {c._when(c.main)}{c.tail}"
             )
     return (True, None, c.out)
-    return (False, None, None)
 
 
 async def _routine_read__wired(c):
@@ -387,6 +386,7 @@ async def _routine_read__gather(c):
         return (False, "continue", None)
     try:
         c.people: list[dict] = []
+        c.unavailable_windows = []
         c.no_place = 0
         c.seen_subjects: set[str] = set()
         for _w1 in c.refs:
@@ -395,6 +395,8 @@ async def _routine_read__gather(c):
             if c.subject_id in c.seen_subjects:
                 continue
             c.seen_subjects.add(c.subject_id)
+            if await _routine_read__withhold_unavailable(c):
+                continue
             c.stays = await c.mobility.stays_for_subject(subject_id=c.subject_id)
             c.places = {
                 p.id: p for p in await c.mobility.places_for_subject(subject_id=c.subject_id)
@@ -462,6 +464,12 @@ async def _routine_read__gather(c):
             }
         )
         return (False, "continue", None)
+    if not c.people and c.unavailable_windows:
+        c.results.append({
+            "status": "unavailable", "note": "Part of the routine's source history is unavailable.",
+            "unavailable_windows": c.unavailable_windows,
+        })
+        return (False, "continue", None)
     if not c.people and c.no_place and (c.no_place == len(c.seen_subjects)):
         c.results.append(
             {
@@ -486,6 +494,17 @@ async def _routine_read__gather(c):
     return (False, None, None)
 
 
+async def _routine_read__withhold_unavailable(c):
+    if not hasattr(c.mobility, "unavailable_windows"):
+        return False
+    if not await c.mobility.unavailable_windows(c.subject_id, "rhythm", 0, c.now_ms):
+        return False
+    c.unavailable_windows.append({
+        "person": c.ref.name, "from": c.window["from_iso"], "to": c.window["to_iso"],
+    })
+    return True
+
+
 async def _routine_read__ok_note(c):
     c.ok_note = (
         "Each routine is how this person usually is at these hours, worked out from their own "
@@ -498,9 +517,12 @@ async def _routine_read__ok_note(c):
             else ""
         )
     )
-    _record(c.metrics, "routine_read", "ok", people=len(c.people))
-    return (True, None, {"status": "ok", "window": c.window, "people": c.people, "note": c.ok_note})
-    return (False, None, None)
+    status = "partial" if c.unavailable_windows else "ok"
+    _record(c.metrics, "routine_read", status, people=len(c.people))
+    result = {"status": status, "window": c.window, "people": c.people, "note": c.ok_note}
+    if c.unavailable_windows:
+        result["unavailable_windows"] = c.unavailable_windows
+    return (True, None, result)
 
 
 async def _routine_read__answer(c):
@@ -538,5 +560,7 @@ async def _routine_read__answer(c):
                 "window": c.answer["window"],
             },
         )
-    return (True, None, {"status": c.answer["status"], "note": c.answer["note"]})
-    return (False, None, None)
+    result = {"status": c.answer["status"], "note": c.answer["note"]}
+    if "unavailable_windows" in c.answer:
+        result["unavailable_windows"] = c.answer["unavailable_windows"]
+    return (True, None, result)

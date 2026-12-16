@@ -20,7 +20,7 @@ from nora.domain.models import NormalizedMessage
 from nora.infra.transit import TransitClient
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
-from nora.testing import FakeMemoryStore, FakeRecordStore
+from nora.testing import FakeRecordStore
 from tests.fakes import SinkSender
 
 HKT = timezone(timedelta(hours=8), "HKT")
@@ -58,16 +58,16 @@ async def _store(*stamped: tuple[int, str]) -> FakeRecordStore:
     return store
 
 
-def _load_transcript(persons, store):
+def _transcript_read(persons, store):
     room = Room(platform="signal", conversation_id=CONV, roster_source=None, persons=persons)
     tools = build_tools(
         store=store, conversation_id=CONV, conversation_type="group",
-        persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
+        persons=persons, deliverer=SinkSender(),
         metrics=Metrics(), room=room, transit_source=_UNREACHABLE_TRANSIT,
         question="what did we say yesterday", context_window=40,
         clock=lambda: NOW,
     )
-    return {t.tool_name: t for t in tools}["load_transcript"]
+    return {t.tool_name: t for t in tools}["transcript_read"]
 
 
 async def _call(tool, **kwargs):
@@ -122,7 +122,7 @@ def test_another_zone_is_unreadable_not_eight_hours_off():
         assert _before_bound(fine, NOW) == _at(24, 21, 15), fine
 
 
-# ---- load_transcript ---------------------------------------------------------
+# ---- transcript_read ---------------------------------------------------------
 
 
 async def test_before_reaches_yesterday_past_a_full_window_of_today(persons):
@@ -132,7 +132,7 @@ async def test_before_reaches_yesterday_past_a_full_window_of_today(persons):
     last_night = [(_at(24, 20, 0), "venue is the rooftop"),
                   (_at(24, 20, 5), "7pm on Saturday"),
                   (_at(24, 20, 9), "bring cash")]
-    tool = _load_transcript(persons, await _store(*last_night, *today))
+    tool = _transcript_read(persons, await _store(*last_night, *today))
 
     newest = await _call(tool, limit=60)
     assert "venue is the rooftop" not in [m["body"] for m in newest["messages"]]
@@ -147,7 +147,7 @@ async def test_before_reaches_yesterday_past_a_full_window_of_today(persons):
 
 async def test_a_full_window_names_the_exact_value_that_reads_further_back(persons):
     rows = [(_at(24, 12, i), f"line {i}") for i in range(30)]
-    tool = _load_transcript(persons, await _store(*rows))
+    tool = _transcript_read(persons, await _store(*rows))
 
     out = await _call(tool, limit=10)
     assert out["messages"][0]["body"] == "line 20"
@@ -162,7 +162,7 @@ async def test_paging_across_a_crowded_minute_moves_on_and_skips_nothing(persons
             (_at(24, 12, 0, 5), "c"), (_at(24, 12, 0, 20), "d"),
             (_at(24, 12, 0, 40), "e"), (_at(24, 12, 0, 50), "f"),
             (_at(24, 12, 1), "g")]
-    tool = _load_transcript(persons, await _store(*rows))
+    tool = _transcript_read(persons, await _store(*rows))
 
     seen: list[str] = []
     page = await _call(tool, limit=3)
@@ -183,7 +183,7 @@ async def test_paging_never_strands_a_row_that_shares_its_timestamp(persons):
     same = _at(24, 12, 0, 2)
     rows = [(_at(24, 12, 0, 1), "a"), (same, "b"), (same, "c"),
             (_at(24, 12, 0, 3), "d"), (_at(24, 12, 0, 4), "e")]
-    tool = _load_transcript(persons, await _store(*rows))
+    tool = _transcript_read(persons, await _store(*rows))
 
     seen: list[str] = []
     page = await _call(tool, limit=3)
@@ -199,7 +199,7 @@ async def test_paging_never_strands_a_row_that_shares_its_timestamp(persons):
 async def test_a_year_past_the_calendar_is_unreadable_not_a_crash(persons):
     """9999-12-31 overflows `datetime`; it must not escape the tool as an
     OverflowError."""
-    tool = _load_transcript(persons, await _store((_at(25, 9, 0), "today")))
+    tool = _transcript_read(persons, await _store((_at(25, 9, 0), "today")))
 
     out = await _call(tool, before="9999-12-31")
     assert out["messages"] == []
@@ -208,7 +208,7 @@ async def test_a_year_past_the_calendar_is_unreadable_not_a_crash(persons):
 
 async def test_an_unreadable_before_reads_nothing_and_says_the_format(persons):
     store = await _store((_at(25, 9, 0), "today"))
-    tool = _load_transcript(persons, store)
+    tool = _transcript_read(persons, store)
 
     out = await _call(tool, before="yesterday")
     assert out["messages"] == []
@@ -217,7 +217,7 @@ async def test_an_unreadable_before_reads_nothing_and_says_the_format(persons):
 
 
 async def test_an_empty_before_read_says_so(persons):
-    tool = _load_transcript(persons, await _store((_at(25, 9, 0), "today")))
+    tool = _transcript_read(persons, await _store((_at(25, 9, 0), "today")))
 
     out = await _call(tool, before="2026-09-01")
     assert out["messages"] == []
@@ -226,7 +226,7 @@ async def test_an_empty_before_read_says_so(persons):
 
 async def test_leaving_before_out_reads_the_newest_rows_as_it_always_did(persons):
     rows = [(_at(24, 12, i), f"line {i}") for i in range(5)]
-    tool = _load_transcript(persons, await _store(*rows))
+    tool = _transcript_read(persons, await _store(*rows))
 
     out = await _call(tool)
     assert [m["body"] for m in out["messages"]] == [f"line {i}" for i in range(5)]
@@ -242,11 +242,11 @@ def _loader_with_rows(persons, store, on_rows):
     room = Room(platform="signal", conversation_id=CONV, roster_source=None, persons=persons)
     tools = build_tools(
         store=store, conversation_id=CONV, conversation_type="group",
-        persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
+        persons=persons, deliverer=SinkSender(),
         metrics=Metrics(), room=room, transit_source=_UNREACHABLE_TRANSIT,
         question="", context_window=40, clock=lambda: NOW, on_rows=on_rows,
     )
-    return {t.tool_name: t for t in tools}["load_transcript"]
+    return {t.tool_name: t for t in tools}["transcript_read"]
 
 
 async def test_a_dreamer_load_carries_each_rows_id_and_reports_the_rows(persons):
@@ -264,5 +264,75 @@ async def test_a_dreamer_load_carries_each_rows_id_and_reports_the_rows(persons)
 async def test_a_tag_turn_load_carries_no_id(persons):
     """`on_rows` unset — every tag turn — is the unchanged result (R-18)."""
     store = await _store((_at(24, 21, 0), "dinner saturday?"))
-    result = await _call(_load_transcript(persons, store))
+    result = await _call(_transcript_read(persons, store))
     assert all("n" not in m for m in result["messages"])
+
+
+async def test_transcript_read_kind_filters_before_limit(persons):
+    from nora.domain.media import MediaBlob
+
+    ts = _at(24, 18, 0)
+    store = await _store(*[(ts + 100 + i, "newer text") for i in range(41)])
+    for offset, kind, caption in (
+        (1, "image", "Use this original "),
+        (2, "video", ""),
+        (3, "audio", ""),
+    ):
+        code = f"{offset:06x}"
+        await store.append(message=NormalizedMessage(
+            "signal", CONV, "group", "+852111", "Miles", ts + offset,
+            f"{caption}[{kind} {code}]", {},
+            media_blobs=(MediaBlob(sha256=code + "0" * 58, media_type=f"{kind}/test", size=4),),
+        ))
+    tool = _transcript_read(persons, store)
+    image = (await _call(tool, kind="image", limit=1))["messages"]
+    assert len(image) == 1 and image[0]["body"] == "Use this original [image 000001]"
+    assert image[0]["sender"] == "Miles"
+    assert "18:00" in image[0]["when"]
+    assert [m["body"] for m in (await _call(tool, kind="video"))["messages"]] == [
+        "[video 000002]",
+    ]
+    assert [m["body"] for m in (await _call(tool, kind="audio"))["messages"]] == [
+        "[audio 000003]",
+    ]
+    assert len((await _call(tool, kind="media"))["messages"]) == 3
+    bodies = [m["body"] for m in (await _call(tool, kind="text", limit=60))["messages"]]
+    assert bodies == ["Use this original [image 000001]"] + ["newer text"] * 41
+    assert await _call(tool, kind="all") == await _call(tool)
+
+
+async def test_transcript_read_kind_preserves_read_bounds(persons):
+    import re
+
+    from nora.domain.media import MediaBlob
+
+    ts = _at(24, 18, 0)
+    store = await _store((ts + 80, "recent text"))
+
+    async def photo(offset, room=CONV):
+        return await store.append(message=NormalizedMessage(
+            "signal", room, "group", "+852111", "Miles", ts + offset,
+            f"photo {offset}", {},
+            media_blobs=(MediaBlob(sha256="a1" * 32, media_type="image/jpeg", size=4),),
+        ))
+
+    for offset in (10, 20, 30):
+        await photo(offset)
+    hidden = await photo(40)
+    await store.hide_message(message_id=hidden, now_ms=ts + 50)
+    await photo(60, room="other")
+    await photo(_ms(NOW) - ts + 1)
+    tool = _transcript_read(persons, store)
+    first = await _call(tool, kind="image", limit=2)
+    assert [m["body"] for m in first["messages"]] == ["photo 20", "photo 30"]
+    assert "Older matching messages" in first["note"]
+    before = re.search(r'before="([^"]+)"', first["note"])[1]
+    second = await _call(tool, kind="image", limit=2, before=before)
+    assert [m["body"] for m in second["messages"]] == ["photo 10"]
+    assert "note" not in second
+    empty = await _call(tool, kind="audio")
+    assert empty["messages"] == [] and "status" not in empty
+    assert empty["note"] == "No matching messages are on record in the requested scope."
+    store.fail_on_recent = True
+    missing = await _call(tool, kind="image")
+    assert missing["status"] == "unavailable" and missing["messages"] == []

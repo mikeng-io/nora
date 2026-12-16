@@ -63,6 +63,7 @@ EVENTS: frozenset[str] = frozenset({
     "scope_create", "scope_provision", "scope_computerd_start", "scope_observe",
     "scope_manifest", "scope_verify", "scope_backup", "scope_restore",
     "scope_revoke", "scope_start", "scope_stop", "scope_service_start",
+    "scope_destroy",
 })
 STATUSES: frozenset[str] = frozenset({"ok", "failed", "refused"})
 

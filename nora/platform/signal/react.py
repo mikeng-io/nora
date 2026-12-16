@@ -1,33 +1,5 @@
-"""signal-cli JSON-RPC `sendReaction`. Returns ReactionResult; never raises.
-
-The wire contract is signal-cli 0.14.7's own, read off the shipped man pages
-rather than guessed: `signal-cli-jsonrpc(5)` states that a JSON-RPC method IS
-the CLI command name and that "parameter names are provided in camelCase
-format instead of the hyphen format on the cli", and `signal-cli(1)`'s
-`sendReaction` section lists `--group-id`, `--emoji`, `--target-author`,
-`--target-timestamp` and `--remove`. Those camelCase to exactly the five
-params below: `groupId`, `emoji`, `targetAuthor`, `targetTimestamp`, `remove`.
-
-**`targetAuthor` takes the id we already have.** `signal-cli(1)`'s opening
-section defines a RECIPIENT argument as any one of a phone number, a bare ACI
-UUID, or a PNI UUID with a `PNI:` prefix — precisely because "with the
-introduction of phone number privacy, the phone number of a recipient is not
-always known". `nora.platform.signal.parser` fills `sender_id` from
-`source or sourceNumber or sourceUuid`, so a sender with a hidden phone number
-arrives as a bare ACI, which is the second accepted RECIPIENT form. No extra
-resolution step is needed, and none is attempted here. The one id form that
-would NOT work is a PNI presented without its prefix, which the parser cannot
-produce (signal-cli reports a PNI in `sourceUuid` already prefixed).
-
-An empty `to_author` is refused outright rather than posted: a reaction
-with no target author is not a reaction signal-cli can route, and posting it
-would spend a round-trip to earn a 400.
-
-Mirrors `nora.platform.signal.send.SignalSender` deliberately — same session
-construction, same status handling, same "log and return, never raise"
-contract — because the two are the same transport with a different method
-name, and a reader who has read one should not have to re-read the other.
-"""
+"""Require the target author. Accept a phone or bare ACI because number privacy can hide the phone.
+Preserve the PNI prefix because a bare PNI cannot route. Contain reaction failures."""
 
 from __future__ import annotations
 
@@ -56,13 +28,7 @@ class SignalReactor:
         remove: bool = False,
         request_id: str = "",
     ) -> ReactionResult:
-        """Place (or, with `remove=True`, retract) one reaction.
-
-        Every failure path returns `ReactionResult(ok=False)` — `supported` stays
-        True, because signal-cli *does* support reactions; this call just did not
-        land. That distinction is what lets the caller count a broken daemon
-        separately from a platform that never had the feature.
-        """
+        """Return failed attempts as supported because the daemon implements reactions."""
         if target.conversation_type != "group":
             log.error("refusing to react in conversation_type=%r (v2 is groups only)",
                       target.conversation_type)

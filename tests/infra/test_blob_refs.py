@@ -50,3 +50,9 @@ def test_every_listed_column_exists() -> None:
 
 def test_every_excuse_says_why() -> None:
     assert all(reason.strip() for reason in NOT_BLOB_KEYS.values())
+
+
+def test_exchange_lineage_is_disclosure_metadata():
+    key = ("graph_exchange", "lineage")
+    assert key not in BLOB_KEY_COLUMNS
+    assert NOT_BLOB_KEYS[key] == NOT_BLOB_KEYS[("claim", "lineage")]

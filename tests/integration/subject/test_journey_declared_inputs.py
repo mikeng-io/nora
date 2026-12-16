@@ -35,10 +35,10 @@ from nora.subject.journey import (
     declared_envelope,
     declared_source,
 )
-from nora.subject.journey_world import action_service, memory_service
+from nora.subject.journey_world import action_service
 from nora.subject.obtain import SubjectSpec, build_config, default_policy, obtain
 from nora.testing.signal_daemon import FakeSignalDaemon
-from tests.integration.subject.test_recorded_wake_runtime import services
+from tests.integration.subject.protocol_services import services
 
 # The driver prepares eval indexes — DDL — so every case owns a database.
 pytestmark = pytest.mark.fresh_database
@@ -80,15 +80,13 @@ async def _world(clean_pg_url: str, tmp_path: Path, name: str):
               + "home_room = true\n")
     overrides = {
         "platforms.signal.mode": "bridge", "platforms.signal.enabled": True,
-        "cognition.enabled": True, "obs.metrics.port": port,
+        "obs.metrics.port": port,
     }
     spec = SubjectSpec(database_url=clean_pg_url, workdir=tmp_path / name,
                        policy=policy, overrides=overrides)
     cfg = build_config(spec)
     requests: list[Any] = []
-    feeds: list[Any] = []
     apps = services(cfg, requests)
-    apps["honcho.base_url"] = memory_service(feeds)
     daemon = FakeSignalDaemon(sent_at_ms=int(time.time() * 1000))
     owners: dict[str, Any] = {}
 

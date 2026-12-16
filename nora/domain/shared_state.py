@@ -1,12 +1,5 @@
-"""The unit's shared cognitive state: ONE typed projection, many audiences.
-
-`design/notebook-memory-types/20-standing.md`: «Standing» is a
-shared persistent VIEW over the five Notebook kinds plus pending and executed
-acts — never a kind, never a second store. `SharedView` is that projection.
-Each audience (Engagement's tag turn, the unit Cognition session, a Proactive
-fire turn) reads the same typed entries; a destination-scoped read marks an
-entry the room may not see `permitted=False` rather than dropping it, so an
-absence can never read as nothing there.
+"""Share one projection of Notebook entries and pending and executed acts across audiences. Mark
+hidden entries with permitted=False because silently dropping them would suggest absence.
 """
 
 from __future__ import annotations
@@ -14,9 +7,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-#: What one backing store answered: the R-27 three states a read can return,
-#: plus `partial` for a bounded read that hit its cap. A wiring gap or an
-#: error is `unavailable`, never `nothing_found`.
+#: A capped read is partial. A failed or unwired read is unavailable because neither establishes
+#: absence.
 SourceStatus = Literal["ok", "nothing_found", "partial", "unavailable"]
 
 #: The view's whole-read verdict. `unavailable` wins over `partial`, `partial`
@@ -35,15 +27,8 @@ ENTRY_KINDS: tuple[str, ...] = (
 
 @dataclass(frozen=True, slots=True)
 class SharedEntry:
-    """One projected row: a Notebook entry, a pending or executed act, a
-    self-wake, or a delivered own send.
-
-    `id` and `refs` are canonical handles — a note id, a `d`/`c`/`th` ledger
-    id, a reminder id, a message id — never prose. `delivery` is the
-    code-measured send state of an act: `sent` (the row's own outcome said
-    so), `none` (it fired and no sent row exists near it), `unknown` (it
-    fired and a send may have landed before the process lost the row — it is
-    stated as unknown, never retried silently).
+    """Preserve durable source references and derive delivery from the recorded send outcome
+    rather than prose.
     """
 
     kind: str
@@ -60,21 +45,14 @@ class SharedEntry:
     provenance: str = ""
     delivery: str = ""      # "" | "sent" | "none" | "unknown"
     permitted: bool = True  # False = withheld from THIS destination
-    #: The kind's own structured content — a decision's options and leaning,
-    #: a note's closing condition, a finding's `bears_on`. What the legacy
-    #: renderers carried that a one-line subject drops; empty means the kind
-    #: has none, not that the store declined. Withheld entries carry none.
+    #: Empty detail can mean the kind has none. Withheld entries never carry structured content.
     detail: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class SharedView:
-    """One read of the unit's shared state.
-
-    `sources` is the per-source coverage — `(name, status)` — so a consumer
-    can name WHICH read failed instead of concluding absence. `unresolved`
-    names candidates the producer could not place; they ride the view rather
-    than a second store.
+    """Report coverage per source so consumers can distinguish failed reads and unresolved
+    candidates from missing records.
     """
 
     unit: str

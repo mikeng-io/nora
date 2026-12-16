@@ -1,4 +1,4 @@
-"""Managed identity and scoped access tables (`design/managed-identity-access/`).
+"""Managed identity and scoped access tables (`docs/design/people/README.md`).
 
 One canonical person across accounts and platforms; a matchable identifier
 has exactly one owner, enforced by the identifier table's primary key —
@@ -283,4 +283,14 @@ MANAGED_SCOPED_NAME = sa.Table(
     sa.CheckConstraint(
         "scope_kind IN ('workspace','unit','room')",
         name="ck_managed_scoped_name_scope_kind"),
+)
+
+
+RESOURCE_CHANNEL_OBSERVATION = sa.Table(
+    "resource_channel_observation", METADATA,
+    sa.Column("guild_id", sa.Text, primary_key=True),
+    sa.Column("channel_id", sa.Text, primary_key=True),
+    sa.Column("name", sa.Text, nullable=False),
+    sa.Column("retired", sa.Boolean, nullable=False),
+    sa.Column("registered", sa.Boolean, nullable=False),
 )

@@ -1,38 +1,7 @@
-"""Bounded queue-depth and retention reads (design/platform-bridges/04-operations.md
-§aggregates).
-
-The numbers and the rule that keeps them honest:
-
-- **waiting** — entries the consumer group has NEVER delivered: an `XRANGE`
-  read STRICTLY AFTER the group's `last-delivered-id`. Not `XLEN`: stream
-  length retains ACKed and failed_retained entries, so length reads history
-  as backlog — the exact confusion this module exists to prevent.
-- **pending** — the group's PEL (`XPENDING`): delivered, never ACKed. Read
-  separately from waiting and REPORTED separately; the two sets are disjoint
-  (an entry is either never delivered, or delivered-but-unacked), so they are
-  never summed into one number. Its age is the server's own IDLE evidence —
-  `time_since_delivered` from the extended XPENDING entries — never the
-  stream-id's enqueue time: an entry enqueued yesterday and first delivered
-  now is a FRESH pending, not a 24-hour one.
-- **deferred** — `bridge_work` rows still owning unfinished obligations.
-  Redis empty does not mean all work finished; an ACKed event's transferred
-  obligations are this count, per actual row state.
-- **retained** — `failed_retained`/`uncertain` work rows and `uncertain`
-  actions: the visible, requeueable record of what did not complete.
-
-Failure posture (R-27): the result is exactly `ok` / `nothing_found` /
-`unavailable` — degradation is METADATA, not a fourth outcome. An aggregate
-that cannot be measured fully is `unavailable`: a failed stream, a capped or
-non-coherent scan, or a failed DB section. Successful sections stay visible
-in `streams` and the `deferred`/`retained`/`uncertain_actions` fields —
-`partial=True` marks that case — but the AGGREGATE fields stay `None` and no
-backlog gauge is published: a failed read is an absent gauge, never a fresh
-zero or a lower bound reported as exact. `nora_bridge_inspections_total`
-always records that an inspection ran. For a coherent sample the group's
-last-delivered position is rechecked after scanning and retried once; a
-still-moving group reads `coherent=False` (and therefore `unavailable`)
-rather than a confidently stale number.
-"""
+"""Measure waiting and pending separately because stream length includes retained history. Pending
+age starts at delivery. Recheck the cursor after scanning and retry once if it moved. Incomplete or
+incoherent samples cannot publish an exact backlog. Deferred counts durable work rows still owning
+obligations, since an empty stream is not finished work."""
 
 from __future__ import annotations
 
@@ -96,14 +65,8 @@ class DbSnapshot:
 
 @dataclass(frozen=True)
 class QueueInspection:
-    """The verdict plus the degradation metadata that keeps it honest.
-
-    `status` is the R-27 read of the SNAPSHOT — never of the queue:
-    `nothing_found` means "checked, empty", `unavailable` means "couldn't
-    check fully". When `unavailable`, the aggregate fields are `None`
-    (unmeasured, never zero) while `partial` says whether ANY section
-    measured — its observations remain in `streams` and the db fields.
-    """
+    """Unavailable snapshots keep aggregate fields at None. Partial marks surviving observations,
+    while nothing_found requires a complete empty read."""
     status: InspectionResult
     platform: str
     waiting_entries: int | None = None
@@ -123,14 +86,7 @@ class QueueInspection:
 
 
 class QueueInspector:
-    """Paged, coherence-checked reads over Redis Streams + the durable
-    `bridge_work`/`bridge_action` rows.
-
-    `redis` is the app's async Redis client (duck-typed, redis-py shaped:
-    `xinfo_groups`, `xrange`, `xpending`, `xpending_range`, `time`); `engine`
-    is the SQLAlchemy async engine reaching the `bridge_*` schema —
-    injected, never constructed here.
-    """
+    """Check coherence across bounded pages of stream and durable work and action state."""
 
     def __init__(self, redis: Any, *, engine: Any = None,
                  metrics: Any = None, group: str = CONSUMER_GROUP,
@@ -156,10 +112,7 @@ class QueueInspector:
         truncated = any(s.truncated for s in snaps)
         degraded = bool(stream_errors) or incoherent or truncated \
             or bool(db.error)
-        # A section that measured keeps its observation (streams, db fields)
-        # — `partial` distinguishes "degraded with data" from "degraded and
-        # blind". The aggregates below stay None either way: an exact sum
-        # exists only when EVERY section measured.
+        # Retain measured sections so partial distinguishes degraded readings from total failure.
         partial = degraded and (
             any(not s.error for s in snaps)
             or (self._engine is not None and not db.error))
@@ -219,10 +172,7 @@ class QueueInspector:
 
     async def _read_stream(self, stream: str) -> StreamSnapshot:
         now_ms = await self._now_ms()
-        # No group (yet — an app-absent enqueue) or no stream: the
-        # last-delivered position is "0-0", so EVERY entry is never-delivered.
-        # `waiting` is the strict-after read, not XLEN — the two coincide only
-        # while nothing has been delivered.
+        # Without a group the delivery cursor is 0-0, so every existing entry is waiting.
         last_delivered = await self._last_delivered(stream) or "0-0"
 
         waiting, oldest_waiting, wait_capped = await self._waiting(
@@ -268,8 +218,7 @@ class QueueInspector:
 
     async def _waiting(self, stream: str, last_delivered: str,
                        now_ms: int) -> tuple[int, int | None, bool]:
-        """Never-delivered entries: `XRANGE` STRICTLY AFTER the group's
-        last-delivered id, paged and bounded."""
+        """Page strictly beyond the last delivered ID to exclude delivered history."""
         total = 0
         oldest_ms: int | None = None
         cursor = f"({last_delivered}"
@@ -294,17 +243,7 @@ class QueueInspector:
 
     async def _pending(self, stream: str
                        ) -> tuple[int, int | None, bool]:
-        """The PEL: delivered, unACKed — a different set from `waiting`.
-
-        Count comes from the XPENDING summary; the age is the server's own
-        IDLE evidence — `time_since_delivered` on the extended-XPENDING
-        entries — never `now - <stream id's enqueue ms>`: an entry enqueued
-        yesterday and delivered one second ago is a one-second-old pending,
-        and enqueue-age would lie about it by a day. The scan is bounded at
-        one page; a PEL larger than that reports its exact count, keeps the
-        largest scanned idle, and marks the read capped (⇒ `unavailable`)
-        rather than claiming the bound is the maximum.
-        """
+        """Use server idle time since delivery and mark capped age scans incomplete."""
         try:
             summary = await self._redis.xpending(stream, self._group)
         except Exception as exc:
@@ -365,12 +304,7 @@ class QueueInspector:
     # ---- publication ---------------------------------------------------------
 
     def _publish(self, inspection: QueueInspection) -> None:
-        """Write ONLY what was fully measured. `unavailable` publishes
-        nothing but the inspection counter itself — the aggregate fields are
-        `None` then anyway, so the per-field checks and the status check
-        agree: an invalid backlog gauge is omitted, never reset to zero and
-        never a capped lower bound passed off as exact —
-        design/platform-bridges/04-operations.md."""
+        """Publish only complete aggregates because missing measurements cannot stand for zero."""
         if self._metrics is None:
             return
         m, platform = self._metrics, inspection.platform
@@ -411,16 +345,9 @@ class QueueInspector:
 def prime(metrics: Any, platforms: Sequence[str], *,
           work_kinds: Iterable[str], action_ops: Iterable[str] = ACTION_OPS
           ) -> None:
-    """Zero-series for this platform's counters at boot — `increase()` over a
-    series whose first sample is already 1 reads 0, so the counters the app
-    increments later must exist first. Disabled platforms stay absent
-    entirely (same rule as `nora_computer_up`'s labelled-gauge rationale).
-
-    `work_kinds`/`action_ops` are the REAL label tuples (`bridge_store.
-    WORK_KINDS`, `telemetry.ACTION_OPS`) — a placeholder `kind=""` primes a
-    series no runtime increment will ever touch, which is the same
-    not-primed hole this function exists to close.
-    """
+    """Prime counters at zero because increase misses the first event if the first sample is one.
+    Pass the real label tuples: a placeholder primes a series nothing increments. Disabled
+    platforms stay absent."""
     if metrics is None:
         return
     for platform in platforms:

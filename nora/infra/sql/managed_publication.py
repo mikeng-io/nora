@@ -1,13 +1,6 @@
-"""Atomic person consolidation — the write side of `identity.md`'s stable
-aliases (`design/managed-identity-access/`).
-
-One transaction retires the former person: accounts move to the survivor
-keeping their account rows and identifiers (ownership provenance stays
-exact), membership supports merge per scope, authority blocks follow the
-canonical person, the former id becomes an alias and its person row retires
-— cascading its publication holds, which the owning operation holds open on
-the survivor instead. Historical rows (operations, decisions, holds of other
-operations) are never rewritten or copied.
+"""Transfer memberships, accounts, authority blocks and aliases atomically while retaining
+historical provenance. Hold the survivor as the former person retires because retirement
+cascades the former publication holds.
 """
 
 from __future__ import annotations

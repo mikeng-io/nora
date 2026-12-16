@@ -18,7 +18,14 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from scripts import affected_tests
-from scripts.pytest_gate import _GENERATION_ENV, LOCK_PATH, PROJECT_ROOT, _run, host_lease
+from scripts.pytest_gate import (
+    _GENERATION_ENV,
+    LOCK_PATH,
+    PROJECT_ROOT,
+    _run,
+    host_lease,
+    partition,
+)
 
 MAX_INPUT_ENTRIES = 4096
 MAX_INPUT_BYTES = 64 * 1024 * 1024
@@ -278,6 +285,22 @@ def fingerprint(repo: Path) -> dict | None:
         return None  # A context that cannot be verified is never a cache hit.
 
 
+def _scope(repo: Path, full: bool) -> tuple[bool, bool, bool]:
+    docs_only = False
+    exclusive = full
+    try:
+        changed = affected_tests.git_changed_paths(repo, "origin/master", include_worktree=True)
+        docs_only = bool(changed) and all(affected_tests._is_doc_or_data(p, repo) for p in changed)
+        if not exclusive:
+            selected = affected_tests.select(changed, repo)
+            exclusive = not isinstance(selected, list) or (
+                bool(selected) and bool(partition(selected, project=repo)[1])
+            )
+    except Exception:  # noqa: BLE001 - make falls back to the whole suite on selection errors
+        return docs_only, True, True
+    return docs_only, exclusive, False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fresh", action="store_true", help="force a real validation")
@@ -290,8 +313,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--reuse-only cannot request fresh execution")
     repo = PROJECT_ROOT
     receipt = None
+    docs_only, exclusive, selection_failed = _scope(repo, args.full)
     try:
-        with host_lease(LOCK_PATH, os.environ.pop(_GENERATION_ENV, None)) as generation:
+        with host_lease(
+            LOCK_PATH, os.environ.pop(_GENERATION_ENV, None), exclusive=exclusive,
+        ) as generation:
             git_dir = Path(command("git", "rev-parse", "--absolute-git-dir", repo=repo))
             receipt = git_dir / "nora-gate-receipt.json"
             # Hosted CI always validates afresh. Local receipts are cooperative, not attestations.
@@ -299,22 +325,13 @@ def main(argv: list[str] | None = None) -> int:
                 None
                 if (
                     args.full
+                    or selection_failed
                     or os.environ.get("CI")
                     or os.environ.get("MAKEOVERRIDES")
                     or os.environ.get("PYTHONPATH")
                 )
                 else fingerprint(repo)
             )
-            try:
-                changed = affected_tests.git_changed_paths(
-                    repo, "origin/master", include_worktree=True
-                )
-                docs_only = bool(changed) and all(
-                    affected_tests._is_doc_or_data(p, repo) for p in changed
-                )
-            except (OSError, RuntimeError, subprocess.SubprocessError):
-                docs_only = False
-                key = None
             run = ["make", "--no-print-directory", "--directory", str(repo)]
             run += (
                 ["_full-gate"]
@@ -367,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
             env = {**os.environ, _GENERATION_ENV: generation}
             rc = _run(run, env, group=True)
             if rc == 0 and key is not None and fingerprint(repo) == key:
-                temporary = receipt.with_suffix(".tmp")
+                temporary = receipt.with_suffix(f".{generation}.tmp")
                 fd = os.open(
                     temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600
                 )

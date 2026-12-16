@@ -1,27 +1,7 @@
-"""Leases on Nora's computer: who may change a unit's work right now.
-
-**Lock the workspace, independently of sessions.** Every non-job group call
-uses `scope_key` for the unit. Subagent jobs keep their own `job:<id>` key.
-`computer_run`, `computer_write` and `computer_edit` take one around the
-call; reads and the observed-state read take none.
-
-**The live turn never queues behind the background.** A live actor (`tag`,
-`fire`) waits up to `live_wait_seconds`, then is refused (the tool answers
-`unavailable` with a note). A background actor (`cognition`, `dreamer:*`,
-the sweeper) never waits: if anyone holds or is waiting for the key, it is
-refused at once and defers to its next pass. That is the rule the heartbeat
-and the compute poller already follow for the conversation slot.
-
-**In-process locks are enough, and that is a property of the deployment,
-not of this code:** one Nora process serves every room, so every caller of
-a key shares this one object. A second Nora process would need a lease in
-Postgres (a row with a holder, a TTL and a heartbeat) instead.
-A lease here lives exactly as long as the call it guards and is released in
-a `finally`, so there is nothing to expire: a crash releases it with the
-process.
-
-**No pre-emption:** a live turn does not pre-empt a background holder
-mid-call. It waits its bound like any other live caller.
+"""Lock the workspace for the duration of a call. Process-local leases require one Nora process
+because a second process would need a shared holder, expiry and heartbeat. A live turn never
+queues behind the background: it waits up to live_wait_seconds, then is refused; a background
+actor never waits.
 """
 
 from __future__ import annotations
@@ -35,10 +15,6 @@ from uuid import UUID
 #: How long a live turn waits for a held lease before it answers that the
 #: computer is busy. Short: someone is waiting on the reply.
 LIVE_WAIT_SECONDS = 10.0
-
-
-def session_key(session_id: UUID) -> str:
-    return f"session:{session_id}"
 
 
 def scope_key(scope: str) -> str:

@@ -1,21 +1,5 @@
-"""The SQL side of the installation target —
-`nora/people/app/managed_admission.py` consumes these reads through
-`nora/people/adapters/managed_handoff.py`.
-
-Two things the port reads cannot give the initial claim:
-
-- the EMPTINESS-or-OWNED proof. `persons()` hides suspended people,
-  `record_for`/`accounts_for` hide revoked accounts, and nothing port-level
-  reads holds, authority blocks, link rows or foreign journals — every one
-  of them is non-empty evidence that refuses an initial import. The probe
-  reads all of it directly.
-- the durable publication boundaries. `publish_held_person` commits the
-  person, its accounts (the same registration helpers `register` uses — a
-  listed person may hold no account yet) and THIS import's identity hold in
-  one transaction, so no imported row is ever readable unprotected.
-  `complete_import` flips the journal COMPLETE and releases all and only
-  this import's holds in one transaction, so an outside reader sees the
-  proven-complete outcome and the unprotected person together.
+"""Inspect underlying managed rows for installation ownership because ordinary reader views can
+hide suspended people and falsely imply an empty target.
 """
 
 from __future__ import annotations
@@ -69,11 +53,9 @@ class AdmissionRows(TypedDict):
 
 
 async def admission_facts(engine: AsyncEngine) -> AdmissionRows:
-    """Every managed row, projected to the claim-proof tuples.
-
-    Reads run on plain connections — the caller's `bindings.mutation()` gate
-    already serialises this against every managed writer, so a fresh read
-    here sees exactly the state the gate protects."""
+    """Read complete claim evidence under the gate that serializes managed writers so the
+    snapshot reflects the protected state.
+    """
     async with engine.connect() as conn:
         persons = (await conn.execute(sa.select(
             MANAGED_PERSON.c.person_id,
@@ -161,10 +143,9 @@ async def publish_held_person(
     engine: AsyncEngine, *, person: ManagedPerson,
     accounts: tuple[ManagedAccount, ...], operation_id: str,
 ) -> Outcome:
-    """The import's protected publication: the person, every one of its
-    accounts and THIS import's identity hold commit in ONE transaction —
-    an imported row is never externally readable unheld, and a failure
-    before the commit leaves no part of that person behind."""
+    """Publish person, accounts and holds together because a partial import could expose an
+    unprotected identity.
+    """
     if not operation_id.strip():
         raise ManagedError("an identity hold requires an owning operation")
     async with engine.begin() as conn:
@@ -181,13 +162,9 @@ async def complete_import(
     engine: AsyncEngine, *, record: OperationRecord,
     person_ids: tuple[str, ...],
 ) -> Outcome:
-    """The completion commit: the journal flips COMPLETE and all and only
-    this import's holds release in ONE transaction — an outside reader sees
-    "complete and unheld" together, or keeps "incomplete and held"; never
-    one without the other. The update is conditional on the durable row's
-    operation kind and full effect snapshot, so an absent or mismatched
-    journal refuses rather than stamping another effect complete — and
-    releases no hold."""
+    """Match operation kind and full effect before completing the journal. Release only this
+    import's holds in the same commit because incomplete imports must stay protected.
+    """
     async with engine.begin() as conn:
         result = await conn.execute(
             sa.update(MANAGED_OPERATION)

@@ -29,7 +29,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from nora.agent.prefill import build_prefill
+from nora.agent.prefill import engagement_floor
 from nora.domain.models import (
     DeliveryStatus,
     NormalizedMessage,
@@ -54,10 +54,10 @@ STRANGER_PHONE = "+85290001111"
 PERSONS = Persons(
     by_person={
         "miles_novak": PersonRef(
-            person_id="miles_novak", name="Miles Novak", honcho_peer_id="miles_novak",
+            person_id="miles_novak", name="Miles Novak",
         ),
         "grant": PersonRef(
-            person_id="grant", name="Grant Carver", honcho_peer_id="grant",
+            person_id="grant", name="Grant Carver",
         ),
     },
     index={("signal", MILES_PHONE): "miles_novak", ("signal", GRANT_UUID): "grant"},
@@ -108,7 +108,7 @@ ROOM = (
 
 def test_every_line_names_its_speaker_as_the_prompt_does() -> None:
     """The identity-canonical name (DEC-80), not the self-set profile name —
-    the same name `tag_message from=` and `group_members` use, so an
+    the same name `tag_message from=` and `member_list` use, so an
     attribution in the reply joins to the source by literal match."""
     assert [_speaker(e) for e in _source(ROOM)] == [
         "Miles Novak", "Grant Carver", "Miles Novak", "Nora", "Miles Novak",
@@ -154,12 +154,13 @@ def test_the_source_is_the_group_transcript_she_was_shown() -> None:
             sender_id=MILES_PHONE, sender_name="miles", timestamp=NOW_MS, body="我係咪問過？",
             raw={},
         ),
-        tagger=None, transcript=named, peer_card=(), started_at=0.0,
+        tagger=None, transcript=named, started_at=0.0,
     )
-    prefill = build_prefill(ctx, display_name="Nora", context_window=40, now=NOW)
-    shown = "\n".join(
-        part["text"] for m in prefill for part in m["content"] if "text" in part
+    blocks = engagement_floor(
+        ctx, display_name="Nora", tagger_name="Member", context_window=40,
+        now=NOW, catalogue="",
     )
+    shown = next(block.render() for block in blocks if block.name == "transcript")
     assert "\n".join(_source(ROOM)) in shown
 
 
@@ -198,7 +199,7 @@ def test_an_attribution_is_linked_by_the_source_only_when_it_is_true(
     source = _source(ROOM)
     asked = [e for e in source if "幾點開始？" in e and _speaker(e) == claimed]
     assert (len(asked) == 2) is linked
-    # «琴日» is checkable too: the age rides on the same element as the speaker.
-    assert re.findall(r' age="([^"]*)"[^>]*>幾點開始？<', "\n".join(source)) == [
-        "26h ago", "24h ago",
+    # «琴日» is checkable too: the time rides on the same element as the speaker.
+    assert re.findall(r' at="([^"]+)"[^>]*>幾點開始？<', "\n".join(source)) == [
+        "2026-09-23 Wed 10:00", "2026-09-23 Wed 12:00",
     ]

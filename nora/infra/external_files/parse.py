@@ -1,21 +1,6 @@
-"""Parse a file's bytes into text in a child process that can be killed.
-
-A parse has no time bound of its own (a small crafted PDF can hold a parser
-for many seconds), so every parse of fetched bytes happens HERE, never on the
-event loop:
-
-- one child process per parse (`python -m nora.infra.external_files.parse`),
-  fed the bytes on stdin, answering one JSON object on stdout;
-- a wall-clock deadline (`PARSE_DEADLINE_SECONDS`): past it the child is
-  killed and the open is `refused` (`TOO_SLOW`);
-- an address-space cap (`PARSE_MEMORY_BYTES`, `RLIMIT_AS`) and a CPU-time
-  cap set inside the child before it reads a byte; a child that runs out of
-  memory is `refused` (`TOO_LARGE`);
-- the child gets an EMPTY environment but for `PATH`, `PYTHONPATH` and the
-  locale: Nora's secrets (`GOOGLE_OAUTH_*` and every other `*_env` value)
-  never reach the process that reads untrusted bytes.
-
-The child keeps nothing: one parse, one answer, exit (never cached).
+"""Parse fetched bytes in a separate process because a blocked parser must be killable without
+stalling the event loop. Memory and CPU caps are set before the child reads a byte, and Nora's
+secrets never reach the process that reads untrusted bytes.
 """
 
 from __future__ import annotations
@@ -54,11 +39,9 @@ async def parse_isolated(
     deadline_seconds: float = PARSE_DEADLINE_SECONDS,
     memory_bytes: int = PARSE_MEMORY_BYTES,
 ) -> str:
-    """`data` read as text by the `kind` parser, in a killable child.
-
-    Raises `ExternalFileError` only: the parser's own refusal, `refused`
-    `TOO_SLOW` past the deadline, `refused` `TOO_LARGE` when the child runs out
-    of memory, `refused` `NOT_TEXT` for anything else the child did."""
+    """Bound parsing in a child. Distinguish a missed deadline from exhausted memory and nontext
+    input.
+    """
     if kind not in KINDS:
         raise ExternalFileError("refused", NOT_TEXT)
     header = json.dumps({
@@ -111,8 +94,7 @@ def _answer(returncode: int | None, out: bytes) -> str:
 # ---- the child --------------------------------------------------------------
 
 def _limit(memory_bytes: int, cpu_seconds: int) -> None:
-    """Caps set before a byte is read. `RLIMIT_AS` is not enforced on macOS
-    (a dev machine); the container is Linux, where it is."""
+    """Set caps before reading. Linux enforces RLIMIT_AS but macOS does not."""
     import resource
 
     for which, value in ((resource.RLIMIT_AS, memory_bytes), (resource.RLIMIT_CPU, cpu_seconds)):

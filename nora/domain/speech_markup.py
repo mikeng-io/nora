@@ -1,22 +1,6 @@
-"""MiniMax speech markup: what a spoken reply may carry beyond her words, and
-the check that it carries nothing else.
-
-Her reply is written chat. Before it reaches the TTS voice, the speech
-formatter (`nora.agent.speech_format`) may ADD three kinds of thing MiniMax's
-`t2a_v2` reads as performance rather than text, and may not touch a word:
-
-- a pause, `<#x#>`, x in seconds;
-- an interjection tag from the closed list `speech-2.8-*` supports;
-- nothing else. (Pronunciation entries ride the request's
-  `pronunciation_dict`, configured statically, not in the text.)
-
-Everything here is deterministic and framework-free, so it is the half of the
-formatter a test can pin exactly. The model's output is accepted only when
-`check` finds no reason to refuse it; a refusal speaks `normalise(text)`, which
-is her words with only the unreadable removed. The vendor's rules are quoted
-from platform.minimax.cn/docs/api-reference/speech-t2a-http:
-a pause is 0.01 to 99.99 seconds with at most two decimals, must sit between
-pronounceable text, and may not be used consecutively.
+"""Validate MiniMax markup against the original spoken words because formatting must preserve
+what Nora said. A refused rewrite speaks normalise(text): her words with only the unreadable
+removed.
 """
 
 from __future__ import annotations
@@ -43,16 +27,7 @@ MAX_INTERJECTIONS = 2
 #: At most one pause per this many spoken characters (letters and digits).
 CHARS_PER_PAUSE = 3
 
-#: Every outcome of one formatting attempt, the label vocabulary of
-#: `nora_speech_format_total`. DERIVED by `get_args`, so the help text and the
-#: increments cannot disagree.
-#:
-#: - `formatted`: the model added markup and the check passed.
-#: - `unchanged`: the check passed and the model added nothing.
-#: - `short` / `long`: under `min_chars` or over `max_chars`; no model call,
-#:   the normalised text is spoken.
-#: - `words_changed`, `bad_markup`, `empty`, `truncated`, `timeout`, `error`,
-#:   `no_instruction`: the normalised text is spoken. Never a dropped reply.
+#: Derive metric labels from formatting outcomes so help and emitted values agree.
 FormatOutcome = Literal[
     "formatted", "unchanged", "short", "long", "words_changed", "bad_markup", "empty",
     "truncated", "timeout", "error", "no_instruction",
@@ -62,15 +37,13 @@ FORMAT_OUTCOMES: tuple[str, ...] = get_args(FormatOutcome)
 #: Any `<#…#>` at all, valid or not, so a malformed one is SEEN rather than
 #: left in the text to be read aloud as punctuation.
 _ANY_PAUSE = re.compile(r"<#([^#<>]*)#>")
+#: Vendor pause: 0.01-99.99 s, at most two decimals, between pronounceable text, never consecutive.
 _PAUSE_VALUE = re.compile(r"[0-9]{1,2}(?:\.[0-9]{1,2})?")
 _TAG = re.compile(
     r"\((" + "|".join(sorted(map(re.escape, INTERJECTIONS))) + r")\)"
 )
 
-# Markdown that is markup in chat and noise in speech. Removed as MARKERS
-# only: a line's number («1. ») is a word and stays, and so does a code
-# fence's language word (backticks go with `_MD_EMPHASIS`, never the text
-# after them).
+# Remove formatting marks only because list numbers and code language names can be spoken words.
 _MD_LINE_PREFIX = re.compile(r"(?m)^[ \t]*(?:#{1,6}[ \t]+|[-*+•][ \t]+|>[ \t]?)")
 _MD_EMPHASIS = re.compile(r"\*\*|__|~~|`")
 #: Symbols nobody says. `#` goes with them, which also disarms any `<#…#>` her
@@ -89,10 +62,7 @@ _BLANK_LINES = re.compile(r"\n\s*\n+")
 
 
 def _is_spoken(ch: str) -> bool:
-    """A letter, a digit, or a combining mark on one: what a voice actually
-    pronounces. Marks count because in Thai, Devanagari or decomposed kana a
-    dropped mark is a changed word; the emoji glue marks (variation selector,
-    keycap) are not speech and do not."""
+    """Keep combining marks because removing one can change the spoken word."""
     if _EMOJI_GLUE.match(ch):
         return False
     return unicodedata.category(ch)[0] in "LNM"
@@ -106,10 +76,9 @@ def spoken_skeleton(text: str) -> str:
 
 
 def normalise(text: str) -> str:
-    """Her reply with only what must not be read removed: emoji, markdown
-    markers, stray symbols. It never removes a letter or a digit
-    (`spoken_skeleton(normalise(t)) == spoken_skeleton(t)` for every `t`,
-    pinned by test), so it can be spoken with no model's say-so."""
+    """Remove visual noise while preserving every letter, digit and meaningful combining mark in
+    order.
+    """
     out = _MD_LINE_PREFIX.sub("", text)
     out = _MD_EMPHASIS.sub("", out)
     out = _STRAY.sub("", out)
@@ -148,14 +117,8 @@ RejectReason = Literal["empty", "bad_markup", "words_changed"]
 
 
 def check(base: str, candidate: str) -> RejectReason | None:
-    """Why `candidate` may NOT be spoken in place of `base`, or None.
-
-    `base` is `normalise(reply)`. The candidate passes only if removing its
-    markup leaves exactly `base`'s letters and digits in the same order, and
-    every piece of markup is one MiniMax performs and placed where it may sit.
-    Whitespace and punctuation may differ (a pause can stand where a comma
-    was); a word may not. Fail-closed: anything this cannot classify is a
-    refusal, and a refusal speaks `base`.
+    """Return None only when permitted markup preserves the full spoken sequence. Otherwise
+    explain why substitution is unsafe.
     """
     if not candidate.strip():
         return "empty"

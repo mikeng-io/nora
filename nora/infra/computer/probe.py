@@ -1,23 +1,6 @@
-"""The timed probe of computerd (DEC-261).
-
-`ComputerdRuntime` already tells its observer after every call whether computerd
-answered, but a computer nobody is using says nothing, and a computer that has
-been down for an hour with no turn that wanted it reads as healthy right up to
-the moment somebody asks. This is the call that is made on a clock so the answer
-never goes stale.
-
-**It is authenticated on purpose.** `/v1/health` is open and proves only that
-the process answers; after a token rotation that did not reach Nora's container
-(the README's two-step procedure) health stays green while every real call is a
-401, and that is exactly the failure worth an alert. So the probe asks computerd
-something that needs the token: a listing of a scope that never exists. It is
-read-only (computerd answers `nothing_found` from one `lstat` and creates
-nothing, no per-room user included), the same call `deploy/computer/
-nora-computer status` makes to read "holding the current token".
-
-**Never raises.** An unreachable computerd, a non-200 or a body it cannot read
-is `answered=False`; a probe that threw would be a background loop dying
-silently, the failure the alert exists to catch.
+"""Probe a nonexistent scope because open health checks cannot reveal an invalid token and
+listing a missing scope creates nothing. Record errors as answered=False so an exception cannot
+silently end monitoring.
 """
 
 from __future__ import annotations

@@ -1,22 +1,6 @@
-"""Discord REST reactions: `PUT`/`DELETE` on a message's `@me` reaction.
-
-Mirrors `nora.platform.signal.react` deliberately — same "log and return,
-never raise" contract, same `ReactionResult` vocabulary — because
-`nora.engagement.stages.indicate` treats every adapter identically and a
-reaction that raised would reach a pipeline that has no business handling one
-(R-5: decoration failing is never the group's problem).
-
-WHY THIS NEEDS THE SNOWFLAKE. Signal names a message by `(author, timestamp)`;
-Discord names it by its own id. `snowflake.timestamp_ms` is one-way — the low
-22 bits (worker, process, sequence) are gone — so the Signal pair cannot be
-turned back into a Discord id. The real handle travels in
-`NormalizedMessage.message_id`. Without an id there is nothing to react to, and
-this says so rather than guessing at a message.
-
-THE EMOJI IS PATH DATA, so it is percent-encoded. A unicode emoji goes in raw
-(URL-escaped); a CUSTOM guild emoji would need `name:id` form, which v1 does
-not use — every emoji `indicate` sends is a plain unicode character.
-"""
+"""Contain reaction failures so decoration cannot interrupt a turn. Use the message ID because a
+timestamp loses the snowflake's low bits. Percent-encode emoji because they form a URL path
+segment."""
 
 from __future__ import annotations
 
@@ -32,19 +16,13 @@ log = logging.getLogger("nora.discord.react")
 
 DEFAULT_API_BASE = "https://discord.com/api/v10"
 
-# Discord's JSON error code for "that emoji is not on that message" — the ONE
-# 404 that means the retraction already happened. Its siblings (10008 Unknown
-# Message, 10003 Unknown Channel) share the status and mean the target could
-# not be addressed at all.
+# Only the missing emoji code proves retraction. Other 404 codes can mean an unknown channel or
+# message.
 _UNKNOWN_EMOJI = 10014
 
 
 async def _error_code(resp) -> int | None:
-    """Discord's `code` from an error body, or None if it cannot be read.
-
-    None is deliberately NOT treated as the benign case by the caller: a 404
-    whose body will not parse is a 404 nothing has established the meaning of.
-    """
+    """Treat unreadable error bodies as unknown because 404 alone cannot prove removal."""
     try:
         body = await resp.json()
     except Exception:                      # noqa: BLE001 — an unreadable body is just unknown
@@ -68,14 +46,7 @@ class DiscordReactor:
         to_message_id: str,
         remove: bool = False,
     ) -> ReactionResult:
-        """Add or remove Nora's own reaction on one message.
-
-        `supported=False` — not `ok=False` — when there is no message id: that
-        is the difference between "this platform cannot do this" and "it tried
-        and failed", and `indicate` counts them as different statuses so a
-        wiring gap never reads as a transient error (R-27's discipline applied
-        to decoration).
-        """
+        """Report a missing message ID as unsupported to distinguish it from a failed attempt."""
         if not to_message_id:
             log.debug("no discord message id to react to; skipping")
             return ReactionResult(ok=False, supported=False)
@@ -106,18 +77,8 @@ class DiscordReactor:
                 # 204 is the documented success for both verbs.
                 if resp.status == 204:
                     return ReactionResult(ok=True, supported=True)
-                # A DELETE of a reaction that is not there answers 404, and that
-                # IS a success for this caller: `indicate` retracts the 👀 before
-                # placing a terminal emoji, including on paths where it never
-                # landed, so "it was already gone" is the state it wanted.
-                #
-                # But the status alone does not say that. Discord returns 404
-                # here for at least three different facts and distinguishes them
-                # only in the body's `code`: 10014 Unknown Emoji (genuinely
-                # already gone), 10008 Unknown Message (deleted, or a wrong
-                # `to_message_id`), 10003 Unknown Channel (a wrong channel id).
-                # Treating all three as success would report a wrong id as a clean
-                # retraction and count it `status="sent"`.
+                # Removing an absent emoji already satisfies retraction before the terminal
+                # reaction.
                 if remove and resp.status == 404:
                     code = await _error_code(resp)
                     if code == _UNKNOWN_EMOJI:
@@ -129,10 +90,7 @@ class DiscordReactor:
                         code, channel_id, message_id,
                     )
                     return ReactionResult(ok=False, supported=True)
-                # 429 is reported as an ordinary failure, NOT retried:
-                # `ReactionResult` carries no retry axis on purpose, because a
-                # reaction is decoration whose moment has passed by the time a
-                # backoff would elapse. `indicate` counts it and moves on.
+                # Skip retries on rate limits because delayed decoration has little value.
                 if resp.status == 429:
                     log.warning("reaction rate-limited: HTTP 429 (channel=%s)", channel_id)
                     return ReactionResult(ok=False, supported=True)
@@ -141,6 +99,5 @@ class DiscordReactor:
                 )
                 return ReactionResult(ok=False, supported=True)
         except Exception:
-            # Never raises, for the reason in the module docstring.
             log.warning("discord reaction failed (channel=%s)", channel_id, exc_info=True)
             return ReactionResult(ok=False, supported=True)

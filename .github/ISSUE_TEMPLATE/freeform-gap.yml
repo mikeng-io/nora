@@ -9,7 +9,7 @@ body:
         Stated as a fact about what is wrong, not as a task — and the title is
         `<Area>: <the gap>` (e.g. `Note tier: discharge pipeline — route settled
         note content on close`). The full reasoning behind every heading below
-        lives in `docs/maintainers/conventions.md` §Issues.
+        lives in `docs/engineering/conventions.md` §Issues.
 
   - type: dropdown
     id: area
@@ -18,11 +18,10 @@ body:
       description: Which subsystem owns this gap? Recorded in the body and mapped to existing area labels.
       options:
         - agent (tag turn / tools / agent loop)
-        - participation (ambient / proactive / decision log)
+        - proactive (due intentions / decision log)
         - notes (write / retire / merge)
         - doctrine (voice / conduct / silence / constraints / version pins)
         - cognition (adaptors / schedules / prompts)
-        - relevance-gate
         - discord (channels / voice / mentions / portal)
         - signal / whatsapp (platforms, signal-cli, bridges)
         - media (describe / image-gen / STT-TTS / custody)

@@ -1,44 +1,8 @@
-"""The touch path's stage — a reaction to, or a delete/unsend of, a recorded
-message: find it, and record the touch beside it.
-
-Neither is a message (`nora.domain.models.Touch`), so neither becomes a
-`messages` row, a transcript line, a Honcho feed or a turn. Each is a Record
-item attached to the message it touches (`message_reaction`,
-`message_delete`), because the cited-message cues and the tie need them.
-
-A delete of a message on record also HIDES it (`RecordStore.hide_message`,
-`messages.hidden_at`): every replay and render reads through `transcript_select`,
-which excludes a hidden row, so the message is no longer shown or fed to memory.
-That is all a delete does. Honcho keeps what it was already fed (it has no
-per-message delete), and nothing derived from the message is marked or revisited
-(AGENTS.md «A guard needs a consequence»). A delete whose target is not on record
-is dropped, as a reaction is. A reaction hides nothing.
-
-Four endings, each counted on `nora_ingest_outcomes_total`:
-
-* **`<kind>_recorded`** — the target is on record and the row is written.
-* **`<kind>_orphaned`** — nothing on record to attach it to (a message from
-  before Nora joined, pruned, or never recorded). Dropped, for
-  `edit_target`'s reason: a touch of nothing cannot be attached, and a
-  lookup that FAILED counts an error besides — «could not look» is not «not
-  there».
-* **`delete_refused`** — a delete on a platform where only a message's author
-  can delete it (Signal's remote delete), naming a message whose author is
-  not the deleter: a malformed or forged event, refused as
-  `edit_target` refuses an edit by someone else. Authorship is the platform
-  id first, the resolved person second (one person, two id forms).
-* **`audit_refused`** — the write failed; dropped and counted, never raised
-  (this runs on the listener's await path, like the audit write).
-
-The target is found by the lookup an edit uses. On Signal the target's
-AUTHOR is preferred when two rows share a timestamp — a reaction names whose
-message it is — not the reactor. Who acted is the platform's sender; where it
-names nobody (an Instagram unsend, a Discord delete, which a moderator may
-have made) the row keeps `sender_id = ""` AND `person_id = NULL`: the
-platform did not say who, and the Record does not assert it. (The stimulus
-stage still treats an unattributed delete of Nora's OWN message as hers, so
-it raises no stimulus; that is a judgement about waking, not a Record claim.)
-"""
+"""Attach reactions and withdrawals to existing messages without starting a turn. For Signal
+timestamp ties prefer the target author over the reactor. Reject mismatched authors on author-only
+deletes to prevent forgery. Leave unknown actors empty. Withdrawal hides the target from future
+transcripts and memory feeds without revisiting derived data. A touch of an unrecorded message or
+a failed write is dropped and counted, never raised."""
 
 from __future__ import annotations
 
@@ -143,8 +107,7 @@ async def _same_author(
     sender_id: str, person_id: str | None, target: EditedMessage,
     access: IdentityAccess,
 ) -> bool:
-    """`edit_target._same_author`'s rule: the same platform id, or the same
-    canonical person (a Signal sender seen by phone once and by ACI once)."""
+    """Accept a canonical match because Signal may use phone and ACI for one sender."""
     if sender_id and sender_id == target.sender_id:
         return True
     if person_id is None or target.person_id is None:

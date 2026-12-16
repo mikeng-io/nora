@@ -1,6 +1,6 @@
 # Separate audio-controller image with its own dependency set, on the same
 # Node 24 / Debian trixie family as the other Node services.
-FROM node:24-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea
+FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
 
 # curl runs the healthcheck; ffmpeg transcodes playback. Native audio
 # packages may lack a prebuild for the selected Node ABI, architecture or
@@ -24,7 +24,7 @@ COPY spike.mjs consume.mjs smoke_test.mjs ./
 
 RUN chown -R node:node /app
 
-# Durable desired-state dir (design/voice-channel/07 §12.1): the compose
+# Durable desired-state dir (design/voice/README.md §12.1): the compose
 # volume mounts /var/lib/audio-controller and the runtime user is `node` —
 # create + chown it here or every desired-state write fails with EACCES.
 RUN mkdir -p /var/lib/audio-controller && chown node:node /var/lib/audio-controller

@@ -1011,7 +1011,7 @@ async def _tool_rig(
                             blobs=blobs)
     specs = registry.specs(
         store=_Media(*held), conversation_id=ROOM, conversation_type="group",
-        persons=_Persons(), honcho=None, deliverer=None, metrics=Metrics(), room=_room(),
+        persons=_Persons(), deliverer=None, metrics=Metrics(), room=_room(),
     )
     tools = {s.name: s.call for s in specs}
     return (tools["video_create"], sha), starter, store
@@ -1250,7 +1250,7 @@ async def test_a_refusal_that_says_why_reaches_her_note():
     registry = ToolRegistry(video=_desk(store, _Refusing()), video_ref_kinds=frozenset())
     specs = registry.specs(
         store=_Media(), conversation_id=ROOM, conversation_type="group", persons=_Persons(),
-        honcho=None, deliverer=None, metrics=Metrics(), room=_room(),
+        deliverer=None, metrics=Metrics(), room=_room(),
     )
     call = {s.name: s.call for s in specs}["video_create"]
     bind_tag_id("tag-r")
@@ -1336,8 +1336,7 @@ async def _deliver_a_finished_clip(
 ) -> dict[str, Any]:
     """Through the real backend, poller, `FirePath.speak` and deliverer, with the provider
     answering `clips` to the fetch. `reply` is what she sends; she never writes a link."""
-    persons = Persons(by_person={"miles": PersonRef(person_id="miles", name="Miles",
-                                                    honcho_peer_id="miles")},
+    persons = Persons(by_person={"miles": PersonRef(person_id="miles", name="Miles")},
                       index={("signal", "+85212345678"): "miles"})
     adapter = _AttachingAdapter()
     prompts: list[str] = []
@@ -1347,7 +1346,7 @@ async def _deliver_a_finished_clip(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics, adapter=adapter,
         registry=ToolRegistry(), records=records,
         runner=FakeAgentRunner([
-            ScriptedTurn(tool_calls=[("send_reply", {"text": reply})], final_text=reply),
+            ScriptedTurn(tool_calls=[("message_send", {"text": reply})], final_text=reply),
         ], on_call=lambda kw: prompts.append(str(kw))),
     )
     store = FakeComputeJobStore()
@@ -1407,7 +1406,7 @@ async def test_a_finished_clip_is_kept_and_reaches_the_room_as_an_attachment(doc
 
 
 async def test_a_clip_the_store_refused_is_still_attached_and_counted(doctrine_store):
-    """A failed store costs the library entry, never the delivery (`generate_image`'s rule)."""
+    """A failed store costs the library entry, never the delivery (`image_create`'s rule)."""
     media = FakeMediaObjectStore()
     out = await _deliver_a_finished_clip(
         doctrine_store, [httpx.Response(200, content=MP4)],

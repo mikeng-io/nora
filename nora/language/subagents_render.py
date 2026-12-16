@@ -1,27 +1,14 @@
-"""`render_subagents`: the `<subagents>` block.
-
-A deterministic window, never a model's fold, over `SubagentsView`: one line per job of THIS
-room, running first and then finished, each newest first. **An age on every line** (when it
-started, when it finished): whether a job is overdue, whether its result is news, whether to
-mention it again all turn on WHEN (AGENTS.md, the spine).
-
-A line is led by its state, so `done` cannot be read of a job that is running. `delivered to
-the room` is said where the record says the result reached it, and `not delivered` where it
-does not, because a result already in the room is not to be announced again. A running job's
-progress is the backend's own figure, or the line says it is unknown; it is never estimated.
-
-An objective is a member's words restated, a report and a title are a model's: each is
-collapsed to one line, cut, stripped of the straight quote its line wraps it in, and escaped
-by `render_bullets`, so none can forge a line, a field or the closing tag. `row.error` never
-reaches here; the failure is the controlled word `failure_reason`.
-"""
+"""Show this room's running jobs first, then finished jobs, newest first within each. Lead with
+state and dates to expose delays. Include delivery status to avoid repeat announcements. Use
+reported progress or unknown and controlled failure reasons only. Bound and escape quoted lines
+to prevent forged fields or tags."""
 
 from __future__ import annotations
 
 from nora.domain.composed import compose_body
 
 from ..domain.blocks import ContextBlock, render_bullets
-from ..domain.computer_sessions import age
+from ..domain.prompt import evidence_time
 from ..domain.subagent import TITLE_CHARS as JOB_TITLE_CHARS
 from ..domain.subagents_context import (
     OBJECTIVE_CHARS,
@@ -44,7 +31,7 @@ def _line(line: SubagentLine, view: SubagentsView) -> str:
     now = view.now
     head = (f'"{_cut(line.title, JOB_TITLE_CHARS) or "(untitled)"}" · job {line.id} · '
             f'description "{_cut(line.objective, OBJECTIVE_CHARS) or "(none)"}"')
-    started = f"started {age(line.created_at, now)}"
+    started = f"started {evidence_time(line.created_at, now)}"
     if line.state == "running":
         progress = (
             f"{line.rounds} rounds used, last tool {line.last_tool or 'none yet'}"
@@ -56,7 +43,7 @@ def _line(line: SubagentLine, view: SubagentsView) -> str:
     if line.state == "delivering":
         return f"its result is being delivered to the room now · {head} · {started}"
 
-    finished = age(line.finished_at or line.created_at, now)
+    finished = evidence_time(line.finished_at or line.created_at, now)
     if line.state == "cancelled":
         outcome = f"cancelled, nothing was delivered · {head} · {started} · stopped {finished}"
     else:

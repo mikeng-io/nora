@@ -26,7 +26,7 @@ from nora.domain.media import (
 
 
 def _file_handle_pointer(file_code: str) -> dict:
-    """The answer `web_fetch` gives a shared-file link handle passed to it: the"""
+    """Direct shared file handles to file_fetch instead of web_fetch."""
     return {
         "status": "nothing_found",
         "note": "That is a shared file, not a web page, and its code is not part "
@@ -38,12 +38,12 @@ def _file_handle_pointer(file_code: str) -> dict:
 
 
 def _handle_hex(raw: str) -> str:
-    """`nora.domain.media.handle_hex`: one parse for every tool that takes a"""
+    """Parse handles consistently across tools."""
     return handle_hex(raw)
 
 
 def _is_external_reference(raw: str) -> bool:
-    """A reference code that names a LOCATION rather than a held blob: a URL or"""
+    """Recognize external locations rather than held blob handles."""
     text = raw.strip().lower()
     return "://" in text or text.startswith("data:")
 
@@ -97,7 +97,7 @@ def _other_link_owner(
     this_tool: str,
     unwired: frozenset[str] = frozenset(),
 ) -> tuple[LinkOwner, LinkClaim] | None:
-    """`owner_of(text)`, filtered to a claim by a DIFFERENT tool than"""
+    """Return a link claim only when a different tool owns it."""
     found = _owner_of(text, unwired=unwired)
     if found is None or found[0].tool == this_tool:
         return None
@@ -114,7 +114,7 @@ _OCTET_STREAM = "application/octet-stream"
 
 
 def _copy_suffix(media_type: str, name: str) -> str:
-    """A shared file's suffix in `inbox/`: the one its media type (as the"""
+    """Prefer the media type when choosing the shared file's inbox suffix."""
     mime = media_type.split(";", 1)[0].strip().lower()
     if mime in _OFFICE_SUFFIXES:
         return _OFFICE_SUFFIXES[mime]
@@ -131,7 +131,7 @@ _FILE_MORE_NOTE = " This is not the whole file: read the next part only if the a
 
 
 def _file_note(reason: str, account: str) -> str | None:
-    """The note for one shared-file `reason`. `NOT_SHARED` names Nora's own"""
+    """Explain shared file failures, naming the receiving account for access requests."""
     if reason == NOT_SHARED:
         who = account or "Nora's Google account"
         return (
@@ -191,13 +191,13 @@ _FILE_NAME_CHARS = 200
 
 
 def _file_name(name: str) -> str:
-    """A file's name as a result field: links rendered as handles (R-18),"""
+    """Render links in file names as handles before returning them."""
     flat = " ".join(render_file_links(name).split())
     return flat if len(flat) <= _FILE_NAME_CHARS else flat[: _FILE_NAME_CHARS - 1] + "…"
 
 
 def _file_modified(ms: int | None) -> str:
-    """When the file was last changed, as the provider reported it at this"""
+    """Render the provider's modification time in Hong Kong time."""
     if ms is None:
         return ""
     return datetime.fromtimestamp(ms / 1000, tz=ZoneInfo("Asia/Hong_Kong")).isoformat(

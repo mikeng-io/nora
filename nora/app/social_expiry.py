@@ -1,42 +1,7 @@
-"""`StoryMediaExpiry` — a story frame's bytes deleted at their bound
-(design/cognition-loop/observation.md ; design/cognition-loop/data.md).
-
-**What goes, and when** (`nora.domain.social_stream.bytes_due`). Only a story
-frame's media bytes: a post's and a reel's are never read here. They go
-`[social] story_media_keep_days` after the frame's `expires_at` once its
-perception and its embedding both exist, or `story_media_keep_max_days` after
-it whatever exists; the frame then stays unembedded, which is counted, not an
-error. The rows, the description perception wrote (`media_objects`) and any
-vector stay.
-
-**What is shared stays.** One address can be named by many rows: a frame a
-member also sent to a room, a post that repeats it, the computer audit. Bytes
-go only when nothing names them but the frames being let go in the same pass
-(`nora.infra.sql.blob_refs.held_elsewhere`), asked again for each address
-just before its deletion; a frame whose bytes are held elsewhere is asked
-again on the next tick.
-
-**A writer between the check and the deletion.** A room message carrying the
-same bytes stores them (`put`) before it writes the row naming them, so a
-check can see no row while the bytes are already promised. `BlobStore.delete`
-therefore keeps bytes put within `PUT_GRACE_SECONDS` by the store's own clock,
-a `put` of bytes already held counting as a put, and the check and the
-removal are one step against `put` in each store. A writer whose row lands
-more than an hour after its `put` is the ceiling of this.
-
-**Delete, then tombstone.** The tombstone is written only once the store
-confirms the bytes are gone: `deleted`, or `absent` (a restart between the two
-finds the frame again and its deletion answers that). Bytes it kept, or a
-deletion that failed, write nothing and are tried on the next tick. A
-tombstone is about the rows recorded before its `deleted_at`, read off the
-database's clock before the deletion: bytes stored again afterwards (a member
-posts the same picture) belong to the new rows, and a story frame
-recorded since is deleted at its own bound. Every fact the pass decides on is
-a row, so a restart neither deletes twice nor misses a frame whose bound
-passed while it was down.
-
-Off unless `[social] story_expiry_enabled`.
-"""
+"""Expire story bytes after perception and embedding or at the hard bound, preserving shared bytes
+and derived records. Check recent puts atomically with removal to protect writers whose rows have
+yet to land. Tombstone only confirmed deletion or absence so a restart between removal and recording
+can recover."""
 
 from __future__ import annotations
 
@@ -57,9 +22,9 @@ log = logging.getLogger("nora.app.social_expiry")
 PUT_GRACE_SECONDS = 3600.0
 
 
-#: The memory index's answer: of these `(network, item_id)` frames, the ones
-#: whose every medium is embedded or given up on. None means no index reads
-#: them, so no frame is embedded and each waits for the hard limit.
+#: Of these `(network, item_id)` frames, the ones whose embedding is settled.
+#: None means no index reads them, so no frame is embedded and each waits for
+#: the hard limit.
 EmbeddedFrames = Callable[[Sequence[tuple[str, str]]], Awaitable[set[tuple[str, str]]]]
 
 
@@ -141,9 +106,7 @@ class StoryMediaExpiry:
     async def _delete(
         self, sha: str, reason: ByteDeletionReason, letting_go: list[tuple[str, str]],
     ) -> bool:
-        """Delete one address's bytes, if nothing else names them, and
-        tombstone it once the store confirms they are gone; True when this
-        tick wrote its tombstone."""
+        """Tombstone only after confirming unshared bytes are gone."""
         if await self._store.held_elsewhere(shas=[sha], letting_go=letting_go):
             return False
         # Before the deletion: a row recorded after this instant may have

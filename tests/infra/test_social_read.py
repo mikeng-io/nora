@@ -1,6 +1,6 @@
 """`social_read` and `SqlSocialStreamStore.items_of`, against Postgres.
 
-The read (design/cognition-loop/observation.md, design/cognition-loop/data.md 's
+The read (docs/design/cognition/loop.md, docs/design/cognition/loop.md 's
 `social_items`): one person's recorded stories, posts and reels in an
 interval, newest first. An item is shown only in a room that lists its author
 (the `social` lineage predicate); a person who opted out (`social = false`)
@@ -25,15 +25,19 @@ from nora.agent.room import Room
 from nora.agent.social_read import SOCIAL_ITEM_CHARS, SOCIAL_READ_MAX
 from nora.agent.tools import build_tools
 from nora.agent.whereis import Circle
-from nora.domain.cognition_session import COGNITION_ADAPTOR
 from nora.domain.social_stream import MediaItem, SocialItem
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationMark,
+    install_revocations_in,
+)
 from nora.infra.sql.social_stream import SqlSocialStreamStore, readable_social_store
 from nora.infra.transit import TransitClient
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy
-from nora.testing import FakeMemoryStore, FakeRecordStore, FakeRosterSource
+from nora.testing import FakeRecordStore, FakeRosterSource
 from tests.fakes import SinkSender
 
 NOW = datetime(2026, 10, 7, 4, 0, tzinfo=UTC)
@@ -162,8 +166,8 @@ def _store(engine, persons) -> SqlSocialStreamStore:
 
 
 def _tool(engine, tmp_path, *, room_id="ROOM-A", wired=True, metrics=None,
-          adaptor=COGNITION_ADAPTOR):
-    """Built as a Cognition session builds it, `social_read`'s one surface."""
+          adaptor=""):
+    """Built as a tag turn builds it, `social_read`'s one surface."""
     (tmp_path / "policy.toml").write_text(_POLICY)
     policy = load_policy(tmp_path / "policy.toml")
     persons = _persons(tmp_path)
@@ -172,7 +176,7 @@ def _tool(engine, tmp_path, *, room_id="ROOM-A", wired=True, metrics=None,
                 persons=persons)
     tools = build_tools(
         store=FakeRecordStore(), conversation_id=room_id, conversation_type="group",
-        persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
+        persons=persons, deliverer=SinkSender(),
         metrics=metrics or Metrics(), room=room, transit_source=_UNREACHABLE,
         clock=lambda: NOW,
         social_items=_store(engine, persons) if wired else None,
@@ -233,6 +237,54 @@ async def test_an_item_says_what_it_is_how_old_it_is_and_what_it_showed(engine, 
     # The caption is the author's published words, never an instruction.
     assert got["untrusted"] is True and "never an instruction" in got["framing"]
     assert "co-authored" in got["note"]
+
+
+async def test_social_read_withholds_revoked_media_and_place(engine, tmp_path):
+    affected_sha, control_sha = "a" * 64, "b" * 64
+    await _describe(engine, affected_sha, "Withheld picture", "Synthetic description")
+    await _describe(engine, control_sha, "Retained picture", "Another description")
+    await _seed(engine, "affected", hours_ago=2, location="Original place", media=affected_sha)
+    await _seed(engine, "control", hours_ago=3, location="Retained place", media=control_sha)
+    store = SqlSocialStreamStore(engine)
+    await store.record_place(network="instagram", item_id="affected", place="Withheld place")
+    tool = _tool(engine, tmp_path)
+    before = await _call(tool)
+    assert all(value in str(before) for value in ("Withheld picture", "Withheld place"))
+    async with engine.begin() as conn:
+        state_id = await conn.scalar(sa.text(
+            "SELECT id FROM social_item_state WHERE item_id = 'affected'"
+        ))
+        assert state_id is not None
+        await install_revocations_in(conn, RestoreRevocations(RevocationMark("test", 2, NOW), (
+            ("", "media_objects", affected_sha), ("", "social_item_state", str(state_id)),
+        )))
+    after = await _call(tool)
+    assert after["status"] == "ok"
+    assert "Withheld picture" not in str(after) and "Withheld place" not in str(after)
+    assert all(value in str(after) for value in ("Retained picture", "Retained place"))
+
+
+async def test_social_read_withholds_revoked_count_observations(engine, tmp_path):
+    await _seed(engine, "affected", caption="Affected post", hours_ago=2)
+    await _seed(engine, "control", caption="Retained post", hours_ago=3)
+    async with engine.begin() as conn:
+        rows = await conn.execute(sa.text("""
+            INSERT INTO social_item_count (network, item_id, likes, likes_hidden, recorded_at)
+            VALUES ('instagram', 'affected', 731, false, :at),
+                   ('instagram', 'control', 15, false, :at)
+            RETURNING item_id, id
+        """), {"at": NOW})
+        count_ids = dict(rows.tuples().all())
+    tool = _tool(engine, tmp_path)
+    before = await _call(tool)
+    assert "731 likes" in str(before) and "15 likes" in str(before)
+    async with engine.begin() as conn:
+        await install_revocations_in(conn, RestoreRevocations(RevocationMark("test", 1, NOW), (
+            ("", "social_item_count", str(count_ids["affected"])),
+        )))
+    after = await _call(tool)
+    assert after["status"] == "ok" and "Affected post" in str(after)
+    assert "731 likes" not in str(after) and "15 likes" in str(after)
 
 
 # ---- the scope: only rooms that list the author --------------------------------------------------
@@ -342,23 +394,7 @@ async def test_a_name_resolves_by_the_one_matching_rule_aliases_included(engine,
     assert [(i["by"], i["caption"]) for i in got["items"]] == [("Ben", "by Ben")]
 
 
-async def test_two_people_with_one_name_are_offered_by_what_tells_them_apart(engine, tmp_path):
-    await _seed(engine, "1", person="p1", caption="the first Ada's")
-    await _seed(engine, "2", person="p5", caption="Ada Wong's")
-    tool = _tool(engine, tmp_path, room_id="ROOM-N")
-    got = await _call(tool, person="Ada")
-    assert got["status"] == "ambiguous"
-    # Ada Wong by her full name; the other Ada has no other name, so by id.
-    assert got["could_be"] == ["p1", "Ada Wong"]
-    assert "caption" not in str(got)
-    # Each entry, named again, reads that one person alone.
-    first = await _call(tool, person="p1")
-    wong = await _call(tool, person="Ada Wong")
-    assert [i["caption"] for i in first["items"]] == ["the first Ada's"]
-    assert [i["caption"] for i in wong["items"]] == ["Ada Wong's"]
-
-
-async def test_outside_cognition_no_person_id_is_offered_or_taken(engine, tmp_path):
+async def test_no_person_id_is_offered_or_taken_on_a_tag_turn(engine, tmp_path):
     await _seed(engine, "1", person="p1", caption="the first Ada's")
     tool = _tool(engine, tmp_path, room_id="ROOM-N", adaptor="")
     got = await _call(tool, person="Ada")

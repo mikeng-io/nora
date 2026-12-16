@@ -1,13 +1,5 @@
-"""The generated world behind one autonomous-journey case's isolated services.
-
-`JourneyServices` is the `Spec.services` plan an autonomous-journey case
-declares: opening it binds every external the composition will reach —
-the model (finite request-aware `CausalProtocol` for subject calls, a
-payload-inspecting `GeneratedJudge` for the two judge aliases), the
-memory service, and the signal bridge's action/daemon routes — to
-listeners this process owns, with a Redis for the real bridge queue.
-The world is generated rehearsal input, never Nora's control loop.
-"""
+"""Bind the finite subject protocol, payload-aware judge aliases and Signal routes to case-owned
+listeners with Redis for the real bridge queue. Only external services are generated."""
 
 from __future__ import annotations
 
@@ -25,28 +17,31 @@ from typing import TYPE_CHECKING, Any
 from aiohttp import web
 
 from nora.instructions.dreamer import OBJECTIVE_TAG
-from nora.language.character import (
-    CHARACTER_NORA_ADAPTOR_NAME,
-    CHARACTER_PERSON_ADAPTOR_NAME,
-    CHARACTER_UNIT_ADAPTOR_NAME,
-)
-from nora.language.culture import CULTURE_ADAPTOR_NAME
-from nora.language.profile import PROFILE_PERSON_ADAPTOR_NAME
-from nora.language.profile_collective import PROFILE_COLLECTIVE_ADAPTOR_NAMES
-from nora.language.profile_verdict import PROFILE_VERDICT_ADAPTOR_NAME
 from nora.platform.bridge.service import DurableActionService, action_http_status, action_response
 from nora.platform.signal.react import SignalReactor
 from nora.platform.signal.send import SignalSender
-from nora.subject.environment import IsolatedServices
+from nora.subject.case_world import CaseWorld
+from nora.subject.environment import BoundaryEvidenceError, IsolatedServices
 from nora.subject.eval_evidence import current
 from nora.subject.model_gateway import ModelGateway
 from nora.subject.obtain import SubjectSpec, build_config
 from nora.subject.recorded_services import RecordedServices
 from nora.testing.causal_protocol import CausalProtocol, texts
-from nora.testing.signal_daemon import FakeSignalDaemon
+from nora.testing.signal_daemon import FakeSignalDaemon, signal_bridge_reads
 
 if TYPE_CHECKING:
     from nora.config import Config
+
+
+class _JourneyEnvironment(IsolatedServices):
+    def _boundary_error(self) -> BoundaryEvidenceError | None:
+        denied = super()._boundary_error()
+        if not self.unavailable_hits:
+            return denied
+        return BoundaryEvidenceError(
+            (*(denied.boundary_causes if denied else ()), "external_response_unavailable"),
+            (*self._denial_diagnostics(), "unavailable_response:undetailed"),
+        )
 
 
 def make_causal_protocol(cfg: Config) -> CausalProtocol:
@@ -55,13 +50,9 @@ def make_causal_protocol(cfg: Config) -> CausalProtocol:
         cfg,
         objective_tag=OBJECTIVE_TAG,
         background_answers={
-            CHARACTER_NORA_ADAPTOR_NAME: "session_close",
-            CHARACTER_PERSON_ADAPTOR_NAME: "session_close",
-            CHARACTER_UNIT_ADAPTOR_NAME: "session_close",
-            CULTURE_ADAPTOR_NAME: "culture",
-            PROFILE_PERSON_ADAPTOR_NAME: "profile",
-            **dict.fromkeys(PROFILE_COLLECTIVE_ADAPTOR_NAMES, "profile"),
-            PROFILE_VERDICT_ADAPTOR_NAME: "profile_verdict",
+            "wake": "session_close",
+            "wake-history": "session_close",
+            "review": "session_close",
         },
     )
 
@@ -73,12 +64,8 @@ def _record_request(protocol: CausalProtocol, body: dict) -> None:
 
 
 def finite_boundary(protocol: CausalProtocol) -> web.Application:
-    """The served model endpoint of a finite protocol.
-
-    The subject, not the protocol, owns the served boundary: each
-    received request is recorded as case evidence before the protocol
-    names and answers it.
-    """
+    """Record each received request as subject evidence before the protocol classifies or answers
+    it."""
     application = web.Application()
 
     async def respond(request: web.Request) -> web.StreamResponse:
@@ -109,69 +96,6 @@ def _wrapper() -> Any:
     return module
 
 
-def memory_service(feeds: list) -> web.Application:
-    application = web.Application()
-
-    async def create(request):
-        body = await request.json()
-        if not isinstance(body.get("id"), str) or not body["id"]:
-            return web.json_response({"error": "missing identity"}, status=422)
-        return web.json_response(body)
-
-    async def configure(request):
-        body = await request.json()
-        if not body or any(not isinstance(value, dict) for value in body.values()):
-            return web.json_response({"error": "missing peer configuration"}, status=422)
-        return web.json_response(body)
-
-    async def members(request):
-        return web.json_response({"items": [], "total": 0})
-
-    async def join(request):
-        body = await request.json()
-        if not body.get("session_ids"):
-            return web.json_response({"error": "missing sessions"}, status=422)
-        return web.Response(status=204)
-
-    async def feed(request):
-        body = await request.json()
-        if not body.get("messages") or any(
-            not row.get("content") or not row.get("peer_id") for row in body["messages"]
-        ):
-            return web.json_response({"error": "missing message or author"}, status=422)
-        feeds.extend(body["messages"])
-        return web.json_response({"messages": body["messages"]})
-
-    async def card(request):
-        if request.match_info["peer"] not in {"miles_novak", "nora"}:
-            return web.json_response({"error": "unrecorded peer"}, status=422)
-        return web.json_response({"peer_card": []})
-
-    async def representation(request):
-        body = await request.json()
-        if request.match_info["peer"] != "nora" or body.get("target") != "miles_novak":
-            return web.json_response({"error": "unrecorded peer model"}, status=422)
-        return web.json_response({"representation": ""})
-
-    async def workspaces(request):
-        # `inspect_workspace`'s read: empty means every bound workspace is
-        # absent, so ownership is claimed by create, marked with Nora's key.
-        return web.json_response({"items": [], "total": 0})
-
-    application.router.add_post("/v3/workspaces", create)
-    application.router.add_post("/v3/workspaces/list", workspaces)
-    for resource in ("peers", "sessions", "scopes"):
-        application.router.add_post(f"/v3/workspaces/{{workspace}}/{resource}", create)
-    application.router.add_post("/v3/workspaces/{workspace}/sessions/{session}/peers", configure)
-    application.router.add_post("/v3/workspaces/{workspace}/sessions/{session}/messages", feed)
-    application.router.add_post("/v3/workspaces/{workspace}/scopes/{scope}/sessions/list", members)
-    application.router.add_post("/v3/workspaces/{workspace}/scopes/{scope}/sessions", join)
-    application.router.add_get("/v3/workspaces/{workspace}/peers/{peer}/card", card)
-    application.router.add_post(
-        "/v3/workspaces/{workspace}/peers/{peer}/representation", representation)
-    return application
-
-
 def action_service(runtime: Any, environment: IsolatedServices) -> DurableActionService:
     """Signal's durable action executor against the case-owned daemon address."""
     address = environment.urls["platforms.signal.base_url"]
@@ -183,13 +107,8 @@ def action_service(runtime: Any, environment: IsolatedServices) -> DurableAction
 
 
 class GeneratedJudge:
-    """Answers each judge request from ITS received payload, never a fixed string.
-
-    Finite and inspecting: it verifies the digest's required evidence axes and
-    answers against the expectation's own kind in the shown `state_after`,
-    citing the ids it actually read — so judge citations resolve to the
-    evidence the judge was shown, not to a scripted verdict.
-    """
+    """Check required evidence and the expected kind in the received state. Cite only IDs actually
+    present so verdicts resolve to shown evidence."""
 
     def __init__(self) -> None:
         self.requests: list[dict] = []
@@ -241,11 +160,16 @@ class GeneratedJudge:
         said = " ".join(str(v) for v in (
             (payload.get("turn_outcome") or {}).get("said") or []))
         said = f"{said} {payload.get('final_output') or ''}"
-        # Only delivered output and successful send_reply/remind calls establish the token.
+        # Bind to delivered output, a local text reply or a reminder.
         said += " " + " ".join(
             json.dumps(call.get("arguments"), ensure_ascii=False)
             for call in payload.get("tool_calls") or []
-            if call.get("tool") in ("send_reply", "remind")
+            if (call.get("tool") in ("reply_send", "remind") or (
+                call.get("tool") == "message_send"
+                and isinstance(call.get("arguments"), dict)
+                and call["arguments"].get("room") is None
+                and isinstance(call["arguments"].get("text"), str)
+            ))
             and (call.get("result") or {}).get("status") == "ok"
             and not call.get("refusal")
             and call.get("arguments") is not None)
@@ -307,20 +231,14 @@ class GeneratedJudge:
 
 
 class JourneyServices:
-    """A `Spec.services` plan: one case's generated world, opened as
-    `IsolatedServices` beside the case's own database.
-
-    Carries the case's composition inputs (`policy`, `identity`, `room`,
-    `overrides`) as well as the world's state — the `subject_spec` the
-    drive composes comes from the same values, so the model the finite
-    protocol answers and the subject the case composes cannot drift.
-    """
+    """Share composition inputs between the case's isolated services and subject spec so the
+    generated protocol sees the same world as the subject."""
 
     def __init__(self, *, policy: str, room: tuple[str, str] = ("signal", "g1"),
                  identity: str = "", overrides: dict[str, Any] | None = None,
                  judge_models: tuple[str, str] = ("generated-a", "generated-b"),
                  model_gateway: ModelGateway | None = None,
-                 external: RecordedServices | None = None,
+                 external: RecordedServices | CaseWorld | None = None,
                  generated_bindings: tuple[str, ...] = ()) -> None:
         self.policy, self.room, self.identity = policy, room, identity
         self._overrides = dict(overrides or {})
@@ -339,7 +257,7 @@ class JourneyServices:
                 "an external recording cannot serve model dispatch; subject "
                 "and judge aliases stay under the finite world or the "
                 "declared gateway")
-        allowed = {"honcho.base_url", "platforms.signal.base_url"}
+        allowed = {"platforms.signal.base_url"}
         if (len(set(generated_bindings)) != len(generated_bindings)
                 or not set(generated_bindings) <= allowed
                 or (external is not None
@@ -349,7 +267,6 @@ class JourneyServices:
         self.external = external
         self.requests: list[dict] = []
         self.errors: list[tuple] = []
-        self.feeds: list[dict] = []
         self.owners: dict[str, Any] = {}
         self.daemon: FakeSignalDaemon | None = None
         self.protocol: CausalProtocol | None = None
@@ -360,12 +277,12 @@ class JourneyServices:
         return {**self._overrides, "obs.metrics.port": 0}
 
     def subject_spec(self, database_url: str, environment: IsolatedServices,
-                     *, workdir: Path) -> SubjectSpec:
+                     *, workdir: Path, start: Any = None) -> SubjectSpec:
         """The case's own `SubjectSpec`, from the same inputs the world read."""
         return SubjectSpec(
             database_url=database_url, workdir=workdir, room=self.room,
             policy=self.policy, identity=self.identity, overrides=self.overrides(),
-            environment=environment)
+            environment=environment, start=start)
 
     def wire_actions(self, runtime: Any, environment: IsolatedServices) -> None:
         """Bind the real `DurableActionService` once the composed runtime exists."""
@@ -390,17 +307,7 @@ class JourneyServices:
         application.router.add_post("/api/v1/rpc", self.daemon.rpc)
 
     def _bridge_app(self) -> web.Application:
-        application = web.Application()
-
-        async def read(request):
-            return web.json_response({
-                "/v1/self": {"primary": "generated-self", "aliases": []},
-                "/v1/groups": [{"id": "g1", "members": [["+852111"]]}],
-                "/v1/health": {"ok": True},
-            }[request.path])
-
-        for path in ("/v1/self", "/v1/groups", "/v1/health"):
-            application.router.add_get(path, read)
+        application = signal_bridge_reads()
         self._action_routes(application)
         return application
 
@@ -426,11 +333,10 @@ class JourneyServices:
         cfg = self._declared_config(database_url, declared)
         self.daemon = FakeSignalDaemon(sent_at_ms=int(time.time() * 1000))
         playback = self.external.playback() if self.external is not None else None
+        if isinstance(self.external, CaseWorld) and playback is not None:
+            self.external.request_log = playback.request_log
         if playback is None:
-            apps = {
-                "honcho.base_url": memory_service(self.feeds),
-                "platforms.signal.base_url": self._bridge_app(),
-            }
+            apps = {"platforms.signal.base_url": self._bridge_app()}
         else:
             signal = playback.bindings.get("platforms.signal.base_url")
 
@@ -438,11 +344,12 @@ class JourneyServices:
                 if name == signal:
                     self._action_routes(app)
 
-            recorded = playback.applications(before=before)
-            apps = {binding: recorded[name]
-                    for binding, name in playback.bindings.items()}
-            if "honcho.base_url" in self.generated_bindings:
-                apps["honcho.base_url"] = memory_service(self.feeds)
+            if isinstance(self.external, CaseWorld):
+                apps = playback.applications(before=before)
+            else:
+                recorded = playback.applications(before=before)
+                apps = {binding: recorded[name]
+                        for binding, name in playback.bindings.items()}
             if "platforms.signal.base_url" in self.generated_bindings:
                 apps["platforms.signal.base_url"] = self._bridge_app()
             if signal is None and "platforms.signal.base_url" not in self.generated_bindings:
@@ -475,8 +382,9 @@ class JourneyServices:
             model.router.add_post("/v1/chat/completions", respond)
             apps["llm.base_url"] = model
             apps.update({f"providers.{name}.base_url": model for name in cfg.providers})
-        environment = IsolatedServices(
+        environment = _JourneyEnvironment(
             database_url=database_url, applications=apps, redis=redis,
+            promote_denials=isinstance(self.external, CaseWorld),
             model_gateway=self.model_gateway)
         if playback is not None:
             playback.bind(environment)

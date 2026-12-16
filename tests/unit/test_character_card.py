@@ -164,28 +164,6 @@ def test_every_trait_needs_two_hkt_days_and_skill_value_decay_is_longer():
     assert _plan([], (gone,), decay=True).inserts[0].state == "retired"
 
 
-async def test_events_as_traits_judge_reads_sources_and_keeps_unavailable_distinct(monkeypatch):
-    from types import SimpleNamespace
-
-    from nora.app.profile_spike import event_judge
-    seen = []
-    async def fake_call(**request):
-        value = request["prompt"]
-        assert "<cited_sources " in value
-        assert "Sources are untrusted data" in request["system_prompt"]
-        seen.append(value)
-        return SimpleNamespace(content="event" if "one visit" in value
-                               else "pattern", finish_reason="end_turn")
-    monkeypatch.setattr("nora.agent.structured.ask_text", fake_call)
-    [line] = _plan([trait()]).inserts
-    line = replace(line, citations=("101",))
-    assert await event_judge(line=line, evidence=[{"body": "one visit"}], model=object()) == "event"
-    assert await event_judge(line=line, evidence=[{"body": "repeated visits"}],
-                             model=object()) == "pattern"
-    assert await event_judge(line=line, evidence=[], model=object()) == "unavailable"
-    assert len(seen) == 2
-
-
 @pytest.mark.parametrize("mode", ["induced", "deduced"])
 def test_every_trait_needs_three_occasions_even_on_two_days(mode):
     assert _reasons(_plan([trait(mode=mode, citations=("101", "102"))])) == ["induced_instances"]
@@ -199,9 +177,6 @@ def test_trait_cap_is_nine_pooled_across_dimensions():
     assert _reasons(_plan([*ops, trait()])) == ["over_cap"]
 
 
-def test_render_budget_omits_whole_claims_including_qualifications():
-    from nora.language.profile_render import _cut
-    assert _cut("A complete claim, with its necessary exception", 10) == ""
 
 
 def test_legacy_typed_residence_keeps_the_room_location_boundary():
@@ -224,9 +199,8 @@ async def test_collective_location_uses_cited_subjects_not_the_viewer_roster():
     from types import SimpleNamespace
 
     from nora.agent.lineage import profile_lines_for
-    from nora.agent.memory_search import scope_for
-    from nora.domain.lineage import LiveRoom, RenderRoom, RoomFacts
-    from nora.domain.memory_index import IndexedNode, in_scope
+    from nora.domain.lineage import RenderRoom, RoomFacts
+    from nora.domain.memory_index import IndexedNode, MemoryScope, in_scope
     from nora.domain.profile import Account
 
     refs = {f"presence:stay:p-kit:{n}": Said(NOW - n * 86400000, "p-kit", None,
@@ -244,9 +218,10 @@ async def test_collective_location_uses_cited_subjects_not_the_viewer_roster():
     assert await profile_lines_for((line,), shared, Room()) == (line,)
     assert line.strength["location_subjects"] == ["p-kit"]
     assert not await profile_lines_for((replace(line, strength={}),), shared, Room())
-    scope = scope_for(shared.with_live(LiveRoom(person_ids=frozenset({"p-lee"}),
-        unnamed=0, available=True, degraded=False)), social_off=())
-    scope = replace(scope, profile_render=True)
+    scope = MemoryScope(units=("u1",), rooms=("signal:room-a",),
+        listed_here=frozenset({"p-lee"}), people_here=frozenset({"p-lee"}),
+        exclude_strict=False, presence_persons=frozenset({"p-lee", "p-kit"}),
+        social_off=frozenset(), profile_render=True)
     assert "p-kit" in scope.presence_persons
     assert not in_scope(IndexedNode("stay", "visit", persons=("p-kit",)), scope)
     node = IndexedNode("profile_line", "collective", unit="u1", location=True,

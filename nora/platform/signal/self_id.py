@@ -1,47 +1,6 @@
-"""Nora's own Signal id forms, derived from the daemon — and counted when it fails.
-
-WHAT ACTUALLY WORKS ON THIS DAEMON
-----------------------------------
-Verified against signal-cli 0.14.7 at 127.0.0.1:18080, the container in this
-repo's `docker-compose.yml`. Read this before changing the endpoint:
-
-* `GET /api/v1/accounts` — **404 Not Found.** It is not a broken route, it is
-  not a route at all. `signal-cli-jsonrpc(5)`, shipped in
-  the image at `/opt/signal-cli-0.14.7/man/man5/`, states that `--http` exposes
-  exactly three endpoints: `POST /api/v1/rpc`, `GET /api/v1/events`,
-  `GET /api/v1/check`.
-* JSON-RPC `listAccounts` — `-32601 Method not implemented`. It exists only in
-  MULTI-account mode (daemon started with no `-a`); this daemon is pinned to one
-  account, so there is no RPC that will tell you which account that is. That is
-  why `nora.platform.signal.account.derive_account` cannot be rescued the same
-  way and `platforms.signal.account` in config.toml is load-bearing.
-* JSON-RPC `listContacts` with `{"recipient": "<primary>"}` — **works**, and is
-  a purely LOCAL store read. Returns Nora's own contact row:
-  `number`, `uuid` (her **ACI**) and `username`. This is the primary source.
-* JSON-RPC `getUserStatus` with `{"recipient": ["<primary>"]}` — **works**, but
-  the `uuid` it returns is **NOT the ACI**. It is the **PNI** (phone-number
-  identity), because it answers a phone-number lookup. Confirmed against the
-  account store: `aciAccountData.serviceId` matches what `listContacts` gives,
-  `pniAccountData.serviceId` matches what `getUserStatus` gives, and the two are
-  different UUIDs. Wiring `getUserStatus` alone would therefore add the PNI and
-  *miss the ACI*, which is the id form that appears in a real envelope's
-  `sourceUuid`. Both are collected;
-  neither is trusted to stand in for the other.
-
-Both calls go out as ONE batched JSON-RPC POST (the man page's "single or batch
-JSON-RPC request"), so this costs one HTTP round trip at startup. Every call is
-read-only: nothing here registers, links, unlinks or writes to the account.
-
-WHY IT IS COUNTED
------------------
-R-17. Enrichment is best-effort by design — `primary` is already known when this
-runs, so failing here must not stop Nora starting. A best-effort path that only logs a
-`log.warning` can stay dead unnoticed, so every degraded path here
-increments `nora_identity_enrichment_degraded_total{platform,reason}`, and the
-`nora_identity_aliases{platform}` gauge is published on EVERY path including
-total failure, so a silent regression is visible as `== 1` rather than as an
-absent series. See `nora/obs/metric_specs.py` for why both are needed.
-"""
+"""Read aliases in one read-only RPC batch because single-account signal-cli 0.14.7 lacks
+listAccounts and an accounts endpoint. Keep ACI and PNI distinct. Count enrichment failures and
+publish the remaining alias count even if only the primary survives."""
 
 from __future__ import annotations
 
@@ -60,27 +19,17 @@ ALIASES_METRIC = "nora_identity_aliases"
 _CONTACTS_ID = "nora-self-contacts"
 _STATUS_ID = "nora-self-status"
 
-# signal-cli contact-row field -> the `id_kinds("signal")` vocabulary. Kept as a
-# table so a new id form is one row, and so `Identifier` — not this module —
-# stays the single place that decides whether a kind is matchable at all.
+# Map contact fields to matchable identifiers. Exclude usernames because Identifier rejects that
+# kind.
 _CONTACT_FIELDS: tuple[tuple[str, str], ...] = (
     ("number", "phone"),
     ("uuid", "uuid"),
-    # `username` is deliberately ABSENT: it is not a matchable kind on any
-    # platform (see `nora.domain.identity._ID_KINDS`), and building an
-    # `Identifier` for it would raise `UnmatchableIdentifierError`.
 )
 
 
 class MetricsSink(Protocol):
-    """The two-method slice of `nora.obs.metrics.Metrics` this module needs.
-
-    Structural, like `nora.platform.registry._PlatformsConfig`, so `nora.platform`
-    states its dependency without importing `nora.obs`. It is deliberately NOT
-    optional and has no null default: a caller who forgets to pass metrics gets
-    a `TypeError`, not a silently uncounted degradation — which is the whole
-    point of R-17.
-    """
+    """Use a structural metrics interface to preserve platform layering. Required, never
+    defaulted, so a missing sink is a TypeError, not an uncounted degradation."""
 
     def inc(self, name: str, value: float = 1.0, **labels: object) -> None: ...
     def gauge(self, name: str, value: float, **labels: object) -> None: ...
@@ -91,7 +40,7 @@ async def _rpc_batch(
     primary: str,
     timeout: float,  # noqa: ASYNC109 -- caller budget; asyncio.timeout is Phase 6
 ) -> list[Any]:
-    """One POST, both methods. See the module docstring for why both."""
+    """Batch both identity sources into one request."""
     payload = [
         {
             "jsonrpc": "2.0",
@@ -118,10 +67,7 @@ async def _rpc_batch(
 
 
 def _results(body: list[Any]) -> dict[str, Any]:
-    """id -> result, keeping only entries that carry one. A JSON-RPC error
-    object has no `result` key at all, so it drops out here and surfaces to the
-    caller as a missing id — counted as that call's own degradation reason,
-    never as a success with empty data."""
+    """Drop error entries because JSON-RPC errors lack a result field."""
     return {
         str(entry.get("id")): entry["result"]
         for entry in body
@@ -130,9 +76,7 @@ def _results(body: list[Any]) -> dict[str, Any]:
 
 
 def _self_row(result: Any, primary: str) -> dict[str, Any] | None:
-    """Nora's own row out of a `listContacts` result. Matched on `number` OR
-    `uuid`, because `platforms.signal.account` may legitimately be configured
-    as either form."""
+    """Match either number or UUID because either can identify the configured account."""
     if not isinstance(result, list):
         return None
     for row in result:
@@ -142,7 +86,7 @@ def _self_row(result: Any, primary: str) -> dict[str, Any] | None:
 
 
 def _phone_number_identity(result: Any, primary: str) -> str | None:
-    """The PNI from a `getUserStatus` result — NOT the ACI; module docstring."""
+    """Read the PNI separately from the contact's ACI."""
     if not isinstance(result, list):
         return None
     for row in result:
@@ -163,13 +107,8 @@ async def derive_identifiers(
     platform: str = "signal",
     timeout: float = 5.0,  # noqa: ASYNC109 -- caller budget; asyncio.timeout is Phase 6
 ) -> frozenset[Identifier]:
-    """Every typed id form the daemon reports for `primary`.
-
-    Never raises and never blocks startup: `primary` is already known by the
-    time this runs, so this is enrichment, not a precondition. It always
-    publishes `nora_identity_aliases` and increments
-    `nora_identity_enrichment_degraded_total` for each thing it could not get.
-    """
+    """Keep the known primary and report degraded enrichment without blocking startup. Never
+    raises; the alias gauge is published on every path."""
     identifiers: set[Identifier] = set()
 
     def _degraded(reason: str) -> None:
@@ -208,8 +147,7 @@ async def derive_identifiers(
         log.warning("getUserStatus returned no phone-number identity for %s", primary)
         _degraded("no_phone_number_identity")
     else:
-        # A PNI is a uuid-kind value in `id_kinds("signal")`, distinct from the
-        # ACI collected above. Both must be matchable — module docstring.
+        # Retain both UUID forms because the PNI and ACI are distinct matchable identities.
         identifiers.add(Identifier(platform, "uuid", pni))
 
     return _publish()

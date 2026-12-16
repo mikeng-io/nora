@@ -13,8 +13,7 @@ A service appearing in that manifest does not make Komodo its lifecycle owner.
 |---|---|---|
 | Application | Generated `deployments` branch `compose.json` + `release.json`; installed Komodo Stack `nora-releases` | Ordinary release/image/poller flow; explicit maintenance uses the [Komodo procedure](komodo/README.md) |
 | Infrastructure: `redis`, `db`, `rustfs`, `embedder` | Root Compose file in the persistent runtime checkout | Explicit service maintenance under the shared deploy lock; outside application reconciliation |
-| Application telemetry wiring | [`signoz/docker-compose.signoz.yaml`](signoz/docker-compose.signoz.yaml), an overlay on the selected application manifest | Installed Stack configuration, after the backend exists; never a standalone stack |
-| SigNoz backend | [`signoz/deployment/compose.yaml`](signoz/deployment/compose.yaml), separate project `signoz` | [Observability procedure](../docs/observability.md); retain installed host overrides |
+| Telemetry-backend wiring | `compose.d/*.yaml` under the runtime root, installed by the backend's own repo (`nora-observability`) | Layered on by `scripts/secret_delivery.py`; nothing here names the backend |
 | Computer VM image and lifecycle | [`computer/`](computer/README.md), outside root Compose | `nora-computer` and its documented systemd lifecycle |
 | Memory graph experiment | [`memory-graph-spike/compose.yaml`](memory-graph-spike/compose.yaml), isolated experiment project | Its [experiment procedure](memory-graph-spike/README.md); never production memory storage |
 | OTel queue fixture | [`otel-queue-fixture/docker-compose.yml`](otel-queue-fixture/docker-compose.yml) | Disposable test fixture; not a production deployment entry point |
@@ -35,13 +34,13 @@ Use explicit services for infrastructure work; project-wide `up`, `down`,
 The former `make up`, `make stop`, `make logs` and `make ps` shortcuts are removed.
 For installed container reads, use `docker logs <container>` and `docker ps -a`
 without resolving private Compose inputs. Host exec uses the
-[credential helper](../docs/configuration.md#host-migration-and-installed-files).
+[credential helper](../docs/operations/configuration.md#host-migration-and-installed-files).
 
 The operator/agent procedure is [nora-deploy](../.agents/skills/nora-deploy/SKILL.md);
-recovery is in the [runbook](../docs/runbook.md). Before a host change, identify
-the installed deployment mode, preserve outstanding attempts and private state,
+recovery is in the [runbook](../docs/operations/runbook.md). Before a host change, confirm
+Komodo owns the installation, preserve outstanding attempts and private state,
 and use the shared lock. Unreadable deployment receipts are unavailable evidence,
-not permission to fall back to checkout deployment.
+not permission to deploy any other way.
 
 ## Retirement boundaries
 
@@ -55,9 +54,9 @@ project teardown or orphan cleanup to remove old services.
   and bridge journals even if the old container is removed.
 - Legacy Prometheus, Alertmanager and alert-bridge are outside the current root
   model. Their replacement and retained telemetry follow the
-  [SigNoz cutover](../docs/observability.md), not application release cleanup.
+  [SigNoz cutover](../docs/operations/observability.md), not application release cleanup.
 - A separately installed OTel collector may still serve other producers. Trace
-  its receivers, exporters and clients before stopping it; the SigNoz overlay
+  its receivers, exporters and clients before stopping it; a `compose.d` overlay
   alone does not establish that it is unused.
 - Graph-spike databases and volumes are experiment state. Confirm the experiment
   owner's remaining purpose and retention before stopping or deleting them.
@@ -86,8 +85,8 @@ Rollback selects a previous bundle by reverting the selecting commit on
 Doctrine and Dreamer are baked into these images; host pulls do not change them.
 `~/workspace/nora` is still the live runtime root for private config, `.env`,
 `data/`, `state/`, infrastructure Compose services and the computer unit's
-`ExecStart`. **Do not delete or reset it.** Checkout rebuild/pull deployment is
-legacy; it must not run concurrently with or replace the installed release path.
+`ExecStart`. **Do not delete or reset it,** and never rebuild or pull Nora from it:
+the installed release path is the only deployment.
 
 ## Container runtime maintenance
 
@@ -104,7 +103,7 @@ Chrome pins stay independent, with official Node 24 copied from the Node stage.
 
 Bare Compose commands require a runtime `.env` sufficient for interpolation;
 they do not read `secret.toml`. Host exec uses the
-[installed helper](../docs/configuration.md#host-migration-and-installed-files).
+[installed helper](../docs/operations/configuration.md#host-migration-and-installed-files).
 
 ## First installation and checkout use
 
@@ -115,26 +114,24 @@ The old Signal-only bootstrap commands named the retired standalone service
 and are removed rather than presented as a working installation path.
 
 Prepare private `config.toml`, `identity.toml`, `policy.toml` and credential
-sources from their examples. Provision an OpenAI-compatible model endpoint,
-external Honcho and the selected platform accounts; the `honcho_memory` network
-must exist. Configure bridge endpoints for bridge mode, not the old
-`signal-cli:18080` direct endpoint. Preserve platform session directories and
+sources from their examples. Provision an OpenAI-compatible model endpoint
+and the selected platform accounts. Configure endpoints for bridge mode. Preserve platform session directories and
 use generated credentials, never example identities or production data in Git.
 Disabling an integration in config does not remove its Compose interpolation
 requirements or dependencies. A selected-platform bootstrap must account for
 those requirements before it can be called supported.
 
-The root file remains available for deliberate source builds and isolated
-checkout deployments. `make build` builds the local Nora image; it does not
-publish or deploy a release. Bare Compose requires an environment sufficient
-for interpolation and does not read `secret.toml`. Follow the selected deployment
-mode's procedure rather than running the root project without service selection.
+The root file remains available for deliberate local source builds. `make build`
+builds the local Nora image; it does not publish or deploy a release. Bare Compose
+requires an environment sufficient for interpolation and does not read
+`secret.toml`. Follow the [deploy procedure](../.agents/skills/nora-deploy/SKILL.md)
+rather than running the root project without service selection.
 
 ## Upgrades, recovery and fetching
 
 Back up configuration, PostgreSQL and persistent storage before an upgrade.
-Follow the installed deployment mode in the [operator procedure](../.agents/skills/nora-deploy/SKILL.md)
-and the [runbook's rollback constraints](../docs/runbook.md#3-rollback).
+Follow the [operator procedure](../.agents/skills/nora-deploy/SKILL.md)
+and the [runbook's rollback constraints](../docs/operations/runbook.md#3-rollback).
 An older image must remain compatible with both schema and config; never clear
 Alembic's version table to force a rollback.
 
@@ -152,14 +149,14 @@ application services through the generated `deployments` Compose manifest;
 their release images are built from subtrees here (`stt/`, `voice-sidecar/`, …).
 The newest:
 
-* **`voice-sidecar/`** — the Node audio-controller (design/voice-channel/audio.md):
+* **`voice-sidecar/`** — the Node audio-controller (docs/design/voice/README.md):
   the SOLE holder of the Discord voice connection. Joins a channel,
   DAVE-decrypts per-user audio and forwards PCM over a local TCP seam
   toward the Python wake gate, AND drives outbound music/speech playback
   itself over an HTTP control plane (`nora/infra/voice/http_controller.py`)
   — no longer receive-only, the stage-2 name from before nora stopped
   holding its own voice connection. See
-  `design/voice-channel/audio.md` and
+  `docs/design/voice/README.md` and
   `deploy/voice-sidecar/README.md`.
 * **`voice-wake/`** — Python wake gate (stage 3), the seam's only consumer:
   openWakeWord 「喂 Nora」 detection per user, utterance collection,
@@ -169,6 +166,6 @@ The newest:
 
 ## Monitoring
 
-See [observability](../docs/observability.md) for SigNoz metrics, traces, logs
+See [observability](../docs/operations/observability.md) for SigNoz metrics, traces, logs
 and delivery diagnostics. Health and dependency metrics answer different questions;
 monitor both.

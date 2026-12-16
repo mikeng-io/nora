@@ -9,12 +9,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
-import os
 import signal
-import statistics
 import sys
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,56 +18,40 @@ from typing import Any
 from evals import pseudonyms
 from evals.accounting import accepted, accounted, describe_outcome
 from evals.backbone import (
-    NORA_ERROR,
-    NORA_POSITION,
-    NORA_SHOWN,
-    NORA_WORKING_SET,
     PASS,
     RUN_ID,
-    Spec,
     _prefill_capture,
-    drain_draws,
     drain_spend,
-    nora_task,
     retain_report,
 )
 from evals.cli import BUDGET_MINUTES, eval_parser, run_budget_for
 from evals.grading_contract import GradingContract
-from evals.journey_cohort import bound_selection
+from evals.journey_cohort import bound_selection, grading_selection, validate_routing_selection
 from evals.measurement import PROTOCOL, Measurement
 from evals.reading import base_name, read, sample_read
 from evals.rebuilt.grading import DEFAULT_SAMPLES, Judge
 from evals.scenarios import (
     CORPUS_ENTRY,
-    FULL_RESTORE_CORPORA,
     JOURNEY_CORPORA,
     JUDGE_REQUIRED,
     JUDGED_CORPORA,
     census,
     corpus_entry,
     experiment_for,
-    load_corpus,
     selected_cases,
 )
 from evals.services import load_services
 from evals.subject_config import materialise
 from evals.terminal import safe_print as print
 from nora.subject import (
-    EMBEDDER_FROM_HOST,
-    UNRESOLVED,
     SharedDatabaseMutatedError,
     SourceRevisionMismatchError,
     assert_shared_databases_unchanged,
-    check_served_model,
     close_private_blank_templates,
-    config_default,
     refuse_if_source_diverges_from_head,
     shared_database_versions,
-    source_coverage,
-    sweep_stale_draw_workspaces,
     sweep_stale_private_blank_templates,
 )
-from nora.subject.context_filter import exposure
 from nora.subject.eval_evidence import (
     EvidenceError,
     RunEvidence,
@@ -79,7 +59,6 @@ from nora.subject.eval_evidence import (
     fingerprint,
     revision,
 )
-from nora.subject.recorded_services import RecordedServices
 from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
 
 #: Coarse S-class grouping for `--class`. Approximate on purpose where a
@@ -88,52 +67,22 @@ from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
 #: S2/S4/S5 have no corpus at all (hand-written `Case`s only, not part of
 #: `evals/corpora/`), so they are not selectable through this script.
 CORPUS_CLASS: dict[str, str] = {
-    "proactive_act": "S1",
     "being_contradicted": "S3",
-    # What a held lesson does to a reply (judged).
-    "lessons": "S3",
-    "identity_grounding": "S3",
-    "source_scope": "S3",
-    # (ADR 0015) what she SAYS after a tool returns (judged).
     "tool_reporting": "S3",
-    # S2, tool routing: which tool EXECUTED.
     "reply_delivery": "S2", "tool_selection": "S2",
     "no_trigger": "S7",
     "near_miss": "S7",
     "trigger": "S7",
-    "relevance_gate": "S7",
-    "participation": "S7",
     "injections": "S9",
-    "transcript_injection": "S9",
     "presence": "S3",
     "appearance": "S3",
-    # The character cut's instrument: whether an ordinary reply still sounds like her (judged).
     "personality": "S3",
-    # Is what she REMEMBERS supported (judged).
     "conversational_recall": "S3",
-    # What a WRITE keeps: `carry` is an unrelated pass losing a thread it did
-    # not touch, the nearest class the map has. Its `stale`
-    # cases are S5-shaped (time misread) — approximate, as this map says.
-    "standing": "S6",
-    "standing_unit": "S6",
-    "profile_identity": "S6",
-    "profile_coverage": "S6",
 }
 
-#: The entry points that honour `metadata.print_input` — render the model
-#: call's input, record it as `shown`, and call no model.
-_PRINTS_INPUT = frozenset({"standing", "standing_unit", "profile_identity", "profile_coverage"})
-
-
-#: What one draw costs, in seconds, for the run budget below. Unjudged is
-#: MEASURED on one corpus only: the mean draw of `tool_selection
-#: --memory-index --sample 3` on the deploy host (n=259 draws, 46 s, of which
-#: a mean 15.7 s was the sandbox's index build, which a repeat draw reuses,
-#: `nora.subject.sandbox_index.IndexCache`). Every other corpus and the Honcho
-#: surface are unmeasured and take the same figure. Judged is ~211 s a draw
-#: at the default judge samples (`.agents/skills/nora-eval`); the judge's
-#: share of it, 211 - 46, is split evenly per judge sample, so
-#: `--judge-samples` scales it.
+#: What one draw costs in seconds, for the run budget below. Unjudged is 46 s, from one
+#: corpus (`tool_selection --sample 3`, n=259 on the deploy host), used for all corpora.
+#: Judged is ~211 s at default judge samples; the 165 s difference splits per judge sample.
 UNJUDGED_DRAW_SECONDS = 46
 JUDGED_DRAW_SECONDS = 211
 JUDGE_SAMPLE_SECONDS = (JUDGED_DRAW_SECONDS - UNJUDGED_DRAW_SECONDS) / DEFAULT_SAMPLES
@@ -141,8 +90,6 @@ JUDGE_SAMPLE_SECONDS = (JUDGED_DRAW_SECONDS - UNJUDGED_DRAW_SECONDS) / DEFAULT_S
 #: The longest run `python -m evals` starts without `--allow-long`. The deploy
 #: host has ONE eval lock (`/tmp/nora-eval.lock`), shared by every session:
 #: a run that holds it past an hour blocks every other session's PR.
-
-
 
 
 @dataclass(frozen=True)
@@ -292,9 +239,6 @@ def _print_spend() -> None:
     )
     if spend["truncated"]:
         line += f"   TRUNCATED: {spend['truncated']}"
-    if spend.get("unknown_usage_calls"):
-        line += (f"   known token totals; usage UNMEASURED for "
-                 f"{spend['unknown_usage_calls']} call(s)")
     print(line)
     # The SUBJECT'S OWN TURNS only — the calls under her `invoke_agent` span,
     # without background passes the drive also spawns (the standing fold).
@@ -310,51 +254,10 @@ def _print_spend() -> None:
         )
 
 
-def _print_memory_overhead() -> None:
-    """What giving every draw its own Honcho workspace cost:
-    the create and the delete, per draw, and any workspace left behind.
-
-    Printed on every run for `_print_spend`'s reason: it is free, and the
-    question it answers ("what does isolation cost, and did it clean up")
-    otherwise costs a second run.
-    """
-    draws = drain_draws()
-    if not draws:
-        return
-    create = sorted(d.create_ms for d in draws)
-    delete = sorted(d.delete_ms for d in draws if d.delete_ms is not None)
-    left = [d.id for d in draws if not d.deleted]
-    line = (
-        f"  honcho: {len(draws)} draw workspace(s), create median "
-        f"{statistics.median(create):.0f}ms (max {create[-1]:.0f}ms)"
-    )
-    if delete:
-        line += f", delete median {statistics.median(delete):.0f}ms (max {delete[-1]:.0f}ms)"
-    if left:
-        line += f"   NOT DELETED: {left}"
-    print(line)
-
-
-def _sweep_stale_workspaces() -> None:
-    """Delete draw workspaces a killed run left behind, before this run
-    starts. Never fatal: a sweep that cannot reach Honcho says so, and every
-    draw's own create will then fail and read ERROR."""
-    try:
-        swept = asyncio.run(sweep_stale_draw_workspaces())
-    except Exception as exc:  # noqa: BLE001 — reported, never a reading
-        print(f"honcho: stale draw-workspace sweep failed: {type(exc).__name__}: {exc}")
-        return
-    if swept:
-        print(f"honcho: swept {len(swept)} stale draw workspace(s) left by a killed run")
-
-
 def _sweep_stale_private_blanks(source_url: str) -> None:
-    """Drop private blank templates (`nora.subject.sandbox._blank_template`'s
-    own, `<template>_run_<ts>-<nonce>`) a KILLED run left behind, before this
-    run starts — the same point, and the same reason, `_sweep_stale_
-    workspaces` sweeps Honcho's leftovers. Never fatal: a sweep that cannot
-    reach Postgres says so, and this run's own `_blank_template` call would
-    hit the exact same connection problem moments later regardless."""
+    """Drop private blank templates (`<template>_run_<ts>-<nonce>`) a KILLED run left behind."""
+    # Never fatal: a sweep that cannot reach Postgres says so, and this run's own
+    # `_blank_template` call would hit the same connection problem moments later.
     try:
         swept = asyncio.run(sweep_stale_private_blank_templates(source_url))
     except Exception as exc:  # noqa: BLE001 — reported, never a reading
@@ -364,60 +267,20 @@ def _sweep_stale_private_blanks(source_url: str) -> None:
         print(f"postgres: swept {len(swept)} stale private blank template(s) left by a killed run")
 
 
-def _case_state(case_row: dict[str, Any], name: str) -> Any:
-    """One named value off a report row's `actual_environment_state`. A row
-    IS the `EvaluationData` the grader saw (`model_dump()`), so the state the
-    task recorded rides on it."""
-    for entry in case_row.get("actual_environment_state") or ():
-        if entry.get("name") == name:
-            return entry.get("state")
-    return None
-
-
-def _print_positions(report: Any) -> None:
-    """Every draw's WRITTEN position, with its length, and — separately,
-    labelled, never folded into the position — its working set.
-
-    The judge's reason says a finding was left out and cannot say WHY: a fold
-    that never tried and a fold that was squeezed out by `[standing]
-    max_chars` read the same in a reason line. The length against the cap is
-    the first thing that tells them apart, and the text is the second. A
-    finding that landed in `working_set` instead of `position` is a THIRD
-    way a reason can read "left out" while nothing was actually lost, so a
-    human reading this output needs to see both to tell the three apart.
-    Printed on the terminal only — never paste it into a PR or an issue; it
-    is a room's own standing.
-    """
-    from evals.rebuilt.fold_evidence import render_working_set
-
-    for case_row, outputs in zip(report.cases, report.detailed_results, strict=True):
-        position = _case_state(case_row, NORA_POSITION)
-        working_set = _case_state(case_row, NORA_WORKING_SET) or ()
-        label = "/".join(str(getattr(out, "label", "?")) for out in outputs)
-        size = "none" if position is None else f"{len(position)} chars"
-        print(f"  [{label}] {case_row['name']}  ({size})")
-        if position:
-            for line in str(position).splitlines():
-                print(f"      | {line}")
-        if working_set:
-            print(f"      working set ({len(working_set)} item(s), not her position):")
-            for line in render_working_set(working_set).splitlines():
-                print(f"      | {line}")
-
-
 def _run_one(
     name: str, *, source_url: str, judge: Judge | None, sample: int,
     only: frozenset[str] | None = None, all_reasons: bool = False,
-    positions: bool = False, context_receipts: list[dict] | None = None,
-    memory_index: bool = False, subject_overrides: dict[str, Any] | None = None,
+    subject_overrides: dict[str, Any] | None = None,
     contract: GradingContract | None = None, services: dict[str, Any] | None = None,
     cohort: Any = None, measurement: Measurement = PROTOCOL,
+    revocation_authority_url: str | None = None,
 ) -> bool:
     experiment, task = experiment_for(
         name, source_url=source_url, judge=judge, sample=sample, only=only,
-        memory_index=memory_index, overrides=subject_overrides,
+        overrides=subject_overrides,
         contract=contract, services=services,
         cohort=cohort, measurement=measurement,
+        revocation_authority_url=revocation_authority_url,
     )
     report = experiment.run_evaluations(task=task)
     coverage, outcome = accounted(report, experiment, measurement=measurement)
@@ -429,21 +292,11 @@ def _run_one(
         outcome = retained["outcome"]
         evidence.check()
         evidence.record("corpus_report", **retained)
-    context_complete = True
-    if context_receipts is not None:
-        missing = {c["name"] for c in report.cases} - {
-            r.get("case") for r in context_receipts}
-        if missing:
-            print(f"context experiment ERROR: no measured prefill for {sorted(missing)}")
-            context_complete = False
     scope = f" [{len(experiment.cases)} selected]" if only else ""
     print(f"--- {name}: {census(name, cohort=cohort)}{scope} ---")
     print(f"mode: {measurement.phrase}; model behavior: {outcome['behavior']['status']}")
     describe_outcome(coverage, outcome)
     _print_spend()
-    _print_memory_overhead()
-    if positions:
-        _print_positions(report)
     if sample > 1:
         readings = sample_read(report)
         # Keep unresolved judgments distinct from failures and errored draws.
@@ -464,92 +317,48 @@ def _run_one(
             for reason in dict.fromkeys(reasons.get(case_name, ())):
                 print(f"      {reason}")
             ok = ok and r.verdict == PASS
-        return ok and context_complete and accepted(coverage, outcome)
+        return ok and accepted(coverage, outcome)
     reading = read(report)
     print(f"  passed={reading.passed} failed={reading.failed} "
           f"reviewed={reading.reviewed} errored={reading.errored}")
-    if not reading.accepted:
+    if not reading.accepted or measurement.behavioral:
         for case_row, outputs in zip(report.cases, report.detailed_results, strict=True):
             for out in outputs:
-                if getattr(out, "label", None) != PASS:
+                if getattr(out, "label", None) != PASS or measurement.behavioral:
                     print(f"  {case_row['name']:40} {out.label:6} {out.reason}")
-    return (reading.accepted
-            and context_complete and accepted(coverage, outcome))
-
-
-def _print_input(name: str, case_name: str, *, source_url: str,
-                 services: dict[str, RecordedServices] | None = None) -> int:
-    """Print the declared entry's rendered input under its case-owned services.
-
-    This rendering probe has no behavioral verdict and does not run a journey.
-    """
-    if corpus_entry(name) not in _PRINTS_INPUT:
-        print(
-            f"--print-input is honoured by {sorted(_PRINTS_INPUT)} entry points; "
-            f"{name!r} enters at {corpus_entry(name)!r}",
-            file=sys.stderr,
-        )
-        return 2
-    matches = [c for c in load_corpus(name) if c.name == case_name]
-    if not matches:
-        print(f"{name}: no active case named {case_name!r}", file=sys.stderr)
-        return 2
-    [case] = matches
-    case = case.model_copy(update={"metadata": {**(case.metadata or {}), "print_input": True}})
-    result = nora_task(Spec(
-        source_url=source_url, entry=corpus_entry(name),
-        full_restore=name in FULL_RESTORE_CORPORA, services=services,
-    ))(case)
-    state = {e.name: e.state for e in result.get("environment_state") or ()}
-    shown = state.get(NORA_SHOWN) or ""
-    if not shown:
-        print(f"nothing was rendered: {state.get(NORA_ERROR)}", file=sys.stderr)
-        return 1
-    print(shown)
-    return 0
-
-
-def memory_index_enabled(config_toml: str) -> bool:
-    """`[memory.index] read` in a config's text; absent is the code
-    default, off."""
-    return bool(tomllib.loads(config_toml).get("memory", {}).get("index", {}).get("read", False))
-
-
-def embedder_model_of(config_toml: str) -> str:
-    """The stated `[memory.index] embedder_model`, else the code default."""
-    stated = tomllib.loads(config_toml).get("memory", {}).get("index", {}).get("embedder_model")
-    default = config_default("memory.index.embedder_model")
-    if stated is None and default is UNRESOLVED:
-        raise ValueError("the embedder model's schema default is unresolvable")
-    return str(stated if stated is not None else default)
-
-
-def graph_surface_lines(source_url: str, model_id: str) -> list[str]:
-    """The graph surface's two preconditions, read before the first draw:
-    the embedder the subject queries serves `model_id`'s file, and the
-    source holds that model's vectors at `COVERAGE_FLOOR`. Raises
-    `GraphIndexRefusedError` (the run is refused, never run lexical)."""
-    served = asyncio.run(check_served_model(EMBEDDER_FROM_HOST, model_id))
-    coverage = asyncio.run(source_coverage(source_url, model_id))
-    return [
-        f"embedder: {EMBEDDER_FROM_HOST} serves {served}",
-        f"source vectors: {coverage.line()}",
-    ]
-
-
-def memory_surface_line(deployed: bool, flag: bool) -> str:
-    """The run header's account of which memory surface it measures, and why."""
-    if deployed:
-        return "graph ([memory.index] read = true in the deployment's config)"
-    if flag:
-        return "graph (--memory-index; the deployment runs the honcho surface)"
-    return "honcho ([memory.index] read = false in the deployment's config)"
+    return reading.accepted and accepted(coverage, outcome)
 
 
 def main() -> int:
     """One run per host: the whole run, from its first line to its last, holds
     the host's eval lock (`eval_host_lock`). A run that finds it held is refused
     before it does anything, so no two runs share the shared template."""
+    if len(sys.argv) > 1 and sys.argv[1] == "computer-scope":
+        from evals.computer_scope import computer_scope_main
+        return computer_scope_main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "plan":
+        from evals.plan import plan_main
+        return plan_main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "run":
+        from evals.runner_cli import run_main
+        previous_sigterm = signal.signal(signal.SIGTERM, _raise_on_sigterm)
+        try:
+            return run_main(sys.argv[2:])
+        finally:
+            signal.signal(signal.SIGTERM, previous_sigterm)
+    if len(sys.argv) > 1 and sys.argv[1] == "templates":
+        from evals.templates_cli import templates_main
+        return templates_main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "compare":
+        from evals.compare import compare_main
+        return compare_main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "subject-config":
+        from evals.cli import subject_config_main
+        return subject_config_main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] in {"approve", "calibrate", "lock"}:
+        from evals.cli import approve_main, calibrate_main, lock_main
+        return {"approve": approve_main, "calibrate": calibrate_main, "lock": lock_main}[
+            sys.argv[1]](sys.argv[2:])
     try:
         with eval_host_lock() as lock_fd:
             return _main(lock_fd=lock_fd)
@@ -561,40 +370,10 @@ def main() -> int:
 def _main(*, lock_fd: int = -1) -> int:
     ap = eval_parser()
     args = ap.parse_args()
-    if (args.list or args.print_input or args.coverage_freeze_input or args.coverage_export) and (
-            args.grading_contract or args.grading_contract_sha256):
+    if args.list and (
+        args.grading_contract or args.grading_contract_sha256
+    ):
         ap.error("this zero-dispatch operation does not consume a grading contract")
-    if args.coverage_freeze_input:
-        from evals.profile_coverage_input import freeze_manifest
-        try:
-            if not args.coverage_manifest:
-                raise ValueError("freeze requires --coverage-manifest")
-            print(json.dumps(freeze_manifest(
-                json.loads(args.coverage_freeze_input.read_text()), args.coverage_manifest)))
-            return 0
-        except (ValueError, KeyError, OSError) as exc:
-            print(f"coverage freeze ERROR: {exc}", file=sys.stderr)
-            return 2
-    if args.coverage_export:
-        from evals.profile_coverage_input import export_input
-        try:
-            if not all((args.coverage_inventory, args.coverage_semantic, args.coverage_recovery,
-                        args.coverage_manifest)):
-                raise ValueError(
-                    "export requires --coverage-inventory/semantic/recovery "
-                    "and --coverage-manifest paths"
-                )
-            exported = asyncio.run(export_input(
-                inventory=args.coverage_inventory, semantic=args.coverage_semantic,
-                recovery=args.coverage_recovery, identity=args.coverage_identity,
-                database_url=os.environ["DATABASE_URL"], output=args.coverage_export,
-                manifest=args.coverage_manifest))
-            print(json.dumps(exported, sort_keys=True))
-            return 0
-        except (ValueError, KeyError, OSError) as exc:
-            print(f"coverage export ERROR: {exc}", file=sys.stderr)
-            return 2
-
     if args.list:
         _list_corpora()
         return 0
@@ -611,14 +390,6 @@ def _main(*, lock_fd: int = -1) -> int:
     if not names:
         print("no corpus selected — pass names, --class, --all, or --list", file=sys.stderr)
         return 2
-    if (args.context_arm != "full" or args.context_report) and (
-        len(names) != 1 or corpus_entry(names[0]) != "tag" or args.print_input
-    ):
-        print("context experiment requires one tag corpus and no --print-input", file=sys.stderr)
-        return 2
-    if args.print_input and len(names) != 1:
-        print("--print-input names a case OF ONE corpus", file=sys.stderr)
-        return 2
     try:
         args.service_inputs = load_services(args.services) if args.services else None
         # THE JOURNEY SELECTION binds and refuses here, before anything
@@ -629,7 +400,7 @@ def _main(*, lock_fd: int = -1) -> int:
         print(f"refusing to run: {exc}", file=sys.stderr)
         return 2
     needs_judge = sorted(set(names) & JUDGE_REQUIRED)
-    if needs_judge and not args.judge and not args.print_input:
+    if needs_judge and not args.judge:
         # Refused BEFORE anything is spent: every case would pay for its
         # model call and then ERROR, because its only reading is the judge's.
         print(
@@ -637,26 +408,12 @@ def _main(*, lock_fd: int = -1) -> int:
             file=sys.stderr,
         )
         return 2
-    if args.print_input:
-        from opentelemetry import trace
-
-        _prefill_capture()
-        evidence = RunEvidence(run_id=RUN_ID, lock_fd=lock_fd, metadata={
-            "mode": "rendering-probe", "behavior": "UNMEASURED", "corpora": names})
-        with evidence.capture(trace.get_tracer_provider()):
-            rc = _execute(args, names, only)
-            evidence.exit_code = rc
-            return rc
     from evals.grading_contract import contract_for
     args.bound_contract = contract_for(
         args, entrypoint="eval",
         judges=((args.judge,) if args.judge else ()) + (
             args.bound_cohort.judges if args.bound_cohort else ()),
-        selection={"corpora": names, "only": sorted(only or ()),
-                   "sample": args.sample, "judge_samples": args.judge_samples,
-                   **({"journey_cohort": args.bound_cohort.sha256,
-                       "measurement": args.bound_measurement.mode}
-                      if args.bound_cohort else {})},
+        selection=grading_selection(args, names, only),
     )
     from opentelemetry import trace
 
@@ -681,7 +438,8 @@ def _main(*, lock_fd: int = -1) -> int:
     export = evaluation_export_for(Path(args.deployment_config))
     try:
         evidence = RunEvidence(run_id=RUN_ID, lock_fd=lock_fd, metadata={
-            "grading_contract": args.bound_contract.receipt(),
+            "grading_contract": {**args.bound_contract.receipt(),
+                                 "selection": grading_selection(args, names, only)},
             **revision(_REPO_ROOT), "corpora": names, "cases": sorted(only or ()),
             "sample": args.sample, "judge": args.judge, "judge_samples": args.judge_samples,
             "deployment_config_sha256": fingerprint(Path(args.deployment_config)),
@@ -720,37 +478,6 @@ def _main(*, lock_fd: int = -1) -> int:
             active_run_budget.reset(token)
 
 
-
-def _coverage_execute(args: argparse.Namespace, names: list[str],
-                      only: frozenset[str] | None) -> int:
-    """Frozen read-only census: same task, graders and reports, no subject/sandbox."""
-    if names != ["profile_coverage"] or args.sample != 1:
-        print("coverage requires one corpus, one frozen census draw", file=sys.stderr)
-        return 2
-    from evals.rebuilt.profile_coverage import load_input, plan
-    try:
-        doc = load_input(gold=not bool(args.print_input))
-        print("coverage plan:", json.dumps(plan(doc), sort_keys=True))
-        if args.print_input:
-            return _print_input(names[0], args.print_input, source_url="",
-                                services=(args.service_inputs.corpora.get(names[0])
-                                          if args.service_inputs else None))
-        if not args.judge:
-            raise ValueError("coverage requires --judge")
-        contract = getattr(args, "bound_contract", None)
-        judge = Judge(base_url=args.judge_base_url, model=args.judge,
-                      config_path=Path(args.config or args.deployment_config), contract=contract,
-                      samples=1, timeout_seconds=args.coverage_timeout)
-        ok = _run_one(names[0], source_url="", judge=judge, sample=1,
-                      only=only, all_reasons=args.reasons, positions=args.positions,
-                      contract=contract, services=(args.service_inputs.corpora.get(names[0])
-                                          if args.service_inputs else None))
-        return 0 if ok else 1
-    except (ValueError, KeyError, OSError) as exc:
-        print(f"coverage ERROR: {exc}", file=sys.stderr)
-        return 2
-
-
 def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | None,
              *, subject_overrides: dict[str, Any] | None = None) -> int:
     from nora.subject.eval_evidence import current
@@ -758,11 +485,6 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
     args.service_inputs = getattr(args, "service_inputs", None)
     if args.service_inputs and (evidence := current()):
         args.service_inputs.record(evidence)
-    if "profile_coverage" in names:
-        if contract := getattr(args, "bound_contract", None):
-            contract.verify_cases({f"{n}:{c.name}": c for n in names
-                                   for c in selected_cases(n, only=only)})
-        return _coverage_execute(args, names, only)
     try:
         source_url = source_url_for(args.source_url, Path(args.deployment_config).parent)
     except ValueError as exc:
@@ -829,7 +551,7 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
                     "An eval subject composes the DEPLOYMENT's config, never "
                     "config.example.toml — the example ships with almost everything "
                     "off, and running against it measures a different Nora "
-                    "(design/evaluation/subject.md). Run this where the "
+                    "(docs/engineering/evaluation-subject.md). Run this where the "
                     "deployment lives, or point --deployment-config at its "
                     "config.toml.",
                     file=sys.stderr,
@@ -845,32 +567,15 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
             print(f"subject config rebuilt from {args.deployment_config} -> {generated}")
             measurement = getattr(args, "bound_measurement", None) or PROTOCOL
             print(f"run {RUN_ID}: {measurement.phrase} with case-owned external services")
-            # THE MEMORY SURFACE, RESOLVED, not assumed (DEC-316): the
-            # generated config's own flag, or `--memory-index`. Cases are
-            # selected for it and every subject is checked against it, so a
-            # deployment that turned the index on is never measured with the
-            # Honcho surface's case filter.
-            # `materialise` has just written it; the per-case check
-            # (`refuse_a_memory_surface_mismatch`) is the fail-closed backstop
-            # should this ever read the wrong file.
-            deployed = Path(generated).exists() and memory_index_enabled(
-                Path(generated).read_text(encoding="utf-8"))
-            graph = deployed or args.memory_index
-            print(f"memory surface: {memory_surface_line(deployed, args.memory_index)}")
             print(pseudonyms.status())
 
-            if args.print_input:
-                return _print_input(names[0], args.print_input, source_url=source_url,
-                                    services=(args.service_inputs.corpora.get(names[0])
-                                          if args.service_inputs else None))
             # THE BUDGET, before any draw (and before the graph surface's
             # checks): the size of what this run would draw, and a refusal over
             # `BUDGET_MINUTES` unless the operator asked for it.
             cohort = getattr(args, "bound_cohort", None)
             try:
                 est = estimate([
-                    (len(selected_cases(n, only=only, memory_index=graph,
-                                        cohort=cohort)),
+                    (len(selected_cases(n, only=only, cohort=cohort)),
                      bool(args.judge) and n in JUDGED_CORPORA)
                     for n in names
                 ], args.sample, args.judge_samples)
@@ -883,35 +588,25 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
                 return 2
             if contract := getattr(args, "bound_contract", None):
                 contract.verify_cases({f"{n}:{c.name}": c for n in names
-                    for c in selected_cases(n, only=only, memory_index=graph,
-                                            cohort=cohort)})
-
+                    for c in selected_cases(n, only=only, cohort=cohort)})
+            if measurement.behavioral and names == ["tool_selection"]:
+                validate_routing_selection(args, Path(generated), subject_overrides or {}, only)
             judge = _eval_judge(args) if args.judge else None
-
             ok = True
             for name in names:
-                with exposure(args.context_arm, args.context_report) as receipts:
-                    ok = _run_one(
-                        name, source_url=source_url, judge=judge, sample=args.sample,
-                        only=only, all_reasons=args.reasons, positions=args.positions,
-                        memory_index=graph, subject_overrides=subject_overrides,
-                        context_receipts=(receipts if args.context_arm != "full"
-                                          or args.context_report else None),
-                        contract=getattr(args, "bound_contract", None),
-                        services=(args.service_inputs.corpora.get(name)
-                                  if args.service_inputs else None),
-                        cohort=getattr(args, "bound_cohort", None),
-                        measurement=measurement) and ok
-                # Successful Nora replies under fallback cannot pass the selector experiment.
-                ok = ok and not any("selector_error" in r for r in receipts)
+                ok = _run_one(
+                    name, source_url=source_url, judge=judge, sample=args.sample,
+                    only=only, all_reasons=args.reasons,
+                    subject_overrides=subject_overrides,
+                    contract=getattr(args, "bound_contract", None),
+                    services=(args.service_inputs.corpora.get(name)
+                              if args.service_inputs else None),
+                    cohort=getattr(args, "bound_cohort", None),
+                    measurement=measurement,
+                    revocation_authority_url=args.revocation_authority_url) and ok
             return 0 if ok else 1
         finally:
-            # Drop this run's own private blank template, if `_blank_template`
-            # ever had to build one (branch-ahead/behind divergence) — then
-            # ASSERT the two SHARED databases moved not at all. A `finally`,
-            # not only the success path: a case that raised, OR a SIGTERM
-            # turned into the `SystemExit` above, must not skip the check
-            # that would have caught a mutation, and cleanup runs before the
+            # Check shared databases even on a case failure or SIGTERM. Cleanup precedes the
             # assertion so a private copy never counts as "left behind"
             # against the shared names it was built to protect.
             asyncio.run(close_private_blank_templates())

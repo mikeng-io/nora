@@ -1,0 +1,76 @@
+---
+class: engineering
+subject: how the agents that build Nora split, do and check work
+owns: [orchestrator]
+links:
+  - {to: docs/engineering/review.md, rel: uses}
+  - {to: docs/engineering/documents.md, rel: uses}
+---
+
+# Working on Nora
+
+Start with Mike's request and the current state of the work. Check the branch,
+commit and actual result before picking up a handoff. Keep the agreed outcome,
+limits and outstanding work in view. Build the least that works, including
+when changing this process.
+
+## One branch per effort
+
+Use one working branch and one draft PR per active effort. The draft is only
+for CI checks. Push fixes to that branch and keep working between checks.
+The eval host tracks the same branch. Verify its commit before using a result.
+Production follows releases through [deployment](../../.agents/skills/nora-deploy/SKILL.md).
+
+The orchestrator owns the whole outcome. Do small changes and unmapped work
+(a hotfix, a debug-and-fix loop, a failing test or eval, no settled brief)
+directly; delegate only mapped work whose brief settles Done-when. If others
+help, give each a separate checkout and a clear boundary, then integrate their
+work on the working branch. A fix loop adds a reviewer only on an architectural,
+full or security trigger; otherwise the fix's test checks each round. Keep one writer per checkout. See
+[handoffs](../../.agents/skills/nora-dispatch/SKILL.md).
+
+## Run the real thing first
+
+Run the actual entry point on real data in an authorized, isolated copy.
+Read what Nora received and what she produced. Show Mike the output before
+building any harness, answer key or scorer. Keep private data on the host and
+share only what is safe to disclose. Build only what the run shows is missing.
+
+For a small fix, run only the tests for what it touched; hosted runs cover the
+rest. [Test selection](test-selection.md) owns which hosted run covers what, and
+[nora-land](../../.agents/skills/nora-land/SKILL.md) dispatches the full run for
+complete results. Run the full suite locally only at the end of a phase.
+
+## Review once before merging
+
+At the end, review the whole change once against the request and the evidence.
+Use a reviewer in its own session, separate from the builder, from a
+different vendor than every author, including any orchestrator who committed.
+The builder that implemented the change fixes its findings and the same
+reviewer re-checks the whole repair delta, each in its running conversation; a
+new agent starts only when that conversation is gone or broken, or a different
+model or setting is needed. How a session host continues a conversation is in
+`.agents/runtimes/`. Choose the reviewer and any qualifying fallback
+from [lanes](../../.agents/lanes.md). A lane row selects who fills a role when
+this workflow calls for it; it does not add a review round.
+
+Security review is adaptive. The orchestrator triages each change first. A
+separate security review round runs only when triage finds the change touches a
+security surface: egress, disclosure or exposure, credentials or secrets, auth, or
+another trust boundary. Otherwise the review above covers security. The
+security-reviewer lane names who takes that round when triage calls for it.
+
+Check the [findings](review.md), fix blockers and verify repairs. Merge the
+same PR once the review and required checks pass. Report what was verified
+and what remains unknown.
+Keep merge, release, deployment and observed runtime behavior distinct.
+
+## Escalation
+
+Proceed within the [standing authorities](../../.agents/lanes.md). Ask Mike
+only to settle intent or authority, authorize spend, approve a deploy or
+authorize a destructive host operation. Honor existing limits and continue
+independent work while a decision is pending.
+
+The repo owns the rules. When a ruling changes, edit or delete the old rule
+in place the same day. Git keeps the history.

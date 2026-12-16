@@ -37,7 +37,7 @@ from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import Conversation, Policy
 from nora.social.adapters.tools.shared import social_read_vocabulary
-from nora.testing import FakeMemoryStore, FakeRosterSource, FakeSocialProvider
+from nora.testing import FakeRosterSource, FakeSocialProvider
 from tests.fakes import SinkSender
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge"
@@ -178,7 +178,7 @@ def _tools(
     )
     specs = ToolRegistry(social=social).specs(
         store=_NoStore(), conversation_id="g1", conversation_type="group",
-        persons=persons, honcho=FakeMemoryStore(), deliverer=SinkSender(),
+        persons=persons, deliverer=SinkSender(),
         metrics=metrics or Metrics(), room=room,
         fire_turn=fire_turn, dream_adaptor=dream_adaptor,
     )
@@ -388,7 +388,7 @@ async def test_a_person_known_elsewhere_but_not_in_this_room_is_nothing_found(wo
 )
 async def test_a_story_is_never_opened_in_a_turn_nobody_asked_for(world, turn):
     """Members' stories are read by the ingestion poller, for members only
-    (design/cognition-loop/observation.md ;
+    (docs/design/cognition/loop.md ;
     `tests/integration/test_social_poller.py::test_the_poller_reads_stories_for_members_only`).
     The live `instagram_read` tool is not that poller: in a turn nobody asked
     for (a reminder or proactive fire turn, a Dreamer run with a home room) it
@@ -650,29 +650,3 @@ def test_the_native_tool_row_is_complete_read_only_and_not_hot():
     assert "instagram_read" not in HOT_TOOLS
 
 
-async def test_cognition_screens_native_person_alias_before_profile_dispatch(world):
-    from nora.agent.comprehend_tools import ComprehendRead, LookupState
-    from nora.agent.fetch_watch import GraphFetched, _result_of
-    from nora.agent.ports import ToolSpec, adapt
-    from nora.testing.comprehend import InMemoryComprehendRecords
-
-    fake, read = world(dream_adaptor="cognition")
-    state = LookupState(GraphFetched(), "generated-unit", 1,
-                        InMemoryComprehendRecords(), Metrics(), ("Quinn", "Q-bear"))
-    tool = ComprehendRead(adapt(ToolSpec(
-        name="instagram_read", description="", schema={}, call=read)), state)
-
-    async def call(person):
-        events = [e async for e in tool.stream(
-            {"toolUseId": "profile", "name": "instagram_read",
-             "input": {"what": "profile", "person": person}}, {})]
-        return _result_of(events[-1])
-
-    for private in ("Quinn", "Q-bear"):
-        answer = await call(private)
-        assert answer["status"] == "refused" and answer["reason"] == "private_person"
-    assert fake.calls == []
-    # A subject outside this private-name set still uses the real native route.
-    answer = await call("River")
-    assert answer["status"] == "ok"
-    assert fake.calls == [("GET", "/accounts/10000004")]

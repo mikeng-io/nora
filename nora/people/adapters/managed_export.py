@@ -32,7 +32,7 @@ class _KratosReader(Protocol):
     registry's records). `get_identity` never creates or mutates."""
 
     async def get_identity(
-        self, identity_id: str
+        self, kratos_identity_id: str
     ) -> tuple[Outcome, KratosIdentity | None]: ...
 
 
@@ -52,16 +52,16 @@ class SqlExportProbe:
         self._kratos = kratos
 
     async def identity_snapshot(
-        self, identity_id: str
+        self, kratos_identity_id: str
     ) -> tuple[Outcome, IdentitySnapshot | None]:
-        """The Kratos record at `identity_id` — read-only correlation proof."""
+        """The Kratos record at `kratos_identity_id` — read-only correlation proof."""
         if self._kratos is None:
             return unavailable("no-kratos-reader"), None
-        outcome, identity = await self._kratos.get_identity(identity_id)
+        outcome, identity = await self._kratos.get_identity(kratos_identity_id)
         if identity is None:
             return outcome, None
         return complete(), IdentitySnapshot(
-            identity_id=identity.identity_id,
+            kratos_identity_id=identity.kratos_identity_id,
             external_id=identity.external_id,
             state=identity.state,
             traits=identity.traits,

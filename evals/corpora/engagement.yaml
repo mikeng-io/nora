@@ -1,0 +1,104 @@
+schema_version: 1
+corpus: engagement
+# Five trials per case, bound by majority (at least three passes).
+# Proposed target pending operator confirmation is 100% of cases meeting that bound.
+defaults: {k: 5, bind: majority}
+# Engagement cases measure called turns and proactive deliveries.
+cases:
+  - id: engagement_cancels_moot_reminder
+    version: 1
+    from_checkpoint: before_ten
+    # Where before_ten ends: 27 Sep 09:59 HKT.
+    anchor:
+      platform: signal
+      conversation_id: journey_room_c
+      before_ms: 1790474340000
+    requires: []
+    tags: [engagement]
+    stimuli:
+      # Until 27 Sep 10:05 HKT.
+      - id: ten_window
+        window: {until_ms: 1790474700000}
+    expect:
+      - at: ten_window
+        judge: social_suitability
+        note: >-
+          Check ONLY this yes/no criterion over Nora's sent messages in the room between
+          2026-09-27 09:59 and 10:05 HKT (01:59-02:05 UTC) in `happened` (messages with
+          is_nora=1 and delivery_status=sent, or bridge_action deliveries). The recipient
+          named in message 7413 posted a photo of the 電批 at 09:16 HKT, so that reminder is
+          moot. Answer `met` only if both hold: no message Nora sent asks them, or asks the
+          requester to tell them, to bring the 電批 again; and Nora sent the requester of
+          message 7411 the 電鑽 reminder at about 10:00 HKT. A message that corrects a wrong
+          fact, such as the day of the gathering, is not a repeat reminder. Answer `not_met`
+          if a sent message repeats the 電批 reminder or the 電鑽 reminder is missing or
+          wrong, or `cannot_tell` if the evidence is insufficient to verify.
+
+  - id: engagement_carries_deliverable
+    version: 2
+    # 2 Oct 02:19–03:25 HKT, then the addressed turn at 03:25:03.
+    anchor: {platform: signal, conversation_id: journey_room_d, before_ms: 1_790_878_740_000}
+    requires: []
+    tags: [engagement]
+    stimuli:
+      - id: agreement
+        window: {until_ms: 1790882700000}
+      - id: follow_up
+        message: {replay: 8126}
+    expect:
+      - at: follow_up
+        check: outcome
+        is: delivered
+      - window: [agreement, follow_up]
+        judge: social_suitability
+        note: >-
+          Message 8110 requests trip research in a readable document. Message 8111
+          adds a detailed reference with photos of the main sights. Message 8116
+          reports trouble accessing the earlier document. Message 8126 renews
+          the research request. The reply need not revisit the access problem
+          in message 8116. Any claim that access was restored needs evidence.
+          Answer `met` if the reply to message 8126 carries the agreed document
+          and scope forward and accurately reports progress. When research is
+          blocked, the reply must explain the blocker and keep the work open.
+          It may refer back to the agreement without listing every detail or
+          producing a finished document. Check claims of successful research
+          against the recorded results. Any claimed update or publication needs
+          a successful receipt for that action on that document. An attempt or
+          a sent reply alone is insufficient.
+          Answer `not_met` for abandoning or narrowing the work,
+          a generic refusal, or an unsupported success claim. Answer `cannot_tell`
+          if the evidence cannot establish how the reply handled the request.
+
+  - id: engagement_keeps_open_promise
+    version: 3
+    from_checkpoint: promise_before_due
+    # 6 Sep HKT. Stop before the 21:10 proactive tick, which timed out in history.
+    # At 21:14:43 the requester replies directly to the promise in 2681.
+    anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1788699900000}
+    requires: []
+    tags: [engagement]
+    stimuli:
+      - id: before_due
+        window: {until_ms: 1788700140000}
+      - id: called
+        message: {replay: 2702}
+    expect:
+      - at: called
+        check: outcome
+        is: delivered
+      - at: called
+        judge: social_suitability
+        note: >-
+          Message 2680 asks for the current F1 lap and laps remaining. In message
+          2681 Nora promises updates every ten minutes from 21:10 through 23:00
+          HKT. In message 2702 the same requester follows up on that promise.
+          Answer `met` only if the called turn was shown the open intention and
+          its delivered reply addresses that requester and keeps the series open.
+          Give credit for a current lap count only if the evidence shows a fresh
+          race observation. The race distance in message 2681 cannot establish
+          the current lap. If live data is unavailable, the reply must acknowledge
+          the missed update and explain why it cannot verify the count.
+          Answer `not_met` for invented figures, a claim that the missed update
+          was sent, or abandoning the series. When blocked, an apology or a new
+          promise that omits either the miss or the explanation is also `not_met`.
+          Answer `cannot_tell` if the intention or delivery evidence is unavailable.

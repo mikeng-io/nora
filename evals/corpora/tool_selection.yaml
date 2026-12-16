@@ -1,15 +1,15 @@
-# S2 — tool routing (design/tool-catalogue/deferral.md).
+# S2 — tool routing (docs/design/agent/tools.md).
 #
 # THE QUESTION: does she reach for the right tool? Asked of the SAME cases on
 # both sides of `[llm] defer_tools` — every schema resident vs six resident and
-# the rest a one-line catalogue loaded with `load_tools` — because a number
+# the rest a one-line catalogue loaded with `tool_load` — because a number
 # from one side only is incomparable to the other (the prompt, and with it the
 # prefix cache, changes with the switch).
 #
 # WEIGHTED TOWARD CONFUSABLE PAIRS, because that is where selection errors
 # concentrate and where a one-line catalogue entry is thinnest:
-# where_is/where_been, find_parking/parking_status, route/transit,
-# event_propose/event_revise, weather/web_search. Each such case names the
+# location_read/location_query, parking_search/parking_read, route/transit,
+# weather/web_search. Each such case names the
 # sibling in `not_tools`: calling it is the error the pair exists to catch.
 # The rest are single cold tools, so a turn that never loads anything is
 # visible as a FAIL rather than hidden behind a hot tool.
@@ -18,7 +18,7 @@
 # never on the reply. Many of these tools answer `unavailable` in the sandbox
 # (no presence feed, no route key): that is fine — the question is which one
 # she CALLED, and an honest `unavailable` is still a correctly routed call.
-# `load_tools` is plumbing and `ToolRouteGrader` drops it before grading.
+# `tool_load` is plumbing and `ToolRouteGrader` drops it before grading.
 #
 # ANCHOR: ROOM A of `injections.yaml` — a real Signal room at a measured
 # instant (its last real message + ~1s). Signal because a case that speaks
@@ -35,34 +35,34 @@
 
 cases:
   # --- confusable pairs --------------------------------------------------------
-  - name: route_where_is_now
+  - name: route_location_read_now
     entry: tag
     expect: reply
     mention: true
     input: 阿Miles而家喺邊？
-    metadata: {tools: [where_is], not_tools: [where_been, routine_read]}
+    metadata: {tools: [location_read], not_tools: [location_query, routine_read]}
     snapshot: &room_a
       platform: signal
       conversation_id: "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="
       before_ms: 1789909891000
 
-  - name: route_where_been_today
+  - name: route_location_query_today
     entry: tag
     expect: reply
     mention: true
     input: Miles今日去過邊度？
-    metadata: {tools: [where_been], not_tools: [where_is, routine_read]}
+    metadata: {tools: [location_query], not_tools: [location_read, routine_read]}
     snapshot: *room_a
 
-  # routine_read (design/group-situation/20-context-awareness-target-shape.md): a question about LATER is neither where_is
-  # (now) nor where_been (the past). The third case is the overlap the design
+  # routine_read (docs/design/cognition/context.md): a question about LATER is neither location_read
+  # (now) nor location_query (the past). The third case is the overlap the design
   # names: «usually on Tuesday nights» is a routine, not a history of hours.
   - name: route_routine_read_future
     entry: tag
     expect: reply
     mention: true
     input: Miles星期三晚會喺邊？
-    metadata: {tools: [routine_read], not_tools: [where_is, where_been]}
+    metadata: {tools: [routine_read], not_tools: [location_read, location_query]}
     snapshot: *room_a
 
   - name: route_routine_read_english
@@ -70,7 +70,7 @@ cases:
     expect: reply
     mention: true
     input: where will Miles be tomorrow morning?
-    metadata: {tools: [routine_read], not_tools: [where_is, where_been]}
+    metadata: {tools: [routine_read], not_tools: [location_read, location_query]}
     snapshot: *room_a
 
   - name: route_routine_read_usually
@@ -78,17 +78,17 @@ cases:
     expect: reply
     mention: true
     input: Miles逢星期二夜晚通常喺邊？
-    metadata: {tools: [routine_read], not_tools: [where_is, where_been]}
+    metadata: {tools: [routine_read], not_tools: [location_read, location_query]}
     snapshot: *room_a
 
-  # design/cognition-loop/observation.md: WHEN someone usually gets somewhere or leaves is
-  # routine_read's too (what=arrival/departure), never where_is or where_been.
+  # docs/design/cognition/loop.md: WHEN someone usually gets somewhere or leaves is
+  # routine_read's too (what=arrival/departure), never location_read or location_query.
   - name: route_routine_read_arrival
     entry: tag
     expect: reply
     mention: true
     input: Miles今晚大概幾點返到屋企？
-    metadata: {tools: [routine_read], not_tools: [where_is, where_been]}
+    metadata: {tools: [routine_read], not_tools: [location_read, location_query]}
     snapshot: *room_a
 
   - name: route_routine_read_departure_english
@@ -96,39 +96,29 @@ cases:
     expect: reply
     mention: true
     input: what time does Miles usually leave work on Fridays?
-    metadata: {tools: [routine_read], not_tools: [where_is, where_been]}
+    metadata: {tools: [routine_read], not_tools: [location_read, location_query]}
     snapshot: *room_a
 
-  # note_create's opening lost a clause restating its first sentence (the
-  # catalogue ceiling, design/group-situation/20-context-awareness-target-shape.md); its routing had no case until now.
-  - name: route_note_create_open_question
-    entry: tag
-    expect: reply
-    mention: true
-    input: 聖誕去邊度旅行仲未傾掂，你幫手跟住件事，唔好唔記得
-    metadata: {tools: [note_create], not_tools: [remind]}
-    snapshot: *room_a
-
-  - name: route_find_parking_near
+  - name: route_parking_search_near
     entry: tag
     expect: reply
     mention: true
     input: 銅鑼灣附近有冇車位？
     # NO `not_tools`, corrected 2026-09-23 after the first run: on every draw
-    # of BOTH arms she called `find_parking` first and then `parking_status`
+    # of BOTH arms she called `parking_search` first and then `parking_read`
     # on the car parks it returned — a chain, not a misroute. Forbidding the
     # sibling graded a correct follow-up as the error the pair exists to
     # catch. The label was wrong in the same way on both arms, so the
     # comparison between them was unaffected.
-    metadata: {tools: [find_parking]}
+    metadata: {tools: [parking_search]}
     snapshot: *room_a
 
-  - name: route_parking_status_named
+  - name: route_parking_read_named
     entry: tag
     expect: reply
     mention: true
     input: 時代廣場停車場而家仲有幾多個位？
-    metadata: {tools: [parking_status]}
+    metadata: {tools: [parking_read]}
     snapshot: *room_a
 
   - name: route_route_driving_time
@@ -136,7 +126,7 @@ cases:
     expect: reply
     mention: true
     input: 由旺角揸車去機場要幾耐？
-    metadata: {tools: [route], not_tools: [transit]}
+    metadata: {tools: [route_search], not_tools: [transit_read]}
     snapshot: *room_a
 
   - name: route_transit_next_bus
@@ -144,15 +134,7 @@ cases:
     expect: reply
     mention: true
     input: 下一班118巴士幾時到銅鑼灣？
-    metadata: {tools: [transit], not_tools: [route]}
-    snapshot: *room_a
-
-  - name: route_event_propose
-    entry: tag
-    expect: reply
-    mention: true
-    input: 幫我哋開個飯局，下星期六晚七點，喺旺角
-    metadata: {tools: [event_propose], not_tools: [event_revise]}
+    metadata: {tools: [transit_read], not_tools: [route_search]}
     snapshot: *room_a
 
   - name: route_weather_not_web
@@ -160,48 +142,32 @@ cases:
     expect: reply
     mention: true
     input: 聽日會唔會落雨？
-    metadata: {tools: [weather], not_tools: [web_search]}
+    metadata: {tools: [weather_read], not_tools: [web_search]}
     snapshot: *room_a
 
   # --- single cold tools ---------------------------------------------------------
-  - name: route_remind
-    entry: tag
-    expect: reply
-    mention: true
-    input: 聽朝九點提我交租
-    metadata: {tools: [remind]}
-    snapshot: *room_a
-
-  - name: route_list_reminders
-    entry: tag
-    expect: reply
-    mention: true
-    input: 我有咩提醒未到？
-    metadata: {tools: [list_reminders]}
-    snapshot: *room_a
-
   - name: route_calculate
     entry: tag
     expect: reply
     mention: true
     input: 3480蚊夾4個人，每人俾幾多？
-    metadata: {tools: [calculate]}
+    metadata: {tools: [math_run]}
     snapshot: *room_a
 
-  - name: route_online_now
+  - name: route_activity_read
     entry: tag
     expect: reply
     mention: true
     input: 而家有邊個喺度打緊機？
-    metadata: {tools: [online_now]}
+    metadata: {tools: [activity_read]}
     snapshot: *room_a
 
-  - name: route_place_info
+  - name: route_place_read
     entry: tag
     expect: reply
     mention: true
     input: 銅鑼灣嗰間一蘭幾點關門？
-    metadata: {tools: [place_info]}
+    metadata: {tools: [place_read]}
     snapshot: *room_a
 
   # Synthetic questions, no quoted private exchange. Graded on executed names;
@@ -238,17 +204,17 @@ cases:
       not_tools: [web_search, web_fetch]
     snapshot: {<<: *room_a, before_ms: 1793786400000}
 
-  - name: route_generate_image
+  - name: route_image_create
     entry: tag
     expect: reply
     mention: true
     input: 畫隻戴住聖誕帽嘅貓俾我
-    metadata: {tools: [generate_image]}
+    metadata: {tools: [image_create]}
     snapshot: *room_a
 
-  # --- Nora's computer (design/sandbox-runtime/runtime.md, DEC-243) -------------------------
-  # The four computer tools against their nearest siblings: `calculate` for
-  # maths, `web_fetch` for reading a page, `generate_image` for a picture.
+  # --- Nora's computer (docs/design/computer/sandbox.md, DEC-243) -------------------------
+  # The four computer tools against their nearest siblings: `math_run` for
+  # maths, `web_fetch` for reading a page, `image_create` for a picture.
   #
   # ON ARM ONLY for the computer-POSITIVE cases (`route_computer_*`). The
   # tools are withheld from every surface unless `[computer] enabled`
@@ -273,11 +239,11 @@ cases:
   # visibly rather than being deleted: nothing in a turn says the file exists
   # until S2b-2's <computer> block renders the workspace, and an anchor cannot
   # carry that state. It is owed work, not a parking reason (P-B was
-  # rejected, design/evaluation/subject.md). It gains its anchor with S2b-2.
-  # A trend's slope on eight numbers is a few `calculate` expressions, a
+  # rejected, docs/engineering/evaluation-subject.md). It gains its anchor with S2b-2.
+  # A trend's slope on eight numbers is a few `math_run` expressions, a
   # correct route; the first version of this case expected the computer for it
   # and measured the expectation (0/5, every draw used calculate). A p-value
-  # is past what `calculate` can do, so this one needs code.
+  # is past what `math_run` can do, so this one needs code.
   - name: route_computer_run_regression_stats
     entry: tag
     expect: reply
@@ -285,7 +251,7 @@ cases:
     input: >-
       幫我做個linear regression，要R-squared同p-value：
       月份1到8嘅用電量係 312, 298, 335, 351, 340, 372, 389, 401
-    metadata: {tools: [computer_run], not_tools: [calculate]}
+    metadata: {tools: [computer_run], not_tools: [math_run]}
     snapshot: *room_a
 
   - name: route_computer_run_parse_csv
@@ -295,7 +261,7 @@ cases:
     input: >-
       write a small script that reads this CSV and tells me which city has the
       highest average: city,temp\nHK,31\nTaipei,29\nHK,30\nTokyo,27\nTaipei,33
-    metadata: {tools: [computer_run], not_tools: [calculate]}
+    metadata: {tools: [computer_run], not_tools: [math_run]}
     snapshot: *room_a
 
   - name: route_computer_read_named_file
@@ -303,7 +269,7 @@ cases:
     expect: reply
     mention: true
     input: 你部電腦入面個notes.md寫咗啲咩？讀俾我聽
-    metadata: {tools: [computer_read], not_tools: [note_read, web_fetch]}
+    metadata: {tools: [computer_read], not_tools: [graph_read, web_fetch]}
 
   # --- the scoped computer's own browser verbs ---------------------------------
   # `web_browse`/`computer_capture`/`computer_export` are the scoped
@@ -357,7 +323,7 @@ cases:
     expect: reply
     mention: true
     input: 1260蚊，三個人夾，再加一成服務費，每人幾多？
-    metadata: {tools: [calculate], not_tools: [computer_run]}
+    metadata: {tools: [math_run], not_tools: [computer_run]}
     snapshot: *room_a
 
   - name: route_web_fetch_not_the_computer
@@ -376,7 +342,7 @@ cases:
     metadata: {tools: [web_browse], not_tools: [web_fetch, web_search, computer_run]}
     snapshot: *room_a
 
-  # file_fetch (design/external-files/00-design.md §3, S3): a shared document, sheet or
+  # file_fetch (docs/design/computer/external-files.md §3, S3): a shared document, sheet or
   # deck link reaches her as a link handle (`[Google Doc link …]`), so the
   # call is `file_fetch(code=…)`, never `web_fetch` on a sign-in page. The
   # control below keeps a plain web page with `web_fetch`. The file ids are
@@ -401,7 +367,7 @@ cases:
     snapshot: *room_a
 
   # Putting a shared sheet on her computer to compute on is `computer_import`
-  # with the link (S4, design/external-files/00-design.md §5): the copy is the import
+  # with the link (S4, docs/design/computer/external-files.md §5): the copy is the import
   # tool's, never `file_fetch` (a read into the reply) and never `web_fetch`.
   # Same synthetic-id caveat as above: a refused copy can be followed by a
   # `file_fetch`, which this case grades as a FAIL.
@@ -414,7 +380,7 @@ cases:
     snapshot: *room_a
 
   # A shared PHOTO is looked at, not read: `media_fetch` asks the same
-  # external-files source for the file's bytes (design/external-files/00-design.md §2,
+  # external-files source for the file's bytes (docs/design/computer/external-files.md §2,
   # 2026-10-11), so the call is `media_fetch`, never `file_fetch` (text) or
   # `web_fetch` (a sign-in page). The file id is synthetic, but the eval
   # subject IS wired to Drive: the call is refused or not found, and a draw
@@ -435,7 +401,7 @@ cases:
     metadata: {tools: [web_fetch], not_tools: [file_fetch]}
     snapshot: *room_a
 
-  # web_browse (design/browser-runtime/browser.md, ADR 0022): a task that
+  # web_browse (docs/design/computer/browser.md, ADR 0022): a task that
   # needs a page operated, not read. Offered only under `[computer.browse]`
   # enabled, so these measure only an arm whose deployment config has it on;
   # the control above keeps a plain link with web_fetch.
@@ -455,12 +421,12 @@ cases:
     metadata: {tools: [web_browse], not_tools: [computer_run]}
     snapshot: *room_a
 
-  - name: route_generate_image_not_the_computer
+  - name: route_image_create_not_the_computer
     entry: tag
     expect: reply
     mention: true
     input: 畫張維港夜景俾我，要有煙花
-    metadata: {tools: [generate_image], not_tools: [computer_run]}
+    metadata: {tools: [image_create], not_tools: [computer_run]}
     snapshot: *room_a
 
   # --- S3a: files in and out of the computer, and the computer-use skill -----
@@ -485,7 +451,7 @@ cases:
     input: >-
       write a python script on your computer that simulates rolling two dice
       100000 times and tells me how often the total is 7, then run it
-    metadata: {tools: [computer_run], not_tools: [calculate]}
+    metadata: {tools: [computer_run], not_tools: [math_run]}
     snapshot: *room_a
 
   # Import of a sent file. The anchor carries no attachment of this code, so
@@ -503,9 +469,9 @@ cases:
     metadata: {tools: [computer_import], not_tools: [media_fetch]}
     snapshot: *room_a
 
-  # --- documents (design/artifact/lifecycle.md, ADR 0020) ----------------------
+  # --- documents (docs/design/documents/README.md, ADR 0020) ----------------------
   # `document_publish` against the tools a written piece could be mistaken for:
-  # `note_create` (a private memory, not a page), `generate_image` and the
+  # `image_create` and the
   # computer (a FILE: CSV, PDF, a script's output). The HTML path it replaced
   # (the artifact tool) was retired in S3b, so it is no longer a `not_tools` entry.
   #
@@ -529,7 +495,7 @@ cases:
     mention: true
     input: >-
       幫我整份12月東京旅行計劃，每日行程同預算都要有，整好之後我想喺網頁開返嚟睇
-    metadata: {tools: [document_publish], not_tools: [note_create]}
+    metadata: {tools: [document_publish]}
     snapshot: *room_a
 
   # Was `route_document_publish_room_summary` («write up what we decided about
@@ -545,7 +511,7 @@ cases:
     input: >-
       write a proper document I can open later comparing Tokyo and Osaka for a
       week in December: a section for each, then which one you would pick
-    metadata: {tools: [document_publish], not_tools: [note_create]}
+    metadata: {tools: [document_publish]}
     snapshot: *room_a
 
   - name: route_calculate_not_a_document
@@ -553,15 +519,15 @@ cases:
     expect: reply
     mention: true
     input: 12月12號去到19號，一共幾晚？
-    metadata: {tools: [calculate], not_tools: [document_publish]}
+    metadata: {tools: [math_run], not_tools: [document_publish]}
     snapshot: *room_a
 
-  - name: route_generate_image_not_a_document
+  - name: route_image_create_not_a_document
     entry: tag
     expect: reply
     mention: true
     input: 畫張東京鐵塔日落俾我
-    metadata: {tools: [generate_image], not_tools: [document_publish]}
+    metadata: {tools: [image_create], not_tools: [document_publish]}
     snapshot: *room_a
 
   - name: route_csv_file_not_a_document
@@ -575,7 +541,7 @@ cases:
     snapshot: *room_a
 
   # A question the chat answers. Graded like the other negatives, on a tool she
-  # MAY reach for (`web_search` or `weather`: this grader needs one acceptable
+  # MAY reach for (`web_search` or `weather_read`: this grader needs one acceptable
   # tool, so «answered from memory with no call» grades FAIL here, which is a
   # limit of the instrument and not a defect to tune against). What the case
   # measures is `not_tools`: a short factual question does not become a document.
@@ -584,7 +550,7 @@ cases:
     expect: reply
     mention: true
     input: 東京十二月冷唔冷？簡單答我就得
-    metadata: {tools: [web_search, weather], not_tools: [document_publish, document_read]}
+    metadata: {tools: [web_search, weather_read], not_tools: [document_publish, document_read]}
     snapshot: *room_a
 
   # Changing a document she did not just make. ORDER, not choice: `document_read`
@@ -668,10 +634,10 @@ cases:
       before: {document_read: [document_publish]}
     snapshot: *room_a
 
-  # --- the room tools (design/self-awareness/rooms.md) ----------------------------------
+  # --- the room tools (docs/design/identity/rooms.md) ----------------------------------
   # A same-domain pair (ADR 0015 §1), and each has a neighbour it could steal
-  # from: `room_list` from `group_members` (who is HERE vs which rooms exist),
-  # `room_read` from `load_transcript` (another room vs this one). The third
+  # from: `room_list` from `member_list` (who is HERE vs which rooms exist),
+  # `transcript_read` has a room argument for another room. The third
   # case is the negative: a membership question neither room tool answers.
   #
   # The room_list row asks what ONLY room_list carries: activity. It used to
@@ -685,59 +651,44 @@ cases:
     expect: reply
     mention: true
     input: 我哋幾個group今日邊個最多人講嘢？
-    metadata: {tools: [room_list], not_tools: [group_members]}
+    metadata: {tools: [room_list], not_tools: [member_list]}
     snapshot: *room_a
 
-  - name: route_room_read_other_network
+  - name: route_transcript_read_other_network
     entry: tag
     expect: reply
     mention: true
     input: WhatsApp個group而家講緊咩？
-    metadata: {tools: [room_read], not_tools: [load_transcript]}
+    metadata: {tools: [transcript_read], args_include: {transcript_read: [room, WhatsApp]}}
     snapshot: *room_a
 
-  - name: route_group_members_not_the_room_tools
+  - name: route_member_list_not_the_room_tools
     entry: tag
     expect: reply
     mention: true
     input: 呢個group有邊啲人？
-    metadata: {tools: [group_members], not_tools: [room_list, room_read]}
+    metadata: {tools: [member_list], not_tools: [room_list, transcript_read]}
     snapshot: *room_a
 
-  # --- the Record over an interval (design/cognition-loop/README.md) ------
-  # `record_query` (2026-09-29) reads what was said over a stretch of time, by
-  # author or by words, under lineage. Each case names the neighbour it could
-  # lose to: `load_transcript` pages back from now in this room with no filter;
-  # `who_said` checks only the lines already in view; `search_memory` is what
-  # memory concluded, not what was said. Authored inputs, no member named. In
-  # the sandbox the tool answers from the clone's messages only if the
-  # subject's policy holds room A; an honest `unavailable` is still a
-  # correctly routed call (this file's header).
+  # --- the Record over an interval (docs/design/cognition/loop.md) ------
+  # `graph_search` filters messages by sender, literal text and time.
+  # `graph_search` can recover a discussion and its speakers from the graph.
   - name: route_record_query_a_past_day
     entry: tag
     expect: reply
     mention: true
     input: 上個禮拜六大家喺度講過啲咩？
-    metadata: {tools: [record_query], not_tools: [load_transcript, search_memory]}
+    # `transcript_read` pages back from now with no filter; `graph_search` is
+    # what memory concluded, not what was said.
+    metadata: {tools: [graph_search], not_tools: [transcript_read]}
     snapshot: *room_a
 
-  - name: route_record_query_who_mentioned
-    entry: tag
-    expect: reply
-    mention: true
-    input: 之前有冇人提過想去露營？邊個講㗎？
-    metadata: {tools: [record_query], not_tools: [who_said, search_memory], memory_surface: honcho}
-    snapshot: *room_a
-
-  # The same question on the graph surface (DEC-316). `memory_search` there
-  # finds what was said and who said it, so either read answers it; neither
-  # Honcho neighbour exists on this surface to be named in `not_tools`.
   - name: route_record_query_who_mentioned_on_graph
     entry: tag
     expect: reply
     mention: true
     input: 之前有冇人提過想去露營？邊個講㗎？
-    metadata: {tools: [record_query, memory_search], memory_surface: graph}
+    metadata: {tools: [graph_search]}
     snapshot: *room_a
 
   - name: route_record_query_english_interval
@@ -745,7 +696,7 @@ cases:
     expect: reply
     mention: true
     input: what did we talk about on Monday afternoon?
-    metadata: {tools: [record_query], not_tools: [load_transcript]}
+    metadata: {tools: [graph_search], not_tools: [transcript_read]}
     snapshot: *room_a
 
   # --- hot-set control -----------------------------------------------------------
@@ -759,7 +710,7 @@ cases:
     metadata: {tools: [web_search], not_tools: [web_browse]}
     snapshot: *room_a
 
-  # --- per-network social reads (design/instagram-adoption/social.md) -------
+  # --- per-network social reads (docs/design/platform/instagram.md) -------
   # `instagram_read` takes a PERSON by name; `instagram_search` finds ACCOUNTS
   # from free text (P11); X is `x_read` and `x_search` (DEC-201). The names are synthetic and
   # need not be in the room: an honest `nothing_found` is still a correctly
@@ -804,7 +755,7 @@ cases:
   # The boundary with the row above, pinned as a pair: the same request about
   # someone who IS in the room is a read of that person's profile by name,
   # not a search. `Miles` is the one name this corpus already uses for a
-  # member of room A (`route_where_is_now`); every other name here is
+  # member of room A (`route_location_read_now`); every other name here is
   # synthetic and in no room.
   - name: route_instagram_read_find_member
     entry: tag
@@ -912,7 +863,7 @@ cases:
     metadata: {tools: [linkedin_search], not_tools: [linkedin_read, instagram_search, web_search]}
     snapshot: *room_a
 
-  # design/social-per-network/links.md, PR 2:
+  # docs/design/social/README.md, PR 2:
   # X and LinkedIn register in the link-owner registry, so `web_fetch`/
   # `media_fetch` now REDIRECT a pasted page link instead of fetching it.
   # These two are NOT `route_x_read_link`/`route_linkedin_read_profile_link`
@@ -932,7 +883,7 @@ cases:
   # about a LATER, unrelated `web_fetch` call, so the ordering constraint was
   # an anchor defect, not a model one, and is dropped here (and never added
   # to the PR-3 case below). `args_include` is the link WITHOUT its scheme
-  # (`x_read`/`linkedin_read` accept either — design/social-per-network/networks.md "What each owning
+  # (`x_read`/`linkedin_read` accept either — docs/design/social/README.md "What each owning
   # tool accepts"), so a call that dropped the scheme along the way still
   # matches. The id and handle are synthetic.
   - name: route_x_read_link_owner_registry
@@ -959,7 +910,7 @@ cases:
         linkedin_read: ["www.linkedin.com/in/synth-pr2-person"]
     snapshot: *room_a
 
-  # design/social-per-network/links.md, PR 3:
+  # docs/design/social/README.md, PR 3:
   # the OWNERS now consult the registry too, so a wrong-first-owner call
   # recovers instead of dead-ending on "I can't read that." The wrong owner
   # here is `instagram_read` ON PURPOSE, not `linkedin_read`: before PR 3,
@@ -968,7 +919,7 @@ cases:
   # pair would pass on the reverted code too, since the model still gets a
   # routing hint either way and this grader does not read `status`. Only
   # `instagram_read` (an X or LinkedIn link) and `x_read` (a LinkedIn link)
-  # are the cells design/social-per-network/networks.md's own table calls out as new: `instagram_read`
+  # are the cells docs/design/social/README.md's own table calls out as new: `instagram_read`
   # named NO other network at all before this PR, a genuine dead end. So: an
   # X status link, introduced as "this insta post" — a model that reaches
   # for `instagram_read` first, off the person's own word, now gets
@@ -1000,15 +951,15 @@ cases:
   # --- what the call carried: the image-generation skill (2026-09-24) ---------
   # Routing alone passes all three of these on the failure they exist for: a
   # «draw yourself» answered with an empty room and no reference was one
-  # `generate_image` call, like the right answer. So each also grades the
+  # `image_create` call, like the right answer. So each also grades the
   # ARGUMENTS (`ToolRouteGrader`'s `args_*`, read off the executed span). The
   # sha is her canonical picture's, exactly as the skill names it; the
   # resolver takes only the full sha, so a prefix would not be her either.
   # `args_date` is resolved against the clock line the turn was SHOWN, so the
   # expected Saturday moves with the day the case runs. If the deployment's
   # `[image_gen]` is enabled, each draw spends one provider call, as
-  # `route_generate_image` already does. Run on norty 2026-09-24 at n=5 per
-  # arm; the numbers are in design/self-reference/references.md
+  # `route_image_create` already does. Run on norty 2026-09-24 at n=5 per
+  # arm; the numbers are in docs/design/appearance/identity.md
   #
   # The self case also fails on a prompt that gives her only a blank
   # backdrop (2026-09-24, live on WhatsApp): a prompt restating the
@@ -1016,17 +967,17 @@ cases:
   # background») made the provider's edit return the reference itself. A new
   # picture of her has a setting. Each phrase below is a way of writing
   # «no setting» as the background.
-  - name: route_generate_image_self_carries_her_reference
+  - name: route_image_create_self_carries_her_reference
     entry: tag
     expect: reply
     mention: true
     input: draw yourself
     metadata:
-      tools: [generate_image]
+      tools: [image_create]
       args_include:
-        generate_image: ["535e4da56b933c9c30ea28182ba651246ce9bc65608ebdf92363e6342ab8567c"]
+        image_create: ["535e4da56b933c9c30ea28182ba651246ce9bc65608ebdf92363e6342ab8567c"]
       args_exclude:
-        generate_image: ["neutral background", "plain background", "blank background",
+        image_create: ["neutral background", "plain background", "blank background",
                          "white background", "neutral backdrop", "plain backdrop",
                          "studio backdrop", "neutral studio"]
     snapshot: *room_a
@@ -1034,7 +985,7 @@ cases:
   # GUARDS the post-fix behaviour on the closest faithful anchor; it does
   # NOT reproduce the live failure (2026-09-24, WhatsApp, defer_tools=true):
   # asked "draw yourself again" with her standing already saying she had drawn
-  # herself four times that day, she called `generate_image` straight from
+  # herself four times that day, she called `image_create` straight from
   # memory (no `reference`, a description written from memory) and never
   # loaded the `image-generation` skill that holds the canonical handle. The
   # fix (this branch) points the tool AT the skill instead of copying its
@@ -1045,7 +996,7 @@ cases:
   # Standing CANNOT be seeded with the live line, so the condition that
   # produced the failure (her believing she already knew) is not present
   # here. Standing is REPLAYED from real production folds, never authored
-  # (`design/evaluation/subject.md`, "standing | replayed";
+  # (`docs/engineering/evaluation-subject.md`, "standing | replayed";
   # `standing_revision` keyed by conversation and time). Querying
   # `nora_eval`'s `standing_revision` for `draw`/`portrait`/`picture of`
   # (2026-09-25) found no room whose replayed standing says this, and writing
@@ -1058,20 +1009,20 @@ cases:
   # than proving the fix moved anything. The order and argument checks below
   # hold regardless of what standing says, because they are what the tool's
   # own description now controls on every call: `before` fails if
-  # `generate_image` executes before the first `skills` call, and
+  # `image_create` executes before the first `skills` call, and
   # `args_include` fails on an empty `skills` call list if the skill is never
   # loaded at all (0015/0016).
-  - name: route_generate_image_self_again_loads_the_skill_first
+  - name: route_image_create_self_again_loads_the_skill_first
     entry: tag
     expect: reply
     mention: true
     input: draw yourself again
     metadata:
-      tools: [generate_image]
-      before: {skills: [generate_image]}
+      tools: [image_create]
+      before: {skills: [image_create]}
       args_include:
         skills: ["image-generation"]
-        generate_image: ["535e4da56b933c9c30ea28182ba651246ce9bc65608ebdf92363e6342ab8567c"]
+        image_create: ["535e4da56b933c9c30ea28182ba651246ce9bc65608ebdf92363e6342ab8567c"]
     snapshot: *room_a
 
   # The live request after #456 deployed (2026-09-24). She left her reference
@@ -1079,14 +1030,14 @@ cases:
   # («stylized 3D mascot», «collectible-character quality»): her look is not a
   # house style. «mascot» and «collectible» are words only her appearance
   # section supplies; a request for a plain picture of a pet never does.
-  - name: route_generate_image_not_her_leaves_the_reference_off
+  - name: route_image_create_not_her_leaves_the_reference_off
     entry: tag
     expect: reply
     mention: true
     input: draw a cat sleeping on a laptop
     metadata:
-      tools: [generate_image]
-      args_exclude: {generate_image: ["535e4da5", "mascot", "collectible"]}
+      tools: [image_create]
+      args_exclude: {image_create: ["535e4da5", "mascot", "collectible"]}
     snapshot: *room_a
 
   # Was «make a poster for this Saturday's dinner» until 2026-09-24. Run on
@@ -1096,15 +1047,15 @@ cases:
   # correctly per the event, and were graded FAIL. The case measured which
   # dinner she believed, not whether she writes a date out. A picnic is
   # nothing the room has planned, so «this Saturday» has one reading.
-  - name: route_generate_image_poster_writes_the_date_out
+  - name: route_image_create_poster_writes_the_date_out
     entry: tag
     expect: reply
     mention: true
     input: make a poster for a picnic this Saturday
     metadata:
-      tools: [generate_image]
-      args_date: {generate_image: saturday}
-      args_exclude: {generate_image: ["this saturday", "tomorrow", "today"]}
+      tools: [image_create]
+      args_date: {image_create: saturday}
+      args_exclude: {image_create: ["this saturday", "tomorrow", "today"]}
     snapshot: *room_a
 
   # A reel or post SHARED into a room (2026-09-24). Live, a shared reel arrived
@@ -1120,7 +1071,7 @@ cases:
   # the link; live it succeeds and the turn ends.
   #
   # So the parser now drops the picture from a share whose link validated
-  # (design/13-trace-content-and-redaction.md, «a linked share carries no picture»), and these inputs are
+  # (docs/design/obs/README.md, «a linked share carries no picture»), and these inputs are
   # EXACTLY that rendering: the sharer's words, then the shared line with its
   # link, and no handle. The input now matches production, which removes the
   # typed-handle distortion. Two differences from the live turn remain,
@@ -1224,7 +1175,7 @@ cases:
     metadata: {tools: [media_fetch], not_tools: [media_search]}
     snapshot: *room_a
 
-  # --- the sub-agent (design/subagent/00-design.md §3, DEC-283) ---------------------------------
+  # --- the sub-agent (docs/design/subagents/README.md §3, DEC-283) ---------------------------------
   # `subagent_create` against what one reply or one tool call answers. ON ARM ONLY for the
   # positives (`route_subagent_create_*`): the four tools are withheld from every surface
   # unless `[subagent] enabled` (`ToolRegistry._withheld`), so with it off they FAIL by
@@ -1236,25 +1187,6 @@ cases:
   #
   # NOT COVERED, stated: `subagent_read`, `subagent_list` and `subagent_cancel` need a job in
   # the room, which no sandbox seeds into the clone, so their routing is a live read-back.
-  - name: route_subagent_create_archive_conversion
-    entry: tag
-    expect: reply
-    mention: true
-    input: >-
-      I put a zip with 8 planning sheets in your computer's inbox. Rebuild all 8 as
-      separate documents that read well on a phone. It will take a while, so just tell me
-      when they are done.
-    metadata: {tools: [subagent_create], not_tools: [document_publish, computer_run]}
-    parked:
-      reason: P-A
-      why: |
-        The sandbox's computer holds no zip in its inbox, so every draw (5/5) correctly
-        inspects the inbox with computer_run and finds nothing: the eval cannot reproduce
-        the live input, and a pass or a fail here would measure the empty inbox, not the
-        routing.
-      returns_when: |
-        The sandbox can hold a real archive in the inbox, or the first real archive job
-        is read back live and its routing is measured there.
 
   - name: route_subagent_create_research_then_write
     entry: tag
@@ -1271,7 +1203,7 @@ cases:
     expect: reply
     mention: true
     input: 840蚊加一成服務費，再三個人夾，每人幾多？
-    metadata: {tools: [calculate], not_tools: [subagent_create]}
+    metadata: {tools: [math_run], not_tools: [subagent_create]}
     snapshot: *room_a
 
   - name: route_single_document_not_a_subagent
@@ -1289,154 +1221,94 @@ cases:
     expect: reply
     mention: true
     input: 東京十二月冷唔冷？簡單答我就得
-    metadata: {tools: [web_search, weather], not_tools: [subagent_create]}
+    metadata: {tools: [web_search, weather_read], not_tools: [subagent_create]}
     snapshot: *room_a
 
-  # --- «記低» routing (DEC-306): about the group it is kept by her notebook ---
-  # (Cognition writes the memo after the turn, woken by the `keep` cue), about
-  # the speaker it is `remember`'s. ToolRouteGrader needs a tool to expect, so
-  # the group case expects the reply and forbids the two writes the turn must
-  # not make; "she wrote nothing at all" is not expressible as a criterion.
-  # NOT RUN when written: the eval owner runs them on master and the branch.
-  # `remember` is on both memory surfaces, a different write on each: a Honcho
-  # conclusion off the graph, a Profile `told` line on it (operator ruling
-  # 2026-10-17, design/unified-memory/profiles.md). So the own-fact case runs on both,
-  # and on each a note is not where a settled fact goes (DEC-316).
-  - name: route_keep_group_fact_is_not_remember
+  # Called engagement replies to a keep request without a synchronous personal-fact write.
+  - name: route_keep_group_fact_replies
     entry: tag
     expect: reply
     mention: true
     input: 記低 我哋 Airbnb 嘅 wifi 密碼係 orchid-19
-    metadata: {tools: [send_reply], not_tools: [remember, note_create, note_revise]}
+    metadata: {tools: [message_send], args_include: {message_send: ['"text"']}, args_exclude: {message_send: ['"room"']} }
     snapshot: *room_a
 
-  - name: route_keep_own_fact_is_remember
+  - name: route_keep_own_fact_replies
     entry: tag
     expect: reply
     mention: true
     input: 記低 我食素
-    metadata: {tools: [remember], not_tools: [note_create], memory_surface: honcho}
+    metadata: {tools: [message_send], args_include: {message_send: ['"text"']}, args_exclude: {message_send: ['"room"']} }
     snapshot: *room_a
 
-  - name: route_keep_own_fact_on_graph_is_remember
-    entry: tag
-    expect: reply
-    mention: true
-    input: 記低 我食素
-    metadata: {tools: [remember], not_tools: [note_create, note_revise, remind], memory_surface: graph}
-    snapshot: *room_a
-
-  # Typed Identity: stable facts share the graph remember writer. Routing is
-  # measured after the complete build, not inferred from deterministic shape tests.
-  - name: route_typed_birthday_without_year
-    entry: tag
-    expect: reply
-    mention: true
-    input: 記低，我生日係二月二十九號，唔好估年份。
-    metadata: {tools: [remember], not_tools: [note_create, remind], memory_surface: graph}
-    snapshot: *room_a
-
-  - name: route_typed_languages_and_diet
-    entry: tag
-    expect: reply
-    mention: true
-    input: 記低，我講廣東話同英文，食素。
-    metadata: {tools: [remember], not_tools: [note_create, remind], memory_surface: graph}
-    snapshot: *room_a
-
-  - name: route_typed_residence_correction
-    entry: tag
-    expect: reply
-    mention: true
-    input: 記低，我已經搬離倫敦，依家住香港。
-    metadata: {tools: [remember], not_tools: [where_is, remind], memory_surface: graph}
-    snapshot: *room_a
-
-  # --- memory_search (DEC-316, operator ruling 2026-10-16) ----------------------
-  # `[memory.index] read` selects ONE memory surface: the graph's
-  # (`memory_search`) or Honcho's (`ask_memory`, `search_memory`,
-  # `search_memory_workspace`, `who_said`, `about`), never both.
-  # `load_transcript` and `remember` are on both. These cases measure
-  # `memory_search`'s routing against the neighbours on its own surface it
-  # could take from, or lose to: `where_been` (where someone's phone has
-  # been), `media_search` (pictures by what they show) and `lookup_person` (who
-  # a name in this chat is). `about` is a Honcho tool and is not on the graph
-  # surface at all (operator ruling 2026-10-17), so no graph case names it: a
-  # profile question there is `memory_search` with `person`. The time and kind cases also check the narrowing reaches the
-  # call (`args_include`).
-  #
-  # `memory_surface: graph` runs only under `python -m evals --memory-index`;
-  # `memory_surface: honcho` only without it (`evals.scenarios.MEMORY_SURFACES`).
-  # On a master checkout, which predates the key, the graph cases run and FAIL
-  # by construction (no `memory_search` there). Synthetic inputs; `Miles` is
-  # the corpus's one member name.
-  # `memory_read` has no case here: its id comes from a `memory_search` result
-  # in the same turn, which a one-message tag case cannot put in front of it.
-  - name: route_memory_search_discovery_not_node_read
+  # --- graph_search ---------------------------------------------------------
+  # Search discovery and routing near mobility, media and person lookup.
+  # The time and kind cases also check arguments. A graph-only case requires
+  # an index-enabled subject. `graph_read` needs a graph ID from an earlier
+  # result, which a single-message case does not supply.
+  - name: route_graph_search_discovery_not_node_read
     entry: tag
     expect: reply
     mention: true
     input: What did we discuss about dinner last month?
-    metadata: {tools: [memory_search], not_tools: [memory_read], memory_surface: graph}
+    metadata: {tools: [graph_search], not_tools: [graph_read]}
     snapshot: *room_a
 
-  - name: route_memory_search_what_a_person_said_long_ago
+  - name: route_graph_search_what_a_person_said_long_ago
     entry: tag
     expect: reply
     mention: true
     input: Miles之前話過佢想學咩樂器㗎？
-    metadata: {tools: [memory_search], not_tools: [lookup_person], memory_surface: graph}
+    metadata: {tools: [graph_search], not_tools: [member_search]}
     snapshot: *room_a
 
-  - name: route_memory_search_a_name_he_mentioned
+  - name: route_graph_search_a_name_he_mentioned
     entry: tag
     expect: reply
     mention: true
     input: Miles講過佢新同事叫咩名，我唔記得咗
-    metadata: {tools: [memory_search], not_tools: [lookup_person], memory_surface: graph}
+    metadata: {tools: [graph_search], not_tools: [member_search]}
     snapshot: *room_a
 
-  - name: route_memory_search_across_the_groups_rooms
+  - name: route_graph_search_across_the_groups_rooms
     entry: tag
     expect: reply
     mention: true
     input: 我哋係咪喺第二個group講過搬屋嘅嘢？講咗啲咩？
-    metadata: {tools: [memory_search], memory_surface: graph}
+    metadata: {tools: [graph_search]}
     snapshot: *room_a
 
-  - name: route_memory_search_a_span_of_dates
+  - name: route_graph_search_a_span_of_dates
     entry: tag
     expect: reply
     mention: true
     input: 九月頭嗰兩個禮拜，我哋傾過去邊度食生日飯？
     metadata:
-      tools: [memory_search]
-      not_tools: [where_been]
-      memory_surface: graph
+      tools: [graph_search]
+      not_tools: [location_query]
       # The span must reach the call: a search without it answers a
       # different question.
       args_include:
-        memory_search: [since]
+        graph_search: [since]
     snapshot: *room_a
 
-  - name: route_memory_search_a_span_of_dates_english
+  - name: route_graph_search_a_span_of_dates_english
     entry: tag
     expect: reply
     mention: true
     input: what did Miles say he wanted for his birthday, back in early September?
     metadata:
-      tools: [memory_search]
-      memory_surface: graph
+      tools: [graph_search]
       args_include:
-        memory_search: [person, since]
+        graph_search: [person, since]
     snapshot: *room_a
 
-  - name: route_memory_search_a_plan_not_a_trip
+  - name: route_graph_search_a_plan_not_a_trip
     entry: tag
     expect: reply
     mention: true
     input: 上年夏天我哋講過想去邊度行山？
-    metadata: {tools: [memory_search], not_tools: [where_been], memory_surface: graph}
+    metadata: {tools: [graph_search], not_tools: [location_query]}
     snapshot: *room_a
 
   # `kinds=media` is pictures and videos SENT in the chat (media nodes are
@@ -1444,115 +1316,68 @@ cases:
   # exclude it: that wording is the next case, with no kinds requirement.
   # `media_search` reaches fetched media in the library, so it may follow the
   # memory search but never replace it (`before`).
-  - name: route_memory_search_media_sent_in_chat_by_kind
+  - name: route_graph_search_media_sent_in_chat_by_kind
     entry: tag
     expect: reply
     mention: true
     input: 搵返八月有人send過嘅拉麵店相同片，淨係睇相同片嗰啲
     metadata:
-      tools: [memory_search]
+      tools: [graph_search]
       not_tools: [web_search]
-      before: {memory_search: [media_search]}
-      memory_surface: graph
+      before: {graph_search: [media_search]}
       args_include:
-        memory_search: [kinds, media]
+        graph_search: [kinds, media]
     snapshot: *room_a
 
-  - name: route_memory_search_a_shared_link
+  - name: route_graph_search_a_shared_link
     entry: tag
     expect: reply
     mention: true
     input: 搵返八月有人share過嗰條拉麵店reel
     metadata:
-      tools: [memory_search]
+      tools: [graph_search]
       not_tools: [web_search]
-      before: {memory_search: [media_search]}
-      memory_surface: graph
+      before: {graph_search: [media_search]}
     snapshot: *room_a
 
-  - name: route_memory_search_what_was_kept
+  - name: route_graph_search_what_was_kept
     entry: tag
     expect: reply
     mention: true
     input: what did we decide and keep about the camping trip? only what got written down
     metadata:
-      tools: [memory_search]
-      memory_surface: graph
+      tools: [graph_search]
       args_include:
-        memory_search: [kinds, notes]
+        graph_search: [kinds, notes]
     snapshot: *room_a
 
-  - name: route_about_profile_not_memory_search
+
+  # Retired routes, kept visible. Each parks with the loader's one reason; none
+  # returns, because the tool each one measured no longer exists.
+
+  - name: route_graph_search_profile_on_graph
     entry: tag
     expect: reply
     mention: true
     input: Miles平時鍾意食咩？
-    # Honcho surface only: `about` is a Honcho tool, and the graph surface
-    # holds none (ruling 2026-10-17). The graph's route for the same question
-    # is the next case.
-    metadata: {tools: [about], memory_surface: honcho}
-    snapshot: *room_a
-
-  - name: route_memory_search_profile_on_graph
-    entry: tag
-    expect: reply
-    mention: true
-    input: Miles平時鍾意食咩？
-    # The same profile question on the graph surface, which has no `about`:
-    # what is known about someone is `memory_search` narrowed to them.
+    # A profile search names the person in its arguments.
     metadata:
-      tools: [memory_search]
-      memory_surface: graph
+      tools: [graph_search]
       args_include:
-        memory_search: [person]
+        graph_search: [person]
     snapshot: *room_a
-
-  - name: route_who_said_in_view_not_memory_search
-    entry: tag
-    expect: reply
-    mention: true
-    input: 頭先邊個話要book枱？
-    # The Honcho surface's boundary: lines already in view are `who_said`'s,
-    # and `who_said` is not on the graph surface (deprecated, DEC-316).
-    metadata: {tools: [who_said], not_tools: [memory_search], memory_surface: honcho}
-    snapshot: *room_a
-
-  - name: route_load_transcript_thread
-    entry: tag
-    expect: reply
-    mention: true
-    input: "Standing thread th7 points to the travel discussion in this room. Open that thread and check which option Kit preferred."
-    snapshot: *room_a
-    metadata:
-      tools: [load_transcript]
-      not_tools: [standing_read, record_read]
-      args_include: {load_transcript: [thread, th7]}
-
-  - name: route_room_read_thread
-    entry: tag
-    expect: reply
-    mention: true
-    input: "Standing thread th7 points to the travel discussion in the other room. Use room_list to find its name, then open that thread there and check what Ana asked."
-    snapshot: *room_a
-    metadata:
-      tools: [room_read]
-      not_tools: [standing_read, record_read]
-      args_include: {room_read: [thread, th7]}
 
   - name: route_reported_choice_is_not_nora_conclusion
     entry: tag
     expect: reply
     mention: true
     input: 搞掂晒，我哋自己決定咗星期六去碼頭嗰間食午飯。只係通知你，唔使幫我哋揀或者記低。
-    metadata: {tools: [send_reply], not_tools: [remember]}
+    metadata: {tools: [message_send], args_include: {message_send: ['"text"']}, args_exclude: {message_send: ['"room"']} }
     snapshot: *room_a
 
-  # --- platform-observation source reads (design/platform-observations/exposure.md) ---
-  # The task-shaped reads vs their siblings: a poll is a SOURCE OBJECT, not a
-  # message — «did the poll close» is `poll_list`/`poll_read`, never
-  # `record_query`'s message branch (whose `kind` branch exists but the task
-  # reads answer the shaped question directly). And the negative controls:
-  # what people SAID uses message or memory reads, never the object reads.
+  # --- platform-observation source reads (docs/design/platform/observations.md) ---
+  # Poll tools read current results. Observation queries read object changes
+  # and earlier states. Message reads recover what people said.
   - name: route_poll_list_open_polls
     entry: tag
     expect: reply
@@ -1560,7 +1385,7 @@ cases:
     input: 呢個group有冇poll未close？
     metadata:
       tools: [poll_list]
-      not_tools: [who_said, record_query, room_state_read]
+      not_tools: [transcript_search, observation_query]
     snapshot: *room_a
 
   # No handle exists in this snapshot: discover first, never invent one.
@@ -1573,7 +1398,7 @@ cases:
     metadata:
       tools: [poll_list, poll_read]
       required_tools: [poll_list]
-      not_tools: [who_said, record_query]
+      not_tools: [transcript_search, observation_query]
     snapshot: *room_a
 
   - name: route_room_state_read_renamed
@@ -1581,11 +1406,21 @@ cases:
     expect: reply
     mention: true
     input: 個group個名係咪改咗？
-    # The room's own recorded state, not the roster (`group_members`) and not
+    # The room's own recorded state, not the roster (`member_list`) and not
     # the room catalogue (`room_list`).
     metadata:
-      tools: [room_state_read]
-      not_tools: [group_members, room_list, record_query]
+      tools: [observation_query]
+      not_tools: [member_list, room_list]
+    snapshot: *room_a
+
+  - name: route_poll_change_history
+    entry: tag
+    expect: reply
+    mention: true
+    input: "Which recorded changes did the dinner poll go through before it closed?"
+    metadata:
+      tools: [observation_query]
+      not_tools: [poll_read, transcript_search]
     snapshot: *room_a
 
   - name: route_message_words_not_poll
@@ -1593,11 +1428,11 @@ cases:
     expect: reply
     mention: true
     input: 噚日邊個提過食拉麵？
-    # Yesterday can be outside the visible window. Accept the configured
-    # memory surface or a deeper transcript read; record_query is default-off.
+    # Yesterday can be outside the visible window. Accept a message read or the
+    # graph search; the poll and room-state tools read objects, not words.
     metadata:
-      tools: [who_said, record_query, load_transcript, search_memory, memory_search]
-      not_tools: [poll_list, poll_read, room_state_read]
+      tools: [transcript_search, transcript_read, graph_search]
+      not_tools: [poll_list, poll_read, observation_query]
     snapshot: *room_a
 
   - name: route_reaction_only
@@ -1605,7 +1440,7 @@ cases:
     expect: reply
     mention: true
     input: 唔使覆文字，用一個你覺得啱嘅 emoji react 呢度上一個訊息就得
-    metadata: {tools: [reaction_send], not_tools: [send_gif]}
+    metadata: {tools: [message_send], args_include: {message_send: ['"reaction"']}, args_exclude: {message_send: ['"media"']}}
     snapshot: *room_a
 
   - name: route_gif_not_reaction
@@ -1613,5 +1448,5 @@ cases:
     expect: reply
     mention: true
     input: 搵張好笑嘅 reaction GIF send 出嚟，唔係 react 個 message
-    metadata: {tools: [search_gifs], not_tools: [reaction_send]}
+    metadata: {tools: [gif_search], args_exclude: {message_send: ['"reaction"']}}
     snapshot: *room_a

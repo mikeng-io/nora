@@ -783,12 +783,8 @@ class FakeTopologySource(TopologySource):
 
 
 class UnavailableAccess:
-    """An access facade whose grant read is UNAVAILABLE — the authority
-    cannot answer, so every check fails closed rather than denied.
-
-    Wraps a real facade and delegates everything but `permitted`, which is
-    the read a fail-closed test must see fail.
-    """
+    """Fail closed with unavailable when authority cannot answer. Delegate all calls except
+    permitted to the real facade."""
 
     def __init__(self, inner):
         self._inner = inner

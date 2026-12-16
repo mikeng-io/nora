@@ -1,4 +1,4 @@
-"""Both local and authenticated HTTP circle readers preserve availability and freshness."""
+"""Authenticated HTTP circle readers preserve availability and freshness."""
 
 import time
 from types import SimpleNamespace
@@ -13,7 +13,6 @@ from nora.obs.metrics import Metrics
 from nora.people import ManagedPresenceAccounts
 from nora.presence.__main__ import _metrics_app
 from nora.presence.collector import CircleSpec, PresenceCollector
-from nora.presence.directory import CollectorCircleObservations
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry
 from tests.unit.test_presence_collector_synthetic import FakeLife360, FakeStore, member
 
@@ -22,8 +21,8 @@ KEY = "generated-private-directory-key"
 CIRCLE = "generated-contract-circle"
 
 
-@pytest.fixture(params=["collector", "http"])
-async def directory(request):
+@pytest.fixture
+async def directory():
     now = int(time.time() * 1000)
     provider = FakeLife360([CircleRead(ReadStatus.OK, (member("generated-member", now),))],
                            [PlacesRead(ReadStatus.OK)])
@@ -33,8 +32,7 @@ async def directory(request):
     async with TestServer(_metrics_app(Metrics(), collector, directory_key=KEY)) as server:
         http = HttpCircleObservations(base_url=str(server.make_url("/")), key=KEY,
                                       circles=(CIRCLE,), ttl_ms=180_000)
-        reader = http if request.param == "http" else CollectorCircleObservations(collector)
-        yield SimpleNamespace(reader=reader, collector=collector, provider=provider,
+        yield SimpleNamespace(reader=http, collector=collector, provider=provider,
                               server=server, now=now)
 
 

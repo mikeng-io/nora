@@ -1,26 +1,6 @@
-"""whatsapp-bridge reactions: `POST /react`. Never raises.
-
-Mirrors `nora.platform.discord.react`'s shape rather than Signal's, for the
-same reason Discord needed its own: the bridge addresses a message by its
-stanza id (`message_id`), and `(to_author, to_timestamp)` — Signal's scheme
-— cannot reconstruct one. `NormalizedMessage.message_id` is what carries the
-real handle from the parser; an EMPTY `to_message_id` is answered
-`supported=False, ok=False`, never guessed at — a reaction pointed at
-nothing is not a reaction.
-
-The bridge's 404 `{"error": "unknown_message"}` is its recent-message cache
-miss: the stanza id is not in the bounded window the bridge keeps for
-reaction targets. That is `supported=True, ok=False` — the platform HAS
-reactions; this one could not be addressed — and it logs at WARNING rather
-than ERROR because an old message aging out of the cache is an ordinary
-event, not a broken bridge.
-
-Every other failure is `supported=True, ok=False` at ERROR, and no exception
-ever escapes — `nora.engagement.stages.indicate` treats every adapter
-identically, and a reaction that raised would reach a pipeline that has no
-business handling one (R-5: decoration failing is never the group's
-problem).
-"""
+"""Apply WhatsApp reactions by message ID. A 404 means the target aged out of the bridge cache, so
+warn and report a failed attempt on a supported platform. Contain failures because optional
+reactions must not cost the reply."""
 
 from __future__ import annotations
 
@@ -48,13 +28,8 @@ class WhatsAppReactor:
         to_message_id: str,
         remove: bool = False,
     ) -> ReactionResult:
-        """Place (or, with `remove=True`, retract) one reaction.
-
-        `supported=False` — not `ok=False` — when there is no message id:
-        the difference between "this platform cannot do this" and "it tried
-        and failed", which `indicate` counts as different statuses so a
-        wiring gap never reads as a transient error.
-        """
+        """Report a missing stanza ID as unsupported to distinguish it from an attempted
+        reaction."""
         if target.conversation_type != "group":
             # Same deny-by-default as send.py — 1:1 rooms are not admitted, and
             # a reaction is a reply-shaped outbound even though it is not a
@@ -96,7 +71,6 @@ class WhatsAppReactor:
                           resp.status, conversation_id)
                 return ReactionResult(ok=False, supported=True)
         except Exception:
-            # Never raises, for the reason in the module docstring.
             log.error("reaction failed (conversation=%s)", conversation_id,
                       exc_info=True)
             return ReactionResult(ok=False, supported=True)

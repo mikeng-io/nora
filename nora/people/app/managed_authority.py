@@ -1,14 +1,6 @@
-"""Scoped authority: membership, grants, delegation, `check` and
-reconciliation (`design/managed-identity-access/authorization.md`).
-
-`AuthorityService.check` is the one authoritative check path — revocation-
-first blocks, real topology, live person state, then the grant engine;
-nothing consults a snapshot or falls back to a file, so a failure to answer
-is `unavailable`, never a pass. Mutations journal their effects before
-applying, and a revocation step that cannot confirm raises an
-`AuthorityBlock` on the affected (person, scope): the stale grant must not
-keep working while a store is down.
-"""
+"""Check revocation blocks before topology, live person state and grants. Missing live answers are
+unavailable. Journal effects first and block the affected person and scope on unconfirmed
+revocation so outages cannot leave stale grants usable."""
 
 from __future__ import annotations
 
@@ -106,10 +98,8 @@ class AuthorityService:
     async def check(
         self, *, scope: Scope, person_id: str, permit: str
     ) -> CheckResult:
-        """The one authoritative check path — revocation-first blocks, real
-        topology, live person state, then the grant engine. Nothing here
-        consults a snapshot or falls back to a file; any failure to answer
-        is `unavailable`, never a pass."""
+        """Check blocks, topology, person and grants in order. Missing live answers are unavailable
+        with no snapshot or file fallback."""
         try:
             return await self._check(scope=scope, person_id=person_id, permit=permit)
         except Exception:
@@ -237,10 +227,8 @@ class AuthorityService:
                 and mark.observed_ms > effect.payload.observed_ms)
 
     async def apply_replay(self, record: OperationRecord) -> Outcome:
-        """Resume a journaled operation's pending steps under its existing
-        row — no fresh journal, no actor revalidation (the actor was checked
-        at first commitment; a revoked actor's journaled intent completing
-        is the design's revocation-first story)."""
+        """Resume pending steps on the existing journal. Authority was checked at commitment, so
+        later revocation cannot prevent finishing committed intent."""
         try:
             async with self._bindings.mutation():
                 return await self._replay_current(record)
@@ -311,8 +299,6 @@ class AuthorityService:
                     )
         return outcome
 
-    # -- shared validation ----------------------------------------------------
-
     async def _actor_allowed(self, op: Operation, scope: Scope) -> Outcome | None:
         """`None` when the actor's standing holds at commitment; an `Outcome` is the refusal."""
         actor = op.actor
@@ -349,8 +335,7 @@ class AuthorityService:
         return None
 
     async def _self_promotion(self, op: Operation) -> Outcome | None:
-        """`None`, or the refusal of a `delegate` that would enlarge the
-        acting operator's own identity — aliases fold to the same person."""
+        """Fold aliases before checking self-delegation. None means no refusal."""
         if (op.kind != "delegate"
                 or op.actor.kind is not ActorKind.OPERATOR
                 or op.actor.person_id is None
@@ -385,8 +370,6 @@ class AuthorityService:
         if not want <= have or unwant & have:
             return unavailable("read-back-mismatch")
         return complete()
-
-    # -- the effect runner -----------------------------------------------------
 
     async def _run(
         self, op: Operation | None, replay: OperationRecord | None
@@ -718,8 +701,6 @@ class AuthorityService:
         # departures on an incomplete roster are never written, so nothing
         # is required absent there.
         return (set(), set())
-
-    # -- reconciliation -----------------------------------------------------------
 
     async def reconcile(self) -> tuple[OperationRecord, ...]:
         """Resume every journaled-but-unfinished operation — restart recovery

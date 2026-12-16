@@ -12,7 +12,7 @@ import pytest
 from nora.agent import factory
 from nora.agent.catalog.groups import (
     COMPUTER_TOOLS,
-    GRAPH_MEMORY_TOOLS,
+    GRAPH_TOOLS,
     LOADER_TOOL,
     NATIVE_TOOL_BUDGETS,
     SUBAGENT_TOOLS,
@@ -26,7 +26,7 @@ from nora.agent.surface import WORKER_ONLY_TOOLS
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import ConversationTarget
 from nora.obs.metrics import Metrics
-from nora.testing import FakeBrowserRunner, FakeMemoryStore, FakeSandboxRuntime
+from nora.testing import FakeBrowserRunner, FakeSandboxRuntime
 from tests.fakes import SinkSender
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,7 +54,7 @@ def _deliverer() -> Deliverer:
     return Deliverer(
         store=_FakeStore(), adapter=SinkSender(), target=TARGET, doctrine=_doctrine(),
         canary="C", tag_id="t1", nora_sender_id="nora",
-        message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag", metrics=Metrics(),
+        message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="tag", metrics=Metrics(),
     )
 
 
@@ -70,65 +70,35 @@ def _room() -> Room:
     )
 
 
-#: A Record read that is never called: `record_query` is offered only when one
-#: is wired (`[record_query] enabled`), and the declared-surface tests below
-#: ask about every tool.
-_RECORD = object()
-#: The same for the two Dreamer-only reads (`rollup_read`, `standing_read`).
-_ROLLUP = object()
-_STANDING = object()
-#: `character_read`'s culture store, never called.
-_CULTURE = object()
-#: `social_read`'s social stream read, never called.
+_GRAPH_PROFILES = object()
 _SOCIAL_ITEMS = object()
-_MEMOS = object()
-#: The document service, never called: both document tools are offered only when one
-#: is wired (`[documents] enabled`).
 _DOCUMENTS = object()
-
-
-def test_record_query_is_offered_only_when_its_record_read_is_wired():
-    """`[record_query] enabled = false` (the shipped default) builds the
-    registry with no Record read, and then no turn and no gate digest carries
-    the tool; wired, both do."""
-    off = ToolRegistry()
-    assert "record_query" not in {t.tool_name for t in _built_tools(off)}
-    assert "record_query" not in off.capability_digest()
-    on = ToolRegistry(record=_RECORD)
-    assert "record_query" in {t.tool_name for t in _built_tools(on)}
-    assert "record_query" in on.capability_digest()
 
 
 def test_the_document_tools_are_offered_only_when_documents_are_wired():
     """`[documents] enabled = false` (the shipped default) builds the registry with
-    no document service, and then no turn and no gate digest carries either tool:
+    no document service, and then no turn carries either tool:
     the portal pages that open a document ship later. Wired, both are offered."""
     names = {"document_publish", "document_read", "document_set_status"}
     off = ToolRegistry()
     assert names.isdisjoint({t.tool_name for t in _built_tools(off)})
-    assert "document_read" not in off.capability_digest()
     on = ToolRegistry(documents=_DOCUMENTS)
     assert names <= {t.tool_name for t in _built_tools(on)}
-    # The digest lists what she can ANSWER: the read, never the act.
-    assert "document_read" in on.capability_digest()
-    assert "document_publish" not in on.capability_digest()
-    assert "document_set_status" not in on.capability_digest()
 
 
 def _surface(registry: ToolRegistry, *, defer: bool):
     return registry.surface(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
-        persons=_FakePersons(), honcho=FakeMemoryStore(), deliverer=_deliverer(),
+        persons=_FakePersons(), deliverer=_deliverer(),
         metrics=Metrics(), room=_room(), defer=defer,
     )
 
 
 @pytest.mark.parametrize("defer", [False, True])
 def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
-    """`[computer] enabled = false` (the shipped default) builds the registry
-    with no runtime, and then no turn's tools, shelf, catalogue or gate digest
-    carries a computer tool: they could only answer `unavailable`. Wired, all
-    four are offered (deferred, so on the shelf and in the catalogue)."""
+    """`[computer] enabled = false` (the shipped default) wires no runtime, so no turn carries a
+    computer tool. Fully wired, `COMPUTER_TOOLS` are offered (deferred: shelf and catalogue);
+    without a browser manager the browser verbs are withheld."""
     def catalogued(surface) -> set[str]:
         # `- name — ...` for a shelved tool, `* name — ...` for a resident one.
         return {m.group(1) for line in surface.catalogue.splitlines()
@@ -137,7 +107,6 @@ def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
     off = _surface(ToolRegistry(), defer=defer)
     assert COMPUTER_TOOLS.isdisjoint(off.admitted | catalogued(off))
     assert COMPUTER_TOOLS.isdisjoint(set(off.shelf.names()))
-    assert "computer_read" not in ToolRegistry().capability_digest()
     # A shared VM (`[computer]` on, `[computer.scoped]` off) has no queue and
     # no browser manager, so `web_browse`, `computer_capture` and
     # `computer_cancel` would only answer `unavailable` and stay withheld.
@@ -157,91 +126,94 @@ def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
     assert catalogued(on) >= COMPUTER_TOOLS
     if defer:
         assert set(on.shelf.names()) >= COMPUTER_TOOLS
-    assert "computer_read" in scoped_registry.capability_digest()
 
 
 def _built_tools(registry: ToolRegistry, *, dream_adaptor: str = "proactive") -> list:
-    """The DECLARED surface, which is what every caller below asks about.
-
-    `dream_adaptor` defaults to a name rather than `""` because
-    `search_memory_workspace` is Dreamer-only and a tag-path build does
-    not carry it — a declared-vs-built comparison run on the tag catalog
-    would be comparing against a deliberate subset. The subset itself is
-    pinned by `test_a_room_catalog_omits_the_dreamer_only_memory_verb`.
-    """
+    """The DECLARED surface; the default `dream_adaptor` is a name, so Dreamer-only tools count."""
     return registry.build(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
-        persons=_FakePersons(), honcho=FakeMemoryStore(), deliverer=_deliverer(),
+        persons=_FakePersons(), deliverer=_deliverer(),
         metrics=Metrics(), room=_room(), dream_adaptor=dream_adaptor,
     )
 
 
 def test_the_registry_exposes_every_declared_tool():
     tools = _built_tools(ToolRegistry(
-        record=_RECORD, rollup=_ROLLUP, standing_head=_STANDING, culture=_CULTURE,
+        profile_reader=_GRAPH_PROFILES,
         social_items=_SOCIAL_ITEMS,
-        memos=_MEMOS,
         computer=FakeSandboxRuntime(), browser=FakeBrowserRunner(), documents=_DOCUMENTS,
         computer_admission=object(), browser_manager=object(),
     ))
     assert {t.tool_name for t in tools} == {
-        # DEC-146: the window-scoped rung below `load_transcript`.
-        "who_said", "now", "load_transcript", "send_reply", "reaction_send", "search_gifs",
-        "send_gif", "send_to",
+        # Verbatim attribution over recorded history.
+        "transcript_search",
+        "clock_read",
+        "transcript_read",
+        "message_send",
+        "gif_search",
         # which rooms this group has, and what is
         # said in one of them.
         "room_list",
-        "room_read",
         # the Record over an interval,
         # under lineage.
-        "record_query",
         # the Dreamer-only reads.
-        "rollup_read", "standing_read", "character_read", "social_read", "group_members",
-        "lookup_person", "about", "ask_memory", "search_memory", "recall_lookups", "calculate",
-        "transit", "route", "place_info", "saved_places", "where_is",
-        # DEC-156: the coordinate -> street-address fetch surface. `where_is`
-        # carries no address, so this is the ONLY tool that resolves one, and
-        # R-57 screens routes against what it disclosed.
-        "reverse_geocode",
-        # DEC-155: the derived-presence history tool (where someone HAS BEEN).
-        "where_been",
-        # the Tier 4 forecast behind where_been's own guard.
+        "social_read",
+        "member_list",
+        "member_search",
+        "math_run",
+        "transit_read",
+        "route_search",
+        "place_read",
+        "place_list",
+        "location_read",
+        # `location_query` reads derived location history (where someone HAS BEEN). `place_read`,
+        # not it, resolves coordinates to street addresses, and routes are screened against what
+        # that disclosed.
+        "location_query",
+        # the Tier 4 forecast behind location_query's own guard.
         "routine_read",
         # the LIVE digital-activity tool (who is
         # online / playing / in voice right now), used by the proactive decide turn.
-        "online_now",
+        "activity_read",
         "media_fetch",
         # a shared file link, read as text.
-        "file_fetch", "generate_image", "media_search", "media_send", "web_search", "web_fetch",
+        "file_fetch",
+        "image_create",
+        "media_search",
+        "web_search",
+        "web_fetch",
         # x_read and x_search (DEC-201, replacing DEC-151's social_fetch):
         # READ-ONLY X via the host bridge.
         "x_read",
         "x_search",
         # linkedin_read and linkedin_search (DEC-201): READ-ONLY LinkedIn via
         # the same host bridge, inert unless [social.linkedin] enabled.
-        "linkedin_read", "linkedin_search",
+        "linkedin_read",
+        "linkedin_search",
         # instagram_read: a person's Instagram
         # profile or story, over the instagram-bridge.
         "instagram_read",
         # instagram_search: Instagram
         # accounts matching free text, over the instagram-bridge.
-        "instagram_search", "weather",
+        "instagram_search",
+        "weather_read",
         # HK parking: TD open-data vacancy for a named car park,
         # and Google Places nearby-search + street meters for «near X».
-        "parking_status", "find_parking",
+        "parking_read",
+        "parking_search",
         # Discord-only music.
-        "play_music", "skip_music", "top_music", "stop_music", "music_status", "set_music_volume",
-        "remind", "list_reminders", "cancel_reminder",
-        # The Event module (gatherings/RSVP/venue suggestions).
-        "event_propose",
-        "event_revise",
-        "event_rsvp",
-        "event_set_status",
-        "event_search",
-        "suggest_venue",
+        "music_play",
+        "music_cancel",
+        "music_update",
+        "music_read",
         # Nora's computer (DEC-243).
-        "computer_run", "computer_read", "computer_write", "computer_edit", "computer_export",
-        "computer_import", "computer_session_list",
+        "computer_run",
+        "computer_read",
+        "computer_write",
+        "computer_edit",
+        "computer_export",
+        "computer_import",
+        "computer_session_list",
         # a whole browser task: a page that needs clicking, choosing or searching.
         "web_browse",
         # the scoped pair: a picture of a task's own tab; a queued or
@@ -249,21 +221,16 @@ def test_the_registry_exposes_every_declared_tool():
         "computer_capture",
         "computer_cancel",
         # a document is published to the web app, read back to edit.
-        "document_publish", "document_read", "document_set_status", "document_list",
+        "document_publish",
+        "document_read",
+        "document_set_status",
+        "document_list",
         "document_revise",
         # (the four `subagent_*` tools are tag-turn only: this Dreamer-path build omits them,
         # and tests/unit/test_subagent_tools.py pins where they ARE built.)
         # DEC-97: what she is running, and what was in an earlier version.
-        "version_list", "version_read",
-        # The note tier's four verbs.
-        "note_read", "note_search", "note_create", "note_revise",
-        # DEC-306: one kept memo of the unit.
-        "memo_read",
-        # The remember verb — the conclusion write lane.
-        "remember",
-        # The memory search variant, built for the Dreamer's unit key but
-        # reaching Honcho's whole workspace — every unit, not one.
-        "search_memory_workspace",
+        "version_list",
+        "version_read",
     }
 
 
@@ -283,11 +250,11 @@ def test_non_discord_catalog_omits_music_tools():
         platform="signal", conversation_id="g1", roster_source=None,
         persons=_FakePersons(),
     )
-    music = {"play_music", "skip_music", "top_music", "stop_music",
-             "music_status", "set_music_volume"}
+    music = {"music_play", "music_cancel", "music_update",
+             "music_read"}
     signal = registry.surface(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
-        persons=_FakePersons(), honcho=FakeMemoryStore(), deliverer=_deliverer(),
+        persons=_FakePersons(), deliverer=_deliverer(),
         metrics=Metrics(), room=signal_room,
     )
     assert not {t.tool_name for t in signal.tools} & music
@@ -296,7 +263,7 @@ def test_non_discord_catalog_omits_music_tools():
     assert not signal.admitted & music
     discord = registry.surface(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
-        persons=_FakePersons(), honcho=FakeMemoryStore(), deliverer=_deliverer(),
+        persons=_FakePersons(), deliverer=_deliverer(),
         metrics=Metrics(), room=_room(),
     )
     assert music <= {t.tool_name for t in discord.tools}
@@ -305,46 +272,25 @@ def test_non_discord_catalog_omits_music_tools():
 
 def test_budgets_match_todays_table():
     assert dict(ToolRegistry().budgets()) == {
-        # 3 calls of up to 4 names covers 2 cold tools per turn at p90, with a
-        # retry after `unknown`.
-        "load_tools": 3,
-        # 4, sized like `lookup_person`: one reply routinely carries more than
+        # Three batches of four names cover cold tools and a retry.
+        "tool_load": 3,
+        # 4, sized like `member_search`: one reply routinely carries more than
         # one attribution and each is a separate question. The call is free — a
         # scan of a tuple already in hand — so round trips are the only currency.
-        "who_said": 4,
-        "now": 4, "load_transcript": 4,
-        # 3 — the cap on how many messages one tag may send (DEC-42, DEC-95).
-        # 3 holds a word to a second person alongside the first reply; a
-        # higher cap invites rewordings of one point. Still the spam
-        # cap: `turns` and the token ceiling are far away, so this number is
-        # the only thing bounding one inbound message's outbound volume.
-            "send_reply": 3, "reaction_send": 1, "search_gifs": 1, "send_gif": 1,
-            # DEC-105. Two, not six: relaying is a deliberate act somebody
-            # asked for, not a register she can fall into.
-            "send_to": 2,
-        # `room_list` 2: one call answers it, a
-        # second re-checks a transport after a send. `room_read` 3: two rooms
-        # plus a corrected name.
-        "room_list": 2, "room_read": 3,
+        "transcript_search": 4,
+        "clock_read": 4, "transcript_read": 4,
+        "message_send": 3, "gif_search": 1,
+        "room_list": 2,
         # an interval, then a narrower
         # one, then one person.
-        "record_query": 3,
-        "poll_list": 1, "poll_read": 2, "room_state_read": 1,
+        "poll_list": 1, "poll_read": 2, "observation_query": 1,
         # Sized against model round trips, not against work — see
         # `NATIVE_TOOL_BUDGETS` for the per-tool reasoning.
-        "group_members": 1, "lookup_person": 4, "about": 4, "member_update": 4,
-        # 4 — the dialectic reasoning verb is slow (~14-19s), so the budget is
-        # sized by the loop wall clock (240s); four calls (~76s) still fit.
-        # Enough for the personalization decomposition's group turns.
-        "ask_memory": 4, "search_memory": 4,
-        # DEC-316: the graph surface's memory verb, offered instead of the two
-        # above while `[memory.index] read`; `ask_memory`'s number.
-        "memory_search": 8,
-        "memory_read": 8,
-        # 2: the same shape `ask_memory`'s own
-        # note describes for a recall verb — run once, notice a different
-        # `limit` is needed, run once more.
-        "recall_lookups": 2,
+        "member_list": 1, "member_search": 4, "member_update": 4,
+        # the graph surface's memory verb.
+        "graph_search": 8,
+        "graph_read": 8,
+        "graph_commit": 4,
         # Nora's computer. `computer_run` 12: a
         # write, run, read the error, fix, run again loop, twice in a turn.
         # `computer_read` 8: a few files or one long file read on. `write` 8:
@@ -376,42 +322,31 @@ def test_budgets_match_todays_table():
         # The one tool whose budget is sized by the QUESTION rather than by
         # cost: it is a pure function with no network and no clock, so four
         # calls are four model round trips and nothing else.
-        "calculate": 8,
+        "math_run": 8,
         # One message names two routes often enough (「68X 定 K73 快啲」) and
         # three almost never.
-        "transit": 4,
+        "transit_read": 4,
         # 8: multi-spot questions do not fit a tight cap once naming a place
-        # takes the extra where_is -> reverse_geocode round trip.
-        "route": 8,
+        # takes the extra location_read -> place_read round trip.
+        "route_search": 8,
         # Sized like route: one Places lookup per call, a turn may ask after two
         # spots.
-        "place_info": 4,
-        # 1 like group_members: a fixed per-room list, same answer if called twice.
-        "saved_places": 1,
-        # 8, sized by the QUESTION, not the cost: naming a spot takes where_is ->
-        # reverse_geocode, so a two-person answer is four calls before anyone
-        # asks a follow-up. NOTE the cost — each call can
-        # still block on the DEC-67 live refresh (~8-10s), so 8 is ~80s of
-        # where_is alone against a 120s wall-clock.
-        # `[llm.budgets]` is the lever if a turn ever times out here.
-        "where_is": 8,
-        # 4 (DEC-155), sized like `transit`/
-        # `place_info`: the calls are cheap local SELECTs — no network, no
-        # live-refresh block — so the currency is the model round trip, and
-        # one question can legitimately walk day -> places in a turn.
-        "where_been": 8,
-        # declared like where_been (same store, same guard).
+        "place_read": 4,
+        # 1 like member_list: a fixed per-room list, same answer if called twice.
+        "place_list": 1,
+        # 8, sized by the QUESTION: naming a spot takes location_read -> place_read, so two people
+        # is four calls. Each location_read can block ~8-10s on the live refresh, ~80s for eight,
+        # against a 120s wall-clock; `[llm.budgets]` is the lever.
+        "location_read": 8,
+        # 8: cheap local SELECTs with no network, so the currency is the model round trip, and eight
+        # reads let one turn explore a day and its places.
+        "location_query": 8,
+        # declared like location_query (same store, same guard).
         "routine_read": 8,
-        # 4, sized on NETWORK cost like `transit`:
-        # one question is ONE batched Steam GetPlayerSummaries call (the
-        # room's whole id set in a single request) and/or one gateway-cache
-        # read — a second call is a second question. `cacheable=False` is
-        # load-bearing: a cached "playing" replayed later is the stale-note
-        # failure this tool exists to kill.
-        "online_now": 4,
-        # 2, like `where_is` before the raise: one turn can ask after two
-        # coordinates, each a cached Google reverse-geocode.
-        "reverse_geocode": 2,
+        # 4, sized on NETWORK cost like `transit_read`: one question is ONE batched Steam call (the
+        # room's whole id set) and/or one gateway-cache read, so a second call is a second question.
+        # `cacheable=False` is load-bearing: a replayed "playing" is the stale note this tool kills.
+        "activity_read": 4,
         # The plugin-provided activation tool (DEC-50, activating DEC-48). It is
         # in `budgets` ONLY so R-7 admits the `AgentSkills` activation call;
         # the registry does not BUILD it (see the tests below). Sized 2: one turn
@@ -429,15 +364,11 @@ def test_budgets_match_todays_table():
         # One message can ask for one image, maybe a second take after a bad
         # first; each call is a slow provider round trip on a quota-bounded
         # subscription, so 2 is the honest turn ceiling (DEC-137).
-        "generate_image": 2,
+        "image_create": 2,
         # one clip a turn; a second call is a second clip nobody
         # asked for, spent on a shared weekly quota.
         "video_create": 2,
-        # media_search is a local table read (like recall_lookups); media_send
-        # delivers a stored attachment (like send_gif).
-        "media_search": 2, "media_send": 2,
-        # search (DEC-73, Tavily): sized by model round trips — search, then
-        # refine once or twice; the doctrine says a couple is plenty.
+        "media_search": 2,
         "web_search": 4,
         # fetch (DEC-116, Tavily /extract): a page is heavier than a snippet
         # round trip and there is rarely a reason to open more than one or two
@@ -460,83 +391,37 @@ def test_budgets_match_todays_table():
         # One weather verb (DEC-72): current + warnings + outlook always, the
         # 9-day forecast on a flag. 2 — one HKO round usually answers, a second
         # covers a follow-up.
-        "weather": 2,
-        # TD open-data feed, keyless like transit — `parking_status` answers a
-        # named car park's live vacancy. 2, sized like `weather`: one
-        # index+vacancy round usually answers; a second covers a follow-up (a
-        # different venue name).
-        "parking_status": 2,
-        # `find_parking`: Google Places nearby search plus the TD
+        "weather_read": 2,
+        # TD open-data feed, keyless like transit; answers a named car park's live vacancy. 2, like
+        # `weather_read`: one index+vacancy round usually answers, a second covers a follow-up
+        # (a different venue name).
+        "parking_read": 2,
+        # `parking_search`: Google Places nearby search plus the TD
         # vacancy cross-ref per hit. 3 — one resolve (or one presence read) +
         # one nearby call + the vacancy cross-references that follow.
-        "find_parking": 3,
+        "parking_search": 3,
         # Discord-only music, all 2
-        # like `weather`: one call is the ordinary shape for each verb, a
+        # like `weather_read`: one call is the ordinary shape for each verb, a
         # second covers "no, the other one" after a bad match.
-        "play_music": 2, "skip_music": 2, "top_music": 2, "stop_music": 2, "music_status": 2,
-        "set_music_volume": 2,
-        # The three reminder verbs (DEC-70), all 2 and sized by the
-        # CONVERSATION rather than by cost: none leaves the host or the
-        # database, so a call is one model round trip, and one message can
-        # genuinely set two reminders or set one after cancelling another.
-        # Raising them would buy nothing — the real bound on how many
-        # reminders exist is `max_pending_per_requester`, checked inside
-        # `remind`, which no budget can substitute for.
-        "remind": 2, "list_reminders": 2, "cancel_reminder": 2,
-        # The Event module: `list_events` is 1 like `group_members` (a
-        # room-scoped read, same answer if called twice). `create_event`/
-        # `suggest_venue` are the ones that reach further — `suggest_venue`
-        # asks Honcho's dialectic once per roster member and resolves venues
-        # after, sized like `media_fetch`'s old 4; `event_propose` is 3, between
-        # `remind`'s 2 and `suggest_venue`'s 4, for the same round-trip
-        # reason (DEC-237).
-        # `event_revise`/`event_set_status` are 2, sized like the
-        # reminder verbs. `event_rsvp` is 1 — a single yes/no/maybe, and a
-        # second call in the same turn is a model looping on its own write.
-        "event_search": 1, "event_propose": 3, "event_revise": 2,
-        "event_rsvp": 1, "event_set_status": 2, "suggest_venue": 4,
+        "music_play": 2, "music_cancel": 2, "music_update": 2, "music_read": 2,
         # One metadata list, then notes for up to two selected releases.
         "version_list": 1, "version_read": 2,
-        # The four note verbs. The RATIO is the
-        # decision, not the absolute numbers: a revision costs two calls —
-        # `note_read` then `note_revise` — which is what makes the read
-        # mandatory rather than advisory (R-55 enforces it). `note_read` is
-        # one higher than `note_revise` because comparing two notes before
-        # revising one is an ordinary turn and a read writes nothing.
-        # `note_search` is 2 like `web_fetch`: one query, one refinement —
-        # every title is already in `<notes>`, so a second phrasing is all a
-        # second call can buy. `note_create` is 1, the per-turn cap on note
-        # spam, and a cap the create/update split is what makes
-        # meaningful: under one `note_write` an accidental create would spend
-        # the revision budget instead.
-        "note_read": 3, "note_search": 2, "note_create": 1, "note_revise": 2,
-        # `memo_read` is 3 like `note_read` (DEC-306): a couple of memos and a re-read.
-        "memo_read": 3,
-        # 1, like `note_create`: one write answers the ask; a second call is the
-        # model looping on a tool it should have trusted to have worked (the
-        # remember verb's write lane). `profile_dispute` is its graph-surface
-        # sibling (35 §2), the same one-call write.
-        "remember": 1, "profile_dispute": 1,
-        # `search_memory_workspace` is 4 like its room-scoped sibling — the
-        # same verb at a wider scope, the same sizing.
-        "search_memory_workspace": 4,
-        # `rollup_read` is 4 like `where_been` (cheap local SELECTs, so the round
-        # trip is the cost); `standing_read` is 1 (the head does not move inside a
-        # session's read of one room). A Cognition session raises both per agenda
-        # item (`nora.app.cognition_wiring`).
-        "rollup_read": 4, "standing_read": 1, "character_read": 2,
+        # 1: one write answers the ask; a second call is the model looping on
+        # a tool it should have trusted to have worked (35 §2).
+        "graph_dispute": 1,
         # `social_read` is 3: one person, a narrower window, then another
         # person.
         "social_read": 3,
     }
 
 
-def test_calculate_is_not_terminal_and_ends_no_turn():
-    """`terminal` truncates a turn when it is wrong, and arithmetic is the
-    middle of an answer rather than the end of one — she works a total out and
-    then still has to say it. `time_shiftable` has no meaning here either way:
-    unlike `now`, the answer to `1485/7` does not depend on when it is asked."""
-    assert ToolRegistry().terminal_tools() == frozenset({"send_reply", "send_gif", "reaction_send"})
+def test_math_run_is_not_terminal_and_ends_no_turn():
+    """`terminal` truncates a turn when it is wrong, and arithmetic is mid-answer: she works a total
+    out and still has to say it. `time_shiftable` is meaningless here: unlike `clock_read`, `1485/7`
+    does not depend on when it is asked."""
+    assert ToolRegistry().terminal_tools() == frozenset(
+        {"message_send"}
+    )
 
 
 def test_budgets_do_not_require_runtime_dependencies():
@@ -552,21 +437,16 @@ def test_specs_carry_the_same_budgets_as_budgets():
     registry = ToolRegistry()
     specs = registry.specs(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
-        persons=_FakePersons(), honcho=FakeMemoryStore(), deliverer=_deliverer(),
-        # The DECLARED surface — see `_built_tools`. Without an adaptor name
-        # this compares the table against the tag catalog, which is missing
-        # `search_memory_workspace` on purpose.
+        persons=_FakePersons(), deliverer=_deliverer(),
+        # The DECLARED surface — see `_built_tools`.
         metrics=Metrics(), room=_room(), dream_adaptor="proactive",
     )
-    # Every BUILT spec's budget matches `budgets`. `budgets` is a superset:
-    # it also carries the plugin-provided `skills` budget (DEC-50), which R-7
-    # admits but `build_tool_specs` does not build — so compare against the
-    # non-plugin budgets, which are exactly the specs.
-    # No index wired, so the Honcho memory surface: `memory_search` is the
-    # graph surface's and is not built here (DEC-316).
+    # Every BUILT spec's budget matches `budgets`, a superset that also carries the plugin-provided
+    # `skills` budget (admitted but not built), so compare against the non-plugin budgets.
+    # No Cognitive Graph reader or active intention surface is wired here.
     non_plugin_budgets = {
         name: spec.budget for name, spec in NATIVE_TOOLS.items()
-        if not spec.plugin and name not in GRAPH_MEMORY_TOOLS
+        if not spec.plugin and name not in {*GRAPH_TOOLS, "graph_commit"}
     }
     assert {s.name: s.budget for s in specs} == non_plugin_budgets
 
@@ -577,9 +457,8 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
         model="deepseek-v4-flash", max_tokens=400, temperature=0.7, client=client,
     )
     tools = _built_tools(ToolRegistry(
-        record=_RECORD, rollup=_ROLLUP, standing_head=_STANDING, culture=_CULTURE,
+        profile_reader=_GRAPH_PROFILES,
         social_items=_SOCIAL_ITEMS,
-        memos=_MEMOS,
         computer=FakeSandboxRuntime(), browser=FakeBrowserRunner(), documents=_DOCUMENTS,
         computer_admission=object(), browser_manager=object(),
     ))
@@ -590,25 +469,20 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
         trace_attributes={},
         retry=factory.build_retry_policy(timeout_seconds=30.0),
     )
-    # The registry BUILDS exactly its native tools — `tool_names` excludes the
-    # plugin-provided `skills` (DEC-50), which this agent (no `skills_dir`) does
-    # not have. `NATIVE_TOOL_BUDGETS` is a SUPERSET now: it also carries the
-    # `skills` budget so R-7 can admit the plugin's activation tool where it is
-    # wired — but that budget is not a built tool here.
-    # And `load_tools` is declared but not handed over: `build` never
-    # defers, and the loader ships only when something is on the shelf.
-    # (this build is the Dreamer path, which the tag-only `subagent_*`, `video_create`
-    # and `member_update`, and the worker-only `checkpoint_update` never reach)
+    # The registry BUILDS exactly its native tools: `tool_names` excludes plugin-provided `skills`
+    # (no `skills_dir`); `tool_load` is offered only for a nonempty shelf and `build` never defers.
+    # The Dreamer path: tag-only and worker-only tools never reach it.
     assert set(agent.tool_names) == (
         set(ToolRegistry().tool_names())
         - {LOADER_TOOL, *SUBAGENT_TOOLS, *VIDEO_TOOLS, *WORKER_ONLY_TOOLS, "member_update"}
         # no index wired: the Honcho memory surface (DEC-316)
-        - GRAPH_MEMORY_TOOLS
-        - {"poll_list", "poll_read", "room_state_read"}  # observation store unwired
+        - {*GRAPH_TOOLS, "graph_commit"}
+        - {"poll_list", "poll_read", "observation_query"}  # observation store unwired
     )
     assert set(agent.tool_names) == set(NATIVE_TOOL_BUDGETS) - {
         "skills", LOADER_TOOL, *SUBAGENT_TOOLS, *VIDEO_TOOLS, *WORKER_ONLY_TOOLS,
-        *GRAPH_MEMORY_TOOLS, "poll_list", "poll_read", "room_state_read", "member_update",
+        *GRAPH_TOOLS, "graph_commit",
+        "poll_list", "poll_read", "observation_query", "member_update",
     }
     assert "skills" in NATIVE_TOOL_BUDGETS
 
@@ -626,10 +500,8 @@ def test_every_tool_declares_whether_it_can_be_asked_about_another_moment():
     registry = ToolRegistry()
     specs = registry.specs(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
-        persons=_FakePersons(), honcho=FakeMemoryStore(), deliverer=_deliverer(),
-        # The DECLARED surface — see `_built_tools`. Without an adaptor name
-        # this compares the table against the tag catalog, which is missing
-        # `search_memory_workspace` on purpose.
+        persons=_FakePersons(), deliverer=_deliverer(),
+        # The DECLARED surface — see `_built_tools`.
         metrics=Metrics(), room=_room(), dream_adaptor="proactive",
     )
     assert {s.name: s.time_shiftable for s in specs} == {
@@ -637,25 +509,22 @@ def test_every_tool_declares_whether_it_can_be_asked_about_another_moment():
         for name, spec in NATIVE_TOOLS.items()
         if not spec.plugin  # `skills` is not built as a spec (DEC-50)
         # the Honcho memory surface: no index wired (DEC-316)
-        and name not in GRAPH_MEMORY_TOOLS
+        and name not in {*GRAPH_TOOLS, "graph_commit"}
     }
     assert {s.time_shiftable for s in specs} <= {None, False, True}
 
 
-def test_transit_is_declared_live_only_and_not_terminal():
+def test_transit_read_is_declared_live_only_and_not_terminal():
     from nora.agent.catalog.entries import NATIVE_TOOLS
-    assert NATIVE_TOOLS["transit"].time_shiftable is False
-    assert NATIVE_TOOLS["transit"].terminal is False
-    assert "transit" not in ToolRegistry().terminal_tools()
+    assert NATIVE_TOOLS["transit_read"].time_shiftable is False
+    assert NATIVE_TOOLS["transit_read"].terminal is False
+    assert "transit_read" not in ToolRegistry().terminal_tools()
 
 
-def test_the_sourcing_priority_lives_in_conduct_not_a_generated_block():
-    """DEC-77, DEC-150: the sourcing nudge lives in conduct.md. A declared
-    `source_tier` nothing renders is decoration; the priority lives in
-    conduct's grounding paragraph."""
-    conduct = (ROOT / "nora" / "doctrine" / "rooms" / "conduct.md").read_text()
-    assert "prefer your own" in conduct
-    assert "open web is the last resort" in conduct
+def test_web_search_prefers_scoped_sources():
+    description = " ".join(ToolRegistry()._descriptions()["web_search"].split())
+    assert "no other tool covers it" in description
+    assert "Other tools come first" in description
 
 
 def test_the_closed_world_clause_lives_in_doctrine_not_a_generated_block(): # DEC-90
@@ -671,10 +540,7 @@ def test_the_closed_world_clause_lives_in_doctrine_not_a_generated_block(): # DE
     )
     assert "Never offer, promise or volunteer an action that your tools and skills do not " \
            "give you" in law
-    # The overclaim, and the family it belongs to, named concretely —
-    # a rule stated only in the abstract is the one the model reads past.
-    assert "no booking a" in law
-    assert "no phone call" in law
+    assert "A missing turn proves no setting" in law
     assert "say plainly that they will have to do it themselves" in law
     assert "Never say you have done something that no tool call of yours did" in law
     conduct = (ROOT / "nora" / "doctrine" / "rooms" / "conduct.md").read_text()
@@ -702,7 +568,8 @@ def test_the_closed_world_clause_forbids_offers_not_ignorance():
     for word in ("offer", "promise", "volunteer"):
         assert word not in could_not_check[0], word
     constraints = (ROOT / "nora" / "doctrine" / "core" / "constraints.md").read_text()
-    assert "我唔知」 and 「我查唔到」 are real" in " ".join(constraints.split())
+    assert "Honest uncertainty is a real answer" in " ".join(constraints.split())
+    assert "Distinguish not knowing from being unable to check" in text
 
 
 def test_the_confusable_retrieval_tools_all_declare_a_source_tier():
@@ -711,10 +578,9 @@ def test_the_confusable_retrieval_tools_all_declare_a_source_tier():
     the tier of each tool in the seed confusability clusters."""
     from nora.agent.catalog.entries import NATIVE_TOOLS
     expected = {
-        "weather": "confirmed", "transit": "confirmed", "route": "confirmed",
-        "place_info": "confirmed", "where_is": "confirmed",
-        "reverse_geocode": "confirmed",
-        "saved_places": "remembered", "web_search": "web", "web_fetch": "web",
+        "weather_read": "confirmed", "transit_read": "confirmed", "route_search": "confirmed",
+        "place_read": "confirmed", "location_read": "confirmed",
+        "place_list": "remembered", "web_search": "web", "web_fetch": "web",
         "x_read": "web", "x_search": "web",
         "linkedin_read": "web", "linkedin_search": "web",
         "instagram_read": "web", "instagram_search": "web",
@@ -769,17 +635,13 @@ def _mcp_groups() -> dict[str, McpToolGroup]:
 
 
 def test_budgets_excludes_mcp_tools_not_in_allowed_mcp():
-    """R-7's default-deny must actually cover an unauthorized server's tool
-    names: `budgets()` called with no `allowed_mcp`
-    (the default, matching an unauthorized conversation) must not admit
-    `demo_server_status`/`demo_weekly` at all — not merely leave them
-    un-callable elsewhere."""
+    """The default budget surface excludes tools from unauthorized MCP servers."""
     registry = ToolRegistry(mcp_tools=_mcp_groups())
     budgets = registry.budgets()
     assert "demo_server_status" not in budgets
     assert "demo_weekly" not in budgets
     # native budgets are untouched
-    assert budgets["now"] == 4
+    assert budgets["clock_read"] == 4
 
 
 def test_budgets_includes_mcp_tools_only_for_allowed_servers():
@@ -788,15 +650,11 @@ def test_budgets_includes_mcp_tools_only_for_allowed_servers():
     assert budgets["demo_server_status"] == 5
     assert budgets["demo_weekly"] == 5
     # native budgets are untouched
-    assert budgets["now"] == 4
+    assert budgets["clock_read"] == 4
 
 
 def test_unauthorized_conversations_veto_message_never_names_mcp_tools():
-    """The R-7 unknown-tool veto message is built from `ReplyGuard`'s
-    `budgets` dict (`guards.py::_list_tool_names`). A conversation not
-    authorized for `demo` must never have that server's tool names appear in
-    the message the MODEL sees when it hallucinates a wrong tool name —
-    a non-disclosure claim, stated concretely."""
+    """ReplyGuard's unknown-tool veto leaves unauthorized tool names private."""
     registry = ToolRegistry(mcp_tools=_mcp_groups())
     budgets = registry.budgets()  # allowed_mcp defaults empty: unauthorized
     guard = ReplyGuard(
@@ -822,6 +680,11 @@ class _SpyMcpTool:
         yield {"ok": self.tool_name}
 
 
+class _BudgetTestEnvelope:
+    def stream(self, _act, call, _judge, _duplicate):
+        return call()
+
+
 async def test_a_servers_aggregate_budget_refuses_the_call_past_it_spread_over_its_tools():
     """Aikido 8765_44785: the server-wide budget was the per-tool budget copied onto each tool,
     so calls spread over two tools could exceed it. With budget 2 the third call is refused
@@ -830,7 +693,7 @@ async def test_a_servers_aggregate_budget_refuses_the_call_past_it_spread_over_i
     group = McpToolGroup(budget=2, tools=(
         _SpyMcpTool("demo_server_status", ran), _SpyMcpTool("demo_weekly", ran),
     ))
-    first, second = aggregate_budgeted_tools(group)
+    first, second = aggregate_budgeted_tools(group, _BudgetTestEnvelope())
 
     async def call(tool: Any, ref: str) -> list[Any]:
         return [e async for e in tool.stream({"toolUseId": ref, "input": {}}, {})]
@@ -846,12 +709,15 @@ async def test_the_built_surface_gates_a_servers_tools_on_its_aggregate_budget()
     """The same budget, reached the way a turn reaches it: `build` hands the model the
     server's tools, and calls through those handed-over tools are counted together."""
     ran: list[str] = []
-    registry = ToolRegistry(mcp_tools={"demo": McpToolGroup(budget=1, tools=(
-        _SpyMcpTool("demo_server_status", ran), _SpyMcpTool("demo_weekly", ran),
-    ))})
+    registry = ToolRegistry(
+        mcp_act_envelope=_BudgetTestEnvelope(),
+        mcp_tools={"demo": McpToolGroup(budget=1, tools=(
+            _SpyMcpTool("demo_server_status", ran), _SpyMcpTool("demo_weekly", ran),
+        ))},
+    )
     tools = {t.tool_name: t for t in registry.build(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
-        persons=_FakePersons(), honcho=FakeMemoryStore(), deliverer=_deliverer(),
+        persons=_FakePersons(), deliverer=_deliverer(),
         metrics=Metrics(), room=_room(), allowed_mcp=frozenset({"demo"}),
     ) if t.tool_name.startswith("demo_")}
     assert set(tools) == {"demo_server_status", "demo_weekly"}
@@ -879,7 +745,7 @@ def test_build_includes_only_the_allowed_mcp_servers_tools():
     registry = ToolRegistry(mcp_tools=_mcp_groups())
     tools = registry.build(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
-        persons=_FakePersons(), honcho=FakeMemoryStore(), deliverer=_deliverer(),
+        persons=_FakePersons(), deliverer=_deliverer(),
         metrics=Metrics(), room=_room(), allowed_mcp=frozenset({"demo"}),
     )
     names = {t.tool_name for t in tools}
@@ -890,23 +756,17 @@ def test_build_includes_only_the_allowed_mcp_servers_tools():
 
 
 def test_a_budget_override_moves_exactly_the_named_tool():
-    """DEC-10 puts the number with the tool and DEC-32 allows exactly one copy
-    of it. `[llm.budgets]` does not break that: the table still states every
-    default beside the tool it belongs to, config states a delta, and
-    `budgets()` is still the single place anything resolves one.
-
-    The alternative that was asked for first — putting `send_reply` alone into
-    config.toml — WOULD have broken it: fifteen budgets in code and one in
-    config is the split those decisions exist to prevent, and the prose in the
-    schema ("up to six") would have gone on lying while the number moved."""
+    """The number lives with the tool: `[llm.budgets]` states a delta and `budgets()` resolves
+    it, so the advertised cap derives from the resolved value and an override cannot leave the
+    schema's guidance stale."""
     default = ToolRegistry().budgets()
-    overridden = ToolRegistry(budget_overrides={"send_reply": 9}).budgets()
+    overridden = ToolRegistry(budget_overrides={"message_send": 9}).budgets()
 
-    assert default["send_reply"] != 9                 # the table's own value
-    assert overridden["send_reply"] == 9
+    assert default["message_send"] != 9                 # the table's own value
+    assert overridden["message_send"] == 9
     # Every OTHER tool is untouched — an override is a delta, not a replacement.
-    assert {k: v for k, v in overridden.items() if k != "send_reply"} == \
-           {k: v for k, v in default.items() if k != "send_reply"}
+    assert {k: v for k, v in overridden.items() if k != "message_send"} == \
+           {k: v for k, v in default.items() if k != "message_send"}
 
 
 def test_no_override_leaves_the_table_exactly_as_it_is():
@@ -917,9 +777,9 @@ def test_no_override_leaves_the_table_exactly_as_it_is():
 def test_cacheable_tools_matches_the_declared_set():
     from nora.agent.registry import ToolRegistry
     assert ToolRegistry().cacheable_tools() == frozenset(
-        {"place_info", "route", "web_search", "web_fetch", "weather", "transit",
-         "music_status", "x_read", "x_search", "instagram_search"}
-        # where_been is deliberately NOT cacheable: the recall
+        {"place_read", "route_search", "web_search", "web_fetch", "weather_read", "transit_read",
+         "music_read", "x_read", "x_search", "instagram_search"}
+        # location_query is deliberately NOT cacheable: the recall
         # log replays a persisted result verbatim with no guard re-check, so a
         # cached `ok` would outlive the roster it was authorized under.
     )
@@ -936,9 +796,7 @@ def test_cacheable_tools_is_a_frozenset_not_a_list():
 # Hand-listed HERE, in the test, and DERIVED in the code: a hand-copied list of
 # act verbs goes stale as verbs are added (the events family, DEC-117), and a
 # stale list would hand a background agent write verbs.
-ACT_VERBS = frozenset({"document_revise",
-    "remind", "cancel_reminder",
-    "event_propose", "event_revise", "event_rsvp", "event_set_status",
+ACT_VERBS = frozenset({"document_revise", "graph_commit",
     # a command, a file write and a file edit all
     # change the room's workspace.
     "computer_run", "computer_write", "computer_edit",
@@ -959,28 +817,18 @@ ACT_VERBS = frozenset({"document_revise",
     "subagent_create", "subagent_cancel",
     # the worker's checkpoint replaces a row's value, an act.
     "checkpoint_update",
-    "send_reply", "send_to", "send_gif", "reaction_send",
+    "message_send",
     # DEC-137: generation is an external side effect (provider call +
     # artifact hosting), never a read — the Dreamer may not generate.
-    "generate_image",
+    "image_create",
     # starts a clip on a provider and writes a job row.
     "video_create",
-    # media_send delivers a stored attachment (an act, like send_gif);
-    # media_search is a read.
-    "media_send",
-    # The note tier's two write verbs. A read
-    # verb that forgets the flag fails the classification test by name; these
-    # two are acts and belong here.
-    "note_create", "note_revise",
-    # The remember verb: writing a Honcho conclusion is a write —
-    # the Dreamer may never be granted it, same as the note verbs.
-    # `profile_dispute` (the graph surface's dispute door, 35 §2) writes and
+    # `graph_dispute` (the graph surface's dispute door, 35 §2) writes and
     # can hide a line at once: an act for the same reason.
-    "member_update", "remember", "profile_dispute",
+    "member_update", "graph_dispute",
     # Discord-only music — every verb
-    # but `music_status` mutates the voice session or its queue.
-    "play_music", "skip_music", "top_music", "stop_music",
-    "set_music_volume",
+    # but `music_read` mutates the voice session or its queue.
+    "music_play", "music_cancel", "music_update",
 })
 
 # The full read-only set as declared today. Pinned so that ADDING a tool is a
@@ -991,50 +839,38 @@ ACT_VERBS = frozenset({"document_revise",
 READ_ONLY = frozenset({"document_list",
     # registers shelf tools onto this turn's own
     # agent and nothing else — no store, no room, nothing outside the turn.
-    "load_tools",
-    "now", "calculate", "transit", "route", "where_is", "place_info",
-    # DEC-156: a pure coordinate -> address lookup, no writes anywhere.
-    "reverse_geocode",
-    # DEC-155: `where_been` reads the derived substrate — a read everywhere
-    # (SELECT-only store reads, no writes), Dreamer-ELIGIBLE but NOT granted
-    # a read verb that forgets the flag turns the classification
-    # test red by name, so it is pinned here like every other read.
-    "where_been",
+    "tool_load",
+    "clock_read", "math_run", "transit_read", "route_search", "location_read", "place_read",
+    # `location_query` reads only the derived store (SELECT-only): a read everywhere,
+    # Dreamer-ELIGIBLE but not granted; `place_read` above resolves coordinates without writing. A
+    # read verb missing the flag turns the classification test red by name.
+    "location_query",
     # `routine_read` reads the same substrate through the same
     # guard; a read everywhere, room-roster-scoped, not granted to a Dreamer.
     "routine_read",
-    # `online_now` is a pure read at every layer —
-    # one batched Steam GetPlayerSummaries call and the Discord gateway's
-    # voice cache, no writes anywhere. Dreamer-ELIGIBLE (the proactive
-    # decide turn holds it) but NOT in
-    # `UNIT_SAFE_TOOLS`: it is room-roster-scoped, same as where_been.
-    "online_now",
+    # `activity_read` is a pure read at every layer (one batched Steam call and the Discord
+    # gateway's voice cache, no writes). Dreamer-ELIGIBLE (the proactive decide turn holds it) but
+    # NOT in `UNIT_SAFE_TOOLS`: it is room-roster-scoped, same as location_query.
+    "activity_read",
     # the room tools read policy, health, rosters
     # and stored messages, and write nothing.
-    "room_list", "room_read",
+    "room_list", "transcript_read",
     # a Record read under lineage.
-    "record_query", "poll_list", "poll_read", "room_state_read",
-    "saved_places", "who_said", "load_transcript", "group_members", "lookup_person",
-    "about", "ask_memory", "search_memory", "recall_lookups", "media_fetch",
+    "poll_list", "poll_read", "observation_query",
+    "place_list", "transcript_search", "member_list", "member_search",
+    "media_fetch",
     # DEC-316: the graph surface's memory search, an index read
-    "memory_search", "memory_read",
+    "graph_search", "graph_read",
     # reads a shared file; the account cannot write.
     "file_fetch", "media_search",
-    "web_search", "web_fetch", "weather", "list_reminders", "event_search",
-    "suggest_venue", "version_list", "version_read", "search_gifs",
+    "web_search", "web_fetch", "weather_read",
+    "version_list", "version_read", "gif_search",
     # The two parking verbs: live reads that act on nothing —
     # vacancy lookups and nearby discovery, no writes anywhere.
-    "parking_status", "find_parking",
-    "note_read", "note_search",
-    # DEC-306: one kept memo of the unit, a SELECT.
-    "memo_read",
-    # Dreamer-only SELECTs of the Rollup's
-    # current build and of a room's Standing head.
-    "rollup_read", "standing_read", "character_read", "social_read",
-    # The unit-wide memory variant — a pure read of a store the tag path
-    # already trusts, granted to a unit-keyed adaptor through
-    # `UNIT_SAFE_TOOLS`.
-    "search_memory_workspace", "music_status",
+    "parking_read", "parking_search",
+
+    "social_read",
+    "music_read",
     # DEC-151, DEC-201: the X tools are pure reads at all three layers, the
     # tools' closed vocabulary, the bridge's host-side allowlist, this
     # declaration.
@@ -1116,22 +952,11 @@ def test_the_read_and_act_halves_partition_the_table():
     assert not READ_ONLY & ACT_VERBS
 
 
-def test_a_room_catalog_omits_the_dreamer_only_memory_verb():
-    """`search_memory_workspace` returns VERBATIM lines, attributed by
-    name, from Honcho's workspace `/search` — the whole deployment, every
-    unit — filtered only by identity.toml's address book. Its own body says
-    it "exists for the Dreamer … never a quote into any room", so it must not
-    ship in a room's catalog.
-
-    `dream_adaptor` is the gate, so an ordinary tag turn must not see it and
-    a Dreamer build must.
-    """
+def test_a_tag_turn_holds_only_member_update_that_a_dreamer_build_does_not():
+    """The gate is one verb wide: a Dreamer build carries every tool a room's
+    catalog does, and the room's catalog carries `member_update` beside them."""
     tag = {t.tool_name for t in _built_tools(ToolRegistry(), dream_adaptor="")}
     dreamer = {t.tool_name for t in _built_tools(ToolRegistry())}
 
-    assert "search_memory_workspace" not in tag
-    assert "search_memory_workspace" in dreamer
-    # Nothing ELSE moved with it — the gate is one verb wide, not a catalog
-    # rewrite that happens to drop this one.
-    assert dreamer - tag == {"search_memory_workspace"}
+    assert dreamer - tag == set()
     assert tag - dreamer == {"member_update"}

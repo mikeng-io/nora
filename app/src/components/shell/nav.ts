@@ -1,6 +1,5 @@
 import {
   BookOpenText,
-  CalendarDays,
   Download,
   FileText,
   FolderOpen,
@@ -12,18 +11,14 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-// The portal's map of itself. Seven places for the circle, four for Nora.
-// On a phone the bottom bar holds five cells (DESIGN.md §7: no raised centre
-// button): four places plus More, which opens a sheet listing everything else
-// — the rest of the circle and the four pages about her. Five cells is the
-// most it fits (MOBILE_NAV_MAX): a sixth would crowd the labels on a 320px
-// phone, so a new place joins the sheet until it earns a bar slot.
+// The portal's map: six places for the circle, four for Nora. A phone's bar holds five flat cells,
+// no raised centre button (MOBILE_NAV_MAX): four places plus More, a sheet of the rest. A sixth
+// would crowd 320px labels, so a new destination starts under More.
 export interface NavItem {
   key:
     | "today"
     | "map"
     | "people"
-    | "plans"
     | "documents"
     | "artifacts"
     | "downloads"
@@ -57,7 +52,6 @@ export const MAIN_NAV: NavItem[] = [
   { key: "today", href: "/today", icon: Sun, mobile: true },
   { key: "map", href: "/map", icon: MapIcon, mobile: true },
   { key: "people", href: "/people", icon: UsersRound },
-  { key: "plans", href: "/plans", icon: CalendarDays, mobile: true },
   { key: "documents", href: "/documents", icon: FileText, mobile: true },
   // The files Nora sent in your rooms (ADR 0023). On the phone it sits in the More sheet.
   { key: "artifacts", href: "/artifacts", icon: FolderOpen },

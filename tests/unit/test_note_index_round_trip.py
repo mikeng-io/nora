@@ -1,27 +1,9 @@
 """A note title survives the index and resolves back to its note.
 
-**This is a JOIN, and each existing test covers one end of it.** The note
-index renders `title=` into a prompt; the model reads that attribute and types
-a title back; `note_handle` normalises both sides and `_resolve_updates`,
-R-55's latch, the debrief latch and the create gate all decide identity on the
-result. `test_note_render.py` asserts what the index renders,
-`test_note_curator.py` asserts what `note_handle` does to a string; neither
-runs the string the renderer produced through the resolver that has to accept
-it.
-
-The cost of losing this join is not a failed lookup. A title the model types
-back that does not match is not read as «no such note»: `_resolve_updates`
-finds nothing, so the pass CREATES a note instead of updating one, and the
-unit grows a duplicate of an open question.
-
-**Both sides of the attribute are checked, because they are different strings.**
-What a conforming parser hands back from `title="a &amp;amp; b"` is `a &amp; b`; what a
-model copying the prompt's own bytes types back is `a &amp;amp; b`. A model does
-either, so the join has to survive either, and it is the second that the
-documented limitation at `nora/domain/notes.py::_ATTR_ENTITIES` breaks — so
-testing only the parsed side would report green on a case the source says is
-broken.
-"""
+A JOIN whose two ends are tested separately: the index renders `title=` into a prompt, the model
+types it back, and `note_handle` normalises both sides for `_resolve_updates`. A mismatch is no
+failed lookup: the pass CREATES a duplicate note. The parsed attribute and the copied raw prompt
+bytes are both checked; the documented entity limitation breaks the second."""
 
 from __future__ import annotations
 
@@ -160,9 +142,7 @@ def test_a_title_never_forges_an_element_in_the_index(case: str):
            "`unescape`'s `&amp;amp;`-last ordering made it safe and running it "
            "showed otherwise — and names the fix as out of scope there: "
            "unescape only the MODEL's input, never the stored title, which is a "
-           "change to a function four readers share (`tools`' resolve, R-55's "
-           "latch, the debrief latch, #228's create gate) and belongs with them "
-           "in view",
+           "change shared by the note title consumers",
 )
 def test_a_title_that_spells_an_entity_resolves_too(case: str):
     """Strict, so the limitation cannot silently start OR stop being real.

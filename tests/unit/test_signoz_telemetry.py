@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+import pytest
+
 from nora.agent.telemetry import (
     RawSpanRecorder,
     TraceIdentityProcessor,
@@ -19,7 +21,8 @@ from nora.agent.telemetry import (
 )
 
 
-def _strands_provider(monkeypatch):
+@pytest.fixture
+def _strands_provider(monkeypatch, request):
     """An in-memory provider behind Strands' own tracer lookup.
 
     `exported_spans` patches `nora.obs.tracing`'s `trace.get_tracer`; Strands'
@@ -36,18 +39,19 @@ def _strands_provider(monkeypatch):
 
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
+    request.addfinalizer(provider.shutdown)
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     monkeypatch.setattr(st.trace_api, "get_tracer_provider", lambda: provider)
     monkeypatch.setattr(st, "_tracer_instance", None)
     return exporter
 
 
-def test_unknown_usage_writes_no_usage_attributes(monkeypatch):
+def test_unknown_usage_writes_no_usage_attributes(_strands_provider):
     """A provider that omits usage must not read as "0 tokens" (R-27):
     `end_raw_model_span` used to stamp fabricated zeros through
     `end_model_invoke_span`; now the call leaves `gen_ai.usage.*` absent.
     PROBE: pass zeros back through `end_model_invoke_span` and the keys return."""
-    exporter = _strands_provider(monkeypatch)
+    exporter = _strands_provider
     span = start_raw_model_span(
         messages=[{"role": "user", "content": [{"text": "synthetic"}]}],
         model_id="synthetic-model",
@@ -59,10 +63,10 @@ def test_unknown_usage_writes_no_usage_attributes(monkeypatch):
     )
 
 
-def test_served_model_and_provider_are_distinguishable(monkeypatch):
+def test_served_model_and_provider_are_distinguishable(_strands_provider):
     """The requested alias, the SERVED model and the provider lane are three
     different answers — pricing must never be guessed from the alias."""
-    exporter = _strands_provider(monkeypatch)
+    exporter = _strands_provider
     span = start_raw_model_span(
         messages=[{"role": "user", "content": [{"text": "synthetic"}]}],
         model_id="requested-alias",
@@ -102,9 +106,7 @@ def test_cognition_session_stamps_conversation_identity():
 
 
 def test_vision_recorder_produces_a_span_per_call():
-    """The injected seam: `RawSpanRecorder.start/finish` are the same
-    `start_raw_model_span`/`end_raw_model_span` pair the relevance gate uses —
-    the vision client now has model telemetry without importing `nora.agent`."""
+    """The vision client records model telemetry through the raw span recorder."""
     rec = RawSpanRecorder()
     span = rec.start(
         messages=[{"role": "user", "content": [{"text": "describe"}]}],

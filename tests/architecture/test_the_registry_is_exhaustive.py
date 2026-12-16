@@ -50,11 +50,16 @@ def _declared_occasions() -> tuple[str, ...]:
 _OCCASIONS = _declared_occasions()
 
 
-def test_the_census_finds_the_five_occasions_it_used_to_list():
-    """A census that silently found nothing would pass every test below."""
+def test_the_census_finds_the_turn_and_instrument_renderers():
+    """Positive controls for the independent occasions the census inspects."""
     assert {
-        "nora/ingest/relevance_gate.py", "nora/language/culture.py",
+        "nora/agent/reaction.py",
+        "nora/app/wake_pass.py",
+        "nora/domain/summons.py",
+        "nora/app/review_pass.py",
+        "nora/language/doctrine_check.py",
     } <= set(_OCCASIONS), sorted(_OCCASIONS)
+
 
 def _local_block_names(tree: ast.Module) -> set[str]:
     """Every `ContextBlock(name="x", ...)` literal — `name` given as a plain
@@ -100,8 +105,14 @@ def _shared_builder_names(tree: ast.Module) -> set[str]:
         if module_name not in parsed:
             parsed[module_name] = ast.parse(path.read_text())
         module = parsed[module_name]
-        fn = next((n for n in module.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-                   and n.name == function), None)
+        owner, sep, member = function.partition(".")
+        body = module.body
+        if sep:
+            cls = next((n for n in body if isinstance(n, ast.ClassDef) and n.name == owner), None)
+            body = cls.body if cls is not None else []
+        name = member if sep else owner
+        fn = next((n for n in body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                   and n.name == name), None)
         if fn is None:
             return set()
         subtree = ast.Module(body=fn.body, type_ignores=[])
@@ -112,6 +123,9 @@ def _shared_builder_names(tree: ast.Module) -> set[str]:
                 name = call.func.id
                 target = bindings.get(name, (module_name, name))
                 names |= follow(*target)
+            if (sep and isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                    and isinstance(call.func.value, ast.Name) and call.func.value.id == "self"):
+                names |= follow(module_name, f"{owner}.{call.func.attr}")
         return names
 
     bindings = imports(tree)
@@ -123,7 +137,30 @@ def _shared_builder_names(tree: ast.Module) -> set[str]:
             and call.func.id in bindings
         ):
             names |= follow(*bindings[call.func.id])
+    calls = {ast.unparse(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    if {"self._rooms.floor", "WakeInput", "self._assembler.assemble"} <= calls:
+        names |= follow("nora.app.wake_floor", "WakeRoomFloor.floor")
+        names |= follow("nora.memory.adapters.wake_blocks", "wake_blocks")
+    if {"ReviewInput", "self._assembler.assemble"} <= calls:
+        names |= follow("nora.memory.adapters.review_blocks", "review_block")
     return names
+
+
+def _graph_presentation_names(tree: ast.Module) -> set[str]:
+    """Follow literal PassAssembler calls to the graph pass's own presentation declaration."""
+    from typing import get_args
+
+    from nora.memory.domain.pass_declarations import PassName, declaration
+
+    return {
+        name for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "assemble" and isinstance(node.func.value, ast.Attribute)
+        and node.func.value.attr == "assembler"
+        and len(node.args) == 5 and isinstance(node.args[0], ast.Constant)
+        and node.args[0].value in get_args(PassName)
+        for name in declaration(node.args[0].value).presentations
+    }
 
 
 def _declared_names(tree: ast.Module, rel: str) -> set[str]:
@@ -155,7 +192,7 @@ def _declared_names(tree: ast.Module, rel: str) -> set[str]:
         return names
     raise AssertionError(
         f"{rel} has no `_BLOCKS: tuple[...] = (...)` literal — "
-        "design/context-assembly S1 claims one for every occasion in "
+        "docs/design/agent/assembly.md S1 claims one for every occasion in "
         "_OCCASIONS above."
     )
 
@@ -163,7 +200,7 @@ def _declared_names(tree: ast.Module, rel: str) -> set[str]:
 @pytest.mark.parametrize("rel", _OCCASIONS)
 def test_every_block_the_occasion_builds_has_a_row(rel: str):
     tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
-    built = _local_block_names(tree) | _shared_builder_names(tree)
+    built = _local_block_names(tree) | _shared_builder_names(tree) | _graph_presentation_names(tree)
     declared = _declared_names(tree, rel)
     missing = built - declared
     assert not missing, (
@@ -175,7 +212,7 @@ def test_every_block_the_occasion_builds_has_a_row(rel: str):
 @pytest.mark.parametrize("rel", _OCCASIONS)
 def test_no_declared_row_is_dead(rel: str):
     tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
-    built = _local_block_names(tree) | _shared_builder_names(tree)
+    built = _local_block_names(tree) | _shared_builder_names(tree) | _graph_presentation_names(tree)
     declared = _declared_names(tree, rel)
     extra = declared - built
     assert not extra, (

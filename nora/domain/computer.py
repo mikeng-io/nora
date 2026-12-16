@@ -1,17 +1,6 @@
-"""Nora's computer: the result types of `SandboxRuntime` and the
-scope keys for the unit workspace and legacy room migration.
-
-Every result carries a `status` in R-27's vocabulary plus `denied`:
-
-- `ok`: done. A command that exited non-zero is still `ok`; its `exit_code`
-  says how it went.
-- `nothing_found`: the thing asked about is not there (a file, a match).
-- `denied`: refused as asked (a path outside the workspace, an ambiguous
-  edit, an oversized body, a bad token).
-- `unavailable`: could not be done now (the computer is down, a timeout, an
-  OS error). Never an empty success.
-
-`reason` explains anything that is not `ok`, in words a model can act on.
+"""Workspace scopes and sandbox results. Distinguish a rejected operation from an unavailable
+computer and supply an actionable reason for either. A command that exited non-zero is still
+`ok`, with its exit code; never an empty success.
 """
 
 from __future__ import annotations
@@ -32,36 +21,20 @@ class SandboxStatus(StrEnum):
     UNAVAILABLE = "unavailable"
 
 
-#: The operations a `SandboxRuntime` makes against computerd, the `op` label of
-#: `nora_computer_calls_total`. One name per port method, so a counter reads in
-#: the port's own words. `ComputerdRuntime` records each call under exactly one
-#: of these, and `tests/unit/test_computer_metrics.py` checks that every method
-#: it has is named here: a new op that is not listed would count under a label
-#: the eager series never created, which is the lazy-label trap.
+#: Prime every operation label because a missing series hides operations until their first call.
 COMPUTER_OPS: tuple[str, ...] = (
     "run", "read", "write", "edit", "files", "fetch", "put", "state",
 )
 
-#: `nora_computer_audit_failures_total`'s `stage` label: where the audit write
-#: failed (see that counter's help text). Read by the eager creation of the
-#: series and checked against every call site by
-#: `tests/architecture/test_computer_metrics_are_primed.py`.
+#: Audit failure stages also name the series to prime at startup.
 COMPUTER_AUDIT_STAGES: tuple[str, ...] = (
     "blob", "row", "session", "lease", "export", "media",
 )
 
 
 class ComputerCallObserver(Protocol):
-    """What `ComputerdRuntime` and the computer probe tell the outside about
-    computerd, without importing the metrics layer (`nora.infra` sits below
-    `nora.obs`).
-
-    `answered` is the one distinction that matters for an outage: computerd
-    replied with an HTTP 200 and a body (it is there, and Nora can use it, even
-    if the answer is `unavailable` or `denied`), versus nothing usable came back
-    (refused, timed out, a non-200 such as a 401 after a token rotation). A call
-    that answered with `unavailable` is a thing computerd said; one that did
-    not answer is Nora not being able to reach her computer at all.
+    """Runtime and probe observations without a metrics dependency. A valid reply counts as
+    answered even when the requested operation fails.
     """
 
     def call(self, op: str, status: str, answered: bool) -> None: ...
@@ -69,46 +42,52 @@ class ComputerCallObserver(Protocol):
     def probe(self, answered: bool) -> None: ...
 
 
+EVAL_SCOPE_PREFIX = "e7a1c0de"
+
+
+def is_eval_computer_scope(scope: str) -> bool:
+    return (
+        len(scope) == 32 and scope.startswith(EVAL_SCOPE_PREFIX)
+        and all(c in "0123456789abcdef" for c in scope)
+    )
+
+
+def _production_scope(key: str) -> str:
+    digest = hashlib.sha256(key.encode()).hexdigest()[:32]
+    while digest.startswith(EVAL_SCOPE_PREFIX):
+        digest = hashlib.sha256(digest.encode()).hexdigest()[:32]
+    return digest
+
+
 def computer_scope(platform: str, conversation_id: str) -> str:
     """Legacy room hash, retained only for migration and historical provenance.
     Group turns use computer_unit_scope; no raw platform ID reaches the VM.
     """
-    digest = hashlib.sha256(f"{platform}:{conversation_id}".encode()).hexdigest()
-    return digest[:32]
+    return _production_scope(f"{platform}:{conversation_id}")
 
 
 def computer_unit_scope(unit: str) -> str:
     """Opaque group workspace key, from the exact policy unit name."""
-    return hashlib.sha256(f"unit:{unit}".encode()).hexdigest()[:32]
+    return _production_scope(f"unit:{unit}")
 
 
-#: The namespace `dm_scope_id`s are minted under: a stable, opaque, canonical
-#: UUID5 of the `(person, anchor unit)` pair, so every platform transport
-#: that resolves the same pair lands on the same DM scope — and no other
-#: pair can collide into it. Derived, never a literal: UUID5 output is the
-#: same on every host and version, so the namespace is stable by
-#: construction (a pinned spec constant, not a deploy secret).
+#: Derive the id from both person and anchor unit so transports share only the same private
+#: workspace.
 DM_SCOPE_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "nora/computer/dm-scope")
 
 
 def dm_scope_id(person_id: str, anchor_unit: str) -> str | None:
-    """The canonical private-DM scope id (`design/private-dm/workspaces.md`):
-    `uuid5(DM_SCOPE_NAMESPACE, "<person_id>:<anchor_unit>")`, rendered in
-    canonical lowercase hyphenated form. `None` when either half is empty —
-    a DM scope is NEVER minted from a person alone or a guessed unit."""
+    """Return None if either half is empty. A person alone or a guessed unit cannot define a
+    private DM scope.
+    """
     if not person_id or not anchor_unit:
         return None
     return str(uuid.uuid5(DM_SCOPE_NAMESPACE, f"{person_id}:{anchor_unit}"))
 
 
 def computer_dm_scope(dm_scope_id: str) -> str:
-    """Opaque canonical-DM workspace key
-    (`design/private-dm/workspaces.md`  «Ownership and isolation»):
-    `sha256("dm:" + dm_scope_id)[:32]`, the scope id rendered in canonical
-    lowercase hyphenated form. The `(person, anchor unit)` binding that
-    produces `dm_scope_id` is DM admission's — it is resolved by the caller,
-    never inferred here."""
-    return hashlib.sha256(f"dm:{dm_scope_id}".encode()).hexdigest()[:32]
+    """Build a workspace key from the opaque DM id. Admission owns the person and unit binding."""
+    return _production_scope(f"dm:{dm_scope_id}")
 
 
 @dataclass(frozen=True)
@@ -165,13 +144,9 @@ class BytesResult:
 
 @dataclass(frozen=True)
 class BrowseOutcome:
-    """What one delegated browser task came back with.
-    `status` is the R-27 shape the tool reports: `ok` (done, with
-    an `answer`), `nothing_found` (the pages were read and the thing asked
-    for is not there), `unavailable` (the browser could not be used, the
-    budget ran out, or a person must take over: `reason` says which, and
-    `needs_human` is set for the last). `steps` counts the browser actions
-    taken; `url` is where the page ended."""
+    """Browser task outcome with action count and final URL. The reason distinguishes budget
+    exhaustion from a handoff requiring a person.
+    """
 
     status: str
     answer: str = ""
@@ -225,10 +200,9 @@ class TmuxSession:
 
 @dataclass(frozen=True)
 class ScopeProcess:
-    """One process owned by a scope's user, read from `/proc` by computerd:
-    a job started any way at all (`nohup … &`, a server, a tmux pane's
-    child). `command` is cut to 80 characters; `started` is UTC-aware and
-    `elapsed_seconds` is how long it had run when read."""
+    """A scope user's process, including jobs started outside the tools. Commands are capped at
+    80 characters and elapsed time is in seconds at the UTC observation.
+    """
 
     pid: int
     command: str
@@ -238,15 +212,9 @@ class ScopeProcess:
 
 @dataclass(frozen=True)
 class StateResult:
-    """What the computer holds for one scope, read fresh:
-    the newest files, newest first, and the tmux sessions.
-
-    `tmux` is None when the sessions could not be listed (`tmux_reason` says
-    why). A reader must take None as UNKNOWN, never as «nothing is running»:
-    the sweeper skips a scope it cannot see rather than expire a session a
-    live job still holds. `files_truncated` says the walk stopped at its cap,
-    so a newer file may be missing. `processes` is the same reading for
-    processes (see `anything_running`)."""
+    """A None tmux or process list means unknown. Skip expiry because the session may still hold
+    a live job. A truncated walk may miss newer files.
+    """
 
     status: SandboxStatus
     files: tuple[StateFile, ...] = ()
@@ -264,19 +232,15 @@ class StateResult:
     #: "attached"}`), or None when the answer carried none — unknown, never
     #: «no browser». A capture or stop's confirmation reads it.
     browser: Mapping[str, object] | None = None
-    #: computerd's count of `run` calls still executing in the scope, or
-    #: None when the answer carried none (an old computerd — unknown, never
-    #: «none»). The managed browser's own processes are not jobs and do not
-    #: count here or in `processes`.
+    #: None means the guest omitted the run count. Managed browser processes are infrastructure,
+    #: so exclude them.
     runs: int | None = None
 
 
 def anything_running(state: StateResult) -> bool | None:
-    """Whether the scope is running a job: a tmux pane with one, ANY
-    process its user owns (a `nohup … &` job has no tmux session at all),
-    or a `run` call still executing on the guest. True as soon as one
-    source shows one; None when none shows one and one could not be read
-    (unknown is never «nothing running»)."""
+    """A busy pane, user process or executing guest call proves activity. Return None if none
+    shows work and any source was unreadable.
+    """
     tmux_running = state.tmux is not None and any(t.running for t in state.tmux)
     pending_actions = (state.browser or {}).get("pending_actions", 0)
     if (tmux_running or state.processes or (state.runs or 0) > 0
@@ -290,13 +254,8 @@ def anything_running(state: StateResult) -> bool | None:
 
 @dataclass(frozen=True)
 class ComputerToolSettings:
-    """The computer tools' bounds, as a DOMAIN value: `nora.agent` may not
-    import `nora.config`, so the composition root converts `[computer]` into
-    this once (the `ReminderCaps` shape).
-
-    `limits` is the reserved per-command resource slot as `(name, value)`
-    pairs, only the ones the operator set; empty (the shipped default) means
-    nothing is sent. computerd ignores it today (the computer is semi-trusted).
+    """Composition supplies these bounds because agents cannot import configuration. Empty
+    limits send no overrides. Computerd ignores the reserved per-command limits.
     """
 
     run_timeout_seconds: int = 120

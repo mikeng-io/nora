@@ -1,13 +1,7 @@
-"""The Profile store's projection into the memory index (45 §1, the switch):
-with `index` on (`[memory.profile] read`), every write keeps its lines' nodes and
-edges in the write's own transaction — a line's scope its account key's, its
-citations `cites`, its premises `draws_on`, its chain `supersedes`, and a
-hidden line («forget that», 35 §2) out of the index entirely. With `index`
-off (the shadow) a write lands no node; the shadow's lines join through the
-flip's `nora memory rebuild`, which writes exactly what live projection did.
+"""The Profile store's projection into the memory index, in each write's own transaction.
 
-Module-scoped database per `test_memory_projection_notebook.py`'s pattern
-(one migrated database, truncated between tests)."""
+A line's scope is its account key's, with `cites`, `draws_on` and `supersedes` edges; a hidden
+line stays out. `nora memory rebuild` writes what live projection did."""
 
 from __future__ import annotations
 
@@ -30,12 +24,11 @@ from nora.domain.profile import (
     Said,
 )
 from nora.infra.sql import memory_index
-from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.culture import SqlCultureStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.profile import SqlProfileStore
 from nora.infra.sql.schema import MEMORY_EDGE, MEMORY_NODE, PROFILE_LINE
+from tests.fixtures.legacy_projection import ProjectingLessonStore, ProjectingRecordStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -83,6 +76,7 @@ async def engine(_db: str) -> AsyncIterator[Any]:
         async with eng.begin() as conn:
             await conn.execute(sa.text("SET LOCAL nora.row_history = 'off'"))
             for table in (
+                "lesson",
                 "messages", "profile", "profile_line", "profile_dispute",
                 "culture", "culture_revision", "row_history", "memory_node",
                 "memory_edge", "memory_projection_queue",
@@ -100,7 +94,7 @@ def _store(engine: Any, *, index: bool = True) -> SqlProfileStore:
 
 
 async def _said(engine: Any, body: str = "i cycle to work") -> str:
-    mid = await SqlRecordStore(engine).append(
+    mid = await ProjectingRecordStore(engine).append(
         message=NormalizedMessage(
             "signal", "g1", "group", "+10000000002", "Member B", 1000, body, {},
         ),
@@ -110,13 +104,12 @@ async def _said(engine: Any, body: str = "i cycle to work") -> str:
 
 
 async def _unit_proven(engine: Any) -> None:
-    """`_project_profile_line` indexes a person account only when the Record
-    and the stores PROVE its owner is a unit (`_is_a_unit`); the unit's own
-    culture account is that proof."""
-    await SqlCultureStore(engine).append(
-        key=unit_culture_key(_UNIT), body="the unit", written_at=10,
-        established_by="dreamer",
+    source = await _said(engine)
+    await ProjectingLessonStore(engine).create(
+        unit=_UNIT, body="the unit", citations=(source,), written_at=10,
+        established_by="fixture",
     )
+
 
 
 def _citable(mid: str, **kw: Any) -> ProfileCitable:
@@ -341,7 +334,7 @@ async def test_the_shadow_writes_no_node(engine):
 
 async def test_a_rebuild_equals_live_projection(engine):
     """The flip's backfill: a rebuild from empty writes exactly what the live
-    writes projected — including the drop of a hidden line's chain."""
+    writes projected."""
     mid = await _said(engine)
     await _unit_proven(engine)
     store = _store(engine)
@@ -354,10 +347,6 @@ async def test_a_rebuild_equals_live_projection(engine):
         ops=[replace(_told("runs on sundays", mid), kind="role", fact_key="role")],
         citable=_citable(mid), now_ms=NOW + 1, written_by_session="tag",
         apply_decay=False,
-    )
-    await store.record_dispute(
-        account=ACCOUNT, disputed_by="member-b", claim="cycles to work",
-        kind="forget", message_id=int(mid), now_ms=NOW + 2,
     )
     live_nodes = {k: (n.text, n.state, n.unit, n.origin_room, n.persons)
                   for k, n in (await _nodes(engine)).items()}
@@ -372,108 +361,14 @@ async def test_a_rebuild_equals_live_projection(engine):
     assert await _edges(engine, kept.written[0]) == live_edges
 
 
-async def test_relationship_projection_retrieval_preserves_scoped_targets(engine):
-    from datetime import UTC, datetime
-
-    from nora.agent.memory_search import Hit, Step, render_packet
-    from nora.domain.memory_index import MemoryFilter, MemoryScope
-    from nora.infra.sql.memory_read import SqlMemoryIndex
-
-    mid = await _said(engine)
-    await _unit_proven(engine)
-    store = _store(engine)
-    ids = []
-    for target in ("target-alice", "target-beth", "private-target"):
-        result = await store.profile_write(
-            account=ACCOUNT,
-            ops=[replace(_told("untrusted prose", mid), kind="relationship",
-                         fact_key="relationship",
-                         fact_value={"relation": "sister", "person_id": target})],
-            citable=_citable(mid), now_ms=NOW, written_by_session="test",
-            apply_decay=False,
-        )
-        assert result.status == "ok"
-        ids.extend(result.written)
-    scope = MemoryScope(
-        units=(_UNIT,), rooms=(_ROOM,),
-        listed_here=frozenset({"member-b", "target-alice", "target-beth"}),
-        people_here=frozenset({"member-b"}), exclude_strict=False,
-        presence_persons=frozenset(), social_off=frozenset(), profile_render=True,
-    )
-    index = SqlMemoryIndex(engine)
-    names = {"target-alice": "Alice", "target-beth": "Beth", "private-target": "Secret"}
-
-    def packet(nodes, name_of=lambda pid: names.get(pid, "someone")):
-        return render_packet(
-            [Hit(n, 1, (Step("profile_line", how="about"),)) for n in nodes],
-            name_of=name_of, room_label=lambda _: "Friends",
-            now=datetime.fromtimestamp(NOW / 1000, UTC),
-        )[0]
-
-    for target, sid, name in zip(
-        ("target-alice", "target-beth"), ids, ("Alice", "Beth"), strict=False,
-    ):
-        found = await index.about(target, scope, limit=10)
-        assert [n.source_id for n in found] == [sid]
-        assert f"sister: {name}" in packet(found)[0]["text"]
-        # The regular SQL person filter and lexical path agree with the edge read.
-        seeds = await index.seed(
-            ["sister"], replace(scope, only=MemoryFilter(person=target)), limit=10,
-        )
-        assert [s.node.source_id for s in seeds] == [sid]
-        assert f"sister: {name}" in packet([s.node for s in seeds])[0]["text"]
-    all_nodes = [s.node for s in await index.seed(["sister"], scope, limit=10)]
-    shown = str(packet(all_nodes))
-    assert "Alice" in shown and "Beth" in shown
-    assert "Secret" not in shown and "unknown" in shown
-    assert all(target not in shown for target in names)
-    assert all("sister: someone (unknown)" in item["text"]
-               for item in packet(all_nodes, name_of=lambda _: "someone"))
-    unknown = packet(all_nodes, name_of=str)
-    assert all("sister: someone (unknown)" in item["text"] for item in unknown)
-    assert all(target not in str(unknown) for target in names)
-    assert "untrusted prose" not in shown
-    assert not await index.about("private-target", scope, limit=10)
 
 
-async def test_fallback_projection_and_hydration_share_structured_value_and_assertion(engine):
-    from datetime import UTC, datetime
-
-    from nora.agent.memory_search import Hit, Step, render_packet
-    from nora.domain.memory_index import MemoryScope
-    from nora.infra.sql.memory_read import SqlMemoryIndex
-
-    mid = await _said(engine)
-    await _unit_proven(engine)
-    value = {"name": "height", "value": 178, "unit": "cm"}
-    result = await _store(engine).profile_write(
-        account=ACCOUNT, ops=[replace(_told("conflicting prose", mid),
-                                    fact_key="attribute", fact_value=value)],
-        citable=_citable(mid), now_ms=NOW, written_by_session="test", apply_decay=False,
-    )
-    assert result.status == "ok"
-    scope = MemoryScope(units=(_UNIT,), rooms=(_ROOM,),
-        listed_here=frozenset({"member-b"}), people_here=frozenset({"member-b"}),
-        exclude_strict=False, presence_persons=frozenset(), social_off=frozenset(),
-        profile_render=True)
-    index = SqlMemoryIndex(engine)
-    [node] = await index.about("member-b", scope, limit=10)
-    assert node.identity_fact == {"key": "attribute", "value": value, "mode": "told",
-        "as_of": _citable(mid).messages[int(mid)].ts, "valid_from": None, "valid_until": None}
-    packet, _ = render_packet([Hit(node, 1, (Step("profile_line", how="about"),))],
-        name_of=lambda _: "Kit", room_label=lambda _: "Friends",
-        now=datetime.fromtimestamp(NOW / 1000, UTC))
-    assert "height: 178 cm (asserted " in packet[0]["text"]
-    assert "conflicting prose" not in packet[0]["text"]
-    live = {k: n.text for k, n in (await _nodes(engine)).items()}
-    await memory_index.rebuild(engine)
-    assert {k: n.text for k, n in (await _nodes(engine)).items()} == live
 
 
 @pytest.mark.parametrize("legacy", [False, True])
 async def test_location_profile_search_uses_existing_presence_scope(engine, legacy):
     from nora.domain.memory_index import MemoryScope
-    from nora.infra.sql.memory_read import SqlMemoryIndex
+    from nora.infra.sql.graph_read import SqlMemoryIndex
 
     mid = await _said(engine)
     await _unit_proven(engine)
@@ -500,7 +395,7 @@ async def test_location_profile_search_uses_existing_presence_scope(engine, lega
 async def test_collective_location_search_uses_the_cited_presence_subject(engine):
     from nora.domain.memory_index import MemoryScope
     from nora.domain.profile import Said
-    from nora.infra.sql.memory_read import SqlMemoryIndex
+    from nora.infra.sql.graph_read import SqlMemoryIndex
     from tests.unit.test_character_card import trait
 
     await _unit_proven(engine)

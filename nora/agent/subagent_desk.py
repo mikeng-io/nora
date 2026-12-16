@@ -1,20 +1,6 @@
-"""The sub-agent desk: what Nora's four `subagent_*` tools call.
-
-It is the one place a job is launched, listed, read or cancelled FROM A TURN, so the room rule
-lives once. Every method takes the room's `platform` and `conversation_id` from the turn (the
-tool closure binds them; a model never names a room) and every row it returns or changes is
-checked against them: a job id from another room behaves exactly as an unknown id, so its
-existence is never revealed.
-
-It holds no worker. The backend (`nora.app.subagent_backend.SubagentBackend`) is attached after
-the tool registry is built, because the backend's closed tool list is built FROM the registry;
-until then, and under `[subagent] enabled = false`, `create` answers `unavailable`.
-
-A job's state as the model sees it is derived from two sources and never guessed: the outbox
-row (`pending` / `firing` / `done` / `failed` / `cancelled`) and, while the row is still
-`pending`, the backend's in-memory progress (rounds, last tool). A row that is `pending` whose
-backend job has already ended is `finishing`: the result is on its way to the room.
-"""
+"""Bind the room in the closure and treat other rooms' jobs as unknown to hide their existence.
+Attach the backend after registration because the registry defines its tool list. A pending row
+whose worker ended is finishing delivery."""
 
 from __future__ import annotations
 
@@ -135,10 +121,8 @@ class SubagentDesk:
         self._clock = clock
         self._documents = documents
         self._worker: SubagentWorker | None = None
-        # One job per tag turn per room: the first job a turn started, by `(tag_id, room)`. A
-        # model that calls create again in the same turn gets the first job back, never a
-        # duplicate. Only a created job is recorded, so a refused or failed first attempt
-        # leaves the next one free to start.
+        # Reuse the first job for repeated requests in the same tag and room. Only a created job is
+        # recorded, so a refused or failed first attempt leaves the next one free.
         self._turn_jobs: dict[tuple[str, str, str], str] = {}
         self._create_lock = asyncio.Lock()
 
@@ -263,10 +247,8 @@ class SubagentDesk:
     async def cancel(
         self, *, platform: str, conversation_id: str, job_id: str,
     ) -> tuple[JobView, bool] | None:
-        """End a running job of THIS room as cancelled. `(view, changed)`; `changed` is False
-        when there was nothing left to cancel (already cancelled, or already finished). None
-        for an unknown id. The row is claimed first (the poller's own compare-and-set), so a
-        job being delivered at this instant is never also cancelled."""
+        """Claim the room's job before cancelling to avoid racing delivery. Distinguish a settled
+        job from a new cancellation and return None for an unknown ID."""
         row = await self._own(platform, conversation_id, job_id)
         if row is None:
             return None
@@ -312,9 +294,7 @@ class SubagentDesk:
     def _checkpoint_text(
         self, row: ComputeJob, live: Any, ids: tuple[str, ...], titles: Sequence[str],
     ) -> str:
-        """The checkpoint and outputs as `subagent_read` shows them. A running job's come from
-        the worker's memory (fresher than the row); a finished job's from the row. Outputs are
-        the document ids and kept files code recorded, never anything the checkpoint says."""
+        """Prefer live progress while a worker runs because persisted checkpoints can lag."""
         stored, kept = read_row(row.checkpoint, row.checkpoint_at)
         checkpoint = getattr(live, "checkpoint", None) or stored
         kept = tuple(getattr(live, "kept_files", ())) or kept
@@ -331,8 +311,7 @@ class SubagentDesk:
     async def _titles(
         self, row: ComputeJob, ids: tuple[str, ...], person_id: str | None,
     ) -> tuple[tuple[str, str], ...]:
-        """`(id, title)` for each document `person_id` may read. One they may not read, or whose
-        read fails, is left out whole: no id, no title."""
+        """Omit both ID and title when document access cannot be confirmed."""
         documents = self._documents
         if documents is None or person_id is None or not ids:
             return ()

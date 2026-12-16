@@ -1,17 +1,4 @@
-"""Managed-backend vocabulary shared by the binding store, the authority
-backend and the services that coordinate them
-(`design/managed-identity-access/`).
-
-Standard library only — same rule as the rest of `nora/domain`
-(`nora/domain/__init__.py`), enforced by `tests/test_boundaries.py` and
-import-linter's "domain is framework-free" contract.
-
-What lives here is the SHAPE of results every managed component speaks in —
-the three-state result model applied to identity and authority — plus the Keto
-encoding of scopes, relations and subjects the committed OPL model
-(`deploy/ory/keto/namespaces.ts`) declares. How results are produced (SQL,
-HTTP, TOML) belongs to the adapters.
-"""
+"""Shared contracts for managed bindings, authority decisions and platform discovery."""
 
 from __future__ import annotations
 
@@ -114,14 +101,8 @@ def incomplete(detail: str = "") -> Outcome:
 
 
 class Verdict(Enum):
-    """An authority check's answer (`authorization.md` «Failure and
-    independent stores»).
-
-    `UNKNOWN_SCOPE` is the provable absence of the scope from Nora's
-    topology — kept distinct from `DENIED` so "Keto denied" and "Nora could
-    not resolve the scope" stay different outcomes, and from `UNAVAILABLE`
-    so a determinate negative is never confused with a check that could not
-    run. Both fail closed.
+    """Keep unknown scope, denied authority and unavailable checks distinct so lookup gaps
+    cannot masquerade as authorization decisions.
     """
 
     ALLOWED = "allowed"
@@ -225,10 +206,9 @@ def relation_for(direction: str, permit: str) -> str:
 
 @dataclass(frozen=True)
 class ManagedPerson:
-    """One canonical person in the managed backend — the Kratos identity is
-    correlation, not ownership evidence: bindings decide which accounts are
-    the person's (`identity.md`). `revision` is the optimistic-concurrency
-    value `identity` observed revisions compare against."""
+    """Bindings establish account ownership. Kratos correlates identities and the revision
+    detects concurrent changes.
+    """
 
     person_id: str
     lifecycle: PersonLifecycle
@@ -242,10 +222,9 @@ class ManagedPerson:
 
 @dataclass(frozen=True)
 class ManagedAccount:
-    """One platform account bound to one person, with its lifecycle. The
-    `account_id` is the store's surrogate key — the stable handle a
-    revocation or identifier listing names without re-deriving which account
-    a kind/value belongs to."""
+    """Stable account ids let revocations and identifier queries survive changes to the
+    account's identifier set.
+    """
 
     account_id: str
     person_id: str
@@ -282,11 +261,9 @@ class ManagedAccount:
 
 @dataclass(frozen=True)
 class ManagedMembership:
-    """One (person, scope) membership row with provenance: `source` records
-    which path last wrote it, and `sources` the live set of independent
-    supports (`registration`, `sync`, `delegation`) — a roster departure
-    removes only its own support, so an independently established
-    membership stands (`identity.md` «Platform discovery and membership»)."""
+    """Keep independent sources of membership because a roster departure may revoke only the
+    roster's support.
+    """
 
     person_id: str
     scope: Scope
@@ -307,10 +284,9 @@ class ManagedMembership:
 
 
 class OperationJournalState(Enum):
-    """`pending`: recorded, nothing applied yet. `incomplete`: part of the
-    effect committed — reconciliation is owed. `complete`: read-back agreed.
-    `blocked`: the operation cannot proceed — a revocation it depended on
-    failed and the affected authority is locally blocked until it clears."""
+    """Incomplete operations require reconciliation after partial effects. A failed prerequisite
+    revocation blocks dependent operations until recovery.
+    """
 
     PENDING = "pending"
     INCOMPLETE = "incomplete"
@@ -339,11 +315,9 @@ class OperationRecord:
 
 @dataclass(frozen=True)
 class AuthorityBlock:
-    """A local block on one (person, scope)'s authority, raised when a
-    revocation could not be confirmed (`authorization.md`): while the row
-    stands, checks on the pair answer `unavailable` — the stale grant must
-    not keep working — and stays until reconciliation clears it, including
-    across restarts."""
+    """Persist a block across restarts because an unconfirmed revocation could leave a stale
+    grant usable. Checks stay unavailable until reconciliation.
+    """
 
     person_id: str
     scope: Scope
@@ -402,34 +376,21 @@ class ObservedMember:
 
 @dataclass(frozen=True)
 class DiscoveryCapabilities:
-    """What one platform's collection discovery can honestly supply —
-    declared per adapter, never assumed equal across platforms.
-
-    `roster`: the platform can enumerate a collection's member set.
-    `member_events`: membership deltas stream as observations.
-    `sender_typing`: an observed sender's value can be typed to matchable
-    identifiers. `room_audience`: a collection IS one room's audience —
-    False wherever the only roster is a superset (a guild's members are
-    never a channel's audience), so an `audience="room"` rule refuses to
-    build rather than silently over-grant.
+    """Declare discovery capabilities per adapter because roster enumeration, member events and
+    sender typing vary by platform.
     """
 
     roster: bool
     member_events: bool
     sender_typing: bool
+    # False where the only roster is a superset, so an audience="room" rule refuses to build.
     room_audience: bool
 
 
 @dataclass(frozen=True)
 class ObservedRows:
-    """The producer read seam's raw answer: the member rows AND when the
-    upstream read actually finished, on the producer's own clock —
-    `observed_ms=None` when the transport cannot establish it, because an
-    unavailable timestamp is never guessed. Whoever performs the read
-    supplies the stamp: a direct REST/RPC answer's own completion, or a
-    bridge envelope's `observed_ms`. A cached or delayed answer keeps its
-    real observation time instead of wearing the consumer's delivery
-    time, and an undated one stays undated.
+    """Stamp observations at the upstream read because transport arrival can be delayed. Leave
+    the instant unknown if the producer cannot establish it.
     """
 
     rows: tuple[dict[str, Any], ...] = ()
@@ -441,20 +402,14 @@ class ObservedRows:
 
 @dataclass(frozen=True)
 class CollectionSnapshot:
-    """One roster read's answer — the fail-closed rule `Roster` carries,
-    kept for the management path: `available` distinguishes "the source
-    could not answer" from "the collection is empty", and only a complete,
-    available snapshot may establish departures. `complete` is the source's
-    own completeness claim (a paginated read that finished is complete; a
-    capability returning a subset is not). `observed_ms` stamps when the
-    upstream read happened — freshness a caller compares without inventing
-    a clock of its own. `0` means the transport could not establish it:
-    undated evidence, never a claim of the epoch.
+    """Only complete, available snapshots prove departures. A failed or partial roster cannot
+    establish an empty collection.
     """
 
     available: bool
     members: tuple[ObservedMember, ...] = ()
     complete: bool = False
+    # Zero means undated evidence. It makes no claim about the Unix epoch.
     observed_ms: int = 0
     detail: str = ""
 
@@ -476,13 +431,9 @@ _DEFAULT_OBSERVATION_MAX_AGE_MS = 300_000
 
 @dataclass(frozen=True)
 class ObservationFreshness:
-    """The ONE producer-time admission policy every roster path shares —
-    a read may only act on the instant the producer stamped itself:
-    `observed_ms` must be a real positive instant, never absent and never
-    further into the future than bridge↔app clock disagreement allows.
-    A COMPLETE roster — the only shape that can establish absence — must
-    additionally sit within one sync interval of now (`departure`).
-    `wall_clock` is the constructor clock seam tests pin."""
+    """Require a positive producer timestamp within future clock skew. Departures additionally
+    require a complete roster no older than one sync interval.
+    """
 
     max_age_ms: int = _DEFAULT_OBSERVATION_MAX_AGE_MS
     future_skew_ms: int = _OBSERVATION_FUTURE_SKEW_MS
@@ -506,11 +457,9 @@ class ObservationFreshness:
 
 @dataclass(frozen=True)
 class SourceObservation:
-    """The newest roster observation a (service, collection, scope)
-    accepted — the durable ordering mark each sync re-validates against.
-    `effect` is the journaled effect digest: an exact replay carries the
-    same instant AND the same effect; a same-instant DIFFERENT effect is
-    conflicting evidence that can never replace the accepted one."""
+    """Order observations by producer time within each service, collection and scope. Equal
+    timestamps permit identical replay only because conflicting effects cannot be ordered.
+    """
 
     service: str
     collection: str

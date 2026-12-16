@@ -36,7 +36,7 @@ from tests.fakes import FixedModelSource, SinkSender
 
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
 TARGET = ConversationTarget("signal", "g1", "group")
-BUDGETS = {"now": 4}
+BUDGETS = {"clock_read": 4}
 # Five turns of rope, so nothing here is bounded by R-8: the loop stops
 # because the MODEL stops, which is what keeps the call counts below a
 # property of this probe rather than of the budget. It also keeps the
@@ -46,7 +46,7 @@ BUDGETS = {"now": 4}
 LIMITS = {"turns": 5, "output_tokens": 12_000, "total_tokens": 64_000}
 
 
-async def _now() -> str:
+async def _clock_read() -> str:
     """The current time.
 
     Returns: a fixed string.
@@ -55,16 +55,9 @@ async def _now() -> str:
 
 
 class _ScriptedModel(Model):
-    """Calls `now` on every pass, optionally emitting its reasoning first.
-
-    `reasons=True` is what a model at `reasoning_effort != "none"` does, and
-    what the OmniRoute transport then cannot carry into the SECOND request:
-    the loop appends this whole message — reasoning block included — to
-    `agent.messages`, and the next completion is formed from it.
-
-    `reasons=False` is the same loop at `reasoning_effort = "none"`. It is the
-    control, and it is the population the tag path runs in.
-    """
+    """Calls `clock_read` on every pass, optionally emitting reasoning first. `reasons=True` is a
+    model at `reasoning_effort != "none"`, whose reasoning the OmniRoute transport cannot carry
+    into the SECOND request; `reasons=False` is the control, the population the tag path runs in."""
 
     def __init__(self, *, reasons: bool, tool_passes: int = 2) -> None:
         self._reasons = reasons
@@ -101,7 +94,7 @@ class _ScriptedModel(Model):
             yield {"contentBlockStop": {}}
         if self.calls <= self._tool_passes:
             yield {"contentBlockStart": {"start": {"toolUse": {
-                "name": "now", "toolUseId": f"t{self.calls}"}}}}
+                "name": "clock_read", "toolUseId": f"t{self.calls}"}}}}
             yield {"contentBlockDelta": {"delta": {"toolUse": {"input": "{}"}}}}
             yield {"contentBlockStop": {}}
             yield {"messageStop": {"stopReason": "tool_use"}}
@@ -130,7 +123,7 @@ def _ctx() -> TagContext:
         raw={},
     )
     return TagContext(
-        tag_id="tag-1", message=msg, tagger=None, transcript=(), peer_card=(),
+        tag_id="tag-1", message=msg, tagger=None, transcript=(),
         started_at=0.0,
     )
 
@@ -169,13 +162,9 @@ async def _drive(
         canary="C", tag_id="tag-1", nora_sender_id="nora", message_cap=1,
         audience="tag", metrics=metrics,
     )
-    tool = adapt(ToolSpec(name="now", description="", schema={}, call=_now,
-                          budget=budgets["now"]))
-    # THROUGH `invoke.run`, not straight into `LiveAgentRunner`. The stage is
-    # what owns the `await watch.flush()` on the tag and participation paths,
-    # so driving the runner directly would leave the one line that turns a
-    # counted turn into a STORED one untested — and the row is the half a
-    # Prometheus counter cannot give.
+    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
+                          budget=budgets["clock_read"]))
+    # The invocation stage flushes the watch and makes the counter durable.
     await invoke.run(
         runner=LiveAgentRunner(models=FixedModelSource(model), retry=RETRY),
         doctrine=_doctrine(), tools=[tool], pre_fill=[],
@@ -273,21 +262,13 @@ async def test_the_provenance_on_the_row_is_read_off_the_model_not_from_config()
 
 
 async def test_a_cancelled_model_call_is_not_an_opportunity():
-    """The pass `ReplyGuard` refuses is never formatted, so it strips nothing.
-
-    `now` is declared TERMINAL here, so the guard cancels the second pass —
-    and at that moment `agent.messages` holds exactly the reasoning-carrying
-    assistant message a naive watch would count. A request that is never sent
-    has no reasoning to lose. This is what holds the watch's registration
-    AFTER the guard in `factory.create_agent`: reorder them and the cancelled
-    pass is counted, inflating both halves of the ratio on most tag turns.
-    """
-    # `now` terminal at a budget of ONE, so the turn is over the moment it
-    # has run — the same declaration `tests/test_guards_terminal.py` uses
-    # for its own cancellation probe. DEC-42 ends a turn when no terminal
-    # verb can be called AGAIN, so a budget of 4 would not cancel anything.
+    """The pass `ReplyGuard` refuses is never formatted, so it strips nothing: `clock_read` is
+    TERMINAL, so the guard cancels pass two though `agent.messages` holds the reasoning. The
+    watch registers AFTER the guard in `factory.create_agent`; reorder and it counts that pass."""
+    # `clock_read` terminal at a budget of ONE, so the turn is over the moment it has run. A turn
+    # ends when no terminal verb can be called AGAIN, so a budget of 4 would not cancel anything.
     model, _, store, metrics = await _drive(
-        reasons=True, terminal={"now"}, budgets={"now": 1},
+        reasons=True, terminal={"clock_read"}, budgets={"clock_read": 1},
     )
     assert model.calls == 1, "the guard did not cancel; this control proves nothing"
     assert store.rows == [], (
@@ -372,8 +353,8 @@ async def test_the_budget_exhaustion_draft_is_counted_into_the_same_row():
         canary="C", tag_id="tag-1", nora_sender_id="nora", message_cap=1,
         audience="tag", metrics=metrics,
     )
-    tool = adapt(ToolSpec(name="now", description="", schema={}, call=_now,
-                          budget=BUDGETS["now"]))
+    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
+                          budget=BUDGETS["clock_read"]))
     await invoke.run(
         runner=LiveAgentRunner(models=FixedModelSource(model), retry=RETRY),
         doctrine=_doctrine(), tools=[tool], pre_fill=[],
@@ -410,8 +391,8 @@ def _handle(*, audience: str, store: Any):
     return deliver.build(
         store=_Store(), adapter=SinkSender(), target=TARGET, doctrine=_doctrine(),
         canary="C", tag_id="tag-1", nora_sender_id="nora",
-        conversation_id="g1", budgets={"send_reply": 1},
-        terminal={"send_reply"}, metrics=Metrics(), audience=audience,
+        conversation_id="g1", budgets={"message_send": 1},
+        terminal={"message_send"}, metrics=Metrics(), audience=audience,
         composer=None, reasoning_strip_store=store,
     )
 
@@ -429,20 +410,13 @@ def test_every_audience_deliver_build_can_be_given_reaches_the_row():
         assert handle.reasoning_watch._path == audience
 
 
-def test_the_participation_occasion_labels_its_rows_participation():
-    """`path` is `audience`, not a literal.
-
-    The two senders already declare which loop they are, and the label is
-    required with no default there for the reason a second spelling of the same
-    fact would undo — a row labelled `tag` from the participation occasion
-    cannot be read beside `nora_silent_failures_total{audience="participation"}`,
-    and "which path" is one of the questions the row answers.
-    """
+def test_the_proactive_occasion_labels_its_rows_proactive():
+    """Reasoning records must distinguish proactive turns from tags."""
     tag = _handle(audience="tag", store=None)
-    participation = _handle(audience="participation", store=None)
+    proactive = _handle(audience="proactive", store=None)
     assert tag.reasoning_watch._path == "tag"
-    assert participation.reasoning_watch._path == "participation", (
-        "the participation occasion's rows are labelled `tag` — the path column "
+    assert proactive.reasoning_watch._path == "proactive", (
+        "the proactive occasion's rows are labelled `tag` — the path column "
         "no longer distinguishes the two loops"
     )
 

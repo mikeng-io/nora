@@ -1,5 +1,5 @@
 """`FakePlatformAdapter` — a platform-neutral adapter for the liveness path
-(design/platform-bridges/platform-liveness.md), on the shared `DegradeLatch`
+(docs/design/platform/README.md), on the shared `DegradeLatch`
 like every real adapter."""
 
 from __future__ import annotations
@@ -25,18 +25,9 @@ HANG = object()
 
 
 class FakePlatformAdapter(DegradeLatch):
-    """A platform-neutral `PlatformAdapter` for the liveness path
-    (design/platform-bridges/platform-liveness.md): any `platform` name —
-    the stand-in for a platform the table does not have yet (`telegram`) —
-    on the shared `DegradeLatch`, like every real adapter.
-
-    `identities` scripts `resolve_identity`, one answer per call: a
-    `PlatformIdentity` is returned, an exception raised, `HANG` never
-    returns; the LAST answer repeats. Every upstream effect is counted —
-    `resolve_calls`, `listen_calls`, `sent`, `reactions`, `health_calls` —
-    so a test can prove a degraded adapter made none: the latch answers
-    `send`/`react`/`health` before this class's own code runs.
-    """
+    """Script identity responses on the shared latch. Repeat the last answer and let HANG wait
+    forever. Count upstream effects to prove the latch handles degraded calls before they reach
+    the adapter."""
 
     def __init__(self, platform: str = "telegram", *,
                  identities: Sequence[object] = ()) -> None:

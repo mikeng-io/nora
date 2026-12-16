@@ -1,11 +1,5 @@
-"""Minimal typed HTTP clients for the pinned self-hosted Ory services
-(`design/managed-identity-access/identity.md`, `authorization.md`).
-
-Public surface: `KetoClient`, `KratosClient`, `OryTransportError` and the
-`HttpStatus`/`HttpResult` transport vocabulary. No generated SDK: the clients
-name exactly the endpoints the managed backend uses and map every transport
-shape — 2xx, absent, denied verdict, conflict, redirect, malformed body,
-timeout, outage — onto typed results the services branch on.
+"""Map Ory responses into typed verdicts so callers can distinguish denials and conflicts from
+transport or decoding failures.
 """
 
 from nora.infra.ory.http import HttpResult, HttpStatus, OryTransportError, request

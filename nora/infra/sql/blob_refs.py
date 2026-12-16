@@ -1,19 +1,5 @@
-"""Which content addresses a row still names: what a blob deletion asks first.
-
-A blob is keyed by the hash of its bytes, so the same bytes are one blob
-however many rows name them: a story frame a member also sent to a room, an
-image the computer audit recorded, a post that repeats a frame. Bytes may go
-only when nothing names them but the rows the caller is letting go.
-
-`BLOB_KEY_COLUMNS` is every column that names a key, and `held_elsewhere`
-reads each of them. `tests/infra/test_blob_refs.py` fails on a schema column
-that looks like a key, or is JSON (which can hold a key under any name), and
-is in neither it nor `NOT_BLOB_KEYS`, so a new store that names blobs is read
-here, or says why not.
-
-A `media_objects` row is the bytes' own index entry, not a reference, unless
-another source wrote it first: one row per address, first source wins, so a
-row a room, a tool or a generation wrote says that path holds the bytes too.
+"""Check all owners before deleting bytes because distinct messages, stories and audit rows can
+share one content hash.
 """
 
 from __future__ import annotations
@@ -67,6 +53,14 @@ _TRACE = "a log of what a turn or session was shown; nothing reads bytes through
 #: Columns that look like a key, or are JSON that could hold one under
 #: another name, and name no blob that must stay, and why.
 NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
+    ("graph_media_revocation", "sha256"): "denial digest records revocation without holding bytes",
+    ("graph_replay_receipt", "inputs"): "graph identifiers and content digests",
+    ("graph_replay_ready_state", "unavailable_inputs"): "counts of unprovable inputs by source",
+    ("graph_stimulus_claim", "graph_id"): "stimulus graph reference",
+    ("nora_pass_output", "authority_intention"): "graph reference authorizing the output",
+    ("debrief_obligation", "proposal_ids"): "graph identifiers of attempted operations",
+    ("nora_act_outcome", "result"): "copies of executor evidence; the source retains bytes",
+    ("nora_pass_output", "content"): "authored text values, without media custody",
     ("managed_link_request", "snapshot"): "typed account/consent state and nonce digests, no media",
     ("managed_link_decision", "evidence"): "account proof and nonce hash; no media",
     ("managed_operation", "snapshot"): "identity/scope/policy effects, never blob addresses",
@@ -86,7 +80,33 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ),
     ("comprehend_result", "payload"): _TRACE,
     ("comprehend_web_page", "tool_call"): "web_fetch URL arguments and call id; no blob custody",
-    ("entity", "attributes"): "semantic attributes; evidence source stores own blob custody",
+    ("legacy_entity", "attributes"): "semantic attributes; evidence source stores own blob custody",
+    ("claim", "content"): (
+        "claim slots and citation refs; evidence source rows own blob custody"
+    ),
+    ("claim", "lineage"): _LINEAGE,
+    ("edge", "lineage"): _LINEAGE,
+    ("entity", "lineage"): _LINEAGE,
+    ("watch_result", "lineage"): _LINEAGE,
+    ("presence_event", "lineage"): _LINEAGE,
+    ("claim_support", "lineage"): _LINEAGE,
+    ("lesson_tally", "lineage"): _LINEAGE,
+    ("intention_verdict", "lineage"): _LINEAGE,
+    ("dispute", "lineage"): _LINEAGE,
+    ("forget_request", "lineage"): _LINEAGE,
+    ("media_item", "lineage"): _LINEAGE,
+    ("media_item", "sha256"): (
+        "derived from its message's media_json, which is read; deleted with that message, "
+        "it never holds bytes the message's own reference has let go"
+    ),
+    ("forget_request", "blocked"): "graph ids and names of referencing tables",
+    ("room_roster", "members"): "platform member ids of one room, never blob custody",
+    ("room_roster", "member_names"): "the names a room's members are listed under, never blobs",
+    ("intention", "done_when"): "condition form and operands, never blob custody",
+    ("intention", "drop_when"): "condition form and operands, never blob custody",
+    ("intention", "holds_while"): "condition form and operands, never blob custody",
+    ("intention", "lineage"): _LINEAGE,
+    ("intention", "trigger"): "one delivery condition form, never blob custody",
     ("extraction", "snapshot"): "frozen source text; message rows own blob custody",
     ("extraction_claim", "content"): "statement slots and source ids, never blob custody",
     ("extraction_attempt", "dropped_claims"): "reason/count JSON only, never claim text",
@@ -99,6 +119,9 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("document_revision", "sha256"): "the hash of the revision's own text",
     ("document_revision", "spec"): "a document's layout; its pictures are `media`",
     ("video_readings", "sha256"): "a reading cached by the bytes it read; it needs no bytes",
+    ("graph_search", "text"): "lexical text only; the source tables own blob custody",
+    ("graph_search", "lineage"): _LINEAGE,
+    ("graph_exchange", "lineage"): _LINEAGE,
     ("memory_node", "sha256"): "the index, derived from the rows above and rebuilt from them",
     ("memory_node", "lineage"): _LINEAGE,
     ("blob_tombstone", "sha256"): "bytes already deleted",
@@ -127,7 +150,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
         "the observation's own complete/covered/gaps/reason claim, "
         "never blob custody"
     ),
-    ("platform_object_state", "state"): (
+    ("platform_object_state", "source_state"): (
         "the fold's head over the same payloads — votes, fields, member "
         "and pin sets, artifact refs and their source metadata; the same "
         "custody labels, never a blob address"
@@ -143,7 +166,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
         "is re-derived content-addressed at ingest, so no blob obligation "
         "rides here"
     ),
-    ("bridge_event", "admission"): "the engage verdict (engage/reason/relevance_gate)",
+    ("bridge_event", "admission"): "the engage verdict (engage/reason/ambient)",
     ("bridge_work", "payload"): (
         "queued obligation arguments; the ingest kind carries the same "
         "envelope snapshot — custody keys and a provenance content hash, "
@@ -169,12 +192,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("cognition_wake", "detail"): "why a wake fired or was braked",
     ("compute_jobs", "result_document_ids"): "documents a job wrote, by id",
     ("compute_jobs", "checkpoint"): "the compute backend's own resume state",
-    # 0147_computer_tasks: the scope-FIFO task ledger and its tab bindings.
-    # `payload` is the typed work (op, command, refs) and `result` the typed
-    # outcome plus provenance — a capture's workspace `path` and file digest,
-    # a landing `url`, an `exit_code`; execution bytes live on the scope VM
-    # and in the `computer_events.output_ref`/`computer_exports` custody
-    # trail, never in these rows.
+    # Task and tab rows point to VM state. Audit outputs and exports own retained bytes.
     ("computer_tasks", "payload"): "typed work ops and refs; never byte custody",
     ("computer_tasks", "origin"): (
         "delivery provenance (room, person, turn, session, operation ids); "
@@ -207,7 +225,11 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
         (table, "lineage"): _LINEAGE
         for table in (
             "culture_revision", "event_revision", "events", "note", "note_revision",
-            "notebook_entry_revision",
+            "notebook_entry_revision", "fetched_pages", "message_delete", "message_edit",
+            "message_reaction", "messages", "platform_object_state", "platform_observation",
+            "presence_places", "social_item", "social_item_count",
+            "social_item_state", "social_poll", "source_health",
+            "computer_events", "nora_act", "nora_act_outcome", "nora_pass_output", "tool_call_log",
             "presence_corridors", "presence_derived_places", "presence_occupancy",
             "presence_place_rhythm", "presence_stays", "presence_trips",
             "rollup_colocation", "rollup_daybook", "rollup_outing", "rollup_response",
@@ -215,6 +237,15 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
             "standing_decision", "standing_decision_revision",
             "standing_commitment", "standing_commitment_revision",
             "standing_thread", "standing_thread_revision",
+        )
+    },
+    **{
+        (table, "build_lineage"): _LINEAGE
+        for table in (
+            "presence_corridors", "presence_derived_places", "presence_occupancy",
+            "presence_place_rhythm", "presence_stays", "presence_trips",
+            "rollup_colocation", "rollup_daybook", "rollup_outing", "rollup_response",
+            "rollup_tie",
         )
     },
 }
@@ -240,16 +271,13 @@ async def held_elsewhere(
     def text(column: sa.ColumnElement[object]) -> sa.ColumnElement[str]:
         return sa.cast(column, sa.Text)
 
-    # ponytail: `media_json`, `media_ref` and the audit's JSON are matched as
-    # text, a scan per key; the deletion pass asks for a few keys a day. An
-    # index of keys if that grows.
-    # A story frame whose bytes were deleted after it was recorded no longer
-    # holds them: bytes stored again since belong to the rows written since.
+    # ponytail: JSON is matched as text, a scan per key; deletion asks for a few keys a day. An
+    # index of keys if that grows. A tombstoned story cannot claim bytes stored again since.
     deleted_since = sa.exists().where(
         BLOB_TOMBSTONE.c.sha256 == k, BLOB_TOMBSTONE.c.deleted_at > i.c.recorded_at,
     )
     others = sa.exists().where(
-        i.c.media_ref.contains(k), ~sa.and_(i.c.kind == "story_frame", deleted_since),
+        i.c.media_ref.contains(k), ~sa.and_(i.c.source_kind == "story_frame", deleted_since),
     )
     gone = list(letting_go)
     if gone:

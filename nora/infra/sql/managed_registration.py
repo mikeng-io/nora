@@ -1,6 +1,6 @@
 """The `SqlBindingStore.register` transaction's named steps — person,
 identifier ownership, re-binding and the account row, all run inside the
-caller's one `engine.begin()` (`design/managed-identity-access/`).
+caller's one `engine.begin()` (`docs/design/people/README.md`).
 """
 
 from __future__ import annotations
@@ -202,15 +202,9 @@ async def _bind_account(
 async def bind_identifiers(
     engine: AsyncEngine, *, account_id: str, identifiers: frozenset[Identifier]
 ) -> Outcome:
-    """Enrich ONE bound account with more of its own matchable
-    identifiers, atomically — the grouped-observation write.
-
-    One owner, ever: an identifier row naming a DIFFERENT account is an
-    `IdentifierConflictError`, bound owner or revoked — a revoked
-    binding keeps its ownership reserved; nothing here re-points it.
-    An identifier the account already holds is a no-op, and a
-    concurrent claim surfaces through the identifier primary key as the
-    same conflict."""
+    """Add identifiers to one bound account only. Repeating an existing binding is harmless and
+    competing ownership fails at the unique key.
+    """
     wanted = frozenset(identifiers)
     if not wanted:
         return complete()

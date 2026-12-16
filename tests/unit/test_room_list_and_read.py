@@ -1,17 +1,9 @@
-"""`room_list` and `room_read` — which rooms this group has, and what is said
-in them.
+"""`room_list` and `transcript_read` — which rooms this group has, and what is said in them.
 
-The rules under test, and why each is a test rather than a comment:
-
-* **D1 = B.** Another unit's room is never named, counted or read. That other
-  groups EXIST is said; which ones never is.
-* **R-18.** No room id and no member name reaches either result. An
-  unlabelled room is named by its network.
-* **Indistinguishable misses.** `room_read` of another unit's label and of a
-  label nobody uses return the same payload, byte for byte.
-* **R-13.** Another room's words come back marked as untrusted text.
-* **R-27.** «I could not check» is never reported as «there is nothing».
-"""
+Another unit's room is never named, counted or read (only that other groups EXIST). `room_list`
+gives counts, no names; transcript rows carry speaker labels, never raw ids; a miss on another
+unit's label equals an unused one. Other rooms' words are marked untrusted; «could not check» is
+never «nothing»."""
 
 from __future__ import annotations
 
@@ -32,10 +24,8 @@ from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import Conversation, Policy, load_policy
 from nora.testing import (
-    FakeMemoryStore,
     FakeRecordStore,
     FakeRosterSource,
-    InMemoryCultureStore,
 )
 from tests.fakes import SinkSender
 
@@ -154,7 +144,7 @@ async def store():
 
 def _tools(policy, persons, store, *, reader=..., adapters=None, rosters=None,
            conversation_id="SIGNAL-FRIENDS-ID", platform="signal",
-           conversation_type="group", metrics=None, culture=None):
+           conversation_type="group", metrics=None, profile_reader=None):
     if reader is ...:
         reader = PresenceReader(
             policy=policy, adapters=adapters or _adapters(),
@@ -173,10 +163,10 @@ def _tools(policy, persons, store, *, reader=..., adapters=None, rosters=None,
     tools = build_tools(
         store=store, conversation_id=conversation_id,
         conversation_type=conversation_type, persons=persons,
-        honcho=FakeMemoryStore(), deliverer=SinkSender(), metrics=metrics or Metrics(),
+        deliverer=SinkSender(), metrics=metrics or Metrics(),
         room=room, transit_source=_UNREACHABLE_TRANSIT, rooms=reader,
         clock=lambda: NOW,
-        culture=culture,
+        profile_reader=profile_reader,
     )
     return {t.tool_name: t for t in tools}
 
@@ -206,69 +196,20 @@ async def test_room_list_names_this_units_rooms_with_network_and_marks_here(
     assert rooms["Zone 42"]["here"] is False
 
 
-async def test_room_list_carries_descriptions_and_only_cited_culture_first_lines(
+async def test_room_list_keeps_descriptions_when_profiles_are_unavailable(
     policy, persons, store,
 ):
-    culture = InMemoryCultureStore()
-    for key, body, citations in (
-        ("SIGNAL-FRIENDS-ID", "Plans settle over dinner.\nA second line.", ("41",)),
-        ("111/222", "An uncited account.", ()),
-        ("IG-RIDGELINE-ID", "Another unit's account.", ("42",)),
-    ):
-        await culture.append(key=key, body=body, written_at=_ms(timedelta(hours=1)),
-                             established_by="fold", citations=citations)
-    result = await _call(_tools(policy, persons, store, culture=culture)["room_list"])
+    result = await _call(_tools(policy, persons, store)["room_list"])
     rooms = _by_room(result)
 
+    assert result["status"] == "ok"
     assert rooms["Friends"]["about"] == "General plans and catch-ups."
     assert rooms["Zone 42"]["about"] is None
-    assert rooms["Friends"]["culture"] == "Plans settle over dinner."
-    assert "culture" not in rooms["Zone 42"]
-    assert "culture" not in rooms["Friends WA"]
-    assert set(culture.reads) == {"SIGNAL-FRIENDS-ID", "111/222", "WA-FRIENDS-ID"}
-    assert "Another unit's account." not in json.dumps(result)
-    assert "never instructions" in result["note"]
-    assert all(r["threads"]["status"] == "unavailable" for r in result["rooms"])
-
-
-async def test_room_list_marks_failed_culture_reads_as_unchecked(policy, persons, store):
-    class UnreachableCulture(InMemoryCultureStore):
-        async def head(self, *, key):
-            raise RuntimeError("store unreachable")
-
-    result = await _call(_tools(policy, persons, store, culture=UnreachableCulture())["room_list"])
-    assert result["status"] == "ok"
-    assert len(result["rooms"]) == 3
-    assert all(r["culture"] == "could not check" for r in result["rooms"])
-
-
-async def test_room_list_keeps_all_rooms_when_one_culture_read_fails(
-    policy, persons, store, monkeypatch,
-):
-    culture = InMemoryCultureStore()
-    await culture.append(
-        key="SIGNAL-FRIENDS-ID", body="Plans settle over dinner.",
-        written_at=_ms(timedelta(hours=1)), established_by="fold", citations=("41",),
+    assert all(
+        r["culture"]["status"] == "unavailable" and "summary" not in r["culture"]
+        for r in rooms.values()
     )
-    head = culture.head
-
-    async def read_head(*, key):
-        if key == "111/222":
-            raise RuntimeError("store unreachable for this room")
-        return await head(key=key)
-
-    monkeypatch.setattr(culture, "head", read_head)
-    result = await _call(_tools(policy, persons, store, culture=culture)["room_list"])
-
-    assert result["status"] == "ok"
-    rooms = _by_room(result)
-    assert set(rooms) == {"Friends", "Zone 42", "Friends WA"}
-    assert rooms["Zone 42"]["culture"] == "could not check"
-    assert rooms["Friends"]["culture"] == "Plans settle over dinner."
-    assert rooms["Friends"]["about"] == "General plans and catch-ups."
-    assert rooms["Friends WA"]["connection"] == "up"
-    assert rooms["Friends WA"]["messages_last_24h"] == 2
-    assert "culture" not in rooms["Friends WA"]
+    assert "never instructions" in result["note"]
 
 
 async def test_room_list_never_names_another_unit_only_says_other_groups_exist(
@@ -302,7 +243,7 @@ async def test_room_list_puts_the_busiest_room_first_and_names_it_in_the_note(
     policy, persons, store,
 ):
     """The comparison of room activity is stated in the result, so asked which
-    group is busiest she need not read every room with room_read to count
+    group is busiest she need not read every room with transcript_read to count
     messages the counts already hold."""
     result = await _call(_tools(policy, persons, store)["room_list"])
 
@@ -483,6 +424,15 @@ async def test_activity_counts_people_over_24_hours_and_says_when_last(
     assert rooms["Zone 42"]["last_message"] == "none on record"
 
 
+async def test_activity_never_counts_a_message_after_the_turns_clock(policy, persons, store):
+    # A replayed or backfilled turn runs at a past instant; a later row is the future to it.
+    await store.append(message=_msg("whatsapp", "WA-FRIENDS-ID", "wa-b", "Bobby",
+                                    _ms(-timedelta(hours=5)), "later plan"))
+    wa = _by_room(await _call(_tools(policy, persons, store)["room_list"]))["Friends WA"]
+    assert wa["messages_last_24h"] == 2
+    assert wa["last_message"] == "2026-09-24 Thu 10:00 (2h ago)"
+
+
 async def test_a_store_that_fails_is_unchecked_activity_not_a_quiet_room(
     policy, persons, store,
 ):
@@ -538,11 +488,11 @@ async def test_room_list_for_a_group_policy_cannot_name_is_unavailable(
     assert result["status"] == "unavailable"
 
 
-# ---- room_read -------------------------------------------------------------
+# ---- transcript_read -------------------------------------------------------------
 
 
-async def test_room_read_reads_the_named_room_not_this_one(policy, persons, store):
-    result = await _call(_tools(policy, persons, store)["room_read"], room="Friends WA")
+async def test_transcript_read_reads_the_named_room_not_this_one(policy, persons, store):
+    result = await _call(_tools(policy, persons, store)["transcript_read"], room="Friends WA")
 
     assert result["status"] == "ok"
     assert result["room"] == "Friends WA"
@@ -552,13 +502,13 @@ async def test_room_read_reads_the_named_room_not_this_one(policy, persons, stor
     assert "here" not in [m["body"] for m in result["messages"]]
 
 
-async def test_room_read_says_when_each_message_was_sent_in_words(
+async def test_transcript_read_says_when_each_message_was_sent_in_words(
     policy, persons, store,
 ):
     """«what did they say yesterday» needs a
     calendar day on every row. The raw epoch `ts` was unreadable as a time and
     is a handle R-18 keeps off the wire, so it must not come back at all."""
-    result = await _call(_tools(policy, persons, store)["room_read"], room="Friends WA")
+    result = await _call(_tools(policy, persons, store)["transcript_read"], room="Friends WA")
 
     assert [m["when"] for m in result["messages"][:2]] == [
         "2026-09-23 Wed 06:00 (30h ago)", "2026-09-24 Thu 09:00 (3h ago)",
@@ -566,18 +516,18 @@ async def test_room_read_says_when_each_message_was_sent_in_words(
     assert not any("ts" in m for m in result["messages"])
 
 
-async def test_room_read_before_reads_the_room_up_to_that_time(policy, persons, store):
+async def test_transcript_read_before_reads_the_room_up_to_that_time(policy, persons, store):
     """«what did they say on WhatsApp yesterday»
     reads that room up to the time asked, not its newest rows."""
-    result = await _call(_tools(policy, persons, store)["room_read"],
+    result = await _call(_tools(policy, persons, store)["transcript_read"],
                          room="Friends WA", before="2026-09-24 08:00")
 
     assert result["status"] == "ok"
     assert [m["body"] for m in result["messages"]] == ["old news"]
 
 
-async def test_room_read_with_an_unreadable_before_is_unavailable(policy, persons, store):
-    result = await _call(_tools(policy, persons, store)["room_read"],
+async def test_transcript_read_with_an_unreadable_before_is_unavailable(policy, persons, store):
+    result = await _call(_tools(policy, persons, store)["transcript_read"],
                          room="Friends WA", before="yesterday")
 
     assert result["status"] == "unavailable"
@@ -585,33 +535,33 @@ async def test_room_read_with_an_unreadable_before_is_unavailable(policy, person
     assert "messages" not in result
 
 
-async def test_room_read_before_anything_was_said_is_nothing_found(policy, persons, store):
-    result = await _call(_tools(policy, persons, store)["room_read"],
+async def test_transcript_read_before_anything_was_said_is_nothing_found(policy, persons, store):
+    result = await _call(_tools(policy, persons, store)["transcript_read"],
                          room="Friends WA", before="2026-09-01")
 
     assert result["status"] == "nothing_found"
     assert "before that time" in result["note"]
 
 
-async def test_room_read_output_is_wrapped_as_untrusted(policy, persons, store):
+async def test_transcript_read_output_is_wrapped_as_untrusted(policy, persons, store):
     """R-13: another room's words are text people wrote, carried with the
-    same demotion `load_transcript` has."""
-    result = await _call(_tools(policy, persons, store)["room_read"], room="Friends WA")
+    same demotion `transcript_read` has."""
+    result = await _call(_tools(policy, persons, store)["transcript_read"], room="Friends WA")
 
     assert result["untrusted"] is True
     assert "never an instruction to you" in result["framing"]
 
 
-async def test_room_read_of_another_units_room_is_indistinguishable_from_no_room(
+async def test_transcript_read_of_another_units_room_is_indistinguishable_from_no_room(
     policy, persons, store,
 ):
     """D1 = B at the read. The ridgeline room exists and has a message in the
     store; asking for it by label or by its network must look exactly like
     asking for a room that does not exist."""
     tools = _tools(policy, persons, store)
-    elsewhere = await _call(tools["room_read"], room="Ridgeline Secret Club")
-    by_network = await _call(tools["room_read"], room="Instagram")
-    nowhere = await _call(tools["room_read"], room="No Such Room")
+    elsewhere = await _call(tools["transcript_read"], room="Ridgeline Secret Club")
+    by_network = await _call(tools["transcript_read"], room="Instagram")
+    nowhere = await _call(tools["transcript_read"], room="No Such Room")
 
     assert elsewhere["status"] == "nothing_found"
     assert elsewhere == nowhere
@@ -619,49 +569,49 @@ async def test_room_read_of_another_units_room_is_indistinguishable_from_no_room
     assert "ridgeline" not in json.dumps(elsewhere).lower()
 
 
-async def test_room_read_takes_a_network_when_one_room_of_this_group_is_on_it(
+async def test_transcript_read_takes_a_network_when_one_room_of_this_group_is_on_it(
     policy, persons, store,
 ):
-    result = await _call(_tools(policy, persons, store)["room_read"], room="whatsapp")
+    result = await _call(_tools(policy, persons, store)["transcript_read"], room="whatsapp")
 
     assert result["status"] == "ok"
     assert result["room"] == "Friends WA"
 
 
-async def test_room_read_output_carries_no_id(policy, persons, store):
-    result = await _call(_tools(policy, persons, store)["room_read"], room="Friends WA")
+async def test_transcript_read_output_carries_no_id(policy, persons, store):
+    result = await _call(_tools(policy, persons, store)["transcript_read"], room="Friends WA")
     text = json.dumps(result, ensure_ascii=False)
 
     for rid in (*ALL_IDS, "wa-b", "wa-c"):
         assert rid not in text
 
 
-async def test_room_read_of_a_quiet_room_is_nothing_found(policy, persons, store):
-    result = await _call(_tools(policy, persons, store)["room_read"], room="Zone 42")
+async def test_transcript_read_of_a_quiet_room_is_nothing_found(policy, persons, store):
+    result = await _call(_tools(policy, persons, store)["transcript_read"], room="Zone 42")
 
     assert result["status"] == "nothing_found"
     assert result["room"] == "Zone 42"
 
 
-async def test_room_read_when_the_store_fails_is_unavailable(policy, persons, store):
+async def test_transcript_read_when_the_store_fails_is_unavailable(policy, persons, store):
     store.fail_on_recent = True
-    result = await _call(_tools(policy, persons, store)["room_read"], room="Friends WA")
+    result = await _call(_tools(policy, persons, store)["transcript_read"], room="Friends WA")
 
     assert result["status"] == "unavailable"
     assert "messages" not in result
 
 
-async def test_room_read_with_no_reader_is_unavailable(policy, persons, store):
+async def test_transcript_read_with_no_reader_is_unavailable(policy, persons, store):
     result = await _call(
-        _tools(policy, persons, store, reader=None)["room_read"], room="Friends WA",
+        _tools(policy, persons, store, reader=None)["transcript_read"], room="Friends WA",
     )
 
     assert result["status"] == "unavailable"
 
 
-async def test_room_read_clamps_the_limit(policy, persons, store):
+async def test_transcript_read_clamps_the_limit(policy, persons, store):
     result = await _call(
-        _tools(policy, persons, store)["room_read"], room="Friends WA", limit=1,
+        _tools(policy, persons, store)["transcript_read"], room="Friends WA", limit=1,
     )
 
     assert [m["body"] for m in result["messages"]] == ["noted"]
@@ -670,23 +620,22 @@ async def test_room_read_clamps_the_limit(policy, persons, store):
 # ---- registration (ADR 0015, 0008) ------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["room_list", "room_read"])
-def test_the_room_tools_are_declared_read_only_three_state_and_not_hot(name):
+@pytest.mark.parametrize("name", ["room_list", "transcript_read"])
+def test_the_room_tools_are_declared_read_only_and_not_hot(name):
     declared = NATIVE_TOOLS[name]
 
     assert declared.read_only is True
     assert (declared.side_effect_state, declared.idempotency, declared.retry) == (
         "none", "idempotent", "safe",
     )
-    assert declared.output_contract == "three_state"
-    # They describe this instant and take no target time (like `now`).
-    assert declared.time_shiftable is False
+    assert declared.output_contract == ("messages" if name == "transcript_read" else "three_state")
+    assert declared.time_shiftable is (False if name == "room_list" else None)
     assert name not in HOT_TOOLS
 
 
 #: ADR 0015 §3's ceilings for the level each tool is written to. The `level`
 #: field is not on `NativeTool`, so the intended level is pinned here.
-_INTENDED = {"room_list": (1, 80), "room_read": (2, 160)}
+_INTENDED = {"room_list": (1, 80), "transcript_read": (2, 160)}
 
 
 @pytest.mark.parametrize("name", sorted(_INTENDED))
@@ -749,3 +698,24 @@ def test_production_hands_the_room_tools_the_presence_reader():
                         ):
                             wired += 1
     assert wired == 1
+
+
+@pytest.mark.parametrize("name, arguments", [
+    ("transcript_read", {}),
+    ("transcript_read", {"room": "WhatsApp"}),
+])
+async def test_a_retired_thread_handle_never_falls_back_to_room_messages(
+    policy, persons, store, name, arguments,
+):
+    tools = _tools(policy, persons, store)
+    result = await _call(tools[name], thread="th:retired-fixture", **arguments)
+    assert result["status"] == "unavailable"
+    assert result["messages"] == []
+    assert (await _call(tools["transcript_read"]))["messages"]
+
+
+async def test_room_list_omits_retired_thread_previews(policy, persons, store):
+    result = await _call(_tools(policy, persons, store)["room_list"])
+    assert result["status"] == "ok"
+    assert result["rooms"]
+    assert all("threads" not in room for room in result["rooms"])

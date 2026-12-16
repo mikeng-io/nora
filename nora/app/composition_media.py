@@ -5,6 +5,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import boto3
 from openai import AsyncOpenAI
@@ -29,12 +30,7 @@ log = logging.getLogger("nora.app.composition")
 
 @dataclass(frozen=True)
 class _DirectLane:
-    """One DIRECT describer transport: where it goes, and whose key it reads.
-
-    `session_header` is OpenCode Go's mandatory `x-opencode-session` (DEC-197):
-    its endpoint answers `400 MissingSessionID` without one, so its client is
-    built on `opencode_go_http_client`, which stamps a fresh id per request.
-    """
+    """Keep endpoint and credential source together. OpenCode Go requires a session header."""
 
     base_url: str
     default_key_env: str
@@ -147,14 +143,49 @@ def _describe_max_bytes(cfg: Config) -> dict[str, int]:
     return resolved
 
 
+def _vertex_image_generator(
+    cfg: Config,
+    environ: Mapping[str, str],
+    *,
+    cloud_credentials: Any = None,
+) -> tuple[ImageGenerator | None, str, str]:
+    from nora.infra.google.cloud_auth import load_google_cloud_credentials
+    from nora.infra.image_gen import build_image_generator
+
+    vertex_cfg = cfg.image_gen.vertex
+    gcp_cfg = cfg.google_cloud
+    token_env = gcp_cfg.credentials_env
+    selected_token = environ.get(token_env, "")
+    cloud_creds = (
+        cloud_credentials
+        if cloud_credentials is not None
+        else load_google_cloud_credentials(gcp_cfg, environ, feature="image_gen")
+    )
+    generator = (
+        build_image_generator(
+            provider="vertex",
+            cloud_credentials=cloud_creds,
+            model=vertex_cfg.model,
+            quality_model=vertex_cfg.quality_model,
+            location=vertex_cfg.location or gcp_cfg.location,
+            timeout_seconds=vertex_cfg.timeout_seconds,
+            max_reference_images=vertex_cfg.max_reference_images,
+        )
+        if cloud_creds is not None
+        else None
+    )
+    return generator, token_env, selected_token
+
+
 def _image_gen_wiring(
     cfg: Config,
     metrics: Metrics,
     environ: Mapping[str, str],
     *,
     state_dir: Path,
+    cloud_credentials: Any = None,
 ) -> tuple[ImageGenerator | None, OAuthKeepalive | None]:
-    """The `generate_image` provider and the OAuth keepalive ([image_gen])."""
+    """The `image_create` provider and the OAuth keepalive ([image_gen])."""
     if not cfg.image_gen.enabled:
         return None, None
     from nora.infra.image_gen import (
@@ -178,8 +209,7 @@ def _image_gen_wiring(
         if xai_token
         else None
     )
-    # DEC-304: the env var holds only the BOOTSTRAP token; the rotating
-    # one lives in the state file beside xAI's.
+    # Environment tokens bootstrap only. Rotating credentials live in persistent state.
     codex_lane = (
         OpenAICodexOAuth(
             bootstrap_refresh_token=codex_token,
@@ -189,13 +219,18 @@ def _image_gen_wiring(
         if codex_token
         else None
     )
-    if cfg.image_gen.provider == "openai":
+    if cfg.image_gen.provider == "vertex":
+        image_generator, token_env, selected_token = _vertex_image_generator(
+            cfg, environ, cloud_credentials=cloud_credentials,
+        )
+    elif cfg.image_gen.provider == "openai":
         api_cfg = cfg.image_gen.openai
         token_env = api_cfg.api_key_env
         selected_token = environ.get(token_env, "")
         image_generator = build_image_generator(
             provider="openai",
             api_key=selected_token,
+            base_url=api_cfg.base_url,
             model=api_cfg.model,
             standard_quality=api_cfg.standard_quality,
             high_quality=api_cfg.high_quality,
@@ -209,6 +244,7 @@ def _image_gen_wiring(
             build_image_generator(
                 provider="openai_codex",
                 oauth=codex_lane,
+                base_url=codex_cfg.base_url,
                 model=codex_cfg.model,
                 responses_model=codex_cfg.responses_model,
                 standard_quality=codex_cfg.standard_quality,
@@ -227,6 +263,7 @@ def _image_gen_wiring(
             build_image_generator(
                 provider=cfg.image_gen.provider,
                 oauth=xai_lane,
+                base_url=xai_cfg.base_url,
                 model=xai_cfg.model,
                 quality_model=xai_cfg.quality_model,
                 timeout_seconds=xai_cfg.timeout_seconds,
@@ -238,7 +275,7 @@ def _image_gen_wiring(
         selected_token = xai_token
     if not selected_token:
         log.warning(
-            "image_gen enabled but %s is unset — generate_image stays unavailable",
+            "image_gen enabled but %s is unset — image_create stays unavailable",
             token_env,
         )
     elif image_generator is None:
@@ -246,7 +283,7 @@ def _image_gen_wiring(
         # the tool, never crashes the daemon.
         log.warning(
             "image_gen enabled but provider %r could not be built — "
-            "generate_image stays unavailable",
+            "image_create stays unavailable",
             cfg.image_gen.provider,
         )
     keeper = OAuthKeepalive(metrics)
@@ -263,7 +300,7 @@ def _image_gen_wiring(
 async def _build_media_custody(
     cfg: Config,
 ) -> tuple[MediaSourceRegistry | None, BlobStore | None]:
-    """The `(sources, blobs)` pair the ingest pipeline takes for byte custody, or"""
+    """Return the media source registry and blob store or two None values without custody."""
     media = cfg.media
     if not media.enabled:
         return None, None
@@ -340,7 +377,7 @@ async def _build_media_custody(
 
 
 async def _build_blob_store(cfg: Config, *, cipher: BlobCipher) -> BlobStore:
-    """The filesystem default, or RustFS when `[media.rustfs]` is on and its"""
+    """Default to filesystem storage unless RustFS is enabled and usable."""
     rustfs = cfg.media.rustfs
     fallback = FilesystemBlobStore(cfg.store.data_dir / "media", cipher=cipher)
     if not rustfs.enabled:
@@ -370,9 +407,7 @@ async def _build_blob_store(cfg: Config, *, cipher: BlobCipher) -> BlobStore:
     try:
         await asyncio.to_thread(store.ensure_bucket)
     except Exception:
-        # RustFS unreachable, or misconfigured beyond what the checks above catch (wrong
-        # credentials, wrong bucket permissions). This runs at STARTUP, before
-        # build_dependencies' own per-message protection (nora.ingest.stages.media._take…
+        # Handle RustFS startup failures here because per-message protection is not yet active.
         s3.close()
         log.exception(
             "media.rustfs is configured but the bucket could not be reached "

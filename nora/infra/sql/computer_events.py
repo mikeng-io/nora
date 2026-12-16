@@ -14,7 +14,11 @@ from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.computer_events import ComputerEvent, normalise_computer_event
+from nora.domain.computer_tasks import current_segment
+from nora.infra.sql.act_item_planes import executor_item_planes
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.schema import COMPUTER_EVENTS, COMPUTER_SESSIONS
+from nora.memory import without_reasoning
 
 _FIELDS = (
     "id", "operation_id", "phase", "created_at", "started_at", "finished_at", "actor",
@@ -39,8 +43,13 @@ class SqlComputerEventStore:
         row = normalise_computer_event(event)
         values = {f: getattr(row, f) for f in _FIELDS}
         for column in ("request", "result", "output_ref"):
-            values[column] = dict(values[column])
+            values[column] = without_reasoning(dict(values[column]))
         async with self._engine.begin() as conn:
+            values.update(await executor_item_planes(
+                conn, COMPUTER_EVENTS, row.id, row.created_at, room=row.conversation_id,
+                platform=row.platform, identity=row.requester_person_id,
+                task_id=current_segment.get() or row.operation_id, tag=row.tag_id,
+            ))
             await conn.execute(sa.insert(COMPUTER_EVENTS).values(**values))
 
     async def recent(
@@ -50,6 +59,7 @@ class SqlComputerEventStore:
         where = [
             COMPUTER_EVENTS.c.conversation_id == conversation_id,
             COMPUTER_EVENTS.c.created_at >= since,
+            graph_visible(COMPUTER_EVENTS),
         ]
         if platform is not None:
             where.append(COMPUTER_EVENTS.c.platform == platform)
@@ -72,7 +82,7 @@ class SqlComputerEventStore:
         stmt = (sa.select(COMPUTER_EVENTS)
                 .where(sa.or_(COMPUTER_EVENTS.c.scope == scope,
                               COMPUTER_EVENTS.c.scope.in_(legacy)),
-                       COMPUTER_EVENTS.c.created_at >= since)
+                       COMPUTER_EVENTS.c.created_at >= since, graph_visible(COMPUTER_EVENTS))
                 .order_by(COMPUTER_EVENTS.c.created_at.desc()).limit(limit))
         async with self._engine.connect() as conn:
             return [_row_to_event(r) for r in (await conn.execute(stmt)).all()]
@@ -80,7 +90,7 @@ class SqlComputerEventStore:
     async def for_session(self, *, session_id: UUID, limit: int) -> list[ComputerEvent]:
         stmt = (
             sa.select(COMPUTER_EVENTS)
-            .where(COMPUTER_EVENTS.c.session_id == session_id)
+            .where(COMPUTER_EVENTS.c.session_id == session_id, graph_visible(COMPUTER_EVENTS))
             .order_by(COMPUTER_EVENTS.c.created_at.desc())
             .limit(limit)
         )

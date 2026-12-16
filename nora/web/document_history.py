@@ -1,38 +1,8 @@
-"""A document's revision history in the portal (ADR 0020).
-
-Every revision is a full snapshot in `document_revision`, so the history needs no new
-table: three routes read and copy what is already there, for ONE viewer.
-
-- `GET /app/v1/documents/{id}/revisions`: every revision, newest first (number, title,
-  who wrote it, when, sha256).
-- `GET /app/v1/documents/{id}/revisions/{n}`: one revision's stored spec, read-only.
-- `POST /app/v1/documents/{id}/revisions/{n}/restore`: publish revision `n`'s spec as a
-  NEW revision. History is never rewritten: the old revisions stay, and the restored one
-  is `current + 1`.
-
-THE GATE is the document's own read gate, `DocumentStore.get_visible`, before anything
-else is read: whoever may open the document may read its history, and a document they may
-not read, a deleted one, an unknown id, and a revision number the document never had are
-the one 404. An archived
-document's history is readable (it still opens by its link), and its restore is refused
-like any revision of an archived document (`not_active`). Both reads carry `roomLabel` by
-the detail payload's rule: only for a viewer in that room.
-
-LIMITATION (DEC-268): editing something out of a document does
-not remove it from its history. Every earlier revision stays readable to whoever may read
-the document; deleting it, or forgetting its creator, hides all of it. No redaction.
-
-RESTORE goes through the store's one revision path, `add_revision` with `base_revision`:
-the viewer says which revision they were looking at as current, and a revision that landed
-since is a `conflict`, never overwritten (the compare-and-swap Nora's own revisions take).
-The old spec is checked again with `check_document` before it is written, so what is
-stored is what this build judges valid; its pictures are already content addresses and
-are carried over as they were. `written_by` is `portal:<person_id>`.
-
-WHO WROTE A REVISION. A revision Nora wrote records the tag it was written at
-(`tag:<id>`), not a person, so it is shown as Nora's. A restore records the person
-(`portal:<id>`), resolved to a display name by the same resolver the list uses.
-"""
+"""Check document visibility first. Hidden, missing and deleted revisions share one 404. Only
+current members see room labels. Archive permits reads only. Edits never redact full history,
+which deletion or forgetting the creator hides. Revalidate restores under current rules and
+append by compare-and-swap so new work survives. Attribute tag writes to Nora and portal restores
+to the viewer."""
 
 from __future__ import annotations
 
@@ -155,10 +125,8 @@ async def build_revision_payload(
 
 @dataclass(frozen=True)
 class RestoreResult:
-    """`ok` carries the new revision's number. `not_found` is every reason the viewer must
-    not tell apart; `conflict` is a stale `base_revision`; `not_active` an archived
-    document; `current` asks to restore the revision that is already current; `invalid` an
-    old spec this build's checker refuses; `unavailable` a checker that failed."""
+    """Hide indistinguishable refusals behind not_found. Distinguish conflicts, archived or current
+    targets and invalid specs from checker outages. Success returns the new revision number."""
 
     status: Literal[
         "ok", "not_found", "conflict", "not_active", "current", "invalid", "unavailable"
@@ -219,7 +187,6 @@ async def restore_revision(
     return RestoreResult("not_found")
 
 
-# ---------------------------------------------------------------------------- routes
 def _unavailable() -> web.Response:
     return web.json_response(
         {"status": "unavailable", "note": "documents are not available"}, status=503,

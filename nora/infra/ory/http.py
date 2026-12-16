@@ -23,11 +23,8 @@ class OryTransportError(Exception):
 
 
 class HttpStatus(Enum):
-    """The transport-level outcome a client maps into its own vocabulary.
-
-    `DENIED` is a real verdict (Keto's 403, a 401/403 on a gated endpoint),
-    not a failure; `UNAVAILABLE` covers everything that could not produce a
-    trustworthy answer.
+    """A declared denial is a valid answer. Reserve unavailable for responses that cannot
+    establish a verdict.
     """
 
     OK = "ok"
@@ -58,16 +55,8 @@ async def request(
     timeout_seconds: float = 5.0,
     expected: frozenset[int] | dict[int, HttpStatus] | None = None,
 ) -> HttpResult:
-    """One JSON call with fixed semantics.
-
-    `expected` maps status codes to `HttpResult.status`; an int set is
-    shorthand for `{code: OK}`. Any status outside the map, a redirect of
-    any kind, a body that is not parseable JSON (when a body is present),
-    a timeout or a transport error answers `UNAVAILABLE` — the caller never
-    sees a shape it did not declare.
-
-    When a body is expected to carry JSON, a response that cannot be parsed
-    is `UNAVAILABLE`, not a `None` the caller could read as "no content".
+    """Accept only declared statuses and required body shapes because malformed JSON cannot
+    establish a trustworthy outcome.
     """
     headers = {"Accept": "application/json"}
     if api_key:

@@ -137,7 +137,7 @@ def test_set_preserves_comments(cfg_path: Path):
     run_cli("config", "set", "llm.budgets.web_fetch", "8", "--config", str(cfg_path))
     text = cfg_path.read_text(encoding="utf-8")
     # Local descriptions survive a settings edit; rationale lives in maintained docs.
-    assert "credentials and endpoint examples: docs/configuration.md" in text
+    assert "credentials and endpoint examples: docs/operations/configuration.md" in text
     assert "empty = derive from the signal-cli daemon" in text
 
 
@@ -249,3 +249,12 @@ def test_candidate_preserves_mode(cfg_path: Path):
     assert leftovers == []
     assert (cfg_path.stat().st_mode & 0o777) == 0o640
 
+
+
+def test_retired_config_section_refuses_and_names_replacement(example_config_path):
+    from nora.config import ConfigError, load
+
+    text = example_config_path.read_text() + "\n[memory_index]\nrefresh_seconds = 60\n"
+    example_config_path.write_text(text)
+    with pytest.raises(ConfigError, match=r"\[memory_index\].*\[memory.index\]"):
+        load(example_config_path)

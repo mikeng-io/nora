@@ -1,18 +1,4 @@
-"""Building the sub-agent worker for the composition root.
-
-`[subagent] enabled = false` (the shipped default) builds NOTHING here: `build_subagent_backend`
-is not called, no kind is registered with the poller, and this module's Strands-using imports
-(`nora.app.subagent_runner`, the backend) are inside the function, so importing it costs
-nothing.
-
-On, it builds one `SubagentBackend` the composition registers under kind `subagent`. The model
-is the Dreamer's (`[dreamer]`'s model, effort and `max_tokens`, `tool_choice` AFTER_SPEAKING so
-the loop ends when the model stops calling tools); the bounds are `[dreamer.budgets.subagent]`,
-which the config REFUSES to load without; the tools are the closed list of
-`nora.agent.subagent_tools`; the system prompt is `nora/subagent/doctrine/subagent.md` plus
-`nora/doctrine/core/constraints.md`, read once at startup (a missing or malformed file is a
-startup failure with its name, not the first job's).
-"""
+"""Build no worker resources when subagents are disabled."""
 
 from __future__ import annotations
 
@@ -25,6 +11,7 @@ from nora.agent import factory, tool_choice
 from nora.agent.registry import ToolRegistry
 from nora.agent.subagent_tools import SubagentToolSource
 from nora.domain.subagent import SUBAGENT_KIND
+from nora.skills.loader import skill_variants_for
 
 SUBAGENT_DOCTRINE = Path("subagent") / "doctrine" / "subagent.md"
 CONSTRAINTS = Path("core") / "constraints.md"
@@ -34,7 +21,7 @@ def subagent_budget(b: Any) -> Any:
     """`[dreamer.budgets.subagent]` (a `DreamBudgetConfig`) as the worker's own bound: rounds,
     tokens, output tokens and the wall clock, and nothing else. The config refuses a block that
     sets a call ceiling, so no field is dropped here in silence."""
-    from nora.app.cognition_session import AdaptorBudget
+    from nora.agent.dreamer import AdaptorBudget
 
     return AdaptorBudget(
         turns=b.turns, total_tokens=b.total_tokens, output_tokens=b.output_tokens,
@@ -44,12 +31,13 @@ def subagent_budget(b: Any) -> Any:
 
 def build_subagent_backend(
     *, cfg: Any, client: Any, tier: Any, registry: ToolRegistry, store: Any, persons: Any,
-    honcho: Any, metrics: Any, rosters: Mapping[str, Any], self_ids: Set[str],
+    metrics: Any, rosters: Mapping[str, Any], self_ids: Set[str],
     clock: Callable[[], datetime], result_caps: Mapping[str, int],
     reasoning_effort: str, jobs: Any = None,
     admission: Any = None,
     scope_for: Callable[[str, str, str], str] | None = None,
     access: Any = None,
+    acts: Any = None, room_unit: Any = None,
 ) -> Any:
     """The `SubagentBackend` for `[subagent] enabled = true`."""
     from nora.app.subagent_backend import SubagentBackend
@@ -71,13 +59,14 @@ def build_subagent_backend(
         retry=factory.build_retry_policy(timeout_seconds=tier.timeout_seconds),
         metrics=metrics,
         tools=SubagentToolSource(
-            registry=registry, store=store, persons=persons, honcho=honcho,
+            registry=registry, store=store, persons=persons,
             metrics=metrics, rosters=rosters, self_ids=self_ids, access=access,
         ),
         system_prompt=load_system_prompt(
             nora_dir / SUBAGENT_DOCTRINE, doctrine_root / CONSTRAINTS,
         ),
         skills_dir=nora_dir / "skills",
+        skill_variants=skill_variants_for(image_gen_provider=cfg.image_gen.provider),
         budget=subagent_budget(cfg.dreamer.budget_for(SUBAGENT_KIND)),
         clock=clock, tz=cfg.analytics.tz_name, result_caps=result_caps,
     )
@@ -94,4 +83,5 @@ def build_subagent_backend(
         runner=runner, metrics=metrics, clock=clock, requester_name=requester_name,
         jobs=jobs, admission=admission, scope_for=scope_for,
         worker_seconds=960.0,
+        acts=acts, room_unit=room_unit,
     )

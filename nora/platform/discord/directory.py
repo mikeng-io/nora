@@ -1,11 +1,5 @@
-"""Read-only Discord REST directory for the operator control plane.
-
-`nora groups` is a separate process with no Gateway connection, so the
-channel set a server entry expands on is read here the way
-`nora.platform.signal.directory` reads signal-cli: one plain REST call per
-guild, never raised — an unreachable Discord is a `DirectoryError` the
-report prints honestly rather than a traceback.
-"""
+"""Use read-only REST lookups because the operator CLI has no Gateway connection. An unreachable
+Discord is a DirectoryError for the report, never a traceback."""
 
 from __future__ import annotations
 

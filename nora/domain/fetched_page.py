@@ -1,19 +1,5 @@
-"""A fetched web page, kept whole so `web_fetch` reads it in slices.
-
-`web_fetch` materializes a page ONCE — the bytes are sealed into the shared
-`BlobStore` (rustfs, content-addressed) and this row is the index entry:
-whose conversation fetched it, the url, the blob key, the provenance and the
-expiry. The model then pages the stored text (`offset`) or looks inside it
-(`about`) without another provider call and without another egress.
-
-The row lives in its own namespace on purpose: a page's words are a
-stranger's (R-13), so fetched text never indexes into memory or documents —
-the two stores stay disjoint by construction.
-
-A row expires after `FETCHED_PAGE_TTL`; an expired row reads as a miss. Every
-materialization purges the rows past their expiry and hands back the blob keys
-nothing else names, which `web_fetch` then deletes through the blob store
-(`BlobStore.delete`, which keeps bytes put within its grace window).
+"""Store whole pages for local slicing and search without repeated egress. Keep them separate
+from memory and documents because their words belong to third parties.
 """
 
 from __future__ import annotations

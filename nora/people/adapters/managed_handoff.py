@@ -62,7 +62,7 @@ def _view(identity: KratosIdentity | None) -> AdmissionIdentity | None:
     if identity is None:
         return None
     return AdmissionIdentity(
-        identity_id=identity.identity_id,
+        kratos_identity_id=identity.kratos_identity_id,
         external_id=identity.external_id,
         state=identity.state,
         traits=identity.traits,
@@ -71,10 +71,8 @@ def _view(identity: KratosIdentity | None) -> AdmissionIdentity | None:
 
 
 class KratosAdmission:
-    """`AdmissionKratos` over the pinned Kratos admin client — create
-    carrying the import's durable admin-metadata marker, read the concrete
-    record back by `external_id`. Ownership judgement lives with the
-    caller; this seam only moves typed values."""
+    """Create with durable import metadata and read back by external_id. The caller decides
+    ownership."""
 
     def __init__(self, client: KratosClient) -> None:
         self._client = client

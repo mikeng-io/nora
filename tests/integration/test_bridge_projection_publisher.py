@@ -413,9 +413,7 @@ def test_fleet_publishes_all_platforms_with_per_platform_legs(tmp_path: Path):
 
 
 def test_discord_guild_scope_updates_while_app_absent(tmp_path: Path):
-    """A `guild =` entry admits exactly what the live bridge enumerates: the
-    channel appears on refresh, disappears when the directory reports
-    unavailable — the whole flow on a real subprocess, no app anywhere."""
+    """A subprocess retains registered channels through an outage until a complete read."""
     copy_example_config(tmp_path)
     _enable_discord(tmp_path)
     _sources(tmp_path, policy=_POLICY_GUILD, identity=_IDENTITY_DISCORD)
@@ -428,16 +426,28 @@ def test_discord_guild_scope_updates_while_app_absent(tmp_path: Path):
     }
     server, base = _bridge_http(state)
     room_a = f"{GUILD}/{GCHAN_A}"
+    room_b = f"{GUILD}/{GCHAN_B}"
+    health_port = _free_port()
+
+    def directory_stale() -> bool:
+        conn = http.client.HTTPConnection("127.0.0.1", health_port, timeout=5)
+        try:
+            conn.request("GET", "/health")
+            return json.loads(conn.getresponse().read())["directory"]["stale"]
+        finally:
+            conn.close()
+
     try:
         # "default": the merged schema's platforms.discord.account_key
         # default — env must equal it whenever the field exists.
         proc, target = _launch(
-            tmp_path, platform="discord", account_key="default", extra=[
+            tmp_path, platform="discord", account_key="default", health_port=health_port, extra=[
                 "--reads-url", f"{base}/v1/reads",
                 "--self-url", f"{base}/v1/self",
             ],
         )
         try:
+            _wait_live(health_port, proc=proc)
             _wait_for(
                 lambda: (p := _projection(target)) is not None
                 and room_a in p["rooms"],
@@ -452,18 +462,31 @@ def test_discord_guild_scope_updates_while_app_absent(tmp_path: Path):
             state["channels"][GUILD][GCHAN_B] = "dev"
             _wait_for(
                 lambda: (p := _projection(target)) is not None
-                and f"{GUILD}/{GCHAN_B}" in p["rooms"],
+                and room_b in p["rooms"],
                 what="discovered channel", proc=proc,
             )
 
-            # Directory unavailable → the guild scope denies, honestly.
+            unseen_channel = "700000000000000103"
             state["available"] = False
+            state["channels"][GUILD][unseen_channel] = "unseen"
+            _wait_for(
+                directory_stale, what="stale directory health", proc=proc,
+            )
+            proj = _projection(target)
+            assert set(proj["rooms"]) == {room_a, room_b}
+            assert proj["room_receipt_senders"] == {
+                room_a: [MILES_DISCORD], room_b: [MILES_DISCORD],
+            }
+
+            del state["channels"][GUILD][GCHAN_A]
+            state["available"] = True
             _wait_for(
                 lambda: (p := _projection(target)) is not None
-                and p["rooms"] == [],
-                what="denied guild scope", proc=proc,
+                and set(p["rooms"]) == {room_b, f"{GUILD}/{unseen_channel}"},
+                what="complete read replaces the stale listing", proc=proc,
             )
-            assert _projection(target)["room_receipt_senders"] == {}
+            assert room_a not in _projection(target)["room_receipt_senders"]
+            assert directory_stale() is False
 
             assert proc.poll() is None     # still alive through it all
         finally:

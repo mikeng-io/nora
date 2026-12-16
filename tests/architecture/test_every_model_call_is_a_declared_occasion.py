@@ -1,57 +1,9 @@
-"""Every place Nora sends a prompt to a model is a declared context-assembly
-occasion, found by DISCOVERY and not by a list somebody keeps.
+"""Every place Nora sends a prompt to a model is a declared context-assembly occasion, by DISCOVERY.
 
-The rule: **every Nora agent assembles its prompt through context assembly, no
-exception.** A violation is a failure. There is no list of known violations, no
-debt count and no ceiling to hide one in.
-
-A hand list of occasions (as `test_the_registry_is_exhaustive.py` reads) cannot
-fail for a new occasion, which could then hand-write its whole prompt: no
-`ContextBlock`, no escaping, a different id shape from the one its own tools
-demand. Nothing would notice, because nothing looks for it.
-
-This test looks. It reads source (no import of `nora`) and finds, with no list
-of occasions:
-
-  1. every module that calls a model: `create_agent`, `create_dream_agent`,
-     `ask_text`, `ask_structured`, `invoke_async`, `.invoke` on a runner or
-     factory, `invoke.run`, a raw `completions.create`, a `.post(...)` whose
-     call spells `chat/completions`, a `.complete(system=, prompt=)`, or a
-     bound collaborator's `._complete(client, request)` — the eval `Judge`'s
-     door — under the name it was imported by;
-  2. every class that defines `inputs`, which is how a Dreamer adaptor hands
-     its prompt to a runtime that calls the model for it.
-
-A module that builds a prompt must declare it: a module-level, non-empty
-`_BLOCKS: tuple[...] = (...)` literal, AND a call to `assemble(...)` imported
-from `nora.domain.blocks`, so the table's `order` is the order the model
-reads. Three kinds of module need no table, each with a written reason: a
-MECHANISM (the SDK or transport layer that never decides what a prompt says),
-a RUNNER (it runs a prompt that another named module builds, and that
-builder must itself be declared and, for `imports`, really imported) and an
-EXEMPT occasion that is not a context at all (an authored prompt plus an
-image). A module that is none of these and builds a prompt fails
-`test_nothing_builds_a_prompt_outside_context_assembly`; the fix is to join it
-to context assembly, never to widen a table below to excuse it.
-
-**What the net cannot see**, so a reviewer knows what is left to review. None
-of it is recorded as debt here: a hand-built text the net cannot see is fixed,
-or covered by a purpose-built architecture test like
-`test_framing_is_one_typed_place.py` (authored prompt text in one typed
-module), `test_withdrawal_reaches_every_prompt.py` (a withdrawn head reaches no
-prompt) or `test_one_quote_resolver.py`; never added to a list.
-
-  - text a module hand-builds INSIDE a RUNNER, a MECHANISM or an EXEMPT. The net
-    knows such a module runs a prompt, not that it also writes one. A NEW such
-    text is found by a person, and gets a test of its own;
-  - a model door this file does not know. Honcho's `chat` (a dialectic query
-    to a memory service's own model) and image generation are not matched;
-  - a model call reached only through an imported helper (the net is
-    per-module, with no call graph);
-  - a dead `_BLOCKS` joined by `assemble` over a list that does not come from
-    it. `test_the_registry_is_exhaustive` checks rows against builds for the
-    occasions it finds, not how they are joined.
-"""
+A module building a prompt declares a non-empty `_BLOCKS` and calls `assemble(...)`, or is a
+MECHANISM, RUNNER or EXEMPT occasion with a reason. Reading source per module, it misses calls
+via an imported helper, hand-built text inside RUNNER, MECHANISM and EXEMPT modules (review
+those), Honcho's `chat`, image generation and a dead `_BLOCKS`."""
 
 from __future__ import annotations
 
@@ -63,15 +15,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 PKG = ROOT / "nora"
 
-#: Model doors outside `nora/` the net has been extended to cover, one file
-#: each. A file joins when its prompt is declared, and from then on the SAME
-#: rule holds — a `_BLOCKS` walked by `assemble`, or a MECHANISM, RUNNER or
-#: EXEMPT entry — because a door left unscanned is the failure this file
-#: exists to end. It is a list of what IS held to the rule, never of what
-#: may ignore it.
-_EXTRA_DOORS = (
-    ROOT / "scripts" / "confirm_cognition_anchors.py",
+#: Model doors outside `nora/` held to the same rule: a file joins when its prompt is declared
+#: (`_BLOCKS` walked by `assemble`, or a MECHANISM, RUNNER or EXEMPT entry). A list of what IS held
+#: to the rule, never of what may ignore it; each addition lets its renderers justify block types.
+EXTRA_MODEL_DOORS = (
     ROOT / "scripts" / "memory_graph_spike.py",
+    ROOT / "evals" / "judge.py",
 )
 
 #: Calls that send a prompt to a model, matched on the callee's trailing name
@@ -105,19 +54,15 @@ MECHANISM = {
     "nora/agent/structured.py": (
         "the structured-output call wrapper, `ask_text` and `ask_structured`; "
         "it forwards a prompt a caller built, and its one caller today is the "
-        "debrief client composition.py constructs"
+        "graph-debrief client composition.py constructs"
     ),
     "nora/app/raw_clients.py": (
-        "the raw gate client and the debrief's ask_text client; the text "
-        "each sends is built by relevance_gate and the debrief renderer"
+        "the structured lesson-check and graph-debrief ask_text transports forward "
+        "input assembled by the respective occasions to the model endpoints"
     ),
     "nora/infra/vision/client.py": (
         "the raw vision transport; the question it sends is authored in "
         "comprehend.py and the media rides beside it"
-    ),
-    "nora/subject/standing_fold.py": (
-        "an eval seam that wraps the debrief client and forwards the prompt "
-        "it was handed unchanged"
     ),
 }
 
@@ -137,19 +82,15 @@ EXEMPT = {
 #: `dispatched` (a port or an argument hands the prompt in, so there is
 #: nothing to import; each builder must still be declared).
 RUNNER: dict[str, tuple[tuple[str, ...], str]] = {
-    "nora/agent/dreamer.py": ((
-        "nora/language/culture.py",
-    ), "dispatched"),
+    "nora/agent/dreamer.py": (("nora/app/wake_pass.py",), "dispatched"),
     "nora/app/agent_runner.py": (("nora/agent/prefill.py",), "dispatched"),
     "nora/engagement/stages/invoke.py": (("nora/agent/prefill.py",), "dispatched"),
     "nora/engagement/pipeline.py": (("nora/agent/prefill.py",), "imports"),
-    "nora/app/fire.py": (("nora/agent/prefill.py",), "imports"),
+    "nora/app/fire.py": (("nora/agent/prefill.py",), "dispatched"),
+    "nora/app/proactive_fire.py": (("nora/agent/prefill.py",), "imports"),
     "nora/app/summons.py": (("nora/domain/summons.py",), "imports"),
     "nora/app/cognition_agent_runner.py": (
-        ("nora/language/cognition_render.py",), "dispatched",
-    ),
-    "nora/engagement/stages/debrief.py": (
-        ("nora/engagement/debrief_render.py",), "imports",
+        ("nora/app/wake_pass.py", "nora/app/review_pass.py"), "dispatched",
     ),
     # The sub-agent worker's run: its prompt is the brief, built by ONE
     # formatter that walks the declared `subagent_*` blocks through
@@ -159,18 +100,6 @@ RUNNER: dict[str, tuple[tuple[str, ...], str]] = {
     # ONE formatter that walks the declared `web_retrieval` block through `ContextBlock`;
     # the authored decision and answer instructions are the occasion's system text.
     "nora/agent/web_browse.py": (("nora/language/web_browse_render.py",), "imports"),
-    # The eval arm's context selector: the system text, the clock/window line
-    # and the candidate blocks it posts are all built by ONE declared
-    # occasion it imports; it only dispatches the POST and records receipts.
-    "nora/subject/context_filter.py": (
-        ("nora/subject/context_selector_render.py",), "imports",
-    ),
-    # The host-only confirmation judge: it POSTs to the deployment's
-    # chat-completions endpoint, and the system and user messages it sends
-    # are built by ONE declared occasion it imports.
-    "scripts/confirm_cognition_anchors.py": (
-        ("nora/language/confirmation_render.py",), "imports",
-    ),
 }
 
 
@@ -184,7 +113,7 @@ def _parse(path: Path) -> ast.Module:
 
 def _modules() -> dict[str, ast.Module]:
     modules = {_rel(p): _parse(p) for p in sorted(PKG.rglob("*.py"))}
-    modules.update({_rel(p): _parse(p) for p in _EXTRA_DOORS})
+    modules.update({_rel(p): _parse(p) for p in EXTRA_MODEL_DOORS})
     return modules
 
 
@@ -225,11 +154,8 @@ def calls_a_model(tree: ast.Module) -> bool:
             return True
         if tail == "create" and set(chain) & set(_SDK_ENDPOINTS):
             return True
-        # A bare HTTP `post` to a chat-completions endpoint: matched on the
-        # `chat/completions` literal inside the call, so the door is found
-        # however the caller spells its url (the host-only confirmation
-        # judge's door — a plain POST, no SDK).
-        if tail == "post" and any(
+        # Plain HTTP model requests name the endpoint at construction or send.
+        if tail in {"post", "build_request"} and any(
             isinstance(n, ast.Constant) and isinstance(n.value, str)
             and "chat/completions" in n.value
             for n in ast.walk(node)
@@ -382,7 +308,7 @@ def check_the_rule(modules: dict[str, ast.Module]) -> None:
     assert not found, (
         "a module builds a model prompt outside context assembly: "
         f"{found}. Declare `_BLOCKS` and walk it with `assemble(...)` "
-        "(design/context-assembly/registry.md, «How a new occasion "
+        "(docs/design/agent/assembly.md, «How a new occasion "
         "joins»), or, if it truly is not a context, add it to MECHANISM, "
         "RUNNER or EXEMPT with a reason. There is no list of exceptions to "
         "add it to."
@@ -467,18 +393,13 @@ def test_discovery_sees_the_known_call_sites_and_occasions(modules):
     callers = {rel for rel, tree in modules.items() if calls_a_model(tree)}
     for known in (
         "nora/agent/factory.py", "nora/app/raw_clients.py",
-        "nora/ingest/relevance_gate.py", "nora/app/cognition_agent_runner.py",
-        "nora/agent/reaction.py", "nora/engagement/stages/debrief.py",
-        # The scanned door outside `nora/`: found first, classified second.
-        "scripts/confirm_cognition_anchors.py",
+        "nora/app/cognition_agent_runner.py",
+        "nora/agent/reaction.py",
     ):
         assert known in callers, f"discovery missed {known}"
     declared = {rel for rel, tree in modules.items() if declares_blocks(tree)}
     assert len(declared) >= 6
-    adaptors = {rel for rel, tree in modules.items() if defines_inputs(tree)}
-    assert "nora/language/culture.py" in adaptors, (
-        "the `inputs` net must find culture, the one Dreamer adaptor left"
-    )
+    assert defines_inputs(ast.parse("class Example:\n    async def inputs(self): ..."))
 
 
 def _tree(source: str) -> ast.Module:
@@ -499,15 +420,16 @@ def test_the_net_catches_a_hand_built_occasion():
     assert not declares_blocks(tree)
 
 
-def test_the_net_catches_a_plain_post_to_a_completions_endpoint():
-    """The door `scripts/confirm_cognition_anchors.py` uses: a bare
-    `client.post` to `chat/completions` IS a model call, matched on the
-    endpoint literal inside the call so the caller's spelling cannot hide
-    it. A `post` carrying no such literal is not one."""
+@pytest.mark.parametrize("call", [
+    "await client.post(base_url + '/chat/completions', json={'messages': messages})",
+    "await client.send(client.build_request('POST', base_url + '/chat/completions', "
+    "json={'messages': messages}))",
+])
+def test_the_net_catches_a_plain_post_to_a_completions_endpoint(call):
+    """Raw HTTP is a model door even when request construction precedes dispatch."""
     hand_built = _tree(
         "async def judge(client, base_url, messages):\n"
-        "    return await client.post(base_url + '/chat/completions',\n"
-        "        json={'messages': messages})\n"
+        f"    return {call}\n"
     )
     assert calls_a_model(hand_built)
     assert not declares_blocks(hand_built)

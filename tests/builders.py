@@ -1,17 +1,17 @@
-"""Test-side construction seams for the config tree.
+"""Test-side builders for generated fixtures.
 
-`nora.config`'s tree is pydantic (frozen `BaseModel`s), not dataclasses. Every
-direct use of `model_copy` or a `nora.config` constructor in the suite is a site
-that would break on a future config change; concentrating them here means that
-change edits this file, not ten others. Nothing outside this module may
-construct or copy a config object.
+`nora.config`'s tree is pydantic (frozen `BaseModel`s), so every direct `model_copy` or constructor
+use in the suite would break on a config change; they live here so that edits this file, not ten
+others. Nothing outside this module may construct or copy a config object.
 """
 
 from __future__ import annotations
 
 import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from nora.config import (
     Config,
@@ -20,8 +20,23 @@ from nora.config import (
     TracingConfig,
 )
 from nora.config import load as _load_config
+from nora.domain.gatherings import Gathering, GatheringStatus
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def make_gathering(
+    *, conversation_id: str, title: str, created_by: str, platform: str = "signal",
+    unit_id: str = "", status: GatheringStatus = GatheringStatus.PROPOSED,
+    when: datetime | None = None, created_at: datetime = datetime(2026, 8, 19, tzinfo=UTC),
+) -> Gathering:
+    return Gathering(
+        id=uuid4(), conversation_id=conversation_id, title=title, created_by=created_by,
+        platform=platform, unit_id=unit_id, status=status, when=when, created_at=created_at,
+        venue_text=None, venue_place_id=None, venue_name=None, venue_address=None,
+        venue_rating=None, venue_price_level="", venue_maps_url=None,
+        venue_resolved_at=None, reminder_id=None,
+    )
 
 
 def _with(obj: Any, path: str, value: Any) -> Any:
@@ -66,7 +81,7 @@ def make_tracing_config(**kw: Any) -> TracingConfig:
 def copy_example_config(tmp_path: Path) -> Path:
     """Copy the committed template into `tmp_path` and return the copy's path.
 
-    R-B (`docs/maintainers/conventions-rationale.md` «Test structure»): this is the ONE
+    R-B (`docs/engineering/conventions-rationale.md` «Test structure»): this is the ONE
     place in the suite that knows the template's name. A test reaches it
     through the `example_config_path` / `example_config` fixtures in
     `tests/conftest.py` — never by spelling `config.example.toml` itself — and

@@ -23,7 +23,7 @@ def _make__routine_live(deps):
         places: dict[int, Any],
         now_ms: int,
     ) -> dict | None:
-        """Where the person is by their newest raw fix, as one of their places"""
+        """Locate the person among their places using the newest raw fix."""
         if presence_source is None:
             return None
         try:
@@ -93,7 +93,7 @@ def _make__routine_today(deps):
         end_ms: int,
         owner: str,
     ) -> str | None:
-        """M4: on the day itself, where they are now against where they"""
+        """Compare today's current location with the usual routine."""
         hk_now = datetime.fromtimestamp(now_ms / 1000, tz=ZoneInfo(_been_tz_name))
         if live is None or (hk_now.date() != day and not start_ms <= now_ms < end_ms):
             return None
@@ -141,7 +141,7 @@ def _make__routine_shares(deps):
     _place_words = deps._place_words
 
     def _routine_shares(chances: Any, places: dict[int, Any], owner: str) -> list[dict]:
-        """The window shared out between named places, their own small"""
+        """Divide the window among named and pooled places."""
         raw: dict[tuple[str, str], float] = {}
         for chance in chances:
             place = places.get(chance.place_id) if chance.place_id is not None else None
@@ -151,7 +151,7 @@ def _make__routine_shares(deps):
                 key = ("other places of theirs", "other")
             else:
                 # Two unnamed homes must not read as one place, within this
-                # answer or across the turn: the name is what `route` takes.
+                # answer or across the turn: the name is what `route_search` takes.
                 name = _bind_place(
                     _place_words(place.label, place.kind, place.saved_place_id is not None),
                     place.id,
@@ -179,7 +179,7 @@ def _make__routine_window_words(deps):
     _routine_day = deps._routine_day
 
     def _routine_window_words(start: datetime, end: datetime) -> str:
-        """The asked hours the way a person names them («Wednesday evening»),"""
+        """Name the requested hours in everyday terms."""
         hours = (end - start).total_seconds() / 3600
         day = _routine_day[start.weekday()]
         if hours >= 16:
@@ -238,7 +238,7 @@ def _make__routine_person(deps):
         weeks: int,
         with_evidence: bool,
     ) -> dict:
-        """One person's routine for the window as a friend would say it: where"""
+        """Describe one person's routine for the window."""
         # Only one of their own named places can be where they usually are:
         # the pooled small places and the «not theirs» bucket never are.
         real = [x for x in shares if x["kind"] not in ("other", "elsewhere")]

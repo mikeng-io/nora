@@ -1,68 +1,6 @@
-"""Nora as of T: every store's as-of-T view, copied into a sandbox database.
-
-`nora snapshot --at T`.
-Where `nora.infra.sql.snapshot` reconstructs ONE room's four tiers and has
-the eval layer rewrite them through the stores, this copies what EVERY
-restorable store held at T, row for row with its own ids, into a migrated
-database that holds nothing yet — the per-case sandbox
-`nora.subject.sandbox.sandbox_database` clones from the blank template. A
-subject composed against it with its clock at T reads what Nora read then.
-
-WHAT IS COPIED, per `nora.infra.sql.history`:
-
-- every `HISTORY_TABLES` table: the version of each row open at T in
-  `row_history` (a row hidden by then is not in it);
-- every `APPEND_ONLY` table: the rows recorded at or before T;
-- `row_history` itself up to T, with any supersession after T cleared, so the
-  sandbox's own history as of any T' <= T answers as the source's does.
-
-WHAT IS NOT, and the snapshot says so rather than leaving it empty
-silently (`EXCEPTED`, printed by the CLI):
-
-- **memory** (Honcho): live and mutable by design, with no chain to read
-  backwards. A case runs on its own empty Honcho workspace
-  (`nora/subject/memory_workspace.py`) and seeds memory or declares itself
-  memory-free.
-- **the Rollup before migration 0071**: from 0071 it is versioned
-  builds with history, restored like every history table — the build
-  `rollup_build` says was current at T, with its rows as they were at T —
-  but its history starts at that migration, so a T before it holds none.
-  (A Rollup AT an arbitrary watermark T can also be rebuilt from the Record
-  restored here: it is a pure function of it.)
-- **events and RSVPs before migration 0074**: updated in place
-  until `event_revision` and RSVP transition rows started there, so a T
-  before it holds none; restored like every other history/append-only table
-  from 0074 on.
-- **an event's `unit_id` before an operator's cross-room backfill**
-  (see `0074_event_revision`'s module docstring): every event
-  migrated by 0074 holds `unit_id = ''` until that backfill runs, so a
-  restore at a T before it ran cannot resolve those rows to a unit either.
-
-WHAT WAS IN FORCE: `in_force` reads the doctrine, the Dreamer's doctrine and
-objectives, the three config files and the deploy recorded at or before T
-(`nora.app.revisions` writes them at load), and `materialise` writes them out
-as files a subject can be composed from. A corpus with no load recorded by T
-is reported unavailable, never guessed from today's files.
-
-SEEDING WRITES NO HISTORY OF ITS OWN. The trigger is switched off for the
-seeding transaction (`SET LOCAL nora.row_history = 'off'`,
-`history.CAPTURE_SETTING`): recording the copy as new writes would date
-every restored row at the moment of the copy.
-
-The source is only read (`plan`, `in_force` and the read half of `seed` take
-a read-only transaction at REPEATABLE READ, so every table is read at one
-instant of the source).
-
-VERSIONS ARE DATED WHEN THE TRIGGER RAN, NOT WHEN THEIR TRANSACTION
-COMMITTED. `recorded_at` is `clock_timestamp()` at the write, so a restore at
-T includes a version whose transaction was still open at T and committed
-after it (or later rolled back never reached the table at all). The window
-is a transaction's length, milliseconds on every write path here; a T that
-falls inside one is the only case where the restore differs from what a
-reader at T could see.
-
-THE SOURCE AND THE TARGET MUST BE AT THE SAME MIGRATION. `seed` refuses a
-mismatch rather than copying rows into columns the source never had.
+"""Reconstruct historical stores in a sandbox. Suppress target history capture because recording
+the copy would timestamp every restored row at the time of restore. Source and target must be at
+the same migration: seed refuses a mismatch rather than copying into columns the source never had.
 """
 
 from __future__ import annotations
@@ -74,12 +12,24 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB, REGCLASS
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.infra.sql.aggregate_writes import AggregateWrites, rollup_key
+from nora.infra.sql.claim_revocation_prepare import rebuild_claim_revocations
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.graph_replay_prepare import restore_receipt_inputs
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationsUnavailableError,
+    install_revocations_in,
+    install_rollup_revocations_in,
+    read_revocations_in,
+)
 from nora.infra.sql.history import (
     APPEND_ONLY,
     CAPTURE_SETTING,
@@ -88,6 +38,8 @@ from nora.infra.sql.history import (
     append_only_as_of,
     as_of,
 )
+from nora.infra.sql.media_items import derive_media_items
+from nora.infra.sql.registry_routes import RegistryRoutesUnavailableError, restore_routes
 from nora.infra.sql.schema import (
     CONFIG_REVISION,
     DEPLOY_REVISION,
@@ -116,9 +68,6 @@ __all__ = [
 
 #: What a restore cannot hold, in the words the CLI prints.
 EXCEPTED: tuple[str, ...] = (
-    "memory (Honcho): live and mutable, no chain to read backwards; a case "
-    "runs on its own empty Honcho workspace and seeds memory or declares "
-    "itself memory-free",
     "the Rollup before migration 0071 (step 2): its history starts there, so a "
     "T before it holds no Rollup rows",
     "events and RSVPs before migration 0074 (step 2b): their history starts "
@@ -198,6 +147,8 @@ class SeedReport:
     #: edit of a message pruned before T): not copied, counted.
     orphaned: dict[str, int]
     history_rows: int
+    #: Copying a cut restores receipt membership. Registration bootstraps ready inputs later.
+    replay_readiness: Literal["not_ready"] = "not_ready"
 
 
 def _require_aware(at: datetime) -> None:
@@ -325,13 +276,8 @@ async def in_force(conn: AsyncConnection, at: datetime) -> InForce:
 async def materialise(
     source: AsyncEngine, at: datetime, out_dir: Path,
 ) -> tuple[InForce, tuple[Path, ...]]:
-    """Write what was in force at `at` under `out_dir`: `doctrine/`,
-    `dreamer/` and the three config files, from their recorded content, plus
-    `in_force.json` naming each load. A subject is composed from them with
-    `overrides={"doctrine.dir": out_dir/"doctrine", "dreamer.dir":
-    out_dir/"dreamer"}` and the recorded `policy.toml`/`identity.toml` as
-    `SubjectSpec.policy`/`identity`. Nothing is written for a corpus with no
-    recorded load; `in_force.json` lists it under `missing`.
+    """Export only recorded loads and list missing corpora explicitly because current files
+    cannot establish historical content.
     """
     written: list[Path] = []
     _export_root(out_dir)
@@ -383,9 +329,7 @@ async def materialise(
 
 
 def _export_root(out_dir: Path) -> None:
-    """The export directory: created 0700, or an existing one this account
-    alone can read. A link, a file or a directory others can read is refused
-    rather than written into; nothing here narrows a directory someone chose."""
+    """Refuse shared directories because historical exports require private access."""
     try:
         st = os.lstat(out_dir)
     except FileNotFoundError:
@@ -401,8 +345,7 @@ def _export_root(out_dir: Path) -> None:
 
 
 def _private_write(path: Path, text: str) -> None:
-    """Write one export file as 0600, whatever the umask. `O_NOFOLLOW` refuses
-    a link at the leaf, so a planted link is never written through."""
+    """Create private files without following links so exports cannot overwrite linked targets."""
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     except OSError as exc:
@@ -477,15 +420,7 @@ def _same_database(a: str, b: str) -> bool:
 
 
 async def _target_columns(conn: AsyncConnection, table: str) -> list[tuple[str, str | None, bool]]:
-    """(name, default expression, not-null) of each column, in table order.
-
-    GENERATED columns (`is_generated = 'ALWAYS'`) are not insertable:
-    Postgres refuses an explicit value for them, and their value is
-    derived from the columns the expression reads anyway. A column the
-    contract wants WRITABLE (`due_tick`, the eligibility authority a
-    restore must carry) is a real stored column: the insert names it, and
-    `BACKFILLED` coalesces the derivation for an image that predates it.
-    """
+    """Skip generated columns because PostgreSQL rejects explicit values. Keep due_tick writable."""
     rows = (await conn.execute(sa.text(
         "SELECT column_name, column_default, is_nullable = 'NO' "
         "FROM information_schema.columns "
@@ -495,18 +430,8 @@ async def _target_columns(conn: AsyncConnection, table: str) -> list[tuple[str, 
     return [(r[0], r[1], bool(r[2])) for r in rows]
 
 
-#: Columns a migration added AFTER history began (0068) whose value a
-#: pre-migration image cannot carry, keyed `(table, column)` to the
-#: expression the migration gave every existing row — read against the
-#: image's OWN fields (`r.` qualifies the jsonb recordset row). The target
-#: column has no default to read back, so without this an image recorded
-#: before the migration restores the column as NULL: for a NOT NULL column
-#: the whole table's insert is refused; for `due_tick` the restored row's
-#: deadline silently never arrives. One entry per
-#: `alter_column(..., server_default=None)` or added-without-default column
-#: on a copied table;
-#: `tests/architecture/test_restore_knows_every_dropped_backfill.py` holds the
-#: list to the migrations.
+#: Supply original backfill expressions for older images because they lack columns introduced
+#: later.
 BACKFILLED: dict[tuple[str, str], str] = {
     # 0094_compute_jobs_generic_outbox: "every existing row is `legacy`".
     ("compute_jobs", "kind"): "'legacy'::text",
@@ -524,39 +449,42 @@ BACKFILLED: dict[tuple[str, str], str] = {
 }
 
 
-def _insert_sql(table: str, columns: list[tuple[str, str | None, bool]]) -> str:
-    """`INSERT ... SELECT` from a JSON array of row images.
-
-    A NOT NULL column with a default reads its default where the image has no
-    value: an image recorded before a later migration added the column holds
-    no key for it, and the migration's own default is what such a row got.
-    A NOT NULL column whose migration dropped its backfill default reads the
-    backfill instead (`BACKFILLED`), for the same reason.
-    A foreign key to ANOTHER table keeps only the rows whose parent is
-    already there (parents are copied first); `seed` counts what it drops.
-    """
+def _insert_sql(
+    table: str, columns: list[tuple[str, str | None, bool]], *,
+    images: str = "jsonb_array_elements(CAST(:rows AS jsonb)) AS j(image)",
+) -> str:
+    """Default missing keys and nulls in required fields. Keep explicit nulls where allowed."""
     names = ", ".join(f'"{c}"' for c, _, _ in columns)
     exprs = []
     for name, default, not_null in columns:
         if (table, name) in BACKFILLED:
             exprs.append(f'coalesce(r."{name}", {BACKFILLED[(table, name)]})')
-        elif not_null and default is not None and not default.startswith("nextval("):
+        elif default is None or default.startswith("nextval("):
+            exprs.append(f'r."{name}"')
+        elif not_null:
             exprs.append(f'coalesce(r."{name}", {default})')
         else:
-            exprs.append(f'r."{name}"')
+            exprs.append(
+                f"CASE WHEN jsonb_exists(j.image, '{name}') THEN r.\"{name}\" ELSE {default} END"
+            )
     guards = []
-    for fk in METADATA.tables[table].foreign_keys:
-        parent = fk.column.table.name
+    for constraint in METADATA.tables[table].foreign_key_constraints:
+        parent = constraint.referred_table.name
         if parent == table:
             continue
-        guards.append(
-            f'(r."{fk.parent.name}" IS NULL OR EXISTS (SELECT 1 FROM "{parent}" p '  # noqa: S608 — table and column names are module constants, never input
-            f'WHERE p."{fk.column.name}" = r."{fk.parent.name}"))'
+        fields = constraint.elements
+        nulls = (" AND " if constraint.match == "FULL" else " OR ").join(
+            f'r."{fk.parent.name}" IS NULL' for fk in fields
         )
-    where = f" WHERE {' AND '.join(guards)}" if guards else ""
+        match = " AND ".join(f'p."{fk.column.name}" = r."{fk.parent.name}"' for fk in fields)
+        guards.append(
+            f'(({nulls}) OR EXISTS (SELECT 1 FROM "{parent}" p WHERE {match}))'  # noqa: S608
+        )
+    where = f" WHERE {' AND '.join(guards)}" if guards else " WHERE true"
     return (
         f'INSERT INTO "{table}" ({names}) SELECT {", ".join(exprs)} '  # noqa: S608 — table and column names are module constants, never input
-        f'FROM jsonb_populate_recordset(NULL::"{table}", CAST(:rows AS jsonb)) AS r{where}'
+        f'FROM {images}, '
+        f'jsonb_populate_record(NULL::"{table}", j.image) AS r{where}'
     )
 
 
@@ -564,7 +492,9 @@ def _self_referencing(table: str) -> bool:
     return any(fk.column.table.name == table for fk in METADATA.tables[table].foreign_keys)
 
 
-async def _reset_sequences(conn: AsyncConnection, table: str) -> None:
+async def _reset_sequences(
+    conn: AsyncConnection, table: str, *, preserve_position: bool = False,
+) -> None:
     serials = (await conn.execute(sa.text(
         "SELECT column_name FROM information_schema.columns "
         "WHERE table_schema = 'public' AND table_name = :t "
@@ -574,6 +504,11 @@ async def _reset_sequences(conn: AsyncConnection, table: str) -> None:
     for column in serials:
         # Catalog names are identifiers, not SQL: let the dialect escape them.
         maximum: sa.ColumnElement[int] = sa.func.max(sa.column(column))
+        if preserve_position:
+            sequence = sa.func.pg_get_serial_sequence(sa.bindparam("t"), sa.bindparam("c"))
+            maximum = sa.func.greatest(maximum, sa.func.pg_sequence_last_value(
+                sa.cast(sequence, REGCLASS),
+            ))
         await conn.execute(
             sa.select(sa.func.setval(
                 sa.func.pg_get_serial_sequence(sa.bindparam("t"), sa.bindparam("c")),
@@ -596,13 +531,12 @@ async def _refuse_a_target_that_holds_rows(conn: AsyncConnection) -> None:
         )
 
 
-async def seed(source: AsyncEngine, target: AsyncEngine, at: datetime) -> SeedReport:
-    """Copy every restorable store as of `at` from `source` into `target`.
-
-    `target` must be a different, migrated database whose restorable tables
-    are empty. One transaction on each side: the source's read-only and
-    REPEATABLE READ, the target's with history capture off; a failure leaves
-    the target as it was.
+async def seed(
+    source: AsyncEngine, target: AsyncEngine, at: datetime, *,
+    revocations: RestoreRevocations | None = None,
+) -> SeedReport:
+    """Use one read-only repeatable source snapshot and one atomic target transaction with
+    capture disabled. A failed copy must leave no partial restore.
     """
     _require_aware(at)
     if _same_database(
@@ -612,6 +546,7 @@ async def seed(source: AsyncEngine, target: AsyncEngine, at: datetime) -> SeedRe
         raise SnapshotRefusedError("the target is the source; a snapshot never writes the source")
     copied: dict[str, int] = {}
     orphaned: dict[str, int] = {}
+    dropped: set[tuple[str, str]] = set()
     async with source.connect() as src, src.begin(), target.connect() as dst, dst.begin():
         await _read_only(src)
         await _require_history(src)
@@ -624,6 +559,12 @@ async def seed(source: AsyncEngine, target: AsyncEngine, at: datetime) -> SeedRe
             )
         await dst.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
         await _refuse_a_target_that_holds_rows(dst)
+        try:
+            overlay = revocations if revocations is not None else await read_revocations_in(src)
+            await install_revocations_in(dst, overlay, held_rows_loaded=False)
+        except RevocationsUnavailableError as exc:
+            raise SnapshotRefusedError(str(exc)) from exc
+        computed = AggregateWrites(SqlCognitiveGraph(target), None)
         for table in copied_tables():
             if table in APPEND_ONLY and not await _has_table(src, table):
                 continue
@@ -637,24 +578,67 @@ async def seed(source: AsyncEngine, target: AsyncEngine, at: datetime) -> SeedRe
             offered = inserted = 0
             async for rows in reader:
                 offered += len(rows)
+                if table.startswith("rollup_") and "graph_id" in METADATA.tables[table].c:
+                    await _register_old_rollup_images(dst, computed, METADATA.tables[table], rows)
                 result = await dst.execute(sql, {"rows": json.dumps(rows, default=str)})
                 inserted += int(result.rowcount or 0)
+                if table in HISTORY_TABLES and int(result.rowcount or 0) < len(rows):
+                    dropped.update(await _unrestored(dst, table, rows))
             copied[table] = inserted
             if offered != inserted:
                 orphaned[table] = offered - inserted
             await _reset_sequences(dst, table)
-        history_rows = await _copy_history(src, dst, at)
+        history_rows = await _copy_history(src, dst, at, dropped)
+        try:
+            await restore_routes(dst)
+        except RegistryRoutesUnavailableError as exc:
+            raise SnapshotRefusedError(str(exc)) from exc
+        await restore_receipt_inputs(dst)
+        await rebuild_claim_revocations(dst)
+        await install_rollup_revocations_in(dst, overlay)
         await _rebuild_derived(dst)
     return SeedReport(at=at, copied=copied, orphaned=orphaned, history_rows=history_rows)
 
 
+async def _unrestored(
+    dst: AsyncConnection, table: str, rows: list[dict[str, Any]],
+) -> set[tuple[str, str]]:
+    """The `row_history` keys, as `_history_key` spells them, of `rows` the target lacks."""
+    columns = METADATA.tables[table].c
+    names = HISTORY_TABLES[table]
+    key = ", ".join(f"'{name}', j.image -> '{name}'" for name in names)
+    held = " AND ".join(
+        f't."{name}" IS NOT DISTINCT FROM r."{name}"' if columns[name].nullable
+        else f't."{name}" = r."{name}"' for name in names
+    )
+    keys = await dst.scalars(sa.text(
+        f"SELECT jsonb_build_object({key}) AS row_key "  # noqa: S608 — table and column names are module constants, never input
+        "FROM jsonb_array_elements(CAST(:rows AS jsonb)) AS j(image), "
+        f'jsonb_populate_record(NULL::"{table}", j.image) AS r '
+        f'WHERE NOT EXISTS (SELECT FROM "{table}" t WHERE {held})'
+    ).columns(row_key=JSONB), {"rows": json.dumps(rows, default=str)})
+    return {(table, _history_key(key)) for key in keys}
+
+
+def _history_key(row_key: dict[str, Any]) -> str:
+    return json.dumps(row_key, sort_keys=True)
+
+
+async def _register_old_rollup_images(
+    dst: AsyncConnection, computed: AggregateWrites, table: sa.Table, rows: list[dict[str, Any]],
+) -> None:
+    for row in rows:
+        if row.get("graph_id") is None and row.get("unit") is not None:
+            row.update(await computed.annotate(
+                dst, table, row, unit=row["unit"], key=rollup_key(table, row),
+                asserted_at=datetime.fromisoformat(row["recorded_at"]), live=False,
+            ))
+
+
 async def _rebuild_derived(dst: AsyncConnection) -> None:
-    """Rebuild `stimulus_pending` on the restored rows: it is DERIVED state —
-    the «not permanently consumed» set `view` walks — not restorable state,
-    so nothing copies it; it is recomputed once, exactly as `view` would
-    lazily seed it: a mode sentinel plus every live stimulus not CONSUMED in
-    that `(unit, mode)` — claimed by a `closed` wake, or by an untracked one
-    (already the watermark, never releasable), in either case not failed."""
+    """Rebuild pending sets from restored claims because the materialization is derived."""
+    # Media items too: one whose versions postdate the cut (a backfill) is not copied.
+    await derive_media_items(dst)
     await dst.execute(sa.text(
         "INSERT INTO stimulus_pending (unit, mode, stimulus_id)"
         " SELECT s.unit, m.mode, s.id FROM stimulus s"
@@ -684,9 +668,10 @@ async def _rebuild_derived(dst: AsyncConnection) -> None:
     ))
 
 
-async def _copy_history(src: AsyncConnection, dst: AsyncConnection, at: datetime) -> int:
-    """`row_history` up to `at`, supersessions after `at` cleared: the
-    sandbox's chain is the source's chain as it stood at `at`."""
+async def _copy_history(
+    src: AsyncConnection, dst: AsyncConnection, at: datetime, dropped: set[tuple[str, str]],
+) -> int:
+    """Clear supersessions after the cutoff so the sandbox sees the historical chain."""
     cleared = sa.case((ROW_HISTORY.c.superseded_at > at, None),
                       else_=ROW_HISTORY.c.superseded_at)
     cleared_by = sa.case((ROW_HISTORY.c.superseded_at > at, None),
@@ -703,8 +688,13 @@ async def _copy_history(src: AsyncConnection, dst: AsyncConnection, at: datetime
     total = 0
     result = await src.stream(stmt)
     async for part in result.partitions(2000):
-        rows: list[Mapping[str, Any]] = [dict(r._mapping) for r in part]
-        await dst.execute(sa.insert(ROW_HISTORY), rows)
+        # A version of a row the restore dropped would hold that row with no row behind it.
+        rows: list[Mapping[str, Any]] = [
+            dict(r._mapping) for r in part
+            if not dropped or (r.table_name, _history_key(r.row_key)) not in dropped
+        ]
+        if rows:
+            await dst.execute(sa.insert(ROW_HISTORY), rows)
         total += len(rows)
     await _reset_sequences(dst, "row_history")
     return total

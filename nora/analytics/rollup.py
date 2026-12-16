@@ -1,41 +1,7 @@
-"""The presence Rollup as a fold over the Record.
-
-**A pure function of the Record and a logical watermark.** `run_once` reads
-one person's Record events — their fixes, and the presence collector's
-successful polls of their circles — strictly after where the fold last stood
-(`FoldState.position`) and at or before the watermark `through_ms`, in one
-canonical order (`EventPosition`), and folds them ONE AT A TIME through
-`_step`. A rebuild at watermark W is the same fold from the start of the
-Record. Because every event is folded alone, in the same order, whatever the
-runs were, the incremental result at W and the rebuild at W are the same
-rows by construction (`tests/unit/test_rollup_determinism.py` is the gate).
-
-**No wall clock.** The fold's clock is `FoldState.logical_now_ms`: the newest
-time the Record has shown — a fix's `ts`, a successful poll's `at_ms`. A stay
-closes when a later fix, or a recorded poll proving the time passed with no
-fix, shows it ended. The wall clock enters exactly once, in the
-daemon, to choose WHICH watermark to build to (`now - grace_seconds`, so a
-row committed late is still inside it); it never enters what is computed at
-that watermark.
-
-**Why the clock is logical.** Deciding a tail (an open stay's close, a trip's
-settlement, a provisional arrival's hold, a place label's staleness) on wall
-time makes a tick-by-tick run and a batch re-derive disagree: the first
-evaluates it between every pair of fixes, the second once at a `now` long
-after every fix, so every tail inside the history would be decided by the NEXT
-FIX instead. A quiet phone at home (one fix, then 35 minutes of silence, then
-a fix at the same place) would be two stays tick by tick and one in the batch.
-The fold decides each of these on the Record's own clock, at each event, in
-both paths.
-
-Places, occupancy, rhythm and corridors are recomputed from the fold's
-stays and trips (`_derive`) whenever those change, and a place's label is
-re-checked on the logical clock every run; each is a function of the stays
-and trips, the saved places as of the watermark and the logical clock, so
-it too is the same in both paths. Surrogate ids (a place's, a corridor's)
-are kept stable by overlap within a build and differ between builds; what
-cites them cites `(kind, subject, interval)`.
-"""
+"""Fold fixes and successful polls one event at a time in canonical order after the saved position
+through the inclusive watermark. Decide tails on Record time so incremental and rebuilt rows
+agree across silences. Recheck labels on that clock. Saved places and geocodes are snapshot
+inputs. Overlap preserves IDs only within builds. Cite kind, subject and interval across builds."""
 
 from __future__ import annotations
 
@@ -85,11 +51,8 @@ log = logging.getLogger("nora.analytics.rollup")
 
 
 class MobilityStore(Protocol):
-    """The presence Rollup store, bound to ONE build for writing
-    (`SqlMobilityStore.scoped`); readers use it unbound and read the current
-    build. Bound by `tests/contract/test_mobility_store_contract_synthetic.py`."""
+    """Bind writes to one build. Unbound readers follow the current build."""
 
-    # -- the fold
     async def fold_state(self, *, subject_id: str) -> FoldState | None: ...
     async def events_since(
         self, *, person_ids: Sequence[str], circle_ids: Sequence[str],
@@ -101,7 +64,6 @@ class MobilityStore(Protocol):
         state: FoldState,
     ) -> None: ...
     async def mark_derived(self, *, subject_id: str, tags_sha256: str) -> None: ...
-    # -- the derived rows of the bound build
     async def stays_for_subject(self, *, subject_id: str) -> list[Stay]: ...
     async def trips_for_subject(self, *, subject_id: str) -> list[Trip]: ...
     async def places_for_subject(self, *, subject_id: str) -> list[DerivedPlace]: ...
@@ -167,15 +129,11 @@ class RollupConfig:
     corridor_cluster_batch_limit: int = 500
     min_trip_fixes: int = 2
     max_trip_duration_seconds: float = 10800.0
-    # DEC-190's match radius: a tagged place claims a stay or a cluster this
-    # close. Its OWN constant, never `cluster_eps_m`: the match band sits far
-    # below the nearest non-match, so anything in 100-500 m is safe and 50 m
-    # is not.
+    # Keep separate from cluster_eps_m. The gap to the nearest non-match makes 100-500 m safe, but
+    # 50 m can miss a tagged stay or cluster.
     place_match_radius_m: float = 150.0
-    # How far a NON-driving fix may sit from a stay's centre and still be
-    # part of it (time only, never position) — `segment_stays`' docstring.
-    # Sized to hold a long stop's resting fixes, which wander a few hundred
-    # metres. `None` disables it.
+    # Non-driving fixes can wander hundreds of metres during a long stop. Count their time without
+    # moving the centre. None disables this allowance.
     stay_wander_radius_m: float | None = 400.0
 
 
@@ -206,12 +164,8 @@ class MobilityRollup:
         self._store = store
         self._cfg = config
         self._metrics = metrics
-        # Google-cache-only labelling: optional — a place with no nearby
-        # cached hit stays unlabelled rather than triggering a proactive
-        # Google call. Like the saved places, the cache is read as the store
-        # holds it when the run reads it: an input that is not an event of
-        # the fold (a rebuild as of an earlier T reads both from a snapshot
-        # at T).
+        # Use only cached labels to avoid proactive Google calls. Like saved places, the cache is
+        # read as a snapshot at the rebuild watermark for historical runs.
         self._geocode_cache = geocode_cache
 
     async def _label_for(self, *, lat: float, lng: float) -> str | None:
@@ -284,22 +238,11 @@ class MobilityRollup:
             logical_now_ms=state.logical_now_ms, anomalous=tuple(anomalous),
         )
 
-    # -- the fold -----------------------------------------------------------
-
     def _step(
         self, state: FoldState, window: list[RawFix], event: Event, *,
         subject_id: str, person_ids: list[str], circle_id: str,
     ) -> tuple[FoldState, list[RawFix], list[Stay], list[Trip]]:
-        """Fold ONE event. A pure function of the state, the window and the
-        event: the whole determinism argument rests on this being so.
-
-        A fix joins the window (or, if it is older than what the fold has
-        already finalized, is dropped as late: a stay once written is never
-        re-cut by a straggler) and the window is evaluated. A poll only moves
-        the clock, and the window is evaluated only when the move crosses
-        one of the clock thresholds a decision reads (`_deadline_crossed`):
-        every other poll would change nothing, and skipping it is what keeps
-        a rebuild over months of polls affordable."""
+        """Fold one event deterministically. Late fixes cannot reopen finalized stays."""
         if isinstance(event, FixEvent):
             fix = event.fix
             now = max(state.logical_now_ms, fix.ts)
@@ -314,6 +257,8 @@ class MobilityRollup:
             window = [*window, fix]
         elif isinstance(event, PollEvent):
             now = max(state.logical_now_ms, event.at_ms)
+            # Polls advance time but change decisions only across deadlines. Skip other evaluations
+            # to keep long rebuilds affordable.
             if not window or not self._deadline_crossed(
                 window, before=state.logical_now_ms, after=now,
             ):
@@ -328,12 +273,8 @@ class MobilityRollup:
             ordered, subject_id=subject_id, person_ids=person_ids,
             circle_id=circle_id, now_ms=now,
         )
-        # What stays undecided is everything from the earliest held fix ON,
-        # in TIME order — never «every id above a mark»: a fix's id is when
-        # its row was written, and the fold's window is a stretch of time
-        # (a late upload has a higher id than the fixes after it). Trimming
-        # by id would keep a closed stay's fixes in the window and write the
-        # stay again at every later event.
+        # Hold from the earliest undecided fix in time order. Late uploads get higher IDs, so
+        # trimming by ID could repeatedly write a closed stay.
         position = {f.id: i for i, f in enumerate(ordered)}
         holds = [position[h] for h in (trip_hold_id, stay_hold_id) if h is not None]
         kept = ordered[min(holds):] if holds else []
@@ -349,12 +290,7 @@ class MobilityRollup:
         )
 
     def _deadline_crossed(self, window: list[RawFix], *, before: int, after: int) -> bool:
-        """Does moving the clock from `before` to `after` cross a threshold
-        any decision of `_segment_batch` reads? Every such threshold is a
-        window fix's `ts` plus `settled_seconds` (trip settlement) or plus
-        `DWELL_CAP_MS` (a stay's close and hold, the arrival hold).
-        `max_trip_duration_seconds` is measured between fixes, not against
-        the clock, so no poll can cross it."""
+        """Check trip and dwell deadlines. Polls cannot change duration between fixes."""
         spans = (int(self._cfg.settled_seconds * 1000), DWELL_CAP_MS)
         return any(
             before < f.ts + span <= after for f in window for span in spans
@@ -365,15 +301,7 @@ class MobilityRollup:
         self, fixes: list[Any], *, subject_id: str, person_ids: list[str],
         circle_id: str, now_ms: int,
     ) -> tuple[list[Stay], list[Trip], int | None, int | None, Stay | None]:
-        """One evaluation of the fold's window: `(new_stays, new_trips,
-        trip_hold_id, stay_hold_id, open_stay)`. Pure with respect to the
-        store: the fold calls it after every event that could change a
-        decision (`_step`). `now_ms` is the fold's LOGICAL clock — the
-        newest time the Record has shown for this person (a fix's `ts`, a
-        successful poll's `at_ms`) — never the wall clock; every
-        «elapsed» below is measured against it. `open_stay` is the trailing
-        stay in progress once it has dwelled `min_dwell` and the clock has
-        not closed it."""
+        """Evaluate holds and stays on the latest fix or successful poll time, in ms."""
         new_stays: list[Stay] = []
         new_trips: list[Trip] = []
         raw = collapse_duplicate_fixes([
@@ -384,22 +312,10 @@ class MobilityRollup:
             for f in fixes
         ])
         min_dwell_ms = int(self._cfg.stay_min_dwell_seconds * 1000)
-        # `segment_stays` is purely spatial: fixes at (near-)identical
-        # coordinates never break its radius test however large the time gap,
-        # so a subject who returns to the same place night after night would
-        # merge every visit into ONE long "stay" whose recorded dwell
-        # (`ended_ts - started_ts`) includes the away-time. That dilutes
-        # `label_place`'s TIME-WEIGHTED night/work share below any threshold,
-        # so a subject home every night would never label as `home`.
-        # Splitting the batch wherever the gap between consecutive fixes
-        # exceeds `CHUNK_GAP_MS` and segmenting each chunk independently
-        # yields the SEPARATE per-day stays `label_place` and `cluster_places`
-        # expect.
-        # The lowest fix id `extract_trips` refused to finalize this
-        # cycle — the watermark stops one short of it below so the
-        # undecided group is re-read whole next cycle instead of being
-        # consumed as a fragment.
+        # Re-read the whole undecided trip next time so it cannot be consumed in fragments.
         trip_hold_id: int | None = None
+        # A spatial radius alone merges nightly visits across gaps. Counting time away as dwell
+        # dilutes time-weighted home and work labels.
         chunks = _chunk_by_gap(raw, CHUNK_GAP_MS)
         last_open_stay: Stay | None = None
         for i, chunk in enumerate(chunks):
@@ -418,93 +334,42 @@ class MobilityRollup:
             chunk_closed = list(seg.closed)
             open_started: int | None = None
             is_final_chunk = i == len(chunks) - 1
-            # Trip settlement. `segment_stays` ALWAYS returns a trailing
-            # `open_stay` for a non-empty window (whatever remains in
-            # `group`, even one fix at 90 km/h). Cutting `extract_trips` at
-            # that open stay unconditionally would flush "everything except
-            # the newest fix" as a finished trip on every tick, and a
-            # continuous drive would come out as one trip per tick.
-            #
-            # `tail_settled` is `trailing_fix_is_settled` — the SAME
-            # predicate, on the SAME fix (`chunk[-1]` is `extract_trips`' own
-            # `buffer[-1]` for the final chunk), that `extract_trips` uses to
-            # decide whether to finalize. If the two disagreed, the same
-            # fixes would be held back as candidate TRIP fixes here and
-            # written as a STAY below, landing in both tables.
-            #
-            # An unsettled tail has no stay-in-progress to cut at and its
-            # fate is undetermined: `open_stay_started_ts=None`.
-            # `last_open_stay` is likewise left unset, so a group being held
-            # back is not also closable as a stay by the `settled_seconds`
-            # block below.
-            #
-            # `None` is NOT a synonym for `False` here. `True` (still
-            # driving) is never settled by the clock. `False` is a real
-            # arrival: the parked tail IS a stay-in-progress. `None` is no
-            # reading at all (every historical fix, anything Life360 omits
-            # the flag on) and falls back to `settled_seconds`, the
-            # quiet-boundary clock a stay's arrival uses.
+            # Use the same final fix and predicate as extract_trips or fixes can count as both trips
+            # and stays. True resists clock settlement, False means arrival, and None uses
+            # settled_seconds.
             tail_settled = trailing_fix_is_settled(
                 chunk[-1], now_ms=now_ms,
                 settled_seconds=self._cfg.settled_seconds,
             )
-            # `tail_dwelled` is the SECOND gate; the clock alone is not
-            # enough. At a RESTING cadence (Life360 emits every ~10 min when
-            # still) the trailing fix is never older than `settled_seconds`,
-            # so a subject sitting at home all day would have their whole day
-            # held back as "undecided movement", and when it finally flushed
-            # their stationary fixes would come out as 0 km/h, 0 m trips
-            # instead of a stay.
-            #
-            # The discriminator is the trailing group's own DWELL. A resting
-            # tail is one spatially-coherent group whose span passes
-            # `min_dwell_ms` — the same bar `_close` uses to call something a
-            # stay. A driving tail is a fix that just broke the radius, so
-            # its group's span is ~0. A tail that has already dwelled past
-            # `min_dwell_ms` is therefore the stay-in-progress it looks like,
-            # whatever the `is_driving` flag says: the flag is NOISY AT REST
-            # (people sitting at home produce `is_driving=True` fixes), and
-            # letting it win would leave a genuine home stay never settled,
-            # never closed, and its fixes watermark-consumed forever.
-            # The gridlock false-positive this admits (a real drive stuck in
-            # traffic whose tail dwells past the bar) is the accepted trade:
-            # it writes ONE stay, once, and the watermark advances past it.
+            # Frequent resting fixes can keep the clock from settling, and a noisy driving flag can
+            # prevent closure. The same minimum dwell as stay closure overrides both, accepting one
+            # stay in prolonged gridlock.
             tail_dwelled = (
                 seg.open_stay is not None
                 and seg.open_stay.ended_ts - seg.open_stay.started_ts
                 >= min_dwell_ms
             )
+            # An unsettled moving tail has no cutoff or closable stay. Leave both unset so held trip
+            # fixes cannot also become a stay.
             tail_is_movement = (
                 is_final_chunk and not tail_settled and not tail_dwelled
             )
             if seg.open_stay is not None and not tail_is_movement:
                 if is_final_chunk:
-                    # Only the FINAL chunk's trailing group is genuinely
-                    # open — nothing has been observed yet to say the
-                    # subject left; that is `settled_seconds`' job below.
-                    # `extract_trips` must therefore stop at its first
-                    # fix rather than call the tail a trip.
+                    # Even a moving fix can form a trailing group. Cutting every tick would split a
+                    # drive. Only a settled or dwelled final tail needs a trip cutoff while
+                    # departure is unknown.
                     last_open_stay = seg.open_stay
                     open_started = seg.open_stay.started_ts
                 elif seg.open_stay.ended_ts - seg.open_stay.started_ts >= min_dwell_ms:
-                    # A non-final chunk's trailing group ended because the
-                    # NEXT chunk's first fix was far enough away in time —
-                    # an observed gap, not a guess — so it closes now,
-                    # subject to the same min-dwell gate `segment_stays`'
-                    # own `_close` applies.
+                    # The next chunk proves a gap, so close the tail under the same dwell rule as
+                    # segment_stays.
                     new_stays.append(seg.open_stay)
-                    # ...and it is a CLOSED stay for this chunk's trip
-                    # extraction too. `seg.closed` alone would omit it, and
-                    # `extract_trips` would read a genuine stay's own fixes as
-                    # movement and write a ~0 km/h "trip"; the sub-min-dwell
-                    # case correctly stays out, since `segment_stays`
-                    # discarded that group too.
+                    # Include this closure in trip extraction or stationary fixes become a
+                    # zero-speed trip. Short stops stay excluded.
                     chunk_closed.append(seg.open_stay)
-            # Only the FINAL chunk gets the settlement args. A non-final
-            # chunk's trailing group ended because an OBSERVED gap followed
-            # it, so its fate is already decided and there is nothing to
-            # settle; `now_ms=None` makes `extract_trips` flush it
-            # unconditionally (its docstring).
+            # Only the final tail needs settlement. An observed gap decides earlier chunks, so
+            # now_ms=None flushes them unconditionally.
             chunk_trips, held_back = extract_trips(
                 chunk, chunk_closed, subject_id=subject_id,
                 person_id=person_ids[-1], circle_id=circle_id,
@@ -519,23 +384,9 @@ class MobilityRollup:
                     if is_final_chunk else None
                 ),
             )
-            # ARRIVAL RACE: the trip was cut at the start of a trailing group
-            # that has not yet dwelled `min_dwell_ms` — a PROVISIONAL stop.
-            # The next fix often jitters it apart and the stay starts a few
-            # fixes later, so the fixes between the already-written trip and
-            # the real stay would come out as a second, orphan "trip" of a
-            # few hundred metres at walking pace: one phantom per arrival.
-            # While the stop is unconfirmed (and still inside the
-            # resting-cadence clock), hold the trip that runs into it as
-            # well; it is cut for good once the stop confirms, or rejoins the
-            # movement if the stop dissolves.
-            #
-            # When the movement before the provisional stop is still too
-            # short to be a trip (the fold evaluates after EVERY fix, so a
-            # stop is provisional at the first fix of every arrival), hold
-            # those fixes too rather than discarding them as noise: a sparse
-            # drive of two fixes 30 minutes apart becomes a trip once its
-            # arrival confirms or the clock runs out.
+            # Hold movement into a provisional stop until dwell or timeout. Jitter can dissolve the
+            # stop and leave a phantom second trip. Even a short approach may prove to be a sparse
+            # drive.
             provisional_stop = (
                 open_started is not None
                 and seg.open_stay is not None
@@ -566,21 +417,8 @@ class MobilityRollup:
                 # The EARLIEST held fix (held_back is in time order): the
                 # fold keeps its window from there, by position in time.
                 trip_hold_id = held_back[0].id
-        # An open stay closes THIS evaluation only once DWELL_CAP_MS has
-        # elapsed since its last fix, on the fold's LOGICAL clock — a later
-        # fix or a recorded poll proving the time passed. That is a decision
-        # this evaluation makes, not `segment_stays`.
-        #
-        # If it does NOT close this cycle, its fixes must stay readable:
-        # were the watermark to advance past them, the next cycle would
-        # re-segment only the NEW fixes, the open stay's true arrival time
-        # would be lost, and when the subject finally leaves, the radius
-        # break that would close the home group would never fire (the home
-        # fixes are no longer in the batch) — the stay is silently dropped.
-        # This is the stay-side counterpart of the trip hold above: hold the
-        # watermark to the fix immediately before the open stay's first fix,
-        # so the whole group is re-read next cycle until its fate is decided
-        # (radius break closes it, or the clock settles it).
+        # Keep the full group until a radius break or a fix or poll proves enough time has passed.
+        # Advancing early loses the arrival and can drop the stay.
         stay_hold_id: int | None = None
         if last_open_stay is not None:
             elapsed_s = (now_ms - last_open_stay.ended_ts) / 1000
@@ -589,62 +427,18 @@ class MobilityRollup:
                 elapsed_s >= DWELL_CAP_MS / 1000
                 and span_ms >= min_dwell_ms
             ):
-                # The close clock is DWELL_CAP_MS (~31.7 min), NOT
-                # `settled_seconds` (15 min), and it is deliberately the SAME
-                # clock the hold branch below uses. At a resting cadence the
-                # gap between two fixes of ONE stay runs up to ~30 min, so 15
-                # min of silence is not evidence the stay ended: closing on
-                # it would cut a stay at 2 fixes (they clear `min_dwell_ms`)
-                # and start a fresh one at the next fix, fragmenting stays
-                # into cadence-sized pieces and feeding Tier 3 a degenerate
-                # anomaly baseline (tiny duration MADs). DWELL_CAP_MS sits
-                # just above the longest ordinary inter-fix gap, so a stay
-                # closes by the clock only on a genuinely unusual gap;
-                # otherwise the group stays open until a radius break closes
-                # it. One clock, read in both branches, partitions the
-                # elapsed axis at one point.
-                #
-                # `settled_seconds` keeps its other job: the trip-settlement
-                # clock `trailing_fix_is_settled` and `extract_trips` read
-                # above.
+                # Close and hold share DWELL_CAP_MS (~31.7 min). Ordinary gaps reach 30 min, so the
+                # 15 min trip clock would fragment stays and distort duration anomalies.
                 new_stays.append(last_open_stay)
             if elapsed_s >= DWELL_CAP_MS / 1000:
-                # Resolved by the clock (closed above, or dropped as
-                # sub-min-dwell). If `segment_stays` left the group open
-                # because its LAST fix broke the radius, that undecided fix
-                # sits after the group's end and belongs to neither the stay
-                # nor a trip. Consuming it would drop the first fix of the
-                # next place, recording an arrival at resting cadence one fix
-                # gap late. Hold the watermark AT it, so the next cycle
-                # starts the next group from it.
+                # Release even short drive-bys at the cap so they cannot stall the fold. Keep a
+                # radius-breaking fix after the group or the next arrival starts one fix late.
                 undecided = [f.id for f in fixes if f.ts > last_open_stay.ended_ts]
                 if undecided:
                     stay_hold_id = undecided[0]
             elif elapsed_s < DWELL_CAP_MS / 1000:
-                # Hold ANY open stay that has not yet settled — sub-min-dwell
-                # (sparse arrival) or past min-dwell but not yet settled.
-                # Life360's resting cadence is one fix every 10-55 min, so
-                # each tick sees a single new fix and the group's span stays
-                # below `min_dwell_ms`; advancing the watermark past every
-                # fix would mean the group never grew and a real overnight
-                # home stay was consumed fix-by-fix and never written.
-                #
-                # The hold ceiling is DWELL_CAP_MS, NOT settled_seconds: the
-                # same clock the close gate above reads. It is the
-                # resting-cadence ceiling: a fix arriving later than that is a
-                # genuine break in observation rather than the ordinary
-                # silence between two fixes of one stay, and holding past it
-                # would only stall the watermark on a group whose fate is
-                # already decided. `settled_seconds` (15 min) is too short:
-                # the clock would run past the group between fixes, the
-                # watermark would advance, and the next fix would start a
-                # fresh one-fix group that can never reach min_dwell.
-                #
-                # The cost is bounded: a subject who passes through and never
-                # returns holds the watermark at most DWELL_CAP_MS before the
-                # branch below advances it and the group is dropped
-                # (span < min_dwell), so a lone drive-by fix cannot stall the
-                # pipeline.
+                # Hold even a single fix until the same cap. Life360 rests at one fix per 10-55 min,
+                # so sparse fixes must accumulate across ticks to reach minimum dwell.
                 stay_hold_id = next(
                     (
                         f.id for f in fixes
@@ -652,40 +446,26 @@ class MobilityRollup:
                     ),
                     fixes[0].id,
                 )
-            # else: elapsed >= DWELL_CAP_MS/1000 but span < min_dwell_ms —
-            # the group is not a stay (never reached the dwell bar) and any
-            # future fix would start a new chunk anyway; advance the
-            # watermark and let the group go: a lone drive-by fix must not
-            # stall the pipeline.
         open_stay: Stay | None = None
         if (
             last_open_stay is not None
             and (now_ms - last_open_stay.ended_ts) / 1000 < DWELL_CAP_MS / 1000
             and last_open_stay.ended_ts - last_open_stay.started_ts >= min_dwell_ms
         ):
+            # Expose only a trailing stay that reached minimum dwell and has yet to close on Record
+            # time.
             open_stay = last_open_stay
         return new_stays, new_trips, trip_hold_id, stay_hold_id, open_stay
-
-    # -- what the stays and trips add up to ---------------------------------
 
     async def _derive(
         self, *, subject_id: str, circle_id: str, state: FoldState,
         new_stays: list[Stay], advanced: bool,
     ) -> list[Stay]:
-        """Places, occupancy, rhythm and corridors, as a function of the
-        fold's stays and trips, the saved places and the fold's clock. The
-        full plan runs when the stays or trips changed (the fold cleared
-        `tags_sha256`) or the saved places did; otherwise only
-        the labels are re-checked, because a label is the one thing the clock
-        alone moves (`label_freshness_days`). Returns the new stays the
-        rhythm scores anomalous.
-
-        A failure here is logged and left for the next run: the fold's rows
-        are already committed, and `tags_sha256` stays cleared until a plan
-        succeeds, so the next run plans again rather than skipping it."""
+        """Replan on changed stays, trips or tags, else relabel; return new anomalous stays."""
         if not advanced and state.tags_sha256 is not None:
             return []
         now = state.logical_now_ms
+        # The fold is committed. A cleared tags_sha256 forces a retry if planning fails.
         try:
             tags = await self._store.tagged_places()
             digest = tags_sha256(tags)
@@ -713,11 +493,7 @@ class MobilityRollup:
         self, *, lat: float, lng: float, tag_name: str | None,
         stays: Sequence[Stay], now_ms: int,
     ) -> str | None:
-        """The display name for a place, in DEC-190's order: the household's
-        own tag name; else a cached Google label; else the Life360 mode
-        address of its stays. Each stay carries its own address
-        (`presence_stays.address`), so the name is a function of the place's
-        stays, not of the cycle that happened to see their fixes."""
+        """Prefer household tags, cached Google labels, then the modal Life360 stay address."""
         if tag_name is not None:
             return tag_name
         label = await self._label_for(lat=lat, lng=lng)
@@ -728,11 +504,7 @@ class MobilityRollup:
     async def _recheck_labels(
         self, *, subject_id: str, all_stays: list[Stay], now_ms: int,
     ) -> None:
-        """The cheap speed: each stored place relabelled from the
-        stays linked to it at the logical clock — exactly the label the full
-        plan would compute for the same stays and saved places (a saved
-        place keeps its tag's name; the plan runs again if the tags change).
-        Never moves a place."""
+        """Refresh from linked stays at Record time without moving places or renaming saved tags."""
         for place in await self._store.places_for_subject(subject_id=subject_id):
             linked = sorted(
                 (s for s in all_stays if s.place_id == place.id),
@@ -771,20 +543,7 @@ class MobilityRollup:
         self, *, subject_id: str, circle_id: str, all_stays: list[Stay],
         new_stays: list[Stay], tags: list[TaggedPlace], now_ms: int,
     ) -> list[Stay]:
-        """DEC-190 (ADR 0014): recompute the
-        subject's whole place picture with `plan_places`, then make the store
-        match it — save each planned place under the id it keeps, relink
-        every stay whose link changed (overwriting, so a link can never
-        outlive the place it pointed at), drop places nothing resolves to,
-        and rebuild occupancy and rhythm for every place whose stay set
-        changed.
-
-        Writes are DIFFED against what is stored, so a steady-state run
-        (same stays, same plan) writes nothing. The plan's content is a
-        function of the stays, the tags and the clock; only which stored id
-        each planned place keeps depends on what is stored (identity by
-        overlap), which is why a rebuild's places carry other ids and the
-        same everything else."""
+        """Diff the whole plan. Only IDs depend on stored overlap, so rebuilds can change them."""
         existing = await self._store.places_for_subject(subject_id=subject_id)
         existing_by_id = {p.id: p for p in existing}
         plan = plan_places(
@@ -836,6 +595,7 @@ class MobilityRollup:
 
         changed_links: dict[int, int | None] = {}
         for s in all_stays:
+            # Overwrite stale links before dropping places so links never outlive their target.
             target = links.get(s.started_ts)
             if target != s.place_id:
                 changed_links[s.started_ts] = target
@@ -849,11 +609,8 @@ class MobilityRollup:
             target = links.get(s.started_ts)
             if target is not None:
                 members.setdefault(target, []).append(s)
-        # EVERY kept place, not only the ones whose links changed this run:
-        # a run whose occupancy write failed after its relinks landed leaves
-        # no link changed for the retry to see, and the retry must still
-        # repair it (the writes are diffed, so an unchanged place costs a
-        # read, not a version).
+        # Check every kept place. A failed occupancy write can leave its links current on retry, and
+        # diffing avoids an unnecessary version.
         for place_id in sorted(kept):
             await self._rebuild_rhythm(
                 subject_id=subject_id, place_id=place_id,
@@ -861,12 +618,8 @@ class MobilityRollup:
             )
         anomalous: list[Stay] = []
         if new_stays:
-            # Anomalies are a pure function of the stays and their links, so
-            # they are computed on read (`detect_stay_anomalies`), never
-            # stored — a stored copy would go stale on every relink. The
-            # rollup COUNTS the ones this run's stays carry, scored against
-            # the links it just wrote, and hands them to the deviation
-            # stimulus.
+            # Anomalies are computed on read, never stored, because a relink would stale them. Score
+            # new stays against the new links for the deviation stimulus.
             linked = [
                 dataclasses.replace(s, place_id=links.get(s.started_ts))
                 for s in all_stays
@@ -901,13 +654,8 @@ class MobilityRollup:
     async def _rebuild_rhythm(
         self, *, subject_id: str, place_id: int, stays: list[Stay],
     ) -> None:
-        """Tier 3 for ONE place, recomputed wholesale
-        from the stays linked to it: occupancy (dwell per local hour-of-week)
-        and rhythm (circular mean arrival/departure, duration median/MAD).
-        Full recompute rather than accumulation, so it is idempotent and
-        follows a relink — accumulation would leave dwell on a place after
-        its stays had moved. `updated_ts` is the newest stay's end (the
-        Record time the row is as of), never a clock reading."""
+        """Recompute dwell per local hour-of-week and rhythm so relinked stays leave no residue."""
+        # Timestamp the row at the newest stay end, independent of wall time.
         as_of = max((s.ended_ts for s in stays), default=0)
         bins: dict[int, int] = {}
         for s in stays:
@@ -942,33 +690,14 @@ class MobilityRollup:
         )
 
     async def _derive_corridors(self, *, subject_id: str) -> None:
-        """Tier 5, recomputed from the subject's trips
-        as a whole instead of accumulated: a corridor is what the trips add
-        up to now, not what the order they arrived in happened to link.
-
-        1. The POOL is the newest `corridor_cluster_batch_limit` trips with a
-           road-name sequence (an address-less trip never joins: its empty
-           sequence is an edit-distance neighbour of every short corridor).
-           `cluster_trips` over it, newest
-           first, makes the corridors; `corridor_min_samples` is what
-           lets one be born.
-        2. A corridor's sequence is the most common sequence among its
-           clustered trips (the newest on a tie): a function of its members,
-           not of which trip happened to create the row.
-        3. Every other named trip — noise inside the pool, and every trip
-           older than it — joins the corridor whose sequence is nearest, when
-           within `corridor_max_edit_distance` (a second pass over the same
-           corridors every time).
-        4. Each corridor keeps the stored id whose trips it overlaps most
-           (greedy, like places); links, rows and counts are then DIFFED
-           against the store.
-
-        Cost: `cluster_trips` is O(n²) in an edit-distance metric; the pool
-        bound keeps it bounded, and it runs only when the trips changed."""
+        """Recompute from all trips so arrival order cannot determine membership."""
         trips = await self._store.trips_for_subject(subject_id=subject_id)
+        # Empty road sequences would match every short corridor by edit distance.
         named = sorted(
             (t for t in trips if t.corridor), key=lambda t: t.started_ts, reverse=True,
         )
+        # Bound quadratic clustering to the newest named trips. Only those trips can establish
+        # corridors before the remaining trips are assigned.
         pool = named[: self._cfg.corridor_cluster_batch_limit]
         clusters = [
             list(c) for c in cluster_trips(
@@ -978,6 +707,7 @@ class MobilityRollup:
         ]
         reps = [_representative(c) for c in clusters]
         clustered = {t.started_ts for c in clusters for t in c}
+        # Assign older trips and noise to the nearest representative within the same distance bound.
         for trip in named:
             if trip.started_ts in clustered:
                 continue
@@ -994,6 +724,7 @@ class MobilityRollup:
         existing = await self._store.corridors_for_subject(subject_id=subject_id)
         existing_ids = {c.id for c in existing}
         stored_link = {t.started_ts: t.corridor_id for t in trips}
+        # Keep IDs greedily by greatest overlap.
         candidates: list[tuple[int, int, int]] = []
         for ci, members in enumerate(clusters):
             overlap: dict[int, int] = {}
@@ -1048,8 +779,7 @@ class MobilityRollup:
 
 
 def _representative(members: Sequence[Trip]) -> tuple[str, ...]:
-    """The most common sequence among a corridor's trips; on a tie the one
-    seen most recently (members arrive newest first from the pool)."""
+    """Use the most common sequence, breaking ties by most recent trip."""
     counts: dict[tuple[str, ...], int] = {}
     for t in sorted(members, key=lambda t: t.started_ts, reverse=True):
         counts[t.corridor] = counts.get(t.corridor, 0) + 1
@@ -1067,9 +797,7 @@ def _local_minute_of_day(ts_ms: int, tz: ZoneInfo) -> float:
 
 
 def _chunk_by_gap(fixes: list[RawFix], gap_ms: int) -> list[list[RawFix]]:
-    """Split ts-ascending `fixes` wherever the gap to the next fix exceeds
-    `gap_ms` — see the long comment at this function's one call site for
-    why the window needs this before handing it to `segment_stays`."""
+    """Split time-ordered fixes at gaps exceeding gap_ms to separate repeat visits."""
     if not fixes:
         return []
     chunks: list[list[RawFix]] = [[fixes[0]]]

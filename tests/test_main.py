@@ -1,12 +1,30 @@
+import asyncio
 import shutil
 import tomllib
+from dataclasses import replace
 from pathlib import Path
 
+import anyio
 import pytest
+import sqlalchemy as sa
 import tomli_w
 from aiohttp import web
 
 from nora.__main__ import StartupError, build_app
+from nora.agent.room import Room
+from nora.domain.models import TagContext
+from nora.engagement.graph_context import EngagementGraph
+from nora.infra.embedder import QUERY_TIMEOUT_SECONDS, fingerprint, model_file
+from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+from nora.memory import AnchorItem, CalledInput, DebriefInput, ProactiveInput, wire
+from nora.memory.adapters import retrieval_store
+from nora.memory.domain.retrieval import RetrievalAnchors
+from nora.testing.memory_index import FakeQueryEmbedder, bag_of_words
+from tests.infra.test_pass_anchors import NOW, SCOPE
+from tests.infra.test_retrieval_scope import PERSON, ROOM, UNIT, write_edge
+from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_situation_staleness import intention
+from tests.unit.test_engagement_pipeline import _msg
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -39,7 +57,6 @@ async def env(tmp_path, monkeypatch, aiohttp_server, clean_pg_url, example_confi
     # make the registry build a BridgeAdapter and call `/v1/self` — a route the
     # fake does not serve and these tests do not exercise.
     cfg["platforms"]["signal"]["mode"] = "direct"
-    cfg["honcho"]["base_url"] = base
     cfg["store"]["data_dir"] = str(tmp_path)
     cfg["doctrine"]["dir"] = str(ROOT / "nora" / "doctrine")
     # Same reason as the doctrine line above: the config file lives in tmp_path,
@@ -72,6 +89,192 @@ async def test_build_app_wires_everything(env):
         await app.shutdown()
 
 
+@pytest.fixture
+async def embedder_env(env, scenario):
+    cfg = tomllib.loads(env.read_text())
+    cfg["memory"]["index"]["embed"] = True
+    env.write_text(tomli_w.dumps(cfg))
+    await anyio.Path(cfg["policy_file"]).write_text(
+        'default = "deny"\n[[conversations]]\nplatform = "signal"\n'
+        f'id = "{ROOM}"\nunit = "{UNIT}"\nlabel = "Fixture room"\npersons = "*"\n'
+        'ambient = true\n'
+    )
+    await anyio.Path(cfg["identity_file"]).write_text(
+        f'[persons.{PERSON}]\nname = "Fixture reader"\n'
+        f'[[persons.{PERSON}.signal]]\nphone = "+852111"\n'
+    )
+    await scenario.exchange("exact-fixture", "Quasars")
+    await scenario.exchange("vector-fixture", "Lantern celebrations")
+    model = cfg["memory"]["index"]["embedder_model"]
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_SEARCH).where(
+            GRAPH_SEARCH.c.graph_id == "vector-fixture",
+        ).values(embedding=bag_of_words("Quasars"), embedding_model=fingerprint(model)))
+    return env
+
+
+@pytest.mark.parametrize("site", ("called", "proactive", "live-wake"))
+async def test_live_pass_wiring_contributes_a_vector_only_row(embedder_env, monkeypatch, site):
+    embedder = FakeQueryEmbedder()
+    clients = []
+
+    def client(url, *, timeout_seconds, query_model_file):
+        clients.append((url, timeout_seconds, query_model_file))
+        return embedder
+
+    monkeypatch.setattr(wire, "LlamaEmbedder", client)
+    app = await build_app(embedder_env)
+    try:
+        deps = app.deps
+        item = AnchorItem("exact-fixture", "Quasars")
+        if site == "proactive":
+            assembler = deps.proactive_poller._proactive._assembler
+            occasion, data = "proactive", ProactiveInput(None, item)
+        else:
+            assembler = (deps.wake_poller._runner._assembler if site == "live-wake"
+                         else deps.engagement._graph._assembler)
+            # Wake uses graph IDs today. Run a query on its wired assembler.
+            occasion, data = "called", CalledInput(item)
+        context = await assembler.assemble(occasion, data, (), SCOPE, NOW)
+        assert (context.status, context.cause) == ("ok", None)
+        assert {"exact-fixture", "vector-fixture"} <= context.shown
+        assert embedder.calls == ["Quasars"]
+        index = app.cfg.memory.index
+        assert clients == [(
+            index.embedder_url, QUERY_TIMEOUT_SECONDS, model_file(index.embedder_model),
+        )]
+    finally:
+        await app.shutdown()
+
+
+@pytest.mark.parametrize("failure", (OSError("offline"), TimeoutError()),
+                         ids=("unavailable", "timeout"))
+async def test_called_pass_keeps_its_context_when_query_embedding_fails(
+    embedder_env, monkeypatch, failure,
+):
+    embedder = FakeQueryEmbedder(fail=failure)
+    monkeypatch.setattr(wire, "LlamaEmbedder", lambda *args, **kwargs: embedder)
+    app = await build_app(embedder_env)
+    try:
+        assembler = app.deps.engagement._graph._assembler
+        data = CalledInput(AnchorItem("exact-fixture", "Quasars"))
+        context = await assembler.assemble("called", data, (), SCOPE, NOW)
+        assert (context.status, context.cause) == ("partial", "query_embedding_failed")
+        assert 'cause="query_embedding_failed"' in context.render()
+        assert "exact-fixture" in context.shown and "vector-fixture" not in context.shown
+        assert embedder.calls == ["Quasars"]
+    finally:
+        await app.shutdown()
+
+
+async def test_disabled_embedding_reports_the_same_partial_read_in_a_pass_and_tool(
+    embedder_env, monkeypatch,
+):
+    cfg = tomllib.loads(embedder_env.read_text())
+    cfg["memory"]["index"]["embed"] = False
+    embedder_env.write_text(tomli_w.dumps(cfg))
+
+    def unexpected_client(*args, **kwargs):
+        pytest.fail("A disabled embedder must not be constructed")
+
+    monkeypatch.setattr(wire, "LlamaEmbedder", unexpected_client)
+    app = await build_app(embedder_env)
+    try:
+        engagement = app.deps.engagement
+        assembler = engagement._graph._assembler
+        query = "Quasars"
+        data = CalledInput(AnchorItem(None, query))
+        context = await assembler.assemble("called", data, (), SCOPE, NOW)
+        tool = engagement._tool_registry._engagement_graph_retrieval
+        room = Room(platform="signal", conversation_id=ROOM, roster_source=None,
+                    access=app.deps.access)
+        result = await tool.read(room, ROOM, SCOPE, NOW, anchors=RetrievalAnchors(query=query),
+                                 depth=2)
+        assert context.status == result["status"] == "partial"
+        assert context.cause == "query_embedding_failed"
+        assert result["note"].startswith(f"Graph read is partial: {context.cause}. ")
+        assert context.shown == {"exact-fixture", "exact-fixture-message"}
+        assert result["keys"] == [
+            ["aggregate", "exact-fixture"], ["item", "exact-fixture-message"],
+        ]
+    finally:
+        await app.shutdown()
+
+
+@pytest.mark.parametrize("read_budget", (12.0, 8.0))
+async def test_slow_pass_embedding_leaves_time_to_walk_and_load_other_seeds(
+    embedder_env, scenario, monkeypatch, read_budget,
+):
+    loop = asyncio.get_running_loop()
+    started_at = loop.time()
+    elapsed = 0.0
+
+    async def spend(seconds):
+        nonlocal elapsed
+        elapsed += seconds
+        reached = asyncio.Event()
+        loop.call_at(loop.time(), reached.set)
+        await reached.wait()
+
+    class SlowEmbedder(FakeQueryEmbedder):
+        async def embed_query(self, query):
+            self.calls.append(query)
+            first = read_budget / 2 + 0.5
+            await spend(first)
+            await spend(QUERY_TIMEOUT_SECONDS - first)
+            raise TimeoutError
+
+    embedder = SlowEmbedder()
+    original_load = retrieval_store.load_selected
+
+    async def load_after_work(*args, **kwargs):
+        await spend(3.0)
+        return await original_load(*args, **kwargs)
+
+    monkeypatch.setattr(wire, "LlamaEmbedder", lambda *args, **kwargs: embedder)
+    monkeypatch.setattr(retrieval_store, "load_selected", load_after_work)
+    await scenario.item("anchor-fixture", "A separate anchor", id=9001)
+    await scenario.claim("linked-fixture", content={"text": "A separate claim"})
+    await write_edge(scenario, "linked-fixture", "anchor-fixture", "cites")
+
+    app = await build_app(embedder_env)
+    try:
+        live_graph = app.deps.engagement._graph
+        graph = EngagementGraph(app.deps.access, live_graph._ids, live_graph._assembler,
+                                timeout_seconds=read_budget)
+        ctx = TagContext("generated-budget-test", replace(_msg(ROOM), body="Quasars"), None, (), 0)
+        with monkeypatch.context() as clock_patch:
+            clock_patch.setattr(loop, "time", lambda: started_at + elapsed)
+            result = await graph._assemble("called", ctx, (), SCOPE, NOW, 9001, None)
+
+        assert (result.status, result.cause) == ("partial", "query_embedding_failed")
+        assert {"anchor-fixture", "exact-fixture", "linked-fixture"} <= result.shown
+        assert "vector-fixture" not in result.shown
+        assert embedder.calls == ["Quasars"]
+        assert elapsed == read_budget / 2 + 0.5 + 3.0 < read_budget
+    finally:
+        await app.shutdown()
+
+
+async def test_debrief_assembles_standing_without_a_query_embedding(
+    embedder_env, scenario, monkeypatch,
+):
+    embedder = FakeQueryEmbedder(fail=TimeoutError())
+    monkeypatch.setattr(wire, "LlamaEmbedder", lambda *args, **kwargs: embedder)
+    await intention(scenario, "fixture-open-intention")
+    app = await build_app(embedder_env)
+    try:
+        debrief = app.deps.engagement._debrief_wiring
+        context = await debrief.assembler.assemble(
+            "debrief", DebriefInput(("exact-fixture",)), (), SCOPE, NOW,
+        )
+        assert (context.status, context.cause) == ("ok", None)
+        assert "fixture-open-intention" in context.render()
+        assert embedder.calls == []
+    finally:
+        await app.shutdown()
+
+
 async def test_missing_secret_refuses_to_start(env, monkeypatch):
     monkeypatch.delenv("OMNIROUTE_API_KEY", raising=False)
     with pytest.raises(StartupError, match="OMNIROUTE_API_KEY"):
@@ -94,12 +297,7 @@ async def test_a_broken_doctrine_refuses_to_start(env, tmp_path, broken):
 
 
 async def test_a_broken_dreamer_objective_refuses_to_start(env, tmp_path):
-    """The Dreamer's corpus is validated at STARTUP, not lazily on the first
-    tick, and the difference is the whole point: `dream_loop` runs every 300s in
-    a background task whose failures are per-scope and logged, so a malformed
-    objective discovered there is a Dreamer that quietly stops writing rows
-    hours after the deploy that broke it. Refused here instead, with the
-    filename in the message."""
+    """Composition refuses an invalid objective and names its file."""
     dreamer_dir = tmp_path / "dreamer"
     shutil.copytree(ROOT / "nora" / "dreamer", dreamer_dir)
     (dreamer_dir / "objectives" / "broken.md").write_text("no frontmatter")
@@ -136,17 +334,6 @@ async def test_an_undeterminable_account_refuses_to_start(env):
     env.write_text(tomli_w.dumps(cfg))
     with pytest.raises(StartupError, match="account"):
         await build_app(env)
-
-
-async def test_honcho_being_down_does_not_prevent_startup(env):
-    cfg = tomllib.loads(env.read_text())
-    cfg["honcho"]["base_url"] = "http://127.0.0.1:1"
-    env.write_text(tomli_w.dumps(cfg))
-    app = await build_app(env)
-    try:
-        assert app.deps.dispatcher is not None
-    finally:
-        await app.shutdown()
 
 
 async def test_a_broken_migration_refuses_to_start(env, monkeypatch):
@@ -309,145 +496,6 @@ async def test_the_retention_sweep_is_spawned_when_the_flag_is_on(env, monkeypat
     )
 
 
-async def test_the_memory_index_drain_is_spawned_at_the_configured_interval(env, monkeypatch):
-    """`App.run` spawns `memory_drain_loop` with `[memory.index]
-    drain_seconds`: the queue a failed projection fills
-    is drained by the nora process, not only by analytics."""
-    import asyncio
-    import contextlib
-    import tomllib
-
-    import tomli_w
-
-    import nora.__main__ as main_module
-
-    cfg = tomllib.loads(env.read_text())
-    cfg["memory"]["index"] = {"refresh_seconds": 7.5}
-    env.write_text(tomli_w.dumps(cfg))
-    calls: list[dict] = []
-
-    async def _never() -> None:
-        await asyncio.sleep(3600)
-
-    def _spy(*args: object, **kwargs: object) -> object:
-        calls.append(dict(kwargs))
-        return _never()
-
-    monkeypatch.setattr(main_module.runtime, "memory_drain_loop", _spy)
-    app = await build_app(env)
-    try:
-        task = asyncio.create_task(app.run())
-        for _ in range(50):
-            await asyncio.sleep(0.02)
-            if calls:
-                break
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
-    finally:
-        await app.shutdown()
-    # `[memory.index] embed` is off by default: no embedding worker is handed in.
-    assert calls == [{"interval_seconds": 7.5, "embed": None}]
-
-
-async def _run_briefly_and_record_dream_wiring(env, monkeypatch) -> list[dict]:
-    """The `dream_loop` sibling of `_run_briefly_and_record_prune_wiring`
-    above — same shape, same reasoning: a spy proves the WIRING (does
-    `App.run` spawn the loop at all), independent of whether `dream_loop`
-    itself works (that is `tests/unit/test_runtime.py`'s job)."""
-    import asyncio
-    import contextlib
-
-    import nora.__main__ as main_module
-
-    calls: list[dict] = []
-
-    async def _never() -> None:
-        await asyncio.sleep(3600)
-
-    def _spy(*args: object, **kwargs: object) -> object:
-        calls.append(dict(kwargs))
-        return _never()
-
-    monkeypatch.setattr(main_module.runtime, "dream_loop", _spy)
-    app = await build_app(env)
-    try:
-        task = asyncio.create_task(app.run())
-        for _ in range(50):
-            await asyncio.sleep(0.02)
-            if calls:
-                break
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
-    finally:
-        await app.shutdown()
-    return calls
-
-
-async def test_the_dream_loop_is_not_spawned_when_the_dreamer_is_off(env, monkeypatch):
-    """A new subsystem does not switch itself on.
-
-    The clock belongs to the runtime; a tier flag never selects whether it
-    runs. The condition is one flag and the assertion names one: asserting a
-    tier flag too would make the coupling look intended, and let `[dreamer]
-    enabled = true` ship inert with a green suite behind it."""
-    import tomllib
-
-    cfg = tomllib.loads(env.read_text())
-    assert cfg.get("dreamer", {}).get("enabled", False) is False, (
-        "this test's point is the DEFAULT; the fixture must not enable it"
-    )
-
-    assert await _run_briefly_and_record_dream_wiring(env, monkeypatch) == [], (
-        "with [dreamer] off, nothing may spawn the clock"
-    )
-
-
-async def test_the_dream_loop_is_spawned_by_the_dreamer_flag_alone(
-    env, monkeypatch,
-):
-    """**The dreamer flag alone spawns the clock.**
-
-    `[dreamer] enabled = true` is the live production configuration and must
-    spawn the clock: the runtime, its adaptors, budgets and instructions are
-    built, and the clock is not gated on a TIER's flag, which would leave one
-    ERROR line in `nora.log` as the only evidence.
-
-    The clock's own numbers live in `[dreamer]`, so this also asserts they reach
-    the spawn — a flag that starts a loop on numbers from nowhere is the same
-    defect one level down."""
-    import tomllib
-
-    import tomli_w
-
-    cfg = tomllib.loads(env.read_text())
-    cfg.setdefault("dreamer", {})["enabled"] = True
-    env.write_text(tomli_w.dumps(cfg))
-
-    calls = await _run_briefly_and_record_dream_wiring(env, monkeypatch)
-    assert calls, (
-        "[dreamer] enabled = true must spawn the clock on its own — this "
-        "asserting nothing is what let an inert runtime ship as 'on'"
-    )
-    # The config values actually reached the spawn, not just the flag.
-    assert calls[0]["tick_seconds"] == 300.0
-    assert calls[0]["safety_lag"] == 300
-    assert calls[0]["batch_limit"] == 400
-
-
-# ---- which search backend gets built (DEC-157) ------------------------------
-#
-# `[search] provider` is the whole user-facing feature, and "the config field
-# exists and is readable on `cfg`" is not evidence that it selects anything.
-# These assert the CONSTRUCTED object and the key it resolved, because picking
-# the right class while reading the wrong env var is a silent way to answer
-# `unavailable` forever.
-#
-# They observe the client where it lands: the `ToolRegistry` the reply path
-# builds `web_search` from.
-
-
 @pytest.mark.parametrize(
     ("provider", "expected_class", "expected_key"),
     [
@@ -562,9 +610,18 @@ async def test_app_run_starts_a_listener_for_every_adapter_not_just_signal(env, 
             self.listened = True
             await asyncio.sleep(3600)
 
+        def promote(self) -> None:
+            pass
+
+    from nora.domain.ports import PlatformIdentity
+
     app = await build_app(env)
     second = _SecondAdapter()
     app.deps.registry.adapters["discord"] = second
+    app.deps.registry.promote(
+        "discord",
+        PlatformIdentity(platform="discord", primary="generated-bot", aliases=frozenset()),
+    )
 
     started: list[str] = []
     real_start = runtime_module.start_adapters
@@ -603,7 +660,7 @@ async def _run_briefly(app, *, until, polls: int = 100) -> None:
     try:
         for _ in range(polls):
             await asyncio.sleep(0.02)
-            if until():
+            if await until():
                 break
     finally:
         task.cancel()
@@ -611,61 +668,57 @@ async def _run_briefly(app, *, until, polls: int = 100) -> None:
             await task
 
 
-async def test_app_run_releases_what_a_previous_process_left_before_the_wake_loop_starts(
-    env, monkeypatch,
+async def test_app_embeds_graph_search_and_stops_projecting_legacy_messages(
+    env, clean_pg_url, aiohttp_server,
 ):
-    """The ORDER is the claim: a tick that read the unit before the release would see
-    it held. The reclaim is awaited, then the loop is spawned, and it is handed THIS
-    process's start (so a wake this process records is never released)."""
-    import time
+    import sqlalchemy as sa
 
-    import nora.__main__ as main_module
+    from nora.domain.models import NormalizedMessage
+    from nora.infra.embedder import fingerprint
+    from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+    from nora.infra.sql.engine import create_sql_engine
+    from nora.infra.sql.schema import MEMORY_NODE
+    from tests.unit.test_embedder import FakeLlamaServer
 
+    model_id = "model-a.gguf@0000"
+    model = fingerprint(model_id)
+
+    server = await aiohttp_server(FakeLlamaServer().app())
+    url = str(server.make_url("")).rstrip("/")
     cfg = tomllib.loads(env.read_text())
-    cfg["cognition"] = {"enabled": True}
-    cfg["dreamer"]["enabled"] = True
-    cfg["notes"] = {"enabled": True}
-    cfg["dreamer"].setdefault("budgets", {})["cognition"] = {
-        "turns": 200, "total_tokens": 10240000, "output_tokens": 120000,
-        "timeout_seconds": 3600.0,
-    }
+    cfg["memory"]["index"].update(
+        embed=True, embedder_url=url, embedder_model=model_id, refresh_seconds=0.05,
+    )
     env.write_text(tomli_w.dumps(cfg))
     policy = env.parent / "policy.toml"
     policy.write_text(policy.read_text() + 'unit = "friends"\nhome_room = true\n')
-    order: list[str] = []
-    started: list[int] = []
-
-    async def _never(*args, **kwargs) -> None:
-        import asyncio
-        await asyncio.sleep(3600)
-
-    def _loop_spy(*args, **kwargs):
-        order.append("wake_loop")
-        return _never()
-
-    monkeypatch.setattr(main_module.wake, "wake_loop", _loop_spy)
     app = await build_app(env)
-    assert app.deps.wake_evaluator is not None
+    engine = create_sql_engine(clean_pg_url)
+    graph_query = sa.select(GRAPH_SEARCH.c.embedding, GRAPH_SEARCH.c.embedding_model).where(
+        GRAPH_SEARCH.c.text.endswith(": Generated graph vector input."),
+    )
 
-    async def _reclaim(*, process_started_ms: int) -> int:
-        order.append("reclaim")
-        started.append(process_started_ms)
-        return 0
+    async def target_is_indexed():
+        async with engine.connect() as conn:
+            row = (await conn.execute(graph_query)).one_or_none()
+        return row is not None and row.embedding is not None
 
-    monkeypatch.setattr(app.deps.wake_evaluator, "reclaim_orphans", _reclaim)
     try:
-        before = int(time.time() * 1000)
-        await _run_briefly(app, until=lambda: "wake_loop" in order)
+        record_id = await app.store.append(message=NormalizedMessage(
+            "signal", "Z3JvdXA=", "group", "+852111", None, 1_800_000_000_000,
+            "Generated graph vector input.", {},
+        ), person_id="miles")
+        await _run_briefly(app, until=target_is_indexed)
+        async with engine.connect() as conn:
+            graph = (await conn.execute(graph_query)).one()
+            legacy = await conn.scalar(sa.select(MEMORY_NODE.c.id).where(
+                MEMORY_NODE.c.kind == "message", MEMORY_NODE.c.source_id == str(record_id),
+            ))
+        assert graph.embedding is not None
+        assert len(graph.embedding) == 2048 and graph.embedding_model == model
+        assert legacy is None
     finally:
-        await app.shutdown()
-    assert order == ["reclaim", "wake_loop"]
-    assert before <= started[0] <= int(time.time() * 1000)
-
-
-async def test_no_reclaim_and_no_wake_loop_when_cognition_is_off(env, monkeypatch):
-    """The control: with `[cognition] enabled = false` there is no evaluator to ask."""
-    app = await build_app(env)
-    try:
-        assert app.deps.wake_evaluator is None
-    finally:
-        await app.shutdown()
+        try:
+            await app.shutdown()
+        finally:
+            await engine.dispose()

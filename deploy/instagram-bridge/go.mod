@@ -37,7 +37,7 @@ require (
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/puddle/v2 v2.2.2 // indirect
-	github.com/klauspost/compress v1.19.2 // indirect
+	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/mattn/go-colorable v0.1.15 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
 	github.com/petermattis/goid v0.0.0-20260820044319-269ab09b5261 // indirect
@@ -76,7 +76,7 @@ require (
 // and the build dies with eleven `undefined: quic.ConnectionTracingID`
 // errors out of quic-go, which name neither Instagram nor req and give no
 // hint that a missing replace is the cause (verified 2026-09-21,
-// design/instagram-adoption/bridge.md). Deleting the line here
+// docs/design/platform/instagram.md). Deleting the line here
 // now fails earlier still — go.sum was generated WITH the replace, so the
 // build stops on a missing go.sum entry for the upstream req before it ever
 // reaches quic-go. Either way it does not build.

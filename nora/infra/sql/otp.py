@@ -1,28 +1,7 @@
-"""One-time codes: issue one, count recent ones, check one (`nora.app.otp`).
-
-Shaped like `nora.infra.sql.announcements`: the engine comes through `__init__`,
-each verb is one transaction, and the decision that must not race is made by
-Postgres rather than by Python.
-
-Both tables are APPEND-ONLY (`0097_otp`). What happened to a code is the attempts
-recorded against it, never an update to the challenge row, so a check is a read
-plus one INSERT:
-
-- **spent** — an `ok` attempt exists. `uq_otp_attempt_ok` is a unique partial
-  index, so two requests carrying the right code at once cannot both insert one;
-  the loser's INSERT does nothing and it is told no.
-- **dead** — `max_attempts` failed attempts already, or past `expires_at`.
-- **superseded** — a challenge recorded later exists for the same person and
-  purpose.
-  Asking for a new code kills the old one without touching it.
-
-`FOR UPDATE` on the challenge row serialises checks of the same code, so two
-wrong guesses at once cannot both be counted as the fifth. It locks a row that is
-never updated, which Postgres allows.
-
-There is ONE implementation and therefore no port and no fake, for the reason
-`nora.infra.sql.announcements` gives: every test points this class at a real
-throwaway Postgres.
+"""Serialize code issuance and checking in PostgreSQL because competing callers cannot safely
+decide redemption independently. Preserve append-only challenge and attempt evidence. A unique
+partial index lets one right guess record ok; FOR UPDATE on the challenge serialises checks, so
+two wrong guesses at once cannot both count as the last.
 """
 
 from __future__ import annotations
@@ -84,12 +63,9 @@ class SqlOtpStore:
         self, *, challenge_id: uuid.UUID, purpose: str, code_hash: str, now: datetime,
         max_attempts: int,
     ) -> CodeAttempt | None:
-        """Check one code. The person it was for when it matches a live code,
-        else None — and None tells the caller nothing about why.
-
-        A check of a live code is always recorded, right or wrong; a check of a
-        spent, dead, superseded or unknown code records nothing, since there is
-        nothing left to spend."""
+        """Record both right and wrong attempts on live codes only. Return the person on success
+        and None on every failure so callers cannot distinguish expired from unknown codes.
+        """
         c = OTP_CHALLENGE
         async with self._engine.begin() as conn:
             row = (await conn.execute(

@@ -5,6 +5,7 @@ import urllib.parse
 from types import SimpleNamespace
 from typing import Any, Literal
 
+from nora.agent.egress import scan_outside
 from nora.agent.security import _names_a_person, scan_identifiers
 from nora.agent.security import looks_like_coordinate as _looks_like_coordinate
 from nora.agent.security import screen_and_resolve_place as _screen_and_resolve_place
@@ -12,19 +13,19 @@ from nora.agent.whereis import (
     resolvable_places,
 )
 from nora.domain.presence_circles import CircleUnavailableError
-from nora.location.adapters.tools.shared import _MAPS_TRAVELMODE, _PLACE_INFO_UNAVAILABLE
+from nora.location.adapters.tools.shared import _MAPS_TRAVELMODE, _PLACE_READ_UNAVAILABLE
 from nora.location.app.circles import reader_for
 from nora.location.app.circles import record_result as _record
 
 log = logging.getLogger("nora.tools")
 
 
-def _make_transit(deps):
+def _make_transit_read(deps):
     content_checks = deps.content_checks
     metrics = deps.metrics
     transit_source = deps.transit_source
 
-    async def transit(route: str, near: str = "") -> dict:
+    async def transit_read(route: str, near: str = "") -> dict:
         """When the next buses leave on a Hong Kong bus or feeder route. Call
         this for ANY question about a bus by number.
 
@@ -39,26 +40,33 @@ def _make_transit(deps):
             near: The stop or place name exactly as the person said it, for times
                 at that stop. Leave it out unless they named one.
         """
+        if kind := (scan_outside(route, content_checks=content_checks)
+                    or scan_outside(near, content_checks=content_checks)):
+            _record(metrics, "transit_read", "unavailable", reason=kind)
+            return {"status": "unavailable", "note": "Give a public bus route and stop name."}
+        if transit_source is None:
+            _record(metrics, "transit_read", "unavailable")
+            return {
+                "status": "unavailable",
+                "note": "Transit isn't set up here. Say you couldn't check, "
+                "and don't guess a time.",
+            }
         try:
             out = await transit_source.arrivals(route, near=near)
         except Exception:
-            # `TransitClient.arrivals` is documented never to raise (it turns
-            # every transport failure into `unavailable` itself). This is the belt
-            # for those braces, and it must land on `unavailable` rather than on
-            log.exception("transit failed")
+            # Preserve unavailable even if the transit client raises instead of reporting failure.
+            log.exception("transit_read failed")
             out = {
                 "status": "unavailable",
                 "note": "I could not check the buses just now. Say so, and do "
                 "not say there are no buses or guess a time.",
             }
-        # The same hole `_asked_about` and `calculate` exist for, in the third place a
-        # MODEL-SUPPLIED string is handed straight back. `route` is already narrowed
-        # to `[A-Z0-9]{1,7}` before it reaches a URL, so nothing that looks like a
+        # Screen echoed model input even though route numbers are constrained before URL
+        # construction.
         if scan_identifiers(str(out.get("route", "")), content_checks=content_checks) is not None:
             out.pop("route", None)
-        # And the fourth: `near` is free text, echoed back as `near.asked` for the
-        # same two-calls-one-turn disambiguation `_asked_about` buys, and screened
-        # HERE because `nora.infra` sits below the scanner and cannot reach it. The
+        # Echo near.asked to distinguish calls in one turn. Screen free text here because infra
+        # cannot reach the scanner.
         near_info = out.get("near")
         if isinstance(near_info, dict):
             for key in ("asked", "stop"):
@@ -75,7 +83,7 @@ def _make_transit(deps):
                 ]
         _record(
             metrics,
-            "transit",
+            "transit_read",
             out["status"],
             known_route=out.get("known_route"),
             directions=len(out.get("directions") or ()),
@@ -87,14 +95,14 @@ def _make_transit(deps):
         )
         return out
 
-    return transit
+    return transit_read
 
 
 def _make__bind_place(deps):
     _bound_places = deps._bound_places
 
     def _bind_place(name: str, place_id: int, owner: str) -> str:
-        """The words to show for this place, unique within the turn: the plain"""
+        """Choose a place label unique within the turn."""
         base = name.strip()
         first = owner.split()[0] if owner.strip() else ""
         candidate, n = base, 1
@@ -116,8 +124,8 @@ def _make__bind_place(deps):
     return _bind_place
 
 
-def _make_route(deps):
-    async def route(
+def _make_route_search(deps):
+    async def route_search(
         origin: str,
         destination: str,
         mode: Literal["TRANSIT", "DRIVE", "WALK"] = "TRANSIT",
@@ -130,9 +138,9 @@ def _make_route(deps):
         this for ANY «how do I get from A to B».
 
         Give places as they were named. It looks each one up itself. For a
-        PERSONAL place name (home, someone's home, work), call `saved_places`
+        PERSONAL place name (home, someone's home, work), call `place_list`
         first and pass the saved name; never guess one from earlier messages.
-        An `address` that `reverse_geocode` gave you for a `where_is` position
+        An `address` that `place_read` gave you for a `location_read` position
         MAY be the origin.
 
         Returns `status`: ok, no_route, unavailable or refused, with a `note` on
@@ -140,7 +148,7 @@ def _make_route(deps):
 
         Args:
             origin: Where the trip STARTS, as a place name the way it was
-                said, or exactly as routine_read or where_been named it.
+                said, or exactly as routine_read or location_query named it.
             destination: Where the trip ENDS, as a place name.
             mode: TRANSIT (bus and rail, the default), DRIVE or WALK.
             arrive_by: Optional. When they need to ARRIVE, as a full timestamp
@@ -168,6 +176,7 @@ def _make_route(deps):
             metrics=deps.metrics,
             presence_circles=deps.presence_circles, circle_reader=reader_for(deps),
             presence_source=deps.presence_source,
+            unit=deps.read_unit(),
             room=deps.room,
             route_source=deps.route_source,
             _bound_places=deps._bound_places,
@@ -183,12 +192,12 @@ def _make_route(deps):
             return v_
         return None  # type: ignore[return-value]
 
-    return route
+    return route_search
 
 
-def _make__place_info_ok_note(deps):
-    def _place_info_ok_note(*, has_rating: bool) -> str:
-        """How to report a `place_info` `ok` (ADR 0015 §3), with the rating"""
+def _make__place_read_ok_note(deps):
+    def _place_read_ok_note(*, has_rating: bool) -> str:
+        """Adapt reporting guidance to rating availability."""
         rating = (
             'Quote the rating as the one Google gives, with "about" in front of it.'
             if has_rating
@@ -197,32 +206,55 @@ def _make__place_info_ok_note(deps):
         )
         return f"{rating} Include maps_url in your reply so they can tap through."
 
-    return _place_info_ok_note
+    return _place_read_ok_note
 
 
-def _make_place_info(deps):
+def _make_place_read(deps):
+    from nora.location.adapters.tools.geo import _make__place_by_coordinate
+
+    by_name = _make__place_by_name(deps)
+    by_coordinate = _make__place_by_coordinate(deps)
+
+    async def place_read(
+        name: str | None = None,
+        lat: float | None = None,
+        lng: float | None = None,
+    ) -> dict:
+        """Look up a place by name or coordinate. Call this when you need
+        details about a public place or an address for a location result.
+
+        For hours, prices or ratings, give the place name. For an address, pass
+        the exact coordinates from location_read or location_query. Never use
+        coordinates from chat or round them.
+
+        Returns place details or an address, with status and a reporting note.
+
+        Args:
+            name: The public place name. Leave out when using coordinates.
+            lat: Latitude exactly as the location tool returned it.
+            lng: Longitude exactly as the location tool returned it.
+        """
+        if name is not None and lat is None and lng is None:
+            return await by_name(name)
+        if name is None and lat is not None and lng is not None:
+            return await by_coordinate(lat, lng)
+        _record(deps.metrics, "place_read", "unavailable", reason="args")
+        return {"status": "unavailable", "note": "Give a place name or both coordinates."}
+
+    return place_read
+
+
+def _make__place_by_name(deps):
     content_checks = deps.content_checks
     metrics = deps.metrics
     route_source = deps.route_source
-    _place_info_ok_note = _make__place_info_ok_note(deps)
+    _place_read_ok_note = _make__place_read_ok_note(deps)
     _route_person_names = deps._route_person_names
     link_carry = deps.link_carry
 
-    async def place_info(name: str) -> dict:
-        """How good, how pricey, and whether-open a place is, from Google.
-        Call this for anything Google Maps knows.
-
-        For a rating, use this: it returns Google's own number.
-
-        Returns `status`: ok, ambiguous, not_found, unavailable or refused, with
-        a `note` on how to report it.
-
-        Args:
-            name: The place, as it was said.
-        """
-        # The FULL R-28 screen-call-screen sandwich (outbound
-        # identifier/coordinate/person screen, the actual call wrapped in try/except,
-        # and a return-path screen on Google's own name/address) lives in
+    async def by_name(name: str) -> dict:
+        # Screen identifiers, coordinates and people before the call and Google's name and address
+        # on return.
         result = await _screen_and_resolve_place(
             name,
             route_source=route_source,
@@ -230,7 +262,7 @@ def _make_place_info(deps):
             content_checks=content_checks,
         )
         if result.status == "refused":
-            _record(metrics, "place_info", "refused", reason=result.reason)
+            _record(metrics, "place_read", "refused", reason=result.reason)
             if result.reason == "person":
                 return {
                     "status": "refused",
@@ -243,20 +275,18 @@ def _make_place_info(deps):
                 "a shop, a restaurant, a building.",
             }
         if result.status == "unavailable":
-            _record(metrics, "place_info", "unavailable")
+            _record(metrics, "place_read", "unavailable")
             return {
                 "status": "unavailable",
-                "note": _PLACE_INFO_UNAVAILABLE,
+                "note": _PLACE_READ_UNAVAILABLE,
             }
         out = result.data
         if out is None:
-            # Unreachable in practice — `status == "resolved"` always carries
-            # `data` by construction — but degrades honestly (R-5) instead of
-            # trusting that invariant with an `assert` in production code.
-            _record(metrics, "place_info", "unavailable")
+            # Treat missing resolved data as unavailable even though construction promises it.
+            _record(metrics, "place_read", "unavailable")
             return {
                 "status": "unavailable",
-                "note": _PLACE_INFO_UNAVAILABLE,
+                "note": _PLACE_READ_UNAVAILABLE,
             }
         if isinstance(out.get("could_be"), list):
             out["could_be"] = [
@@ -264,8 +294,7 @@ def _make_place_info(deps):
                 for c in out["could_be"]
                 if scan_identifiers(str(c), content_checks=content_checks) is None
             ]
-        # ADR 0015 §3: the client answers these three bare; how to report each
-        # rides in the result, not in the description.
+        # Supply reporting guidance in results because the client returns bare answers.
         if out.get("status") == "ambiguous":
             out["note"] = (
                 "Several places match that name; could_be lists them. Ask which one they mean."
@@ -273,33 +302,30 @@ def _make_place_info(deps):
         elif out.get("status") == "not_found":
             out["note"] = "Google knows no such place. Say so, and do not guess one."
         elif out.get("status") != "ok":
-            out["note"] = _PLACE_INFO_UNAVAILABLE
+            out["note"] = _PLACE_READ_UNAVAILABLE
         if out.get("status") == "ok":
-            # A Google Maps link to the PLACE (search deep link, keyless), built
-            # from the asked name — never a resolved coordinate (R-28, the same
-            # rule route's maps_url follows). The full URL, never shortened (ADR 0023).
+            # Use the full keyless Maps URL with the requested name to avoid exposing resolved
+            # coordinates.
             maps_url = "https://www.google.com/maps/search/?api=1&query=" + urllib.parse.quote(name)
             out["maps_url"] = maps_url
-            # DEC-89: offer it to the turn's carrier so that a reply which NAMES
-            # this place carries the link whether or not the model remembered to
-            # quote it. Two anchors for one url, because the words she is likely
+            # Offer both names so a mention carries the link even if the model omits it.
             link_carry.offer(anchor=name, url=maps_url)
             link_carry.offer(anchor=str(out.get("name", "")), url=maps_url)
-            out["note"] = _place_info_ok_note(has_rating=out.get("rating") is not None)
-        _record(metrics, "place_info", out["status"], rating=out.get("rating"))
+            out["note"] = _place_read_ok_note(has_rating=out.get("rating") is not None)
+        _record(metrics, "place_read", out["status"], rating=out.get("rating"))
         return out
 
-    return place_info
+    return by_name
 
 
-def _make_saved_places(deps):
+def _make_place_list(deps):
     content_checks = deps.content_checks
     location_trusted = deps.location_trusted
     metrics = deps.metrics
     presence_source = deps.presence_source
     room = deps.room
 
-    async def saved_places() -> dict:
+    async def place_list() -> dict:
         """The names this household has saved for places, for THIS conversation.
         Call this the moment someone routes to, or asks WHERE, a place by a
         PERSONAL name.
@@ -311,7 +337,7 @@ def _make_saved_places(deps):
         """
         circles = await reader_for(deps).read()
         if presence_source is None or not circles:
-            _record(metrics, "saved_places", "unavailable")
+            _record(metrics, "place_list", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't see any saved places in this conversation. Say "
@@ -321,33 +347,30 @@ def _make_saved_places(deps):
             room=room,
             circles=circles,
             presence=presence_source,
+            unit=deps.read_unit(),
             location_trusted=location_trusted,
             content_checks=content_checks,
         )
-        # `None` is a FAILED READ, not an empty answer (R-27). Folding it into «no
-        # names» would tell the model `ok` with an empty list while the presence store
-        # is unreachable, and Nora would say 「你冇 save 過任何地方」 with `status="ok"` in the
+        # None means a failed read. An empty success would falsely imply no saved places.
         if places is None:
-            _record(metrics, "saved_places", "unavailable")
+            _record(metrics, "place_list", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I couldn't check the saved places just now. Say you "
                 "couldn't look, not that there aren't any.",
             }
-        # Names only — the coordinate is never model-facing (DEC-24/60). Empty in a
-        # non-subset room (resolvable_places fell through), which is the R-35 shape:
-        # the model simply has no household names to offer, and a guarded name stays
+        # Never expose coordinates. Rooms outside the permitted subset get no household names.
         names = sorted({p.name for p in places})
         # Addresses are carried for the names Life360 stores them on: a saved
         # place question («我返工嗰度個地址係咩») needs the street address
         # (SavedPlace.address). Never a coordinate; address only.
         addresses = {p.name: p.address for p in places if p.address}
-        _record(metrics, "saved_places", "ok", count=len(names))
-        # ADR 0015 §3: how to use the list rides with it, per field present.
+        _record(metrics, "place_list", "ok", count=len(names))
+        # Attach guidance for the fields actually returned.
         if names:
             note = (
                 "Match their words to one of these names and pass that name "
-                "to route or place_info, which uses the exact saved spot. If "
+                "to route_search or place_read, which uses the exact saved spot. If "
                 "none fits, ask where they mean."
             )
         else:
@@ -364,7 +387,7 @@ def _make_saved_places(deps):
         note += " Use these names only in this conversation."
         return {"status": "ok", "names": names, "addresses": addresses or None, "note": note}
 
-    return saved_places
+    return place_list
 
 
 async def _route__normalize(c):
@@ -372,7 +395,7 @@ async def _route__normalize(c):
     for _w1 in (c.origin, c.destination):
         c.place = _w1
         if not c.location_trusted and c.place.strip().casefold() in c._disclosed_live_addresses:
-            _record(c.metrics, "route", "refused", reason="untrusted_position")
+            _record(c.metrics, "route_search", "refused", reason="untrusted_position")
             return (
                 True,
                 None,
@@ -388,8 +411,8 @@ async def _route__normalize(c):
             )
         if str(c.place).strip().casefold() in c._bound_places:
             continue
-        if scan_identifiers(c.place, content_checks=c.content_checks) is not None:
-            _record(c.metrics, "route", "refused", reason="identifier")
+        if scan_outside(c.place, content_checks=c.content_checks) is not None:
+            _record(c.metrics, "route_search", "refused", reason="identifier")
             return (
                 True,
                 None,
@@ -402,7 +425,7 @@ async def _route__normalize(c):
                 },
             )
         if c.content_checks and _looks_like_coordinate(c.place):
-            _record(c.metrics, "route", "refused", reason="coordinate")
+            _record(c.metrics, "route_search", "refused", reason="coordinate")
             return (
                 True,
                 None,
@@ -416,7 +439,7 @@ async def _route__normalize(c):
                 },
             )
         if c.content_checks and _names_a_person(c.place, c._route_person_names):
-            _record(c.metrics, "route", "refused", reason="person")
+            _record(c.metrics, "route_search", "refused", reason="person")
             return (
                 True,
                 None,
@@ -430,7 +453,7 @@ async def _route__normalize(c):
                 },
             )
     if c.route_source is None:
-        _record(c.metrics, "route", "unavailable")
+        _record(c.metrics, "route_search", "unavailable")
         return (
             True,
             None,
@@ -459,7 +482,7 @@ async def _route__bind_places(c):
             and c.raw_label
             and (c.raw_label.strip().casefold() in c._disclosed_live_addresses)
         ):
-            _record(c.metrics, "route", "refused", reason="untrusted_position")
+            _record(c.metrics, "route_search", "refused", reason="untrusted_position")
             return (
                 True,
                 None,
@@ -474,7 +497,7 @@ async def _route__bind_places(c):
                 },
             )
         if c.resolved is None:
-            _record(c.metrics, "route", "refused", reason="bound_place")
+            _record(c.metrics, "route_search", "refused", reason="bound_place")
             return (
                 True,
                 None,
@@ -511,6 +534,7 @@ async def _route__resolve_places(c):
             room=c.room,
             circles=c.presence_circles,
             presence=c.presence_source,
+            unit=c.unit,
             location_trusted=c.location_trusted,
             content_checks=c.content_checks,
         )
@@ -545,7 +569,7 @@ async def _route__resolve_places(c):
             local_places=c.local_places,
         )
     except Exception:
-        log.exception("route failed")
+        log.exception("route_search failed")
         c.out = {
             "status": "unavailable",
             "origin": c.origin,
@@ -592,10 +616,9 @@ async def _route__resolve_places(c):
         )
     _record(
         c.metrics,
-        "route",
+        "route_search",
         c.out["status"],
         mode=c.out.get("mode"),
         legs=len(c.out.get("legs") or ()),
     )
     return (True, None, c.out)
-    return (False, None, None)

@@ -1,7 +1,7 @@
 # Nora's computer
 
 The persistent microVM that Nora's computer-use tools run on
-(`design/sandbox-runtime/README.md`). It is a Docker Sandboxes (sbx) VM
+(`docs/design/computer/README.md`). It is a Docker Sandboxes (sbx) VM
 booted from `Dockerfile`, and it runs `computerd.py`, a small HTTP API with
 Nora as its only client. Nora reaches it at `http://172.17.0.1:18765`
 (docker0: reachable from the nora container, not from the LAN) with a bearer
@@ -71,7 +71,7 @@ allowlist of DEC-260), so `nora-computer` adds these rules, **scoped to the
 public NAME that resolves to a private address (`127-0-0-1.sslip.io`) still
 passes the deny and reaches the host's services. It is measured and the
 operator accepted the risk rather than add a guard
-(`design/browser-runtime/security.md` «Network and browser isolation»); there
+(`docs/design/computer/README.md` «Invariants»); there
 is none. `egress check` probes IP literals, so
 it cannot see this. The network audit is `sbx policy log`.
 
@@ -120,7 +120,7 @@ scope user must succeed; to `http://172.17.0.1:18765` it must be refused).
 
 ## Lifecycle audit: who did what to the machine
 
-The computer's audit (design/sandbox-runtime/sessions.md «Complete evidence») covers every tool call, and
+The computer's audit (docs/design/computer/sandbox.md «Complete evidence») covers every tool call, and
 until 2026-10-01 nothing else: a VM create, a recreate, a computerd restart or a
 token rotation left no row. `nora-computer` runs on the host as the operator,
 outside the nora container and outside the VM, so it cannot append to Postgres
@@ -154,7 +154,7 @@ the way the tools do; it keeps a **host-side spool first** and replays it into
 - `nora-computer policy-log [--json]` is the audited way to read `sbx policy log`:
   it records the read first and does not read if it could not record it.
 
-Read it back using the [installed host helper](../../docs/configuration.md#host-migration-and-installed-files):
+Read it back using the [installed host helper](../../docs/operations/configuration.md#host-migration-and-installed-files):
 
 ```bash
 cd ~/workspace/nora && python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/nora --compose-exec -T db psql -U nora -d nora -Atc \
@@ -191,9 +191,9 @@ A **recreate deletes /workspace**, and the audit of 2026-10-01 saw three of them
   last backup that holds any room. It logs `holds no rooms; nothing to back up`,
   makes no archive and prunes nothing.
 - **Not in it:** each room's `browser/` directory (a Chromium profile is a
-  credential store; its cookies are never backed up, design/sandbox-runtime/files.md «Backup and restore») and computerd's
+  credential store; its cookies are never backed up, docs/design/computer/sandbox.md «Backup and restore») and computerd's
   `.tmux` sockets. A project folder that happens to be called `browser` is kept.
-- **It is rollback, not off-host backup** (design/sandbox-runtime/files.md «Backup and restore»): the same machine, the same
+- **It is rollback, not off-host backup** (docs/design/computer/sandbox.md «Backup and restore»): the same machine, the same
   disk. Copy `~/nora-backups` off the host if the host's loss matters.
 - **`nora-computer destroy` takes a backup first and refuses if it cannot**
   (exit 9, the VM untouched). That backup is filed under
@@ -425,8 +425,10 @@ enabled = true
 
 The paths above are application-visible paths. Packaging must mount the
 host-controlled endpoint registry read-only there, and persistent application
-state writable at `state_dir`. The registry is not the result journal. A
-single application process owns `state_dir/computer` and its exclusive lock;
+state writable at `state_dir`. If the directory is not there, Nora logs an error
+at start, `/health` reports `computer: degraded` with the reason, and the deploy
+read-back prints a WARNING; every scope then reads as unavailable. The registry is
+not the result journal. A single application process owns `state_dir/computer` and its exclusive lock;
 separate eval subjects must use separate state directories.
 
 | Dependency | Required readback before calling the setup ready |
@@ -439,7 +441,7 @@ separate eval subjects must use separate state directories.
 | Models | Resolve the main turn and browse model routes, provider URL and credential alias from the composed config. The URL must resolve in the caller's network namespace: a Docker-only hostname does not work for a host eval. |
 | SQL and Redis | Migrate the subject database to the candidate's single Alembic head. Verify the dedicated Redis connection and stream permissions below. Existing bridge credentials are not the computer role. |
 | Runtime lifecycle | Run `computer_queue_loop`, `computer_browser_sweep_loop`, the session sweeper and compute completion poller. `App.run` starts the computer loops; dependency construction alone does not. A synchronous fast-path test does not prove deferred recovery or idle cleanup. |
-| Tool surface | Inspect the actual formatted request under the conversation's grant. With `llm.defer_tools = false`, admitted computer schemas are resident. With `true`, the catalogue plus `load_tools` must be present, and loading the names must put the schemas in the next request. Never count an unknown-tool attempt as admission. |
+| Tool surface | Inspect the actual formatted request under the conversation's grant. With `llm.defer_tools = false`, admitted computer schemas are resident. With `true`, the catalogue plus `tool_load` must be present, and loading the names must put the schemas in the next request. Never count an unknown-tool attempt as admission. |
 | Skill and context | Load the current `computer-use` skill for browser judgement. The deterministic computer block carries full task handles; continuation/capture must resolve the original scope, instance and target, or explicitly refuse. |
 | Capture and export | Capture a real owned page into the workspace, then export that path. Verify the captured/exported digest and operation audit. `to="keep"` needs no public URL; link delivery additionally needs the configured documents public URL. |
 

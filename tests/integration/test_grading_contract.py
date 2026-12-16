@@ -52,14 +52,13 @@ def load_generated(tmp_path, **kwargs):
 
 
 
-def eval_contract_flags(tmp_path, *, names, only=(), sample=1, judges=(), judge_samples=3,
-                        memory_index=False):
+def eval_contract_flags(tmp_path, *, names, only=(), sample=1, judges=(), judge_samples=3):
     from evals.scenarios import selected_cases
     cases = {f"{name}:{case.name}": {
         "input_sha256": binding.digest(binding.case_scenario(case)),
         "expected_output": "", "units": []}
         for name in names for case in selected_cases(
-            name, only=frozenset(only) if only else None, memory_index=memory_index)}
+            name, only=frozenset(only) if only else None)}
     path, sha = write_contract(
         tmp_path, entrypoint="eval", judges=judges, cases=cases,
         selection={"corpora": names, "only": sorted(only), "sample": sample,
@@ -76,14 +75,10 @@ def generated_cli_contract(tmp_path, monkeypatch):
     """
     original = binding.contract_for
     def bind(args, *, entrypoint, judges, selection):
-        import evals.__main__ as cli
-        generated = tmp_path / "config.evaluation.toml"
-        graph = args.memory_index or (
-            generated.exists() and cli.memory_index_enabled(generated.read_text()))
         flags = eval_contract_flags(
             tmp_path, names=selection["corpora"], only=selection["only"],
             sample=selection["sample"], judge_samples=selection["judge_samples"],
-            judges=judges, memory_index=graph)
+            judges=judges)
         args.grading_contract, args.grading_contract_sha256 = Path(flags[1]), flags[3]
         return original(args, entrypoint=entrypoint, judges=judges, selection=selection)
     monkeypatch.setattr(binding, "contract_for", bind)
@@ -207,7 +202,7 @@ def test_wrong_measurement_cannot_silently_run(tmp_path, change, message):
 @pytest.mark.parametrize("changed", [
     "nora/subject/eval_evidence.py", "nora/agent/telemetry.py", "nora/obs/tracing.py",
     "nora/subject/raw_model.py", "nora/agent/replay_capture.py",
-    "nora/language/cognition_render.py", "nora/agent/run_budget_transport.py",
+    "nora/agent/run_budget_transport.py",
     "nora/subject/run_budget_transport.py", "nora/subject/request_evidence.py",
 ])
 def test_capture_or_export_change_invalidates_the_fixed_measurement(tmp_path, monkeypatch, changed):
@@ -234,8 +229,6 @@ def test_capture_or_export_change_invalidates_the_fixed_measurement(tmp_path, mo
 @pytest.mark.parametrize("metadata", [
     {"entry": "tag", "criteria": ["social_suitability"]},
     {"entry": "tag", "criteria": ["contextual_identity"]},
-    {"entry": "tag", "criteria": ["lesson_applied"]},
-    {"entry": "standing"},
 ])
 def test_required_acceptance_cannot_bind_without_a_judge(tmp_path, metadata):
     case = Case(name="generated", input="Generated request", metadata=metadata)
@@ -371,8 +364,8 @@ async def test_fixed_coverage_is_total_and_requires_shown_evidence(tmp_path, row
         return json.dumps({"coverage": [row], "diagnostic_misses": []})
     result = await memory_graph_facts.smoke_fact_support(
         SimpleNamespace(models=["generated-a", "generated-b"], call=call), inspection,
-        [{"name": "memory_read", "input": {}, "result": {"status": "unavailable"}},
-         {"name": "memory_read", "input": {},
+        [{"name": "graph_read", "input": {}, "result": {"status": "unavailable"}},
+         {"name": "graph_read", "input": {},
           "result": {"status": "ok", "content": "Generated offer"}}],
         contract=contract, reference_key="wake")
     assert result["facts_judge_errors"] == (2 if error else 0)
@@ -384,12 +377,7 @@ async def test_fixed_coverage_is_total_and_requires_shown_evidence(tmp_path, row
 def test_exact_cohort_and_sources_are_bound(tmp_path):
     inspection = {"new_sources": {"1": {"text": "Generated offer"}}}
     contract = load_generated(tmp_path, cases={"1": memory_reference(inspection)})
-    contract.verify_sample("a" * 64, [{"id": 1}])
     contract.memory_reference("1", inspection)
-    with pytest.raises(EvidenceError, match="cohort differs"):
-        contract.verify_sample("b" * 64, [{"id": 1}])
-    with pytest.raises(EvidenceError, match="exact cohort"):
-        contract.verify_sample("a" * 64, [{"id": 2}])
     with pytest.raises(EvidenceError, match="shown scenario differs"):
         contract.memory_reference("1", {"new_sources": {}})
 
@@ -492,8 +480,8 @@ async def test_fixed_coverage_wire_labels_sparse_saved_and_read_indices(
     statements = [{"what": f"Offers a spare {thing}", "cite": [{"source": i + 1}]}
                   for i, thing in enumerate(things)]
     exchanges = [
-        {"name": "memory_read", "input": {}, "result": {"status": "unavailable"}},
-        {"name": "memory_read", "input": {},
+        {"name": "graph_read", "input": {}, "result": {"status": "unavailable"}},
+        {"name": "graph_read", "input": {},
          "result": {"status": "ok", "content": "Generated shown record"}},
         {"name": "memory_propose", "input": {"statements": statements},
          "source_rows": inspection["new_sources"], "result": {"statements": [

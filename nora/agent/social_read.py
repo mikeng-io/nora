@@ -1,32 +1,6 @@
-"""What `social_read` shows of one person's recorded social items
-(design/cognition-loop/observation.md): each item saying what it is
-and how old it is, its caption as the author's published words, what its media
-were read as, and its location only where the room may place the person.
-
-**Two lineage kinds, both the declared predicates** (design/cognition-loop/data.md,
-`nora.agent.lineage`). The item is `social` (P): room B may be shown it
-when B lists P, so the tool resolves the person among the people B lists and
-nobody else. A location tag places P somewhere at a time, so it is `presence`
-(P): B's `location` flag AND the live DisclosureGuard. A room that may see the
-item but not place the person gets the item without its location.
-
-**R-18 and R-28.** An item whose caption or readings carry an identifier is
-withheld whole, as the memory index's packet withholds one; a location that
-carries an identifier or a coordinate is dropped alone.
-
-**Counts.** A post or reel counted by the poller carries its latest likes,
-comments and reposts and when they were read («31 likes, 4 comments, read
-3h ago»; «likes hidden by the author» where the author hid them); a count
-the read did not carry is left out, never shown as 0, and an item never
-counted carries none.
-
-**Bounded.** At most `SOCIAL_READ_MAX` items and `SOCIAL_READ_CHARS`
-characters of caption, readings, location and counts together, newest first; what
-did not fit is counted, so the tool can say the answer was cut. One item is
-bounded too, at `SOCIAL_ITEM_CHARS`: a carousel's readings past it are left
-out and counted on the item as `more_seen`, so one long carousel neither
-overruns the answer nor reads as everything it showed.
-"""
+"""Omit absent social counts because missing evidence cannot establish zero. Count clipped carousel
+readings in more_seen so a bounded answer never implies full coverage. A location tag shows only
+where the room may place the person; an item whose text carries an identifier is withheld whole."""
 
 from __future__ import annotations
 
@@ -39,7 +13,7 @@ from nora.agent.lineage import entry_permits
 from nora.domain.lineage import PRESENCE, LineageEntry, RenderRoom
 from nora.domain.memory_index import social_label
 from nora.domain.prompt import age, stamp
-from nora.domain.social_stream import RecordedCounts, RecordedItem
+from nora.domain.social_stream import Reading, RecordedCounts, RecordedItem
 
 __all__ = [
     "SOCIAL_ITEM_CHARS", "SOCIAL_READ_CHARS", "SOCIAL_READ_MAX", "counts_line",
@@ -71,6 +45,11 @@ def _cut(text: str) -> str:
     return text if len(text) <= _FIELD_CHARS else text[:_FIELD_CHARS].rstrip() + "…"
 
 
+def _reading_text(reading: Reading, *, clip: bool = False) -> str:
+    body = "\n".join(part for part in (reading.title, reading.description) if part)
+    return "\n".join(part for part in (_cut(body) if clip else body, reading.caveat) if part)
+
+
 def _counted(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
@@ -96,8 +75,7 @@ def counts_line(counts: RecordedCounts | None, now: datetime) -> str:
 
 
 def _fit(readings: list[str], room: int) -> tuple[list[str], int]:
-    """The readings, in media order, that fit in `room` characters, and how
-    many were left out. In order, so what is shown is the carousel's start."""
+    """Keep carousel order and count omitted readings within the character budget."""
     kept: list[str] = []
     for r in readings:
         if len(r) > room:
@@ -112,25 +90,21 @@ def render_items(
     max_chars: int = SOCIAL_READ_CHARS,
     content_checks: bool = True,
 ) -> tuple[list[dict[str, Any]], int, int]:
-    """`(shown, withheld, cut)`: the items in order as the model reads them,
-    how many were withheld for an identifier, and how many did not fit in
-    `max_chars`. `place` is `location_shown` for the author. An item whose
-    readings did not all fit in `SOCIAL_ITEM_CHARS` carries `more_seen`, the
-    count left out."""
+    """Return ordered readings with separate counts for identifier exclusions and size cuts."""
     shown: list[dict[str, Any]] = []
     withheld = cut = 0
     spent = 0
     for it in items:
         caption = _cut(it.caption) if it.caption and it.caption.strip() else ""
-        readings = [_cut(r) for r in it.perception if r.strip()]
         # Screened whole, before the cut: an identifier straddling the cut
         # would otherwise leave as a fragment the screen cannot recognise.
         if any(
             scan_identifiers(t, content_checks=content_checks) is not None
-            for t in (it.caption or "", *it.perception)
+            for t in (it.caption or "", *(_reading_text(r) for r in it.perception))
         ):
             withheld += 1
             continue
+        readings = [text for r in it.perception if (text := _reading_text(r, clip=True)).strip()]
         location = (it.location or "").strip() if place else ""
         if location and scan_reply(location, content_checks=content_checks) is not None:
             location = ""

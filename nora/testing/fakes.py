@@ -75,8 +75,10 @@ from nora.domain.media import (
     MediaBytes,
     MediaObject,
     MediaRef,
+    TranscriptKind,
     VideoReadingKey,
     media_json,
+    transcript_matches_kind,
 )
 from nora.domain.models import (
     ConversationTarget,
@@ -101,14 +103,11 @@ from nora.domain.ports import (
     LinkPreview,
     MediaDescription,
     MediaLookup,
-    MemoryHealth,
     Mention,
-    MessageHits,
     OutboundAttachment,
     PlaceArea,
     PlatformIdentity,
     ReactionResult,
-    Recollection,
     RoomActivity,
     Roster,
     SendResult,
@@ -132,22 +131,8 @@ def transcript_rows(
     id_start: int = 1000,
     is_nora: bool = False,
 ) -> tuple[TranscriptRow, ...]:
-    """Build transcript rows from plain message bodies.
-
-    The builder `evals/` reaches this type through — `evals/` may import
-    `nora.app` and `nora.testing` and nothing else (`tests/test_boundaries.py`),
-    so it cannot name `TranscriptRow` itself. The shape mirrors what a real
-    `RecordStore.recent` read returns (see `_transcript_row` below): oldest
-    first as written, `ts` ticking forward by `ts_step`, every row SENT — a
-    row the sender's own message produced, not a pending outbound one.
-
-    **`is_nora` marks HER OWN earlier speech**, the input a whole class of
-    judgement turns on — «have I already said this?». A harness that cannot
-    seed a speaker cannot measure a judgement about that speaker.
-    `nora.agent.prefill._speaker` reads THIS flag to attribute a row, so a row
-    that merely carries the name "Nora" renders as a member with that display
-    name instead — which is why the flag and not a `sender_name` convention.
-    """
+    """Supply oldest-first sent rows at ts_step intervals because evals cannot import TranscriptRow.
+    Mark prior self speech with is_nora since the name Nora alone denotes an ordinary member."""
     return tuple(
         TranscriptRow(
             id=id_start + i, sender_id=sender_id, sender_name=sender_name,
@@ -161,13 +146,8 @@ def transcript_rows(
 
 
 class FakeRecordStore:
-    """In-memory `RecordStore`.
-
-    The two failure switches exist because the integration harness must inject
-    audit failures, and the old mechanism — `monkeypatch.setattr(db, "append")`
-    — silently became a no-op the moment the store was injected rather than
-    imported. A switch on the injected object cannot be bypassed that way.
-    """
+    """Inject audit failures on the store itself because patching an imported function cannot affect
+    an injected collaborator."""
 
     def __init__(self) -> None:
         self.rows: list[dict[str, Any]] = []
@@ -183,10 +163,8 @@ class FakeRecordStore:
         self.fail_on_nora = False
         self.fail_on_recent = False
         self.closed = False
-        # The commit clock `created_at`/`recorded_at` share: the durable
-        # order `fold_target_reactions` merges by. A `FakeObservationStore`
-        # wired in stamps from the SAME counter — the fake's mirror of one
-        # database clock under the ingest lock.
+        # Share one commit counter with observations to reproduce durable reaction ordering under
+        # the ingest lock.
         self._clock = itertools.count(1)
         # The typed side the union annotation reads — set when a
         # `FakeObservationStore` is wired in; None keeps the annotation
@@ -202,12 +180,8 @@ class FakeRecordStore:
         person_id: str | None = None,
         tx_hook: Any = None,
     ) -> int:
-        # Deliberately does NOT raise when closed. `SqlRecordStore.aclose`
-        # delegates to `AsyncEngine.dispose()`, which releases the pool but
-        # leaves the engine usable. A fake that raised
-        # here would be stricter than production, which is precisely the
-        # drift the contract suite exists to prevent; `closed` is recorded for
-        # assertions, not enforced.
+        # Record closure for assertions but allow reuse because AsyncEngine.dispose releases the
+        # pool without disabling the engine.
         if is_nora and self.fail_on_nora:
             raise RuntimeError("disk full")
         row_id = len(self.rows) + 1
@@ -228,18 +202,11 @@ class FakeRecordStore:
             # The parent pointer rides the message, exactly as it does in
             # `SqlRecordStore.append` — no extra parameter on either store.
             "quoted_ts": message.quote.quoted_ts if message.quote else None,
-            # `json.dumps`, not `None`: `unattributed` returns `raw_json`, and
-            # the operator control plane (`nora.app.pending`) correlates a
-            # sender's id forms out of that envelope. A fake that dropped it would
-            # let every pending-sender test pass against a store production does
-            # not have.
+            # Retain the raw JSON envelope because pending-sender resolution correlates multiple ID
+            # forms from it.
             "raw_json": json.dumps(message.raw),
-            # The custody index, produced from the message exactly as
-            # `SqlRecordStore.append` produces it — NULL when Nora holds
-            # nothing, never `[]`. A fake that always stored None here would
-            # let every custody test pass against a store production does not
-            # have; `tests/contract/test_audit_store_contract.py` is what pins
-            # the two together.
+            # Match SQL custody indexing so held media is observable. No holdings means NULL, never
+            # an empty list.
             "media_json": media_json(message.media_blobs),
             # Mirrors `SqlRecordStore.append`, through the same domain
             # function, so the two stores cannot write different text.
@@ -248,10 +215,8 @@ class FakeRecordStore:
             "platform_message_id": message.message_id or None,
             "mentions_json": mentions_json(message.mentions),
         })
-        # `tx_hook(conn, row_id)` commits atomically with the row in
-        # `SqlRecordStore.append`. The fake has no transaction to hand over,
-        # so the hook runs against `None` and an explosion takes the staged
-        # row back — the same all-or-nothing a real rollback gives.
+        # Pass None without a real connection and roll back staged rows on hook failure to preserve
+        # atomicity.
         if tx_hook is not None:
             try:
                 await tx_hook(None, row_id)
@@ -261,9 +226,7 @@ class FakeRecordStore:
         return row_id
 
     def _latest_edit(self, row_id: int, *, before_ms: int | None = None) -> dict[str, Any] | None:
-        """Mirrors `audit._latest_edit`: newest by arrival (`id`), optionally
-        only among edits recorded at or before `before_ms` — the
-        `edits_before` bound the SQL fold carries."""
+        """Choose the newest arrival by ID within the optional recording cutoff in ms."""
         mine = [
             e for e in self.edits if e["message_id"] == row_id
             and (before_ms is None or e["ts"] <= before_ms)
@@ -330,7 +293,7 @@ class FakeRecordStore:
             return ts
         for r in sorted(rows, key=lambda r: r["id"]):
             if any(e["message_id"] == r["id"] and e["ts"] == ts for e in self.edits):
-                return int(r["ts"])
+                return ts if r["id"] in self.hidden_ids else int(r["ts"])
         return ts
 
     async def append_edit(self, *, message_id: int, message: NormalizedMessage) -> None:
@@ -340,7 +303,7 @@ class FakeRecordStore:
             "ts": message.timestamp,
             "body": message.body,
             "raw_json": json.dumps(message.raw),
-            # Mirrors `audit._edit_mentions_json`.
+            # Mirrors `record_insert.edit_mentions_json`.
             "mentions_json": (
                 None if message.edit_of is not None and not message.edit_of.mentions_known
                 else mentions_json(message.mentions)
@@ -391,24 +354,17 @@ class FakeRecordStore:
 
     async def recent(
         self, *, conversation_id: str, limit: int, as_of_ms: int | None = None,
+        kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]:
-        if self.fail_on_recent:
-            raise RuntimeError("db down")
-        matching = [
-            r for r in self.rows if r["conversation_id"] == conversation_id
-            and (as_of_ms is None or r["ts"] < as_of_ms + 1)
-        ]
-        matching.sort(key=lambda r: (r["ts"], r["id"]))
-        window = matching[-limit:] if limit > 0 else []
-        return [self._transcript_row(r, as_of_ms=as_of_ms) for r in window]
+        return await self.recent_before(
+            conversation_id=conversation_id, before_ts=None, limit=limit,
+            as_of_ms=as_of_ms, kind=kind,
+        )
 
     async def media_rows(
         self, *, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
-        """Mirrors `SqlRecordStore.media_rows`: this conversation's human rows
-        that hold media, `ts >= since_ts`, newest first. Raises when
-        `fail_on_recent` is set, as the SQL store raises on a database error."""
         if self.fail_on_recent:
             raise RuntimeError("db down")
         if limit <= 0:
@@ -418,6 +374,7 @@ class FakeRecordStore:
             if r["conversation_id"] == conversation_id and r["ts"] >= since_ts
             and (as_of_ms is None or r["ts"] < as_of_ms + 1)
             and not r["is_nora"] and r["media_json"] is not None
+            and r["id"] not in self.hidden_ids
         ]
         matching.sort(key=lambda r: (r["ts"], r["id"]), reverse=True)
         return [self._transcript_row(r, as_of_ms=as_of_ms) for r in matching[:limit]]
@@ -446,11 +403,8 @@ class FakeRecordStore:
         self, *, platform: str, conversation_id: str, ids: Sequence[int],
         as_of_ms: int | None = None,
     ) -> tuple[dict[int, TranscriptRow], frozenset[int]]:
-        """Mirrors `SqlRecordStore.by_ids`: one conversation's rows by id —
-        hidden rows absent, a recorded delete named in the second element,
-        reactions folded through the same `_transcript_row` as `recent`.
-        `as_of_ms` bounds the edit/reaction/delete folds at the caller's
-        instant, as the SQL read's does."""
+        """Read visible conversation rows and report recorded deletes separately. Bound edits,
+        reactions and deletes at as_of_ms using the same fold as recent."""
         if self.fail_on_recent:
             raise RuntimeError("db down")
         wanted = {int(i) for i in ids}
@@ -467,26 +421,37 @@ class FakeRecordStore:
         return found, gone
 
     async def recent_before(
-        self, *, conversation_id: str, before_ts: int, limit: int,
-        as_of_ms: int | None = None,
+        self, *, conversation_id: str, before_ts: int | None, limit: int,
+        as_of_ms: int | None = None, kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]:
-        """Mirrors `SqlRecordStore.recent_before`: `recent` over the rows with
-        `ts < before_ts` only, edit/reaction folds bounded by `as_of_ms` and
-        the window capped at it too, as the SQL `_newest` does."""
         if self.fail_on_recent:
             raise RuntimeError("db down")
         matching = [r for r in self.rows
-                    if r["conversation_id"] == conversation_id and r["ts"] < before_ts
+                    if r["conversation_id"] == conversation_id
+                    and (before_ts is None or r["ts"] < before_ts)
                     and (as_of_ms is None or r["ts"] < as_of_ms + 1)]
-        matching.sort(key=lambda r: (r["ts"], r["id"]))
-        window = matching[-limit:] if limit > 0 else []
-        return [self._transcript_row(r, as_of_ms=as_of_ms) for r in window]
+        return self._transcript_window(matching, limit, as_of_ms, kind)
+
+    def _transcript_window(
+        self, matching: list[dict[str, Any]], limit: int, as_of_ms: int | None,
+        kind: TranscriptKind,
+    ) -> list[TranscriptRow]:
+        matching.sort(key=lambda r: (r["ts"], r["id"]), reverse=True)
+        rows: list[TranscriptRow] = []
+        for record in matching:
+            if len(rows) >= limit:
+                break
+            if record["id"] in self.hidden_ids:
+                continue
+            row = self._transcript_row(record, as_of_ms=as_of_ms)
+            if transcript_matches_kind(row.body, row.media_json, kind):
+                rows.append(row)
+        return rows[::-1]
 
     async def depth_to(self, *, conversation_id: str, ts: int) -> int | None:
-        """Mirrors `SqlRecordStore.depth_to`: `None` when no row in this
-        conversation carries `ts`, otherwise the `recent(limit=...)` size that
-        would just reach it."""
-        matching = [r for r in self.rows if r["conversation_id"] == conversation_id]
+        """The visible depth `recent(limit=...)` needs, or None if the timestamp is absent."""
+        matching = [r for r in self.rows if r["conversation_id"] == conversation_id
+                    and r["id"] not in self.hidden_ids]
         if not any(r["ts"] == ts for r in matching):
             return None
         return sum(1 for r in matching if r["ts"] >= ts)
@@ -494,10 +459,7 @@ class FakeRecordStore:
     async def since(
         self, *, conversation_id: str, after_id: int, limit: int
     ) -> list[TranscriptRow]:
-        """Mirrors `SqlRecordStore.since`: ascending by id, `is_nora` rows
-        excluded IN THIS METHOD (not left to the caller), `[]` for a
-        non-positive limit. A fake that returned everything would make the
-        contract test decorative."""
+        """Return ascending IDs excluding Nora, with no rows for nonpositive limits as in SQL."""
         if limit <= 0:
             return []
         rows = [
@@ -512,10 +474,7 @@ class FakeRecordStore:
     async def since_including_nora(
         self, *, conversation_id: str, after_id: int, limit: int
     ) -> list[TranscriptRow]:
-        """Mirrors `SqlRecordStore.since_including_nora`: ascending by id,
-        `is_nora` rows INCLUDED (unlike `since`), `[]` for a non-positive
-        limit. A fake that returned everything would make the contract test
-        decorative."""
+        """Return ascending IDs including Nora, with no rows for nonpositive limits as in SQL."""
         if limit <= 0:
             return []
         rows = [
@@ -527,16 +486,8 @@ class FakeRecordStore:
         return [self._transcript_row(r) for r in rows[:limit]]
 
     def _transcript_row(self, r: dict[str, Any], *, as_of_ms: int | None = None) -> TranscriptRow:
-        """The shared row -> `TranscriptRow` mapping for `recent` and
-        `since` — mirrors `SqlRecordStore._row` so the two stay legible
-        side by side, the edit fold included. `as_of_ms` folds the row's
-        edits and reactions only from what was recorded at or before it —
-        the `edits_before`/`before_ms` bounds the SQL reads carry."""
+        """Project edits and reactions at the same instant as the SQL store."""
         latest = self._latest_edit(r["id"], before_ms=as_of_ms)
-        # Mirrors `SqlRecordStore`'s `reaction_states` + `with_reactions`:
-        # the SAME union fold — legacy `message_reaction` deltas plus the
-        # typed reaction rows a wired `FakeObservationStore` holds — so a
-        # fake window annotates exactly what the SQL one would.
         typed = [
             s for s in (
                 self.observations._rows if self.observations is not None
@@ -577,11 +528,8 @@ class FakeRecordStore:
         platform_message_id: str | None = None,
         platform_message_ids: tuple[str, ...] | None = None,
     ) -> None:
-        """Mirrors `SqlRecordStore.set_delivery_outcome`, `ts=None` included:
-        a platform that returned no timestamp must leave the row's own alone,
-        not blank it — and an absent `platform_message_id` leaves the row's
-        handle untouched the same way. Both halves are pinned for both stores
-        by `tests/contract/test_audit_store_contract.py`."""
+        """Preserve the existing timestamp when ts is None and the existing handle when the platform
+        returns no message ID."""
         for row in self.rows:
             if row["id"] == row_id:
                 row["delivery_status"] = status
@@ -596,10 +544,8 @@ class FakeRecordStore:
                 return
 
     async def unattributed(self, *, limit: int) -> list[UnattributedRow]:
-        """Mirrors `SqlRecordStore.unattributed`: person_id IS NULL, never
-        Nora's own rows, oldest first with `id` only as a tie-break, and `[]`
-        for a non-positive limit. Every one of those is pinned for BOTH stores
-        by `tests/contract/test_audit_store_contract.py`."""
+        """Return unattributed human rows oldest first, breaking ties by ID. Nonpositive limits
+        return no rows."""
         if limit <= 0:
             return []
         candidates = [r for r in self.rows if r["person_id"] is None and not r["is_nora"]]
@@ -622,11 +568,8 @@ class FakeRecordStore:
     async def room_activity(
         self, *, conversation_id: str, since_ts: int,
         platform: str | None = None, as_of_ms: int | None = None) -> RoomActivity:
-        """Mirrors `SqlRecordStore.room_activity`: human rows only, the count from
-        `since_ts` on, the newest `ts` at any time, `None` when there is none.
-        `fail_on_recent` covers this read too: it is the switch for «the
-        message store is down», and a store that is down for one read is down
-        for both."""
+        """Count human activity from since_ts but use the latest timestamp across all time or None.
+        Share fail_on_recent because both reads depend on the same store."""
         if self.fail_on_recent:
             raise RuntimeError("db down")
         human = [
@@ -653,7 +596,6 @@ class FakeRecordStore:
             "messages": len(self.rows),
             "conversations": len({r["conversation_id"] for r in self.rows}),
             "nora_messages": sum(1 for r in self.rows if r["is_nora"]),
-            "latest_ts": max((r["ts"] for r in self.rows), default=0),
             "schema_revision": "fake",
         }
 
@@ -661,211 +603,9 @@ class FakeRecordStore:
         self.closed = True
 
 
-class FakeMemoryStore:
-    """In-memory `MemoryStore`, keyword-only to match the port and
-    `nora.infra.honcho.client.HonchoClient` exactly, and bound to the client by
-    `tests/contract/test_memory_store_contract.py`. It is the suite's ONLY
-    memory fake.
-    `fail=True` simulates the service being down, the same "log and return a
-    benign value" contract `HonchoClient` documents.
-    """
-
-    def __init__(
-        self,
-        *,
-        cards: dict[str, list[str]] | None = None,
-        conclusions: dict[str, list[str]] | None = None,
-        fail: bool = False,
-    ) -> None:
-        # (peer_id, text, conversation_id) — the conversation keys the session
-        # (Honcho v2), so a test can assert a message went under its
-        # own speaker's peer into the right conversation's session.
-        self.fed: list[tuple[str, str, str]] = []
-        self.peers: list[str] = []
-        self.cards = cards or {}
-        # Separate from `cards` on purpose. `peer_card` and `representation`
-        # are different endpoints with different failure shapes on the live
-        # instance — `GET /peers/{id}/card` answers `{"peer_card": null}` even
-        # for peers that demonstrably have conclusions — and a fake that
-        # served one dict for both would make them look interchangeable, which
-        # is exactly the "fake answers every request the same way" trap that
-        # hid three separate no-ops in this codebase.
-        self.conclusions = conclusions or {}
-        # (observer, observed, search_query) — the observed is `target or peer_id`,
-        # so a test can assert a recall ran as `(observer=nora, observed=person)`
-        # rather than the person's self-model. Kept a 3-tuple ON PURPOSE: the
-        # observer/observed pair is the whole point of the pair, and a fake
-        # that dropped the observer could not tell Nora's model of Miles from
-        # Miles's own — the exact "answers every request the same" trap.
-        self.queries: list[tuple[str, str, str]] = []
-        # (observer, observed, query, reasoning_level) for each `chat` call.
-        self.chats: list[tuple[str, str, str, str]] = []
-        # (peer_id, content) messages a test seeds for `search` to return.
-        self.messages: list[tuple[str, str]] = []
-        self.searches: list[str] = []
-        # (observer, observed, content) landed conclusion writes — the read
-        # side serves these back out of `conclusions` (see `conclude`), and a
-        # test asserts the PAIR, not just the text: a write under the wrong
-        # peer is a memory about nobody, which is the exact bug the `remember`
-        # lane's identity refusal exists to prevent.
-        self.writes: list[tuple[str, str, str]] = []
-        # (verb, conversation_id, unit) for every routed call — the ROUTE key
-        # each call carried (DEC-214). The real client sends a call for a room
-        # or unit to that unit's Honcho workspace and scope; a caller that
-        # forgets the key reads the wrong workspace (or, with `[units]`,
-        # none), so a test of a caller asserts the key here, not just the
-        # payload.
-        self.routes: list[tuple[str, str | None, str | None]] = []
-        # (verb, Nora workspace) for the reads keyed on a whole WORKSPACE (the
-        # portal's own-memory page), which name neither a room nor a unit.
-        self.workspace_reads: list[tuple[str, str]] = []
-        self.fail = fail
-
-    async def ensure_workspace(self) -> None:
-        return None
-
-    async def ensure_peer(
-        self, *, peer_id: str, conversation_id: str | None = None,
-        unit: str | None = None,
-    ) -> None:
-        self.routes.append(("ensure_peer", conversation_id, unit))
-        if not self.fail:
-            self.peers.append(peer_id)
-
-    async def feed(
-        self,
-        *,
-        peer_id: str,
-        text: str,
-        conversation_id: str,
-        metadata: dict[str, object] | None = None,
-    ) -> bool:
-        if self.fail:
-            return False
-        self.fed.append((peer_id, text, conversation_id))
-        return True
-
-    async def conclude(
-        self, *, peer_id: str, content: str, target: str,
-        conversation_id: str | None = None, unit: str | None = None,
-    ) -> bool:
-        """Mirrors `HonchoClient.conclude` — the conclusion WRITE lane behind
-        the `remember` tool, keyword-only exactly like the port.
-
-        `fail=True` is the down store: False, nothing lands, no raised error —
-        the exact never-load-bearing shape the client shows the reply path. A
-        landed write records the (observer, observed, content) tuple in
-        `writes` AND APPENDS into `conclusions` under the observed peer, so the
-        read lane (`representation`/`chat`) serves it right back — the
-        remember→about loop, closed in memory, which is the whole point of the
-        write lane and the reason it must not write anywhere the readers
-        cannot see."""
-        self.routes.append(("conclude", conversation_id, unit))
-        if self.fail:
-            return False
-        self.writes.append((peer_id, target, content))
-        self.conclusions.setdefault(target, []).append(content)
-        return True
-
-    async def peer_card(
-        self, *, peer_id: str, conversation_id: str | None = None,
-        unit: str | None = None, workspace: str | None = None,
-    ) -> list[str]:
-        self.routes.append(("peer_card", conversation_id, unit))
-        if workspace is not None:
-            self.workspace_reads.append(("peer_card", workspace))
-        if self.fail:
-            return []
-        return list(self.cards.get(peer_id, []))
-
-    async def representation(
-        self, *, peer_id: str, search_query: str, max_conclusions: int = 5,
-        target: str | None = None, conversation_id: str | None = None,
-        unit: str | None = None, workspace: str | None = None,
-    ) -> Recollection:
-        """Mirrors `HonchoClient.representation`, INCLUDING the shape it
-        returns for a peer it has never heard of.
-
-        `peer_id` is the OBSERVER, `target` the OBSERVED; the
-        conclusions are keyed by the observed (`target or peer_id`), so a test
-        sets what is known ABOUT a person and reaches it as Nora's model of them
-        (`peer_id=nora, target=person`) or the person's self-model (`target=None`).
-        The observer is recorded in `queries` either way.
-
-        The live instance answers **200 with an empty string** for an unknown
-        peer rather than 404, so an unknown peer here is
-        `Recollection(reachable=True, conclusions=())` — reachable, knowing
-        nothing — and only `fail=True` produces `reachable=False`. A fake that
-        collapsed those two into one value would let every test asserting the
-        distinction pass against a client that had lost it, which is precisely
-        how `peer_card` shipped dead.
-        """
-        observed = target if target is not None else peer_id
-        self.routes.append(("representation", conversation_id, unit))
-        if workspace is not None:
-            self.workspace_reads.append(("representation", workspace))
-        self.queries.append((peer_id, observed, search_query))
-        if self.fail:
-            return Recollection(reachable=False)
-        return Recollection(
-            reachable=True,
-            conclusions=tuple(self.conclusions.get(observed, ()))[:max_conclusions],
-        )
-
-    async def chat(
-        self, *, peer_id: str, query: str, reasoning_level: str = "low",
-        target: str | None = None, conversation_id: str | None = None,
-        unit: str | None = None,
-    ) -> str | None:
-        """Mirrors `HonchoClient.chat` — the dialectic verb. Synthesises a stand-in
-        answer from the observed peer's conclusions (`target or peer_id`), so a
-        test that seeds conclusions gets a non-None reasoned string and an unseeded
-        peer gets None (the honest «nothing to say»). `fail=True` → None."""
-        observed = target if target is not None else peer_id
-        self.routes.append(("chat", conversation_id, unit))
-        self.chats.append((peer_id, observed, query, reasoning_level))
-        if self.fail:
-            return None
-        known = self.conclusions.get(observed, ())
-        if not known:
-            return None
-        return " ".join(known)
-
-    async def search(
-        self, *, query: str, conversation_id: str | None = None,
-        limit: int = 8, unit: str | None = None,
-    ) -> MessageHits:
-        """Mirrors `HonchoClient.search`, INCLUDING its failure shape: a
-        `fail=True` adapter is UNREACHABLE, not empty. Returning `[]` for both —
-        which this did — is a fake that answers every request the same way, and
-        it is why `search_memory` reported a Honcho outage as «nothing was said
-        here» with no test catching it."""
-        self.routes.append(("search", conversation_id, unit))
-        self.searches.append(query)
-        if self.fail:
-            return MessageHits(reachable=False)
-        return MessageHits(reachable=True, hits=tuple(list(self.messages)[:limit]))
-
-    async def health(self) -> MemoryHealth:
-        return MemoryHealth(reachable=not self.fail)
-
-    async def aclose(self) -> None:
-        return None
-
-
 class FakeRosterSource:
-    """In-memory `nora.domain.ports.RosterSource`.
-
-    Bound to `nora.platform.signal.roster.SignalRoster` by
-    `tests/contract/test_roster_source_contract.py` — a port never gains a
-    second implementation, test fakes included, without a suite both pass.
-
-    `available=False` is reachable two ways here because it is reachable two
-    ways in production: the daemon is unreadable (`fail=True`), or the daemon
-    answered but does not list this conversation (an unknown id — stale group
-    state on a linked device, which this deployment has actually hit). Neither
-    is an empty roster, and the contract suite pins that both stores agree.
-    """
+    """Model both an unreadable daemon and an unlisted conversation as unavailable. Neither proves
+    an empty roster."""
 
     platform = "signal"
 
@@ -873,45 +613,23 @@ class FakeRosterSource:
         self,
         *,
         groups: dict[str, tuple[frozenset[str], ...]] | None = None,
-        fail: bool = False,
+        fail: bool = False, names: dict[str, tuple[str, ...]] | None = None,
     ) -> None:
         self.groups = groups or {}
-        self.fail = fail
+        self.fail, self.names = fail, names or {}
         self.calls: list[str] = []
 
     async def roster(self, *, conversation_id: str) -> Roster:
         self.calls.append(conversation_id)
         if self.fail or conversation_id not in self.groups:
             return Roster(available=False)
-        return Roster(available=True, members=tuple(self.groups[conversation_id]))
+        return Roster(True, tuple(self.groups[conversation_id]), dict(self.names))
 
 
 class FakeAdapter(DegradeLatch):
-    """Records sends instead of performing them; parses signal-cli-shaped envelopes
-    inline (spec E.3) rather than importing `nora.platform.signal.parser` — `nora.testing`
-    sits below `nora.platform` in the layers contract (`nora.agent | nora.platform` may
-    import `nora.testing`, not the other way around), so this reimplements just the
-    group-message subset of `parse_event` it needs.
-
-    `SignalAdapter` now satisfies `nora.domain.ports.PlatformAdapter` in full — the
-    platforms phase closed every gap, including `isinstance(SignalAdapter(...),
-    PlatformAdapter)` (`tests/contract/test_port_conformance.py`). This fake keeps
-    `resolve_identity()`/`send()`/`health()` in the port's shape, but `.listen()` stays
-    a no-op and `.parse()` stays public and dict-in rather than mirroring
-    `SignalAdapter.listen(*, on_message=...)`'s internal parse-and-drop: nothing here
-    drives this fake through a real SSE loop — `evals/harness.py` and
-    `tests/integration/harness.py`'s `_HandlerView` both call `.parse()` directly, the
-    same parse-then-dispatch shape `SignalAdapter.listen` uses internally, to turn one
-    raw `group_event(...)` into a `NormalizedMessage` without a socket. Keeping `.parse()`
-    public here does not reintroduce the "second port implementation needs a contract
-    suite" rule either: `parse()` is not on the port at all (`nora.domain.ports`'s
-    module docstring).
-
-    `_account` is retained (not `own_account`) for parsing and for
-    `resolve_identity()`'s `primary` — `nora.engagement.stages.admission`'s R-12 no
-    longer reads it directly (it takes a resolved `PlatformIdentity` now), but
-    `resolve_identity()` still needs *some* account value to publish.
-    """
+    """Parse only group messages inline because testing cannot import platform. Direct callers need
+    public parsing without SSE, so listen does nothing. Keep the account for parsing and resolved
+    primary identity."""
 
     platform = "signal"
 
@@ -967,30 +685,9 @@ class FakeAdapter(DegradeLatch):
         attachments: tuple[OutboundAttachment, ...] = (),
         quote: object | None = None,
     ) -> SendResult:
-        """Records the send instead of performing it, DECORATION AND ALL.
-
-        `mentions`/`styles`/`preview` are recorded, not dropped, and that is the
-        point rather than bookkeeping: this is `PlatformAdapter.send`'s second
-        implementation, so `tests/contract/test_send_contract.py` runs one suite
-        over it and over `SignalAdapter` to keep the two in agreement — a fake
-        that accepted the arguments and forgot them would let every pipeline
-        test prove a mention was composed while proving nothing about whether it
-        reached the wire.
-
-        **It also drops the ranges the real transport drops**, which is not
-        symmetry for its own sake: `SignalSender._text_style_params` refuses a
-        style that does not fit the text because signal-cli fails the whole SEND
-        on one, and a fake that recorded it anyway would let a test assert a
-        range was «sent» that the daemon would have answered with «Invalid
-        textStyle syntax» and no message. The fake has to be wrong in the same
-        places the server is, or it is not measuring the server.
-
-        `self.sent` keeps its two-tuple shape (target, text) because dozens of
-        assertions read it and a message's TEXT is what almost all of them are
-        about; the decoration lands on `self.sent_mentions`/`self.sent_styles`/
-        `self.sent_previews` in step, one entry per send, so an index into any
-        of them matches `sent`.
-        """
+        """Preserve target and text pairs for existing assertions. Record decorations at matching
+        indices to verify delivery. Drop invalid style ranges because signal-cli rejects the
+        entire send for one bad range."""
         self.sent.append((target, text))
         self.sent_mentions.append(tuple(mentions))
         limit = utf16_len(text)
@@ -1012,20 +709,8 @@ class FakeAdapter(DegradeLatch):
         to_message_id: str = "",
         remove: bool = False,
     ) -> ReactionResult:
-        """Records reactions instead of performing them.
-
-        Keyword-only and `ReactionResult`-returning, matching the port exactly —
-        unlike `send` above, whose positional drift predates the port. This is
-        `PlatformAdapter.react`'s second implementation, so per CLAUDE.md it is
-        bound to `SignalAdapter.react` by a shared contract suite both pass
-        (`tests/contract/test_reaction_contract.py`) rather than being free to
-        drift. `FakeAdapter`'s documented exemption does not stretch to cover it:
-        that exemption is about `parse()`/`listen()`, which are not on the port
-        at all, whereas `react()` is.
-
-        `react_fails=True` simulates a working platform whose reaction call is
-        rejected — the R-5 path where the reply must still go out.
-        """
+        """Match the keyword-only reaction contract even though parsing differs. Simulate rejection
+        on a working platform so the reply must still proceed."""
         self.reactions.append(
             (target, emoji, to_author, to_timestamp, to_message_id, remove)
         )
@@ -1040,22 +725,8 @@ class FakeAdapter(DegradeLatch):
 
 
 class FakeMediaSource:
-    """In-memory `MediaSource`, bound to `SignalMediaSource` by
-    `tests/contract/test_media_source_contract.py`.
-
-    **It does not answer every request the same way, and that is the whole
-    reason it is written like this.** A fake that returned bytes for any ref
-    would let the custody stage pass while the real adapter asked signal-cli
-    for the wrong thing — the exact shape of the three no-ops CLAUDE.md
-    records. So it behaves like the daemon does: it holds a dict keyed by
-    `ref.fetch_token or ref.platform_id` — stickers are addressed by TOKEN,
-    attachments by id, the same split the real adapters make — answers
-    `not_found` for a key it does not hold (which is what `getAttachment`
-    returns), `no_id` for a ref with neither,
-    and `too_large` against the same ceiling. `unavailable` is a switch,
-    because "the daemon is down" is a state the ingest stage has to degrade
-    through and there is no id that means it.
-    """
+    """Require a real reference so incorrect requests miss. Distinguish unknown keys, missing IDs
+    and oversized data. Use a separate outage switch because no ID denotes daemon failure."""
 
     platform = "signal"
 
@@ -1072,11 +743,8 @@ class FakeMediaSource:
         self._max_bytes = max_bytes
 
     async def fetch(self, *, ref: MediaRef) -> MediaBytes:
-        # Stickers are addressed by TOKEN, attachments by id — the same split
-        # the real adapters make. A fake that answered both off `platform_id`
-        # would let a stage that routes a sticker to `getAttachment` pass.
-        # Lookup and recording share this one key so "no RPC happened"
-        # assertions in a caller's tests stay readable.
+        # Key recording and lookup by sticker token or attachment ID so misrouted sticker requests
+        # fail and skipped calls remain observable.
         key = ref.fetch_token or ref.platform_id
         if not key:
             return MediaBytes(available=False, reason="no_id")
@@ -1094,24 +762,9 @@ class FakeMediaSource:
 
 
 class FakeBlobStore:
-    """In-memory `BlobStore`, bound to `FilesystemBlobStore` by
-    `tests/contract/test_blob_store_contract.py`.
-
-    Content-addressed for real — it hashes the bytes rather than handing out a
-    counter — because the key is the thing every caller reasons about: dedup,
-    verifiability and the rendered handle all come out of it, and a fake that
-    invented keys would make all three untestable against production.
-
-    `fail_on_put` is the disk refusing. The custody stage must record the
-    message without a handle and count the failure, and the only way to test
-    that is a store that can fail on demand.
-
-    Every `put`, of new bytes or held ones, is stamped with `clock` (seconds),
-    which `delete`'s `idle_seconds` reads, as the real stores read a file's
-    modification time or an object's `LastModified`. `before_delete` runs
-    inside `delete` before its check: what a concurrent writer does between
-    a caller's decision and the deletion.
-    """
+    """Hash bytes for deduplication, verification and handles. Simulate disk refusal to check
+    failure accounting and handle-free audit. Timestamp every put in seconds to match file mtime.
+    Run before_delete before the idle check to model competing writes."""
 
     def __init__(
         self, *, fail_on_put: bool = False, clock: Callable[[], float] = time.time,
@@ -1154,19 +807,8 @@ class FakeBlobStore:
 
 
 class FakeMediaDescriptionStore:
-    """In-memory `MediaDescriptionStore`, bound to `SqlMediaDescriptionStore` by
-    `tests/contract/test_media_description_store_contract.py`.
-
-    **It does not answer every request the same way.** Both levels are real
-    dicts keyed the way production keys them, so a stage that looks up the
-    wrong key misses here exactly as it would against Postgres. A fake that
-    always hit would make every dedup test decorative — and dedup is the half
-    of this feature that is supposed to save the calls.
-
-    `unavailable` is the store being down. Both reads must degrade to a miss
-    and `remember` must swallow, which is the behaviour the ingest stage has to
-    be testable against.
-    """
+    """Key both cache levels like SQL so wrong keys cannot pass deduplication checks. During outages
+    both reads miss and remember absorbs failures."""
 
     def __init__(self, *, unavailable: bool = False) -> None:
         self.unavailable = unavailable
@@ -1191,11 +833,8 @@ class FakeMediaDescriptionStore:
         if self.unavailable:
             return None
         description = self.descriptions.get(sha256)
-        # EMPTY description is a MISS, matching `SqlMediaDescriptionStore`: the
-        # DEC-138 M4 inbound row carries `description=""` as an index
-        # placeholder before any vision model has run, and the cache boundary
-        # must treat that as "not described yet" — never as a cached empty
-        # description that short-circuits the describer.
+        # Empty descriptions mark index placeholders before vision runs. Treat them as misses so
+        # they cannot suppress description.
         return description if description else None
 
     async def remember(
@@ -1211,14 +850,8 @@ class FakeMediaDescriptionStore:
 
 
 class FakeVideoReadingStore:
-    """In-memory `VideoReadingStore`, bound to `SqlVideoReadingStore` by
-    `tests/contract/test_video_reading_store_contract.py`.
-
-    Keyed on the WHOLE `VideoReadingKey`, exactly as the table is, so a caller
-    that builds the key from the wrong geometry or model misses here as it
-    would against Postgres. `unavailable` is the store being down: `get`
-    misses and `put` swallows.
-    """
+    """Use the whole key so geometry or model mismatches miss. Outages produce read misses and
+    ignored writes."""
 
     def __init__(self, *, unavailable: bool = False) -> None:
         self.unavailable = unavailable
@@ -1240,28 +873,9 @@ class FakeVideoReadingStore:
 
 
 class FakeMediaObjectStore:
-    """In-memory `MediaObjectStore`, bound to `SqlMediaObjectStore` by
-    `tests/contract/test_media_object_store_contract.py`.
-
-    Mirrors the SQL store's OBSERVABLE semantics rather than a convenient
-    subset, because two copies that disagree (one substring-matching
-    `description`/`prompt`/`title`, the other returning every row for any query)
-    certify nothing. Here, as in Postgres:
-
-    - `save` is first-source-wins (`on_conflict_do_nothing` on `sha256`) and
-      answers True whether or not the row was new; every call is recorded in
-      `saved` so a write path can assert WHAT it wrote.
-    - `search` ANDs each whitespace-separated word as a case-insensitive
-      substring of `description` OR of the provenance rendered as JSON text
-      (the `provenance::text` cast — keys included, which is what production
-      matches against). Empty query → newest `limit` rows. `sources` filters.
-    - `by_prefix` matches `sha256` by prefix over the WHOLE index and returns
-      every hit up to `limit`, newest first — the caller decides what a
-      collision means.
-    - `fail=True` is the database being unreachable: `save` answers False and
-      every read answers empty, exactly as the SQL store's `except Exception`
-      arms do. The tools above it must read that as `unavailable`.
-    """
+    """Mirror SQL source filtering and case-insensitive matching of every word, including JSON
+    provenance keys. Empty queries and prefix collisions return bounded newest hits. Record every
+    save. Outages yield false saves and empty reads for tools to treat as unavailable."""
 
     def __init__(self, objs: Sequence[MediaObject] = (), *, fail: bool = False) -> None:
         self.objs: dict[str, MediaObject] = {}
@@ -1275,11 +889,8 @@ class FakeMediaObjectStore:
         return sorted(rows, key=lambda o: o.created_at_ms, reverse=True)
 
     async def save(self, *, obj: MediaObject) -> bool:
-        """First-source-wins, EXCEPT that it repairs a comprehension shell —
-        the row `comprehend` inserts when a spawned read beats the inline
-        custody write (`media_type=""`, `created_at_ms=0`). Mirrors the SQL
-        store's `where` clause exactly: the comprehension FIELDS are never
-        rolled back by custody catching up, and a real row is untouched."""
+        """Preserve first source except for comprehension shells with empty type and zero creation
+        time. Repair custody without overwriting earlier comprehension."""
         if self.fail:
             return False
         self.saved.append(obj)
@@ -1301,13 +912,8 @@ class FakeMediaObjectStore:
         self, *, sha256: str, title: str, description: str, content: str,
         model: str, provenance: dict[str, object] | None = None,
     ) -> bool:
-        """The read landing on a row, matching the SQL store's upsert exactly:
-        it creates the row when custody has not written one yet (the two
-        writers race by design — custody is inline, the read is spawned), it
-        replaces the three comprehension fields and `describe_model`, and it
-        MERGES `provenance` rather than replacing it so a generated image's
-        birth record survives a later read of the same bytes. `source` and
-        `created_at_ms` are never touched on the conflict arm."""
+        """Create a shell if spawned comprehension beats custody. Merge provenance so generated
+        media retains its origin. Preserve source and creation time on conflict."""
         if self.fail:
             return False
         self.comprehended.append((sha256, title, description, content, model))
@@ -1321,21 +927,15 @@ class FakeMediaObjectStore:
                 describe_model=model or None, provenance=merged, created_at_ms=0,
             )
             return True
-        # An EMPTY incoming field keeps what is stored, matching the SQL
-        # store's `coalesce(nullif(...))` exactly: the custody stage's inline
-        # voice-note write sends `content` alone, and unconditional SETs had a
-        # RESENT voice note wiping the title the job had written.
+        # Preserve stored fields on empty input because a repeated content-only voice note must not
+        # erase its title.
         self.objs[sha256] = replace(
             row,
             title=title or row.title,
             description=description or row.description,
             content=content or row.content,
-            # Keyed on the MODEL, mirroring the SQL store's `coalesce`: a
-            # writer that names none is custody, which wrote no text and must
-            # leave this column alone. Keyed on the description it was NULL for
-            # every video on the shipped config; keyed on "any of the three" a
-            # resent voice note wiped it, because custody always sends
-            # `content`.
+            # Follow the model field because custody sends content without a model and video can
+            # lack description. Neither should erase model provenance.
             describe_model=(model or None) or row.describe_model,
             provenance=merged,
         )
@@ -1366,11 +966,8 @@ class FakeMediaObjectStore:
             pool = [o for o in pool if o.created_at_ms >= since_ms]
         if words:
             def matches(o: MediaObject) -> bool:
-                # All THREE comprehension fields plus the provenance text,
-                # matching `SqlMediaObjectStore.search` exactly:
-                # one model pass writes the title and the legible content too,
-                # and a fake that searched only `description` would let a query
-                # that works in Postgres come back empty here.
+                # Search title, content, description and provenance because one model pass populates
+                # all three text fields and SQL matches them all.
                 haystacks = (
                     o.title.casefold(), o.description.casefold(),
                     o.content.casefold(),
@@ -1386,18 +983,11 @@ class FakeMediaObjectStore:
         return self.objs.get(sha256)
 
     async def lookup(self, *, sha256s: tuple[str, ...]) -> MediaLookup:
-        """Mirrors `SqlMediaObjectStore.lookup`, INCLUDING the axis `get` does
-        not have: `fail=True` answers `available=False` with no objects, where
-        `get` answers `None` and is indistinguishable from a miss. A fake that
-        collapsed the two would let the render join's `unavailable` branch —
-        the one an operator is paged by — go untested."""
+        """Unlike get, expose failed reads as unavailable with no objects so the render join can
+        distinguish outages from misses."""
         if not sha256s:
-            # BEFORE the failure check, matching the SQL store exactly: no
-            # shas is no query, and a query nobody made cannot have failed.
-            # The fake checked `fail` first and answered `unavailable` for an
-            # empty tuple where production answers `available=True` — the
-            # wrong-call shape the contract suite exists to keep in step, and
-            # the healthy fixture was the only one testing that argument.
+            # Check empty input first. No hashes means no query, which cannot fail even during an
+            # outage.
             return MediaLookup(available=True, objects={})
         if self.fail:
             return MediaLookup(available=False, reason="store")
@@ -1423,18 +1013,8 @@ class FakeMediaObjectStore:
 
 
 class FakeReverseGeocoder:
-    """In-memory `ReverseGeocoder`, bound to the Google and HK-gov backends by
-    `tests/contract/test_geocoder_contract.py`.
-
-    One address for every coordinate, and every call recorded in `calls` —
-    the assertion that matters most in the tools above this port is HOW MANY
-    times it was reached (a screened coordinate must reach nothing, an
-    on-demand lookup exactly once), so a fake that did not record would make
-    those assertions vacuous. `address=None` is an honest miss; `fail=True` is
-    the backend down, which the port says is ALSO None and never a raise —
-    the fake keeps them as two switches because a test wants to reach each on
-    purpose, the way the contract suite's `break_it()` does.
-    """
+    """Record every call to distinguish screening from one demand lookup. Keep separate miss and
+    outage switches even though both return None without raising."""
 
     def __init__(self, address: str | None = "Yoho Mall", *, fail: bool = False) -> None:
         self.address = address
@@ -1449,10 +1029,8 @@ class FakeReverseGeocoder:
 
 
 class FakeGeocodeCacheStore:
-    """In-memory `GeocodeCacheStore`, bound to `SqlGeocodeCacheStore` by
-    `tests/contract/test_geocode_cache_store_contract.py`. `gets`/`puts`
-    record every call so a caller's read-through/write-through behaviour
-    (`CachingBilingualGeocoder`) is provable, not just its end result."""
+    """Record reads and writes so callers can verify cache behavior independently of the returned
+    address."""
 
     def __init__(self) -> None:
         self._data: dict[tuple[float, float], str] = {}
@@ -1492,28 +1070,9 @@ class FakeGeocodeCacheStore:
 
 
 class FakeMediaInterpreter:
-    """In-memory `MediaInterpreter`, bound to `MediaComprehender` by
-    `tests/contract/test_media_interpreter_contract.py`. `calls` is the point
-    of it: which media actually reached a model is proved by what this
-    RECORDS, not by reading the stage and believing it.
-
-    Mirrors `MediaComprehender`'s own gates rather than a convenient subset,
-    because a fake that answered every request the same way would make every
-    test above it decorative:
-
-    - a media type outside image/video/audio refuses with
-      `unsupported_format` before touching `available`, exactly like
-      production refuses a lottie before any model call goes out — and the
-      refusal is still RECORDED, because the invariant tests assert on what
-      was ASKED, not only on what was answered;
-    - EMPTY bytes refuse the same way (there is nothing to read);
-    - `summarize` refuses `empty` for blank text, so the voice-note lane's
-      "no transcript, no claim" branch is reachable here too.
-
-    THREE FIELDS: `title`/`text`/`content` come back together,
-    because one model pass produces all three and a fake returning only a
-    description would let a caller forget to store the other two.
-    """
+    """Record even refused requests. Reject unsupported formats and empty bytes before availability
+    checks. Blank transcripts cannot support summaries. Return all three fields together to
+    expose incomplete persistence."""
 
     def __init__(self, text: str = "a cartoon cat", *, available: bool = True,
                  reason: str = "", title: str = "a cat",
@@ -1542,11 +1101,8 @@ class FakeMediaInterpreter:
         if not self.available:
             return MediaDescription(available=False, reason=self.reason or "vision")
         if not (self.title or self.text or self.content):
-            # A 200 with nothing readable in it is a FAILURE TO ANSWER, never
-            # "the image was blank" — the same call `MediaComprehender` makes,
-            # and the same call `VisionClient` makes one level below it. A fake
-            # that returned an available-but-empty triple here would let a
-            # caller store a blank comprehension and stay green (R-51).
+            # A successful HTTP response with no readable fields is a failed answer. Treating it as
+            # a blank image would cache empty comprehension.
             return MediaDescription(available=False, reason="empty")
         return MediaDescription(
             available=True, title=self.title, text=self.text,
@@ -1561,10 +1117,8 @@ class FakeMediaInterpreter:
             return MediaDescription(available=False, reason=self.reason or "vision")
         if not (self.title or self.text):
             return MediaDescription(available=False, reason="empty")
-        # A DIFFERENT model from `describe`'s, mirroring production: a voice
-        # note's headline is written by the text model, not by the describer
-        # that would have read its bytes. A fake reporting one model for both
-        # would let a caller conflate them and stay green.
+        # Report a separate text model because voice headlines are generated from transcripts rather
+        # than media bytes.
         return MediaDescription(
             available=True, title=self.title, text=self.text,
             model=self.text_model,
@@ -1572,19 +1126,8 @@ class FakeMediaInterpreter:
 
 
 class FakeTranscriber:
-    """In-memory `Transcriber`, bound to `SenseVoiceTranscriber` by
-    `tests/contract/test_transcriber_contract.py`. `calls` is the point of
-    it: the ingest stage's voice-note-only gate (`nora/ingest/stages/media.py`)
-    is proved by what this RECORDS, not by reading the stage and believing it.
-
-    Mirrors `SenseVoiceTranscriber.transcribe`'s own `media_type` belt gate:
-    a `media_type` that is KNOWN and is not `audio/*` refuses with
-    `unsupported` before touching `available`/`text`; an UNRESOLVED type
-    (`""`) is let through, exactly like production. Without this gate a test
-    could feed a non-audio type through the fake and see it refused even if
-    the real client never checked at all — the fake would mask the omission
-    instead of proving it absent.
-    """
+    """Record calls to verify voice-only routing. Reject known non-audio types before availability
+    checks and allow unresolved empty types as SenseVoice does."""
 
     def __init__(self, text: str = "喂你今日得唔得閒啊", *, available: bool = True,
                  reason: str = "") -> None:
@@ -1603,31 +1146,9 @@ class FakeTranscriber:
 
 
 class FakeLinkPreviewSource:
-    """In-memory `LinkPreviewSource`, bound to `nora.infra.preview.
-    OpenGraphPreviewSource` by `tests/contract/test_link_preview_contract.py`.
-
-    **It does not answer every request the same way, and that is the whole
-    reason it is written like this** (CLAUDE.md; `FakeMediaSource` makes the
-    same argument at length). A fake that returned a card for any URL would let
-    the composer's tests pass while production refused the same URL at its SSRF
-    check, or dropped it for having no `og:title` — the two most likely real
-    outcomes. So it reproduces the production source's decision table rather
-    than its transport:
-
-    * a URL it holds a page for → that page's card;
-    * a page with no title → `None`, because `--preview-title` is mandatory and
-      `OpenGraphPreviewSource` refuses a titleless card;
-    * a non-`http(s)` scheme, or a host that is not globally routable →
-      `None`, the SSRF refusal, keyed off the same two properties the real
-      guard checks so a test can exercise the branch without a network;
-    * a URL it has never heard of → `None`, which is what a 404 or a dead host
-      produces;
-    * `unavailable=True` → `None` for everything, the "the whole capability is
-      having a bad day" state that no single URL can express.
-
-    `requested` records what was asked for, so a test can prove the composer
-    only fetches when there IS a link and only once per message.
-    """
+    """Require a known, reachable HTTP(S) page with a title because preview titles are mandatory.
+    Unknown URLs and outages give no card. Record requests to verify at most one fetch per linked
+    message."""
 
     def __init__(
         self,
@@ -1652,16 +1173,7 @@ class FakeLinkPreviewSource:
 
 
 def _fetchable(url: str) -> bool:
-    """The two refusals `nora.infra.preview._safe` makes, without a resolver.
-
-    Deliberately NOT a copy of the real guard — it cannot be, since the real
-    one calls `getaddrinfo` and this must run offline. It reproduces the two
-    properties a test can state literally (scheme, and a host that is obviously
-    not global), which is enough for the contract suite to assert that BOTH
-    implementations refuse `http://127.0.0.1:9100/metrics` and `file:///etc/
-    passwd`. The full address check is production's, and the contract suite
-    says so where it parametrizes.
-    """
+    """Check scheme and obviously nonglobal hosts offline. Only production resolves addresses."""
     scheme, _, rest = url.partition("://")
     if scheme not in ("http", "https"):
         return False
@@ -1671,18 +1183,8 @@ def _fetchable(url: str) -> bool:
 
 
 class FakeComputeBackend:
-    """In-memory `ComputeBackend`. Every `launch`ed job defaults to immediate
-    success (a caller that doesn't care about timing gets a working job with
-    no setup) — call `set_result` with `polls_before_done > 0` to arrange a
-    job that reports RUNNING some number of times first, the shape the
-    fast-path/slow-path branching needs to test both
-    branches deterministically, without a real timer.
-
-    `launched` records every call's `task`/`artifact_id`/`context`/assigned
-    `job_id`, the same "record what was actually asked for" pattern
-    `FakeRecordStore.rows` already uses
-    elsewhere in this file.
-    """
+    """Default to immediate success. Script running polls to exercise both timing paths without
+    timers and record each launch with its assigned ID."""
 
     def __init__(self) -> None:
         self._results: dict[str, JobResult] = {}
@@ -1726,9 +1228,6 @@ class FakeComputeBackend:
 
 
 class FakeComputeJobStore:
-    """In-memory `ComputeJobStore`. Bound to
-    `nora.infra.sql.compute_jobs.SqlComputeJobStore` by
-    `tests/contract/test_compute_job_store_contract.py`."""
 
     def __init__(self) -> None:
         self._jobs: dict[UUID, ComputeJob] = {}
@@ -1842,11 +1341,7 @@ class FakeComputeJobStore:
         self, state: ComputeJobState, now: Any, error: str, reason: str,
         *, keep_kinds: frozenset[str] = frozenset(),
     ) -> list[ComputeJob]:
-        """Returns the SWEPT ROWS, matching `SqlComputeJobStore._sweep`'s
-        `RETURNING`. A count would have been the easier fake and the wrong one:
-        the rows are what let boot recovery tell each requester it lost track
-        of their job, and a fake that answered `int` would make that
-        untestable through this port."""
+        """Return swept rows, not a count: boot recovery tells each requester it lost their job."""
         stamp = ensure_utc_job(now, field="now")
         swept: list[ComputeJob] = []
         for job_id, job in list(self._jobs.items()):
@@ -1864,9 +1359,6 @@ class FakeComputeJobStore:
 
 
 class FakeToolCallLogStore:
-    """In-memory `ToolCallLogStore`. Bound to
-    `nora.infra.sql.tool_call_log.SqlToolCallLogStore` by
-    `tests/contract/test_tool_call_log_store_contract.py`."""
 
     def __init__(self) -> None:
         self._entries: list[ToolCallLogEntry] = []
@@ -1886,14 +1378,8 @@ class FakeToolCallLogStore:
 
 
 class FakeComputerExportStore:
-    """In-memory `ComputerExportStore`. Bound to
-    `nora.infra.sql.computer_exports.SqlComputerExportStore` by
-    `tests/contract/test_computer_export_store_contract.py`.
-
-    `fail_record` makes `record` raise (the export already happened: the
-    tool must still answer); `fail_read` makes `for_artifact` raise (a
-    revision whose owner cannot be read must not go ahead).
-    """
+    """A recording failure follows an actual export and still requires a reply. An unreadable owner
+    must prevent revision."""
 
     def __init__(self) -> None:
         self.exports: list[ComputerExport] = []
@@ -1947,14 +1433,8 @@ class FakeComputerExportStore:
 
 
 class FakeComputerEventStore:
-    """In-memory `ComputerEventStore`. Bound to
-    `nora.infra.sql.computer_events.SqlComputerEventStore` by
-    `tests/contract/test_computer_event_store_contract.py`.
-
-    `fail` names the phases whose append raises: `{"started"}` is the case
-    where a tool must refuse to run, `{"finished"}` the one where it must
-    still answer. `(operation_id, phase)` is unique, as in the table.
-    """
+    """Keep operation and phase unique. Failed start recording blocks execution, while failed finish
+    recording still requires an answer."""
 
     def __init__(self, *, sessions: FakeComputerSessionStore | None = None) -> None:
         self._sessions = sessions
@@ -2012,12 +1492,8 @@ class FakeComputerEventStore:
 
 
 class FakeComputerSessionStore:
-    """In-memory `ComputerSessionStore`, bound to
-    `nora.infra.sql.computer_sessions.SqlComputerSessionStore` by
-    `tests/contract/test_computer_session_store_contract.py`: one open
-    session per scope, `expire` a compare-and-set on `last_activity_at`,
-    nothing ever deleted. `fail = True` makes every call raise (a database
-    that is down)."""
+    """Allow one open session per scope. Expire by comparing last activity and preserve history. A
+    simulated outage raises on every call."""
 
     def __init__(self) -> None:
         self.sessions: dict[UUID, ComputerSession] = {}
@@ -2099,30 +1575,8 @@ class FakeComputerSessionStore:
 
 
 class FakeSocialProvider:
-    """In-memory `SocialProvider`, bound to `OpenCliBridgeClient`,
-    `InstagramSocialClient` and `SocialRouter` by
-    `tests/contract/test_social_provider_contract.py`.
-
-    **It does not answer every request the same way** (CLAUDE.md), and the
-    decision table it reproduces is the production one rather than its
-    transport:
-
-    * a `(platform, what)` it serves, with an answer → that answer;
-    * a `(platform, what)` it serves, with nothing behind it →
-      `nothing_found`, the honest miss;
-    * a `(platform, what)` it does NOT serve → `unavailable`, because being
-      asked for a pair outside its reach is a routing gap, not «there is
-      nothing there». This is the branch that matters: a fake that returned
-      `nothing_found` for an unrouted verb would let a mis-wired router pass
-      every test while production said «he has no story up» about a backend
-      that was never asked;
-    * `unavailable=True` → `unavailable` for everything, the "this whole
-      backend is having a bad day" state that no single pair can express.
-
-    `calls` records `(platform, what, target, limit)` in order, which is what
-    lets a router test prove not just what came back but WHICH backend was
-    asked — and, for the no-failover rule, that the other one was not.
-    """
+    """Reserve nothing_found for served pairs. Unrouted pairs and outages are unavailable because no
+    lookup could establish absence. Ordered calls expose routing and unintended failover."""
 
     def __init__(
         self,
@@ -2154,34 +1608,9 @@ class FakeSocialProvider:
 
 
 class FakeSocialSubjectIndex:
-    """In-memory `SocialSubjectIndex`, exercised by
-    `tests/contract/test_social_provider_contract.py` through `SocialRouter`,
-    which is where the tier ladder lives, and held to the SAME answers
-    as the production `nora.infra.social.PersonsSubjectIndex` by
-    `tests/contract/test_social_subject_index_contract.py`.
-
-    **It does not answer every request the same way.** The three outcomes it
-    can produce are the three the tier ladder produces, and collapsing any two
-    of them is the defect the port exists to prevent:
-
-    * a person it holds one igid for, in reach → `{igid}`, Tier 0 true;
-    * a person it holds one igid for, out of reach → `{igid}`, Tier 0 false,
-      which is `refused` at the router — a boundary, not an outage;
-    * a person it holds several igids for (a `frozenset` value) → all of
-      them, which is `ambiguous` at the router — never a pick;
-    * a person it has never heard of → the EMPTY set, which is «no account on
-      file» (`nothing_found`) — and NEVER a handle derived from the id,
-      because a wrong binding does not degrade the answer, it reads a
-      different human's stories silently.
-
-    Every method fails CLOSED and none raises, exactly as the port requires:
-    `unavailable=True` models an index that cannot be read at all and answers
-    `None` / `False`, which costs a read that should have happened rather than
-    granting one that should not have.
-
-    `asked` records the person ids, so a test can prove a refusal happened
-    BEFORE any network call rather than after one.
-    """
+    """Return an empty set for unknown people and all IDs for ambiguity. Never guess a handle or
+    risk reading someone else's stories. Separate reach refusals from outages, fail closed and
+    record asks to verify refusal before network access."""
 
     def __init__(
         self,
@@ -2229,23 +1658,8 @@ class FakeSocialSubjectIndex:
 
 
 class FakeInstagramAccountLookup:
-    """In-memory `InstagramAccountLookup`, held to the SAME answers as the production
-    `nora.infra.social.InstagramSocialClient` by
-    `tests/contract/test_instagram_account_lookup_contract.py`.
-
-    **It does not answer every request the same way.** Its three answers are
-    the port's three:
-
-    * a username it holds, matched exactly and ASCII case-insensitively, with
-      one leading `@` ignored (the bridge's own rule) → `found` with its igid;
-    * a username it does not hold → `none`, «no such account»;
-    * `unavailable=True` → `unavailable` for everything, the bridge that
-      cannot be reached or answered a body nobody can trust.
-
-    It never picks a near match: `example_friend2` is not `example_friend`.
-    `asked` records every username, so a test can prove a refusal happened
-    before any lookup, or that no lookup was made at all.
-    """
+    """Match exactly under ASCII case folding after ignoring one leading @. Distinguish absence from
+    bridge failure and record lookups to prove refusals happen first."""
 
     def __init__(
         self, accounts: dict[str, str] | None = None, *, unavailable: bool = False,
@@ -2279,27 +1693,9 @@ class FakeBrowserRunner:
 
 
 class FakeSandboxRuntime:
-    """In-memory `SandboxRuntime` (`nora.domain.ports.SandboxRuntime`).
-
-    **Bound by `tests/contract/test_sandbox_runtime_contract.py`** alongside
-    `nora.infra.computer.client.ComputerdRuntime` talking to a real computerd
-    (`deploy/computer/computerd.py`) started in-process. The suite holds both
-    to the same file semantics: scope keys, escaping paths, missing files,
-    ambiguous edits, caps.
-
-    It cannot execute anything, so `run` answers what a test scripted with
-    `script(command, result)`, and `ok` with exit 0 and no output otherwise.
-    Set `down = True` for the computer-unreachable case.
-
-    The observed state (`state`) is what was written, with the mtime `clock`
-    gave each write (strictly increasing, as a filesystem's would be for
-    writes in sequence), dot-paths hidden as computerd hides them. tmux
-    sessions exist only when a test starts one with `start_tmux`: the fake
-    runs nothing, so a `run("tmux new ...")` starts none. `tmux_unknown =
-    True` is computerd without a tmux it can list (`tmux` None). There is
-    deliberately no delete and no kill of any kind: nothing on Nora's side
-    removes a file or ends a job.
-    """
+    """Match computerd file rules, increasing mtimes and hidden dot paths. Commands never execute
+    and default to empty success. Start tmux explicitly, with None for unknown listings. No file
+    deletion or job killing."""
 
     def __init__(self, *, clock: Callable[[], datetime] | None = None) -> None:
         self.files_by_scope: dict[str, dict[str, bytes]] = {}
@@ -2493,9 +1889,7 @@ class FakeSandboxRuntime:
         return now
 
     def _conflict(self, scope: str, path: str, *, reading: bool) -> SandboxStatus | None:
-        """A file and a directory cannot share a path, as on a filesystem:
-        a file under a file is refused like computerd's walk refuses it, and
-        a directory where a file is asked for is not a regular file."""
+        """Reject file ancestors and directory targets because paths cannot be both."""
         key = _fake_path(path) or ""
         stored = self.files_by_scope.get(scope, {})
         parts = key.split("/")
@@ -2521,8 +1915,7 @@ FAKE_STATE_SKIP_DIRS = frozenset({"node_modules", "__pycache__"})  # STATE_SKIP_
 
 
 def _fake_path(path: str) -> str | None:
-    """computerd's confinement rule without a filesystem: relative only, and
-    no `..` that climbs out after normalisation."""
+    """Require relative paths confined after normalization, as computerd does."""
     if not path or path.startswith("/") or "\x00" in path:
         return None
     parts = [p for p in path.split("/") if p not in ("", ".")]
@@ -2532,12 +1925,8 @@ def _fake_path(path: str) -> str | None:
 
 
 class FakeDocumentStore:
-    """In-memory `DocumentStore`. Bound to `nora.infra.sql.documents.SqlDocumentStore`
-    by `tests/contract/test_document_store_contract.py`: the same visibility rule,
-    the same compare-and-swap on the revision number, the same ordering.
-
-    Time is a counter, not the wall clock, so two writes never share an instant
-    and "most recently updated first" is decidable in a test."""
+    """Match SQL visibility, revision checks and ordering. Use a counter so writes never tie and
+    newest-first ordering is deterministic."""
 
     def __init__(self) -> None:
         self._rooms: dict[UUID, tuple[str, str, str, datetime]] = {}
@@ -2745,13 +2134,8 @@ class FakeScopeEndpoints:
 
 
 class FakeComputerTaskStore:
-    """In-memory `ComputerTaskStore` with the same compare-and-set semantics:
-    `claim` only moves a row still `queued`; `request_cancel` takes queued to
-    cancelled and flags running; `finish` only writes a running row.
-
-    `outbox` is the `FakeComputeJobStore` `elect_delivery` files a deferred
-    job into — the fake's image of "same database, one transaction": the
-    stamp and the filing land together or not at all."""
+    """Claim only queued rows and finish only running rows. Cancel queued jobs but flag running
+    jobs. File deferred jobs and stamp delivery atomically to mirror the shared transaction."""
 
     def __init__(self, *, clock: Callable[[], datetime] | None = None,
                  outbox: Any = None) -> None:
@@ -2940,11 +2324,8 @@ class FakeBrowserTabStore:
 
 
 class FakeStreamRedis:
-    """The slice of Redis Streams the computer queue uses, in memory:
-    `xadd`, `xgroup_create`, `xreadgroup`, `xautoclaim`, `xack`, `scan_iter`.
-    Entries are `(stream, id, fields)`; consumer-group pending is tracked so
-    an entry is delivered once per group until acked — the at-least-once the
-    queue relies on. Never blocks: `xreadgroup` answers immediately."""
+    """Track pending entries per consumer group until acknowledgement to preserve at-least-once
+    semantics. Reads return immediately."""
 
     def __init__(self) -> None:
         self.streams: dict[str, list[tuple[str, dict[str, str]]]] = {}

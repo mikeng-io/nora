@@ -9,8 +9,6 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import pytest
-
 import evals.__main__ as m
 from evals.terminal import terminal_safe
 
@@ -37,23 +35,3 @@ class _Shown:
     def __call__(self, _case: object) -> dict:
         shown = SimpleNamespace(name=m.NORA_SHOWN, state="room says\x1b[2J\x1b]0;pwned\x07")
         return {"environment_state": [shown]}
-
-
-def test_print_input_shows_the_rendered_input_without_escapes(
-    monkeypatch: pytest.MonkeyPatch, capsys,
-) -> None:
-    monkeypatch.setattr(m, "load_corpus", lambda name: [_Case()])
-    monkeypatch.setattr(m, "nora_task", lambda _spec: _Shown())
-    assert m._print_input("standing", "c1", source_url="") == 0
-    out = capsys.readouterr().out
-    assert "\x1b" not in out and "\x07" not in out
-    assert "room says\\x1b[2J\\x1b]0;pwned\\x07" in out
-
-
-def test_print_input_error_is_also_terminal_safe(monkeypatch, capsys) -> None:
-    monkeypatch.setattr(m, "load_corpus", lambda name: [_Case()])
-    error = SimpleNamespace(name=m.NORA_ERROR, state="failure\x1b[2J\x07")
-    monkeypatch.setattr(m, "nora_task", lambda _: lambda _: {"environment_state": [error]})
-    assert m._print_input("standing", "c1", source_url="") == 1
-    err = capsys.readouterr().err
-    assert "failure\\x1b[2J\\x07" in err

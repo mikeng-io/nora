@@ -138,10 +138,9 @@ def test_agents_md_lists_every_skill_and_only_real_ones() -> None:
     assert phantom == [], f"AGENTS.md lists skills that do not exist: {phantom}"
 
 
-#: Names of coding-agent runtimes, session hosts, their tool names and model
-#: families, matched across line wraps. Devin's GitHub services (Devin Review,
-#: Devin release automation) are external services the skills describe; any
-#: other "Devin" is the coding agent. "Cursor" is the product only when capitalised.
+#: Names of coding-agent runtimes, session hosts, their tool names and model families,
+#: matched across line wraps. Devin Review/release automation are external services; any other
+#: "Devin" is the coding agent. "Cursor" is the product only when capitalised.
 _AGENT_SPECIFIC = re.compile(
     r"claude\s+code|\bcodex\b|\bt3\b|(?-i:\bCursor\b)|\bkimi\b|run_in_background|"
     r"delegate_task|\brtk\b|\bsonnet\b|\bopus\b|gpt-\d|swe-2|"
@@ -155,7 +154,10 @@ def test_policy_and_skills_name_no_coding_agent() -> None:
     quirk belongs in `.agents/runtimes/` and a model in `.agents/lanes.md`;
     written into a skill, it is followed by every other agent too. Vendored
     third-party skills (a PROVENANCE.md beside SKILL.md) are theirs."""
-    paths = [ROOT / "AGENTS.md", ROOT / "ORCHESTRATION.md", ROOT / "REVIEW.md"]
+    paths = [
+        ROOT / "AGENTS.md", ROOT / "docs/engineering/orchestration.md",
+        ROOT / "docs/engineering/review.md",
+    ]
     for skill in _skill_dirs():
         if (skill / "PROVENANCE.md").exists():
             continue

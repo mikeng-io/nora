@@ -57,12 +57,6 @@ def test_the_operating_table_no_longer_says_a_unit_restart_is_a_rotation() -> No
     assert "Rotating the token" in row
 
 
-def test_the_alert_that_points_at_this_section_points_at_one_that_exists() -> None:
-    rules = (ROOT / "deploy" / "signoz" / "alerts" / "rules.yaml").read_text(encoding="utf-8")
-    assert 'README.md "Rotating the token"' in rules
-    assert "## Rotating the token" in README
-
-
 def test_a_rotation_is_documented_as_an_audit_row_by_fingerprint() -> None:
     section = _section("Rotating the token")
     assert "token_rotation" in section and "fingerprints" in section

@@ -1,12 +1,7 @@
-"""`[identity]` configuration — backend selection for person binding and
-scoped grants, and the private Ory service endpoints `managed` wires
-against (`design/managed-identity-access/`).
+"""Select the file or managed identity backend at startup.
 
-`file` (the default) is `identity.toml` + `policy.toml` exactly as today —
-unchanged, hot-reloaded, and requiring no Ory service. `managed` selects
-Kratos + Keto + PostgreSQL under the same ports; a backend change is a
-boot-time decision — it builds a different object graph, so it is a
-restart, never a hot reload.
+The file backend reloads identity and policy. The managed backend uses
+Kratos, Keto and PostgreSQL through the same ports.
 """
 
 from __future__ import annotations
@@ -21,19 +16,11 @@ from nora.domain.identity import id_kinds
 
 
 class ManagedOryConfig(BaseModel):
-    """`[identity.managed]` — the private Ory service endpoints a managed
-    deployment wires against (`design/managed-identity-access/`).
-
-    Kratos's public listener is recorded for later session-facing flows; the
-    managed backend speaks admin API only. Every URL names the service's
-    PRIVATE listener — write and admin sides are never reachable from a
-    browser — and credentials never appear inside a URL: a gated deployment
-    names the env var holding the key (`*_env`, `api_key_env`-style), and
-    `Config.credentials` resolves it.
-    """
+    """Ory endpoints and environment-variable names for optional credentials."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    deploy_ory: bool = Field(default=False, strict=True)
     kratos_admin_url: str = ""
     kratos_public_url: str = ""
     keto_read_url: str = ""
@@ -91,12 +78,8 @@ class AuthenticationIssuerConfig(BaseModel):
 
 
 class OnboardingCollectionConfig(BaseModel):
-    """One operator-approved onboarding rule (`identity.md` «Platform
-    discovery and membership»): `collection`'s member set flows into the
-    named scope under the named provisioning service's authenticated
-    identity. Nothing onboards implicitly — every rule is declared and its
-    admission is the same service+scope check the roster endpoint applies.
-    """
+    """Require an explicit collection, scope and authenticated provisioning service under the same
+    admission check as roster updates."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -118,10 +101,8 @@ class OnboardingCollectionConfig(BaseModel):
 
 
 class OnboardingConfig(BaseModel):
-    """Managed-identity onboarding: which collection member sets feed which
-    scopes through the provisioning boundary, and the reconciliation
-    cadence. An absent section — or empty `collections` — keeps current
-    behavior: no collection ever onboards implicitly."""
+    """Declare managed collection mappings and reconciliation cadence. Missing or empty collections
+    disable implicit onboarding."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -147,15 +128,8 @@ class OnboardingConfig(BaseModel):
 
 
 class IdentityBackendConfig(BaseModel):
-    """`[identity]` — which backend owns person binding and scoped grants.
-
-    `file` (the default) is `identity.toml` + `policy.toml` exactly as
-    today — unchanged, hot-reloaded every 3s, and requiring no Ory service.
-    `managed` selects Kratos + Keto + PostgreSQL under the same ports; it
-    needs every managed URL before a deployment can be built. A backend
-    change is a boot-time decision — it builds a different object graph, so
-    it is a restart, never a hot reload.
-    """
+    """File identity reloads local data every three seconds. Managed identity requires all service
+    URLs. Switching graphs requires a restart."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

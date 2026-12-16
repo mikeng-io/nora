@@ -1,25 +1,6 @@
-"""`SqlObservationStore` — the typed platform-observation Record.
-
-`platform_observation` is the append-mostly history (one row per admitted
-source transition, replayed source digests deduped by the unique
-constraint); `platform_object_state` is the fold's compare-and-swap head.
-The incremental update and `as_of` run ONE fold —
-`nora.domain.observations.fold_observation`/`rebuild_head` — so the current
-head, a full replay and the fake agree by construction.
-
-`append` writes the row and the folded head in one `engine.begin()`
-transaction — the "Record append + cheap current head update committed
-together" of design/platform-bridges/02-wire-and-platforms.md — and
-`tx_hook` lets a caller join that transaction
-the way `RecordStore.append`'s does. Concurrent appends to one object
-serialize on the head row's `FOR UPDATE` read; the FIRST writer claims the
-row with an `ON CONFLICT DO NOTHING` insert and a loser re-reads under the
-same lock, so two simultaneous first appends cannot race the insert.
-
-`tx_hook` may be a plain callable or return an awaitable: a downstream
-obligation that itself awaits (an enqueue, a state write) is awaited INSIDE
-the transaction — a hook detached as a task would be an obligation the
-commit never joined.
+"""Commit the observation and folded head together. Lock the head before folding and reread
+after losing a first-insert race. Await the hook inside the transaction so the commit includes
+its work.
 """
 
 from __future__ import annotations
@@ -42,7 +23,6 @@ from nora.domain.observations import (
     ObservationHead,
     SourceScope,
     StoredObservation,
-    fold_observation,
     fold_target_reactions,
     parse_handle,
     payload_from_dict,
@@ -53,6 +33,16 @@ from nora.domain.observations import (
 )
 
 from .audit import REACTION_STATES_MAX
+from .cognitive_graph_store import SqlCognitiveGraph
+from .graph_revocations import graph_visible, visible_message_parent
+from .item_registration import SqlItemRegistration, epoch_ms
+from .observation_heads import (
+    SqlObservationHeadWriter,
+    head_scope_where,
+    room_where,
+    row_to_head,
+    scope_columns,
+)
 from .schema import (
     MESSAGE_EDIT,
     MESSAGE_REACTION,
@@ -64,46 +54,12 @@ from .schema import (
 OBS = PLATFORM_OBSERVATION
 ST = PLATFORM_OBJECT_STATE
 
-#: The head-shape version the fold writes — bumped when a stored `state`
-#: shape changes so an old head can be rebuilt rather than misread.
-PROJECTION_REV = 1
-
-
-def _scope_columns(scope: SourceScope) -> dict[str, Any]:
-    return {
-        "platform": scope.platform,
-        "account_key": scope.account_key,
-        "conversation_id": scope.conversation_id,
-        "thread": scope.thread,
-    }
-
-
-def _room_where(t: Any, scope: SourceScope) -> Any:
-    """`platform` + `conversation_id` + `thread` — the room's boundary, no
-    account. A read with an EMPTY `account_key` holds the room's boundary
-    (the unit the grounder reads for): `platform` and `conversation_id`
-    still name the room, so a scope cannot widen past it."""
-    return sa.and_(
-        t.c.platform == scope.platform,
-        t.c.conversation_id == scope.conversation_id,
-        t.c.thread == scope.thread,
-    )
-
-
 def _scope_where(scope: SourceScope) -> Any:
     if not scope.account_key:
-        return _room_where(OBS, scope)
+        return room_where(OBS, scope)
     t = OBS
     return sa.and_(
-        _room_where(t, scope), t.c.account_key == scope.account_key)
-
-
-def _st_scope_where(scope: SourceScope) -> Any:
-    if not scope.account_key:
-        return _room_where(ST, scope)
-    t = ST
-    return sa.and_(
-        _room_where(t, scope), t.c.account_key == scope.account_key)
+        room_where(t, scope), t.c.account_key == scope.account_key)
 
 
 def _row_to_stored(row: Any) -> StoredObservation:
@@ -111,7 +67,7 @@ def _row_to_stored(row: Any) -> StoredObservation:
     if contract != OBSERVATION_CONTRACT:
         raise ValueError(f"unsupported stored observation contract {contract}")
     obs = Observation(
-        object_kind=row["kind"],
+        object_kind=row["source_kind"],
         scope=SourceScope(
             platform=row["platform"], account_key=row["account_key"],
             conversation_id=row["conversation_id"],
@@ -120,7 +76,7 @@ def _row_to_stored(row: Any) -> StoredObservation:
         target=target_from_key(row["target_key"]),
         target_author_id=row["target_author_id"] or "",
         operation=row["operation"],
-        payload=payload_from_dict(row["kind"], dict(row["payload"])),
+        payload=payload_from_dict(row["source_kind"], dict(row["payload"])),
         subject_ref=row["subject_ref"] or "",
         actor_id=row["actor_id"] or "",
         actor_status=row["actor_status"],
@@ -140,30 +96,6 @@ def _row_to_stored(row: Any) -> StoredObservation:
         delivered_message_id=row.get("delivered_message_id"))
 
 
-def _head_to_row(head: ObservationHead) -> dict[str, Any]:
-    return {
-        "state": head.state, "applied": head.applied,
-        "head_observation_id": head.head_id or None,
-        "source_position": head.position,
-        "revision_scope": head.scope or None,
-        "observed_ms": head.observed_ms, "ordering": head.ordering,
-        "coverage": dict(head.coverage), "projection_rev": PROJECTION_REV,
-    }
-
-
-def _row_to_head(row: sa.RowMapping) -> ObservationHead:
-    return ObservationHead(
-        kind=row["kind"], object_ref=row["object_ref"],
-        state=dict(row["state"]), applied=int(row["applied"]),
-        head_id=int(row["head_observation_id"] or 0),
-        position=row["source_position"],
-        scope=row["revision_scope"] or "",
-        observed_ms=row["observed_ms"], ordering=row["ordering"],
-        coverage=dict(row["coverage"]),
-        account_key=row["account_key"] or "",
-        thread=row["thread"] or "")
-
-
 #: `message_reaction.created_at` as epoch microseconds — the insertion stamp
 #: `fold_target_reactions` orders legacy deltas by, computed where the
 #: rows are so a text column never reaches the fold as a string.
@@ -174,32 +106,37 @@ _MR_AT = sa.cast(
     * 1_000_000, sa.BigInteger)
 _OBS_AT = sa.cast(
     sa.extract("epoch", OBS.c.recorded_at) * 1_000_000, sa.BigInteger)
+#: When an observation says it occurred, its receipt time when the platform gave none.
+_OCCURRED = sa.func.coalesce(OBS.c.occurred_ms, OBS.c.received_ms)
+
+
+def _known_by(before_ms: int | None) -> tuple[Any, ...]:
+    """Rows that occurred and were received by `before_ms`; None bounds nothing."""
+    if before_ms is None:
+        return ()
+    at = _OCCURRED
+    return at <= before_ms, OBS.c.received_ms <= before_ms
 
 
 def _rx_union_stmt(
     scope: SourceScope, refs: frozenset[str], *,
-    through_id: int | None = None, per_object: int = REACTION_STATES_MAX,
+    unit: str | None, through_id: int | None = None, per_object: int = REACTION_STATES_MAX,
+    before_ms: int | None = None,
 ) -> Any:
-    """One tagged row set for a union reaction read — the head surfaces'
-    batched counterpart of `audit.reaction_states`.
-
-    `t` rows: the scope's typed reaction rows for `refs`, ranked per
-    `(account_key, thread, object_ref)` and bounded, each carrying its
-    recording clock; `n` rows: the same groups' REAL totals (before the
-    bound), so a cut is detectable. `l` rows: bounded latest-per-key
-    `message_reaction` tuples for the targets the typed rows resolved to;
-    `m` rows: their real totals. `b` rows (as-of only): whether the bound
-    resolved — a bound that names no row cannot order legacy events, which
-    the fold must flag rather than guess.
-    """
+    """Count typed and legacy reactions before limiting so clipped reads remain detectable."""
     null_int = sa.cast(sa.null(), sa.BigInteger)
     null_text = sa.cast(sa.null(), sa.Text)
     null_json = sa.cast(sa.null(), pg.JSONB)
+    observed_scope = sa.and_(_scope_where(scope), OBS.c.unit.is_not_distinct_from(unit))
     obs_where = sa.and_(
-        _scope_where(scope), OBS.c.kind == "reaction",
-        OBS.c.object_ref.in_(tuple(refs)))
+        observed_scope, OBS.c.source_kind == "reaction",
+        OBS.c.object_ref.in_(tuple(refs)), graph_visible(OBS),
+        sa.or_(OBS.c.target_message_id.is_(None), sa.exists().where(
+            MESSAGES.c.id == OBS.c.target_message_id, visible_message_parent(),
+        )))
     if through_id is not None:
         obs_where = sa.and_(obs_where, OBS.c.id <= through_id)
+    obs_where = sa.and_(obs_where, *_known_by(before_ms))
     t_ranked = sa.select(
         OBS, _OBS_AT.label("at"),
         sa.func.row_number().over(
@@ -221,17 +158,26 @@ def _rx_union_stmt(
         t_bounded.c.target_message_id.isnot(None)).distinct().cte("rx_mids")
     # Legacy recording stamps must fall before the as-of bound. This is
     # recording order, not a PostgreSQL commit timestamp.
-    mr_where = MESSAGE_REACTION.c.message_id.in_(
-        sa.select(mids.c.target_message_id))
+    mr_where = sa.and_(
+        MESSAGE_REACTION.c.message_id.in_(sa.select(mids.c.target_message_id)),
+        MESSAGE_REACTION.c.unit.is_not_distinct_from(unit),
+        graph_visible(MESSAGE_REACTION),
+    )
+    if before_ms is not None:
+        # A legacy reaction counts as of `before_ms` when sent and recorded by then.
+        mr_where = sa.and_(
+            mr_where, MESSAGE_REACTION.c.ts <= before_ms,
+            sa.cast(MESSAGE_REACTION.c.created_at, sa.DateTime(timezone=True))
+            <= sa.func.to_timestamp(before_ms / 1000.0))
     bound = None
     if through_id is not None:
         bound = sa.select(OBS.c.recorded_at).where(
-            _scope_where(scope), OBS.c.id == through_id).cte("rx_bound")
+            observed_scope, OBS.c.id == through_id).cte("rx_bound")
         mr_where = sa.and_(
             mr_where,
             sa.cast(MESSAGE_REACTION.c.created_at,
                     sa.DateTime(timezone=True))
-            <= sa.select(bound.c.recorded_at).scalar_subquery())  # type: ignore[assignment]
+            <= sa.select(bound.c.recorded_at).scalar_subquery())
     l_scope = sa.select(
         MESSAGE_REACTION.c.message_id, MESSAGE_REACTION.c.id,
         MESSAGE_REACTION.c.sender_id, MESSAGE_REACTION.c.emoji,
@@ -295,11 +241,7 @@ def _split_rx_rows(
     dict[int, tuple[int, int, int]],
     int,
 ]:
-    """The tagged union row set back into per-object typed rows, per-object
-    totals, per-target legacy tuples and per-target totals — and the as-of
-    bound's existence (`b`, -1 when no bound was read). A typed row that
-    fails to parse is counted by `tmeta`'s real total anyway, so the head's
-    partial flag covers it rather than folding without it."""
+    """Keep parse failures in the total because omitting them would hide incomplete coverage."""
     typed: dict[tuple[str, str, str], list[StoredObservation]] = {}
     tmeta: dict[tuple[str, str, str], tuple[int, int]] = {}
     legacy: dict[int, list[ReactionRow]] = {}
@@ -337,14 +279,8 @@ def _rx_fold(
     legacy: dict[int, list[ReactionRow]],
     lmeta: dict[int, tuple[int, int, int]],
     *, gap: bool = False, partial: bool = False,
-) -> ObservationHead:
-    """`head` re-folded across BOTH stores — the ST row's existence plus
-    the union fold's state, so `current`/`heads`/`head_for_handle`/`as_of`
-    for `kind="reaction"` read the same answer the target annotation
-    carries. `partial`/`gap` are the caller's own bound flags; a typed
-    bound cut or a legacy standing cut is detected here from the real
-    totals. The ST row itself stays the typed-only incremental head — a
-    UNION head is always rebuilt on read, never stored."""
+) -> ObservationHead | None:
+    """Refold both reaction stores so object heads agree with message annotations."""
     key = (head.account_key, head.thread, head.object_ref)
     rows = typed.get(key, [])
     ttotal, tobs = tmeta.get(key, (0, 0))
@@ -358,29 +294,44 @@ def _rx_fold(
         l_rows, rows, recorded=recorded,
         observed_at=observed or None, partial=partial, gap=gap)
     if tr is None:
-        return head
+        return None
     return union_head(tr, object_ref=head.object_ref,
                       account_key=head.account_key, thread=head.thread)
 
 
-#: `object_handle`'s digest in SQL: sha256 of
-#: `account_key|thread|kind:object_ref`, first 12 hex chars —
-#: PostgreSQL's builtin `sha256(bytea)` (v11+), the same bytes Python's
-#: `hashlib.sha256` digests, so a handle resolves exactly, never by
-#: scanning a bounded head page.
-_HANDLE_DIGEST = sa.func.substr(
-    sa.func.encode(
-        sa.func.sha256(sa.func.convert_to(
-            sa.func.concat(
-                sa.func.coalesce(ST.c.account_key, ""), sa.literal("|"),
-                sa.func.coalesce(ST.c.thread, ""), sa.literal("|"),
-                ST.c.kind, sa.literal(":"), ST.c.object_ref),
-            "UTF8")), "hex"), 1, 12)
+#: Hash the same scoped UTF-8 bytes as Python because a bounded page scan cannot reliably
+#: resolve handles.
+def _handle_digest(table: Any) -> Any:
+    return sa.func.substr(
+        sa.func.encode(
+            sa.func.sha256(sa.func.convert_to(
+                sa.func.concat(
+                    sa.func.coalesce(table.c.account_key, ""), sa.literal("|"),
+                    sa.func.coalesce(table.c.thread, ""), sa.literal("|"),
+                    table.c.source_kind, sa.literal(":"), table.c.object_ref),
+                "UTF8")), "hex"), 1, 12)
+
+
+_HANDLE_DIGEST = _handle_digest(ST)
 
 
 class SqlObservationStore:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(
+        self, engine: AsyncEngine, *, registration: SqlItemRegistration | None = None,
+    ) -> None:
         self._engine = engine
+        self._registration = registration
+        self._heads = SqlObservationHeadWriter(SqlCognitiveGraph(engine), registration)
+
+    def _room_unit(self, scope: SourceScope) -> str | None:
+        return self._registration.scope.room_unit(
+            scope.platform, scope.conversation_id,
+        ) if self._registration else None
+
+    def _head_scope(self, scope: SourceScope) -> Any:
+        return sa.and_(
+            head_scope_where(scope), ST.c.unit.is_not_distinct_from(self._room_unit(scope)),
+        )
 
     async def append(
         self, *, observation: Observation, event_id: str, source_digest: str,
@@ -389,182 +340,214 @@ class SqlObservationStore:
     ) -> int | None:
         obs = observation
         scope = obs.scope
+        unit = self._room_unit(scope)
         async with self._engine.begin() as conn:
-            ins = await conn.execute(
-                pg_insert(OBS).values(
-                    contract=OBSERVATION_CONTRACT, kind=obs.object_kind,
-                    event_id=event_id, source_digest=source_digest,
-                    **_scope_columns(scope),
-                    object_ref=obs.object_ref, operation=obs.operation,
-                    target_key=target_key(obs.target, author_id=obs.target_author_id),
-                    target_author_id=obs.target_author_id or None,
-                    target_message_id=target_message_id,
-                    delivered_message_id=delivered_message_id,
-                    actor_id=obs.actor_id or None,
-                    actor_status=obs.actor_status,
-                    subject_ref=obs.subject_ref or None,
-                    occurred_ms=obs.occurred_ms,
-                    received_ms=obs.received_ms,
-                    time_quality=obs.time_quality,
-                    source_revision=obs.source_revision,
-                    source_position=obs.source_position,
-                    revision_scope=obs.revision_scope or None,
-                    payload=obs.payload.to_dict(),
-                    coverage=obs.coverage.to_dict(),
-                ).on_conflict_do_nothing(
-                    constraint="uq_platform_observation_source",
-                ).returning(OBS.c.id))
-            row_id = ins.scalar_one_or_none()
+            await self._heads.begin_room_write(conn, scope, unit)
+            stmt = pg_insert(OBS).values(
+                contract=OBSERVATION_CONTRACT, source_kind=obs.object_kind,
+                event_id=event_id, source_digest=source_digest,
+                **scope_columns(scope),
+                object_ref=obs.object_ref, operation=obs.operation,
+                target_key=target_key(obs.target, author_id=obs.target_author_id),
+                target_author_id=obs.target_author_id or None,
+                target_message_id=target_message_id,
+                delivered_message_id=delivered_message_id,
+                actor_id=obs.actor_id or None,
+                actor_status=obs.actor_status,
+                subject_ref=obs.subject_ref or None,
+                occurred_ms=obs.occurred_ms,
+                received_ms=obs.received_ms,
+                time_quality=obs.time_quality,
+                source_revision=obs.source_revision,
+                source_position=obs.source_position,
+                revision_scope=obs.revision_scope or None,
+                payload=obs.payload.to_dict(),
+                coverage=obs.coverage.to_dict(),
+            ).on_conflict_do_nothing(
+                constraint="uq_platform_observation_source",
+            )
+            if (registration := self._registration) is None:
+                row_id = (await conn.execute(stmt.returning(OBS.c.id))).scalar()
+            else:
+                row_id = await registration.insert_once(
+                    conn, OBS, stmt,
+                    unit=unit,
+                    room=scope.conversation_id,
+                    occurred_at=epoch_ms(obs.received_ms if obs.occurred_ms is None
+                                         else obs.occurred_ms),
+                    identities=(
+                        await registration.scope.person_id(scope.platform, obs.actor_id),
+                        await registration.scope.person_id(scope.platform, obs.target_author_id),
+                    ),
+                )
             if row_id is None:
                 return None  # replay of an admitted source event: no effect
             stored = StoredObservation(
                 id=int(row_id), event_id=event_id,
                 source_digest=source_digest, observation=obs,
                 target_message_id=target_message_id)
-            await self._apply_head(conn, stored)
+            await self._heads.apply(conn, stored, unit=unit)
             if tx_hook is not None:
                 awaited = tx_hook(conn, int(row_id))
                 if inspect.isawaitable(awaited):
                     await awaited
             return int(row_id)
 
-    async def _apply_head(
-        self, conn: AsyncConnection, stored: StoredObservation,
-    ) -> None:
-        obs = stored.observation
-        sel = (
-            sa.select(ST)
-            .where(_st_scope_where(obs.scope), ST.c.kind == obs.object_kind,
-                   ST.c.object_ref == obs.object_ref)
-            .with_for_update())
-        row = (await conn.execute(sel)).mappings().one_or_none()
-        if row is None:
-            # FIRST WRITER: two appends to one new object can both read an
-            # absent head (an absent row holds no lock). Claim the row with a
-            # conflict-safe insert of our fold; the loser re-reads the
-            # winner's row under FOR UPDATE and folds from THAT, so one
-            # object's appends serialize rather than violating the unique key
-            # or last-write-wins-ing a head.
-            first = fold_observation(None, stored)
-            ins = await conn.execute(
-                pg_insert(ST).values(
-                    **_scope_columns(obs.scope), kind=obs.object_kind,
-                    object_ref=obs.object_ref, **_head_to_row(first))
-                .on_conflict_do_nothing(
-                    constraint="uq_platform_object_state_object")
-                .returning(ST.c.id))
-            if ins.scalar_one_or_none() is not None:
-                return
-            row = (await conn.execute(sel)).mappings().one()
-        head = _row_to_head(row)
-        new_head = fold_observation(head, stored)
-        await conn.execute(
-            sa.update(PLATFORM_OBJECT_STATE).where(ST.c.id == row["id"]).values(
-                **_head_to_row(new_head), updated_at=sa.func.now()))
+    async def rebuild_heads(self, *, scope: SourceScope, through_id: int) -> None:
+        """Replace the room's heads with a replay of its retained observations."""
+        unit = self._room_unit(scope)
+        async with self._engine.begin() as conn:
+            await self._heads.begin_room_write(conn, scope, unit)
+            parents = (await conn.execute(sa.select(OBS).where(
+                _scope_where(scope), OBS.c.unit.is_not_distinct_from(unit),
+                OBS.c.id <= through_id, OBS.c.state == "live",
+            ).order_by(OBS.c.id))).mappings().all()
+            groups: dict[tuple[str, str, str], list[Any]] = {}
+            for row in parents:
+                key = (row["account_key"], row["source_kind"], row["object_ref"])
+                groups.setdefault(key, []).append(row)
+            for (_, kind, ref), evidence in groups.items():
+                observed = [_row_to_stored(row) for row in evidence]
+                head = rebuild_head(observed, kind=kind, object_ref=ref)
+                if head is not None:
+                    await self._heads.restore(conn, observed[-1], head, evidence)
+            await self._heads.retire_uncovered(conn, scope, unit, set(groups))
 
     async def _union_reactions(
         self, scope: SourceScope, heads: list[ObservationHead],
     ) -> list[ObservationHead]:
-        """The page's `reaction` heads re-folded across BOTH stores, one
-        batched statement — the same union `reaction_states` serves the
-        target annotations, so an object's current read and its message's
-        reaction line cannot disagree. Unresolved-target rows fold into
-        the object's head (they are its evidence) while the annotation
-        folds only resolved ones — the two disagree only where the link
-        itself is unproven, which `resolve_targets` closes later feeding
-        the SAME projection."""
+        """Batch both reaction sources so page heads agree with individual annotations."""
         refs = {h.object_ref for h in heads if h.kind == "reaction"}
         if not refs:
             return heads
         async with self._engine.connect() as conn:
             rows = (await conn.execute(
-                _rx_union_stmt(scope, frozenset(refs)))).all()
+                _rx_union_stmt(scope, frozenset(refs), unit=self._room_unit(scope)))).all()
         typed, tmeta, legacy, lmeta, _ = _split_rx_rows(rows)
-        return [
+        folded = (
             _rx_fold(h, typed, tmeta, legacy, lmeta)
             if h.kind == "reaction" else h for h in heads
-        ]
+        )
+        return [head for head in folded if head is not None]
 
     async def current(
         self, *, scope: SourceScope, kind: str, object_ref: str,
     ) -> ObservationHead | None:
         async with self._engine.connect() as conn:
             row = (await conn.execute(
-                sa.select(ST).where(_st_scope_where(scope), ST.c.kind == kind,
-                                    ST.c.object_ref == object_ref))
-            ).mappings().one_or_none()
-        head = None if row is None else _row_to_head(row)
+                sa.select(ST).where(
+                    ST.c.state == "live", self._head_scope(scope),
+                    ST.c.source_kind == kind, ST.c.object_ref == object_ref,
+                    graph_visible(ST),
+                )
+            )).mappings().one_or_none()
+        head = None if row is None else row_to_head(row)
         if head is not None and kind == "reaction":
-            head = (await self._union_reactions(scope, [head]))[0]
+            head = next(iter(await self._union_reactions(scope, [head])), None)
         return head
 
     async def heads(
         self, *, scope: SourceScope, kind: str | None = None,
-        limit: int = 100,
+        limit: int = 100, before_ms: int | None = None,
     ) -> list[ObservationHead]:
-        where = _st_scope_where(scope)
+        if before_ms is not None:
+            return await self._heads_as_of(scope, kind, limit, before_ms)
+        where = self._head_scope(scope)
         if kind is not None:
-            where = sa.and_(where, ST.c.kind == kind)
+            where = sa.and_(where, ST.c.source_kind == kind)
         async with self._engine.connect() as conn:
-            # MOST-RECENTLY-TOUCHED first (`updated_at` bumps on every
-            # folded head write), so a bounded page is the scope's freshest
-            # objects — relevance is recency, and a `limit + 1` caller can
-            # honestly say how many older heads it did not read.
+            # Sort by last touch before limiting so recent changes to older objects remain
+            # visible.
             rows = (await conn.execute(
-                sa.select(ST).where(where)
+                sa.select(ST).where(ST.c.state == 'live', where, graph_visible(ST))
                 .order_by(ST.c.updated_at.desc(), ST.c.id)
                 .limit(max(limit, 0)))).mappings().all()
         return await self._union_reactions(
-            scope, [_row_to_head(r) for r in rows])
+            scope, [row_to_head(r) for r in rows])
+
+    async def _heads_as_of(
+        self, scope: SourceScope, kind: str | None, limit: int, before_ms: int,
+    ) -> list[ObservationHead]:
+        """Objects known by `before_ms`, newest first, each folded from those rows alone."""
+        where = [self._observation_scope(scope), *_known_by(before_ms)]
+        if kind is not None:
+            where.append(OBS.c.source_kind == kind)
+        async with self._engine.connect() as conn:
+            touched = (await conn.execute(
+                sa.select(OBS.c.source_kind, OBS.c.object_ref).where(*where)
+                .group_by(OBS.c.source_kind, OBS.c.object_ref)
+                .order_by(sa.func.max(_OCCURRED).desc(), sa.func.max(OBS.c.id).desc())
+                .limit(max(limit, 0)))).all()
+        return [head for kind_, ref in touched
+                if (head := await self._known_head(scope, kind_, ref, before_ms)) is not None]
+
+    async def _known_head(
+        self, scope: SourceScope, kind: str, object_ref: str, before_ms: int,
+    ) -> ObservationHead | None:
+        head, partial = await self.as_of(
+            scope=scope, kind=kind, object_ref=object_ref, through_id=None, before_ms=before_ms)
+        # A fold cut short cannot establish the state at the boundary.
+        return None if partial else head
 
     async def head_for_handle(
-        self, *, scope: SourceScope, handle: str,
+        self, *, scope: SourceScope, handle: str, before_ms: int | None = None,
     ) -> ObservationHead | None:
         kind, digest = parse_handle(handle)
         if not kind:
             return None
+        if before_ms is not None:
+            async with self._engine.connect() as conn:
+                refs = (await conn.scalars(
+                    sa.select(OBS.c.object_ref).where(
+                        self._observation_scope(scope), *_known_by(before_ms),
+                        OBS.c.source_kind == kind,
+                        sa.literal(digest) == _handle_digest(OBS))
+                    .distinct().limit(2))).all()
+            return (await self._known_head(scope, kind, refs[0], before_ms)
+                    if len(refs) == 1 else None)
         async with self._engine.connect() as conn:
             row = (await conn.execute(
                 sa.select(ST).where(
-                    _st_scope_where(scope), ST.c.kind == kind,
-                    sa.literal(digest) == _HANDLE_DIGEST))
+                    ST.c.state == 'live', self._head_scope(scope), ST.c.source_kind == kind,
+                    sa.literal(digest) == _HANDLE_DIGEST, graph_visible(ST)))
             ).mappings().one_or_none()
-        head = None if row is None else _row_to_head(row)
+        head = None if row is None else row_to_head(row)
         if head is not None and kind == "reaction":
-            head = (await self._union_reactions(scope, [head]))[0]
+            head = next(iter(await self._union_reactions(scope, [head])), None)
         return head
+
+    def _observation_scope(self, scope: SourceScope) -> Any:
+        return sa.and_(
+            _scope_where(scope), OBS.c.unit.is_not_distinct_from(self._room_unit(scope)),
+            OBS.c.state == "live", graph_visible(OBS),
+        )
 
     async def history(
         self, *, scope: SourceScope, kind: str, object_ref: str,
-        after_id: int = 0, limit: int = 1000,
+        after_id: int = 0, limit: int = 1000, before_ms: int | None = None,
     ) -> list[StoredObservation]:
         async with self._engine.connect() as conn:
             rows = (await conn.execute(
                 sa.select(OBS).where(
-                    _scope_where(scope), OBS.c.kind == kind,
-                    OBS.c.object_ref == object_ref, OBS.c.id > after_id)
+                    self._observation_scope(scope), OBS.c.source_kind == kind,
+                    OBS.c.object_ref == object_ref, OBS.c.id > after_id,
+                    *_known_by(before_ms))
                 .order_by(OBS.c.id).limit(max(limit, 0)))).mappings().all()
         return [_row_to_stored(r) for r in rows]
 
     async def as_of(
         self, *, scope: SourceScope, kind: str, object_ref: str,
-        through_id: int, limit: int = 1000,
+        through_id: int | None, limit: int = 1000, before_ms: int | None = None,
     ) -> tuple[ObservationHead | None, bool]:
-        """Bounded as-of: at most `limit` retained rows fold. `more` says the
-        history continues past the bound — the head then folds an EARLIER
-        point than `through_id` and the caller must treat it as partial,
-        never as the requested state.
-
-        For `kind="reaction"` the state is the same union `current` and the
-        target annotation read — typed rows at or before `through_id` plus
-        legacy deltas whose durable recording clock proves they preceded that
-        row's recording stamp. A bound naming no row cannot order legacy events:
-        they are excluded and the fold flags `unordered`, never guessed."""
+        """Fold at most the retained row limit. More history means the result is partial and
+        cannot establish state at the requested boundary.
+        """
         if kind == "reaction":
             async with self._engine.connect() as conn:
                 rows = (await conn.execute(_rx_union_stmt(
-                    scope, frozenset({object_ref}), through_id=through_id,
-                    per_object=max(limit, 0) + 1))).all()
+                    scope, frozenset({object_ref}), unit=self._room_unit(scope),
+                    through_id=through_id, per_object=max(limit, 0) + 1,
+                    before_ms=before_ms))).all()
             typed, tmeta, legacy, lmeta, bound = _split_rx_rows(rows)
             all_rows = sorted(
                 (r for v in typed.values() for r in v), key=lambda r: r.id)
@@ -595,11 +578,12 @@ class SqlObservationStore:
             return union_head(
                 tr, object_ref=object_ref, account_key=account_key,
                 thread=thread), more
+        through = () if through_id is None else (OBS.c.id <= through_id,)
         async with self._engine.connect() as conn:
             kept_rows = (await conn.execute(
                 sa.select(OBS).where(
-                    _scope_where(scope), OBS.c.kind == kind,
-                    OBS.c.object_ref == object_ref, OBS.c.id <= through_id)
+                    self._observation_scope(scope), OBS.c.source_kind == kind,
+                    OBS.c.object_ref == object_ref, *_known_by(before_ms), *through)
                 .order_by(OBS.c.id).limit(
                     max(limit, 0) + 1))).mappings().all()
         more = len(kept_rows) > max(limit, 0)
@@ -612,10 +596,9 @@ class SqlObservationStore:
         self, *, scope: SourceScope, since_ms: int = 0, limit: int = 50,
         before_ms: int | None = None,
     ) -> list[StoredObservation]:
-        at = sa.func.coalesce(OBS.c.occurred_ms, OBS.c.received_ms)
-        where = [_scope_where(scope), at >= since_ms]
-        if before_ms is not None:
-            where.append(at <= before_ms)
+        # A row known only after `before_ms` stays out even when it says it occurred earlier.
+        at = _OCCURRED
+        where = [self._observation_scope(scope), at >= since_ms, *_known_by(before_ms)]
         async with self._engine.connect() as conn:
             rows = (await conn.execute(
                 sa.select(OBS).where(*where)
@@ -625,6 +608,7 @@ class SqlObservationStore:
 
     async def by_ids(
         self, *, scope: SourceScope, ids: tuple[int, ...], limit: int = 200,
+        before_ms: int | None = None,
     ) -> list[StoredObservation]:
         """Specific observation rows of one scope, bounded — the grounder's
         batch read of the rows agenda stimuli name. A row of ANOTHER scope
@@ -634,7 +618,8 @@ class SqlObservationStore:
         async with self._engine.connect() as conn:
             rows = (await conn.execute(
                 sa.select(OBS).where(
-                    _scope_where(scope), OBS.c.id.in_(tuple(ids)))
+                    self._observation_scope(scope), OBS.c.id.in_(tuple(ids)),
+                    *_known_by(before_ms))
                 .order_by(OBS.c.id).limit(max(limit, 0)))).mappings().all()
         return [_row_to_stored(r) for r in rows]
 
@@ -644,7 +629,7 @@ class SqlObservationStore:
         async with self._engine.begin() as conn:
             res = await conn.execute(
                 sa.update(PLATFORM_OBSERVATION).where(
-                    _scope_where(scope), OBS.c.target_key == target_key,
+                    self._observation_scope(scope), OBS.c.target_key == target_key,
                     OBS.c.target_message_id.is_(None))
                 .values(target_message_id=message_id))
             return int(res.rowcount or 0)
@@ -655,7 +640,7 @@ class SqlObservationStore:
         async with self._engine.connect() as conn:
             rows = (await conn.execute(
                 sa.select(OBS).where(
-                    _scope_where(scope), OBS.c.target_key.isnot(None),
+                    self._observation_scope(scope), OBS.c.target_key.isnot(None),
                     OBS.c.target_message_id.is_(None))
                 .order_by(OBS.c.id).limit(max(limit, 0)))).mappings().all()
         return [_row_to_stored(r) for r in rows]
@@ -668,15 +653,7 @@ async def _resolve_target_row(
     conn: AsyncConnection, *, platform: str, conversation_id: str,
     target: EditTarget, target_author_id: str = "",
 ) -> int | None:
-    """The ONE target→row rule, callable inside an open transaction: the row
-    the target PROVABLY names, or None. Zero matches is an unresolved target;
-    several is an ambiguous one — an arbitrary same-timestamp pick would bind
-    evidence to a row it may not name —
-    design/platform-bridges/02-wire-and-platforms.md: ambiguity stays
-    unresolved.
-    The author's identity is preserved separately from the actor's (commit
-    `38b4a157f`): an author-qualified target resolves only a row that author
-    sent, and only when that author sent exactly one."""
+    """Leave ambiguous targets unresolved because a timestamp alone can match several rows."""
     if not target.message_id and target.sent_ts is None:
         return None
     # `SqlRecordStore`'s edit-target rule: a second edit can name the first
@@ -706,17 +683,9 @@ async def resolve_target_message_id(
     engine: AsyncEngine, *, platform: str, conversation_id: str,
     target: EditTarget | None, target_author_id: str = "",
 ) -> int | None:
-    """Resolve an observation's `target` to a `messages.id`, or None when the
-    Record cannot point at it — an unresolved target stays unresolved (the
-    observation is retained for `resolve_targets`), NEVER guessed at a
-    same-timestamp row.
-
-    `message_id` targets match `platform_message_id`. Timestamp targets match
-    `messages.ts` OR one of its edits (`SqlRecordStore`'s edit-target rule:
-    a second edit can name the first edit's timestamp) and require a UNIQUE
-    match under `target_author_id` when one is supplied — an ambiguous
-    same-timestamp answer stays NULL rather than naming whichever row
-    happened to sort first."""
+    """Resolve a target only with enough evidence to identify one message. Keep unresolved
+    references for later arrival rather than guessing.
+    """
     if target is None or (not target.message_id and target.sent_ts is None):
         return None
     async with engine.connect() as conn:
@@ -730,17 +699,9 @@ async def relink_arriving_targets(
     platform_message_id: str | None, sent_ts: int | None,
     sender_id: str | None,
 ) -> int:
-    """Re-link retained observations whose target names a message or edit
-    now being recorded — called INSIDE that arrival's transaction so
-    the link lands with it, never after it (the port's "resolve_targets
-    re-links the rest when the target arrives").
-
-    The arriving message generates every target key it could answer — `id:`
-    its platform handle, `ts:` its timestamp plain and author-qualified —
-    and each unresolved row carrying one is re-resolved through the SAME
-    fail-closed rule `_resolve_target_row` uses: an ambiguous same-timestamp
-    target stays unresolved rather than binding to whichever row happened to
-    arrive. Returns how many rows gained a link this call."""
+    """Relink matching observations inside the arriving message or edit transaction so the
+    record and its references become visible together.
+    """
     keys: list[str] = []
     if platform_message_id:
         keys.append(f"id:{platform_message_id}")

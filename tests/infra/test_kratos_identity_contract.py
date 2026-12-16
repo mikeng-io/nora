@@ -132,7 +132,7 @@ async def test_admission_seam_moves_the_marker_as_typed_values(api):
                      "state": "active", "traits": {}, "metadata_admin": marker}
     outcome, view = await admission.read(external_id=state["external"])
     assert outcome.status is OutcomeStatus.COMPLETE
-    assert (view is not None and view.identity_id == state["identity"]
+    assert (view is not None and view.kratos_identity_id == state["identity"]
             and view.metadata_admin == marker)
 
 
@@ -154,23 +154,23 @@ async def test_get_by_id_cannot_return_another_identity(api):
 
 async def test_state_update_requires_the_returned_identity_and_state_to_agree(api):
     client, state = api
-    good = await client.set_state(identity_id=state["identity"], active=False)
+    good = await client.set_state(kratos_identity_id=state["identity"], active=False)
     assert good.status is OutcomeStatus.COMPLETE
     state["body"] = {"id": state["identity"], "external_id": state["external"],
                      "state": "active", "traits": {}}
-    refused = await client.set_state(identity_id=state["identity"], active=False)
+    refused = await client.set_state(kratos_identity_id=state["identity"], active=False)
     assert refused.status is OutcomeStatus.UNAVAILABLE
 
 
 async def test_session_deletion_accepts_zero_rows_only_after_empty_readback(api):
     client, state = api
-    assert (await client.drop_sessions(identity_id=state["identity"])
+    assert (await client.drop_sessions(kratos_identity_id=state["identity"])
             ).status is OutcomeStatus.COMPLETE
     state["session_delete"] = 404
-    assert (await client.drop_sessions(identity_id=state["identity"])
+    assert (await client.drop_sessions(kratos_identity_id=state["identity"])
             ).status is OutcomeStatus.COMPLETE
     state["sessions"] = [{"id": "generated-session"}]
-    assert (await client.drop_sessions(identity_id=state["identity"])
+    assert (await client.drop_sessions(kratos_identity_id=state["identity"])
             ).status is OutcomeStatus.UNAVAILABLE
 
 
@@ -179,7 +179,7 @@ async def test_empty_sessions_cannot_hide_a_mismatched_identity_readback(api):
     state["session_delete"] = 404
     state["body"] = {"id": str(uuid4()), "external_id": state["external"],
                      "state": "active", "traits": {}}
-    assert (await client.drop_sessions(identity_id=state["identity"])
+    assert (await client.drop_sessions(kratos_identity_id=state["identity"])
             ).status is OutcomeStatus.UNAVAILABLE
 
 

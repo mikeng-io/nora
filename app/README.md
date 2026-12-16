@@ -18,7 +18,6 @@ whole portal out of search except the public privacy and terms pages.
 | `/today` | the front page: Nora's state, who is around, what is coming up, a line from her notes about you, the circle |
 | `/map` | everyone on a live map; a person's detail and route window; `?person=` and `?trail=` in the URL |
 | `/people`, `/people/<id>` | the roster; a person with their last day, plans you share, and three pattern tabs: places, a usual week, routes. Your own page adds her memory of you |
-| `/plans`, `/plans/<id>` | plans by week and by month; a plan's venue, who is coming, add to calendar, open in maps, share |
 | `/documents`, `/documents/<id>` | what Nora has written up for the rooms you are in, newest first; one document drawn from its stored spec in the portal theme. Pictures come through `/api/v1/documents/<id>/media/<sha>` (raster only) |
 | `/downloads` | the circle's media shelf: paste URLs (one per line), the server runs yt-dlp on them, finished files play or download from the list. One shared library — a job says who asked for it |
 | `/nora`, `/nora/memory`, `/nora/doctrine`, `/nora/abilities` | about her and her status; her memory of you; her doctrine as a reader; her tools and skills |
@@ -26,10 +25,10 @@ whole portal out of search except the public privacy and terms pages.
 
 On a phone the bottom bar holds Today, Map, Plans and Documents, plus a More
 cell that opens a sheet with everywhere else — People, Artifacts,
-Downloads and the four pages about her (DESIGN.md §7: five cells, no raised
+Downloads and the four pages about her (docs/design/appearance/README.md §7: five cells, no raised
 centre button). ⌘K or `/` opens a search over everything;
 `g` then `t`, `m`, `p`, `l` or `n` jumps to a page. The first portal's
-URLs (`/status`, `/memory`, `/doctrine`, `/tools`, `/events`) redirect to where their content lives now (`next.config.ts`).
+URLs (`/status`, `/memory`, `/doctrine`, `/tools`) redirect to where their content lives now (`next.config.ts`).
 
 ## How it reaches Nora
 
@@ -43,7 +42,7 @@ any the browser sends. `src/server/upstream.test.ts` pins every rule, and
 `e2e/portal.spec.ts` checks the memory rule against the running app.
 
 The downloader connection boundary and its required operator-installed namespace
-permission are documented in [outbound fetches](../docs/security/outbound-fetches.md).
+permission are documented in [outbound fetches](../docs/operations/outbound-fetches.md).
 
 One group of `/api/v1/*` routes does NOT reach Nora: `/api/v1/downloads/*`
 is the portal's own yt-dlp batch downloader (`src/server/downloads/`), a
@@ -84,7 +83,7 @@ Icons: `uv run --no-project --with pillow python app/scripts/make-icons.py`.
 
 ## Design
 
-`DESIGN.md` binds it, as it binds the site: `src/styles/globals.css` holds its
+`docs/design/appearance/README.md` binds it, as it binds the site: `src/styles/globals.css` holds its
 tokens one for one, in both lightings (Studio and Late night, stored under the
 same `nora-theme` key the site uses, so the choice carries between them). The
 map is MapLibre over OpenFreeMap's vector tiles in a style of its own

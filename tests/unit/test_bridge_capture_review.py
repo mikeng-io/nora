@@ -327,7 +327,7 @@ class TestTransitionIdentity:
 
     async def test_a_frameless_state_change_is_retained_not_published(
             self, tmp_path):
-        """The reconnect-replay rule — design/platform-bridges/02-wire-and-platforms.md —
+        """The reconnect-replay rule — docs/design/platform/README.md —
         a state change with NO upstream revision cannot be told apart from a
         delayed replay of an old transition — it is retained ambiguous, never
         published under a minted identity."""
@@ -799,8 +799,14 @@ class TestBootstrap:
     def _run(self, code: str, *args: str,
              env_over: dict[str, str] | None = None):
         import subprocess
-        env = dict(os.environ)
-        env.update(env_over or {})
+        env = {**os.environ, **(env_over or {})}
+        code += textwrap.dedent("""
+            from opentelemetry import trace
+            provider = trace.get_tracer_provider()
+            print("PROVIDER:" + type(provider).__name__)
+            if hasattr(provider, "shutdown"):
+                provider.shutdown()
+        """)
         return subprocess.run(  # noqa: S603 — fixed argv, test-local
             [sys.executable, "-c", code, *args],
             capture_output=True, text=True, cwd=str(ROOT), env=env)
@@ -817,8 +823,6 @@ class TestBootstrap:
             sys.modules["wrapper"] = mod
             spec.loader.exec_module(mod)
             mod._setup_tracing()
-            from opentelemetry import trace
-            print("PROVIDER:" + type(trace.get_tracer_provider()).__name__)
         """)
         proc = self._run(
             code, str(ROOT / "deploy/signal-bridge/wrapper.py"),
@@ -839,8 +843,6 @@ class TestBootstrap:
             sys.modules["wrapper"] = mod
             spec.loader.exec_module(mod)
             mod._setup_tracing()
-            from opentelemetry import trace
-            print("PROVIDER:" + type(trace.get_tracer_provider()).__name__)
         """)
         proc = self._run(code, str(ROOT / "deploy/signal-bridge/wrapper.py"))
         assert proc.returncode == 0, proc.stderr
@@ -864,8 +866,6 @@ class TestBootstrap:
             sys.modules["entry"] = mod
             spec.loader.exec_module(mod)
             mod._bootstrap_obs(sys.argv[2])
-            from opentelemetry import trace
-            print("PROVIDER:" + type(trace.get_tracer_provider()).__name__)
             fmt = logging.getLogger().handlers[0].formatter
             print("FORMATTER:" + type(fmt).__name__)
         """)
@@ -889,7 +889,7 @@ class TestBootstrap:
 
 class TestCollectorOutage:
     async def test_a_dead_collector_never_blocks_the_capture_path(
-            self, tmp_path, monkeypatch):
+            self, tmp_path, monkeypatch, request):
         """Finding 6: exporter errors are inside the SDK boundary — a
         collector that refuses the OTLP POST leaves the capture/journal
         path byte-identical."""
@@ -902,6 +902,7 @@ class TestCollectorOutage:
         from nora.obs import tracing as _tracing
 
         provider = TracerProvider(sampler=_tracing.build_sampler())
+        request.addfinalizer(provider.shutdown)
         provider.add_span_processor(SimpleSpanProcessor(
             # 127.0.0.1:1 refuses instantly — a real network failure, not a
             # faked exporter answer.
@@ -914,7 +915,6 @@ class TestCollectorOutage:
         # The carrier was real — the context was frozen even though every
         # export attempt failed afterwards.
         assert envs[0].trace.get("traceparent")
-        provider.shutdown()
 
 
 async def test_guild_metadata_reaches_only_configured_room_scopes(tmp_path):

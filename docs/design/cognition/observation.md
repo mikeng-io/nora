@@ -1,0 +1,156 @@
+---
+class: design
+subject: "sources, aggregates and stimuli"
+owns:
+  - exchange: "a computed episode of one room's consecutive messages read as one unit, cut by code at a quiet gap or a size bound"
+  - stimulus: "a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict, a correction or a pass's leftovers; code surfaces it and the model decides what it means"
+  - urgent: "a stimulus that needs a quicker look, decided by code from its structure, with one retained word cue: the wake evaluator considers its unit within a short quiet period, under the same brakes"
+area: cognition
+links:
+  - {to: docs/design/cognition/README.md, rel: uses}
+---
+
+# Observation
+
+Observation is the code that records everything admitted as items, derives
+aggregates from them and turns changes into stimuli. No model decides what is
+recorded.
+
+## Sources
+
+| source | arrives by | becomes |
+|---|---|---|
+| platform events: messages and their edits, reactions, deletions; online status; social items; play and listening | the platform pushes | items |
+| platform state: polls and votes, pins, membership, room changes, shared artifacts | the platform pushes or a collector reads | items, folded into current heads |
+| sources that cannot push | a collector polls | items |
+| presence events: a stay or a trip began or ended | episode emission over the collector's fixes ([presence](../presence/README.md#episodes-what-the-graph-records)) | items |
+| outside sources a maintain intention watches | the watch poller polls while the intention holds | items citing the watch |
+| Nora's own acts and tool outcomes, silence included | the executor that performed them | items |
+| source health | probes | items |
+
+Every source enters through one **intake**: an adapter per source turns what
+the source pushes, or what its collector reads, into items with their planes
+and registry rows, and reports the source's health. A new source is a new
+adapter, never a new store, table family or write path.
+
+- An adapter records a change of state, never a repeated read of the same one.
+- A failed read is an unhealthy source, never an empty one.
+- A watched source is polled only through an adapter that can read one
+  source reference on demand, so a watch never opens a path the intake lacks.
+  Each poll is a read under its spend controls and the outside-query rule
+  ([boundaries](boundaries.md)).
+
+Every item of Nora's own acts carries the pass that produced it, so her sent
+rows render with that pass and a pass's items can be opened whole. What a pass
+expressed — the drafts and conclusions Nora wrote — is among its items; hidden
+reasoning is never kept, and what it decided is an intention.
+
+A fetched outside page is an item with its fetch provenance. It can support
+public attributes of a place, work, event or organisation, never a private
+person's attendance, traits or relationships.
+
+A perception reading of a media item is not observation: it is a claim,
+written in orient and cited to the item.
+
+**Rules**
+
+- Recording is unconditional within the admitted source scope.
+- Social observation covers admitted members and their opted-in accounts; a
+  stranger on a member's item stays a handle and is not read as a member.
+- Face matching identifies only a person labelled by themselves or the
+  operator; an unmatched face stays unknown, and a non-member's biometric
+  vector is transient, never stored.
+- Media custody stays with the source room.
+- Source health is observed: missing data during an outage is not proof that
+  nothing happened.
+
+## Aggregates
+
+An aggregate is a pure function of observed and computed rows at a logical
+watermark: computed episodes (exchanges, stays, trips, co-locations, outings,
+response windows), aggregates (routines, relationships, counts) and baselines.
+The presence events that bound a stay or a trip are items, not aggregates; the
+stay or trip cites them.
+
+- An incremental build and a full rebuild at the same watermark agree.
+- Projection time advances by observed events and healthy probes, never by an
+  unobserved wall clock.
+- A citation of an aggregate resolves by its semantic key and interval, so it
+  survives a rebuild.
+- An **exchange** is a room's consecutive messages read as one unit: one
+  person's burst of fragments, or a back-and-forth. Code cuts it at a quiet gap
+  or a size bound and carries who spoke and when. Every message confirmed to
+  have reached the room belongs to an exchange at once: the newest stays open
+  until a quiet gap or the bound closes it. A send that failed, or whose
+  delivery stays uncertain, belongs to none. It cites its messages, and
+  edits and deletions fold in on rebuild. Its semantic key is its room and
+  first message, so edges to and from it survive a rebuild. Search and the
+  reflection loop read exchanges, so "hi" "?" "ap?" "en?" is one question, not
+  four rows.
+- A **current head** — a poll's tally, a room's membership, its pins — is an
+  aggregate folded from its items, carrying its source position, coverage and
+  any target it cannot resolve. A partial snapshot replaces only what it
+  covers.
+- **Presence** is a current head per person, folded from every source's
+  latest items: where they are or that they are travelling, and since when;
+  whether they are online, playing or listening, and to what. Each part
+  carries the source and time it was observed and that source's health, so a
+  stale or unhealthy part reads as such, never as current. Where a person is
+  going is not presence: it is a guess, written in orient from their routines.
+- Verdicts, track records and support tallies also read the conditions and
+  rests-on edges of the intentions they evaluate. No computed row reads a
+  claim's content: belief never feeds what code derives.
+
+## Stimuli
+
+A stimulus is a durable, per-unit reference to something that changed, with
+its source, its room or person where one exists, deterministic cues and the
+time it becomes eligible. It is not a conclusion and not an instruction.
+
+| stimulus | from |
+|---|---|
+| a new item | record |
+| the first successful media perception of a recorded social item | record the attempt and raise the visible post again at that instant |
+| a watched source changed | a watch result item |
+| an aggregate crossed its baseline | compute |
+| a presence change: arriving at or leaving a place, starting or ending travel, starting or stopping play | record: a presence event, or a play item; never a computed episode |
+| an intention due, a review time, a valid-to time ending, a deadline passing | the clock |
+| a verdict written | study's verify |
+| a person's correction aimed at Nora, or a person's statement about themselves | record |
+| an engagement pass that left [leftovers](loop.md#what-a-pass-leaves) | stimulate, once per pass, carrying the pass's item refs |
+| a row revised, retired or contradicted that others draw on or rest on | admission; names the row, its new revision and the dependents |
+
+**Rules**
+
+- Absence is a stimulus only when every source needed to prove it was healthy
+  over the interval.
+- A presence change is a stimulus only when the collector kept its person
+  locatable across the event's proof interval; a co-location or other computed
+  episode is context, never a stimulus.
+- Nora's own acts never stimulate by themselves; what people do next does.
+  Two stimuli are the exception, because each names work her own run made
+  due: a revision's dependency stimulus, and a pass's leftovers.
+- An aggregate change rides with a wake started for any reason; it is context
+  for judgement, never a rule that forces speech.
+- Source health is an item and never a stimulus: a probe or a transition is
+  context for a wake started for any reason.
+
+**Urgent**
+
+A stimulus is urgent when it needs a quicker look: the wake evaluator considers
+its unit within a short quiet period instead of waiting for the input to
+settle, under the same brakes ([execution](execution.md#waking)). Code decides
+it from structure, which holds in every language:
+
+- a message that addresses Nora: in a direct room, by mention, or as a reply
+  to her message;
+- a pass's [leftovers](loop.md#what-a-pass-leaves), only when the pass was
+  not called and ended in a veto, a timeout or a refused commit; a called
+  pass's leftovers stay ordinary;
+- a new item that bears on an open intention. How code decides that an item
+  bears on one without reading its meaning is an open design point.
+
+Structure is primary. The one exception kept is a word cue, the first-person
+pattern: in the languages it covers it may also mark a stimulus urgent. A
+message in another language loses nothing by it, because its structure decides
+the same way.

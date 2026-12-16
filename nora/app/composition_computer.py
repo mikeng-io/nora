@@ -9,6 +9,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from nora.domain.computer_vms import ScopedEndpoint
+
 
 @dataclass(frozen=True)
 class ComputerWiring:
@@ -16,7 +18,6 @@ class ComputerWiring:
     computer: Any
     computer_admission: Any
     computer_context: Any
-    computer_dm_scope_for: Any
     computer_events: Any
     computer_leases: Any
     computer_probe: Any
@@ -31,15 +32,15 @@ async def build_computer(
     allowlist: Any, background: Callable[[], Any], cfg: Any, clock: Any,
     compute_jobs: Any, computer_context: Callable[[], Any], engine: Any,
     metrics: Any, op_clock: Any, owner: Any = None,
+    eval_computer: ScopedEndpoint | None = None,
 ) -> ComputerWiring:
-    """stores → scoped → context. `background`/`computer_context` are
-    thunks resolved at use time — `build_dependencies` owns the forward
-    declarations they close over. `owner` is the startup's acquisition
-    register; `wire.scoped` re-registers as more of itself exists."""
+    """Build stores before scoped runtime and context. Defer forward references until use and
+    register acquisitions as ownership grows."""
     wire = importlib.import_module("nora.computer").wire
     stores = wire.stores(cfg=cfg, engine=engine, metrics=metrics)
     scoped = await wire.scoped(
         allowlist=allowlist,
+        eval_computer=eval_computer,
         background=background,
         cfg=cfg,
         clock=clock,
@@ -71,7 +72,6 @@ async def build_computer(
         computer=scoped.computer,
         computer_admission=scoped.computer_admission,
         computer_context=context.computer_context,
-        computer_dm_scope_for=scoped.computer_dm_scope_for,
         computer_events=stores.computer_events,
         computer_leases=stores.computer_leases,
         computer_probe=scoped.computer_probe,

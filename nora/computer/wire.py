@@ -1,4 +1,5 @@
 import contextlib
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -14,18 +15,26 @@ from nora.app.computer_metrics import ComputerMetrics
 from nora.app.computer_sweeper import ComputerSessionSweeper, SweepRules
 from nora.app.startup import StartupError
 from nora.computer.adapters.tools import build as _build
-from nora.domain.computer import ComputerToolSettings
+from nora.domain.computer import (
+    ComputerToolSettings,
+    computer_dm_scope,
+    computer_unit_scope,
+    dm_scope_id,
+)
 from nora.domain.computer_context import ComputerContextCaps
 from nora.domain.computer_events import ComputerEvent, ComputerEventStore
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.computer_leases import ComputerLeases
 from nora.domain.computer_sessions import ComputerSessionStore
+from nora.domain.computer_vms import FileScopeEndpoints, ScopedEndpoint
 from nora.domain.ports import SandboxRuntime
 from nora.engagement.computer_context import ComputerContextReader
 from nora.infra.computer.probe import ComputerdProbe
 from nora.infra.sql.computer_events import SqlComputerEventStore
 from nora.infra.sql.computer_exports import SqlComputerExportStore
 from nora.infra.sql.computer_sessions import SqlComputerSessionStore
+
+log = logging.getLogger("nora.computer.wire")
 
 """Compose this area's tool adapters from shared dependencies."""
 
@@ -48,9 +57,7 @@ class StoresWiring:
 
 def stores(cfg: Any, engine: Any, metrics: Any)-> StoresWiring:
 
-    # The computer audit log (DEC-243). Built UNCONDITIONALLY, like `tool_call_log_store`:
-    # the computer tools write a row on every call, `unavailable` included, so a call made
-    # while `[computer]` is off is audited too. Only the runtime is behind the flag.
+    # Audit even disabled calls returning unavailable. Only the runtime is gated.
     computer_events: ComputerEventStore = SqlComputerEventStore(engine)
     # Computer sessions, derived by code on every computer call, and the process's ONE lease
     # table: one instance shared by every turn and the sweeper, which is what makes an in-
@@ -65,12 +72,12 @@ def stores(cfg: Any, engine: Any, metrics: Any)-> StoresWiring:
     computer_probe: ComputerdProbe | None = None
     computer_token: str | None = None
     if cfg.computer.enabled:
+        import nora.memory as memory
         from nora.infra.computer.client import ComputerdRuntime
 
         computer_token = _computer_token(cfg)
-        # The computer as a metric (DEC-261): built ONLY here, so with `[computer] enabled =
-        # false` there is no `nora_computer_up` series at all (not applicable, which is not
-        # down) and no zero-valued calls series either. `prime()` creates them at zero, so a…
+        # Disabled computers have no series because disabled differs from down. Prime enabled
+        # metrics at zero.
         computer_metrics = ComputerMetrics(metrics, audit_tools=COMPUTER_TOOLS)
         computer_metrics.prime()
         computer = ComputerdRuntime(
@@ -79,6 +86,7 @@ def stores(cfg: Any, engine: Any, metrics: Any)-> StoresWiring:
             timeout_seconds=cfg.computer.request_timeout_seconds,
             max_output_chars=cfg.computer.max_output_chars,
             observer=computer_metrics,
+            effects=memory.EffectRecorder(memory.wire.act_envelope(engine)),
         )
         computer_probe = ComputerdProbe(
             base_url=cfg.computer.base_url,
@@ -102,7 +110,6 @@ class ScopedWiring:
     browser_tabs: Any
     computer: Any
     computer_admission: Any
-    computer_dm_scope_for: Any
     computer_probe: Any
     computer_queue_runner: Any
     computer_scope_for: Any
@@ -115,16 +122,16 @@ async def scoped(
     cfg: Any, clock: Any, compute_jobs: Any, computer: Any,
     computer_events: Any, computer_metrics: Any, computer_probe: Any,
     computer_token: Any, engine: Any, metrics: Any, op_clock: Any,
-    owner: Any = None,
+    owner: Any = None, eval_computer: ScopedEndpoint | None = None,
 ) -> ScopedWiring:
     """The scoped computer's wiring — every queue field empty while it is off."""
     browser_manager = computer_queue_runner = None
     browser_tabs = computer_admission = computer_tasks = None
-    computer_scope_for = computer_task_backend = computer_dm_scope_for = None
+    computer_scope_for = computer_task_backend = None
     if cfg.computer.enabled and cfg.computer.scoped.enabled:
         rt = _scoped_computer_runtime(
             cfg=cfg, computer_metrics=computer_metrics,
-            computer_token=computer_token, engine=engine,
+            computer_token=computer_token, engine=engine, eval_computer=eval_computer,
         )
         if owner is not None:
             # Redis, the journal flock and the lifecycle socket exist NOW —
@@ -141,7 +148,7 @@ async def scoped(
             computer_redis=rt.computer_redis, computer_segments=rt.computer_segments,
             computer_tasks=rt.computer_tasks, computer_token=computer_token,
             lifecycle=rt.lifecycle, metrics=metrics, op_clock=op_clock,
-            scoped_cfg=cfg.computer.scoped, tabs=browser_tabs,
+            scoped_cfg=cfg.computer.scoped, tabs=browser_tabs, engine=engine,
         )
         if owner is not None:
             owner.own_computer(_close_scoped_acquisition(rt, queues))
@@ -149,15 +156,12 @@ async def scoped(
         computer_admission = queues.computer_admission
         computer_queue_runner = queues.computer_queue_runner
         computer_task_backend = queues.computer_task_backend
-        resolvers = _computer_scope_resolvers(allowlist)
-        computer_dm_scope_for = resolvers.computer_dm_scope_for
-        computer_scope_for = resolvers.computer_scope_for
+        computer_scope_for = _computer_scope_resolver(allowlist, eval_computer)
     return ScopedWiring(
         browser_manager=browser_manager,
         browser_tabs=browser_tabs,
         computer=computer,
         computer_admission=computer_admission,
-        computer_dm_scope_for=computer_dm_scope_for,
         computer_probe=computer_probe,
         computer_queue_runner=computer_queue_runner,
         computer_scope_for=computer_scope_for,
@@ -179,6 +183,7 @@ class ScopedRuntimeWiring:
 
 def _scoped_computer_runtime(
     cfg: Any, computer_metrics: Any, computer_token: Any, engine: Any,
+    eval_computer: ScopedEndpoint | None = None,
 ) -> ScopedRuntimeWiring:
 
     """The scoped-computer daemon handle plus the stores and registries it drives."""
@@ -194,21 +199,29 @@ def _scoped_computer_runtime(
             f"[computer.scoped] enabled but ${scoped_cfg.redis_url_env} "
             "(the dedicated nq:computer:* streams) is not set."
         )
+    import nora.memory as memory
     from nora.app.computer_queue import SegmentRegistry
-    from nora.domain.computer_vms import FileScopeEndpoints
     from nora.infra.computer.lifecycle import HostLifecycleClient
     from nora.infra.computer.scoped import ScopedComputerdRuntime
     from nora.infra.sql.browser_tabs import SqlBrowserTabStore
     from nora.infra.sql.computer_tasks import SqlComputerTaskStore
 
+    effects = memory.EffectRecorder(memory.wire.act_envelope(engine))
+    endpoints = FileScopeEndpoints(scoped_cfg.registry, pin=eval_computer)
+    registry = endpoints.status()
+    if registry["state"] != "live":
+        # Not fatal: the rest of Nora serves, and every scope reads as unavailable. Loud,
+        # because otherwise it is indistinguishable from "no VM provisioned yet".
+        log.error("scoped computer unusable: %s", registry["detail"])
     return ScopedRuntimeWiring(
         browser_tabs=SqlBrowserTabStore(engine),
         computer=ScopedComputerdRuntime(
-            endpoints=FileScopeEndpoints(scoped_cfg.registry),
+            endpoints=endpoints,
             token=computer_token,
             timeout_seconds=cfg.computer.request_timeout_seconds,
             max_output_chars=cfg.computer.max_output_chars,
             observer=computer_metrics,
+            effects=effects,
         ),
         computer_probe=None,
         computer_redis=aioredis.from_url(computer_redis_url),
@@ -218,9 +231,9 @@ def _scoped_computer_runtime(
         computer_tasks=SqlComputerTaskStore(engine),
         lifecycle=(
             HostLifecycleClient(
-                socket=scoped_cfg.lifecycle_socket, token=computer_token
+                socket=scoped_cfg.lifecycle_socket, token=computer_token, effects=effects,
             )
-            if scoped_cfg.lifecycle_socket
+            if scoped_cfg.lifecycle_socket and eval_computer is None
             else None
         ),
     )
@@ -256,18 +269,22 @@ def _close_scoped_acquisition(
 async def _scoped_computer_queues(
     allowlist, background, clock, compute_jobs, computer, computer_context, computer_events,
     computer_redis, computer_segments, computer_tasks, computer_token, lifecycle, metrics,
-    op_clock, scoped_cfg, tabs,
+    op_clock, scoped_cfg, tabs, engine,
 ) -> ScopedQueuesWiring:
     """The admission FIFO, task backend, queue runner and tab manager."""
+    import nora.memory as memory
     from nora.app.computer_queue import (
         ComputerAdmission,
         ComputerQueueRunner,
         ComputerTaskBackend,
         deliver_computer_task,
     )
+    from nora.app.computer_task_acts import ComputerTaskActs
     from nora.domain.computer import anything_running
     from nora.infra.computer.manager import ScopeBrowserManager
 
+    registration = engine.get_execution_options()["item_registration"]
+    acts = ComputerTaskActs(computer_redis, memory.wire.act_envelope(engine), registration.scope)
     _queue_audit, _browser_event = _computer_event_callbacks(
         background=background, clock=clock,
         computer_context=computer_context, computer_events=computer_events,
@@ -281,7 +298,7 @@ async def _scoped_computer_queues(
 
     async def _reconcile_scope(scope: str)-> str:
 
-        """Is work REALLY running on the scope's VM? Read through"""
+        """Reconcile running work against the scope's own VM."""
         state = await computer.state(scope=scope)
         verdict = anything_running(state)
         if verdict is None and lifecycle is not None:
@@ -298,6 +315,7 @@ async def _scoped_computer_queues(
         reconcile=_reconcile_scope,
         audit=_queue_audit,
         lifecycle=lifecycle,
+        acts=acts,
     )
     return ScopedQueuesWiring(
         browser_manager=ScopeBrowserManager(
@@ -310,6 +328,7 @@ async def _scoped_computer_queues(
             idle_after=timedelta(seconds=scoped_cfg.browser_idle_seconds),
             on_event=_browser_event,
             lifecycle=lifecycle,
+            effects=memory.EffectRecorder(memory.wire.act_envelope(engine)),
         ),
         computer_admission=computer_admission,
         computer_queue_runner=ComputerQueueRunner(
@@ -322,6 +341,7 @@ async def _scoped_computer_queues(
             executors=computer_segments,
             audit=_queue_audit,
             lifecycle=lifecycle,
+            acts=acts,
         ),
         computer_task_backend=ComputerTaskBackend(tasks=computer_tasks),
     )
@@ -333,7 +353,7 @@ def _computer_event_callbacks(
     """The ComputerEvent writers the queue and tab manager publish through."""
     async def _queue_audit(task: Any, transition: str)-> None:
 
-        """A queue lifecycle transition (granted/cancelled/interrupted/"""
+        """Record queue lifecycle transitions such as grants and interruptions."""
         if computer_events is None:
             return
         origin = dict(task.origin or {})
@@ -363,7 +383,7 @@ def _computer_event_callbacks(
 
     def _browser_event(scope: str, transition: str, subject: Any)-> Any:
 
-        """A browser lifecycle transition (tab expired, browser stopped)"""
+        """Record browser transitions such as tab expiry and shutdown."""
         ctx = computer_context()
         if ctx is not None:
             ctx.invalidate(scope)
@@ -401,38 +421,25 @@ def _computer_event_callbacks(
     return _queue_audit, _browser_event
 
 
-@dataclass(frozen=True)
-class ScopeResolversWiring:
-    computer_dm_scope_for: Any
-    computer_scope_for: Any
-
-
-def _computer_scope_resolvers(allowlist: Any)-> ScopeResolversWiring:
-
-    """Room -> the canonical VM scope it is pinned to (DM pair or unit)."""
-    from nora.domain.computer import computer_dm_scope, computer_unit_scope, dm_scope_id
-
-    def computer_dm_scope_for(platform: str, conversation_id: str)-> str | None:
-
-        convo = allowlist.conversation(platform, conversation_id)
-        if convo is None or convo.persons is None or len(convo.persons) != 1:
-            return None
-        return dm_scope_id(next(iter(convo.persons)), convo.unit)
+def _computer_scope_resolver(allowlist: Any, eval_computer: ScopedEndpoint | None):
+    unit_for = _note_unit_of(allowlist)
 
     def computer_scope_for(
         platform: str, conversation_id: str, conversation_type: str,
+        *, supplied_unit: str | None = None,
     ) -> str:
+        if eval_computer is not None:
+            return eval_computer.scope
         if conversation_type == "group":
-            unit = _note_unit_of(allowlist)(platform, conversation_id)
+            unit = supplied_unit or unit_for(platform, conversation_id)
             return computer_unit_scope(unit) if unit else ""
-        scope_id = computer_dm_scope_for(platform, conversation_id)
+        convo = allowlist.conversation(platform, conversation_id)
+        if convo is None or convo.persons is None or len(convo.persons) != 1:
+            return ""
+        scope_id = dm_scope_id(next(iter(convo.persons)), convo.unit)
         return computer_dm_scope(scope_id) if scope_id else ""
 
-    return ScopeResolversWiring(
-        computer_dm_scope_for=computer_dm_scope_for,
-        computer_scope_for=computer_scope_for,
-    )
-
+    return computer_scope_for
 
 
 @dataclass(frozen=True)
@@ -519,9 +526,8 @@ class SettingsWiring:
 
 def settings(cfg: Any)-> SettingsWiring:
 
-    # Nora's computer (DEC-243): `ComputerdRuntime`, built ONLY when `[computer] enabled`.
-    # Off leaves it `None` and every computer tool answers `unavailable` (R-5).
-    # `ComputerToolSettings` is the conversion point from config to a domain value…
+    # Disabled runtimes leave tools unavailable. ComputerToolSettings converts config to domain
+    # values.
     computer_settings = ComputerToolSettings(
         run_timeout_seconds=cfg.computer.run_timeout_seconds,
         max_run_timeout_seconds=cfg.computer.max_run_timeout_seconds,
@@ -543,9 +549,8 @@ class ExportsWiring:
 
 def exports(engine: Any)-> ExportsWiring:
 
-    # `computer_export`: its record of what left the computer, built unconditionally like
-    # the audit store. The same store is the portal's Artifacts read (ADR 0023), and a link
-    # is the portal's `<[documents] public_url>/artifacts/<artifact_id>`: without a…
+    # Record exports even when disabled. The portal reads this same store and links artifacts under
+    # its public URL.
     computer_exports: ComputerExportStore = SqlComputerExportStore(engine)
     return ExportsWiring(computer_exports=computer_exports)
 
@@ -557,7 +562,7 @@ class DispatchWiring:
 
 def dispatch(
     allowlist: Any, audit: Any, compute_backends: Any, computer_queue_runner: Any,
-    computer_scope_for: Any, computer_task_backend: Any, memory: Any, metrics: Any,
+    computer_scope_for: Any, computer_task_backend: Any, metrics: Any,
     persons: Any, registry: Any, rosters: Any, tool_registry: Any,
     access: Any = None,
 ) -> DispatchWiring:
@@ -571,7 +576,6 @@ def dispatch(
             registry=tool_registry,
             store=audit,
             persons=persons,
-            honcho=memory,
             metrics=metrics,
             rosters=rosters,
             self_ids=registry.self_aliases(),
@@ -621,7 +625,7 @@ def sweeper(
 
 def _computer_token(cfg: Any)-> str:
 
-    """computerd's bearer token, checked at BOOT when `[computer] enabled`:"""
+    """Check computerd's bearer token at boot when enabled."""
     token = cfg.credentials.get(cfg.computer.token_env, "")
     if not token.strip():
         raise StartupError(

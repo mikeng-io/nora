@@ -70,7 +70,7 @@ EXPECTED_DESC_INDEXES = {
     # presence_stays (DEC-115): the alembic-check-blind
     # `(subject_id, started_ts DESC)` index.
     "idx_presence_stays_subject_ts": {"subject_id": False, "started_ts": True},
-    "idx_presence_derived_places_subject_kind": {"subject_id": False, "kind": False},
+    "idx_presence_derived_places_subject_kind": {"subject_id": False, "source_kind": False},
     # presence_trips: the alembic-check-blind `(subject_id, started_ts DESC)`
     # index.
     "idx_presence_trips_subject_started": {"subject_id": False, "started_ts": True},
@@ -95,6 +95,11 @@ EXPECTED_DESC_INDEXES = {
 # in `migrations/env.py`, and their definition is asserted from the catalogue
 # instead. Both registrations or neither, as for the DESC indexes above.
 EXPECTED_EXPRESSION_INDEXES = {
+    "idx_q_history_graph_at": (
+        "CREATE INDEX idx_q_history_graph_at ON public.row_history USING btree "
+        "(table_name, ((image ->> 'unit'::text)), "
+        "COALESCE((image ->> 'graph_id'::text), (image ->> 'id'::text)), recorded_at)"
+    ),
     # memory_node vectors: HNSW over the leading 256 of the 2048 dimensions,
     # cosine.
     "idx_memory_node_embedding_256": (
@@ -175,9 +180,10 @@ def _as_postgres_renders_it(
     """
     savepoint = conn.begin_nested()
     try:
+        validation = " NOT VALID" if constraint.dialect_options["postgresql"]["not_valid"] else ""
         conn.exec_driver_sql(
             f'ALTER TABLE "{table}" ADD CONSTRAINT "{_PROBE_CONSTRAINT}" '
-            f"CHECK ({constraint.sqltext})"
+            f"CHECK ({constraint.sqltext}){validation}"
         )
         return conn.execute(sa.text(
             "SELECT pg_get_constraintdef(oid) FROM pg_constraint "

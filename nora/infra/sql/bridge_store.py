@@ -1,19 +1,5 @@
-"""`SqlBridgeStore` — Postgres truth for the platform-bridge handoff.
-
-`bridge_event` is the canonical source mapping: uniqueness on
-(platform, account_key, source_digest) is deliberately independent of the
-HMAC key version that produced any `event_id` alias, so a key rotation or a
-producer replay resolves to the original row instead of duplicating it.
-
-`bridge_work` rows are the obligations a deployment must not lose. Claiming
-bumps `generation`, which is also the fence every `owner_kind='work'`
-bridge_action is validated against: a stale owner that wakes up after a reclaim
-can no longer complete or send on behalf of work it no longer owns.
-
-`bridge_action` is written by bridge processes (they own reservation/result);
-the app reads it for recovery decisions. Writes here use the same
-`engine.begin()` transaction seam as the rest of `nora.infra.sql` so callers
-can join the audit transaction by passing an open connection.
+"""Persist bridge work with stable source identity and event aliases so key rotation and replay
+cannot duplicate an event.
 """
 
 from __future__ import annotations
@@ -31,25 +17,23 @@ from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.infra.sql.engine import sql_clock
+
 from .schema import (
     BRIDGE_ACTION,
     BRIDGE_EVENT,
     BRIDGE_EVENT_ALIAS,
     BRIDGE_WORK,
-    PARTICIPATION_WINDOW_STATE,
 )
 
 log = logging.getLogger("nora.infra.sql.bridge_store")
 
 WORK_KINDS = frozenset({
-    "ingest", "stimulus", "memory_feed", "turn",
-    "participation", "participation_fire", "receipt", "trace_debrief",
+    "ingest", "stimulus", "turn",
+    "receipt", "trace_debrief",
 })
 
-#: The advisory-lock namespace `DbSpeakingLocks`
-#: (`nora.app.bridge_queue`) holds per (platform, conversation) for the
-#: whole turn. `expire_leases` probes `pg_locks` under the same key — one
-#: value, defined beside the SQL that probes it.
+#: Share the speaking lock key with expiry probes because a mismatch could reclaim a live turn.
 SPEAK_LOCK_NS = "nora-bridge-speak"
 WORK_TERMINAL = frozenset({"done", "intentional_skip", "failed_retained",
                            "uncertain", "cancelled"})
@@ -105,12 +89,8 @@ class SqlBridgeStore:
         queued_ms: int, time_quality: str, payload: dict[str, Any],
         admission_rev: int | None,
     ) -> tuple[str, bool]:
-        """Idempotent registration inside the caller's transaction.
-
-        Returns `(event_row_id, is_new)`. A replayed alias resolves to the
-        original row via the alias table, then via canonical source_digest —
-        the second case is a new HMAC version of an old source, which records
-        the alias instead of a duplicate event.
+        """Check the alias first, then the source digest because key rotation can give an
+        existing event a new alias. Register both within the caller's transaction.
         """
         alias = await conn.execute(sa.select(BRIDGE_EVENT_ALIAS.c.event_ref).where(
             BRIDGE_EVENT_ALIAS.c.event_id == event_id))
@@ -148,7 +128,7 @@ class SqlBridgeStore:
         if state not in EVENT_TERMINAL | {"open"}:
             raise ValueError(f"bad event state {state!r}")
         values: dict[str, Any] = {"state": state,
-                                  "updated_at": sa.func.now()}
+                                  "updated_at": sql_clock(conn, sa.func.now())}
         if reason is not None:
             values["outcome_reason"] = reason
         if tag_id is not None:
@@ -157,6 +137,14 @@ class SqlBridgeStore:
             values["admission"] = admission
         await conn.execute(sa.update(BRIDGE_EVENT).where(
             BRIDGE_EVENT.c.id == event_id).values(**values))
+
+    async def patch_event(
+        self, conn: AsyncConnection, event_id: str, patch: dict[str, Any],
+    ) -> None:
+        await conn.execute(sa.update(BRIDGE_EVENT).where(BRIDGE_EVENT.c.id == event_id).values(
+            payload=BRIDGE_EVENT.c.payload.concat(sa.cast(patch, pg.JSONB)),
+            updated_at=sql_clock(conn, sa.func.now()),
+        ))
 
     async def event(self, event_id: str) -> sa.RowMapping | None:
         async with self._engine.connect() as conn:
@@ -198,14 +186,9 @@ class SqlBridgeStore:
         ordinal: int, platform: str, account_key: str, conversation_id: str,
         payload: dict[str, Any], result: dict[str, Any] | None = None,
     ) -> None:
-        """Persist an obligation already TERMINAL as `failed_retained` — the
-        durable owner of a deterministic refusal found while a sibling
-        obligation completed (a malformed observation sidecar under a
-        delivered utterance). The same artifact a claim leaves when its
-        attempts exhaust, written directly because there is nothing to
-        retry: the row is inspectable, the event is dischargable, and the
-        refusal never rides a `done` marker alone. Conflict-safe on the
-        obligation key so a replayed finish cannot double it."""
+        """Record terminal failures directly as retained work because no retry remains but
+        operators still need the evidence.
+        """
         if kind not in WORK_KINDS:
             raise ValueError(f"unknown work kind {kind!r}")
         await conn.execute(pg_insert(BRIDGE_WORK).values(
@@ -213,7 +196,7 @@ class SqlBridgeStore:
             platform=platform, account_key=account_key,
             conversation_id=conversation_id, payload=payload,
             state="failed_retained", result=result or {},
-            completed_at=sa.func.now(),
+            completed_at=sql_clock(conn, sa.func.now()),
         ).on_conflict_do_nothing(constraint="uq_bridge_work_obligation"))
 
     async def claim_next(self, *, owner: str, lease_seconds: int = 300,
@@ -222,12 +205,8 @@ class SqlBridgeStore:
                          kinds: frozenset[str] | tuple[str, ...] | None = None,
                          platforms: frozenset[str] | None = None,
                          ) -> BridgeWork | None:
-        """Claim the earliest due non-terminal work row, skipping locked rows.
-
-        The claim bumps `generation` — every later completion write must carry
-        it, and every bridge_action the work sends is fenced by it. `kinds`
-        scopes the claim to one lane's kinds — the WorkRunner's comprehend/
-        speak lanes claim independently so no lane can take another's row.
+        """Claim the earliest unlocked due work. Carry its generation through completions and
+        actions because a reclaimed lease invalidates its prior owner.
         """
         cond = [BRIDGE_WORK.c.state.in_(("pending", "retryable_failure")),
                 BRIDGE_WORK.c.due_at <= sa.func.now()]
@@ -255,7 +234,7 @@ class SqlBridgeStore:
                 attempts=BRIDGE_WORK.c.attempts + 1, lease_owner=owner,
                 leased_until=sa.func.now() + sa.text(
                     f"interval '{int(lease_seconds)} seconds'"),
-                updated_at=sa.func.now()))
+                updated_at=sql_clock(conn, sa.func.now())))
             return _work({**row, "generation": new_generation})
 
     async def finish_work(self, conn: AsyncConnection, work_id: int, *,
@@ -278,8 +257,8 @@ class SqlBridgeStore:
             result=sa.func.coalesce(BRIDGE_WORK.c.result, sa.cast({}, pg.JSONB))
             .concat(sa.cast(result or {}, pg.JSONB)),
             lease_owner=None, leased_until=None,
-            updated_at=sa.func.now(),
-            completed_at=sa.func.now() if state in WORK_TERMINAL else None))
+            updated_at=sql_clock(conn, sa.func.now()),
+            completed_at=sql_clock(conn, sa.func.now()) if state in WORK_TERMINAL else None))
         return res.rowcount == 1
 
     async def record_admission(self, conn: AsyncConnection, work_id: int, *,
@@ -291,7 +270,7 @@ class SqlBridgeStore:
             BRIDGE_WORK.c.generation == generation).values(
             result=sa.func.coalesce(BRIDGE_WORK.c.result, sa.cast({}, pg.JSONB))
             .concat(sa.cast({"admission": admission}, pg.JSONB)),
-            updated_at=sa.func.now()))
+            updated_at=sql_clock(conn, sa.func.now())))
         return res.rowcount == 1
 
     async def nonterminal_work(self, *, limit: int = 500) -> list[BridgeWork]:
@@ -304,18 +283,15 @@ class SqlBridgeStore:
             return [_work(r) for r in rows.mappings()]
 
     async def expire_leases(self) -> int:
-        """Re-park `running` rows whose lease is dead AND whose holder is
-        gone. An expired `leased_until` alone does NOT prove the owner is
-        dead — a long turn's heartbeat may simply lag — so a row whose
-        speaking-session advisory lock (`nora-bridge-speak`, the same key
-        `DbSpeakingLocks` takes) is still GRANTED in `pg_locks` keeps its
-        claim. `pg_locks` is the server-side liveness truth: a dead backend
-        cannot hold one."""
+        """Require both lease expiry and absence of the speaking lock because delayed heartbeats
+        can make an active turn look dead.
+        """
         async with self._engine.begin() as conn:
             res = await conn.execute(sa.text(
                 "UPDATE bridge_work SET state='pending',"
                 " generation = generation + 1,"
-                " lease_owner=NULL, leased_until=NULL, updated_at=now()"
+                " lease_owner=NULL, leased_until=NULL,"
+                " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
                 " WHERE state='running' AND leased_until < now()"
                 " AND NOT EXISTS ("
                 "   SELECT 1 FROM pg_locks l"
@@ -325,16 +301,14 @@ class SqlBridgeStore:
                 "     AND l.objid = hashtext("
                 "       bridge_work.platform || ':' ||"
                 "       bridge_work.conversation_id)::oid"
-                " )"), {"ns": SPEAK_LOCK_NS})
+                " )"), {"ns": SPEAK_LOCK_NS, "observed_at": sql_clock(conn, None)})
             return res.rowcount or 0
 
     async def renew_lease(self, work_id: int, *, generation: int,
                           owner: str, lease_seconds: int) -> bool:
-        """Fenced heartbeat — the RUNNING owner extends `leased_until` so a
-        legitimately long turn keeps signing actions. Every predicate is the
-        same fence `claim_next` established: wrong generation, wrong holder,
-        re-parked state, or an already-dead lease writes nothing and answers
-        False so the caller knows ownership is gone, not briefly delayed."""
+        """Extend a live lease for its current owner only. False means ownership is lost and
+        must not be revived by a late heartbeat.
+        """
         async with self._engine.begin() as conn:
             res = await conn.execute(sa.update(BRIDGE_WORK).where(
                 BRIDGE_WORK.c.id == work_id,
@@ -344,7 +318,7 @@ class SqlBridgeStore:
                 BRIDGE_WORK.c.leased_until > sa.func.now()).values(
                 leased_until=sa.func.now() + sa.text(
                     f"interval '{int(lease_seconds)} seconds'"),
-                updated_at=sa.func.now()))
+                updated_at=sql_clock(conn, sa.func.now())))
         return res.rowcount == 1
 
     # ---- actions (bridge-side writes, app-side reads) ---------------------
@@ -356,16 +330,10 @@ class SqlBridgeStore:
         message_id: int | None = None,
         request_stored: dict[str, Any] | None = None,
     ) -> tuple[str, dict[str, Any] | None]:
-        """`("execute", None)` ONLY to the caller that atomically transitions
-        prepared→started in this statement — a read-then-decide under a second
-        transaction would let two callers both execute. `("replay", row)` for
-        an identical already-spent request; `("conflict", row)` when the id
-        was spent on a different request or a different owner/generation.
-
-        `request_stored` is what the JSONB keeps when it must differ from the
-        hashed request — the OTP send, whose `text` is a live code that never
-        rests. `request_hash` is ALWAYS over the full `request`, so two
-        requests that differ only in the code still fence each other."""
+        """Grant execution only on the atomic prepared-to-started transition because separate
+        reads can admit two executors. Hash the full request even when storing redacted OTP text
+        so different codes conflict.
+        """
         digest = request_hash(request)
         await conn.execute(pg_insert(BRIDGE_ACTION).values(
             action_id=action_id, platform=platform, account_key=account_key,
@@ -387,7 +355,7 @@ class SqlBridgeStore:
             BRIDGE_ACTION.c.owner_id == owner_id,
             BRIDGE_ACTION.c.owner_generation == owner_generation,
             BRIDGE_ACTION.c.op == op,
-        ).values(state="started", started_at=sa.func.now()))).rowcount
+        ).values(state="started", started_at=sql_clock(conn, sa.func.now())))).rowcount
         if taken == 1:
             return "execute", None
         row = (await conn.execute(sa.select(BRIDGE_ACTION).where(
@@ -415,8 +383,8 @@ class SqlBridgeStore:
             state=state, platform_ref=platform_ref, platform_ms=platform_ms,
             platform_refs=platform_refs,
             error=error, started_at=sa.func.coalesce(
-                BRIDGE_ACTION.c.started_at, sa.func.now()),
-            completed_at=sa.func.now() if state != "started" else None))
+                BRIDGE_ACTION.c.started_at, sql_clock(conn, sa.func.now())),
+            completed_at=sql_clock(conn, sa.func.now()) if state != "started" else None))
         if res.rowcount:
             return state
         row = (await conn.execute(sa.select(BRIDGE_ACTION.c.state).where(
@@ -446,138 +414,6 @@ class SqlBridgeStore:
             BRIDGE_WORK.c.id == int(work_id)))).one_or_none()
         return row[0] if row else None
 
-    # ---- participation candidates -------------------------------------------
-
-    async def mark_candidate(self, work_id: int, *, noted_ms: int) -> str:
-        """Stamp `result.candidate.noted_ms` on a participation work row and
-        report where the membership stands: `"fresh"` (this call committed
-        the mark), `"noted"` (already marked, not yet judged) or `"folded"`
-        (a window close already claimed the membership — counting it again
-        would seat one candidate in two windows)."""
-        async with self._engine.begin() as conn:
-            res = await conn.execute(sa.text(
-                "UPDATE bridge_work SET result = COALESCE(result, '{}'::jsonb)"
-                " || jsonb_build_object('candidate',"
-                "   COALESCE(result->'candidate', '{}'::jsonb)"
-                "   || jsonb_build_object('noted_ms', CAST(:noted AS bigint))),"
-                " updated_at = now()"
-                " WHERE id = :id"
-                " AND NOT COALESCE(jsonb_exists("
-                "   result->'candidate', 'noted_ms'), false)"),
-                {"id": work_id, "noted": noted_ms})
-            if res.rowcount == 1:
-                return "fresh"
-            folded = (await conn.execute(sa.text(
-                "SELECT COALESCE(jsonb_exists("
-                "   result->'candidate', 'folded_ms'), false)"
-                " FROM bridge_work WHERE id = :id"),
-                {"id": work_id})).scalar_one()
-            return "folded" if folded else "noted"
-
-    async def mark_effect_started(self, work_id: int, generation: int, *,
-                                  kind: str, at_ms: int) -> bool:
-        """Commit "the non-idempotent effect starts now" BEFORE the effect —
-        fenced by `generation` so a stale claimant can never open an effect
-        it no longer owns, and idempotent on the kind so a same-generation
-        retry writes once. A False answer means the row's generation moved:
-        ownership was lost and the caller must NOT run the effect."""
-        async with self._engine.begin() as conn:
-            res = await conn.execute(sa.text(
-                "UPDATE bridge_work SET result ="
-                " COALESCE(result, '{}'::jsonb)"
-                " || jsonb_build_object('effect',"
-                "   COALESCE(result->'effect', '{}'::jsonb)"
-                "   || jsonb_build_object(:kind,"
-                "     jsonb_build_object('started_ms', CAST(:at AS bigint)))),"
-                " updated_at = now()"
-                " WHERE id = :id AND generation = :gen"
-                " AND NOT COALESCE(jsonb_exists("
-                "   result->'effect', :kind), false)"),
-                {"id": work_id, "gen": generation,
-                 "kind": kind, "at": at_ms})
-            return res.rowcount == 1
-
-    async def close_participation_window(
-        self, platform: str, conversation_id: str, window_end_ms: int,
-        conversation_type: str,
-    ) -> None:
-        """The durable window close, ONE commit: the room's watermark, every
-        noted candidate folded into this window's identity, and the
-        `participation_fire` obligation that owns the turn. A crash before it
-        rolls all three back together — a window can never persist 'judged'
-        while its turn is unowned, and a candidate can never be judged-out
-        while its membership is unread."""
-        async with self._engine.begin() as conn:
-            stmt = pg_insert(PARTICIPATION_WINDOW_STATE).values(
-                platform=platform, conversation_id=conversation_id,
-                last_window_end_at=window_end_ms,
-            )
-            await conn.execute(stmt.on_conflict_do_update(
-                index_elements=[
-                    PARTICIPATION_WINDOW_STATE.c.platform,
-                    PARTICIPATION_WINDOW_STATE.c.conversation_id,
-                ],
-                set_={
-                    "last_window_end_at": stmt.excluded.last_window_end_at,
-                    "updated_at": sa.func.now(),
-                },
-            ))
-            # Membership is committed truth the moment `noted_ms` lands — a
-            # work row still finishing its bookkeeping is still a member, so
-            # the fold cannot filter on `state`. Serialised on the same rows,
-            # a second concurrent close folds only what the first missed: the
-            # fold is the fence that keeps one candidate in one window.
-            folded = (await conn.execute(sa.text(
-                "UPDATE bridge_work SET result = jsonb_set(result,"
-                " '{candidate,folded_ms}', to_jsonb(CAST(:end AS bigint))),"
-                " updated_at = now()"
-                " WHERE kind = 'participation' AND platform = :p"
-                " AND conversation_id = :c"
-                " AND COALESCE(jsonb_exists("
-                "   result->'candidate', 'noted_ms'), false)"
-                " AND NOT COALESCE(jsonb_exists("
-                "   result->'candidate', 'folded_ms'), false)"
-                " RETURNING account_key"),
-                {"end": window_end_ms, "p": platform,
-                 "c": conversation_id})).mappings().all()
-            if not folded:
-                # No committed membership, no owned turn: the watermark still
-                # commits (the window is spent) but a fire obligation with no
-                # candidate and no account would fabricate a turn for a room
-                # whose ledger recorded nothing to judge.
-                return
-            await self.enqueue_work(
-                conn, event_id=None, kind="participation_fire", ordinal=1,
-                platform=platform, account_key=folded[0]["account_key"],
-                conversation_id=conversation_id,
-                payload={
-                    "conversation_type": conversation_type,
-                    "window_end_ms": window_end_ms,
-                    "folded": len(folded),
-                })
-
-    async def send_cursor_upsert(
-        self, conn: AsyncConnection, *, platform: str, conversation_id: str,
-        at_ms: int,
-    ) -> None:
-        """`SqlParticipationStateStore.record_send` inside the caller's
-        transaction — a fire work finishes 'sent' and stamps the cooldown in
-        the same commit so neither outlives the other."""
-        stmt = pg_insert(PARTICIPATION_WINDOW_STATE).values(
-            platform=platform, conversation_id=conversation_id,
-            last_window_end_at=at_ms, last_send_at=at_ms,
-        )
-        await conn.execute(stmt.on_conflict_do_update(
-            index_elements=[
-                PARTICIPATION_WINDOW_STATE.c.platform,
-                PARTICIPATION_WINDOW_STATE.c.conversation_id,
-            ],
-            set_={
-                "last_send_at": stmt.excluded.last_send_at,
-                "updated_at": sa.func.now(),
-            },
-        ))
-
     # ---- advisory locks --------------------------------------------------
 
     @asynccontextmanager
@@ -594,10 +430,8 @@ class SqlBridgeStore:
             try:
                 yield bool(acquired)
             finally:
-                # Session-scoped locks survive the connection's return to the
-                # pool: an exception inside the yield must still unlock, or
-                # the pooled backend holds the lock forever and every later
-                # `pg_try_advisory_lock` reparks permanently.
+                # Unlock even on exceptions because session locks survive pool return and would
+                # block every later claim.
                 if acquired:
                     await conn.execute(sa.text(
                         "SELECT pg_advisory_unlock("

@@ -1,29 +1,6 @@
-"""The `!!!member` room-command occasion — `EngagementPipeline`'s command
-branch, kept at the stage seam like `admission`/`indicate`: every
-collaborator arrives explicitly (the pipeline's own fields), so this is the
-pipeline's body split along a responsibility boundary, not a second
-command path or a new port.
-
-The occasion's contract is `_run_turn`'s own. ONE owner releases the
-conversation slot on every exit — complete, refused, malformed, faulted
-or cancelled. On the direct path that owner is this stage's `finally`:
-the caller acquired the slot via admission's RUN_NOW acquire or a queued
-dispatch's re-acquire inside `release_and_dispatch`. On the durable path
-(`disposition` set) the WORKER owns it: `WorkRunner._dispatch` acquired
-via `try_acquire` and its `finally` releases — a second release here
-would discard the slot a just-dispatched queued turn believes it holds
-and pop a SECOND factory behind it, overlapping two follow-ups. A
-release that skips any exit strands whatever queued behind the command
-on a held slot, which is exactly the failure the first review found.
-
-`disposition` is the durable worker's terminal record. Delivered and
-refused answers map onto the existing done vocabulary; a
-`send_uncertain`/`send_failed`/`audit_write_failed` deliverer outcome
-retries through the same claim/fence path a tag turn does — an uncertain
-send's action row is what the started-action fence reads, so the next
-attempt answers `uncertain` instead of either claiming completion over a
-send that may have landed or blindly repeating it.
-"""
+"""Release the conversation slot exactly once on every exit. This stage owns direct release and the
+worker owns durable release. A second release could discard a newly acquired slot and dispatch
+overlapping turns."""
 
 from __future__ import annotations
 
@@ -37,6 +14,7 @@ from nora.domain.ports import EngagementRequest
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.tracing import annotate
 
+from ..slots import Key
 from . import deliver, indicate
 from .indicate import Indicator
 
@@ -56,11 +34,12 @@ async def run(
     doctrine_store: Any, canary: str, tool_registry: Any, metrics: Any,
     access: Any, rosters: Any, preview_source: Any, spawn: Any,
     reasoning_strip_store: Any, tool_call_log_store: Any, slots: Any,
+    slot_key: Key | None = None,
 ) -> None:
     """Parse, invoke, reply — no model, no tools, the same audit-first
     `Deliverer` a tag's reply takes."""
     msg = request.message
-    key = (msg.platform, msg.conversation_id)
+    key = slot_key if slot_key is not None else (msg.platform, msg.conversation_id)
     started = time.perf_counter()
     delivered = False
     outcome = "unavailable"
@@ -108,7 +87,7 @@ async def run(
         )
         delivered = await handle.deliverer.deliver(reply, source="command")
         if delivered:
-            outcome = "send_reply"
+            outcome = "message_send"
         else:
             last = handle.deliverer.last_outcome
             outcome = last if last in _RETRYABLE_OUTCOMES else "vetoed"

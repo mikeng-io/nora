@@ -1,12 +1,6 @@
-"""The admission's installation-target seam — the empty-or-owned proof and
-the two durable publication boundaries (`design/managed-identity-access/
-identity.md` «Backend selection and lifecycle»).
-
-`facts` reads every managed row the claim must see — including the rows
-the port reads hide. `publish_held_person` and `complete_import` are the
-transactions the port's own writes cannot express: a person is never
-readable unheld, and complete-plus-released never lands half-visible.
-"""
+"""Inspect even rows hidden by port reads to prove an empty or owned target. Publish each person
+with its hold and complete the journal with release in separate atomic transactions so neither
+boundary is half-visible."""
 
 from __future__ import annotations
 
@@ -40,11 +34,8 @@ class AdmissionFacts:
 
 
 class AdmissionProbe(Protocol):
-    """The concrete installation-target seam — the empty-or-owned proof no
-    port read can give, plus the two durable publication boundaries no
-    port write can express: each imported person committed WITH this
-    import's hold, and the COMPLETE journal outcome committed WITH the
-    release of all and only this import's holds."""
+    """Prove target ownership beyond port visibility. Commit people with holds and completion with
+    release of only this import's holds."""
 
     async def facts(self) -> AdmissionFacts:
         """The target's full managed row projection."""
@@ -53,18 +44,11 @@ class AdmissionProbe(Protocol):
         self, *, person: ManagedPerson, accounts: tuple[ManagedAccount, ...],
         operation_id: str,
     ) -> Outcome:
-        """Publish `person`, its `accounts` and this import's identity hold
-        in ONE durable transaction — the person is held from its first
-        externally readable commit, and a failure before that commit
-        leaves no part of it behind (a listed person may hold no account
-        yet; `accounts` may be empty)."""
+        """Commit the person, possibly empty accounts and hold together so no partial or unprotected
+        person becomes visible."""
 
     async def complete_import(
         self, record: OperationRecord, *, person_ids: tuple[str, ...]
     ) -> Outcome:
-        """Commit `record` (the COMPLETE journal) and release all and only
-        this import's holds in ONE durable transaction — an observer sees
-        complete-plus-unheld together or keeps incomplete-plus-held. A
-        journal the update cannot land is refused, never reported
-        complete; a commit whose answer is lost stays honestly uncertain
-        until a retry reads the recorded outcome."""
+        """Commit completion with release of exactly this import's holds. Refuse a rejected journal
+        update. A lost commit reply stays uncertain until retry reads the outcome."""

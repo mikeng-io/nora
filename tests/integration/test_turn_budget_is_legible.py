@@ -1,29 +1,8 @@
-"""R-23: a turn that ran out of budget is never reported as a turn that
-chose not to speak.
+"""A turn that ran out of budget is never reported as one that chose not to speak.
 
-This is the end-to-end half of the rule. The unit halves are
-`tests/unit/test_engagement_deliver.py` (the relabelling itself) and
-`tests/unit/test_engagement_invoke.py` (the `stop_reason` counter); this file
-asserts the thing an operator actually reads — that the two turns produce
-DIFFERENT metrics — through the real pipeline, the real guards and the real
-`deliver.check_outcome`.
-
-What is pinned: Strands ends a turn that hits one of R-8's caps by yielding an
-`EventLoopStopEvent` with `stop_reason="limit_total_tokens"` and RETURNING. No
-exception, no log line, no warning anywhere in the SDK. Unless `stop_reason` is
-read, such a turn looks byte-identical to the model simply declining to call
-`send_reply` (`ok=True`, ⚠️, `nora_silent_failures_total{reason="no_send_call"}`),
-so the most likely cause of a silent turn would be indistinguishable from the
-most benign one.
-
-Note what the budget-tripping script below does NOT do: it does not tell the
-double which `stop_reason` to return. It spends tokens, and `FakeAgentRunner`
-checks that spend against the `limits` dict the pipeline really passed, in
-Strands' own priority order (`nora.testing.scripted_agent.limit_stop_reason`).
-Raise `[llm.limits] total_tokens` past `_OVER_BUDGET` and this scenario stops
-tripping on its own, which is the property that makes it a measurement rather
-than a mock.
-"""
+Strands ends a capped turn by yielding that limit's own stop reason (`limit_total_tokens`,
+`limit_turns`) and RETURNING, so unless read it looks like declining `message_send`. The fake
+checks scripted spend against the real limits in Strands' priority order."""
 
 from nora.engagement.pipeline import _EXHAUSTED_FALLBACK
 from nora.testing import ScriptedTurn, group_event
@@ -41,19 +20,12 @@ _PER_CYCLE = 1_024_000 // 20
 
 
 def _spent_the_budget_without_replying():
-    """A cycle that burns the whole token budget on tool calls and never
-    reaches `send_reply`.
-
-    It has to CALL something: Strands checks the caps at the top of a cycle,
-    and the loop only reaches another cycle when the previous one ended in
-    `tool_use`, so a one-shot answer can never trip a limit. That is also the
-    real shape of this failure — the turn ran out of budget while working, not
-    while sitting still. The second turn is never reached, which is the SDK's
-    behaviour too.
-    """
+    """A cycle that burns the whole token budget on tools and never reaches `message_send`."""
+    # It has to CALL something: caps are checked at the top of a cycle and another cycle needs a
+    # `tool_use`, so a one-shot answer never trips a limit.
     return [
-        ScriptedTurn(tool_calls=[("now", {})], total_tokens=_OVER_BUDGET),
-        ScriptedTurn(tool_calls=[("send_reply", {"text": "never reached"})],
+        ScriptedTurn(tool_calls=[("clock_read", {})], total_tokens=_OVER_BUDGET),
+        ScriptedTurn(tool_calls=[("message_send", {"text": "never reached"})],
                      final_text="never reached"),
     ]
 
@@ -118,7 +90,7 @@ async def test_a_reply_delivered_before_the_cap_is_still_a_success(harness_facto
     the group got its answer. That is not a silent failure of any kind, and
     relabelling must not turn a delivered reply into one."""
     h = await harness_factory(script=[
-        ScriptedTurn(tool_calls=[("send_reply", {"text": "here you go"})],
+        ScriptedTurn(tool_calls=[("message_send", {"text": "here you go"})],
                      final_text="here you go", total_tokens=_OVER_BUDGET),
     ])
     await h.handler.on_event(group_event(body="nora.000 ?"))
@@ -148,7 +120,7 @@ async def test_the_cap_that_binds_is_the_one_that_gets_the_blame(harness_factory
     here instead of quietly inert.
     """
     h = await harness_factory(script=[
-        ScriptedTurn(tool_calls=[("now", {})], total_tokens=_PER_CYCLE) for _ in range(20)
+        ScriptedTurn(tool_calls=[("clock_read", {})], total_tokens=_PER_CYCLE) for _ in range(20)
     ])
     await h.handler.on_event(group_event(body="nora.000 ?"))
     await h.drain()
@@ -176,10 +148,10 @@ def _spent_the_budget_but_drafted_an_answer():
     """
     return [
         ScriptedTurn(
-            tool_calls=[("now", {})], total_tokens=_OVER_BUDGET,
+            tool_calls=[("clock_read", {})], total_tokens=_OVER_BUDGET,
             final_text="Monza, lap 31 of 53. Verstappen leads.",
         ),
-        ScriptedTurn(tool_calls=[("send_reply", {"text": "never reached"})],
+        ScriptedTurn(tool_calls=[("message_send", {"text": "never reached"})],
                      final_text="never reached"),
     ]
 

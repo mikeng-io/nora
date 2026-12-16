@@ -55,9 +55,9 @@ async def registry(request, aiohttp_server):
                 return web.json_response(ident)
             return web.json_response({"error": "absent"}, status=404)
         if request.method == "PATCH":
-            identity_id = request.path.rsplit("/", 1)[-1]
+            kratos_identity_id = request.path.rsplit("/", 1)[-1]
             for ident in identities.values():
-                if ident["id"] == identity_id:
+                if ident["id"] == kratos_identity_id:
                     patch = await request.json()
                     for entry in patch:
                         if entry["path"] == "/state":
@@ -81,11 +81,11 @@ async def registry(request, aiohttp_server):
 
 async def test_identity_traits_reads_back_what_registration_recorded(registry):
     reg, _ = registry
-    outcome, identity_id = await reg.ensure_identity(
+    outcome, kratos_identity_id = await reg.ensure_identity(
         external_id="generated-person",
         traits={"display_name": "Generated", "social": True},
     )
-    assert outcome.status is OutcomeStatus.COMPLETE and identity_id
+    assert outcome.status is OutcomeStatus.COMPLETE and kratos_identity_id
     outcome, traits = await reg.identity_traits(external_id="generated-person")
     assert outcome.status is OutcomeStatus.COMPLETE
     assert traits == {"display_name": "Generated", "social": True}
@@ -176,11 +176,11 @@ async def test_an_ensure_identity_retry_keeps_the_recorded_traits(registry):
         traits={"display_name": "Generated", "social": True},
     )
     assert outcome.status is OutcomeStatus.COMPLETE
-    outcome, identity_id = await reg.ensure_identity(
+    outcome, kratos_identity_id = await reg.ensure_identity(
         external_id="generated-person",
         traits={"display_name": "Changed", "social": False},
     )
-    assert outcome.status is OutcomeStatus.COMPLETE and identity_id
+    assert outcome.status is OutcomeStatus.COMPLETE and kratos_identity_id
     outcome, traits = await reg.identity_traits(external_id="generated-person")
     assert outcome.status is OutcomeStatus.COMPLETE
     assert traits == {"display_name": "Generated", "social": True}

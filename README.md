@@ -36,8 +36,8 @@ experimental and self-hosted: the runtime and every store run on your own
 hardware, and model inference and connected services can be external.
 
 <p align="center">
-  <a href="ARCHITECTURE.md">Architecture</a> ·
-  <a href="GLOSSARY.md">Glossary</a> ·
+  <a href="docs/design/cognition/README.md">Architecture</a> ·
+  <a href="docs/glossary.md">Glossary</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="deploy/README.md">Deployment</a> ·
   <a href="SECURITY.md">Security</a>
@@ -88,11 +88,11 @@ flowchart TD
 |---|---|
 | **Interfaces** | Adapters for Signal, Discord, WhatsApp, Instagram and voice turn each platform's events into one normalized shape. |
 | **Ingestion** | Records permitted events, resolves who is speaking, handles media and raises stimuli. Nothing speaks from here. |
-| **Persistent state** | PostgreSQL holds the record and what is derived from it, media has its own custody store, and a memory service supplies interpreted memory while the unified-memory migration completes. State is scoped to people, rooms and social units. |
+| **Persistent state** | PostgreSQL holds the record and the [Cognitive Graph](docs/design/cognition/README.md) derived from it, and media has its own custody store. State is scoped to people, rooms and social units. |
 | **Speaking turns** | A fresh agent per turn, built on the Strands Agents SDK from doctrine, transcript and scoped state. It reads and acts through tools, and speaks only through explicit, governed delivery. |
 | **Cognition** | Background work that reads recorded stimuli, maintains notes, events and reminders, and can schedule its own next look. Slower passes revise her accounts of people and rooms and the lessons she has learned from how her actions landed. |
 | **Policy and doctrine** | Room admission, grants and disclosure are deployment policy. Whether she may speak unasked in a room is its own grant, apart from what she may see. |
-| **Workspace** | A persistent, room-scoped computer workspace and a bounded browser runner let her investigate and carry work from one turn to the next. |
+| **Workspace** | A persistent computer workspace and a bounded browser runner let her investigate and carry work from one turn to the next. A group's workspace is shared across its social unit; a private chat has its own. |
 | **Operations** | Docker Compose deployment, releases published to a `deployments` branch that Komodo applies, and health, metrics and tracing. |
 
 Four ideas run through all of it:
@@ -100,7 +100,7 @@ Four ideas run through all of it:
 - **Sessionless.** There is no chat session to resume. Each turn assembles its
   context from persistent state, speaks and ends. Cognition, browser and computer
   work keep bounded sessions of their own, so this does not mean a continuously
-  running model. See the [glossary](GLOSSARY.md#nora-as-a-social-agent).
+  running model. See the [glossary](docs/glossary.md).
 - **Silence is an outcome.** When an occasion arrives she reads the situation
   again, and the right answer may be that nothing needs saying.
 - **The unit is the boundary.** Continuity does not grant shared access: people
@@ -108,9 +108,10 @@ Four ideas run through all of it:
 - **Learning changes context, not weights.** Lessons and accounts of people are
   revised from evidence. Doctrine is never rewritten by her.
 
-The [architecture map](ARCHITECTURE.md) is the full runtime and code map. The
-memory tiers are specified in the [tier model](design/cognition-loop/data.md)
-and the [prior-art note](design/cognition-loop/README.md) records what she
+The [cognition design](docs/design/cognition/README.md) is the architecture anchor and the
+[code map](docs/engineering/code-map.md) says where each area lives. The
+memory tiers are specified in the [tier model](docs/design/cognition/loop.md)
+and the [prior-art note](docs/design/cognition/loop.md) records what she
 adopts and refuses from existing memory systems.
 
 ## A continuing presence
@@ -132,20 +133,20 @@ platform accounts and persistent storage.
 
 ## Start here
 
-- [Glossary](GLOSSARY.md): the words that mean something specific here.
-- [Architecture](ARCHITECTURE.md): runtime boundaries, data and deployment.
-- [Decisions](docs/adr/README.md) and [design index](design/09-decision-index.md):
+- [Glossary](docs/glossary.md): the words that mean something specific here.
+- [Architecture](docs/design/cognition/README.md): how Nora holds and works what she knows; the [code map](docs/engineering/code-map.md) places the code.
+- [Decisions](docs/adr/README.md) and [design index](docs/design/decisions.md):
   rationale, trade-offs and design work, including proposals not yet implemented.
 - [Contributing](CONTRIBUTING.md): development checks and pull requests.
-- [Deployment](deploy/README.md) and the [operator runbook](docs/runbook.md).
+- [Deployment](deploy/README.md) and the [operator runbook](docs/operations/runbook.md).
 - [Agent instructions](AGENTS.md): procedures for coding agents.
 
 ## Quickstart
 
 Follow the [deployment guide](deploy/README.md) for the Compose setup. You need
 Docker with Docker Compose on a Linux host, PostgreSQL supplied by Compose,
-at least one provisioned messaging platform account, an OpenAI-compatible model
-endpoint and a memory backend. Configure the example files for your own services
+at least one provisioned messaging platform account and an OpenAI-compatible model
+endpoint. Configure the example files for your own services
 and explicitly allow the intended rooms before starting Nora.
 
 ## Development
@@ -159,16 +160,10 @@ make lint typecheck imports
 uv run pytest -q tests/test_docs.py tests/test_architecture_doc.py
 ```
 
-`make test` is incremental; `make test-fast` and `make test-affected` are aliases.
-They compare staged, unstaged and untracked changes against HEAD, or the last
-commit (HEAD~1) when clean. Only exact generated untracked LFS post-hooks are
-ignored. `BASE=<ref>` overrides auto selection. Unmapped/shared-helper changes
-and selector errors run the full suite; the command reports its base and scope.
-`make test-all` explicitly runs the full serial suite. For a named file/function,
-use `uv run python -m scripts.pytest_gate <file-or-node>`.
-
-`make gate` runs static checks and the tests affected by the branch against
-`origin/master`; unknown changes run the full suite. Database and object-store
+`make test` runs the tests affected by your change, `make gate` the branch's
+gate against `origin/master`, and `uv run python -m scripts.pytest_gate
+<file-or-node>` one file or test. The [test guide](tests/README.md) owns how
+changes are selected, when a gate is reused, and when the full suite runs. Database and object-store
 tests need Docker. Live model evaluations are separate and need operator-owned
 services and credentials; ordinary contributors do not need production access.
 See [Contributing](CONTRIBUTING.md) for the full workflow, branch and pull
@@ -182,19 +177,21 @@ credential and doctrine guards remain enabled. Set it to `true` and restart
 to restore those retained filters. Admission, unit scope and location consent
 remain required. See [the decision](docs/adr/0030-content-filters-are-disabled-by-default-and-reversible.md).
 
-The tracked examples describe three separate inputs:
+The tracked examples describe four separate inputs:
 
 | Example | Purpose |
 |---|---|
 | [config.example.toml](config.example.toml) | Services, models and optional capabilities |
 | [identity.example.toml](identity.example.toml) | Platform accounts mapped to people |
 | [policy.example.toml](policy.example.toml) | Allowed rooms, social units and grants |
+| [secret.example.toml](secret.example.toml) | Credential values, private to the host |
 
 Real `config.toml`, `identity.toml`, `policy.toml`, `secret.toml` and `.env` stay outside version
-control. Secrets such as `OMNIROUTE_API_KEY` are environment values, never
-values to paste into documentation. Example files are starting points, not a
-ready-to-run production deployment: platform accounts, memory and model
-services must be provisioned and policy must explicitly allow the intended rooms.
+control. Credential values such as `OMNIROUTE_API_KEY` live in `secret.toml`
+or a process environment variable, never in documentation; the
+[configuration guide](docs/operations/configuration.md) owns their precedence.
+Example files are starting points, not a ready-to-run production deployment:
+platform accounts and model services must be provisioned and policy must explicitly allow the intended rooms.
 
 Nora's character is in `nora/doctrine/`, including `rooms/voice.md`. A deployment
 that bind-mounts `nora/doctrine` can hot-reload it with `doctrine.reload = "mtime"`:
@@ -210,12 +207,14 @@ networks; `build.network: host` is a build-time DNS workaround, not its runtime
 network mode. Configure administration and network access for your own environment.
 
 Releases are cut from Conventional Commit subjects, and a release is separate from
-a deployment. Publishing a release builds the images and commits the selected bundle to
-the `deployments` branch; where a [Komodo](deploy/komodo/README.md) Stack is
+a deployment. Where image publication is enabled (`RELEASE_IMAGES_ENABLED`, see
+[GitHub maintenance](docs/operations/github.md#deployment-documentation)), publishing
+a release builds the images and commits the selected bundle to the `deployments`
+branch; where a [Komodo](deploy/komodo/README.md) Stack is
 installed, it polls that branch and deploys the bundle, then writes a receipt. The
 image records the source revision and its generated version manifest. The
 [deployment guide](deploy/README.md) describes the procedure, and the
-[runbook](docs/runbook.md) carries health checks and rollback constraints,
+[runbook](docs/operations/runbook.md) carries health checks and rollback constraints,
 including database migrations. Do not use old phase tags as rollback targets.
 
 Nora reads the release history shipped in her image with `version_list()` and
@@ -236,11 +235,11 @@ identifiers and location data out of issues, logs and screenshots. See
 [Contributing](CONTRIBUTING.md) for development checks and [Security](SECURITY.md)
 for vulnerability reports. Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 Maintenance is on a best-effort basis. Repository security, release automation
-and merge rules are documented in [GitHub maintenance](docs/maintainers/github.md).
+and merge rules are documented in [GitHub maintenance](docs/operations/github.md).
 
 ## License
 
 Code: [MIT](LICENSE). Her art listed in `LICENSE` is all rights reserved, for
 building and running Nora only. Third-party components keep their licenses.
 
-Credential-source migration and named model endpoints: [configuration](docs/configuration.md).
+Credential-source migration and named model endpoints: [configuration](docs/operations/configuration.md).

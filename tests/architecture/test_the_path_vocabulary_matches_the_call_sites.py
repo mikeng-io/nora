@@ -1,31 +1,4 @@
-"""Every `audience` a `deliver.build` call site can pass is a DECLARED one.
-
-`audience` labels `nora_silent_failures_total`, `nora_llm_latency_seconds` and
-`nora_llm_stop_reason_total`, and it is also `reasoning_strip_log.path` — the column
-an operator groups by to ask which loop is losing its reasoning.
-
-**This gate exists because a hand-written vocabulary drifts from the call
-sites.** `nora/app/fire.py` sends `heartbeat` — every reminder and gathering
-turn, which is tool-using and multi-turn — and `proactive`, besides
-«tag / participation / dreamer:<adaptor>». Anyone filtering
-`WHERE path IN ('tag','participation')` off documentation that omits them drops
-the reminder path in silence. The sibling label `outcome` is derived from a
-`Literal` precisely so it cannot drift; `path` is declared in
-`nora.domain.audience` and checked here.
-
-**Derived from the CALL SITES, not from a list.** The check walks every
-`deliver.build(...)` under `nora/` — there is no registry of callers here, so a
-third one is covered the moment it lands — resolves each `audience=` expression
-against the module it lives in, and requires the result to be a value declared
-in `nora.domain.audience`. A new audience is then a two-line change (declare it,
-pass it) and an undeclared one is a red test rather than a silent label.
-
-**What this CANNOT see, stated rather than left to be found.** An `audience`
-computed from something that is not a constant — a config read, a dict lookup,
-a function call — resolves to nothing and is reported as unresolvable rather
-than as clean. That is the R-27 posture the rest of these gates keep: unchecked
-is never the same as passing.
-"""
+"""Every delivery audience must match the vocabulary used by failure and reasoning metrics."""
 
 from __future__ import annotations
 
@@ -154,18 +127,12 @@ def test_every_audience_a_call_site_can_pass_is_declared() -> None:
         f"the help text and runbook are generated from the declaration — so an "
         f"undeclared one is a label no document mentions. Declare it (and say "
         f"whether it is a SPEAKING audience, which can produce a row, or a "
-        f"SHADOW one, which cannot) rather than widening this test."
+        f"NOTICE one, which cannot) rather than widening this test."
     )
 
 
 def test_every_declared_speaking_audience_is_actually_reachable() -> None:
-    """The other direction, and the one that would rot quietly.
-
-    A declared audience nothing can pass is a value in the help text, the
-    runbook and the ADR that will never appear in the table — documentation
-    promising a row that cannot exist. The shadow audiences are excluded
-    because they are declared precisely as the ones that never produce one.
-    """
+    """Each declared audience must be reachable from a delivery call."""
     values, _ = _audiences()
     unreachable = sorted(set(audience_names.SPEAKING_AUDIENCES) - values)
     assert not unreachable, (
@@ -198,15 +165,10 @@ def test_the_resolver_can_see_the_call_sites_it_is_checking() -> None:
 
 
 def test_the_declared_constants_and_the_literal_cannot_drift() -> None:
-    """`SPEAKING_AUDIENCES` is `get_args` off a `Literal`; the five names beside
-    it are what the call sites import. Nothing makes those agree except this.
-
-    A `Literal` narrowed without the constants (or the reverse) would leave the
-    help text describing one set while the code passed another — the failure
-    this module exists for, one layer in."""
+    """Exported constants must agree with the literal used by the delivery contract."""
     constants = {
         audience_names.TAG, audience_names.HEARTBEAT,
-        audience_names.PARTICIPATION, audience_names.PROACTIVE,
+        audience_names.PROACTIVE,
         audience_names.SUMMONS,
     }
     assert constants == set(audience_names.SPEAKING_AUDIENCES), (
@@ -214,5 +176,5 @@ def test_the_declared_constants_and_the_literal_cannot_drift() -> None:
         f"{sorted(constants ^ set(audience_names.SPEAKING_AUDIENCES))}"
     )
     assert not set(audience_names.SPEAKING_AUDIENCES) & set(
-        audience_names.SHADOW_AUDIENCES
-    ), "an audience is declared both speaking and shadow"
+        audience_names.NOTICE_AUDIENCES
+    ), "an audience is declared both speaking and notice"

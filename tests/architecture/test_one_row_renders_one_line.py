@@ -1,25 +1,5 @@
-"""Every renderer that puts a row on a LINE collapses that row to one line.
-
-`one_line` (`nora.domain.prompt`) is applied by each renderer that joins rows
-with `"\\n"` and renders each as `<something>: <body>`: the tag and fire prefill,
-the debrief fold, the note curator's evidence and own-sends, the note-candidate
-index, the proactive standing listing, the shadow mirror post. A row body that
-keeps a newline can forge a further line of the block, and `escape` does not
-help: it is blind to the line axis.
-
-The property asserted is that no renderer is FORGOTTEN, not what one renderer
-does with a particular row, so this is a STATIC read of the source. Each
-renderer's behaviour is pinned by its own unit test (`tests/test_prefill.py`,
-`tests/unit/test_relevance_gate.py`, `tests/unit/test_debrief_render.py`,
-`tests/unit/test_prompt_one_line.py`); this is the brake on the NEXT one. It
-has the same shape as `test_media_join_reaches_every_transcript.py`.
-
-The gate is inverted. The renderers are DISCOVERED from the source and the
-exemptions are the hand-written half, so a new renderer appears in the
-discovered set and has to be classified: collapsed, or exempted here with a
-sentence. Listing the renderers instead would catch a rename and miss one that
-was never listed at all.
-"""
+"""Discover row renderers and require each to collapse newlines in untrusted fields.
+Escaping markup alone cannot stop a forged second line."""
 
 from __future__ import annotations
 
@@ -28,10 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-#: The collapse, by any name it is called under. `nora.ingest.relevance_gate`
-#: imports it as `_one_line` because its call sites and its two tests read that
-#: name, and `nora.agent.prefill` does the same for `age`; a gate that only knew
-#: the public spelling would read that module as un-collapsed.
+#: Accept both spellings of the line collapse.
 _DIRECT_COLLAPSERS = {"one_line", "_one_line"}
 
 #: `render_rows` reaches the collapse for its caller, so a renderer that goes
@@ -75,17 +52,20 @@ _COLLAPSERS = _DIRECT_COLLAPSERS | {"render_rows"}
 #: somewhere upstream" without that constructor and that test is how this gate
 #: becomes a formality.
 _NOT_A_LINE = {
-    ("nora/domain/standing_revise.py", "check_ledger_op", "sections[name]"): (
-        "The validator serializes a whole Markdown body for storage; this is not a prompt row. "
-        "The ledger renderer parses its sections and joins the individual cited lines."
+    ("nora/app/compute_poller.py", "_one_occasion", "render_file_links(e.body)"): (
+        "One finished job's occasion body, whole, under its own `Job n:` heading: "
+        "prose that runs to paragraphs, not a row of a line-oriented block."
+    ),
+    ("nora/app/compute_poller.py", "_one_occasion", "parts"): (
+        "The joined job bodies, whole, inside one occasion body: collapsing them "
+        "would destroy the paragraph breaks that separate the jobs."
     ),
     (
-        "nora/agent/prefill.py", "build_tag_message",
+        "nora/agent/prefill.py", "_tag_block",
         'escape(render_file_links(ctx.message.body))',
     ): (
         "`<tag_message>`: the message she is answering, whole, between its own "
-        "tags. Same shape and same reason as `<replying_to>` above, which it "
-        "encloses."
+        "tags. The engagement floor renders the quoted parent separately."
     ),
     (
         "nora/domain/blocks.py", "render", "self.body",
@@ -96,11 +76,8 @@ _NOT_A_LINE = {
         "in `tests/unit/test_blocks.py`. `ContextBlock.body` is the JOINED "
         "result, so collapsing it here would destroy the line structure the "
         "collapse exists to protect — an N-row transcript would render as one "
-        "line. What makes the exemption safe is not that this is the only "
-        "place a block becomes text — it is not: `prefill.build_tag_message` "
-        "and `_replying_to_block` still build their tags by hand, which is "
-        "issue #239 — it is that every body reaching HERE was joined by a row "
-        "renderer in this same module."
+        "line. The row renderer owns each row's boundaries before the block "
+        "serializer receives the assembled body."
     ),
     (
         "nora/language/note_render.py", "open_note_parts", "escape(text)",
@@ -132,14 +109,7 @@ def _functions(tree: ast.AST):
 
 
 def _locals_of(fn: ast.AST) -> dict[str, list[ast.expr]]:
-    """`name -> every value assigned to it` inside one function.
-
-    **One level of aliasing is resolved, and it is not a nicety.** A renderer
-    that writes `body = _one_line(row.body or "")` and then interpolates
-    `{escape(body)}` is the shape `relevance_gate` has, and an interpolation-only
-    scan reads it as a module that never collapses anything. The same resolution
-    makes a future `body = escape(row.body)` red instead of unseen.
-    """
+    """Resolve locals so a collapse before interpolation counts."""
     out: dict[str, list[ast.expr]] = {}
     for node in ast.walk(fn):
         if isinstance(node, ast.Assign):

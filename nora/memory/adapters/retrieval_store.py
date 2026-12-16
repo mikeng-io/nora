@@ -1,0 +1,334 @@
+"""Audience retrieval operations composed on one graph-engine snapshot."""
+
+import asyncio
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from datetime import datetime
+from time import monotonic
+
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
+from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_diagnostics import statement_failure
+from nora.memory.adapters.query_engine_evidence import later_evidence
+from nora.memory.adapters.query_engine_load import load_selected
+from nora.memory.adapters.query_engine_matches import (
+    claim_seeds,
+    exact_matches,
+    exchange_rows,
+    ranked_matches,
+)
+from nora.memory.adapters.query_engine_ranges import settled_candidates
+from nora.memory.adapters.query_engine_rows import GraphReadError
+from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.domain.presentations import SETTLED_LIMIT
+from nora.memory.domain.query_engine import (
+    GraphReadBudget,
+    GraphReadResult,
+    GraphReadTime,
+    GraphRow,
+    SeedWindow,
+)
+from nora.memory.domain.retrieval import (
+    RETRIEVAL_TIMEOUT_SECONDS,
+    Candidates,
+    FreshCandidates,
+    ReadingRoom,
+    RetrievalAnchors,
+    RetrievalBounds,
+    RetrievalUnavailableError,
+    RetrievedRow,
+    ScopedGraph,
+    SearchMatches,
+)
+
+_INACTIVE = frozenset({"retired", "ended", "superseded", "merged", "tombstoned"})
+
+
+class SqlRetrieval:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        access: IdentityAccess,
+        lineage: LineagePolicy,
+        embedding_model: str | None,
+    ) -> None:
+        self._engine = SqlGraphQueryEngine(engine, access, lineage)
+        self._model = embedding_model
+
+    @asynccontextmanager
+    async def open_retrieval(
+        self,
+        room: ReadingRoom,
+        concerns: frozenset[str],
+        as_of: datetime | None,
+        bounds: RetrievalBounds,
+        now: datetime,
+    ) -> AsyncIterator[ScopedGraph]:
+        time = GraphReadTime(
+            bounds.ceiling or now, bounds.ceiling, as_of if bounds.ceiling is None else None,
+            SeedWindow(bounds.since, bounds.until),
+        )
+        frontier = max(2 * bounds.rows, 32)
+        budget = GraphReadBudget(
+            anchors=frontier,
+            candidates=max(128, frontier),
+            revision_hops=8,
+            edges=2 * frontier * (bounds.fan_out + 1),
+            rows=frontier,
+            seconds=RETRIEVAL_TIMEOUT_SECONDS,
+        )
+        async with self._engine.open_audience(
+            room, concerns, time, budget, consume_request_snapshot=True,
+        ) as read:
+            yield _EngineRetrieval(read, bounds, self._model)
+
+
+class _EngineRetrieval:
+    def __init__(self, read: SqlGraphRead, bounds: RetrievalBounds, model: str | None) -> None:
+        self._read = read
+        read.reuse_retrieval_work()
+        self._bounds = bounds
+        self._model = model
+        self._claim_keys: set[str] = set()
+        self._identity_seeds: set[str] = set()
+        self._context_read = False
+
+    async def search_matches(
+        self, request: RetrievalAnchors, embedding: list[float] | None,
+    ) -> SearchMatches:
+        limit = self._bounds.rows
+        exact: tuple[GraphRow, ...] = ()
+        count = None
+        complete = True
+        unavailable = False
+        filtered = not request.query and (request.kind is not None or bool(request.sender_ids))
+        started = monotonic()
+        try:
+            if request.exact_terms or filtered:
+                exact, count, complete, unavailable = await exact_matches(
+                    self._read, request, limit + 1,
+                )
+            ranked: tuple[GraphRow, ...] = ()
+            if request.query:
+                if complete:
+                    ranked = await ranked_matches(self._read, request, limit)
+                if complete and not ranked and embedding is not None and self._model is not None:
+                    ranked = await ranked_matches(
+                        self._read, request, limit, model=self._model, embedding=embedding,
+                    )
+        except GraphReadError as exc:
+            raise RetrievalUnavailableError("search_scan_unavailable") from exc
+        except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+            cause = statement_failure("search_scan", exc, started)
+            raise RetrievalUnavailableError(cause) from exc
+        primary = {row.graph_id: row for row in (*exact, *ranked)}
+        order = {"claim": 0, "entity": 1, "aggregate": 2, "intention": 3, "item": 4}
+        derived = sorted(
+            (row for row in primary.values() if row.kind != "item"),
+            key=lambda row: order[row.kind],
+        )
+        raw = [row for row in exact if row.kind == "item"]
+        if not derived:
+            raw = [row for row in primary.values() if row.kind == "item"]
+        exact_ids = {row.graph_id for row in exact}
+        # Reserve the exact rows before ranking optional suggestions into remaining slots.
+        optional = max(0, limit - len(exact))
+        prioritized = tuple(row for row in (*derived, *raw) if row.graph_id in exact_ids)
+        extra = tuple(row for row in (*derived, *raw) if row.graph_id not in exact_ids)[:optional]
+        picked = tuple(sorted((*prioritized, *extra), key=lambda row: order[row.kind]))[:limit]
+        self._claim_keys.update(row.graph_id for row in picked if row.kind == "claim")
+        returned_exact = len({row.graph_id for row in exact} & {row.graph_id for row in picked})
+        return SearchMatches(
+            tuple(row.graph_id for row in picked),
+            count if request.exact_terms else None,
+            complete and (count is None or returned_exact == count),
+            complete,
+            bool(raw) and not derived,
+            filtered and not request.exact_terms and (not complete or count != returned_exact),
+            unavailable_inputs=unavailable,
+        )
+
+    async def recent_settled(self) -> Candidates:
+        read = self._read
+        audience = read._audience
+        if audience is None:
+            return Candidates(cause="reading_room_unavailable")
+        scope = audience.scope
+        rooms = scope.search_rooms if scope.whole_unit else audience.aliases
+        origins = tuple(sorted(rooms or ()))
+        cap = read._budget.candidates
+        at = read._time.event_ceiling or read._time.system_at or read._time.clock
+        after = None
+        settled: list[str] = []
+        try:
+            async with asyncio.timeout_at(read._deadline):
+                while len(settled) < SETTLED_LIMIT:
+                    page = await settled_candidates(
+                        read._conn, read.unit, origins, at, cap, after=after,
+                    )
+                    keys = tuple(key for key, _ in page)
+                    admitted = read._structural_rows(await read._read_structure(keys))
+                    settled.extend(key for key in keys
+                                   if key in admitted and admitted[key].state == "ended")
+                    if len(page) < cap:
+                        break
+                    after = page[-1]
+        except (GraphReadError, sa.exc.SQLAlchemyError, TimeoutError):
+            return Candidates(cause="settled_read_unavailable")
+        return Candidates(tuple(settled[:SETTLED_LIMIT]))
+
+    async def claim_seeds(self, subjects: tuple[str, ...]) -> Candidates:
+        try:
+            self._context_read = True
+            return await claim_seeds(self._read, subjects, self._bounds.rows)
+        except (GraphReadError, sa.exc.SQLAlchemyError, TimeoutError) as exc:
+            raise RetrievalUnavailableError("claims_read_unavailable") from exc
+
+    def _inside(self, at: datetime | None) -> bool:
+        return at is not None and self._bounds.since <= at <= self._bounds.until
+
+    def _current(self, row: GraphRow) -> bool:
+        """A span overlaps the window: begun by its end, and lasting to its start."""
+        return (row.event_time is not None and row.event_time <= self._bounds.until
+                and row.valid_to is not None and row.valid_to >= self._bounds.since)
+
+    def _candidates(
+        self,
+        rows: tuple[GraphRow, ...],
+        limit: int,
+        cause: str | None = None, *, exact: bool = False,
+    ) -> Candidates:
+        accepted = tuple(row.graph_id for row in rows if self._inside(row.event_time) or (
+            exact and row.pointer is not None and row.state == "admitted"
+            and row.event_time is not None and row.event_time <= self._bounds.until
+        ) or (exact and row.source == "presence_derived_places" and self._current(row)))
+        self._claim_keys.update(row.graph_id for row in rows if row.kind == "claim")
+        return Candidates(accepted[:limit], len(accepted) != len(rows), cause)
+
+    async def resolve_exact_seeds(self, graph_ids: tuple[str, ...]) -> Candidates:
+        result = await self._read.resolve_rows(graph_ids)
+        self._identity_seeds.update(
+            row.graph_id for row in result.values
+            if row.pointer is not None and row.pointer[0] == "identity"
+        )
+        return self._candidates(result.values, self._bounds.rows + 1, _cause(result), exact=True)
+
+    async def lexical(self, query: str) -> Candidates:
+        return await self._ranked(await self._read.lexical(query))
+
+    async def vector(self, vector: list[float]) -> Candidates:
+        if self._model is None:
+            return Candidates()
+        return await self._ranked(await self._read.vector(vector, self._model))
+
+    async def _ranked(self, result: GraphReadResult[GraphRow]) -> Candidates:
+        cause = _cause(result)
+        rows = result.values
+        if self._context_read:
+            members = tuple(row.graph_id for row in rows if row.source == "messages")
+            try:
+                exchanges = await exchange_rows(self._read, members)
+            except (sa.exc.SQLAlchemyError, GraphReadError, TimeoutError) as exc:
+                raise RetrievalUnavailableError("exchange_lookup_unavailable") from exc
+            rows = tuple({
+                chosen.graph_id: chosen for row in rows
+                if (chosen := exchanges.get(row.graph_id, row))
+            }.values())
+        candidates = self._candidates(rows, self._bounds.rows + 1, cause)
+        return replace(candidates, outside_window=result.outside_seed_window != "none")
+
+    async def walk_frontier(
+        self,
+        frontier: tuple[str, ...],
+        seen: frozenset[str],
+    ) -> Mapping[str, Candidates]:
+        if not frontier:
+            return {}
+        links, rows = await self._read.edge_batch(frontier)
+        cause = _cause(links)
+        if not links.values:
+            return {anchor: Candidates(cause=cause) for anchor in frontier}
+        by_anchor: dict[str, set[str]] = {anchor: set() for anchor in frontier}
+        for candidate in links.values:
+            edge = candidate.edge
+            if edge is None:
+                continue
+            for start, other in ((edge.source, edge.target), (edge.target, edge.source)):
+                if (
+                    start not in by_anchor
+                    or start not in rows
+                    or other in seen
+                    or other not in rows
+                    or rows[other].state in _INACTIVE
+                ):
+                    continue
+                # Item index edges connect the subject lookup to evidence.
+                # Walking them backwards from every item multiplies the frontier.
+                if edge.type == "about" and rows[start].kind == "item" and rows[other].pointer:
+                    continue
+                if rows[start].pointer is None or (
+                    edge.target == start and edge.type == "about"
+                    and (rows[other].kind in ("claim", "intention")
+                         or (start in self._identity_seeds and rows[other].kind == "item"))
+                ):
+                    by_anchor[start].add(other)
+        return {
+            anchor: self._candidates(
+                tuple(
+                    sorted(
+                        (rows[key] for key in neighbours),
+                        key=lambda row: (
+                            row.kind not in ("claim", "entity", "aggregate"),
+                            -row.event_time.timestamp() if row.event_time else 0,
+                            row.graph_id,
+                        ),
+                    )
+                ),
+                self._bounds.fan_out + 1,
+                cause,
+            )
+            for anchor, neighbours in by_anchor.items()
+        }
+
+    async def fresh_items(self, distances: Mapping[str, int]) -> FreshCandidates:
+        reached = tuple(key for key in distances if key in self._claim_keys)
+        if not reached:
+            return FreshCandidates()
+        links: dict[str, tuple[str, datetime]] = {}
+        outside = False
+        until = self._read._time.event_ceiling or self._read._time.clock
+        later = await later_evidence(self._read, reached, until)
+        cause = _cause(later)
+        for root, item in later.values:
+            if item.graph_id in distances:
+                continue
+            if not self._inside(item.event_time):
+                outside = True
+                continue
+            old = links.get(item.graph_id)
+            if old is None or (distances[root], root) < (distances[old[0]], old[0]):
+                links[item.graph_id] = root, item.asserted_at or until
+        ordered = sorted(links, key=lambda key: (-links[key][1].timestamp(), key))
+        return FreshCandidates(tuple((key, links[key][0]) for key in ordered), outside, cause)
+
+    async def load(
+        self,
+        distances: Mapping[str, int],
+        already_shown: frozenset[str],
+    ) -> tuple[RetrievedRow, ...]:
+        return await load_selected(self._read, distances, already_shown)
+
+
+def _cause(result: GraphReadResult) -> str | None:
+    if result.status == "unavailable":
+        raise RetrievalUnavailableError(result.cause or "graph_read_unavailable")
+    if result.stop is not None:
+        stop = result.stop
+        return f"{stop.operation}_limit" if stop.operation == stop.bound else (
+            f"{stop.operation}_{stop.bound}")
+    return None

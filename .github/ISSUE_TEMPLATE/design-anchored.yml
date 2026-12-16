@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Title is still `<Area>: <the gap>`. Every heading below is declared in
-        `docs/maintainers/conventions.md` §Issues; the reasoning lives there.
+        `docs/engineering/conventions.md` §Issues; the reasoning lives there.
 
   - type: dropdown
     id: area
@@ -16,11 +16,10 @@ body:
       description: Which subsystem? Recorded in the body and mapped to existing area labels.
       options:
         - agent (tag turn / tools / agent loop)
-        - participation (ambient / proactive / decision log)
+        - proactive (due intentions / decision log)
         - notes (write / retire / merge)
         - doctrine (voice / conduct / silence / constraints / version pins)
         - cognition (adaptors / schedules / prompts)
-        - relevance-gate
         - discord (channels / voice / mentions / portal)
         - signal / whatsapp (platforms, signal-cli, bridges)
         - media (describe / image-gen / STT-TTS / custody)
@@ -41,8 +40,8 @@ body:
     id: design
     attributes:
       label: Design anchor
-      description: "`design/<bundle>/<subject>.md` «<heading>» — the section establishing the expected behavior."
-      placeholder: design/self-growth/character.md
+      description: "`docs/design/<bundle>/<subject>.md` «<heading>» — the section establishing the expected behavior."
+      placeholder: docs/design/cognition/learning.md
     validations:
       required: true
 

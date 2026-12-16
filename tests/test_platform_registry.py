@@ -1,7 +1,7 @@
 """`AdapterRegistry.from_config` — builds enabled adapters and resolves each
 one's own identity at startup. An identity failure degrades THAT platform
 alone; misconfiguration still refuses to start
-(design/platform-bridges/platform-liveness.md).
+(docs/design/platform/README.md).
 """
 
 from __future__ import annotations
@@ -399,7 +399,7 @@ async def test_a_CHECKPOINTED_instagram_does_NOT_fail_the_whole_registry(aiohttp
     assert registry.get("instagram").degraded is True
 
 
-# --- per-platform liveness (design/platform-bridges/platform-liveness.md) --
+# --- per-platform liveness (docs/design/platform/README.md) --
 
 
 class _Clock:
@@ -564,7 +564,7 @@ async def _inbound_rig(registry, database_url):
     async with engine.begin() as conn:
         for platform in ("telegram", "sibling"):  # telegram's row is older
             await conn.execute(sa.insert(BRIDGE_WORK).values(
-                kind="participation", ordinal=0, platform=platform,
+                kind="stimulus", ordinal=0, platform=platform,
                 account_key="a", conversation_id="g", payload={}))
     runner = WorkRunner(store=store, redis=None, ingest=None, engagement=None,
                         slots=None, db_locks=DbSpeakingLocks(store), adapters={},
@@ -588,7 +588,7 @@ async def test_a_new_platform_needs_only_a_table_entry(aiohttp_client, clean_pg_
     from nora.domain.models import ConversationTarget
     from nora.obs.health import LLMState, build_health_app
     from nora.platform.registry import PLATFORMS, Built, PlatformEntry
-    from nora.testing import FakeMemoryStore, FakePlatformAdapter, FakeRecordStore
+    from nora.testing import FakePlatformAdapter, FakeRecordStore
     from tests.fakes import SinkSender
 
     identity = PlatformIdentity(platform="telegram", primary="tg-nora")
@@ -623,7 +623,7 @@ async def test_a_new_platform_needs_only_a_table_entry(aiohttp_client, clean_pg_
     assert (gauge("live"), gauge("degraded"), gauge("disabled")) == (0.0, 1.0, 0.0)
     app = build_health_app(
         adapter=SinkSender(), adapters=registry.adapters, registry=registry,
-        store=FakeRecordStore(), honcho=FakeMemoryStore(), metrics=metrics,
+        store=FakeRecordStore(), metrics=metrics,
         doctrine_store=DoctrineStore(Path("nora/doctrine"), canary="C", metrics=metrics),
         started_at=0.0, llm_state=LLMState())
     client = await aiohttp_client(app)
@@ -649,7 +649,7 @@ async def test_a_new_platform_needs_only_a_table_entry(aiohttp_client, clean_pg_
     # Its stream reader makes no stream call, and the work runner claims the
     # live sibling's row first and never the OLDER degraded row (real SQL).
     redis, reader, runner, engine = await _inbound_rig(registry, clean_pg_url)
-    lane = frozenset({"participation"})
+    lane = frozenset({"stimulus"})
     for _ in range(5):
         await asyncio.sleep(0)
     assert fake.listen_calls == 0 and fake.sent == [] and redis.calls == []

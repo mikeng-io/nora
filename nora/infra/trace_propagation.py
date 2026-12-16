@@ -16,25 +16,14 @@ from .service_auth import service_auth_headers
 
 log = logging.getLogger("nora.infra.trace_propagation")
 
-#: W3C Trace Context, explicitly, not the global propagator. The bridge
-#: extracts W3C `traceparent`; that header IS the contract, so it is named here
-#: rather than inherited from whatever `OTEL_PROPAGATORS` or a later
-#: `set_global_textmap` call happens to install.
+#: Select W3C propagation explicitly because the bridge expects traceparent regardless of global
+#: settings.
 _W3C = TraceContextTextMapPropagator()
 
 
 def propagation_headers() -> dict[str, str]:
-    """W3C trace-context headers for the CURRENT span, to put on a call to one
-    of Nora's OWN services (instagram-bridge) so that service's spans join this
-    trace instead of starting a new one.
-
-    **Only for Nora's own services, never a third party.** A `traceparent`
-    sent to an external host hands it an identifier of this infrastructure;
-    the Instagram CDN fetch in `nora.platform.instagram.media` deliberately
-    does not use this.
-
-    Never raises: `{}` is the degraded answer, and an unpropagated call is
-    simply a separate trace.
+    """Send trace context only to Nora's own services because it identifies this infrastructure.
+    Return {} on failure so the call can start a separate trace.
     """
     carrier: dict[str, str] = {}
     try:

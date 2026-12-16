@@ -1,19 +1,7 @@
-"""Publish an approved bilateral account link — the central
-consolidation executor of `design/managed-identity-access/`.
-
-`observe` produces the authoritative snapshot a `PendingLink` records as
-its owners/revisions, so the approval binds REAL observed state.
-`commit` turns a fully-approved durable request into published ownership
-under the shared mutation gate:
-
-    revalidate -> journal -> holds -> begin_commit -> consolidate ->
-    retire the former Kratos identity + sessions -> normalize Keto ->
-    read-back -> release only this operation's holds -> COMMITTED.
-
-Every step is journaled; a crash leaves an `incomplete` operation with
-the holds standing, so access stays `unavailable` until `reconcile`
-re-runs the recorded steps and read-back proves all stores agree.
-"""
+"""Bind bilateral approval to observed ownership and revisions. Under the gate revalidate, journal,
+hold, begin commit, consolidate, retire the old identity and sessions, normalize Keto and verify.
+Release only owned holds before marking committed. Incomplete steps keep access unavailable until
+replay proves agreement."""
 
 from __future__ import annotations
 
@@ -115,16 +103,12 @@ class LinkPublicationService:
         self._registry = registry
         self._links = links
 
-    # -- the request-time observation ---------------------------------------
-
     async def observe(
         self, *, initiating: Identifier, receiving: Identifier,
         surviving_person: str,
     ) -> LinkObservation | CheckResult:
-        """The authoritative snapshot the request binds: both accounts'
-        CURRENT owners and the live identity/ownership/authority revisions.
-        The caller records the returned values in the `PendingLink` — the
-        approval then proves exactly this state."""
+        """Capture both current owners and live identity, ownership and authority revisions so
+        approval binds exactly the observed state."""
         try:
             return await self._observe(initiating, receiving, surviving_person)
         except Exception:
@@ -222,8 +206,6 @@ class LinkPublicationService:
             self._bindings, self._backend, self._topology,
             frozenset({person_id}))
         return result if isinstance(result, str) else None
-
-    # -- commit ---------------------------------------------------------------
 
     async def commit(self, request_id: str, *, now: datetime) -> Outcome:
         """Publish one fully-approved request — account-exact and effect-
@@ -437,8 +419,6 @@ class LinkPublicationService:
         outcome = await self._bindings.record_operation(record)
         return record if outcome.status is OutcomeStatus.COMPLETE else outcome
 
-    # -- the journaled steps --------------------------------------------------
-
     async def _run_steps(
         self, record: OperationRecord, link: PendingLink | None = None
     ) -> Outcome:
@@ -559,13 +539,9 @@ class LinkPublicationService:
                       "complete")
         return complete()
 
-    # -- reconciliation --------------------------------------------------------
-
     async def reconcile(self) -> tuple[OperationRecord, ...]:
-        """Restart recovery — resume every journaled publish/unlink the
-        journal still owes. Each kind re-runs ONLY its recorded steps;
-        other journals (`authentication-session`, authority ops) are not
-        this service's to touch."""
+        """Resume only recorded publish and unlink steps. Session and authority journals have
+        separate owners."""
         async with self._bindings.mutation():
             return await self._reconcile()
 

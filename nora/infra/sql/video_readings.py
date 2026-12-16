@@ -1,8 +1,5 @@
-"""`SqlVideoReadingStore` — the durable video reading cache (migration 0061).
-
-Satisfies `nora.domain.ports.VideoReadingStore`. Never raises: a read failure
-is a MISS and a write failure is swallowed, because the caller already holds a
-usable reading and losing the row costs one re-read on the next ask.
+"""Cache video readings without interrupting the current answer because a failed write costs
+only a future reread.
 """
 
 from __future__ import annotations

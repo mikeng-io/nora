@@ -21,6 +21,7 @@ import redis.asyncio as redis
 from aiohttp import web
 
 from nora.app.composition import Dependencies
+from nora.app.wake_poller import WakePoller
 from nora.domain.actions import ActionOwner
 from nora.domain.models import ConversationTarget
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint, BridgeUnavailableError
@@ -46,56 +47,13 @@ def _bridge_app(received: list[dict]) -> web.Application:
         state = "rejected" if body["request"]["text"] == "reject" else "confirmed"
         return web.json_response({"state": state, "platform_ref": f"generated-{len(received)}"})
 
-    async def groups(request: web.Request) -> web.Response:
-        return web.json_response([{"id": "g1", "members": []}])
-
     async def absent(request: web.Request) -> web.Response:
         return web.json_response({"error": "known_missing"}, status=404)
 
     app.router.add_get("/v1/self", identity)
     app.router.add_post("/v1/actions", action)
-    app.router.add_get("/v1/groups", groups)
     app.router.add_get("/known-absent", absent)
     return app
-
-
-@pytest.mark.parametrize("members,available", [
-    ([["generated-a", "generated-alias"], ["generated-b"]], True),
-    ([], True), (None, False), (["generated-a"], False), ([[]], False), ([[False]], False),
-    ("invalid-json", False), ("invalid-root", False),
-])
-async def test_bridge_roster_decodes_accounts_once_and_keeps_unknown_unavailable(
-    members, available,
-):
-    from nora.platform.bridge.client import BridgeRoster
-
-    application = web.Application()
-
-    async def groups(request):
-        if members == "invalid-json":
-            return web.Response(text="{", content_type="application/json")
-        if members == "invalid-root":
-            return web.json_response(None)
-        return web.json_response([{"id": "generated-room", "members": members}])
-
-    application.router.add_get("/v1/groups", groups)
-    async with IsolatedServices(database_url="sqlite:///generated", applications={
-        "platforms.signal.base_url": application,
-    }) as environment:
-        roster = BridgeRoster("signal", BridgeEndpoint(
-            environment.urls["platforms.signal.base_url"], "generated-token"))
-        known = await roster.roster(conversation_id="generated-room")
-        unknown = await roster.roster(conversation_id="generated-unlisted")
-        assert known.available is available
-        assert not unknown.available
-        if available:
-            assert known.members == tuple(frozenset(account) for account in members)
-            assert all(isinstance(account, frozenset) for account in known.members)
-            if members:
-                assert known.members[0] & frozenset({"generated-a"}) == {"generated-a"}
-        else:
-            assert known.members == ()
-        environment.check()
 
 
 @pytest.fixture
@@ -111,13 +69,18 @@ def spec(tmp_path, clean_pg_url, monkeypatch, evaluation_config) -> SubjectSpec:
 
 
 @pytest.mark.asyncio
-async def test_obtain_returns_the_production_graph(spec, clean_pg_url) -> None:
+@pytest.mark.parametrize("cognition", [False, True])
+async def test_obtain_returns_the_production_graph(spec, clean_pg_url, cognition) -> None:
     """Same type, same builder, same field count as `nora/__main__.py` gets."""
+    if cognition:
+        assert spec.policy is not None
+        spec = replace(
+            spec, policy=spec.policy + "home_room = true\n",
+        )
     requests: list[dict] = []
     daemon = FakeSignalDaemon()
     applications = {
         "platforms.signal.base_url": daemon.app(),
-        "honcho.base_url": _empty_honcho_app(),
         "llm.base_url": _model_app(requests),
         **{f"providers.{name}.base_url": _model_app(requests)
            for name in build_config(spec).providers},
@@ -128,9 +91,24 @@ async def test_obtain_returns_the_production_graph(spec, clean_pg_url) -> None:
         subject = await obtain(replace(spec, environment=environment))
     assert isinstance(subject.deps, Dependencies)
     fields = {f.name for f in dataclasses.fields(Dependencies)}
-    assert len(fields) == 85, "Dependency shape changed; reconcile the production subject."
-    assert {"access", "managed_services", "managed_session"} <= fields
+    added = {"graph_observe", "managed_link_delivery", "profile_screen", "wake_poller"}
+    retired = {
+        "dream_adaptors", "dream_schedule_clock", "dream_schedules", "language_scopes",
+        "language_store", "memory", "profile_cited", "unit_scopes", "wake_evaluator",
+        "wake_tick_seconds", "graph_batches", "cognition_runner", "cognition_shutdown",
+        "reminders", "events", "proactive_screen", "room_event_shown",
+        "participation_trigger", "relevance_gate",
+    }
+    assert added | {"access", "managed_services", "managed_session"} <= fields
+    assert retired.isdisjoint(fields), retired & fields
+    assert "proactive_poller" in fields
+    assert len(fields) == 70
+    assert isinstance(subject.deps.wake_poller, WakePoller)
+    assert subject.deps.wake_poller._review is not None
+    assert not requests
+    assert subject.deps.graph_observe is not None
     assert subject.deps.access is subject.deps.ingest._access
+    assert subject.deps.managed_link_delivery is None  # the generated subject uses file identity
 
 
 @pytest.mark.asyncio
@@ -198,6 +176,35 @@ async def test_database_alias_uses_only_addresses_resolved_before_isolation(monk
         with pytest.raises(PermissionError):
             socket.getaddrinfo("other.invalid", 5432)
         assert len(environment.denied) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("declare_authority", [True, False], ids=["declared", "absent"])
+async def test_trial_admits_only_declared_database_ports(declare_authority: bool) -> None:
+    with socket.socket() as trial, socket.socket() as authority, socket.socket() as unrelated:
+        for listener in (trial, authority, unrelated):
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+        trial_address = trial.getsockname()
+        authority_address = authority.getsockname()
+        authority_url = (
+            f"postgresql://127.0.0.1:{authority_address[1]}/authority"
+            if declare_authority else None
+        )
+        async with IsolatedServices(
+            database_url=f"postgresql://127.0.0.1:{trial_address[1]}/trial",
+            revocation_authority_url=authority_url,
+            applications={},
+        ):
+            with socket.socket() as trial_client, socket.socket() as authority_client:
+                trial_client.connect(trial_address)
+                if declare_authority:
+                    authority_client.connect(authority_address)
+                else:
+                    with pytest.raises(PermissionError, match="not isolated"):
+                        authority_client.connect(authority_address)
+            with socket.socket() as client, pytest.raises(PermissionError, match="not isolated"):
+                client.connect(unrelated.getsockname())
 
 
 @pytest.mark.asyncio
@@ -389,25 +396,6 @@ async def test_cancellation_closes_the_case_before_restoring_network_access():
     assert socket.socket.connect is original
 
 
-def _empty_honcho_app() -> web.Application:
-    app = web.Application()
-
-    async def create(request: web.Request) -> web.Response:
-        body = await request.json()
-        if not isinstance(body.get("id"), str):
-            return web.json_response({"cause": "id_required"}, status=422)
-        return web.json_response(body)
-
-    async def empty(request: web.Request) -> web.Response:
-        return web.json_response({"items": [], "total": 0})
-
-    app.router.add_post("/v3/workspaces", create)
-    app.router.add_post("/v3/workspaces/{workspace}/peers", create)
-    app.router.add_post("/v3/workspaces/{workspace}/scopes", create)
-    app.router.add_post("/v3/workspaces/{workspace}/scopes/{scope}/sessions/list", empty)
-    return app
-
-
 def _model_app(requests: list[dict]) -> web.Application:
     app = web.Application()
 
@@ -449,12 +437,11 @@ async def test_actual_production_composition_retains_fire_bridge_and_cognition(
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
     applications = {f"platforms.{platform}.base_url": _bridge_app([])
                     for platform in ("signal", "discord", "whatsapp", "instagram")}
-    applications["honcho.base_url"] = _empty_honcho_app()
     overrides = {f"platforms.{platform}.{key}": value
                  for platform in ("signal", "discord", "whatsapp", "instagram")
                  for key, value in (("enabled", True), ("mode", "bridge"))}
     overrides.update({f"{name}.enabled": True for name in (
-        "cognition", "heartbeat", "compute", "participation", "relevance_gate", "presence")})
+        "cognition", "heartbeat", "compute", "presence")})
     overrides["memory.index.embed"] = True
     now = datetime(2026, 1, 1, tzinfo=UTC)
     spec = SubjectSpec(database_url=clean_pg_url, workdir=tmp_path,
@@ -473,13 +460,13 @@ async def test_actual_production_composition_retains_fire_bridge_and_cognition(
         assert isinstance(subject.deps, Dependencies)
         assert subject.deps.fire_path is not None
         assert subject.deps.bridge_runtime is not None
-        assert subject.deps.cognition_runner is not None
+        assert subject.deps.wake_poller is not None
         assert subject.deps.memory_embed is not None
         assert set(subject.deps.registry.adapters) == {"signal", "discord", "whatsapp", "instagram"}
         assert all(getattr(subject.cfg.platforms, p).mode == "bridge"
                    for p in subject.deps.registry.adapters)
         assert all(getattr(subject.cfg, name).enabled for name in (
-            "heartbeat", "compute", "participation", "relevance_gate", "presence"))
+            "heartbeat", "compute", "presence"))
         assert assert_no_egress(subject)["isolated"]
         assert not environment.denied
         # The control uses production's composition root directly. Compare
@@ -493,13 +480,7 @@ async def test_actual_production_composition_retains_fire_bridge_and_cognition(
         assert type(control.deps.memory_embed) is type(subject.deps.memory_embed)
         assert control_cfg.store.database_url_env != subject.cfg.store.database_url_env
         assert subject.cfg.credentials[subject.cfg.store.database_url_env] == clean_pg_url
-        for graph in (control, subject):
-            result = await graph.deps.cognition_runner.probe(
-                unit=subject.unit, summary="Generated empty affair",
-                now_ms=int(now.timestamp() * 1000))
-            assert result.stop_reason == "end_turn"
-        assert len(requests) == 2
-        assert requests[0] == requests[1]
+        assert control.deps.wake_poller is not None
         assert not environment.denied
         await control.aclose()
         await subject.aclose()

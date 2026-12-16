@@ -10,7 +10,7 @@ the next, and a single tick cannot show any of them.
 The clock starts at the real time because a poller that has just started
 seeds its schedule from `social_poll.recorded_at`, the database's own clock.
 
-Database scoped to the MODULE and truncated between tests (docs/code-standards.md).
+Database scoped to the MODULE and truncated between tests (docs/engineering/code-standards.md).
 """
 
 from __future__ import annotations
@@ -70,6 +70,7 @@ from nora.testing import (
     FakeSocialSubjectIndex,
 )
 from nora.testing.stimuli import InMemorySourceHealthLog
+from tests.infra.rollup_fixtures import insert_rollup_row
 
 ADA, BEA = "10000001", "10000002"
 _CDN = "https://scontent.cdninstagram.com/v/t51"
@@ -130,9 +131,9 @@ class World:
         default_factory=lambda: FakeSocialSubjectIndex({"ada": ADA, "bea": BEA}),
     )
 
-    def poller(self, **settings: Any) -> SocialPoller:
+    def poller(self, *, health: Any = None, **settings: Any) -> SocialPoller:
         return SocialPoller(
-            source=self.source, store=self.store, health=self.health,
+            source=self.source, store=self.store, health=self.health if health is None else health,
             roster=functools.partial(instagram_roster, self.subjects),
             # The re-walk and the recount are off unless a test asks for
             # them: the back-fill's tests count the back-fill's own pages.
@@ -155,19 +156,19 @@ class World:
                 .where(p.c.person == person).order_by(p.c.recorded_at, p.c.id),
             )).all()
         return [tuple(r) for r in rows]  # type: ignore[misc]
-
     async def items(self) -> dict[str, str | None]:
         async with self.engine.connect() as conn:
             rows = (await conn.execute(
                 sa.select(SOCIAL_ITEM.c.item_id, SOCIAL_ITEM.c.media_ref),
             )).all()
         return {r.item_id: r.media_ref for r in rows}
-
     async def states(self) -> list[tuple[str, str]]:
         s = SOCIAL_ITEM_STATE
         async with self.engine.connect() as conn:
-            rows = (await conn.execute(sa.select(s.c.item_id, s.c.state).order_by(s.c.id))).all()
-        return [(r.item_id, r.state) for r in rows]
+            rows = (await conn.execute(
+                sa.select(s.c.item_id, s.c.source_state).order_by(s.c.id)
+            )).all()
+        return [(r.item_id, r.source_state) for r in rows]
 
     def transitions(self, scope: str = "") -> list[str]:
         return [
@@ -1256,7 +1257,7 @@ async def places(world: World) -> list[tuple[str, str | None]]:
     s = SOCIAL_ITEM_STATE
     async with world.engine.connect() as conn:
         rows = (await conn.execute(
-            sa.select(s.c.item_id, s.c.place).where(s.c.state == "place")
+            sa.select(s.c.item_id, s.c.place).where(s.c.source_state == "place")
             .order_by(s.c.recorded_at, s.c.id),
         )).all()
     return [(r.item_id, r.place) for r in rows]
@@ -1700,11 +1701,10 @@ async def test_activity_boost_reads_only_the_persons_current_unit_activity(world
             ).returning(ROLLUP_BUILD.c.id))).scalar_one()
             table = ROLLUP_OUTING if kind == "outing" else ROLLUP_COLOCATION
             extra = {} if kind == "outing" else {"radius_m": 50.0, "stay_count": 2}
-            await conn.execute(sa.insert(table).values(
-                build_id=build, unit="friends", lineage={}, valid_from_ms=ms-1000,
-                valid_to_ms=ms, as_of_ms=ms, persons=["ada"], lat=0.0, lng=0.0,
-                open=1, **extra,
-            ))
+            await insert_rollup_row(conn, table, build_id=build, unit="friends", build_lineage=[],
+                valid_from_ms=ms-1000, valid_to_ms=ms, as_of_ms=ms,
+                persons=["ada"], lat=0.0, lng=0.0, open=1, **extra,
+            )
     args = {"person": "ada", "units": ("friends",), "rooms": (("signal", "g1"),),
             "now": now, "timezone": "Asia/Hong_Kong"}
     assert await world.store.social_activity(**args)
@@ -1979,9 +1979,7 @@ async def test_a_post_published_during_custody_remains_fresh_news(world):
                 # a completion timestamp cannot stand in for a pre-fetch one.
                 await asyncio.sleep(1.05)
                 async with world.engine.connect() as conn:
-                    published = (await conn.execute(
-                        sa.select(sa.func.clock_timestamp())
-                    )).scalar_one()
+                    published = await conn.scalar(sa.select(sa.func.clock_timestamp()))
                 taken_at = _when(int(published.timestamp()))
                 assert taken_at is not None
                 fresh = dataclasses.replace(post(world, "during-custody"), taken_at=taken_at)
@@ -1992,8 +1990,7 @@ async def test_a_post_published_during_custody_remains_fresh_news(world):
                 await asyncio.sleep(1.05)
             return await original_media.fetch(ref=ref)
 
-    world.media = PublishDuringCustody()
-    world.media.blobs = original_media.blobs
+    world.media = PublishDuringCustody(blobs=original_media.blobs)
     await world.poller(backfill_max_items=5).tick()
     assert published is not None
     assert "during-custody" not in await world.items(), "the fetched page predates publication"
@@ -2008,7 +2005,10 @@ async def test_a_post_published_during_custody_remains_fresh_news(world):
     assert "during-custody" not in await world.items()
     world.clock.at(hours=6.1)
     await full.tick()
-    assert await world.store.polled_count(persons=["ada"], after_us=0) == 1
+    async with world.engine.connect() as conn:
+        origin = await conn.scalar(sa.select(SOCIAL_ITEM.c.origin).where(
+            SOCIAL_ITEM.c.item_id == "during-custody"))
+    assert origin == "poll"
 
 
 async def test_full_history_requires_a_grounded_first_page_boundary(world):

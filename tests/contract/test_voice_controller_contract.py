@@ -158,7 +158,7 @@ async def test_music_stop_keeps_the_connection(controller):
     generation = await _join(client)
     await client.play(generation, "https://cdn.example/a", guild_id=GUILD, request_id="r1")
 
-    state = await client.stop_music(generation, guild_id=GUILD, request_id="r2")
+    state = await client.music_cancel(generation, guild_id=GUILD, request_id="r2")
 
     assert state["voice"] == "connected"
     assert fake.voice == "connected"
@@ -170,7 +170,7 @@ async def test_music_stop_when_idle_is_a_noop_200(controller):
     _fake, client, _ = controller
     generation = await _join(client)
 
-    state = await client.stop_music(generation, guild_id=GUILD, request_id="r")
+    state = await client.music_cancel(generation, guild_id=GUILD, request_id="r")
 
     assert state["voice"] == "connected"
     assert state["player"]["status"] == "idle"
@@ -202,7 +202,7 @@ async def test_every_generation_scoped_verb_rejects_a_stale_generation(controlle
     with pytest.raises(GenerationConflict):
         await client.play(generation, "https://cdn.example/a", guild_id=GUILD, request_id="r")
     with pytest.raises(GenerationConflict):
-        await client.stop_music(generation, guild_id=GUILD, request_id="r")
+        await client.music_cancel(generation, guild_id=GUILD, request_id="r")
     with pytest.raises(GenerationConflict):
         await client.pause(generation, guild_id=GUILD, request_id="r")
     with pytest.raises(GenerationConflict):

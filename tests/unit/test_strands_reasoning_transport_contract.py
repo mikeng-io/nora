@@ -49,7 +49,7 @@ MULTI_TURN: list[dict] = [
         "role": "assistant",
         "content": [
             {REASONING_BLOCK_KEY: {"reasoningText": {"text": REASONING_TEXT}}},
-            {"toolUse": {"toolUseId": "t1", "name": "weather", "input": {}}},
+            {"toolUse": {"toolUseId": "t1", "name": "weather_read", "input": {}}},
         ],
     },
     {

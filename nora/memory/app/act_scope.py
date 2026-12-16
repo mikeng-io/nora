@@ -1,0 +1,282 @@
+"""Pass authority and ordinals for executors entered during that pass."""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from nora.memory.app.acts import ActEnvelope
+from nora.memory.domain.act_executors import EXECUTORS
+from nora.memory.domain.acts import Act, ActAuthority, ActIdentity
+from nora.memory.domain.admission import Refusal
+from nora.memory.domain.admission_ports import AdmissionResult, Stored, Unavailable
+from nora.memory.domain.admission_proposals import PassContext, Proposal
+
+
+class _WakeAdmission(Protocol):
+    async def admit(
+        self, proposals: Iterable[Proposal], context: PassContext, shown: Iterable[str],
+    ) -> AdmissionResult: ...
+
+    async def confirmed(self, context: PassContext, proposal: Proposal) -> bool: ...
+
+
+@dataclass(slots=True)
+class WakeWrites:
+    pending: set[str] = field(default_factory=set)
+    uncertain: dict[str, Unavailable] = field(default_factory=dict)
+    receipts: list[tuple[_WakeAdmission, PassContext, Proposal]] = field(default_factory=list)
+
+    async def submit(
+        self, admission: _WakeAdmission, context: PassContext, shown: set[str],
+        keys: list[str], proposals: list[Proposal],
+    ) -> tuple[Stored | Refusal | Unavailable, ...]:
+        # A lost acknowledgement must be read back, never retried with a new ID.
+        held = dict(self.uncertain)
+        fresh = [op for key, op in zip(keys, proposals, strict=True) if key not in held]
+        try:
+            admitted = await admission.admit(fresh, context, shown) if fresh else None
+        except Exception:
+            self.pending.update(keys)
+            raise
+        results = iter(admitted.outcomes if admitted is not None else ())
+        outcomes = tuple(held[key] if key in held else next(results) for key in keys)
+        for key, outcome in zip(keys, outcomes, strict=True):
+            if isinstance(outcome, Stored) or (isinstance(outcome, Unavailable)
+                                               and outcome.commit_uncertain):
+                self.pending.discard(key)
+        for key, proposal, outcome in zip(keys, proposals, outcomes, strict=True):
+            if not isinstance(outcome, Unavailable) or key in held:
+                continue
+            if outcome.commit_uncertain:
+                self.uncertain[key] = outcome
+                self.receipts.append((admission, context, proposal))
+            else:
+                self.pending.add(key)
+        return outcomes
+
+    async def confirmed(self) -> bool:
+        for admission, context, proposal in self.receipts:
+            if not await admission.confirmed(context, proposal):
+                return False
+        return not self.pending
+
+
+@dataclass(slots=True)
+class ActPass:
+    authority: ActAuthority
+    trigger_id: str
+    envelope: ActEnvelope | None = None
+    ordinals: Counter[str] = field(default_factory=Counter)
+    requests: dict[tuple[str, str], int] = field(default_factory=dict)
+    shown: set[str] = field(default_factory=set)
+    shown_exclusions: set[str] = field(default_factory=set)
+    handles: dict[str, str] = field(default_factory=dict)
+    created_intentions: set[str] = field(default_factory=set)
+    wake_writes: WakeWrites | None = None
+    internal: set[str] = field(default_factory=set)
+    running_tools: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+_active_pass: ContextVar[ActPass | None] = ContextVar("act_pass", default=None)
+
+
+#: What a reflection may do: work on her own computer and browser, seen by nobody.
+_PRIVATE_EFFECTS = frozenset({
+    "computer.dispatch", "computer.run", "computer.workspace", "computer.lifecycle",
+    "browser.connect", "browser.mutation", "browser.stop",
+})
+
+
+class ActRefused(RuntimeError):  # noqa: N818
+    """A declaration that cannot enter the act envelope."""
+
+
+def remember_internal(text: str) -> None:
+    active = _active_pass.get()
+    if active is not None and text:
+        active.internal.add(text)
+
+
+def internal_corpus() -> frozenset[str]:
+    active = _active_pass.get()
+    return frozenset(active.internal) if active is not None else frozenset()
+
+
+@contextmanager
+def act_event(
+    trigger_id: str, authority: ActAuthority, envelope: ActEnvelope | None = None,
+    *, shown: frozenset[str] = frozenset(), handles: Mapping[str, str] | None = None,
+) -> Iterator[ActPass]:
+    active = ActPass(authority, trigger_id, envelope, shown=set(shown), handles=dict(handles or {}))
+    if authority.pass_context and authority.pass_context.occasion in ("wake", "wake_history"):
+        active.wake_writes = WakeWrites()
+    token = _active_pass.set(active)
+    try:
+        yield active
+    finally:
+        _active_pass.reset(token)
+
+
+def act_pass(
+    authority: ActAuthority, envelope: ActEnvelope | None = None,
+    *, shown: frozenset[str] = frozenset(), handles: Mapping[str, str] | None = None,
+):
+    context = authority.pass_context
+    if context is None:
+        raise ValueError("pass authority requires its provenance")
+    return act_event(context.pass_id, authority, envelope, shown=shown, handles=handles)
+
+
+def pass_wake_writes() -> WakeWrites | None:
+    active = _active_pass.get()
+    return active.wake_writes if active is not None else None
+
+
+def pass_shown() -> set[str] | None:
+    """Return the graph IDs the active pass has seen."""
+    active = _active_pass.get()
+    return active.shown if active is not None else None
+
+
+def graph_handles(ids: set[str], *, reserve: bool = True) -> dict[str, str]:
+    """Allocate the shortest available prefixes and retain earlier handles."""
+    active = _active_pass.get()
+    handles = (active.handles if reserve else dict(active.handles)) if active is not None else {}
+    known = ids | (active.shown if active is not None else set())
+    used = set(handles.values())
+    for key in sorted(ids - handles.keys()):
+        handle = key
+        token = _handle_token(key)
+        if token != key or len(token) == 64 or token.isdigit():
+            handle = next((
+                prefix for size in range(1, len(token))
+                if (prefix := token[:size]) not in used and not prefix.isdigit()
+                and not any(
+                    other != key and _handle_token(other).startswith(prefix) for other in known
+                )
+            ), f"{token[:12]}-{len(handles)}")
+        handles[key] = handle
+        used.add(handle)
+    return {key: handles[key] for key in ids}
+
+
+def _handle_token(key: str) -> str:
+    suffix = key.rsplit(":", 1)[-1]
+    hashed = len(suffix) in (32, 64) and all(c in "0123456789abcdef" for c in suffix)
+    segments = key.split(":", 2)
+    pointer = len(segments) == 3 and segments[1] in ("identity", "room", "unit", "nora", "source")
+    return segments[2] if pointer else suffix if hashed else key
+
+
+def resolve_graph_handle(value: str, *, allow_prefix: bool = True) -> str:
+    active = _active_pass.get()
+    key = value.removeprefix("graph:")
+    if active is not None:
+        for graph_id, handle in active.handles.items():
+            if handle == key:
+                return graph_id
+        # A presentation can be assembled just before the act pass is entered.
+        if allow_prefix:
+            matches = [key_id for key_id in active.shown if _handle_token(key_id).startswith(key)]
+            if key and len(matches) == 1:
+                return matches[0]
+    return key
+
+
+def pass_created_intentions() -> set[str] | None:
+    """Return the intention IDs confirmed as written by the active pass."""
+    active = _active_pass.get()
+    return active.created_intentions if active is not None else None
+
+
+def seed_pass_shown(ids: Iterable[str], exclusions: Iterable[str] = ()) -> None:
+    active = _active_pass.get()
+    if active is not None:
+        active.shown.update(ids)
+        active.shown_exclusions.update(exclusions)
+
+
+def pass_exclusions(context: PassContext) -> tuple[str, ...]:
+    active = _active_pass.get()
+    held = active.authority.pass_context if active is not None else None
+    if (
+        active is None or held is None or held.pass_id != context.pass_id
+        or held.unit != context.unit or held.occasion != context.occasion
+        or context.occasion not in ("wake", "wake_history", "review")
+    ):
+        return ()
+    return tuple(sorted(active.shown_exclusions))
+
+
+def begin_pass_tool(tool_use: dict[str, Any]) -> None:
+    active = _active_pass.get()
+    if active is not None and active.envelope is not None:
+        active.running_tools[tool_use["toolUseId"]] = tool_use
+
+
+async def record_pass_tool(
+    tool_use: dict[str, Any], status: str, result: object,
+) -> None:
+    active = _active_pass.get()
+    if active is None or active.envelope is None:
+        return
+    active.running_tools.pop(tool_use.get("toolUseId", ""), None)
+    ordinal = active.ordinals["tool_call"]
+    active.ordinals["tool_call"] += 1
+    await active.envelope.record_tool(active.authority, ordinal, tool_use, status, result)
+
+
+async def record_interrupted_pass_tools() -> None:
+    active = _active_pass.get()
+    if active is not None:
+        for tool_use in tuple(active.running_tools.values()):
+            await record_pass_tool(tool_use, "cancelled", None)
+
+
+async def record_pass_expression(raw: object) -> None:
+    active = _active_pass.get()
+    if active is not None and active.envelope is not None:
+        await active.envelope.record_expression(active.authority, raw)
+
+
+async def record_pass_silence() -> None:
+    active = _active_pass.get()
+    if active is not None and active.envelope is not None:
+        await active.envelope.record_silence(active.authority)
+
+
+def active_act_authority() -> ActAuthority | None:
+    active = _active_pass.get()
+    return active.authority if active is not None else None
+
+
+def declare_act(
+    executor: str, destination: str, *,
+    event: str, authority: ActAuthority, ordinal: int = 0, key: str | None = None,
+    from_pass: bool = True, request_id: str | None = None, fulfils: bool = False,
+) -> Act:
+    spec = EXECUTORS[executor]
+    active = _active_pass.get() if from_pass else None
+    if active is not None:
+        authority = active.authority
+        context = authority.pass_context
+        if context is not None and context.occasion in {
+            "debrief", "wake", "wake_history", "review",
+        } and not (context.occasion == "wake" and executor in _PRIVATE_EFFECTS):
+            raise ActRefused("non_engagement_pass")
+        event = active.trigger_id
+        request = (executor, request_id) if request_id else None
+        if request is not None and request in active.requests:
+            ordinal = active.requests[request]
+        else:
+            ordinal = active.ordinals[executor]
+            active.ordinals[executor] += 1
+            if request is not None:
+                active.requests[request] = ordinal
+    return Act(ActIdentity(executor, event, ordinal), spec.kind, destination, authority,
+               spec.guarantee, key, fulfils)

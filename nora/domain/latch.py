@@ -1,20 +1,5 @@
-"""`DegradeLatch` — the liveness half of the `PlatformAdapter` contract
-(design/platform-bridges/platform-liveness.md «One contract for every platform»).
-
-Every adapter, real or fake, joins it. While latched, the adapter's own
-`send`, `react` and `health` are answered HERE, before the adapter's code runs:
-a refusal, a refusal, and a degraded health report — no upstream call, so no
-adapter can forget the guard and no hung transport can stall `/health`. Once
-promoted, each call reaches the adapter's own implementation unchanged.
-
-The wrapping is structural: `__init_subclass__` wraps whichever of the three a
-subclass defines, so a new platform's adapter gets it by inheriting this class.
-The latch state is ONE object (`LatchState`); a facade derived from an adapter
-(`BridgeAdapter.bind_owner`, a voice front) shares the root's object through
-`share_latch`, so it cannot send past it.
-
-Lives in `nora.domain` so `nora.platform` adapters and `nora.testing` fakes can
-both depend on it under the `layered architecture` import contract.
+"""Gate platform liveness locally so a hung upstream cannot stall health checks before
+promotion. Promoted calls reach the adapter.
 """
 
 from __future__ import annotations

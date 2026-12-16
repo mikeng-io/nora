@@ -1,15 +1,16 @@
 ---
 name: nora-runtime-skill
-description: Adds, changes or retires one of Nora's own runtime skills in nora/skills/ under ADR 0016, covering placement, the reach and cost tests from Langfuse, description and body limits, the enforcing tests, and automatic image deployment. Load when a task touches a SKILL.md under nora/skills or asks why her skill did not load. Not for the agents' skills in .agents/skills, or tools (nora-tool).
+description: Adds, changes or retires one of Nora's own runtime skills in nora/skills/ under ADR 0016, covering placement, the reach and cost tests from traces, description and body limits, the enforcing tests, and automatic image deployment. Load when a task touches a SKILL.md under nora/skills or asks why her skill did not load. Not for the agents' skills in .agents/skills, or tools (nora-tool).
 ---
 
 # Adding or changing one of Nora's runtime skills
 
 This is about the skills NORA loads at runtime (`nora/skills/<name>/SKILL.md`,
-read by `nora/skills/loader.py` and served through the `skills` tool), not the
-agent skills in `.agents/skills/`. The source of truth is
+served to the live agent by Strands `AgentSkills` through the `skills` tool), not
+the agent skills in `.agents/skills/`. `nora/skills/loader.py`'s `SkillStore` is
+the strict check in tests and the portal's listing (§5). The source of truth is
 `docs/adr/0016-skill-policy.md` (status: proposed; read it in full), which
-extends `design/12-prompt-tool-skill-boundaries.md` §1. Its §9 table says which
+extends `docs/design/agent/doctrine.md`. Its §9 table says which
 rule is a test and which is review. This skill is the order and the checks.
 
 ## 1. If a skill "does not load", read her input first
@@ -18,7 +19,9 @@ Before changing a description, the loader or the routing, open the failing turn'
 trace (`nora-readback`) and read what the model was given: is the skills block in
 the prompt, did she call `skills`, and what else in the prompt answers the same
 question. Do not hardwire loading (a skill loaded because its tool was, or because
-a message names it): that is deterministic routing, and R-29 forbids the second.
+a message names it): that replaces the description, which is what triggers
+loading (0016), with deterministic routing. R-29 is a separate boundary: a message
+can name a shipped skill but never introduce a skill source.
 (an image skill "not loading" was a stale memory card in her input,
 not routing.)
 
@@ -35,27 +38,28 @@ Decide in this order (0016 §1) and write the answer in the PR:
 
 ## 3. Measure before (never carry a number over)
 
-Read these from Langfuse for THIS decision, with the window and n (how to query
-it is `nora-readback`; 0016's Sources section names the endpoints it used). The
-numbers in 0016's own table are dated and are never an input:
+Read these from the active trace store for THIS decision, with the window and n
+(`nora-readback` picks the store and the query; 0016's Sources section names the
+endpoints it used). The numbers in 0016's own table are dated and are never an input:
 
 | symbol | what | read as |
 |---|---|---|
 | loads | `skills` tool observations for this skill | count in the window |
 | domain turns | tag turns that called this skill's tools | count, and how many of them loaded it |
 | k | mean model calls per tag turn | over a stated sample of traces |
-| r | fraction of tag turns that load the skill | loads / tag turns |
+| r | fraction of eligible tag turns that load the skill | distinct eligible tag turns loading it / eligible tag turns; never loads / turns, which counts a turn twice |
 | C | input tokens of one load call | from the load's model call |
 | B | body tokens (cl100k) | the command in step 5 |
 
-1. **Reach test.** The skill SHOULD load in the `tool_selection` rows labelled
-   should-load (`tools: [skills]`), and not in `not_tools: [skills]` rows. The
-   starting bar is 80% of the should-load rows; nothing is decided on fewer than
-   20 labelled turns. Check `evals/corpora/tool_selection.yaml` for such rows
-   (0016 §8 lists them as to do); if there are none,
-   add them, or state in the PR that reach is unmeasured. Adding cases and
-   running the corpus is `nora-eval`. The Langfuse domain count is a monitor,
-   not the verdict.
+1. **Reach test.** The skill SHOULD load in the should-load cases of the v1
+   corpus `evals/corpora/tool_selection_v1.yaml` (`check: tools` with
+   `any: [skills]` and `args_include: {skills: ['<name>']}`), and not in its
+   should-not-load cases (`args_exclude: {skills: ['<name>']}`). The planner reads
+   only `schema_version: 1` files. The starting bar is 80% of the should-load
+   cases; nothing is decided on fewer than 20 labelled turns. If there are fewer
+   eligible cases or no authorized results, add cases, and state in the PR that
+   reach is unmeasured. Adding cases and running the corpus is `nora-eval`. The
+   trace-store domain count is a monitor, not the verdict.
 2. **Cost test.** Doctrine is cheaper when B × k < r × C.
 3. **When reach fails,** fix the description first (it is what triggers loading)
    and re-measure. If it still fails, reach outranks cost: the rule that must
@@ -87,7 +91,7 @@ review now, not by a frontmatter key.
 4. **Body**: judgement only. It does not describe how a tool works (that is the
    tool's description) and does not restate doctrine (it may point to it). One
    rule per section, and the heading states the rule.
-5. **Body ceiling**: under 1,500 cl100k tokens, measured on the body with
+5. **Body ceiling**: at most 1,500 cl100k tokens (the test is inclusive), measured on the body with
    whitespace collapsed to single spaces before encoding (a raw count is not
    reflow-invariant; see `_body_tokens` in
    `tests/test_skill_content.py`). A skill above that gets its own number and
@@ -97,8 +101,7 @@ review now, not by a frontmatter key.
    judgement; English except quoted speech and at most one non-English trigger;
    no em or en dash.
 7. **Humanize, then audit.** Run the humanizer skill where the session has it.
-   A rewrite is then reviewed by someone told to find the rules it LOST (the
-   first rewrite under 0016 had lost three and softened three more).
+   Check the rewrite for lost or softened rules during final review.
 
 ## 5. Check it
 
@@ -113,13 +116,13 @@ uv run pytest -q tests/test_skill_content.py tests/test_skill_loader.py > "${TMP
 echo "RC=$RC"; grep -E 'passed|failed|error' "${TMPDIR:-/tmp}/skill-tests.log"
 ```
 
-PASS is `RC=0` and a passed count. Then `make gate` through `nora-land`.
+PASS is `RC=0` and a passed count. Follow the [workflow](../../../docs/engineering/orchestration.md) for CI.
 
 What is enforced today: the name matches the directory, and no
 `authority_above`/`authority_below`/`change_policy` survives load
 (`nora/skills/loader.py`) — a GATE refusal, live wherever `SkillStore` runs
-strict (this check, and `nora-land`'s gate), not a runtime one: the live
-agent loads skills through Strands' own `AgentSkills(strict=False)`
+strict in tests. The live agent loads skills through Strands' own
+`AgentSkills(strict=False)`
 (`nora/agent/factory.py`), which never calls this loader, and the portal's
 `SkillStore(strict=False)` (`nora/web/skills.py`) drops a keyed skill from
 its listing silently rather than raising. The not-for half, the 80-token
@@ -130,11 +133,13 @@ the skill covers, second person, judgement only, RFC 2119 register.
 
 ## 6. Measure after, and write the PR
 
-1. Re-read the same Langfuse numbers, and run the `skills` rows in
-   `tool_selection` plus the behaviour cases the skill exists for (`nora-eval`).
-2. The PR states the placement answer, B, k, r, C and the reach result, each
-   with its window and n, and says the humanizer and the lost-rule audit ran. A
-   load adds one model round trip; say so when latency matters.
+1. Re-read the same trace-store numbers, and run the reach cases plus the
+   behaviour cases the skill exists for (`nora-eval`), or keep reach unmeasured
+   as in §3.
+2. The PR states the placement answer, B, k, r, C and the reach result (or
+   «unmeasured» and why), each with its window and n; whether the humanizer was
+   available and ran; and that the lost-rule audit ran. A load adds one model
+   round trip; say so when latency matters.
 
 ## 7. Deploy: the image, not the file
 
@@ -143,19 +148,24 @@ the skill covers, second person, judgement only, RFC 2119 register.
 edit becomes live through the release/image/Komodo pipeline. Do not manually
 rebuild or recreate after merge; editing the file on the host deploys nothing.
 When acceptance requires live evidence, read back the automatic deployment
-(`nora-deploy`) and compare the skill:
+(`nora-deploy` step 2) and take `SRC`, the source SHA its receipt and Nora's live
+stamp agree on. Compare the skill at that source with the running image:
 
 ```bash
-git fetch origin master && git show origin/master:nora/skills/<name>/SKILL.md | shasum -a 256
+F=$(mktemp); trap 'rm -f "$F"' EXIT
+git fetch -q origin && git cat-file blob "$SRC:nora/skills/<name>/SKILL.md" > "$F"; RC=$?
+echo "RC=$RC"; [ "$RC" = 0 ] && shasum -a 256 "$F"
 ssh nora-host 'cd ~/workspace/nora && python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/nora --compose-exec -T nora sha256sum /app/nora/skills/<name>/SKILL.md'
 ```
 
-Check: the two hashes are equal. Different means the running image is not your
-merge; an error means the container or path is wrong, which is not a pass.
+Check: `RC=0` and the two hashes are equal. A nonzero `RC` means the source read
+failed, which is not a comparison. Different hashes mean the running image does
+not hold the skill at that source; check `SRC` contains your merge. An error on
+the host means the container or path is wrong, which is not a pass.
 
 ## Tool notes
 
 - Runtime quirks (output-compressing hooks, background notices, sandboxed git): `.agents/runtimes/`.
   Read the log file as written above when a count matters.
 
-Host exec requires the [installed secret-delivery helper](../../../docs/configuration.md#host-migration-and-installed-files).
+Host exec requires the [installed secret-delivery helper](../../../docs/operations/configuration.md#host-migration-and-installed-files).

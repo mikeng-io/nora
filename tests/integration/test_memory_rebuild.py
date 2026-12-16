@@ -1,15 +1,6 @@
-"""`nora memory rebuild` equals live projection.
+"""`nora memory rebuild` equals explicit projection.
 
-One database is seeded across every indexed kind THROUGH THE STORES, so the
-index is what live writes projected: messages with an attachment, an edit and
-a reading; a note through a revision and a supersession; a memo, a lesson, an
-event with a venue and an RSVP; culture and Character accounts; and the
-current Rollup build's outings, stays and trips (`test_rollup_builds`' seed,
-whose Record rows are raw inserts and are projected here as ingestion would
-have). A message is hidden after it was projected, cited by a memo and inside
-an outing, so the live delete path is part of what a rebuild must reproduce.
-
-The index is read as SETS of nodes and edges with their content and scope
+Explicit projection and rebuild are compared as sets of nodes and edges with their content and scope
 (never the surrogate id or the write timestamps), so equality is the claim:
 the same nodes, saying the same thing, at the same scope, joined the same way.
 """
@@ -17,28 +8,17 @@ the same nodes, saying the same thing, at the same scope, joined the same way.
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
 
-from nora.domain.culture import character_key, unit_culture_key
-from nora.domain.gatherings import RSVP, Gathering, GatheringStatus, RSVPResponse
 from nora.domain.media import MediaBlob
 from nora.domain.models import NormalizedMessage
 from nora.domain.notes import NoteSupersedeReason
 from nora.infra.sql import memory_index
-from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.culture import SqlCultureStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.gatherings import SqlGatheringStore
-from nora.infra.sql.lessons import SqlLessonStore
-from nora.infra.sql.media_objects import SqlMediaObjectStore
-from nora.infra.sql.memo import SqlMemoStore
 from nora.infra.sql.mobility import SqlMobilityStore
-from nora.infra.sql.notes import SqlNoteStore
 from nora.infra.sql.schema import (
     MEMORY_EDGE,
     MEMORY_INDEX_STATE,
@@ -46,9 +26,15 @@ from nora.infra.sql.schema import (
     MESSAGES,
 )
 from nora.subject.sandbox import sandbox_as_of
+from tests.fixtures.legacy_projection import (
+    ProjectingLessonStore,
+    ProjectingMediaObjectStore,
+    ProjectingNoteStore,
+    ProjectingRecordStore,
+    ProjectingRollupStore,
+)
 from tests.integration.test_rollup_builds import (
     _WATERMARK,
-    ROOM,
     _runner,
     _seed_with_outing_talk,
 )
@@ -109,18 +95,18 @@ async def _seed_everything(engine: Any) -> dict[str, Any]:
             .order_by(MEMORY_NODE.c.source_id).limit(1)
         )).scalars().all()
 
-    record = SqlRecordStore(engine)
+    record = ProjectingRecordStore(engine)
     blob = MediaBlob(sha256=_SHA, media_type="image/jpeg", size=10)
     shown = await record.append(message=_message("look at this", ts=1000, blobs=(blob,)),
                                 person_id="member-a")
     said = await record.append(message=_message("dinner friday?", ts=1100),
                                person_id="member-b")
     await record.append_edit(message_id=said, message=_message("dinner saturday?", ts=1200))
-    assert await SqlMediaObjectStore(engine).comprehend(
+    assert await ProjectingMediaObjectStore(engine).comprehend(
         sha256=_SHA, title="Menu", description="A noodle menu.", content="", model="m",
     ) is True
 
-    notes = SqlNoteStore(engine)
+    notes = ProjectingNoteStore(engine)
 
     async def note(title: str) -> Any:
         return await notes.create(
@@ -142,38 +128,12 @@ async def _seed_everything(engine: Any) -> dict[str, Any]:
         expected_head=revision.id,
     )
 
-    memo = await SqlMemoStore(engine).create(
-        unit=_UNIT, platform=ROOM[0], conversation_id=ROOM[1], title="pub night",
-        body="the usual place", citations=(str(talk), str(said), f"rollup(outing|{outing})"),
-        mode="told", established_by="cognition", model=None, now_ms=40,
-    )
-    await SqlLessonStore(engine).create(
+    await ProjectingLessonStore(engine).create(
         unit=_UNIT, body="ask before booking", citations=(str(said),), written_at=50,
         established_by="lessons",
     )
-    now = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
-    gatherings = SqlGatheringStore(engine)
-    event = await gatherings.create(Gathering(
-        id=uuid4(), conversation_id="g1", title="Dinner", created_by="member-a",
-        when=now + timedelta(days=3), venue_text="the noodle place", venue_place_id="place-1",
-        venue_name="Noodle House", venue_address="1 Example Road", venue_rating=4.5,
-        venue_price_level="", venue_maps_url=None, venue_resolved_at=now,
-        status=GatheringStatus.PROPOSED, reminder_id=None, created_at=now, unit_id=_UNIT,
-        people=("member-a", "member-b"), exclude_persons=(),
-    ))
-    await gatherings.add_rsvp(RSVP(
-        event_id=event.id, person_id="member-d", response=RSVPResponse.YES,
-        responded_at=now,
-    ))
-    culture = SqlCultureStore(engine)
-    for key in (unit_culture_key(_UNIT), character_key(_UNIT, "member-b"), "g1"):
-        await culture.append(
-            key=key, body=f"account of {key}", written_at=60, established_by="dreamer",
-            citations=(str(said),),
-        )
-
     # Hidden AFTER it was projected: it is inside the outing (a `during`
-    # edge) and the memo cites it.
+    # edge).
     async with engine.connect() as conn:
         assert (await conn.execute(sa.select(MEMORY_EDGE.c.dst_id).where(
             MEMORY_EDGE.c.rel == "during", MEMORY_EDGE.c.src_id == str(talk),
@@ -182,7 +142,7 @@ async def _seed_everything(engine: Any) -> dict[str, Any]:
     # The only message a person ever wrote, hidden: their hub has no edge left.
     lone = await record.append(message=_message("just once", ts=1300), person_id="member-z")
     assert await record.hide_message(message_id=lone, now_ms=9100) is True
-    return {"talk": talk, "said": said, "shown": shown, "memo": memo, "outing": outing}
+    return {"talk": talk, "said": said, "shown": shown, "outing": outing}
 
 
 async def test_a_rebuild_equals_live_projection_and_is_idempotent(clean_pg_url):
@@ -191,17 +151,13 @@ async def test_a_rebuild_equals_live_projection_and_is_idempotent(clean_pg_url):
         seeded = await _seed_everything(engine)
         live_nodes, live_edges = await _index(engine)
 
-        # Positive controls: every kind is in the live index, and the hide
-        # left the memo's citation of the hidden message dangling, with no
-        # node and no `during` edge from it.
+        # The hidden message loses its node and outgoing edges.
         kinds = {n[0] for n in live_nodes}
         assert kinds >= {
-            "message", "media", "note", "memo", "lesson", "event", "character",
-            "outing", "stay", "trip", "person", "room", "nora", "place",
+            "message", "media", "note", "lesson",
+            "outing", "stay", "trip", "person", "room", "nora",
         }
         talk = str(seeded["talk"])
-        memo = str(seeded["memo"].id)
-        assert ("memo", memo, "cites", "message", talk, "memo_revision.citations") in live_edges
         assert ("message", talk) not in {(n[0], n[1]) for n in live_nodes}
         assert not any(e[0] == "message" and e[1] == talk for e in live_edges)
         # A hub no edge reaches is not in the index, live or rebuilt.
@@ -231,7 +187,7 @@ async def test_the_final_pass_drops_what_a_batch_raced(clean_pg_url):
     the final pass removes both."""
     engine = create_sql_engine(clean_pg_url)
     try:
-        record = SqlRecordStore(engine)
+        record = ProjectingRecordStore(engine)
         mid = await record.append(message=_message("gone soon", ts=1000), person_id="member-a")
         keep = await record.append(message=_message("stays", ts=1100), person_id="member-a")
         async with engine.begin() as conn:
@@ -269,8 +225,8 @@ async def test_status_runs_never_building_complete_and_counts_what_stayed_queued
 ):
     engine = create_sql_engine(clean_pg_url)
     try:
-        await SqlRecordStore(engine).append(message=_message("hi", ts=1000), person_id="a")
-        lesson = await SqlLessonStore(engine).create(
+        await ProjectingRecordStore(engine).append(message=_message("hi", ts=1000), person_id="a")
+        lesson = await ProjectingLessonStore(engine).create(
             unit=_UNIT, body="ask first", citations=("1",), written_at=5, established_by="lessons",
         )
         assert await _status(engine) == ("never", 0, 0)
@@ -303,7 +259,7 @@ async def test_status_runs_never_building_complete_and_counts_what_stayed_queued
 async def test_a_second_rebuild_is_refused_while_one_holds_the_lock(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
     try:
-        await SqlRecordStore(engine).append(message=_message("hi", ts=1000), person_id="a")
+        await ProjectingRecordStore(engine).append(message=_message("hi", ts=1000), person_id="a")
         holder = await engine.connect()
         try:
             assert (await holder.execute(sa.select(
@@ -337,7 +293,7 @@ async def test_a_second_rebuild_is_refused_while_one_holds_the_lock(clean_pg_url
 async def test_a_restored_sandbox_reads_never(clean_pg_url, pg_template):
     engine = create_sql_engine(clean_pg_url)
     try:
-        await SqlRecordStore(engine).append(message=_message("hi", ts=1000), person_id="a")
+        await ProjectingRecordStore(engine).append(message=_message("hi", ts=1000), person_id="a")
         await memory_index.rebuild(engine)
         assert (await _status(engine)).status == "complete"
         async with engine.connect() as conn:
@@ -345,7 +301,12 @@ async def test_a_restored_sandbox_reads_never(clean_pg_url, pg_template):
     finally:
         await engine.dispose()
 
-    async with sandbox_as_of(clean_pg_url, at, template=pg_template) as (url, report):
+    async with sandbox_as_of(
+        clean_pg_url,
+        at,
+        revocation_authority_url=clean_pg_url,
+        template=pg_template,
+    ) as (url, report):
         assert report.copied["messages"] == 1  # positive control: it restored
         restored = create_sql_engine(url)
         try:
@@ -370,7 +331,7 @@ async def test_a_hub_being_attached_survives_a_concurrent_orphan_drop(clean_pg_u
     hub."""
     engine = create_sql_engine(clean_pg_url)
     try:
-        record = SqlRecordStore(engine)
+        record = ProjectingRecordStore(engine)
         m1 = await record.append(message=_message("only", ts=1000), person_id="P")
         m2 = await record.append(message=_message("other", ts=1100), person_id="Q")
         a = await engine.connect()
@@ -400,7 +361,7 @@ async def test_opposing_reattributions_do_not_deadlock(clean_pg_url):
     Postgres deadlock would raise; a hang would time out)."""
     engine = create_sql_engine(clean_pg_url)
     try:
-        record = SqlRecordStore(engine)
+        record = ProjectingRecordStore(engine)
         m1 = await record.append(message=_message("one", ts=1000), person_id="P")
         m2 = await record.append(message=_message("two", ts=1100), person_id="Q")
         both_open = asyncio.Barrier(2)
@@ -426,7 +387,6 @@ async def test_opposing_reattributions_do_not_deadlock(clean_pg_url):
 async def test_a_person_known_only_through_a_stay_leaves_with_the_build(clean_pg_url):
     """A build switch that drops the only episode about a person drops that
     person's hub too, live, as a rebuild from empty would."""
-    from nora.infra.sql.rollups import SqlRollupStore
     from nora.infra.sql.schema import PRESENCE_STAYS, ROLLUP_BUILD
 
     engine = create_sql_engine(clean_pg_url)
@@ -441,12 +401,12 @@ async def test_a_person_known_only_through_a_stay_leaves_with_the_build(clean_pg
             await conn.execute(sa.insert(PRESENCE_STAYS).values(
                 subject_id="solo", person_id="solo", circle_id="c1", started_ts=1_000_000,
                 ended_ts=2_000_000, lat=0.0, lng=0.0, radius_m=10.0, fix_count=3,
-                build_id=old, lineage=[],
+                build_id=old, build_lineage=[],
             ))
             await memory_index.reproject_episodes(conn)
         assert ("person", "solo") in {(n[0], n[1]) for n in (await _index(engine))[0]}
 
-        await SqlRollupStore(engine).switch_build(build_id=new)
+        await ProjectingRollupStore(engine).switch_build(build_id=new)
         live = await _index(engine)
         assert live == (set(), set())
         await memory_index.rebuild(engine)

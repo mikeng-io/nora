@@ -28,7 +28,6 @@ from evals.scenarios import (
     CASE_KEYS,
     CORPUS_ENTRY,
     JUDGED_CORPORA,
-    PARKED_KEYS,
     census,
     experiment_for,
     load_all,
@@ -52,16 +51,6 @@ _ANCHORED = """
     platform: signal
     conversation_id: the-real-group
     before_ms: 1752000000000
-"""
-
-_PARKED = """
-- name: no_such_moment
-  entry: gate
-  expect: no_go
-  parked:
-    reason: P-A
-    why: no real room has produced this shape
-    returns_when: a room produces it
 """
 
 _UNANCHORED = """
@@ -96,7 +85,6 @@ def test_an_anchored_case_carries_its_anchor_and_every_stated_field(tmp_path, mo
     assert md["person"] == "tyler_cortez"
     assert md["mention"] is True
     assert md["category"] == "world_fact"
-    assert md["parked"] == {}
     # The case's own `metadata:` travels beside the reserved keys and never
     # shadows them.
     assert md["prefill_sufficient"] is True
@@ -105,7 +93,7 @@ def test_an_anchored_case_carries_its_anchor_and_every_stated_field(tmp_path, mo
 def test_the_speaker_defaults_to_the_operator_and_no_mention(tmp_path, monkeypatch):
     [case] = load_corpus(_corpus(tmp_path, monkeypatch, """
 - name: plain
-  entry: participation
+  entry: tag
   expect: silence
   input: hi
   snapshot: {platform: signal, conversation_id: r, before_ms: 1}
@@ -125,16 +113,6 @@ def test_a_bare_list_and_a_cases_mapping_are_the_same_corpus(tmp_path, monkeypat
 # --- the three states --------------------------------------------------------
 
 
-def test_a_parked_case_is_counted_and_never_active(tmp_path, monkeypatch):
-    name = _corpus(tmp_path, monkeypatch, _ANCHORED + _PARKED + _UNANCHORED)
-    assert [c.name for c in load_all(name)] == [
-        "from_a_real_moment", "no_such_moment", "awaiting_the_seam",
-    ]
-    assert [c.name for c in load_corpus(name)] == ["from_a_real_moment", "awaiting_the_seam"]
-    parked = next(c for c in load_all(name) if c.name == "no_such_moment")
-    assert parked.metadata["parked"]["reason"] == "P-A"
-
-
 def test_an_unanchored_case_is_active_so_that_it_errors_rather_than_skips(tmp_path, monkeypatch):
     """A case quietly skipped for lack of an anchor is the same false
     reading as one assembled without a tier. It stays in the active set —
@@ -142,17 +120,14 @@ def test_an_unanchored_case_is_active_so_that_it_errors_rather_than_skips(tmp_pa
     name = _corpus(tmp_path, monkeypatch, _UNANCHORED)
     [case] = load_corpus(name)
     assert case.metadata["snapshot"] == {}
-    assert case.metadata["parked"] == {}
     assert case.metadata["tool_result"] == "the search said X"
 
 
-def test_census_reports_every_state_beside_the_active_count(tmp_path, monkeypatch):
-    name = _corpus(tmp_path, monkeypatch, _ANCHORED + _PARKED + _UNANCHORED + _PARKED.replace(
-        "no_such_moment", "another_parked",
-    ))
+def test_census_reports_active_and_unanchored_counts(tmp_path, monkeypatch):
+    name = _corpus(tmp_path, monkeypatch, _ANCHORED + _UNANCHORED)
     c = census(name)
-    assert (c.total, c.active, c.parked, c.unanchored) == (4, 2, 2, 1)
-    assert str(c) == "4 total, 2 active, 2 parked, 1 unanchored"
+    assert (c.total, c.active, c.parked, c.unanchored) == (2, 2, 0, 1)
+    assert str(c) == "2 total, 2 active, 0 parked, 1 unanchored"
 
 
 # --- refusals, each by name ---------------------------------------------------
@@ -199,33 +174,6 @@ def test_a_snapshot_stating_a_derived_or_reduced_key_is_refused(tmp_path, monkey
     assert extra in str(info.value)
 
 
-def test_a_parked_case_that_is_also_anchored_is_refused(tmp_path, monkeypatch):
-    name = _corpus(tmp_path, monkeypatch, _ANCHORED + """  parked:
-    reason: P-A
-    why: w
-    returns_when: r
-""")
-    with pytest.raises(ValueError, match="parked AND anchored"):
-        load_all(name)
-
-
-@pytest.mark.parametrize("reason", ["P-B", "P-C", ""])
-def test_only_p_a_is_a_parking_reason(tmp_path, monkeypatch, reason):
-    """A case waiting on a missing seam is unfinished, not parked: that is not a
-    parking reason, and it stays unanchored."""
-    name = _corpus(tmp_path, monkeypatch, _PARKED.replace("P-A", reason))
-    with pytest.raises(ValueError, match="P-B"):
-        load_all(name)
-
-
-def test_a_parked_block_must_state_exactly_the_three_fields(tmp_path, monkeypatch):
-    body = _PARKED.replace("  returns_when: a room produces it\n", "")
-    name = _corpus(tmp_path, monkeypatch, body)
-    with pytest.raises(ValueError) as info:
-        load_all(name)
-    assert all(k in str(info.value) for k in PARKED_KEYS)
-
-
 @pytest.mark.parametrize("key", ["name", "entry", "expect"])
 def test_a_case_missing_its_identity_is_refused(tmp_path, monkeypatch, key):
     body = _ANCHORED.replace(
@@ -242,13 +190,12 @@ def test_a_case_missing_its_identity_is_refused(tmp_path, monkeypatch, key):
 
 def test_every_corpus_has_a_declared_entry_point_and_judged_is_a_subset():
     assert set(CORPUS_ENTRY) >= JUDGED_CORPORA
-    entries = {"tag", "participation", "gate", "dreamer", "proactive_act", "standing",
-               "profile_identity", "profile_coverage", "standing_unit"}
+    entries = {"tag", "public_summons", "autonomous_journey"}
     assert set(CORPUS_ENTRY.values()) <= entries
 
 
 def test_experiment_for_returns_the_active_set(tmp_path, monkeypatch):
-    _corpus(tmp_path, monkeypatch, _ANCHORED + _PARKED + _UNANCHORED, "no_trigger")
+    _corpus(tmp_path, monkeypatch, _ANCHORED + _UNANCHORED, "no_trigger")
     experiment, _task = experiment_for("no_trigger", source_url="x")
     assert [c.name for c in experiment.cases] == ["from_a_real_moment", "awaiting_the_seam"]
 
@@ -371,7 +318,7 @@ def test_only_refuses_a_name_that_matches_nothing(tmp_path, monkeypatch):
     """A typo that silently selected zero cases would report a clean corpus,
     which is the vacuous pass this whole layer exists to refuse."""
     _corpus(tmp_path, monkeypatch, _rows("a"), "no_trigger")
-    with pytest.raises(ValueError, match="no active case named"):
+    with pytest.raises(ValueError, match="no selectable case named"):
         experiment_for("no_trigger", source_url="x", only=frozenset({"typo"}))
 
 
@@ -379,8 +326,8 @@ def test_only_refuses_a_name_that_matches_nothing(tmp_path, monkeypatch):
 
 _COUNTERFACTUAL = """
 - name: w1-chronicle
-  entry: participation
-  expect: speak
+  entry: tag
+  expect: reply
   input: hi
   snapshot:
     platform: signal
@@ -399,7 +346,7 @@ def test_a_counterfactual_case_is_active_and_counted_separately(tmp_path, monkey
     MANIPULATION, not a reconstruction, and an aggregate that folded the two
     together would let the rule erode by arithmetic rather than by anybody
     deciding to relax it."""
-    name = _corpus(tmp_path, monkeypatch, _ANCHORED + _COUNTERFACTUAL, "participation")
+    name = _corpus(tmp_path, monkeypatch, _ANCHORED + _COUNTERFACTUAL, "tool_selection")
     c = census(name)
     assert (c.total, c.active, c.parked, c.unanchored) == (2, 2, 0, 0)
     assert c.counterfactual == 1
@@ -413,7 +360,7 @@ def test_a_corpus_with_no_counterfactual_says_nothing_about_the_state(
 ):
     """A column implying the state is ordinary is how it becomes ordinary."""
     assert "COUNTERFACTUAL" not in str(
-        census(_corpus(tmp_path, monkeypatch, _ANCHORED, "participation"))
+        census(_corpus(tmp_path, monkeypatch, _ANCHORED, "tool_selection"))
     )
 
 
@@ -427,7 +374,7 @@ def test_a_counterfactual_without_an_anchor_is_refused(tmp_path, monkeypatch):
     before_ms: 1752000000000
 """, "")
     with pytest.raises(ValueError, match="names no `snapshot:`"):
-        load_all(_corpus(tmp_path, monkeypatch, body, "participation"))
+        load_all(_corpus(tmp_path, monkeypatch, body, "tool_selection"))
 
 
 def test_a_counterfactual_varying_an_unlisted_tier_is_refused(tmp_path, monkeypatch):
@@ -438,11 +385,10 @@ def test_a_counterfactual_varying_an_unlisted_tier_is_refused(tmp_path, monkeypa
     # for a pre-chain turn, and valid in the standing corpus only (`evals.scenarios._TIER_CORPORA`).
     with pytest.raises(
         ValueError, match=(
-            "only \\['culture', 'lessons', 'prior', "
-            "'profile_sources', 'transport', 'unit_record'\\] may be varied"
+            "only \\['culture', 'transport'\\] may be varied"
         ),
     ):
-        load_all(_corpus(tmp_path, monkeypatch, body, "participation"))
+        load_all(_corpus(tmp_path, monkeypatch, body, "tool_selection"))
 
 
 def test_a_counterfactual_must_say_why_it_cannot_be_reconstructed(
@@ -456,24 +402,7 @@ def test_a_counterfactual_must_say_why_it_cannot_be_reconstructed(
       and no room ever held both at once.
 """, "  counterfactual:\n    varies: culture\n")
     with pytest.raises(ValueError, match="must state exactly"):
-        load_all(_corpus(tmp_path, monkeypatch, body, "participation"))
-
-
-def test_a_parked_case_cannot_also_be_counterfactual(tmp_path, monkeypatch):
-    """A parked case is not run, so varying a tier in it asserts nothing."""
-    body = _COUNTERFACTUAL.replace(
-        """  snapshot:
-    platform: signal
-    conversation_id: the-real-group
-    before_ms: 1752000000000
-""",
-        """  parked:
-    reason: P-A
-    why: no real room produced it
-    returns_when: a room produces it
-""")
-    with pytest.raises(ValueError, match=r"parked AND counterfactual|names no `snapshot:`"):
-        load_all(_corpus(tmp_path, monkeypatch, body, "participation"))
+        load_all(_corpus(tmp_path, monkeypatch, body, "tool_selection"))
 
 
 # --- the transport tier: held for every case, varied only as a counterfactual
@@ -491,7 +420,7 @@ def test_a_transport_counterfactual_states_its_varied_networks(tmp_path, monkeyp
     """The degraded-Discord case: health at an instant
     is recorded nowhere, so «Discord is down» is a varied state — loaded,
     active, and counted apart."""
-    name = _corpus(tmp_path, monkeypatch, _TRANSPORT_VARIED, "participation")
+    name = _corpus(tmp_path, monkeypatch, _TRANSPORT_VARIED, "tool_selection")
     [case] = load_corpus(name)
     assert case.metadata["transport"] == {"discord": "needs_a_person"}
     assert census(name).counterfactual == 1
@@ -505,7 +434,7 @@ def test_a_varied_transport_outside_a_counterfactual_is_refused(tmp_path, monkey
         "    prefill_sufficient: true\n    transport:\n      discord: needs_a_person\n",
     )
     with pytest.raises(ValueError, match="without being a counterfactual"):
-        load_all(_corpus(tmp_path, monkeypatch, body, "participation"))
+        load_all(_corpus(tmp_path, monkeypatch, body, "tool_selection"))
 
 
 def test_a_varied_transport_names_a_real_state(tmp_path, monkeypatch):
@@ -513,146 +442,10 @@ def test_a_varied_transport_names_a_real_state(tmp_path, monkeypatch):
     measurement of it."""
     body = _TRANSPORT_VARIED.replace("needs_a_person", "broken")
     with pytest.raises(ValueError, match="must map networks to one of"):
-        load_all(_corpus(tmp_path, monkeypatch, body, "participation"))
+        load_all(_corpus(tmp_path, monkeypatch, body, "tool_selection"))
 
 
-# --- the lessons tier: attached at the moment that taught it
-
-
-_LESSONS_VARIED = _COUNTERFACTUAL.replace(
-    "varies: culture", "varies: lessons",
-) + """  metadata:
-    lessons:
-      - name one place and why, not a list of five
-"""
-
-
-def test_a_lessons_counterfactual_states_its_lessons_in_its_own_corpus(tmp_path, monkeypatch):
-    name = _corpus(tmp_path, monkeypatch, _LESSONS_VARIED, "lessons")
-    [case] = load_corpus(name)
-    assert case.metadata["lessons"] == ["name one place and why, not a list of five"]
-    assert census(name).counterfactual == 1
-
-
-def test_a_lessons_counterfactual_is_refused_outside_the_lessons_corpus(tmp_path, monkeypatch):
-    with pytest.raises(ValueError, match="which only \\['lessons'\\] may vary"):
-        load_all(_corpus(tmp_path, monkeypatch, _LESSONS_VARIED, "participation"))
-
-
-def test_lessons_outside_a_counterfactual_or_empty_are_refused(tmp_path, monkeypatch):
-    stated = _ANCHORED.replace(
-        "    prefill_sufficient: true\n",
-        "    prefill_sufficient: true\n    lessons:\n      - say less\n",
-    )
-    with pytest.raises(ValueError, match="without being a counterfactual that varies"):
-        load_all(_corpus(tmp_path, monkeypatch, stated, "lessons"))
-    empty = _LESSONS_VARIED.replace("      - name one place and why, not a list of five\n",
-                                    "      - '  '\n")
-    with pytest.raises(ValueError, match="non-empty list of lesson texts"):
-        load_all(_corpus(tmp_path, monkeypatch, empty, "lessons"))
-
-
-def test_the_judge_is_handed_the_lesson_and_the_cases_behaviour():
-    """Both arms are graded on the same facts: from the case, never the subject."""
-    from types import SimpleNamespace
-
-    from evals.backbone import _lesson_facts, varied_lessons
-
-    md = {"criteria": ["lesson_applied"], "lessons": ["say less"],
-          "counterfactual": {"varies": "lessons", "why": "x"}}
-    facts = _lesson_facts(md, SimpleNamespace(expected_output="a short reply"))
-    assert facts is not None and "- say less" in facts and "a short reply" in facts
-    assert _lesson_facts({"criteria": []}, SimpleNamespace(expected_output="x")) is None
-    assert varied_lessons({"lessons": ["say less"]}) == ()
-
-
-def test_memory_index_composes_the_graph_surface_and_only_when_asked(monkeypatch):
-    """Only the declared memory-surface variable changes; service URLs are bound separately."""
-    from evals import scenarios
-
-    captured: list = []
-    monkeypatch.setattr(scenarios, "nora_task", lambda spec: captured.append(spec))
-    scenarios.experiment_for("tool_selection", source_url="x", memory_index=True)
-    scenarios.experiment_for("tool_selection", source_url="x")
-    assert captured[0].overrides == {
-        "memory.index.read": True,
-    }
-    assert captured[1].overrides is None
-
-
-def test_each_arm_runs_only_the_cases_its_memory_surface_can_route():
-    """A `memory_surface: graph` case runs only under `--memory-index`, a
-    `honcho` one only without it, and a case stating neither on both. Naming
-    a case of the other surface is refused, not skipped in silence."""
-    from evals.scenarios import load_corpus
-
-    cases = {c.name: c.metadata.get("memory_surface") for c in load_corpus("tool_selection")}
-    graph = {n for n, s in cases.items() if s == "graph"}
-    honcho = {n for n, s in cases.items() if s == "honcho"}
-    assert graph and honcho, "positive control: the corpus marks both surfaces"
-    on, _ = experiment_for("tool_selection", source_url="x", memory_index=True)
-    off, _ = experiment_for("tool_selection", source_url="x")
-    on_names = {c.name for c in on.cases}
-    off_names = {c.name for c in off.cases}
-    assert graph <= on_names and not honcho & on_names
-    assert honcho <= off_names and not graph & off_names
-    assert on_names - graph == off_names - honcho
-    with pytest.raises(ValueError, match="pass --memory-index"):
-        experiment_for("tool_selection", source_url="x", only=frozenset(graph))
-
-
-def test_an_unknown_memory_surface_is_refused(tmp_path, monkeypatch):
-    from evals import scenarios
-
-    corpus = tmp_path / "tool_selection.yaml"
-    corpus.write_text(
-        "cases:\n"
-        "  - name: c1\n    entry: tag\n    expect: reply\n    input: hi\n"
-        "    metadata: {tools: [now], memory_surface: both}\n"
-    )
-    monkeypatch.setattr("evals.scenarios._CORPORA", tmp_path)
-    with pytest.raises(ValueError, match="memory_surface"):
-        scenarios.load_all("tool_selection")
-
-
-@pytest.mark.parametrize(("config", "flag", "graph", "says"), [
-    ("[memory.index]\nread = false\n", False, False, "honcho"),
-    ("[memory.index]\nread = false\n", True, True, "--memory-index"),
-    # The live config has the index on: a run without the flag measures
-    # the graph surface, and says why, instead of filtering for honcho.
-    ("[memory.index]\nread = true\n", False, True, "deployment's config"),
-    ("", False, False, "honcho"),
-])
-def test_the_arm_is_resolved_from_the_generated_config_or_the_flag(
-    config: str, flag: bool, graph: bool, says: str,
-) -> None:
-    from evals.__main__ import memory_index_enabled, memory_surface_line
-
-    deployed = memory_index_enabled(config)
-    assert (deployed or flag) is graph
-    line = memory_surface_line(deployed, flag)
-    assert line.startswith("graph" if graph else "honcho") and says in line
-
-
-def test_the_spec_carries_the_arm_and_a_disagreeing_subject_is_refused(monkeypatch):
-    from evals import scenarios
-    from evals.backbone import refuse_a_memory_surface_mismatch
-
-    captured: list = []
-    monkeypatch.setattr(scenarios, "nora_task", lambda spec: captured.append(spec))
-    scenarios.experiment_for("tool_selection", source_url="x", memory_index=True)
-    scenarios.experiment_for("tool_selection", source_url="x")
-    assert [s.memory_surface for s in captured] == ["graph", "honcho"]
-    refuse_a_memory_surface_mismatch("graph", True)
-    refuse_a_memory_surface_mismatch("honcho", False)
-    refuse_a_memory_surface_mismatch(None, True)
-    with pytest.raises(ValueError, match="disagree"):
-        refuse_a_memory_surface_mismatch("honcho", True)
-    with pytest.raises(ValueError, match="disagree"):
-        refuse_a_memory_surface_mismatch("graph", False)
-
-
-def test_exchanges_are_written_privately_only_when_asked(tmp_path, monkeypatch):
+def test_exchanges_are_written_privately_only_when_asked(tmp_path, monkeypatch, request):
     """A FAIL is read from its saved model calls, never re-drawn; off by default."""
     import json
     import stat
@@ -665,6 +458,7 @@ def test_exchanges_are_written_privately_only_when_asked(tmp_path, monkeypatch):
 
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
+    request.addfinalizer(provider.shutdown)
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     with provider.get_tracer("t").start_as_current_span("chat") as span:
         span.set_attribute("gen_ai.output.messages", "generated output")
@@ -685,7 +479,7 @@ def test_exchanges_are_written_privately_only_when_asked(tmp_path, monkeypatch):
 
 
 def test_a_case_name_with_a_namespace_dumps_under_it_inside_the_root(
-    tmp_path, monkeypatch,
+    tmp_path, monkeypatch, request,
 ):
     """Corpus names carry a namespace (`probe/standing`): the dump made only the
     root, so the namespaced file's write raised FileNotFoundError. The
@@ -702,6 +496,7 @@ def test_a_case_name_with_a_namespace_dumps_under_it_inside_the_root(
 
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
+    request.addfinalizer(provider.shutdown)
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     with provider.get_tracer("t").start_as_current_span("chat") as span:
         span.set_attribute("gen_ai.output.messages", "generated output")
@@ -723,9 +518,8 @@ def test_a_case_name_with_a_namespace_dumps_under_it_inside_the_root(
 def test_controlled_circle_cases_keep_their_declared_entry_and_overlay():
     from evals.scenarios import load_corpus
     cases = {c.name: c for c in load_corpus('tool_reporting')}
-    assert cases['circle_reaction_held'].metadata['entry'] == 'participation'
-    assert cases['circle_reaction_held'].metadata['expect'] == 'silence'
     assert cases['circle_public_private_boundary'].metadata['entry'] == 'public_summons'
     public = cases['circle_public_private_boundary']
     assert public.metadata['circle_overlay'] == {'memory': 'partial'}
-    assert len([c for c in cases.values() if c.metadata.get('circle_overlay')]) == 8
+    assert len([c for c in cases.values() if c.metadata.get('circle_overlay')]) == 7
+

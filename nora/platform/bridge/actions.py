@@ -1,40 +1,8 @@
-"""Bridge-side action authority — the closed typed owner check EVERY bridge
-runtime runs under the same transaction as the reservation CAS, before any
-upstream effect.
-
-Conforms to the JS (`deploy/whatsapp-bridge/actions.js`) and Go
-(`deploy/instagram-bridge/internal/bridge/actionstore.go`) contracts: an owner
-kind outside the closed set is a parse error, a well-formed kind whose
-authority reference does not resolve is a deny (4xx-class), and the check
-itself binds platform + account + target — never the request_hash alone.
-
-- `work`: a real `bridge_work` row for this platform/account whose claim is
-  CURRENT — `state='running'` with an unexpired `leased_until` on the DB
-  clock — conversation-scoped to the action's target, generation REQUIRED
-  and equal to the row's. `pending`/`retryable_failure` are live-but-
-  unclaimed: a lease-dead or re-parked work must not keep signing actions.
-- `event_receipt`: bridge-initiated only — the owner names an event the
-  producer's own journal holds WITH a frozen receipt intent (matched by
-  canonical event id or `source_digest`, both rotation-stable). An HTTP
-  caller cannot mint receipt authority for an event the bridge never
-  captured or never intended to acknowledge. A `bridge_event` row that
-  exists and is no longer `open` is a later-phase revocation → denied.
-- `otp_challenge`: the `otp_challenge` row exists for this platform and has
-  NOT expired, and the committed pending outbound audit row exists —
-  `messages` with `raw_json->>'tag_id' = 'otp-{challenge_id}'`, `is_nora`,
-  `delivery_status='pending'`, same platform, same conversation as the
-  action target. Its id becomes `bridge_action.message_id`.
-- `live_invocation`: the owner names the committed pending outbound audit
-  row directly (a `messages.id`): `is_nora`, still `pending`, same
-  platform + conversation as the target. The unbound `{"id": "app"}`
-  fallback resolves to no row → denied, fail-closed.
-
-`stored_request` is the OTHER half of the same authority: what the ledger
-persists. For `otp_challenge` the outbound text carries a live one-time
-code — a credential — so the JSONB keeps the redacted form while
-`request_hash` is still computed over the FULL request by the caller: two
-requests that differ only in the code hash differently and stay fenced.
-"""
+"""Verify authority in the reservation transaction. Require matching target, generation and a live
+database-clock lease for work because expired owners cannot authorize actions. Only a journaled
+receipt intent authorizes internal receipts. Redact stored codes but hash the full request so
+distinct codes stay fenced. An owner kind outside the closed set is a parse error; an authority
+reference that does not resolve is a deny."""
 
 from __future__ import annotations
 
@@ -53,11 +21,7 @@ from nora.infra.sql.schema import (
     OTP_CHALLENGE,
 )
 
-#: `bridge_work` states in which a work owner may still ACT — the JS
-#: contract (`store.js`: `wrow.state === 'running'`). A claimed row is
-#: `running`; `pending`/`retryable_failure` are claimable-again states, not
-#: acting ones — the claim that moves a row through them bumps
-#: `generation`, and only the generation holder may act anyway.
+# Match the JavaScript contract because a work claim may act only while running.
 LIVE_WORK_STATES = frozenset({"running"})
 
 OTP_REDACTED = "[redacted]"
@@ -73,10 +37,8 @@ class OwnerVerdict:
 
 
 def stored_request(owner: ActionOwner, request: dict[str, Any]) -> dict[str, Any]:
-    """What `bridge_action.request` persists — the FULL request stays in
-    flight (the upstream body) and in `request_hash` (idempotence); the
-    JSONB is the safe form. Only `otp_challenge` redacts: its `text` carries
-    a live code, which is a credential that must never rest."""
+    """Redact live OTP text from stored JSON. Hash the full request for idempotence and keep the
+    complete body in flight only."""
     if owner.kind == "otp_challenge" and "text" in request:
         return {**request, "text": OTP_REDACTED}
     return request
@@ -86,9 +48,7 @@ async def _pending_outbound(
     conn: Any, *, platform: str, conversation_id: str,
     tag_id: str | None = None, row_id: int | None = None,
 ) -> int | None:
-    """The committed pending outbound audit row this action confirms — by
-    tag (otp/work linkage) or by direct id (live_invocation). Scoped to the
-    same platform + conversation the action targets."""
+    """Verify the pending audit row in scope by owner ID or linked tag."""
     pred = sa.and_(
         MESSAGES.c.is_nora == 1,
         MESSAGES.c.delivery_status == "pending",
@@ -108,12 +68,9 @@ async def validate_owner(
     conn: Any, *, platform: str, account_key: str, owner: ActionOwner,
     target_id: str, receipt_intents: frozenset[str] = frozenset(),
 ) -> OwnerVerdict:
-    """Closed typed authority for `POST /v1/actions`, under the reservation's
-    own transaction. `receipt_intents` is the bridge's journal-derived set of
-    ids (canonical event ids AND source digests) whose envelopes carry a
-    frozen receipt — the producer evidence an `event_receipt` owner must
-    name. A denied owner answers `ok=False`, never an exception — store
-    failures still raise so the route can answer unavailable."""
+    """Validate ownership in the reservation transaction against durable evidence, including
+    journaled receipt intents. A denied owner answers ok=False, never raises; a store failure still
+    raises so the route can answer unavailable."""
     oid = owner.id
     if owner.kind == "work":
         if not (oid.startswith("w-") and oid[2:].isdigit()):
@@ -132,11 +89,8 @@ async def validate_owner(
             return OwnerVerdict(False, "owner work is not running")
         if int(owner.generation) != row["generation"]:
             return OwnerVerdict(False, "stale owner generation")
-        # The claim fence's second half: `generation` says WHICH claim, the
-        # DB-clock lease says it is still ALIVE. A lease that lapsed without
-        # `expire_leases` having swept yet is still a dead owner — and a
-        # re-parked/re-claimed row fails the generation or state check above
-        # either way.
+        # Check the database-clock lease as well as generation because an expired claim can still
+        # have the same generation.
         lease_live = (await conn.execute(sa.select(
             BRIDGE_WORK.c.id).where(
             BRIDGE_WORK.c.id == row["id"],

@@ -42,9 +42,7 @@ def _row_to_job(r: Row[*tuple[Any, ...]]) -> ComputeJob:
 
 
 def _job_values(job: ComputeJob) -> dict[str, Any]:
-    """The `compute_jobs` insert mapping, shared by `create` and by
-    `SqlComputerTaskStore.elect_delivery` — the deferred-delivery election
-    files this row inside ITS transaction, so the mapping lives once."""
+    """Share insert fields so deferred delivery can enqueue within its election transaction."""
     row = normalise_compute_job(job)
     return {
         "id": row.id, "backend_job_id": row.backend_job_id, "task": row.task,
@@ -222,12 +220,8 @@ class SqlComputeJobStore:
                 error=error, failure_reason=reason,
             )
         )
-        # RETURNING the rows, not just a count: the person who asked for each
-        # of these was told «I'm working on it» and is still waiting, and
-        # closing that loop needs their room and their name. The sweep is the
-        # only place that knowledge exists — the row is terminal immediately
-        # after, so nothing downstream can find them again (see
-        # `nora.app.compute_poller.recover`).
+        # Return rows before terminal state hides pending requests because recovery must
+        # identify each requester.
         async with self._engine.begin() as conn:
             rows = (await conn.execute(stmt.returning(*COMPUTE_JOBS.c))).all()
         return [_row_to_job(r) for r in rows]
