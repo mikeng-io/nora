@@ -408,10 +408,10 @@ async def test_retrieval_reuse_preserves_edge_caps_and_unavailable(scenario):
         expired_edge = await read.edge_batch((keys[0],))
         expired_structure = await read.open_rows((keys[0],), projection="structure")
         assert (expired_edge[0].status, expired_edge[0].cause) == (
-            "unavailable", "statement_failed",
+            "unavailable", "statement_timeout",
         )
         assert (expired_structure.status, expired_structure.cause) == (
-            "unavailable", "statement_failed",
+            "unavailable", "statement_timeout",
         )
     closed = await read.edge_batch((keys[0],))
     assert closed[0].status == "unavailable" and closed[0].cause == "snapshot_closed"
