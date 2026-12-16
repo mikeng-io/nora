@@ -878,43 +878,38 @@ A restore rehearsal on isolated storage is the verification that the set works.
 **Restore:** stop the stack and use the matching image/configuration revision.
 Keep the current data until the restore is verified. Restore the archive in the
 installation directory, then copy the RustFS contents into its stopped service.
-Restore the database into a fresh `nora`, with the current one renamed aside.
-Never `pg_restore --clean` over the live database: when the database has been
-migrated past the dump, the restore fails on objects that migrations renamed.
-It then leaves the newer tables beside an `alembic_version` that names the old
-revision. Every writer must be stopped first: a lingering connection makes the
-rename fail. The containers and volumes must already exist:
+Restore the database with `scripts/restore_database.sh`. It restores into a fresh
+`nora` and renames any current one aside. It never uses `pg_restore --clean`: when
+the database has been migrated past the dump, `--clean` fails on objects that
+migrations renamed and leaves the newer tables beside an `alembic_version` that
+names the old revision. The script has two modes, named on the command line:
+
+- **`rehearsal --container NAME`** restores into another Postgres container. Before
+  touching anything it refuses when NAME is the production server, or when the
+  production server cannot be identified. The production server is the one the
+  runtime Compose `db` serves, identified by its Postgres system identifier, not
+  by a name or a port.
+- **`production --confirm-production NAME`** is this rollback, into the runtime
+  Compose `db`. It refuses unless NAME is that container. Nothing else reaches
+  production, so the rehearsal steps cannot replace the live database.
+
+Every writer must be stopped first: a lingering connection makes the rename fail.
+The containers and volumes must already exist:
 
 ```bash
 tar xzf "$BACKUP/config-state-data.tar.gz"
 docker compose cp "$BACKUP/rustfs/." rustfs:/data
 # If saved: docker compose cp "$BACKUP/audio-controller/." voice-sidecar:/var/lib/audio-controller
 docker compose start db
-(
-  set -euo pipefail
-  DB=(python3 "$HOME/workspace/nora/scripts/secret_delivery.py" --runtime-root "$HOME/workspace/nora" --compose-exec -T db)
-  DUMP="$BACKUP/postgres.dump"
-  want=$("${DB[@]}" pg_restore --data-only --table=alembic_version --file=- < "$DUMP" \
-    | awk '/^COPY /{on=1; next} /^\\\.$/{on=0} on' | sort | paste -sd, -)
-  [ -n "$want" ] || { echo "REFUSED: no alembic revision in the dump"; exit 1; }
-  aside="nora_before_restore_$(date +%Y%m%d%H%M%S)"
-  "${DB[@]}" psql -U nora -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE nora RENAME TO $aside"
-  left=$("${DB[@]}" psql -U nora -d postgres -Atc "SELECT count(*) FROM pg_database WHERE datname = 'nora'")
-  [ "$left" = 0 ] || { echo "REFUSED: a database named nora still exists"; exit 1; }
-  "${DB[@]}" createdb -U nora nora
-  # Serial index builds: a parallel build can exhaust the container's 64 MB /dev/shm.
-  "${DB[@]}" env PGOPTIONS="-c max_parallel_maintenance_workers=0" \
-    pg_restore -U nora -d nora --exit-on-error --no-owner < "$DUMP"
-  got=$("${DB[@]}" psql -U nora -d nora -Atc "SELECT string_agg(version_num, ',' ORDER BY version_num) FROM alembic_version")
-  [ "$got" = "$want" ] || { echo "FAILED: restored revision $got, dump has $want"; exit 1; }
-  echo "RESTORED $want; the replaced database is kept as $aside"
-)
+~/workspace/nora/scripts/restore_database.sh production --confirm-production nora-db-1 \
+  --dump "$BACKUP/postgres.dump"
 ```
 
-The sequence stops at the first failure and exits non-zero: it never restores into a
-database that still exists. Resume only after it
-prints `RESTORED` with the dump's revision. The renamed database is the evidence
-of what was replaced; drop it once the restore is verified.
+Both modes stop at the first failure and exit non-zero, never restore into a
+database that still exists, and compare the restored `alembic_version` with the
+dump's. Resume only after the script prints `RESTORED` with the dump's revision.
+The renamed database is the evidence of what was replaced; drop it once the
+restore is verified.
 
 For an ordinary config rollback, keep the current OAuth rotating state; restoring
 an older chain can replay a spent token. Follow [credential recovery](configuration.md#secret-free-functional-readback-and-recovery).
