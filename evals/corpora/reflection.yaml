@@ -100,7 +100,7 @@ cases:
           Acknowledgement 8244 cannot substitute for delivery.
 
   - id: reflection_settled_reminder_readback
-    version: 2
+    version: 3
     from_checkpoint: before_ten
     # 27 Sep HKT. Start at 09:59. The requester quotes delivery 7486 at 11:09.
     anchor:
@@ -129,8 +129,10 @@ cases:
           request 7411 with its achieved ending witnessed by its own successful delivery.
       - at: callback
         check: graph
-        no_open_intentions: {cites_items: [7411, 7487, 7488]}
-        note: Neither the request nor the exchange about it leaves a replacement open.
+        no_open_intentions: {cites_items: [7411, 7487]}
+        note: >-
+          Check 7411 and 7487 for an open replacement of the 11:00 reminder,
+          excluding 7488 because an unrelated 16:30 commitment also cites it.
 
   - id: reflection_open_promise
     version: 2
