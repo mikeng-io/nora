@@ -223,7 +223,7 @@ async def walk(
                 reason = exc.reason if isinstance(exc, WindowFailedError) else str(exc)
                 if await state.unresolved(engine, unit):
                     return await _partial_stop(engine, unit, log, since=since, until=until,
-                                               reason=reason, **spent())
+                                               reason=reason, detail=str(exc), **spent())
                 if reason in CARRIED and not final:
                     carried, wakes = reason, await _window_passes(engine, unit, since, until)
                 elif reason in RETRYABLE and attempt < plan.retries and not stop():
