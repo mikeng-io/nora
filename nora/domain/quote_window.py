@@ -51,17 +51,18 @@ class QuoteWindow:
         quote: Quote | None,
         platform: str,
         stage: str,
+        as_of_ms: int | None = None,
     ) -> tuple[TranscriptRow, ...]:
         """Check the triggering quote before fetching so an in-window quote costs one read.
         Label failures separately because tag and fire readers have distinct error series.
-        """
+        `as_of_ms` bounds the depth too, or later rows push a reachable quote past the cap."""
         limit = context_window
         if quote is not None:
             limit = await self._grown_limit(
                 conversation_id=conversation_id, context_window=context_window,
-                quoted_ts=quote.quoted_ts,
+                quoted_ts=quote.quoted_ts, as_of_ms=as_of_ms,
             )
-        return await self._fetch(conversation_id, limit, platform, stage)
+        return await self._fetch(conversation_id, limit, platform, stage, as_of_ms)
 
     async def recent_for_window(
         self,
@@ -87,7 +88,7 @@ class QuoteWindow:
             return base
         limit = await self._grown_limit(
             conversation_id=conversation_id, context_window=context_window,
-            quoted_ts=unresolved_ts[-1],
+            quoted_ts=unresolved_ts[-1], as_of_ms=as_of_ms,
         )
         if limit == context_window:
             return base
@@ -95,11 +96,12 @@ class QuoteWindow:
 
     async def _grown_limit(
         self, *, conversation_id: str, context_window: int, quoted_ts: int,
+        as_of_ms: int | None,
     ) -> int:
         """Extend only for a reachable quote within the cap, otherwise retain the normal window."""
         try:
             depth = await self._audit.depth_to(
-                conversation_id=conversation_id, ts=quoted_ts,
+                conversation_id=conversation_id, ts=quoted_ts, as_of_ms=as_of_ms,
             )
         except Exception:
             log.exception("quote depth lookup failed; using the plain window")

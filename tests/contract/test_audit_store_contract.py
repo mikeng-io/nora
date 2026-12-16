@@ -214,11 +214,12 @@ async def test_depth_to_is_scoped_to_the_conversation(store):
 
 
 async def test_depth_to_on_a_duplicated_ts_matches_recents_own_tie_break(store):
-    """Depth includes the full timestamp tie."""
+    """Depth includes the full timestamp tie, and an as-of bound keeps the tie it ends on."""
     await store.append(message=_msg(body="older", ts=5))
     await store.append(message=_msg(body="newer-same-ts", ts=5))
     await store.append(message=_msg(body="after", ts=6))
     assert await store.depth_to(conversation_id="g1", ts=5) == 3
+    assert await store.depth_to(conversation_id="g1", ts=5, as_of_ms=5) == 2
 
 
 async def test_appended_rows_default_to_pending(store):

@@ -567,15 +567,15 @@ class SqlRecordStore:
             states = await reaction_states(conn, [r.id for r in kept], before_ms=as_of_ms)
         return with_reactions([self._row(r) for r in reversed(kept)], states)
 
-    async def depth_to(self, *, conversation_id: str, ts: int) -> int | None:
+    async def depth_to(self, *, conversation_id: str, ts: int,
+                       as_of_ms: int | None = None) -> int | None:
         """Count through the lowest id at a tied timestamp because quote lookup selects that
-        row. Require an exact timestamp hit or the depth would point to an unrelated message.
-        """
-        stmt = sa.select(
-            sa.func.count().label("depth"),
-            sa.func.count().filter(MESSAGES.c.ts == ts).label("matches"),
-        ).where(MESSAGES.c.conversation_id == conversation_id, MESSAGES.c.ts >= ts,
-                MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))
+        row. Require an exact timestamp hit or the depth would point to an unrelated message."""
+        stmt = sa.select(sa.func.count().label("depth"),
+                         sa.func.count().filter(MESSAGES.c.ts == ts).label("matches")).where(
+            MESSAGES.c.conversation_id == conversation_id, MESSAGES.c.ts >= ts,
+            MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES),
+            sa.true() if as_of_ms is None else MESSAGES.c.ts < as_of_ms + 1)
         async with self._engine.connect() as conn:
             row = (await conn.execute(stmt)).one()
         return int(row.depth) if row.matches else None

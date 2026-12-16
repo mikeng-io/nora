@@ -113,8 +113,8 @@ def build_offline_pipeline(
         # are `None` without a store, omitting source events and folded heads
         # (docs/design/platform/observations.md); a case passes its own `FakeObservationStore`.
         observations=observations,
-        # The wall clock, as the rest of this harness reads it.
-        clock=None,
+        # The wall clock, as the rest of this harness reads it, so the history read is unbounded.
+        clock=None, as_of=None,
     )
 
     def _spawn(coro: Coroutine[Any, Any, None]) -> None:

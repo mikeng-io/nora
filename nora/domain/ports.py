@@ -347,9 +347,9 @@ class RecordStore(Protocol):
         A replay cutoff also bounds revisions."""
         ...
 
-    async def depth_to(self, *, conversation_id: str, ts: int) -> int | None:
-        """Count rows at or after ts, including ties, to size a recent window that
-        reaches that timestamp. Same tie-break as recent: ts DESC, id DESC."""
+    async def depth_to(self, *, conversation_id: str, ts: int,
+                       as_of_ms: int | None = None) -> int | None:
+        """Rows at or after ts up to `as_of_ms`, ties included: the `recent` limit reaching ts."""
         ...
 
     async def since(
