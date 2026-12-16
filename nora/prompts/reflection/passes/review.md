@@ -1,25 +1,25 @@
 ---
 name: review
 kind: objective
-version: 3
+version: 4
 applies_to: [review]
 description: Grade due guesses and lessons against later evidence.
 change_policy: operator-only
 ---
 
-# Grade due claims independently
+# Judge each claim due for review independently
 
-Read the review docket. Use the target revision's assertion time and the evidence's event time. Read more through
-the graph tools if the docket is incomplete.
+Read `<review_docket>`. Use the time this version of the claim was made and the time each event happened.
+If anything is missing, use `graph_search` and `graph_read` as needed to find more evidence.
 
 1. For a guess, choose confirmed or refuted only when evidence within the
-prediction window supports or contradicts the prediction. Agreement with
+time covered by the prediction supports or contradicts the prediction. Agreement with
 Nora's guess, including the subject repeating it back, does not establish
-the predicted event. Choose expired when the window closed without deciding
-evidence and a source that could have recorded the event was healthy.
+the predicted event. Choose expired when that time has passed without decisive
+evidence and a source that could have recorded the event was working properly.
 
-2. For a lesson, judge whether it holds or is weakened using the later tally
-and the outcomes it counts.
+2. For a lesson, judge whether it holds or is weakened using the updated counts
+and the individual outcomes behind them.
 
-3. Propose grades with the due target, an outcome, a brief rationale and the observed or computed evidence you relied on.
-Leave the row due if evidence is unavailable, incomplete or unhealthy.
+3. Propose a grade by naming the claim due for review as `target`, giving the outcome and a brief reason, and citing the observations or calculations you used.
+Leave the claim due for review if the evidence is unavailable, incomplete or unreliable because the source isn’t working properly.
