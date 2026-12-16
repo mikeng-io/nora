@@ -67,11 +67,11 @@ An offset below the previous message count means the request replaced or
 dropped part of its history. Compact request tool calls show the name and call
 ID. Their arguments are on `tool_started`. Successful transport attempts
 add a `wire` field to the request with latency in nanoseconds and response
-chunk count. Retries, errors, cancellations and non-200 statuses retain
-their own rows. `--full` retains the entire request and call boundaries. A
-text part marked `unparsed` has context whose block boundaries the digest
-could not establish. `none` marks parts without a block outline, including
-system doctrine.
+chunk count. Retries, errors, cancellations, non-200 statuses, unavailable
+captures and transports without a matching request retain their own rows.
+`--full` retains the entire request and call boundaries. A text part marked `unparsed` has context whose block boundaries the digest
+could not establish. `none` marks parts without a block outline. System
+messages are marked `not_inspected`.
 
 The compact digest groups repeated warning and error logs within a trial by
 logger, level and message after replacing timestamps and IDs in the grouping

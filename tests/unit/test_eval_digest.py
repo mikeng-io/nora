@@ -217,7 +217,7 @@ def test_digest_marks_speech_format_with_unparsed_block_boundaries():
     ])])
     request, = _timeline(events, full=False)
     assert [message["parts"][0]["blocks"] for message in request["messages"]] == [
-        "none", "unparsed", [{"name": "profiles", "bytes": 11}], "none",
+        "not_inspected", "unparsed", [{"name": "profiles", "bytes": 11}], "none",
     ]
 
 
@@ -399,3 +399,33 @@ def test_compact_call_rows_keep_signals_and_join_success_by_physical_attempt():
     ]
     assert full[3]["response_chunks"] == 2
     assert full[4]["body"] == "error response"
+
+
+def test_compact_keeps_incomplete_capture_with_http_200():
+    request = _request("invocation", [])
+    request["attributes"]["transport_attempt_id"] = "incomplete"
+    events = _references([
+        request,
+        {"kind": "transport_response", "transport_attempt_id": "incomplete"},
+        {"kind": "transport_finished", "transport_attempt_id": "incomplete", "status": 200,
+         "error_type": None, "reasoning_availability": "capture_unavailable"},
+    ])
+    shown, terminal = _timeline(events, full=False)
+    assert "wire" not in shown
+    assert terminal["event_id"] == "e3"
+    assert terminal["reasoning_availability"] == "capture_unavailable"
+    assert terminal["response_chunks"] == 1
+
+
+def test_compact_keeps_successful_transport_without_a_matching_request():
+    request = _request("invocation", [])
+    request["attributes"]["transport_attempt_id"] = "other"
+    events = _references([
+        request,
+        {"kind": "transport_finished", "transport_attempt_id": "orphan",
+         "status": 200, "latency_ns": 80, "reasoning_availability": "observed"},
+    ])
+    shown, terminal = _timeline(events, full=False)
+    assert "wire" not in shown
+    assert terminal["event_id"] == "e2"
+    assert terminal["latency_ns"] == 80

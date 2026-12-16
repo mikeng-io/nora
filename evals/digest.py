@@ -129,8 +129,9 @@ def _model_request(event: Row, history: dict[str, list[Row]], *, full: bool) -> 
         for part in parts:
             body = part.get("text")
             if isinstance(body, str):
+                blocks = "not_inspected" if role == "system" else "none"
                 entries.append({"type": "text", "bytes": len(body.encode()),
-                                "blocks": _blocks(body) if role == "user" else "none"})
+                                "blocks": _blocks(body) if role == "user" else blocks})
             else:
                 entries.append({"type": part.get("type"), "bytes": len(_json(part).encode())})
         entry = {"role": role, "parts": entries}
@@ -175,7 +176,8 @@ def _log_key(row: Row) -> tuple[str, str, str]:
 
 def _call_has_signal(row: Row) -> bool:
     return (any(row.get(key) for key in ("error_type", "retry", "cancelled", "cancel_cause"))
-            or row.get("status") not in (None, 200))
+            or row.get("status") not in (None, 200)
+            or row.get("reasoning_availability") == "capture_unavailable")
 
 
 def _timeline(events: list[Row], *, full: bool) -> list[Row]:
@@ -189,10 +191,12 @@ def _timeline(events: list[Row], *, full: bool) -> list[Row]:
         kind = row["kind"]
         if (not full and kind in {"call_started", "call_finished", "transport_finished"}
                 and not _call_has_signal(row)):
+            if kind != "transport_finished":
+                continue
             attempt = row.get("transport_attempt_id")
-            if kind == "transport_finished" and attempt in requests:
+            if attempt in requests:
                 requests[attempt]["wire"] = {"ns": row.get("latency_ns"), "chunks": chunks[attempt]}
-            continue
+                continue
         if kind == "log" and row.get("level") not in {"WARNING", "ERROR", "CRITICAL"}:
             continue
         if kind == "span_finished" and row.get("status") not in {"StatusCode.ERROR", "ERROR"}:
