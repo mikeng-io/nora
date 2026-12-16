@@ -222,9 +222,9 @@
   {
     "module": "evals.journey_graph",
     "symbol": "_rows",
-    "fingerprint": "c1d3df40c35d43f58135",
-    "replaces": "1143bc197abec0ef88ed",
-    "replacement_reason": "The guarded intentions caller counts only registered, visible, fulfilling deliveries.",
+    "fingerprint": "3e85d233f6e8209f1a72",
+    "replaces": "c1d3df40c35d43f58135",
+    "replacement_reason": "The guarded intentions caller now retains each chain head's citation sources.",
     "count": 1,
     "sql": "resolved",
     "tables": "chain, claim, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, seed, trigger",
