@@ -290,7 +290,8 @@ class OfflineRun:
                 prepared, args.source_url, directory.path, stack, templates,
                 getattr(args, "computer_scope", None),
                 template_cut=_reuse_cut(args, prepared.trials),
-                saved_database=saved_database)
+                saved_database=saved_database,
+                resave_checkpoints=getattr(args, "resave_checkpoints", False))
         reuse_receipt: dict[str, str | bool] | None = None
         if reuse is not None and templates.reused_template_commit is not None:
             reuse_receipt = {"name": reuse, "commit": templates.reused_template_commit,
@@ -311,7 +312,7 @@ class OfflineRun:
         self, prepared: _Preflight, source_url: str, directory: Path,
         stack: AsyncExitStack, templates: RegisteredTemplates,
         computer_scope: str | None = None, *, template_cut: datetime | None = None,
-        saved_database: str | None = None,
+        saved_database: str | None = None, resave_checkpoints: bool = False,
     ) -> tuple[list[RecordedTrial], dict[str, str] | None]:
         plan, lock = prepared.plan, prepared.lock
         budget = RunBudget(max_requests=plan.budget.max_requests,
@@ -347,6 +348,7 @@ class OfflineRun:
                             registered_templates=templates,
                             revocation_authority_url=prepared.revocation_authority_url,
                             saved_database=saved_database, build_sha=plan.subject_sha,
+                            resave_checkpoints=resave_checkpoints,
                         )
                         if prepared.identity_backend != "managed":
                             await runner.prepare_moments(prepared.trials[0][1])
@@ -422,6 +424,8 @@ def run_main(argv: Sequence[str], *, offline: OfflineRun | None = None) -> int:
                         help="the kept root's cut, for a plan that covers part of its chain")
     parser.add_argument("--saved-database", metavar="NAME",
                         help="clone each trial from this saved registered database")
+    parser.add_argument("--resave-checkpoints", action="store_true",
+                        help="allow passing prefix trials to replace existing replay checkpoints")
     parser.add_argument("--corpora", type=Path, default=CORPORA,
                         help="corpus directory (default: evals/corpora)")
     parser.add_argument("--offline-stub", action="store_true",

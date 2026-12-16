@@ -76,8 +76,9 @@ def model_error(events: Sequence[dict[str, Any]]) -> bool:
 
 
 def checkpoint_source(events: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
-    """The replay checkpoint a trial cloned: its name, build, cutting run and instant."""
+    """The replay checkpoint a trial cloned, including its generation when available."""
     found = [{key: row[key] for key in ("name", "build", "run", "instant_ms")}
+             | ({"generation": row["generation"]} if row.get("generation") else {})
              for row in events if row["kind"] == "trial.checkpoint"]
     return found[-1] if found else None
 

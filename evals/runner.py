@@ -276,6 +276,7 @@ class Runner:
         revocation_authority_url: str | None = None,
         saved_database: str | None = None,
         build_sha: str | None = None,
+        resave_checkpoints: bool = False,
     ) -> None:
         if saved_database is not None and (not saved_database.strip()
                                            or saved_database != saved_database.strip()):
@@ -286,6 +287,7 @@ class Runner:
         self._revocation_authority_url = revocation_authority_url
         self.saved_database = saved_database
         self.build_sha = build_sha  # recorded on the checkpoints this run saves
+        self.resave_checkpoints = resave_checkpoints
         self.spec = subject
         self.model = model
         self.judge_model = judge_model
@@ -436,14 +438,16 @@ class Runner:
                 stack, revocation_authority_url=self._revocation_authority_url)
             if self.saved_database is not None:
                 source = self.saved_database
+                restore = (checkpoint_start(self.source_url, case)
+                           if case.from_checkpoint is not None else nullcontext(start))
                 if case.from_checkpoint is not None:
-                    start = await checkpoint_start(self.source_url, case)
                     source = checkpoint_database(case.from_checkpoint)
-                revision = await verify_saved_database_revision(self.source_url, source)
-                started = time.monotonic()
-                url = await stack.enter_async_context(
-                    sandbox_database(self.source_url, template=source,
-                                     name=templates.database_name(self.source_url)))
+                async with restore as start:
+                    revision = await verify_saved_database_revision(self.source_url, source)
+                    started = time.monotonic()
+                    url = await stack.enter_async_context(
+                        sandbox_database(self.source_url, template=source,
+                                         name=templates.database_name(self.source_url)))
                 startup = {"clone_seconds": time.monotonic() - started, "gate_seconds": 0.0}
                 started = time.monotonic()
                 await templates.refresh_trial_revocations(self.source_url, url)
@@ -576,7 +580,8 @@ class Runner:
         verdict = roll_up(whole_trial(rows), checked, judged, window=window)
         failed = evidence is not None and model_error(evidence.since(cursor))
         await save_trial_checkpoint(self.source_url, self.build_sha, case, spec.database_url,
-                                    clock(), passed=verdict == PASS and not failed)
+                                    clock(), passed=verdict == PASS and not failed,
+                                    replace_existing=self.resave_checkpoints)
         return Trial(verdict, tuple(cast(TrialProjection, row.projection) for row in rows),
                      checked, judged, window=window, unmeasured=next((
                          c.reason for c in checked if c.verdict == verdict == UNKNOWN), None))

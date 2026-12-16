@@ -84,7 +84,7 @@ async def _prepare_saved(source_url: str, saved_url: str) -> None:
 
 def _saved_runner(
     source_url: str, saved_name: str, model: GeneratedModel, tmp_path, *,
-    overrides: dict | None = None,
+    overrides: dict | None = None, resave_checkpoints: bool = False,
 ) -> Runner:
     merged = {"platforms.signal.mode": "bridge", "platforms.signal.enabled": True}
     if overrides:
@@ -106,6 +106,7 @@ def _saved_runner(
         rubrics=rubrics(tmp_path),
         wait_seconds=30,
         saved_database=saved_name,
+        resave_checkpoints=resave_checkpoints,
     )
 
 
