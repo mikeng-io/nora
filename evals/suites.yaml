@@ -1,0 +1,21 @@
+reflection:
+  - reflection_reminders_from_asks
+  - reminders_morning_prefix
+  - reflection_expectation_refuted
+  - reflection_cross_room_relay
+  - reflection_settled_reminder_readback
+  - reflection_open_promise
+engagement:
+  - engagement_cancels_moot_reminder
+  - engagement_carries_deliverable
+  - engagement_keeps_open_promise
+full:
+  - reflection_reminders_from_asks
+  - reminders_morning_prefix
+  - reflection_expectation_refuted
+  - reflection_cross_room_relay
+  - reflection_settled_reminder_readback
+  - reflection_open_promise
+  - engagement_cancels_moot_reminder
+  - engagement_carries_deliverable
+  - engagement_keeps_open_promise

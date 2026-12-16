@@ -33,7 +33,7 @@ understanding. A voice channel is not a second room; an unmarked guild is refuse
 before intake, and a guild has one authoritative voice room.
 
 The speaker is the protocol's speaking-user account, resolved to an identity as a
-typed message's sender would be ([identity](../people/identity.md)); a voice is never
+typed message's sender would be ([identity](../identity/identity.md)); a voice is never
 recognised as a person. Decrypting for the bot grants no permission to disclose what
 was heard elsewhere, and the transcript and the reply follow the room's disclosure
 boundary like any other.

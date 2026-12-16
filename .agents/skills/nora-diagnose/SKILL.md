@@ -6,9 +6,10 @@ description: Investigates a Nora failure to its root cause and the long-term fix
 # nora-diagnose
 
 An investigation ends with a cause proven by evidence and the seam fix that
-stops it recurring. It never ends with the symptom restated, a list of
-unknowns, or a patch for the one value that failed (`AGENTS.md` «A special
-case is a missing requirement»).
+stops it recurring. It never ends with the symptom restated or a patch for the
+one value that failed ([a special case is a missing requirement](../../../docs/engineering/code-standards.md#what-a-change-contains)). A cause
+still unknown ends with the next discriminating observation (step 7), never a
+bare list of unknowns.
 
 1. **State the symptom once.** What happened, where, when, and how often:
    the trace id, the Sentry issue, the CI run, the eval case. Do not repeat back
@@ -17,6 +18,9 @@ case is a missing requirement»).
 2. **Reproduce or locate.** Reproduce it offline, or find the exact failing
    record: the trace, the log line, the row, the job step. If it cannot be
    reproduced, say what would reproduce it and get that.
+   For a hosted-only test failure, run the
+   [named CI procedure](../nora-land/reference.md#hosted-only-test-failure) and
+   bring back the first rung that reproduces it, its run ID and the source run.
    Check: you hold the failing input, not a description of it.
 3. **Collect evidence across layers.** Read what each layer actually saw:
    Sentry and SigNoz for errors and traces, container logs, Postgres rows, the
@@ -31,22 +35,19 @@ case is a missing requirement»).
    that did not fail.
 5. **Root cause and the seam.** Name the cause with its evidence (file:line,
    row, trace span) and the seam that let it happen: a parallel implementation,
-   a missing contract, a wrong boundary, an untested path. Two patches already
-   on that seam mean the seam is wrong.
+   a missing contract, a wrong boundary, an untested path. Earlier patches on
+   that seam count against it ([standards](../../../docs/engineering/code-standards.md#what-a-change-contains)).
    Check: reverting the proposed fix in your head brings the failure back.
 6. **Fix and guard.** Propose or make the fix at the seam, and the test or
-   guard that keeps it fixed (`nora-test`, `nora-prove-fix`). Use the lifecycle
-   (`nora-work`) for anything beyond a direct change.
+   guard that keeps it fixed (`nora-test`, `nora-prove-fix`).
    Check: the fix covers every sibling instance of the seam, not only this one.
 7. **Report.** One line of conclusion, then the cause, the evidence pointers,
-   the fix and what it does not cover. Unknown is allowed only with the evidence
-   or access that would resolve it.
+   the fix and what it does not cover. Unknown is allowed only with the next
+   discriminating observation and the evidence or access that would make it.
 
 ## Architecture verdict
 
-When the lifecycle escalates (a target failed a third round, a finding
-survived its second repair, or a re-check found a new blocker class), run the
-steps above at full scale:
-the evaluated code, the eval or test harness, the runtime, the context the
-model sees and the prompt are all suspects, and step 5 names which design
-assumption is wrong. Bring Mike the cause and the redesign it implies.
+When the evidence points to a design fault, check the code, measurement,
+runtime, model input and prompt. Identify which assumption failed and why.
+Use the [workflow](../../../docs/engineering/orchestration.md#escalation)
+if a correction requires a decision from Mike.

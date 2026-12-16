@@ -1,16 +1,5 @@
-"""What an event write rests on, resolved against the database in the write's
-own transaction (migration `0086_event_citations`).
-
-`nora.infra.sql.gatherings.SqlGatheringStore.create`/`update` call
-`apply_evidence` with the `EventEvidence` a verb handed them. It does the
-lookups the pure `nora.domain.gatherings.event_lineage` needs (the room each
-cited message was said in, the lineage each cited Rollup row carries, the
-event's own room key). Both ride the caller's connection, so the row, its
-revision and its lineage are one fact.
-
-A hidden message (`hidden_at`) is treated as gone: a citation of it resolves
-`unresolved`, never to the room it was said in. A Rollup key that matches no
-current row, or one whose text is not a key, resolves the same way.
+"""Resolve event evidence on the writer's connection so row, revision and lineage commit
+together. Treat hidden messages as inaccessible evidence.
 """
 
 from __future__ import annotations
@@ -30,6 +19,7 @@ from nora.domain.gatherings import (
 )
 from nora.domain.lineage import Lineage
 from nora.domain.rollup import room_key
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import (
     MESSAGES,
@@ -56,7 +46,7 @@ async def _message_rooms(
     rows = (await conn.execute(
         sa.select(
             MESSAGES.c.id, MESSAGES.c.platform, MESSAGES.c.conversation_id, MESSAGES.c.ts,
-        ).where(MESSAGES.c.id.in_(lookup), MESSAGES.c.hidden_at.is_(None))
+        ).where(MESSAGES.c.id.in_(lookup), MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))
     )).all()
     return (
         {r.id: room_key(r.platform, r.conversation_id) for r in rows},
@@ -70,6 +60,7 @@ async def _room_key_of(conn: AsyncConnection, conversation_id: str) -> str | Non
         .where(
             MESSAGES.c.conversation_id == conversation_id,
             MESSAGES.c.hidden_at.is_(None),
+            graph_visible(MESSAGES),
         )
         .order_by(MESSAGES.c.id.desc())
         .limit(1)
@@ -78,8 +69,7 @@ async def _room_key_of(conn: AsyncConnection, conversation_id: str) -> str | Non
 
 
 def _instant(text: str) -> int | None:
-    """An interval end as `rollup_read` printed it (ISO 8601 with an offset, to
-    the second) in epoch ms; `None` for anything else."""
+    """Convert a zoned Rollup timestamp to epoch milliseconds or return None."""
     try:
         at = datetime.fromisoformat(text)
     except ValueError:
@@ -90,11 +80,9 @@ def _instant(text: str) -> int | None:
 async def rollup_lineage(
     conn: AsyncConnection, *, key: str, unit: str,
 ) -> Lineage | None:
-    """The lineage of the current-build Rollup row `key` names
-    (`rollup(kind|subject|from/to)`, `nora.domain.note_body.rollup_key`), the
-    union of every row it matches; `None` when it names none, is not a key, or
-    is a unit row of another unit than `unit`. `rollup_read` prints an interval
-    to the second, so each end is matched within its second."""
+    """Compare interval ends to the second because rendering omits milliseconds. Return None
+    when no current evidence matches within this unit.
+    """
     kind, _, rest = key.partition("|")
     subject, _, interval = rest.rpartition("|")
     start_text, _, end_text = interval.partition("/")
@@ -111,7 +99,7 @@ async def rollup_lineage(
             table.c.build_id == current_build_id(), table.c.subject_id == subject,
             within(table.c.started_ts, start), within(table.c.ended_ts, end),
         ]
-        stmt = sa.select(table.c.lineage).where(*where)
+        stmt = sa.select(table.c.build_lineage).where(*where, graph_visible(table, unit=unit))
     else:
         unit_part, _, members = subject.partition("|")
         if not unit or unit_part != unit or not members:
@@ -128,16 +116,17 @@ async def rollup_lineage(
             )
         else:
             return None
-        stmt = sa.select(table.c.lineage).where(
+        stmt = sa.select(table.c.build_lineage).where(
             table.c.build_id == current_build_id(), table.c.unit == unit, who,
             within(table.c.valid_from_ms, start), within(table.c.valid_to_ms, end),
+            graph_visible(table),
         )
     rows = (await conn.execute(stmt)).all()
     if not rows:
         return None
     merged = Lineage()
     for r in rows:
-        merged = merged.union(Lineage.from_json(r.lineage))
+        merged = merged.union(Lineage.from_json(r.build_lineage))
     return merged
 
 
@@ -145,11 +134,9 @@ async def apply_evidence(
     conn: AsyncConnection, *, event: Gathering, held: Lineage,
     evidence: EventEvidence,
 ) -> tuple[Lineage, int | None]:
-    """The lineage and `as_of` of `event` after a write that rests on
-    `evidence`. `held` is the
-    lineage the row carries now (read under the row lock by `update`; the row's
-    own on `create`). `as_of` is the newest cited message's time when that is
-    newer than the row's."""
+    """Update lineage with the event and advance as_of only when the newest cited message is
+    later.
+    """
     ids = {int(c.ref) for c in evidence.citations if c.store == CITED_MESSAGE and c.ref.isdigit()}
     rooms, newest = await _message_rooms(conn, ids)
     rollups: dict[str, Lineage | None] = {}

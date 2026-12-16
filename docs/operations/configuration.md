@@ -14,10 +14,9 @@ and policy reload every three seconds after validation. Config and secrets requi
 recreation. They are not hot reloaded. See the
 [contract amendment](../adr/0033-private-secrets-and-model-endpoints.md) (DEC-325).
 
-Doctrine and dreamer content bind-mounted from a checkout reloads on file mtime; every other
-application file, including runtime skills, comes from the image. A deployment that mounts that
-content tracks it alongside the image revision. OAuth refresh state and platform registrations
-are persistent data and survive image replacement.
+Doctrine, dreamer content, runtime skills and every other application file come from the image;
+the deploy refuses a bind mount of doctrine or dreamer content. OAuth refresh state and platform
+registrations are persistent data and survive image replacement.
 
 ## Public agent identity
 
@@ -52,6 +51,28 @@ load it; host precedence is process environment, then legacy `.env`, then secret
 To retire `.env` overrides, remove the corresponding assignments under the deploy
 lock after backup and validation. Empty assignments remain overrides.
 
+## File access
+
+A room or server's `persons` lists its users. Use `"*"` to allow anyone to
+speak and view there. A declared channel can widen its server's listing.
+`[dm] persons` registers direct rooms in the primary unit. Incoming messages
+still use their listed platform rooms. `[admin] persons`
+grants speak, view and management across workspaces, plus private conversation.
+Both tables take named identity ids. File edits are the only way to write grants
+in file mode.
+
+Mark one unit with `primary = true` when the policy has several units and a
+private or admin listing. A single unit becomes primary when either listing has
+people and the unit is unmarked. With no mark and no such listing there is no
+primary unit. Only the effective primary unit accepts `direct_tools`, a list of
+tool-server names for its direct rooms. Changing the effective primary requires
+a restart. Listings and direct-room tools reload live when the primary stays
+the same.
+
+Set `suspended = true` under `[persons.<id>]` in `identity.toml` to hold that
+identity's access. The change reloads live. Its accounts still resolve, and
+file access and outbound direct-address allowlists refuse it.
+
 ## Managed identity and access
 
 `[identity] backend = "file"` is the default. Managed installations select
@@ -59,14 +80,21 @@ lock after backup and validation. Empty assignments remain overrides.
 managed services rather than file authority. Room destinations and topology
 retain their declared configuration. Backend selection is a restart boundary,
 not an identity-file hot reload. See the
-[identity contract](../design/people/README.md).
+[identity contract](../design/identity/README.md).
 
-Configure private Kratos admin and Keto read/write URLs under
-`[identity.managed]`. They must be reachable from Nora's runtime, not just the
-operator's shell. The [pinned Ory artifacts](../../deploy/ory/README.md) include a
-disposable local/CI stack; its development mode, loopback host ports and volume
-cleanup commands are for that environment. An installed managed service needs
-its own persistent stores and private listener access.
+Set `[identity.managed] deploy_ory = true` to enable the installed Ory services.
+It defaults to false and can be enabled while the backend is still `file`.
+The installed URLs are `http://kratos:4434` (admin), `http://kratos:4433`
+(public), `http://keto:4466` (read) and `http://keto:4467` (write). Which
+services can reach those listeners, the trust that rests on, and the
+authenticated-gateway path (`kratos_admin_key_env`, `keto_key_env`) are in
+[Ory](ory.md#installed-release-services). Store the two database passwords and four Kratos secrets
+in private `secret.toml` as shown in the example.
+
+Before rolling back to a release that predates this key, set it to false, apply
+with the current wrapper to remove the Ory containers and network, and then
+remove the key. The [installed Ory procedure](ory.md#installed-release-services)
+covers network membership, Postgres backup and moving the databases.
 
 The portal uses one configured authentication issuer, named by the deployment's
 `NORA_AUTHENTICATION_ISSUER` (default `portal`). For example, the private config
@@ -92,7 +120,7 @@ portal issuer gets no other issuer's key; managed mode still refuses file
 fallback. Ory admin keys, provisioning tokens and model keys are not portal
 credentials. Optional `AUTH_TELEGRAM_ID` and `AUTH_TELEGRAM_SECRET` use the same
 private credential delivery. Recreate affected readers through the
-[validated-copy procedure](../../.agents/skills/nora-deploy/SKILL.md#3-config-only-change)
+[validated-copy procedure](../../.agents/skills/nora-deploy/SKILL.md#3-config-change)
 after changing these loaded-once settings; updating source does not update an
 installed helper or live process.
 
@@ -131,9 +159,9 @@ OmniRoute remains supported through legacy llm base_url/api_key_env or a named
 provider. There is no fallback routing. `anthropic-messages`, `openai-responses`
 and `openresponses` are inactive format examples, not supported transports.
 
-Route purposes: tag, participation, proactive, summons, browse, vision,
-speech_format, reaction, standing, relevance_gate, lesson_check, dreamer,
-subagent, eval_judge, context_filter. Image generation keeps its
+Route purposes: tag, proactive, summons, browse, vision,
+speech_format, reaction, standing, lesson_check, dreamer,
+subagent, eval_judge. Image generation keeps its
 existing OAuth provider lanes. Media describers may select a named provider;
 legacy kimi/opencode-go keep their direct session-aware transport. Host model
 measurement scripts accept `--config` to select the same purpose routes; explicit
@@ -151,9 +179,10 @@ The per-read concurrency is not a process-wide provider cap; aggregate fan-out
 and measurement limits are documented in
 [the media design](../design/media/reading.md).
 
-`reaction_send` lets the agent choose an emoji for a message in its visible
-transcript. A confirmed reaction can complete a turn without text. It is recorded
-as a reaction on that message, and does not become a fictitious chat message.
+`message_send` with `reaction` and `reply_to` lets the agent choose an emoji
+for a message in its visible transcript. A confirmed reaction can complete a
+turn without text. It is recorded as a reaction on that message, and does not
+become a fictitious chat message.
 This action is separate from automatic progress reactions and the optional GIF
 picker; neither setting enables or chooses the agent's reaction.
 
@@ -171,6 +200,7 @@ picker; neither setting enables or chooses the agent's reaction.
 | *_BRIDGE_ACCOUNT_KEY | deployment env (opaque id, not a credential) | per-platform stream legs shared by each bridge's NORA_BRIDGE_ACCOUNT_KEY and the projection publisher's <PLATFORM>_BRIDGE_ACCOUNT_KEY | artifact account_key equals the configured leg |
 | LIFE360_* and maps refs | credentials | presence and configured Nora geocoding; scoped aliases | collector authenticated refresh/readback |
 | GOOGLE_OAUTH_*, Tavily/Exa, Steam, Giphy, MiniMax | credentials | Nora integration constructors / explicit native env | enabled integration's read-only functional operation |
+| GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON | credentials (inline JSON or host `.json` canonicalized by `secret_delivery`) | Nora Vertex AI image generation and Gemini TTS (`[google_cloud]`); projected via `secret_delivery` | signed JWT token mint + Vertex image/TTS smoke test |
 | NORA_OTP_*, MEDIA_ENCRYPTION_KEY | credentials | Nora; portal receives only OTP API bearer | OTP round trip / synthetic media round trip |
 | SENTRY_DSN, LANGFUSE_OTLP_HEADERS | credentials | configured observability readers | accepted synthetic event / authenticated trace read |
 | KIMI_CODE_API_KEY, OPENCODE_GO_API_KEY | credentials | direct media clients; existing headers retained | synthetic request transport test; authorized media readback |
@@ -223,7 +253,7 @@ credentials delivered through `secret.toml`/`.env`.
 ## Host migration and installed files
 
 Parent must run on the configured host alias **norty**; no host was accessed by
-the builder. Native Komodo `nora-releases` owns deployment, not checkout mode.
+the builder. Native Komodo `nora-releases` owns deployment.
 The installed wrapper lives outside the fetched clone. Under its existing shared
 deployment lock, back up and replace the installed `komodo_deploy.py` together
 with sibling `secret_delivery.py`; retain `verify-deploy.py` and the wrapper's

@@ -15,6 +15,7 @@ from aiohttp import web
 
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError
+from nora.subject.model_gateway import ModelGateway
 
 
 def _object(value: Any, required: set[str], allowed: set[str]) -> dict[str, Any]:
@@ -100,15 +101,8 @@ def _same(left: Any, right: Any) -> bool:
 
 
 class Playback:
-    """One open of a snapshot: fresh consumption state and the environment
-    unrecorded requests report to.
-
-    Positions live on the playback, never the snapshot, so two openings of
-    one `RecordedServices` consume independently. `bind` attaches the one
-    `IsolatedServices` the served apps run inside — the caller composes it,
-    which is what lets a journey merge the recording with its own real
-    routes.
-    """
+    """Keep cursors per opening so playbacks consume independently. Bind the caller's isolated
+    environment so journeys can mix real routes with recordings and report missing requests."""
 
     def __init__(self, data: dict[str, Any]) -> None:
         #: The declared config-path -> service-name map.
@@ -128,12 +122,8 @@ class Playback:
     def applications(
         self, *, before: Callable[[str, web.Application], None] | None = None
     ) -> dict[str, web.Application]:
-        """The recorded catch-all app per declared service, keyed by service name.
-
-        `before(service, app)` registers the caller's own routes ahead of the
-        recording's, so a composed world keeps its real seams — a recorded
-        row can never stand in for them.
-        """
+        """Register caller routes before recorded catch-alls so a recording can never replace a real
+        service boundary."""
         apps = {}
         for name, rows in self._services.items():
             app = web.Application()
@@ -178,10 +168,8 @@ class Playback:
                     if environment is None:
                         raise RuntimeError("recorded playback unbound")
                     environment.unrecorded_response(
-                        service=name, position=str(position), method=request.method,
-                        path=request.raw_path,
-                        expected_method=row["method"] if row else "exhausted",
-                        expected_path=row["path"] if row else "exhausted")
+                        name, request, position=str(position),
+                        expected_method=row["method"] if row else "exhausted")
                     return web.Response(status=500, text="external response not recorded")
                 response = row["response"]
                 headers = response.get("headers", {})
@@ -212,9 +200,17 @@ class Playback:
 class RecordedServices:
     """A validated snapshot, reusable for independent isolated cases."""
 
-    def __init__(self, data: dict[str, Any]) -> None:
+    def __init__(
+        self, data: dict[str, Any], *, model_gateway: ModelGateway | None = None,
+    ) -> None:
         _validate(data)
+        if model_gateway is not None and any(
+            path == "llm.base_url" or (path.startswith("providers.") and path.endswith(".base_url"))
+            for path in data["bindings"]
+        ):
+            raise ValueError("recorded model bindings cannot shadow a declared model gateway")
         self._data = json.loads(json.dumps(data, allow_nan=False))
+        self.model_gateway = model_gateway
 
     @property
     def bindings(self) -> dict[str, str]:
@@ -240,6 +236,7 @@ class RecordedServices:
         environment = IsolatedServices(
             database_url=database_url,
             redis=redis,
+            model_gateway=self.model_gateway,
             applications={
                 binding: applications[name] for binding, name in playback.bindings.items()
             },

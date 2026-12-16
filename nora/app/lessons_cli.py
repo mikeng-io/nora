@@ -1,82 +1,143 @@
-"""`nora lessons` — the operator's view of, and rollback for, Lessons.
-
-`list` and `show` only read, through the read-only engine every report here uses.
-`retire` and `rollback` WRITE (one `lesson_revision` row each, through
-`LessonBook`, the same book a session's verbs use) and are a dry run unless
-`--apply`, like `nora memory rebuild --dry-run`. Nothing is ever deleted:
-
-- `retire` appends a retirement by the operator. A lesson the operator retired
-  is not learned again from outcomes no newer than the retirement
-  (`LessonRevision.relearn_after`); the newest Record id is read here.
-- `rollback --to N` appends revision N again as the newest revision, so it is
-  how a retirement is undone as well as how a reworded lesson is put back.
-"""
+"""Read and retire graph lessons and report tensions."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import asyncio
+import json
+from uuid import uuid4
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+import nora.memory as memory
+from nora.agent.egress import LeakGuard
+from nora.app.wake_rooms import WakeRoomSlots
+from nora.doctrine.loader import Doctrine
 from nora.domain.doctrine_check import Tension
-from nora.domain.lessons import Lesson, LessonRevision
 from nora.domain.prompt import one_line
-from nora.infra.sql.lessons import SqlLessonStore
-from nora.infra.sql.schema import MESSAGES
-from nora.language.lesson_book import LessonBook
-
-__all__ = [
-    "OPERATOR", "book_for", "record_head", "render_chain", "render_list", "render_tensions",
-]
-
-#: What an operator's revision names as its writer.
-OPERATOR = "operator:cli"
+from nora.engagement.slots import ConversationSlots
+from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, LESSON_TALLY
+from nora.infra.sql.cognitive_graph_store import visible_to_reads
+from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
+from nora.memory import PassContext, Refusal, Retire, Scope, Unavailable
+from nora.persons import Persons
+from nora.policy import Policy
 
 
-def book_for(engine: AsyncEngine, clock_ms: Callable[[], int]) -> LessonBook:
-    """A book for the operator's two writes. `law` and `screen` are the checks a
-    SESSION's `lesson_write` runs; `retire` and `rollback` run neither, so they
-    are empty here and must never be reused to build a book that writes."""
-    return LessonBook(
-        store=SqlLessonStore(engine), law=lambda: (), screen=lambda _item: None,
-        clock_ms=clock_ms,
+class GraphLessonError(Exception):
+    """A graph lesson command could not be applied."""
+
+
+def _live() -> sa.ColumnElement[bool]:
+    c = CLAIM.c
+    return sa.and_(c.state == "live", sa.or_(c.valid_to.is_(None), c.valid_to > sa.func.now()))
+
+
+async def _read_lessons(
+    url: str, where: sa.ColumnElement[bool], *, only_one: str | None = None,
+) -> int:
+    c, t, e = CLAIM.c, LESSON_TALLY.c, EDGE.c
+    evidence = sa.case((c.state == "retired", c.replaces), else_=c.id)
+    rows = sa.select(
+        c.id, c.unit, c.state, c.content, t.support, t.contradiction,
+        evidence.label("evidence"),
+    ).select_from(CLAIM.outerjoin(
+        LESSON_TALLY, sa.and_(
+            t.unit == c.unit, t.claim_id == evidence, visible_to_reads(LESSON_TALLY),
+        ),
+    )).where(
+        c.part == "lesson", visible_to_reads(CLAIM), where,
+    ).order_by(c.asserted_at.desc(), c.id)
+    engine = create_readonly_sql_engine(url)
+    try:
+        async with engine.connect() as conn:
+            lessons = (await conn.execute(rows)).all()
+            if only_one is not None and len(lessons) != 1:
+                raise GraphLessonError(only_one)
+            cites = await conn.execute(sa.select(e.unit, e.src_id, e.dst_id).where(
+                sa.tuple_(e.unit, e.src_id).in_([(x.unit, x.evidence) for x in lessons]),
+                e.type == "cites", e.state == "live", visible_to_reads(EDGE),
+            ).order_by(e.dst_id))
+            citations: dict[tuple[str, str], list[str]] = {}
+            for unit, source, target in cites:
+                citations.setdefault((unit, source), []).append(target)
+    finally:
+        await engine.dispose()
+    for row in lessons:
+        support = row.support if row.support is not None else 0
+        contradiction = row.contradiction if row.contradiction is not None else 0
+        print(f"{row.id} [{row.state}] unit={row.unit} "
+              f"support={support} contradiction={contradiction}")
+        print(f"  {row.content}")
+        print("  citations: " + ", ".join(citations.get((row.unit, row.evidence), ())))
+    return len(lessons)
+
+
+async def list_lessons(url: str, unit: str, *, everything: bool) -> int:
+    c = CLAIM.c
+    found = await _read_lessons(url, sa.and_(
+        c.unit == unit, sa.or_(_live(), c.state == "retired") if everything else _live(),
+    ))
+    if not found:
+        print(f"No graph lessons in {unit}.")
+    return 0
+
+
+async def show_lesson(url: str, policy: Policy, graph_id: str) -> int:
+    """One graph lesson in a unit the operator's policy names, live or retired, with its
+    tally and citations; an id that is absent, outside policy or in two units is refused."""
+    c = CLAIM.c
+    await _read_lessons(url, sa.and_(
+        c.unit.in_(policy.unit_workspaces()), c.id == graph_id,
+        sa.or_(_live(), c.state == "retired"),
+    ), only_one=f"no unique graph lesson: {graph_id}")
+    return 0
+
+
+async def retire_lesson(
+    url: str, policy: Policy, graph_id: str, *, apply: bool, why: str,
+) -> int:
+    c = CLAIM.c
+    engine = create_sql_engine(url) if apply else create_readonly_sql_engine(url)
+    try:
+        async with engine.connect() as conn:
+            units = (await conn.execute(sa.select(c.unit).where(
+                c.unit.in_(policy.unit_workspaces()), c.id == graph_id, c.part == "lesson",
+                _live(), visible_to_reads(CLAIM),
+            ).limit(2))).scalars().all()
+        if len(units) != 1:
+            raise GraphLessonError(f"no unique live graph lesson: {graph_id}")
+        [unit] = units
+        if not apply:
+            print(f"Would retire {graph_id} in {unit}; nothing written.")
+            return 0
+        result = await _retire(engine, policy, unit, graph_id)
+    finally:
+        await engine.dispose()
+    print(json.dumps({"status": "ok", "id": result, "base": graph_id, "why": why}))
+    return 0
+
+
+async def _retire(engine: AsyncEngine, policy: Policy, unit: str, graph_id: str) -> str:
+    slots = WakeRoomSlots(policy, ConversationSlots(maxlen=1, spawn=asyncio.create_task))
+    guard = LeakGuard(Doctrine((), "", "", "", "", 0), "")
+    admission = memory.wire.admission(engine, Persons({}, {}), policy, guard,
+                               content_checks=False, room_slots=slots)
+    context = PassContext(
+        unit, None, False, "operator", "operator", f"operator:{uuid4()}",
+        "", "", "", "", "", "", "", "",
     )
-
-
-async def record_head(engine: AsyncEngine) -> int:
-    """The newest Record id now (0 when empty): what an operator's retirement
-    says is older than it."""
-    async with engine.connect() as conn:
-        return int((await conn.execute(sa.select(sa.func.max(MESSAGES.c.id)))).scalar() or 0)
-
-
-def _line(lesson: Lesson) -> str:
-    h = lesson.head
-    who = f" by {h.retired_by}" if h.retired_by else ""
-    return (f"{lesson.id}  unit={lesson.unit}  rev={h.seq}  {h.state}{who}  "
-            f"cites={len(h.citations)}  {one_line(h.body)}")
-
-
-def render_list(unit: str, lessons: tuple[Lesson, ...], *, everything: bool) -> list[str]:
-    shown = [x for x in lessons if everything or x.active]
-    if not shown:
-        return [f"no {'lessons' if everything else 'active lessons'} in unit {unit}"]
-    return [_line(x) for x in shown]
-
-
-def render_chain(lesson: Lesson, chain: tuple[LessonRevision, ...]) -> list[str]:
-    out = [f"lesson {lesson.id}  unit={lesson.unit}  head=rev {lesson.head.seq} "
-           f"({lesson.head.state})"]
-    for r in chain:
-        who = f" by {r.retired_by}" if r.retired_by else ""
-        out.append(f"  rev {r.seq}  {r.state}{who}  written_at={r.written_at}  "
-                   f"by={r.established_by}")
-        out.append(f"    cites: {', '.join(r.citations)}")
-        if r.note:
-            out.append(f"    note: {r.note}")
-        out.append(f"    {one_line(r.body)}")
-    return out
+    retire = Retire(
+        id=f"claim:{uuid4().hex}", base=graph_id, basis="inferred",
+        scope=Scope(unit, exposure=None), reasoning="deduced", confidence="high",
+        expected_kind="claim",
+    )
+    [outcome] = (await admission.admit((retire,), context, (graph_id,))).outcomes
+    if isinstance(outcome, Refusal):
+        raise GraphLessonError(f"graph lesson retirement refused: {outcome.reason}")
+    if isinstance(outcome, Unavailable):
+        raise GraphLessonError("graph lesson retirement unavailable")
+    return str(outcome.id)
 
 
 def render_tensions(tensions: tuple[Tension, ...]) -> list[str]:

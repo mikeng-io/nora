@@ -1,21 +1,6 @@
-"""Gathering/RSVP domain types and the `GatheringStore` port.
-
-Mirrors `nora.domain.reminders`'s split: types and port in one module, no
-separate `ports.py` entry. A `Gathering` owns no reminder (DEC-303): whether,
-when and what to remind about an event is a person's request or Nora's own
-`remind`, which cites the event like any other row. `reminder_id` is always
-cleared and nothing writes it.
-
-Venue fields are resolved ONCE, at write time, through the same
-`route_source`/`PlaceResolver` `nora.agent.tools`'s `place_info` tool
-already uses (see `nora.app.gatherings.GatheringService`) — `venue_text` is what
-was actually SAID; `venue_place_id`/`venue_name`/`venue_address`/
-`venue_rating`/`venue_price_level`/`venue_maps_url` are the cached,
-stable result of that one resolution. Raw `lat`/`lng` are deliberately
-absent (DEC-24 — never in a model-facing schema, and `route()` never
-accepts a coordinate as an argument anyway) and `open_now` is deliberately
-absent (it goes stale by the hour; "is it open now" stays a fresh
-on-demand check, never a cached column).
+"""Gatherings and RSVPs own no reminders. Clear reminder_id because scheduling is independent.
+Resolve venue details once at write time, omitting private coordinates and checking opening
+status live because it quickly goes stale.
 """
 
 from __future__ import annotations
@@ -30,11 +15,7 @@ from uuid import UUID
 from nora.domain.lineage import CONFIDENCES, Lineage, LineageEntry, message, unresolved
 from nora.domain.reminders import ensure_utc
 
-#: An event field's reasoning is one of these three (never `computed`,
-#: `induced` or `said`; `nora.domain.lineage.REASONING_MODES` is the full six
-#: other tiers allow). `None` means "not stated", the same convention note,
-#: standing and culture use: a write states a mode only when it actually
-#: reasons about a field. Membership is enforced by `validate_event_field_mode`.
+#: Only fields with stated reasoning carry a mode from the event vocabulary.
 EVENT_FIELD_MODES: frozenset[str] = frozenset({"told", "deduced", "abduced"})
 
 #: The confidence vocabulary, identical to every other tier's and reused
@@ -51,7 +32,7 @@ EVENT_PARTS: tuple[str, ...] = ("what", "start", "end", "place", "people", "stat
 CITED_MESSAGE = "message"
 CITED_ROLLUP = "rollup"
 
-#: An event's lifecycle (DEC-117). The closed set: no further statuses.
+#: Keep event lifecycle states closed.
 class GatheringStatus(StrEnum):
     STAGED = "staged"
     PROPOSED = "proposed"
@@ -68,20 +49,11 @@ class RSVPResponse(StrEnum):
     MAYBE = "maybe"
 
 
-#: Any status before `happened` may be revised; `happened`, `cancelled`,
-#: `lapsed` and `evicted` are terminal. Derived from `GatheringStatus` itself
-#: (every member except the three that sit BEFORE `happened`) rather than
-#: hand-listed a second time, so a new status added to the enum lands in
-#: exactly one bucket by construction instead of silently falling into neither.
-_PRE_HAPPENED_STATUSES: frozenset[GatheringStatus] = frozenset({
-    GatheringStatus.STAGED, GatheringStatus.PROPOSED, GatheringStatus.CONFIRMED,
-})
 #: The statuses an event may still be revised out of (every one before
 #: `happened`): what a Cognition session may move, and what it is shown.
-OPEN_STATUSES: frozenset[GatheringStatus] = _PRE_HAPPENED_STATUSES
-TERMINAL_STATUSES: frozenset[GatheringStatus] = frozenset(
-    s for s in GatheringStatus if s not in _PRE_HAPPENED_STATUSES
-)
+OPEN_STATUSES: frozenset[GatheringStatus] = frozenset({
+    GatheringStatus.STAGED, GatheringStatus.PROPOSED, GatheringStatus.CONFIRMED,
+})
 
 
 class DuplicateGatheringError(Exception):
@@ -105,10 +77,7 @@ class InvalidEventFieldModeError(Exception):
 
 
 class StaleEventRevisionError(Exception):
-    """Raised on an `event_revise`/`event_set_status`-shaped write whose
-    `base_revision_id` is not the event's current `head_revision_id`
-    (a stale one is refused `stale_base`, with the current row). Carries the
-    row so the caller can show it without a second read."""
+    """An event write used a stale base revision. Carries the current row."""
 
     def __init__(self, event_id: UUID, current: Gathering) -> None:
         super().__init__(f"event {event_id}: base_revision_id is stale")
@@ -130,10 +99,7 @@ def validate_event_field_confidence(confidence: str | None) -> None:
 
 @dataclass(frozen=True, slots=True)
 class FieldMeta:
-    """One field's own stated reasoning, confidence and `as_of`, per field
-    of an event. Both checked against
-    the event tier's vocabularies, so a field cannot carry a mode the tier does
-    not allow. `None` is "not stated"."""
+    """Per-field reasoning, confidence and observation time. None means unstated."""
 
     field: str
     reasoning: str | None = None
@@ -148,11 +114,9 @@ class FieldMeta:
 
 
 def field_mode(event: Gathering, part: str) -> str | None:
-    """How `part` of `event` was reached (`told`, `deduced`, `abduced`), or
-    `None` when the field states none (a row with no stated mode, or a part no
-    write stated). The field's own mode wins; the row-level `reasoning` is only
-    what a write that states one for the whole row carried, so it is the
-    fallback and never overrides a field that says otherwise."""
+    """Prefer the field's reasoning because a row-wide inference may differ. Fall back to the
+    row, then None.
+    """
     for m in event.field_meta:
         if m.field == part:
             return m.reasoning
@@ -160,13 +124,9 @@ def field_mode(event: Gathering, part: str) -> str | None:
 
 
 def render_field(event: Gathering, part: str, value: str) -> str:
-    """One field of an event as it may be said: a value
-    that rests only on abduction goes out as a QUESTION, never as a stated fact,
-    whatever its confidence, and a person's «yeah» to her own guess never
-    upgrades it (the stored mode stays `abduced` until a write restates the
-    field on evidence of its own). Every other mode is stated. The one place a
-    reader asks how to voice an event's field, so the `<events>` block and any
-    tool that names one cannot disagree about it."""
+    """Phrase abductions as questions regardless of confidence. Agreement with Nora's guess
+    alone cannot change its stored mode.
+    """
     if field_mode(event, part) == "abduced":
         return f"{part}: {value}? (a guess to check, not a fact)"
     return f"{part}: {value}"
@@ -233,17 +193,9 @@ class EventCitation:
 
 @dataclass(frozen=True, slots=True)
 class EventEvidence:
-    """What a write rests on, handed to `GatheringStore.create`/`update` so
-    the store can leave the edges and compute the lineage (computed by code
-    from the citation chain, never by the model).
-
-    `parts` are the fields this write states; their lineage is recomputed from
-    `citations` and `room`, every other field keeps what it held. `room` is the
-    room key (`platform:conversation_id`) the write was said in, for a write
-    whose evidence is the turn itself rather than a cited row (the tag path:
-    `note_revision_lineage`'s `evidence_room`). A write that passes none of
-    this leaves lineage as the row carries it: unknown, which renders only in
-    its origin room."""
+    """Code derives provenance from citations and room. Replace lineage only for fields stated
+    in this write so untouched fields retain their restrictions.
+    """
 
     parts: frozenset[str]
     citations: tuple[EventCitation, ...] = ()
@@ -259,22 +211,9 @@ def event_lineage(
     held: Lineage, evidence: EventEvidence, *, message_rooms: Mapping[int, str],
     rollup_lineages: Mapping[str, Lineage | None], origin: str | None,
 ) -> Lineage:
-    """The lineage of an event after a write that rests on `evidence`: the
-    set of `(kind, subject, origin room)` its citations reach, per FIELD.
-
-    Each of `evidence.parts` is REPLACED by what its own citations reach (the
-    value a write states rests on the evidence it cites, not on what the value
-    it replaced rested on); every other field keeps what `held` carries. A
-    cited message is `message:<the room it was said in>` (`message_rooms` holds
-    the ids still on record); a cited Rollup row brings the entries its own
-    lineage holds (`rollup_lineages`); a citation that cannot be resolved (a
-    message gone from the Record, a Rollup row no longer current, a row whose
-    lineage is empty) is `unresolved` at `origin`: shown only there, never
-    silently widened. `evidence.room` is the room a write was SAID in when the
-    turn itself is the evidence (the tag path), and adds `message:<room>`. A
-    part with nothing at all behind it is `unresolved` too, never empty: an
-    empty section would read as «unknown», which is the same denial but says
-    less about why."""
+    """Replace lineage only for restated fields. Unresolved citations or absent evidence
+    restrict the field to its origin. An empty section would hide the reason for denial.
+    """
     sections: dict[str, list[LineageEntry]] = {n: list(e) for n, e in held.sections}
     for part in evidence.parts:
         entries: list[LineageEntry] = []
@@ -297,10 +236,9 @@ def event_lineage(
 def event_citations(
     held: Mapping[str, Iterable[str]], evidence: EventEvidence,
 ) -> dict[str, tuple[str, ...]]:
-    """The citation fold an `EventRevision` carries: each part `evidence`
-    restates takes its own citations' refs (in the citations-column spelling —
-    a message id, a `rollup(kind|key)`), the way `event_lineage` replaces that
-    part's lineage; every other part keeps `held`'s."""
+    """Replace citations alongside lineage for each restated field. Retain both for untouched
+    fields.
+    """
     sections = {p: tuple(r) for p, r in held.items()}
     for part in evidence.parts:
         refs = tuple(
@@ -337,10 +275,8 @@ class Gathering:
     #: until a caller resolves one (the tool layer's `_unit()`), matching
     #: `note`'s own "no unit means unavailable" convention rather than raising.
     unit_id: str = ""
-    #: The OTHER half of the persisted owner (`0128_event_platform`): the
-    #: platform the write was said on. Empty on a row that predates the column
-    #: (or was written before durable platform ownership existed); such a row
-    #: is quarantined by `event_in_scope`, never attributed from current policy.
+    #: Quarantine rows missing a platform because current policy cannot prove ownership at write
+    #: time.
     platform: str = ""
     #: The dated thing's end, alongside `when` as its start.
     end: datetime | None = None
@@ -348,11 +284,8 @@ class Gathering:
     #: Distinct from `RSVP`: an RSVP is a person's OWN stated response; this
     #: is the event's field, cognition's to revise on evidence nobody stated.
     people: tuple[str, ...] = ()
-    #: Row-level derived-row columns, the same simplification Standing and
-    #: culture make (DEC-236): `reasoning`/`confidence`/`as_of` stay NULL until
-    #: a write verb states one for the row as a whole. `lineage` reuses
-    #: `nora.domain.lineage.Lineage`, sectioned by FIELD name (`EVENT_PARTS`),
-    #: so disclosure is per field.
+    #: Row-wide judgments are optional. Section lineage by field because disclosure can differ
+    #: within an event.
     reasoning: str | None = None
     confidence: str | None = None
     lineage: Lineage = field(default_factory=Lineage)
@@ -361,10 +294,7 @@ class Gathering:
     #: The current `EventRevision.id` (the compare-and-swap cache); `None` only
     #: before the first revision is written.
     head_revision_id: UUID | None = None
-    #: Each field's own stated reasoning, confidence and `as_of`, in
-    #: `EVENT_PARTS` order (migration `0086_event_citations`). The row-level
-    #: `reasoning`/`confidence` above stay for a write that states one for the
-    #: whole row.
+    #: Keep field judgments in EVENT_PARTS order. Row-level judgments cover the whole event.
     field_meta: tuple[FieldMeta, ...] = ()
     #: The areas the resolved venue lies in (`nora.domain.ports.PlaceArea`),
     #: resolved with it from Google's address components (migration
@@ -379,10 +309,7 @@ class Gathering:
 
 @dataclass(frozen=True, slots=True)
 class EventRevision:
-    """One entry of an event's revision chain (`event_revision`).
-    Carries the FULL snapshot the way `note_revision` and `culture_revision`
-    do; the head (`Gathering`) is a compare-and-swap cache over this chain,
-    never the record of truth."""
+    """Each revision holds the full snapshot. The mutable head is only a compare-and-swap cache."""
 
     id: UUID
     event_id: UUID
@@ -427,102 +354,14 @@ class RSVP:
     responded_at: datetime
 
 
-@dataclass(frozen=True, slots=True)
-class VenueCandidate:
-    """One `suggest_venue` candidate. `source` names WHY it was suggested —
-    "mention_frequency" or "explicit_callback" — so a reply can say why,
-    not just what."""
-
-    venue_text: str
-    place_id: str | None
-    name: str | None
-    address: str | None
-    rating: float | None
-    price_level: str
-    maps_url: str | None
-    source: str
-
-
-@dataclass(frozen=True, slots=True)
-class VenueSuggestions:
-    """`status` is the R-27 three-state shape: `ok` / `nothing_found` /
-    `unavailable` — an ERROR is never a PASS. `route_hints` is the reserved
-    seam: always `None` today; it may later be filled via `saved_places()` +
-    `route()` per attendee under the R-28 guard those tools already enforce,
-    without changing the type."""
-
-    status: str
-    candidates: tuple[VenueCandidate, ...] = ()
-    route_hints: None = None
-
-
-class GatheringNotFoundError(Exception):
-    """Raised by `GatheringService` (`nora.app.gatherings`) whenever an `event_id`
-    does not resolve. Lives here, not on `GatheringService` itself, so
-    `nora.agent` — which sits BELOW `nora.app` in the layered-architecture
-    import-linter contract and may not import it — can still catch it: a
-    caller several layers up mints the concrete `GatheringService`, but the
-    exception TYPE has to be reachable from every layer that calls a method
-    which can raise it."""
-
-    def __init__(self, event_id: UUID) -> None:
-        super().__init__(f"event {event_id} not found")
-        self.event_id = event_id
-
-
-class GatheringCancelledError(Exception):
-    """Raised by `GatheringService` (`nora.app.gatherings`) when `update_event`/
-    `rsvp` is asked to act on an event whose `status` is already in
-    `TERMINAL_STATUSES` (`happened`, `cancelled`, `lapsed`, `evicted`; only a
-    status before `happened` may be revised). `status` says which terminal
-    status it was; the name is kept for existing catch sites
-    (`nora.agent.tools`). Lives here for the same layering reason as
-    `GatheringNotFoundError`: the exception TYPE must be reachable from
-    `nora.agent`, which sits below `nora.app` and may not import it."""
-
-    def __init__(self, event_id: UUID, status: GatheringStatus | None = None) -> None:
-        label = status.value if status is not None else "cancelled"
-        super().__init__(f"event {event_id} is {label}")
-        self.event_id = event_id
-        self.status = status
-
-
-class AmbiguousOpenGatheringsError(Exception):
-    """More than one proposed event exists for a conversation: the
-    fail-closed-on-ambiguity case. The caller (the `create_event`
-    tool) is expected to catch this and ask which event is meant, never
-    guess. Same layering reason as `GatheringNotFoundError` above for why this
-    lives in `nora.domain` rather than alongside `GatheringService`."""
-
-    def __init__(self, conversation_id: str, open_events: Sequence[Gathering]) -> None:
-        super().__init__(
-            f"{len(open_events)} open events for {conversation_id}"
-        )
-        self.conversation_id = conversation_id
-        self.open_events = tuple(open_events)
-
-
 def still_open_gatherings(
     events: Sequence[Gathering], *, now: datetime,
 ) -> list[Gathering]:
-    """`GatheringService.create_event`'s filter: a PROPOSED event still counts toward the
-    ambiguity backstop only while it is STILL OPEN — `when is None` (no time
-    settled yet) or `when >= now`. A dinner that already happened and was
-    never explicitly cancelled must not refuse every future `create_event`
-    call for this conversation forever.
-
-    `events` is expected already filtered to `status=PROPOSED` (the caller's
-    own read, `list_events(status=PROPOSED)` live or the equivalent shadow
-    read) — this function does not read a store and does not filter by
-    status itself, matching `has_duplicate_open_title`'s "prior is a
-    parameter" shape next door in `nora.domain.notes`."""
+    """Keep unscheduled and future events from an already filtered list of proposals."""
     return [e for e in events if e.when is None or e.when >= now]
 
 
-#: Conversation id -> every `(unit, platform)` pair `policy.toml` assigns it.
-#: The PORTAL uses this to resolve a member room's trusted `(unit, platform)`;
-#: it is never proof of who owns a persisted row. The row itself carries the
-#: owner since `0128_event_platform`.
+#: Policy identifies the viewer's room but cannot establish ownership of stored events.
 RoomClaims = Mapping[str, frozenset[tuple[str, str]]]
 
 
@@ -530,23 +369,9 @@ def event_in_scope(
     event: Gathering, *, unit_id: str, conversation_id: str,
     platform: str | None = None,
 ) -> bool:
-    """Whether `event` may be read or mutated as `(unit_id, platform,
-    conversation_id)`.
-
-    The ROW is the ownership record: the `(unit_id, platform)` pair persisted
-    with it names who wrote it. A row whose `platform` is empty has no durable
-    platform identity — it predates `0128_event_platform` and `policy.toml`
-    cannot establish what the policy was when it was written, because the room
-    may since have moved. Such a row is QUARANTINED: preserved in the table,
-    never shown or mutated through an inferred owner. The same applies to a row
-    with an empty `unit_id` and a set platform: that is the deliberately
-    unpartitioned development scope, and only a `unit_id=""` caller sees it.
-    Both halves must match; one current policy assignment is not evidence.
-
-    `platform=None` is the unit-wide reader (`event_search`, the agenda and
-    the wake look-ahead): the unit is the read boundary (DEC-231), so any
-    persisted platform in that unit is in scope. A platform-scoped read also
-    requires the row's platform."""
+    """Match the stored unit even when empty. Quarantine empty platforms because rooms can move
+    and ownership cannot be inferred. A caller's platform=None selects the whole unit.
+    """
     if event.conversation_id != conversation_id:
         return False
     if not event.platform:
@@ -561,15 +386,6 @@ def event_in_scope(
 
 @runtime_checkable
 class GatheringStore(Protocol):
-    async def create(
-        self, event: Gathering, *, evidence: EventEvidence | None = None,
-        receipt: Any = None,
-    ) -> Gathering:
-        """Mint the head and its first revision. `evidence`, when given, is
-        what the write rests on: the store computes the lineage of
-        `evidence.parts` from its `EventCitation`s. None leaves the row's own
-        lineage."""
-
     async def get(self, event_id: UUID) -> Gathering | None:
         """The row as stored."""
 
@@ -577,10 +393,9 @@ class GatheringStore(Protocol):
         self, *, conversation_id: str, status: GatheringStatus | None = None,
         unit_id: str = "", platform: str | None = None,
     ) -> Sequence[Gathering]:
-        """A room's events, scoped by the PERSISTED owner: the row's
-        `conversation_id`, `unit_id` and (when named) `platform` must match.
-        There is no `include_legacy` widening: a row with no stored platform
-        is quarantined, never admitted through a current-policy inference."""
+        """Select events by persisted owner. Never admit rows missing a platform, even when the
+        query omits that filter.
+        """
 
     async def list_for_person(
         self, *, person_id: str, conversation_ids: Collection[str] = (),
@@ -593,21 +408,9 @@ class GatheringStore(Protocol):
         evidence: EventEvidence | None = None, receipt: Any = None,
     ) -> Gathering: ...
 
-    async def add_rsvp(self, rsvp: RSVP) -> None: ...
-
     async def rsvps_for(self, event_id: UUID) -> Sequence[RSVP]: ...
 
     async def revisions_for(self, event_id: UUID) -> Sequence[EventRevision]: ...
-
-    async def search(
-        self, *, unit_id: str, place: str | None = None, person: str | None = None,
-        start: datetime | None = None, end: datetime | None = None,
-    ) -> Sequence[Gathering]:
-        """Unit-wide (`unit_id == unit_id`). This is the unit read boundary
-        (DEC-231): every persisted platform in that unit is in scope, and a row
-        with no stored platform is quarantined (never matched by the old
-        `room_ids` widening, which inferred historical ownership from current
-        policy)."""
 
     async def aclose(self) -> None: ...
 

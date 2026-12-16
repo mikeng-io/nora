@@ -18,7 +18,6 @@ def _push_close_order(
     *,
     audit: Any = None,
     managed_session: Any = None,
-    memory: Any = None,
     blobs: Any = None,
     model_clients: Iterable[Any] = (),
     client: Any = None,
@@ -30,7 +29,6 @@ def _push_close_order(
     health_runner: Any = None,
     background: Any = None,
     subagent_backend: Any = None,
-    cognition_shutdown: CloseFn | None = None,
 ) -> None:
     """Push every closable onto `stack` in the one close order (see `StartupOwner`)."""
     if audit is not None:
@@ -40,9 +38,6 @@ def _push_close_order(
     blob_close = getattr(blobs, "aclose", None)
     if blob_close is not None:
         stack.push_async_callback(blob_close)
-    memory_close = getattr(memory, "aclose", None)
-    if memory_close is not None:
-        stack.push_async_callback(memory_close)
     for model_client in reversed(tuple(model_clients)):
         stack.push_async_callback(model_client.close)
     if client is not None:
@@ -63,8 +58,6 @@ def _push_close_order(
         stack.push_async_callback(background.cancel_all)
     if subagent_backend is not None:
         stack.push_async_callback(subagent_backend.shutdown)
-    if cognition_shutdown is not None:
-        stack.push_async_callback(cognition_shutdown)
 
 
 async def close_dependencies(deps: Any, *, health_runner: Any = None) -> None:
@@ -75,7 +68,6 @@ async def close_dependencies(deps: Any, *, health_runner: Any = None) -> None:
             audit=deps.audit,
             managed_session=getattr(deps, "managed_session", None),
             blobs=getattr(deps, "blobs", None),
-            memory=getattr(deps, "memory", None),
             model_clients=deps.model_clients,
             client=deps.client,
             computer_close=(
@@ -98,41 +90,17 @@ async def close_dependencies(deps: Any, *, health_runner: Any = None) -> None:
             health_runner=health_runner,
             background=deps.background,
             subagent_backend=deps.subagent_backend,
-            cognition_shutdown=deps.cognition_shutdown,
         )
 
 
 class StartupOwner:
-    """What `build_dependencies` owns before `Dependencies` exists.
-
-    Each resource is registered at acquisition — before the next `await`
-    that could strand it — so a startup step that fails or is cancelled
-    unwinds everything it already built. The registration records only the
-    close operation; the caller's `except` runs `aclose()`, which unwinds
-    through the same `_push_close_order` a normal shutdown uses. A successful
-    build transfers ownership by simply not unwinding: every registered
-    resource is reachable from `Dependencies` and `close_dependencies` —
-    nothing is held twice and nothing is closed twice. `own_computer` and
-    `own_bridge` REPLACE: the factory re-registers as it completes more of
-    itself, so the unwind runs the widest close that was reached.
-
-    `_push_close_order` is the shared half: one push order drives both
-    unwinds — an `AsyncExitStack` runs it back to front and keeps going
-    through a failing close, so one bad resource never strands the ones
-    pushed after it.
-    """
+    """Register each acquisition before the next await so startup can unwind safely."""
 
     @classmethod
     async def run(
         cls, build: Callable[..., Awaitable[_T]], /, *args: Any, **kwargs: Any
     ) -> _T:
-        """`await build(*args, owner=<fresh owner>, **kwargs)`, unwinding on failure.
-
-        A raise OR a cancellation anywhere below runs `aclose`, then the
-        ORIGINAL exception propagates — even when the unwind itself raises
-        or is cancelled: the cleanup failure is logged, never substituted
-        for what the caller must see.
-        """
+        """Unwind failure or cancellation and propagate the original error."""
         owner = cls()
         try:
             return await build(*args, owner=owner, **kwargs)
@@ -146,7 +114,6 @@ class StartupOwner:
     def __init__(self) -> None:
         self._audit: Any = None
         self._managed_session: Any = None
-        self._memory: Any = None
         self._blobs: Any = None
         self._model_clients: list[Any] | None = None
         self._client: Any = None
@@ -157,7 +124,6 @@ class StartupOwner:
         self._bridge_stop: Callable[[], None] | None = None
         self._background: Any = None
         self._subagent_backend: Any = None
-        self._cognition_shutdown: CloseFn | None = None
 
     def own_audit(self, audit: Any) -> None:
         self._audit = audit
@@ -167,9 +133,6 @@ class StartupOwner:
 
     def own_blobs(self, blobs: Any) -> None:
         self._blobs = blobs
-
-    def own_memory(self, memory: Any) -> None:
-        self._memory = memory
 
     def own_client(self, client: Any) -> None:
         self._client = client
@@ -198,9 +161,6 @@ class StartupOwner:
     def own_subagent(self, subagent_backend: Any) -> None:
         self._subagent_backend = subagent_backend
 
-    def own_cognition(self, shutdown: CloseFn) -> None:
-        self._cognition_shutdown = shutdown
-
     async def aclose(self) -> None:
         """Unwind every registered resource in normal shutdown order."""
         async with AsyncExitStack() as closing:
@@ -209,7 +169,6 @@ class StartupOwner:
                 audit=self._audit,
                 managed_session=self._managed_session,
                 blobs=self._blobs,
-                memory=self._memory,
                 model_clients=self._model_clients or (),
                 client=self._client,
                 computer_close=self._computer_close,
@@ -219,5 +178,4 @@ class StartupOwner:
                 bridge_stop=self._bridge_stop,
                 background=self._background,
                 subagent_backend=self._subagent_backend,
-                cognition_shutdown=self._cognition_shutdown,
             )

@@ -137,7 +137,7 @@ async def test_a_source_that_raises_degrades_instead_of_killing_the_turn(persons
 
 
 async def test_the_roster_is_read_once_per_tag_however_many_tools_run(persons):
-    """`group_members` then two `lookup_person` calls is three tool calls and
+    """`member_list` then two `member_search` calls is three tool calls and
     must stay ONE daemon round trip — a tag already pays a model round trip per
     tool call and cannot afford a network read on each as well."""
     source = FakeRosterSource(groups={GROUP: (MILES_PERSONAL, NORA)})
@@ -244,7 +244,7 @@ async def test_scope_falls_back_to_the_tagger_when_the_roster_is_unreadable(pers
     assert view.find("阿豹") == ()
 
 
-async def test_the_degraded_scope_is_never_used_for_group_members(persons):
+async def test_the_degraded_scope_is_never_used_for_member_list(persons):
     """«Miles is the only person here» is a confident lie about a room Nora
     could not see. `members()` stays unavailable however well `scope()` copes."""
     room = Room(
@@ -267,3 +267,22 @@ def test_a_view_that_is_available_and_empty_is_a_real_state():
     a caller must be able to build both."""
     assert RoomView(available=True).people == ()
     assert RoomView(available=False).available is False
+
+
+def test_the_triggering_row_is_the_taggers_row_at_the_messages_own_time():
+    from nora.agent.room import trigger_message_ids
+    from nora.domain.models import TranscriptRow
+
+    def row(id_: int, sender: str, ts: int, *, nora: bool = False) -> TranscriptRow:
+        return TranscriptRow(
+            id=id_, sender_id=sender, sender_name=None, ts=ts, body="x", is_nora=nora,
+            delivery_status="sent", raw_json=None,  # type: ignore[arg-type]
+        )
+
+    window = (
+        row(1, "+1", 1000), row(2, "+2", 2000), row(3, "+1", 2000, nora=True),
+        row(4, "+1", 2000), row(5, "+1", 3000),
+    )
+    assert trigger_message_ids(window, sender_id="+1", timestamp=2000) == (4,)
+    # Not in the window: no id, and never a nearby row.
+    assert trigger_message_ids(window, sender_id="+1", timestamp=2500) == ()

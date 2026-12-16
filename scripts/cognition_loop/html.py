@@ -13,80 +13,18 @@ import html
 import json
 import os
 import sys
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from nora.subject.effects import tool_outcome
 from nora.subject.request_evidence import subject_instructions
-
-HKT = ZoneInfo("Asia/Hong_Kong")
-
-_CSS = """
-html { color-scheme: light; }
-html, body { background: #ffffff; color: #1a1a1a; }
-body { font-family: system-ui, sans-serif; margin: 2em auto; max-width: 72em;
-       line-height: 1.45; }
-h1, h2, h3, h4 { margin: 1.2em 0 .3em; }
-table { border-collapse: collapse; margin: .4em 0; }
-td, th { border: 1px solid #ccc; padding: .25em .6em; text-align: left;
-         vertical-align: top; font-size: .92em; }
-pre { background: #f6f6f6; border: 1px solid #ddd; padding: .6em;
-      overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
-details { margin: .3em 0; }
-.status-PASS { color: #1a7a1a; } .status-FAIL { color: #a01010; }
-.status-ERROR { color: #a01010; font-weight: bold; }
-.status-REVIEW { color: #a06000; }
-.status-no_session { color: #7a6a2f; font-weight: bold; }
-.summary { color: #333; }
-.not-recorded { color: #777; font-style: italic; }
-.tool-ok { color: #1a7a1a; } .tool-refused, .tool-unavailable { color: #a01010; }
-.tool-nothing_found { color: #a06000; }
-.wake { border-top: 2px solid #999; margin-top: 1.5em; padding-top: .5em; }
-.case { border-top: 4px solid #333; margin-top: 2em; padding-top: .5em; }
-"""
-
-
-def esc(value: Any) -> str:
-    return html.escape("not recorded" if value is None else str(value))
+from scripts.eval_report_html import CSS, block, esc, key_values, value_size, when
 
 
 def _json(value: Any) -> str:
     return html.escape(json.dumps(value, indent=2, ensure_ascii=False,
                                   default=str))
 
-
-def _bytes(value: Any) -> str:
-    size = len(json.dumps(value, ensure_ascii=False,
-                          default=str).encode())
-    return f"{size:,} bytes"
-
-
-def _when(ms: Any) -> str:
-    if not isinstance(ms, (int, float)):
-        return esc(ms)
-    utc = datetime.fromtimestamp(ms / 1000, UTC)
-    hkt = utc.astimezone(HKT)
-    return (f"{utc.strftime('%Y-%m-%d %H:%M:%S')} UTC "
-            f"({hkt.strftime('%Y-%m-%d %H:%M:%S')} Asia/Hong_Kong)")
-
-
-def _block(name: str, value: Any) -> str:
-    """One context block, collapsed with its size; absent is said."""
-    if value is None:
-        return f'<details><summary>{esc(name)} — ' \
-               '<span class="not-recorded">not recorded</span></summary></details>'
-    body = value if isinstance(value, str) else json.dumps(
-        value, indent=2, ensure_ascii=False, default=str)
-    return (f"<details><summary>{esc(name)} — {esc(_bytes(value))}"
-            f"</summary><pre>{html.escape(body)}</pre></details>")
-
-
-def _kv(rows: list[tuple[str, Any]]) -> str:
-    return ("<table>" + "".join(
-        f"<tr><th>{esc(k)}</th><td>{esc(v)}</td></tr>" for k, v in rows)
-        + "</table>")
 
 
 def _run(report: dict[str, Any], budget: dict[str, Any] | None) -> str:
@@ -96,7 +34,7 @@ def _run(report: dict[str, Any], budget: dict[str, Any] | None) -> str:
         f'<h1>Cognition loop run — '
         f'<span class="status-{esc(report.get("status"))}">'
         f'{esc(report.get("status"))}</span></h1>',
-        _kv([
+        key_values([
             ("run id", run.get("run_id")),
             ("evidence run id", run.get("evidence_run_id")),
             ("commit", run.get("head")),
@@ -109,7 +47,7 @@ def _run(report: dict[str, Any], budget: dict[str, Any] | None) -> str:
             ("subject config sha256", run.get("subject_config_sha256")),
         ]),
         "<h3>Token budget</h3>",
-        _kv([
+        key_values([
             ("stated total", run.get("token_budget")),
             ("per wake", run.get("per_wake_tokens")),
             ("requests used / max", None if budget is None else
@@ -128,32 +66,32 @@ def _run(report: dict[str, Any], budget: dict[str, Any] | None) -> str:
         '<p class="not-recorded">not recorded — no budget was armed</p>',
         "<h3>Source evidence receipt</h3>" if report.get("rejudged")
         else "<h3>Evidence receipt</h3>",
-        _kv([
+        key_values([
             ("status", ev.get("status")),
             ("causes", ", ".join(ev.get("causes") or []) or None),
             ("events file", ev.get("ref")),
         ]),
-        "<h3>Expected coverage</h3>" + _block("coverage", report.get("coverage")),
+        "<h3>Expected coverage</h3>" + block("coverage", report.get("coverage")),
         # The same axes report.json carries — read, never re-derived.
-        "<h3>Outcomes</h3>" + _kv([
+        "<h3>Outcomes</h3>" + key_values([
             ("execution", (report.get("outcome") or {})
              .get("execution", {}).get("status")),
             ("measurement validity", (report.get("outcome") or {})
              .get("validity", {}).get("status")),
             ("behaviour", (report.get("outcome") or {})
              .get("behavior", {}).get("status")),
-        ]) + _block("outcome detail", report.get("outcome")),
+        ]) + block("outcome detail", report.get("outcome")),
     ]
     if report.get("rejudged"):
         measurement = report["rejudged"]
-        parts.insert(1, "<h3>Rejudgement</h3>" + _kv([
+        parts.insert(1, "<h3>Rejudgement</h3>" + key_values([
             ("case", measurement.get("case")), ("mode", measurement.get("mode")),
             ("measurement", measurement.get("measurement")),
             ("execution", measurement.get("execution")),
             ("model behavior", measurement.get("behavior")),
         ]))
-        parts.append(_block("Rejudge capture", report.get("rejudge_evidence")))
-        parts.append(_block("Rejudge budget", report.get("rejudge_run_budget")))
+        parts.append(block("Rejudge capture", report.get("rejudge_evidence")))
+        parts.append(block("Rejudge budget", report.get("rejudge_run_budget")))
     errors = report.get("errors") or []
     if errors:
         parts.append("<h3>Run errors</h3>" + "".join(
@@ -219,9 +157,9 @@ def _arrived(wake: dict[str, Any]) -> str:
                 batching.append((
                     "self stimuli",
                     _self_difference(recorded_self, offered_self)))
-    return ("<h4>a. What arrived</h4>" + _kv([
+    return ("<h4>a. What arrived</h4>" + key_values([
         ("recorded reason", wake.get("reason")),
-        ("recorded at", _when(wake.get("at_ms"))),
+        ("recorded at", when(wake.get("at_ms"))),
         ("forced", wake.get("forced")),
         *batching,
     ]) + arrived)
@@ -230,9 +168,9 @@ def _arrived(wake: dict[str, Any]) -> str:
 def _read(wake: dict[str, Any]) -> str:
     trajectory = wake.get("trajectory") or {}
     blocks = trajectory.get("blocks") or {}
-    return ("<h4>b. What Nora read</h4>" + _block(
+    return ("<h4>b. What Nora read</h4>" + block(
         "transmitted subject instructions", subject_instructions(trajectory))
-        + "".join(_block(name, blocks.get(name))
+        + "".join(block(name, blocks.get(name))
                   for name in ("system", "instructions", "agenda", "items", "stimuli")))
 
 
@@ -242,7 +180,7 @@ def _did(wake: dict[str, Any]) -> str:
     out.append("<h5>terminal model response</h5><pre>" + _json(
         trajectory.get("final_response") or {
             "status": "unavailable", "cause": "response_not_captured"}) + "</pre>")
-    out.append("<h5>lifecycle effects</h5>" + _block("effects", trajectory.get("effects") or {
+    out.append("<h5>lifecycle effects</h5>" + block("effects", trajectory.get("effects") or {
         "status": "unavailable", "cause": "lifecycle_not_captured"}))
     calls = trajectory.get("model_calls")
     out.append("<h5>model requests</h5>")
@@ -250,7 +188,7 @@ def _did(wake: dict[str, Any]) -> str:
         out.append('<p class="not-recorded">not recorded</p>')
     for i, call in enumerate(calls or []):
         out.append(
-            f"<details><summary>model call {i + 1} — {esc(_bytes(call))}"
+            f"<details><summary>model call {i + 1} — {esc(value_size(call))}"
             f"</summary><pre>{_json(call)}</pre></details>")
     out.append("<h5>tool calls</h5>")
     tools = [_with_outcome(c) for c in trajectory.get("tool_calls") or []]
@@ -273,7 +211,7 @@ def _did(wake: dict[str, Any]) -> str:
             f"<h5>result</h5><pre>{_json(call.get('result'))}</pre>"
             f"<h5>error type</h5><p>{esc(call.get('error_type'))}</p></details>")
     usage = trajectory.get("usage") or {}
-    out.append(_kv([
+    out.append(key_values([
         ("stop reason", trajectory.get("stop_reason")),
         ("tokens", usage.get("tokens")),
     ]))
@@ -285,7 +223,7 @@ def _loop(wake: dict[str, Any], frozen: dict[str, Any]) -> str:
     loop = wake.get("loop") or frozen.get("loop")
     if loop is None:
         return ('<h4>d. The loop</h4><p class="not-recorded">not recorded</p>')
-    return "<h4>d. The loop</h4>" + _kv([
+    return "<h4>d. The loop</h4>" + key_values([
         ("keys discovered", loop.get("discovered")),
         ("repeats of keys shown earlier", loop.get("repeats")),
         ("graph links written", loop.get("links_written")),
@@ -460,7 +398,7 @@ def _wake(case_index: int, index: int, wake: dict[str, Any],
         _summary(wake, frozen),
     ]
     if error or wake.get("error"):
-        parts.append(_kv([
+        parts.append(key_values([
             ("failed step", error.get("step") or wake.get("step")),
             ("error", error.get("message") or wake.get("error")),
         ]))
@@ -497,7 +435,7 @@ def _turn(case_index: int, index: int, turn: dict[str, Any],
         f"outcome {esc(outcome)}</p>",
     ]
     if error or turn.get("error"):
-        parts.append(_kv([
+        parts.append(key_values([
             ("failed step", error.get("step") or turn.get("step")),
             ("error", error.get("message") or turn.get("error")),
         ]))
@@ -607,7 +545,7 @@ def render(output: Path) -> Path:
     parts = [
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
         "<title>cognition loop report</title>"
-        f"<style>{_CSS}</style></head><body>",
+        f"<style>{CSS}</style></head><body>",
         _run(report, budget),
         _availability(output),
         _toc(report, orphans + turn_orphans),

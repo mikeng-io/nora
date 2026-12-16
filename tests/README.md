@@ -8,19 +8,19 @@ A directory names **what makes the test true**, not what the test is about.
 
 | directory | a test here is true because … | needs |
 |---|---|---|
-| `unit/` | the logic is right; every collaborator is a fake or a value | nothing |
-| `contract/` | ONE suite passes against N implementations of a port — the fake and production | Postgres for the SQL ones (module-scoped, truncated between tests) |
+| `unit/` | the logic is right; every collaborator is a fake or a value | nothing (a few existing files still request Postgres or start an HTTP server; they belong under `integration/` or `infra/`) |
+| `contract/` | ONE suite passes against N implementations of a port — the fake and production | Postgres for the SQL ones (fixture: *Disposable PostgreSQL reuse* below) |
 | `integration/` | the wired pipeline behaves, through the real composition root | Postgres, real HTTP servers |
 | `infra/` | a real adapter agrees with its real backend | Postgres, rustfs, docker |
 | `architecture/` | a property of the SOURCE holds — read off the AST, never the runtime | nothing |
 | `web/` | the aiohttp control-plane surface answers | an aiohttp test server |
 | `domain/` | *legacy, subject-named* — put new pure-logic tests in `unit/` | nothing |
-| `.` (this root) | **legacy** — holds no NEW test files; the files here move under R-A (#113) | — |
+| `.` (this root) | **legacy** — holds no NEW test files | — |
 
-Three rules, each with a gate under `architecture/`:
+Three rules, with gates under `architecture/`:
 
-- **Where a test lives** (R-A): the table above. The move of the root's files is
-  deferred; the container-fixture gate lands with it.
+- **Where a test lives** (R-A): the table above. Its gate checks only that the
+  root takes no new files; the rest of the table is held by review.
 - **Where a test gets its config** (R-B): the `example_config_path` /
   `example_config` fixtures in `conftest.py`, never a path to the repo's own
   `config.toml` or `config.example.toml`. Only a test whose SUBJECT is the
@@ -34,17 +34,10 @@ Three rules, each with a gate under `architecture/`:
   list only shrinks.
 
 **When a test exists, and how it is written** — `.agents/skills/nora-test/SKILL.md`
-is the procedure. A test exists for a fix (red when reverted), a behavioural
-rule, a trust boundary's negative case, a port's contract, or non-trivial logic
-— at the cheapest level that can prove it — and not for redundant pass-through
-code, framework behaviour, implementation shape, duplicates or speculation. Then: name the
-property and prove the test can fail; reuse the
-shared fakes, builders and fixtures; one behaviour per test, named as a
-sentence; collaborators through `__init__`, with `monkeypatch` only at the
-process boundary; time from the fake clock, never a sleep; fakes that behave
-like the real thing; three states kept apart; every zero paired with a positive
-control; generated data only. A module past about a thousand lines takes no new
-group of behaviour.
+is the procedure, and the [code standards](../docs/engineering/code-standards.md#tests)
+are what a reviewer checks. A test module is held to the same 800-line file
+budget as source ([size](../docs/engineering/code-standards.md#documents-and-comments)):
+split it before a new group of behaviour would pass that.
 
 Shared modules at this level:
 
@@ -66,35 +59,24 @@ the command reports its base and scope.
 `make test-all` explicitly runs the full serial suite. For a named file/function,
 use `uv run python -m scripts.pytest_gate <file-or-node>`.
 
-Selection comes from `scripts/affected_tests.py`, two sources combined: the
-recorded dependency map (pytest-testmon, `.testmondata`) answers for `.py`
-outside `tests/`; the reader scan answers for everything else, including a
-`.py` a test runs only as a subprocess. `nora/` non-`.py`, build and
-environment files stay ALL. A missing, corrupt or environment-mismatched
-record is ALL, never NONE. Local `make test` and `make gate` fetch the newest matching
+Selection comes from `scripts/affected_tests.py`, three sources combined: the
+static import closure (what a test file imports, including collection-time
+imports the record never sees); the recorded dependency map (pytest-testmon,
+`.testmondata`: what a test executed, including dynamic imports the closure
+cannot see) for `.py` outside `tests/`; and the reader scan for everything else,
+including a `.py` a test runs only as a subprocess. No one source is sufficient
+alone. `nora/` non-`.py`, build and environment files stay ALL. When a change
+needs the record, a missing, corrupt or environment-mismatched record is ALL,
+never NONE. Local `make test` and `make gate` fetch the newest matching
 `testmon-data` artifact (named for the commit and a hash of `uv.lock`,
 `pyproject.toml` and the Python version) via `scripts/testmon_record.py`;
 none means ALL.
 
 Run `make test-affected` (or the tests you touched) while iterating. Select
-validation by impact on the final candidate; complete acceptance is hosted on
-demand, never an automatic local pre-PR gate. `make full-gate` remains an explicit serial full-suite
-command (`AGENTS.md`, *Gate commands*).
-
-Automatic CI runs a bounded fast baseline on PRs and master pushes. Backend tests
-have a three-minute process budget; automatic jobs have a four-minute limit,
-leaving time for classification and the final join within the five-minute target.
-A timeout is a failure. The baseline covers unit/domain tests plus CI plumbing guards, except the measured
-slow modules listed in `scripts/ci_fast_tests.py`; SQL contracts, integration,
-source-wide architecture tests and the complete suite are manual validation.
-Dispatch the **CI** workflow at the desired ref to run complete acceptance,
-including timing tests and dependency recording. Timing tests are excluded from
-the automatic baseline to preserve teardown headroom. Release PRs use the fast checks
-and do not wait for a complete run. A green automatic run is not full acceptance.
-
-Python CodeQL is on demand through manual CI dispatch; its hosted analysis exceeded
-the automatic budget. Other selected security scans remain automatic. A skipped
-Python scan is no claim that Python security analysis passed.
+validation by impact on the final candidate; complete acceptance is hosted
+([test selection](../docs/engineering/test-selection.md)), never an automatic
+local pre-PR gate. `make full-gate` remains an explicit serial full-suite
+command (*Local gate receipts* below).
 
 Disposable PostgreSQL reuse:
 
@@ -107,7 +89,7 @@ Disposable PostgreSQL reuse:
   reset clears populated tables plus their FK closure, restores migration seeds
   and changed sequence states, including increments from rolled-back transactions.
   Empty tables are not unconditionally truncated. History capture is disabled
-  only in the reset transaction; schema/trigger/durability behavior is preserved.
+  only in the reset transaction. Schema and triggers are preserved.
   The fixture owns real async engines, including partial construction failures,
   and closes them on their owning loop before reset. A small `_pg_engine_scope`
   dependency keeps that loop alive; lazy SQL/fake fixtures declare it before
@@ -119,32 +101,38 @@ Disposable PostgreSQL reuse:
 - `pg_module_url` opts into one migrated clone per module **per worker**.
   It does not export `DATABASE_URL`. The caller must reset its own tables and
   dispose every engine; it is not a universal rollback or flush fixture.
-  Culture, entries and memory-graph contracts retain their existing TRUNCATE
-  resets (including the history-capture settings). Migration seeds, sequences,
-  history outside those tables and non-row state are not globally reset.
+  Choose it only when a suite needs that isolation; each user owns its reset,
+  including any history-capture settings. Migration seeds, sequences, history
+  outside the reset tables and non-row state are not globally reset.
 - `record_pg_url` remains the compatibility name for media-fetch/tool-registry
   consumers and delegates to the same complete `clean_pg_url` baseline reset.
 - Schema parity uses a module clone for catalogue reads and CHECK probes whose
   SAVEPOINT always rolls back. Deliberate drift still uses scratch databases.
-- Make targets use `python -m scripts.pytest_gate`: up to two file-grouped
-  workers, followed by a serial phase for the three timing modules declared in
-  that runner. Explicit files/node selectors keep their selection. `TEST_WORKERS`
+- Make targets use `python -m scripts.pytest_gate`: file-grouped workers per
+  job, capped by `NORA_TEST_MAX_WORKERS` (two by default; a CI job may set its
+  own), followed by a serial phase for the timing modules declared in that
+  runner. Explicit files/node selectors keep their selection. `TEST_WORKERS`
   defaults to two; use zero or one to reduce concurrency. Full-gate stays serial.
-- The runner and direct pytest collecting under `tests/` share one per-user host
-  lease across updated worktrees. Other component/ad-hoc suites must use the runner
-  or explicitly load the plugin. A competing job is refused before workers start.
-  Workers retain
-  shares after controller exit; generation checks refuse late stale workers.
-  The runner retains its share across both phases. Direct parallel pytest must
-  exclude timing modules; use the runner to select and execute them correctly.
-  The lock bounds concurrent jobs, not total writes. Older checkouts without the
-  plugin remain stopped until reconciled; an advisory lock cannot govern them.
+- The runner and direct pytest under `tests/` share a per-user host job limit
+  across worktrees. `NORA_TEST_HOST_JOBS` defaults to three. Use one value across
+  worktrees while jobs are active. Other suites must use the runner or load its
+  plugin. An extra job waits up to `NORA_TEST_WAIT_SECONDS` (default 300).
+  `Nora test host busy` means the wait expired. Invalid settings have their own
+  errors.
+- Ordinary jobs take one slot. Timing jobs, including replays with timing
+  tests, reserve all slots up front. Make gates also reserve all slots for
+  full runs, an `ALL` selection, or a selector error. Direct parallel pytest
+  must exclude timing modules. Workers retain their slots after controller
+  exit and generation checks refuse late stale workers. The runner holds its
+  slots across both phases. The shared guard also excludes jobs from worktrees
+  using the single-job lease protocol.
 - Collection-only reads do not acquire the execution lease or start xdist workers;
   the rule-to-test catalogue check can collect during an admitted test job.
-- Servers remain lazy, disk-backed, owned by each requesting worker/session,
-  with Testcontainers/Ryuk cleanup. No cross-run state, shared server, tmpfs,
-  altered durability settings or FILE_COPY default is introduced. Pure tests
-  need no Docker. A killed worker still relies on the existing Ryuk lifecycle.
+- Each requesting worker owns a lazy PostgreSQL container. Its data directory
+  lives on a 2 GiB tmpfs at `/var/lib/postgresql`. The server runs with
+  `fsync`, `synchronous_commit`, and `full_page_writes` off and
+  `max_wal_size` at 128 MB. Testcontainers/Ryuk cleans up disposable
+  containers. Pure tests need no Docker.
 
 Each executed runner invocation keeps `nora-test-cost-<generation>.json` in its
 worktree's Git directory. It records phase exit status, selected-node digest/count,
@@ -153,7 +141,11 @@ pre-teardown WAL/checkpoints/Docker block writes. Custom database-owner calls ar
 not inferred from fixture counts. The macOS runner also reads the Docker VM process
 before/after; that window includes other daemon services and is not SSD/NAND usage.
 It measures the test runner, excluding static checks that preceded it.
-Unavailable counters stay unavailable. Worker collection is counted once; both
+An explicit zero block-write reading has status `ok`. A successful stats read
+without write entries has status `no_entries` and records zero bytes.
+Unavailable counters stay unavailable. On macOS, a valid VM window above
+`NORA_TEST_MAX_VM_WRITE_BYTES` (default 512 MiB) exits 2 if the job held all
+slots. Otherwise, a recorded excess warns. Worker collection is counted once. Both
 functional and serial timing phases share one receipt. Collection-only runs create
 neither containers nor a cost receipt. This record includes failures and is separate
 from a reusable successful gate receipt; counters never grant a cached PASS.
@@ -198,8 +190,3 @@ Local gate receipts:
   Host admission applies before cache lookup and remains held through publication.
 - A `REUSED` line means the earlier matched receipt was used, not new passing tests
   or new performance measurements. PR/issue/report updates do not rerun validation.
-
-Selection combines three signals: the reader scan, the static import closure
-(what a test file imports — including collection-time imports the record
-never sees), and the testmon record (what the test executed — including
-dynamic imports the graph cannot see). Neither layer is sufficient alone.

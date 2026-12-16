@@ -1,41 +1,8 @@
-"""Initial file-to-managed admission — the installation authority's one-time
-import of an established `identity.toml`/`policy.toml` mapping
-(`docs/design/people/identity.md` «Backend selection and
-lifecycle», `authorization.md` «installation administration»).
-
-Selecting the managed backend admits a validated mapping of existing people
-and grants; it never infers links and never broadens access. This module is
-that admission:
-
-- `plan` is a non-mutating preflight — it runs the REAL file loaders
-  (`nora.persons.load_persons`, `nora.policy.load_policy`), refuses any input
-  the managed model cannot represent exactly (guild-expanded conversations,
-  DM admission lists), and binds source content + the intended effect to a
-  durable import identity derived from both files' digests.
-- `prepare` reads each source file ONCE into an immutable `PreparedImport`:
-  the validated loaders' model, the journaled effect snapshot and the
-  retained private source text. One invocation plans, wires and applies
-  from that single capture — a later file change names another import and
-  can never swap the in-flight effect behind the plan it reported.
-- `FileAdmission.apply` claims an EMPTY-or-this-import's target under the
-  shared mutation gate, journals the effect BEFORE any write, then runs
-  journaled steps: people -> holds -> identities -> aliases -> memberships
-  -> authority -> read-back. Each imported person publishes WITH this
-  import's identity hold in one durable commit — `unavailable` to
-  dependent managed access from its first readable row — and the
-  proven-complete journal outcome commits together with the release of
-  all and only this import's holds.
-- An interrupted import resumes on an EXACT retry (same files -> same import
-  identity -> same journaled steps). Changed files name a different import
-  and are refused by the target probe, as is any managed row the intended
-  effect does not own — suspended people, revoked accounts, foreign journals
-  and link state are all non-empty evidence.
-- A journaled row under this import's identity is bound by kind and the
-  complete effect snapshot: a mismatch refuses as a conflict, and an EXACT
-  completed match returns the recorded historical receipt as-is — it
-  asserts that this import completed, never that current state still
-  equals it, so it neither revalidates the target nor reasserts a thing.
-"""
+"""Bind both file digests and one immutable capture to the full effect before writing under the
+gate. Reject wider access, inferred links and anything managed cannot represent exactly. Journal
+held people, holds, identities, aliases, memberships, authority and verification in order, then
+release only this import's holds with completion. Foreign rows block claims. Exact retries resume
+or return the historical receipt, which never asserts current state still matches."""
 
 from __future__ import annotations
 
@@ -343,10 +310,8 @@ def _receipt(record: OperationRecord) -> Outcome:
 
 @dataclass(frozen=True)
 class FileAdmission:
-    """The installation-only admission service. `bindings`/`backend` are the
-    managed backend's own ports — the same objects `managed_services`
-    composes — `kratos` the concrete owned-create/read seam, and `probe`
-    the SQL-aware target seam."""
+    """Use the managed ports for installation admission, Kratos for marked creation and readback,
+    and the SQL probe for target ownership."""
     bindings: BindingStore
     backend: AuthorityBackend
     kratos: AdmissionKratos
@@ -360,13 +325,9 @@ class FileAdmission:
         return await self.assess_prepared(prepared)
 
     async def assess_prepared(self, prepared: PreparedImport) -> Outcome:
-        """Read-only target assessment for `plan` against a target: fresh,
-        resumable, replayed or refused — never a write. The same preflight
-        as `apply_prepared`: the durable journal is bound by kind and full
-        snapshot, an exact completed match is its own receipt, and a fresh
-        claim also requires the explicit Kratos absence — a present
-        external_id refuses and a read that cannot answer is unavailable,
-        never fresh."""
+        """Assess without writes using the same journal kind and snapshot as apply. Reuse exact
+        completed receipts. Fresh claims require proven Kratos absence. A present external_id
+        refuses and an unanswered read is unavailable."""
         try:
             async with self.bindings.mutation():
                 return await self._assess(prepared)
@@ -582,8 +543,6 @@ class FileAdmission:
                 return unavailable(outcome.detail or "identity-unconfirmed")
         return None
 
-    # -- the journaled steps ----------------------------------------------------
-
     async def _run_steps(self, record: OperationRecord, prepared: PreparedImport) -> Outcome:
         for step, effect in (
             ("people", lambda: self._people_step(record, prepared)),
@@ -645,16 +604,16 @@ class FileAdmission:
             effect_sha256=prepared.snapshot["effect_sha256"],
         )
         for person_id, plan in sorted(prepared.people.items()):
-            outcome, identity_id = await ensure_owned(
+            outcome, kratos_identity_id = await ensure_owned(
                 self.kratos,
                 external_id=person_id,
                 traits={"display_name": plan.display_name, "social": plan.social},
                 marker=marker,
             )
-            if identity_id is None:
+            if kratos_identity_id is None:
                 return outcome
             outcome = await self.bindings.correlate_kratos(
-                person_id=person_id, kratos_identity_id=identity_id)
+                person_id=person_id, kratos_identity_id=kratos_identity_id)
             if outcome.status is not OutcomeStatus.COMPLETE:
                 return outcome
         return complete()
@@ -722,7 +681,7 @@ class FileAdmission:
                     return unavailable("identity-absent")
                 return unavailable(outcome.detail)
             if (view.external_id != person_id
-                    or view.identity_id != person.kratos_identity_id
+                    or view.kratos_identity_id != person.kratos_identity_id
                     or view.state != "active"
                     or not identity_owned(view, marker)
                     or not initial_traits_match(

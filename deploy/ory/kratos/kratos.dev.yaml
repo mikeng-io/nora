@@ -1,5 +1,5 @@
 # Development Kratos (v26.2.0) — `kratos serve --dev -c kratos.dev.yaml`,
-# sqlite DSN and the mounted Nora person schema; admin API on a private
+# sqlite DSN and the mounted Nora identity schema; admin API on a private
 # listener only.
 # Prerequisite: `kratos migrate sql -e --yes` (DSN env or this config) before
 # the first serve.
@@ -12,12 +12,12 @@ serve:
     host: 127.0.0.1
     port: 4434
 identity:
-  default_schema_id: nora_person
+  default_schema_id: nora_identity
   schemas:
-    - id: nora_person
-      url: file:///etc/kratos/person.schema.json
+    - id: nora_identity
+      url: file:///etc/kratos/identity.schema.json
 # v26.2.0 refuses to serve without a selfservice section — Kratos validates
-# browser flows at startup even though Nora's person schema carries no
+# browser flows at startup even though Nora's identity schema carries no
 # credentials and no browser flow ever runs against this listener. Loopback
 # placeholders only; nothing here is reachable from a browser.
 selfservice:

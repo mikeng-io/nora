@@ -1,11 +1,5 @@
-"""Finite request-aware responses for the production cognition and fire journey.
-
-Dispatch is by the request's own production characteristics — the model lane,
-the `<dreamer_objective>` tag the Dreamer stamps into its passes, the offered
-tool schemas, the unit fold's scope marker — never one global phase or the
-assumption that every unstreamed request is a judge. A request that matches no
-applicable occasion is a recorded, named failure, never a silent answer.
-"""
+"""Dispatch finite responses by model lane, objective, schemas and unit scope because unstreamed
+calls can serve different purposes. Record and name every unexpected request."""
 
 import html
 import json
@@ -32,7 +26,6 @@ CAUSAL_TIMING = {
     "cognition.cooldown_seconds": 1.0,
     "cognition.time_floors": [],
     "heartbeat.tick_seconds": 1.0,
-    "reminders.min_lead_seconds": 2,
 }
 
 #: The system-role marker `fold_prompt(unit=True)` appends — the ONLY wire
@@ -40,7 +33,7 @@ CAUSAL_TIMING = {
 #: room fold (`{"standing": ...}` contract).
 _UNIT_SCOPE_MARKER = "Scope of this call: UNIT"
 
-BackgroundAnswer = Literal["session_close", "culture", "profile", "profile_verdict"]
+BackgroundAnswer = Literal["session_close"]
 
 #: Total background calls the finite world answers. A workload bound, not a
 #: threshold production raised: past it the request is a named `exhausted`
@@ -143,17 +136,19 @@ class CausalProtocol:
         self.errors: list[tuple[str, str]] = []
         self.phase = 0
         self.note_id = None
+        self.note_revision_id = None
         self.first_id = None
         self.background = 0
         self.dream_model = cfg.endpoint("dreamer", cfg.dreamer_model())[2]
+        self.judge_model = cfg.endpoint("lesson_check", cfg.judge.model)[2]
         self.standing_model = cfg.endpoint("standing", cfg.standing.model)[2]
         self.subagent_model = cfg.endpoint("subagent", cfg.llm.model)[2]
         self.turn_models = {
             cfg.endpoint(purpose, cfg.llm.model)[2]
-            for purpose in ("tag", "participation", "proactive")
+            for purpose in ("tag", "proactive")
         }
         #: The served-request census by occasion: `scenario`, `fold_unit`,
-        #: `fold_room`, `culture`, `character-*`. Served, not inferred —
+        #: `wake`, `wake-history`, `review`. Served, not inferred —
         #: unmatched requests are in `errors`, never here.
         self.occasions: dict[str, int] = {}
 
@@ -202,11 +197,8 @@ class CausalProtocol:
         )["response"]
 
     def result(self, request):
-        """One scenario call -> `(occasion, response)`. The occasion names
-        what the request's own shape served — a `cognition` or `turn` model
-        call, a `fold_unit`/`fold_room` fold — and every served scenario call
-        advances `phase`, while a shape its phase does not expect is a
-        recorded error that advances nothing."""
+        """Return occasion and response for expected shapes only. Advance phase on success and
+        record unexpected requests without advancing."""
         text = "\n".join(texts(request["messages"]))
         tools = {t["function"]["name"] for t in request.get("tools", [])}
         assert request.get("stream") is True
@@ -233,7 +225,8 @@ class CausalProtocol:
                 if row.get("status") == "ok" and row.get("note_id")
             )
             self.note_id = created["note_id"]
-            at = datetime.now(UTC) + timedelta(seconds=self.cfg.reminders.min_lead_seconds + 5)
+            self.note_revision_id = created["revision_id"]
+            at = datetime.now(UTC) + timedelta(seconds=7)
             return "cognition", self.tool(
                 request,
                 "remind",
@@ -254,38 +247,28 @@ class CausalProtocol:
             return "cognition", completion(
                 request["model"], "Generated question is retained.", stream=True
             )["response"]
-        if self.phase in {3, 8, 10}:
+        if self.phase in {3, 7}:
             assert not tools and request["model"] == self.standing_model
             return self._fold(request, text)
         if self.phase == 4:
-            assert QUESTION in text and "send_reply" in tools
-            return "turn", self.tool(request, "send_reply", {"text": QUESTION})
+            assert QUESTION in text and "message_send" in tools
+            return "turn", self.tool(request, "message_send", {"text": QUESTION})
         if self.phase == 5:
             assert "note_revise" in tools and self.note_id in text and CORRECTION in text
-            return "cognition", self.tool(request, "note_read", {"title": TITLE})
-        if self.phase == 6:
-            head = next(
-                row
-                for row in objects(request["messages"])
-                if row.get("status") == "ok"
-                and row.get("revision_id")
-                and row.get("body")
-                and row.get("title") == TITLE
-            )
             mid = self.source(text, CORRECTION)
             return "cognition", self.tool(
                 request,
                 "note_revise",
                 {
                     "note_id": self.note_id,
-                    "parent_revision_id": head["revision_id"],
+                    "parent_revision_id": self.note_revision_id,
                     "body": (
                         f"## Decided\n- The generated venue is Cedar Hall (Miles) [{mid}]\n"
                         f"## Open\n- Which generated time? [{self.first_id}]"
                     ),
                 },
             )
-        if self.phase == 7:
+        if self.phase == 6:
             assert any(
                 row.get("status") == "ok" and row.get("revision_id")
                 for row in objects(request["messages"])
@@ -293,41 +276,18 @@ class CausalProtocol:
             return "cognition", completion(
                 request["model"], "Generated correction is retained.", stream=True
             )["response"]
-        if self.phase == 9:
+        if self.phase == 8:
             # The tagged follow-up's own turn: its model call must carry the
             # question, the settled correction it answers on, and the real
             # delivery tool — the reply it returns rides the durable send.
-            assert FOLLOWUP in text and CORRECTION in text and "send_reply" in tools
-            return "turn", self.tool(request, "send_reply", {"text": ANSWER})
+            assert FOLLOWUP in text and CORRECTION in text and "message_send" in tools
+            return "turn", self.tool(request, "message_send", {"text": ANSWER})
         raise UnmatchedError("exhausted", f"no generated journey phase {self.phase}")
 
     def _background(self, request, objective):
         """Answer the declared adaptor objective; an unsettled close holds its watermark."""
-        why = "Generated protocol retains the previous account."
+        why = "Generated background pass completed."
         answer = self.background_answers.get(objective)
-        if answer in {"culture", "profile", "profile_verdict"}:
-            messages = request["messages"]
-            tool_results = [row.get("content") for row in messages if row.get("role") == "tool"]
-            if tool_results:
-                assert any(row.get("status") == "ok" for row in objects(tool_results[-1]))
-                return completion(request["model"], "Generated pass settled.", stream=True)[
-                    "response"
-                ]
-            if answer == "culture":
-                return self.tool(request, "character_no_change", {"entity": "room", "why": why})
-            if answer == "profile_verdict":
-                docket = _user_text(request)
-                handles = re.findall(r'<guess id="(H\d+)"', docket)
-                assert handles
-                return self.tool(
-                    request,
-                    "profile_verdict",
-                    {
-                        "verdicts": [{"line": handle, "verdict": "unknown"} for handle in handles],
-                    },
-                )
-            if request.get("tools"):
-                return self.tool(request, "profile_no_change", {"why": why})
         if answer == "session_close":
             return completion(request["model"], why, stream=True)["response"]
         raise UnmatchedError("unsupported_objective", objective)
@@ -339,6 +299,14 @@ class CausalProtocol:
         tools = {tool["function"]["name"] for tool in body.get("tools", [])}
         endpoint = self.cfg.endpoint
         if stream:
+            if (
+                model == endpoint("proactive", self.cfg.llm.model)[2]
+                and "message_send" in tools
+                and re.search(r'<due\b[^>]* at="[^"]+"[^>]*>.+?</due>\s*$', user, re.S)
+            ):
+                return "proactive", completion(model, "", stream=True)["response"]
+            if model == self.standing_model and not tools and re.search(r"<debrief_items\b", user):
+                return "debrief", completion(model, '{"operations":[]}', stream=True)["response"]
             if (
                 model == self.standing_model
                 and not tools
@@ -375,62 +343,45 @@ class CausalProtocol:
                 ]
         elif not tools and body.get("response_format") == {"type": "json_object"}:
             if (
-                model == endpoint("lesson_check", self.cfg.lessons.check_model)[2]
+                model == endpoint("lesson_check", self.cfg.judge.model)[2]
                 and "<lesson_to_check " in user
                 and "<law_rules " in user
             ):
                 return "doctrine_check", completion(model, '{"verdict":"consistent"}')["response"]
-            if (
-                model == endpoint("relevance_gate", self.cfg.relevance_gate.model)[2]
-                and "<transcript " in user
-                and '"relevance_score":' in user
-            ):
-                return "relevance_gate", completion(
-                    model, '{"verdict":"no_go","relevance_score":0}'
-                )["response"]
         return None
 
     def answer(self, body):
-        """Dispatch one captured request body -> `(scenario, occasion, response)`.
-
-        `scenario` marks a call that advances the journey's conscious stage:
-        the untagged dream-model turns, tag-lane turns and their folds. Every
-        other served call names its background occasion and moves only
-        `background`. Raises `UnmatchedError` for every named refusal — unknown
-        model lane, unstreamed request on a streamed lane, unsupported
-        objective or occasion, exhausted plan or background — and
-        `AssertionError`/`StopIteration` from the scenario's own shape
-        checks, so the caller records the failure rather than hiding it
-        behind a canned answer."""
+        """Advance the journey only for scenario turns and folds. Background calls use separate
+        counters. Raise on mismatched shapes and exhausted plans so callers can record the
+        refusal."""
         model = body.get("model")
-        if model == self.dream_model and body.get("stream") is True:
+        if model in {self.dream_model, self.judge_model} and body.get("stream") is True:
             tagged = self.objective_tag.search(
                 html.unescape("\n".join(texts(body.get("messages", []))))
             )
             if tagged is not None:
-                return False, tagged.group(1), self._background(body, tagged.group(1))
+                objective = tagged.group(1)
+                expected = self.judge_model if objective == "review" else self.dream_model
+                if model != expected:
+                    raise UnmatchedError("wrong_model", objective)
+                return False, objective, self._background(body, objective)
         if other := self._other_occasion(body):
             occasion, response = other
-            scenario = occasion in {"fold_unit", "fold_room"} and self.phase in {3, 8, 10}
+            scenario = (
+                (occasion in {"fold_unit", "fold_room"} and self.phase in {3, 7})
+                or (occasion == "debrief" and self.phase == 9)
+            )
             return scenario, occasion, response
         if model in self.turn_models | {self.dream_model, self.standing_model}:
             if body.get("stream") is not True:
                 raise UnmatchedError("mismatched_shape", f"{model} request is not streamed")
             occasion, response = self.result(body)
             return True, occasion, response
-        if model == self.cfg.relevance_gate.model:
-            raise UnmatchedError("unsupported_occasion", "relevance_gate")
         raise UnmatchedError("unknown_model", repr(model))
 
     def dispatch(self, body: dict) -> tuple[int, dict]:
-        """Capture and answer one request — the world-facing entry.
-
-        Every body lands in `requests` before it is read. A served request
-        counts into `occasions` by the name it actually served and moves
-        `phase` only when it was scenario work — a background pass can never
-        consume the journey's stage. A refused request lands in `errors`
-        under its kind and answers `(status, {"error": ...})`; nothing is
-        dropped or silently answered."""
+        """Record each request before parsing. Count the served occasion and advance phase only for
+        scenario work. Keep typed errors and return explicit failures for refusals."""
         self.requests.append(body)
         try:
             scenario, occasion, response = self.answer(body)

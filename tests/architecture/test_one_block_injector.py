@@ -1,31 +1,9 @@
-"""Every model-facing block reaches the prompt through ONE injector.
+"""Every model-facing block reaches the prompt through ONE injector, `ContextBlock`.
 
-**`ContextBlock` is that injector and it has one assembler caller.**
-`render()` owns the tag, the `untrusted` marker, the `note=` clause and the
-attribute order; `assemble` owns placement and empty-vs-omit; `catalogue`
-derives the header's «What you can see:» list from the same declaration so it
-cannot go stale. A module that writes its opening tag by hand can ship a block
-with no `untrusted="true"` or with no container at all; this file is what keeps
-the modules converted.
-
-**Why a static gate, and why it is not the whole story.** The question is «was a
-block FORGOTTEN», and a grep-shaped question gets a grep-shaped gate — the same
-construction as `test_media_join_reaches_every_transcript`: discover from the
-source, then classify, so a new hand-written tag has to be argued for rather
-than merely not noticed.
-
-The static half cannot see whether a block that DOES go through `ContextBlock`
-carries anything, because `_declared` will happily emit one with `note=""` and
-`body=""` purely so the catalogue names it. That is a declaration standing in
-for the thing declared, and the runtime half of this gate lives in
-`tests/test_prefill.py::test_the_whole_turn_renders_no_unframed_block`, which
-computes over every message the turn emits rather than the one `_served_blocks`
-happens to read.
-
-There is no list of unconverted modules: a module that opens and closes an
-element by hand fails `test_every_module_that_writes_a_tag_is_classified` at
-once.
-"""
+`render()` owns the tag, `untrusted` marker, `note=` clause and attribute order; `assemble` owns
+placement and empty-vs-omit. A hand-written tag can ship without `untrusted="true"`. A static gate
+answers «was a block FORGOTTEN»: modules that open and close an element by hand are DISCOVERED, then
+classified. A runtime test covers an empty block rendered only so the catalogue names it."""
 
 from __future__ import annotations
 
@@ -50,20 +28,7 @@ _OWN_INJECTOR = {
         "the `<root>` shim that parses a rendered agenda back; never prompt-bound",
 }
 
-#: Tags a module NAMES without BUILDING, with the reason. The discriminator
-#: ("opens AND closes in emitted text") cannot tell a strip from a build,
-#: because a strip names both tags too.
-#:
-#: **Scoped per TAG, not per module.** Exempting a module wholesale (say
-#: `relevance_gate` for its `<nora_doctrine>` strip) would also excuse every
-#: other block in it — a module on `_OWN_INJECTOR` gets no per-module check at
-#: all, so the file that exists to stop hand-written blocks would give one
-#: module a free pass to grow them. The module is checked and only the tag is
-#: allowed.
-_NOT_BUILT_HERE = {
-    ("nora/ingest/relevance_gate.py", "nora_doctrine"):
-        "strips the wrapper doctrine/loader.py builds",
-}
+_NOT_BUILT_HERE: dict[tuple[str, str], str] = {}
 
 #: Constants that QUOTE the agenda's real elements in worked examples —
 #: module -> constant name -> the tags it legitimately quotes. The match is

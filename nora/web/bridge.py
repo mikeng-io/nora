@@ -1,17 +1,6 @@
-"""The platform-bridge runtime's readout routes (docs/design/platform/README.md).
-
-Mounted on the health app by `nora/__main__.py` when any platform runs
-`mode = "bridge"`, behind the SAME shared bearer every other internal
-service route checks (`nora.infra.service_auth.service_auth_ok`): an
-operator or monitor reads queue depth through here, and a co-networked
-caller without the token gets a 401, never a snapshot.
-
-The bodies are the runtime's own surfaces — `queue_snapshot` is the bounded
-inspection (waiting / pending / deferred / retained / uncertain), `health`
-the reader-liveness read. Both are already honest about degradation: an
-unmeasured section arrives as `unavailable`, never an empty body dressed up
-as a quiet queue.
-"""
+"""Mount bridge reads on the health app behind the shared bearer because network neighbors cannot be
+trusted. Report bounded queue and reader health with unmeasured sections unavailable so outages
+cannot look like empty queues."""
 
 from __future__ import annotations
 
@@ -26,10 +15,8 @@ log = logging.getLogger("nora.web.bridge")
 
 
 def register_bridge_routes(app: web.Application, *, runtime: Any) -> None:
-    """`runtime` is the `BridgeRuntime` composition built — passed as the
-    collaborator itself, not the whole dependency set, for the same reason
-    `register_voice` takes `ingest` and `resolve_voice_room`: this module
-    never sees a `Dependencies` or a `Policy`."""
+    """Accept only the composed bridge runtime to keep policy and the dependency graph out of web
+    handlers."""
 
     async def bridge_queue(request: web.Request) -> web.Response:
         if not service_auth_ok(request.headers.get("Authorization")):

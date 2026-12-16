@@ -44,7 +44,7 @@ loop of its own.
   the input names: several matches are ambiguous, none is nothing found, an
   unreadable index is unavailable. Authorisation says whether this read may
   happen in this turn and room. Accounts resolve through
-  [identity](../people/identity.md), and the model never supplies or sees a
+  [identity](../identity/identity.md), and the model never supplies or sees a
   platform account id.
 - **Search is not read.** A search returns candidates for a later read and
   never reads their content. Namesakes and impostors are normal: Nora shows

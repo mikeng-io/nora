@@ -26,7 +26,7 @@ PARENT = "00-" + "ab" * 16 + "-" + "cd" * 8 + "-01"
 
 
 @pytest.fixture
-def spans(monkeypatch):
+def spans(monkeypatch, request):
     """An in-memory provider behind `trace.get_tracer_provider()` — the same
     lookup `instrument_aiohttp_app` makes, so the test is hermetic even when
     another test already ran the one-time `instrument()` in this process."""
@@ -44,12 +44,12 @@ def spans(monkeypatch):
 
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
+    request.addfinalizer(provider.shutdown)
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     monkeypatch.setattr(trace_api, "get_tracer_provider", lambda: provider)
     yield exporter
     if instrumentor.is_instrumented_by_opentelemetry:
         instrumentor.uninstrument()
-    provider.shutdown()
 
 
 def _app() -> web.Application:

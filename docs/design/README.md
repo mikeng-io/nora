@@ -11,10 +11,10 @@
 | [computer](computer/README.md) | the computer, Nora's untrusted place for commands, files and a browser, owned by a scope | computer |  |
 | [conversation](conversation/README.md) | how a platform message becomes one typed value and how an edit or quote is recorded and shown | conversation |  |
 | [documents](documents/README.md) | a document is a closed JSON specification Nora writes for a reader and a fixed portal renders | documents |  |
+| [identity](identity/README.md) | identity and access, who Nora recognises, what they may do, and where she speaks with them | identity |  |
 | [location](location/README.md) | location, reading where people have been and grounding journeys, places and live conditions | location |  |
 | [media](media/README.md) | media, the images, audio and video Nora holds, reads and makes | media |  |
 | [obs](obs/README.md) | observability, the evidence a claim about a turn is re-derived from | obs |  |
-| [people](people/README.md) | people, units and rooms, who Nora recognises and where she speaks with them | people |  |
 | [platform](platform/README.md) | the platform layer: bridges, the queue between them and Nora, admission, durable capture and one outbound contract | platform |  |
 | [presence](presence/README.md) | presence sources, the spatial collector, its episodes and digital activity | presence |  |
 | [security](security/README.md) | the threat model, who attacks Nora, what they want and which risks the operator accepts | security |  |

@@ -464,7 +464,7 @@ async def test_account_key_mismatch_with_enabled_config_denies(
             "trigger": type("T", (), {"enabled": False, "text": ""})(),
             "reactions": type("R", (), {"enabled": True})(),
         })()
-        honcho = type("H", (), {"ai_peer": "nora", "workspace_id": "ws"})()
+        agent = type("A", (), {"name": "nora"})()
 
     pub = _publisher(
         cfg_dir, account_key=ACCOUNT_KEY,
@@ -629,11 +629,11 @@ async def test_write_is_temp_fsync_rename_dirsync(example_config_path: Path, mon
 
     await pub.tick()
 
-    assert len(replaces) == 1
-    tmp, dst = replaces[0]
-    assert Path(tmp).parent == pub.out_dir
-    assert Path(dst) == pub.target
-    assert len(fsyncs) >= 2                     # file fsync + directory fsync
+    assert [Path(dst) for _, dst in replaces] == [
+        pub.target.with_suffix(".room-units.json"), pub.target,
+    ]
+    assert all(Path(tmp).parent == pub.out_dir for tmp, _ in replaces)
+    assert len(fsyncs) >= 4
     # no temp litter, and the landed file parses to the contract shape
     assert not [p for p in pub.out_dir.iterdir() if p.suffix == ".tmp"]
     assert set(_read(pub)) == CONTRACT_KEYS
@@ -770,11 +770,7 @@ async def test_no_self_source_and_no_floor_is_stale_but_publishes_scope(
 async def test_guild_scope_expands_through_live_directory(
     example_config_path: Path,
 ):
-    """A `guild =` entry admits exactly the room-channels the bridge's
-    /v1/reads enumerates — through the SAME `ChannelDirectory` port the app
-    feeds (`policy_channels` on `ReloadFiles`), never a guessed set. The map
-    updates while no app process exists, and an unavailable bridge denies
-    rather than inventing an empty or stale grant."""
+    """The bridge uses live guild listings and retains registered rooms through outages."""
     _sources(example_config_path.parent, policy=_POLICY_GUILD)
     _enable_discord(example_config_path)
     state = {
@@ -792,8 +788,6 @@ async def test_guild_scope_expands_through_live_directory(
         proj = _read(pub)
         room = f"{GUILD_ID}/{GUILD_CHAN_A}"
         assert proj["rooms"] == [room]
-        # The grant on the expanded room flows through is_allowed+platform_ids
-        # like any listed room.
         assert proj["room_receipt_senders"][room] == [MILES_DISCORD]
         assert pub.status()["directory"]["stale"] is False
 
@@ -806,19 +800,25 @@ async def test_guild_scope_expands_through_live_directory(
             MILES_DISCORD,
         ]
 
-        # Bridge goes unavailable → the guild drops out of the next snapshot:
-        # absent is deny, and health reports the directory stale.
+        other_room = f"{GUILD_ID}/{GUILD_CHAN_B}"
+        unseen_channel = "700000000000000103"
         state["available"] = False
+        state["channels"][GUILD_ID][unseen_channel] = "unseen"
         await pub.tick()
         proj = _read(pub)
-        assert proj["rooms"] == []
-        assert proj["room_receipt_senders"] == {}
+        assert set(proj["rooms"]) == {room, other_room}
+        assert proj["room_receipt_senders"] == {
+            room: [MILES_DISCORD], other_room: [MILES_DISCORD],
+        }
         st = pub.status()
         assert st["directory"]["stale"] is True and st["stale"] is True
 
+        del state["channels"][GUILD_ID][GUILD_CHAN_A]
         state["available"] = True
         await pub.tick()
-        assert f"{GUILD_ID}/{GUILD_CHAN_A}" in _read(pub)["rooms"]
+        proj = _read(pub)
+        assert set(proj["rooms"]) == {other_room, f"{GUILD_ID}/{unseen_channel}"}
+        assert room not in proj["room_receipt_senders"]
         assert pub.status()["directory"]["stale"] is False
     finally:
         await pub.close()

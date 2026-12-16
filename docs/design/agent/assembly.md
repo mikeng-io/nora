@@ -58,7 +58,7 @@ a pass's blocks present, and the four layers they come in, belong to
 ## The floor
 
 The current and quoted messages, the reply header, the clock, the seed, law, tool permits, the
-roster and presence are the floor: fixed for the occasion, never relevance choices. A transcript's
+roster and presence are the floor: fixed for the occasion. A transcript's
 extent changes only while every quote and positional reference still resolves.
 
 **A quoted parent outside the window.** When a message quotes a parent older than the window, the

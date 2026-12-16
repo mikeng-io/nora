@@ -1,12 +1,5 @@
-"""The holder's own profile surface — `POST /app/v1/holder/profile`
-(`docs/design/people/authority.md`).
-
-One route, one effect: the authenticated holder renames their own
-canonical person. The body carries ONLY the intended display name and the
-caller's operation id — actor, target and account all derive from the
-verified session binding, and the strict body model refuses any field that
-would smuggle one. Scoped nicknames have no holder surface.
-"""
+"""Accept only display name and operation ID. Derive actor, canonical target and account from the
+verified session to prevent targeting another holder. Scoped nicknames have no holder route."""
 
 from __future__ import annotations
 

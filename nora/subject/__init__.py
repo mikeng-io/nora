@@ -1,33 +1,11 @@
-"""The one Nora, obtained — never assembled.
-
-**Different evaluation suites, different input, ONE Nora.** This package is that
-one: the eval layer obtains the graph composed by
-`nora.app.composition.build_dependencies` through here and never composes its
-own.
-
-**The rule this package enforces by having no other entry point:** a caller
-states what is NOT Nora — where the store is, which doctrine, what happens to a
-send — and gets the composed graph back. It does not pass collaborators, because
-there is no parameter for one. Anything a caller could hand in is something that
-could differ between two callers, and that is how separately composed Noras drift apart.
-
-WHY IT IS A LAYER AND NOT A DIRECTORY. The layer contract has no slot for a thing
-that obtains the real graph and is NOT the application: every other slot either
-forbids reaching the top or IS the top. `nora.subject` is that slot, above `nora.app`, so:
-
-- it may reach `nora.app` (downward, legal);
-- `nora.app` may NOT reach it — `pyproject.toml`'s layers contract refuses the
-  reverse, which is the property that stops the application learning it is being
-  measured.
-
-WHAT THIS IS NOT. Not a fake, not a mirror, not a "test double of the graph": a
-mirror of `build_dependencies` is a second composition that only a parity test
-holds in line.
-"""
+"""Obtain the production dependency graph for every evaluation. Callers specify external conditions
+only because injecting collaborators lets suites drift. This layer sits above the application so
+the application cannot depend on its measurement."""
 
 from __future__ import annotations
 
-from .dreaming import Pass, adaptor_names, dream
+from nora.memory import decode_time_trigger
+
 from .journey_state import SNAPSHOT_KEYS, JourneyState, journey_initial_state
 from .knowledge import (
     AccountSeed,
@@ -47,12 +25,6 @@ from .knowledge import (
     silent_failures,
     watch,
 )
-from .memory_workspace import (
-    DrawWorkspace,
-    draw_workspace,
-    new_run_id,
-    sweep_stale_draw_workspaces,
-)
 from .model_gateway import ModelGateway
 from .obtain import (
     DEFAULT_ROOM,
@@ -63,7 +35,7 @@ from .obtain import (
     config_member_of_runtime_map,
     obtain,
 )
-from .proactive import ActPass, act, owe
+from .run_id import new_run_id
 from .sandbox import (
     Sandboxed,
     SharedDatabaseMutatedError,
@@ -78,7 +50,6 @@ from .sandbox import (
     sandbox_database,
     sandbox_from_snapshot,
     seed_documents,
-    seed_lessons,
     shared_database_versions,
     sweep_stale_private_blank_templates,
 )
@@ -101,9 +72,7 @@ __all__ = [
     "SNAPSHOT_KEYS",
     "UNRESOLVED",
     "AccountSeed",
-    "ActPass",
     "Coverage",
-    "DrawWorkspace",
     "GraphIndexRefusedError",
     "IndexCache",
     "JourneyState",
@@ -111,7 +80,6 @@ __all__ = [
     "Message",
     "ModelGateway",
     "NoteSeed",
-    "Pass",
     "ReminderSeed",
     "RoomSeed",
     "SandboxIndex",
@@ -123,8 +91,6 @@ __all__ = [
     "Subject",
     "SubjectSpec",
     "Written",
-    "act",
-    "adaptor_names",
     "arrive",
     "as_knowledge",
     "assert_shared_databases_unchanged",
@@ -132,9 +98,8 @@ __all__ = [
     "close_private_blank_templates",
     "config_default",
     "config_member_of_runtime_map",
+    "decode_time_trigger",
     "deliver",
-    "draw_workspace",
-    "dream",
     "heard",
     "index_sandbox",
     "journey_initial_state",
@@ -142,19 +107,16 @@ __all__ = [
     "last_row_id",
     "new_run_id",
     "obtain",
-    "owe",
     "refuse_if_source_diverges_from_head",
     "restored_room",
     "sandbox_as_of",
     "sandbox_database",
     "sandbox_from_snapshot",
     "seed_documents",
-    "seed_lessons",
     "settle",
     "shared_database_versions",
     "silent_failures",
     "source_coverage",
-    "sweep_stale_draw_workspaces",
     "sweep_stale_private_blank_templates",
     "watch",
 ]

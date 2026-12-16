@@ -3,23 +3,23 @@
 // Nora validates the single parent and resource containment before writing.
 import { Namespace, Context } from "@ory/keto-namespace-types"
 
-class Person implements Namespace {}
+class Identity implements Namespace {}
 
 class Workspace implements Namespace {
   related: {
-    member: Person[]
-    admin: Person[]
-    restricted: Person[]
-    grant_speak: Person[]
-    grant_view: Person[]
-    grant_manage_members: Person[]
-    grant_manage_grants: Person[]
-    grant_delegate: Person[]
-    deny_speak: Person[]
-    deny_view: Person[]
-    deny_manage_members: Person[]
-    deny_manage_grants: Person[]
-    deny_delegate: Person[]
+    member: Identity[]
+    admin: Identity[]
+    restricted: Identity[]
+    grant_speak: Identity[]
+    grant_view: Identity[]
+    grant_manage_members: Identity[]
+    grant_manage_grants: Identity[]
+    grant_delegate: Identity[]
+    deny_speak: Identity[]
+    deny_view: Identity[]
+    deny_manage_members: Identity[]
+    deny_manage_grants: Identity[]
+    deny_delegate: Identity[]
   }
 
   permits = {
@@ -72,19 +72,19 @@ class Workspace implements Namespace {
 class Unit implements Namespace {
   related: {
     workspace: Workspace[]
-    member: Person[]
-    admin: Person[]
-    restricted: Person[]
-    grant_speak: Person[]
-    grant_view: Person[]
-    grant_manage_members: Person[]
-    grant_manage_grants: Person[]
-    grant_delegate: Person[]
-    deny_speak: Person[]
-    deny_view: Person[]
-    deny_manage_members: Person[]
-    deny_manage_grants: Person[]
-    deny_delegate: Person[]
+    member: Identity[]
+    admin: Identity[]
+    restricted: Identity[]
+    grant_speak: Identity[]
+    grant_view: Identity[]
+    grant_manage_members: Identity[]
+    grant_manage_grants: Identity[]
+    grant_delegate: Identity[]
+    deny_speak: Identity[]
+    deny_view: Identity[]
+    deny_manage_members: Identity[]
+    deny_manage_grants: Identity[]
+    deny_delegate: Identity[]
   }
 
   permits = {
@@ -147,19 +147,19 @@ class Unit implements Namespace {
 class Room implements Namespace {
   related: {
     unit: Unit[]
-    member: Person[]
-    admin: Person[]
-    restricted: Person[]
-    grant_speak: Person[]
-    grant_view: Person[]
-    grant_manage_members: Person[]
-    grant_manage_grants: Person[]
-    grant_delegate: Person[]
-    deny_speak: Person[]
-    deny_view: Person[]
-    deny_manage_members: Person[]
-    deny_manage_grants: Person[]
-    deny_delegate: Person[]
+    member: Identity[]
+    admin: Identity[]
+    restricted: Identity[]
+    grant_speak: Identity[]
+    grant_view: Identity[]
+    grant_manage_members: Identity[]
+    grant_manage_grants: Identity[]
+    grant_delegate: Identity[]
+    deny_speak: Identity[]
+    deny_view: Identity[]
+    deny_manage_members: Identity[]
+    deny_manage_grants: Identity[]
+    deny_delegate: Identity[]
   }
 
   permits = {

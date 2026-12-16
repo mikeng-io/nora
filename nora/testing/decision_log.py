@@ -1,21 +1,6 @@
-"""`InMemoryDecisionLogStore` — the domain-only double for
-`nora.infra.sql.decision_log.SqlDecisionLogStore`, bound to it by
-`tests/contract/test_decision_log_store_contract.py`.
-
-**It refuses what Postgres refuses, and that is not automatic.**
-`InMemoryStandingStore` is the precedent: a fake that stores whatever it
-is handed is MORE PERMISSIVE THAN THE REAL STORE, and a contract suite cannot
-see it unless a test reaches the store by going *around* the domain type. So
-this mirrors all three CHECKs and — the one that matters most — the
-duplicate-key refusal that IS the append-only property.
-
-**And it orders the way Postgres orders.** `ts DESC, id DESC` to take the newest
-rows, then reversed to oldest-first. Both halves are copied deliberately: a
-double that took the FIRST `limit` rows would answer a busy room's oldest
-decisions, and one with no `id` tie-break would order two rows in one
-millisecond by whatever Python hashed first — a different block from the same
-input, which is the fake-diverges failure this file exists to avoid.
-"""
+"""Match PostgreSQL checks and reject duplicate IDs even when domain construction is bypassed to
+enforce append-only writes. Select newest decisions by descending timestamp then ID for
+deterministic millisecond ties. Reverse the limited set for chronological display."""
 
 from __future__ import annotations
 
@@ -31,13 +16,8 @@ from nora.domain.decision_log import (
 
 
 class DuplicateDecisionError(Exception):
-    """A second row with an id that already exists.
-
-    Named rather than a bare `ValueError` because it is the append-only
-    property announcing itself: the SQL store raises `IntegrityError` from the
-    primary key, and a caller distinguishing "an id was reused" from "this row
-    is malformed" needs the two to be different types.
-    """
+    """Distinguish ID reuse from malformed input so callers can detect append-only violations as
+    with a SQL primary key."""
 
 
 class InMemoryDecisionLogStore:
@@ -50,12 +30,8 @@ class InMemoryDecisionLogStore:
                 f"decision {row.id} is already logged; the decision log is "
                 "append-only and never rewrites a row"
             )
-        # `decision_log_writer_is_known_check`,
-        # `decision_log_verdict_is_known_check` and
-        # `decision_log_reason_fits_the_block_check`. Unreachable through
-        # `DecisionRow.__post_init__`, which is exactly why they are here: the
-        # CHECKs exist for a writer that got a value some other way, and a
-        # double without them cannot stand in for the real store on that input.
+        # Mirror writer, verdict and reason checks for values obtained outside DecisionRow
+        # validation.
         if row.writer not in WRITERS:
             raise ValueError("decision_log_writer_is_known_check")
         if row.verdict not in VERDICTS:
@@ -76,10 +52,8 @@ class InMemoryDecisionLogStore:
         self, *, unit: str, since_ms: int,
         writers: Sequence[str] = (), limit: int = RECENT_LIMIT,
     ) -> tuple[DecisionRow, ...]:
-        # The `writers` narrowing happens BEFORE `_window`, matching the SQL
-        # store's WHERE. A double that filtered after the limit would answer
-        # fewer rows than Postgres for the same input — and would hide the
-        # exact starvation the argument exists to prevent.
+        # Filter writers before limiting as SQL does or unrelated rows can starve the requested
+        # writers.
         return self._window(
             [
                 r for r in self._rows.values()
@@ -96,13 +70,6 @@ class InMemoryDecisionLogStore:
         inside = sorted(
             (r for r in rows if r.ts >= since_ms), key=lambda r: (r.ts, r.id),
         )
-        # `[-limit:]` and NOT `[:limit]`. The whole point of the bound is to
-        # answer the most recent decisions; taking the head answers the oldest
-        # ones under a note that says "the last 24 hours".
-        #
-        # `limit <= 0` answers NOTHING, spelled out because Python disagrees
-        # with SQL here and silently: `inside[-0:]` is `inside[0:]` — every
-        # row — while `LIMIT 0` is no rows. Unreachable from production, which
-        # is exactly the shape this file exists to refuse: a double that is
-        # more permissive than the store on an input no test happens to try.
+        # Take the newest tail. Return nothing for nonpositive limits because Python's negative zero
+        # slice returns everything while SQL LIMIT 0 returns nothing.
         return tuple(inside[-limit:]) if limit > 0 else ()

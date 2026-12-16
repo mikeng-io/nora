@@ -3,6 +3,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+import nora.memory as memory
 from nora.app.composition_helpers import _music_channel_of, _reasoning_effort
 from nora.app.raw_clients import _DebriefModelClient, _NormaliseOnly
 from nora.app.voice_events import VoiceEventConsumer
@@ -48,26 +49,24 @@ def speech(_discord_bridge, allowlist, cfg, engine, metrics) -> SpeechWiring:
     # secret (the LLM key, the route key) follows: composition.py reads the environment once
     # and hands the already-resolved value to whatever constructs the client that needs it.
     discord_token = cfg.credentials.get(cfg.platforms.discord.token_env, "")
-    # The audio-controllers: ONE PER GUILD, because Discord's limit is one voice connection
-    # per bot token per guild and each connection stays single. `[speech.tts] sidecars`
-    # lists a controller endpoint per guild — usually the SAME one, since a single sidecar…
+    effects = memory.EffectRecorder(memory.wire.act_envelope(engine))
+    # Discord allows one voice connection per bot token per guild. Configure a controller per guild
+    # even when endpoints coincide.
     voice_hub: VoiceControllerHub | None = None
     if cfg.speech.tts.sidecars and not _discord_bridge:
-        # In Discord bridge mode the sidecar mapping belongs to the standalone bridge
-        # (`deploy/discord-bridge/entry.py` reads this same `[speech.tts] sidecars` through the
-        # mounted config.toml) — the app forwards voice work to the bridge and never owns a…
+        # In bridge mode the standalone bridge owns sidecar mappings and receives forwarded voice
+        # work.
         voice_hub = VoiceControllerHub(
             {
-                guild_id: VoiceControllerClient(endpoint)
+                guild_id: VoiceControllerClient(endpoint, effects=effects)
                 for guild_id, endpoint in cfg.speech.tts.sidecars_by_guild.items()
             }
         )
-    # `spawn=asyncio.ensure_future` rather than the `BackgroundTasks` instance built further
-    # down this function — safe because `MusicPlayerManager` already holds its own strong
-    # reference to every task it spawns (`self._idle_tasks`), the exact GC-mid-flight bug…
+    # The music manager keeps strong task references, so ensure_future is safe before
+    # BackgroundTasks exists.
     music_manager = (
         MusicPlayerManager(
-            queue_store=SqlMusicQueueStore(engine),
+            queue_store=SqlMusicQueueStore(engine, effects=effects),
             session_store=SqlMusicSessionStore(engine),
             track_source=YtDlpSource(),
             idle_timeout_seconds=cfg.music.idle_timeout_seconds,
@@ -90,9 +89,8 @@ def speech(_discord_bridge, allowlist, cfg, engine, metrics) -> SpeechWiring:
         # the `BridgeMusicTool` proxy, so no second mutation path exists.
         else None
     )
-    # A room marked `voice = true` with NO controller for its guild is the one combination
-    # that is neither useful nor refused: the join fails, so the sidecar never connects, so
-    # no utterance is ever produced — and nothing anywhere says why. The other three…
+    # Flag voice-enabled rooms without a guild controller because failed joins otherwise produce no
+    # utterances or explanation.
     _joinable = voice_hub.guild_ids if voice_hub is not None else frozenset()
     for _convo in allowlist.rooms():
         if not _convo.voice or _discord_bridge:
@@ -127,31 +125,66 @@ class SpeakerWiring:
     speaker: Any
 
 
-def speaker(cfg, doctrine_store, metrics) -> SpeakerWiring:
+def speaker(cfg, doctrine_store, metrics, *, cloud_credentials: Any = None) -> SpeakerWiring:
 
     speaker: Speaker | None = None
     if cfg.speech.tts.enabled:
-        tts_key = cfg.credentials.get(cfg.speech.tts.api_key_env, "")
-        if cfg.speech.tts.provider == "minimax_cn" and tts_key:
-            from nora.infra.tts import MiniMaxTtsSpeaker
+        if cfg.speech.tts.provider == "vertex":
+            from nora.infra.google.cloud_auth import load_google_cloud_credentials
+            from nora.infra.tts_vertex import VertexTtsSpeaker
 
-            speaker = MiniMaxTtsSpeaker(
-                api_key=tts_key,
-                voice=cfg.speech.tts.voice or "Cantonese_CuteGirl",
-                speed=cfg.speech.tts.speed,
-                pitch=cfg.speech.tts.pitch,
-                vol=cfg.speech.tts.vol,
-                emotion=cfg.speech.tts.emotion or None,
-                text_normalization=cfg.speech.tts.text_normalization,
-                pronunciation=tuple(cfg.speech.tts.pronunciation),
-                formatter=_speech_formatter(cfg, doctrine_store, metrics),
+            gcp_cfg = cfg.google_cloud
+            cloud_creds = (
+                cloud_credentials
+                if cloud_credentials is not None
+                else load_google_cloud_credentials(
+                    gcp_cfg, cfg.credentials, feature="[speech.tts]",
+                )
             )
+            if cloud_creds is not None:
+                v_cfg = cfg.speech.tts.vertex
+                # Never pass MiniMax pause/interjection markup to Gemini-TTS;
+                # when formatting is enabled, strip emoji/markdown only.
+                vertex_formatter = (
+                    _NormaliseOnly() if cfg.speech.tts.format.mode != "off" else None
+                )
+                speaker = VertexTtsSpeaker(
+                    credentials=cloud_creds,
+                    voice=cfg.speech.tts.voice or "Aoede",
+                    model=v_cfg.model,
+                    location=v_cfg.location or gcp_cfg.location,
+                    language_code=v_cfg.language_code,
+                    timeout_seconds=v_cfg.timeout_seconds,
+                    formatter=vertex_formatter,
+                )
+            elif not cfg.credentials.get(gcp_cfg.credentials_env, ""):
+                log.warning(
+                    "[speech.tts] provider='vertex' enabled but %s is unset — "
+                    "no speaker is wired; voice answers stay text-only",
+                    gcp_cfg.credentials_env,
+                )
         else:
-            log.warning(
-                "[speech.tts] enabled but provider=%r or the variable its api_key_env "
-                "names is unset — no speaker is wired; voice answers stay text-only",
-                cfg.speech.tts.provider,
-            )
+            tts_key = cfg.credentials.get(cfg.speech.tts.api_key_env, "")
+            if cfg.speech.tts.provider == "minimax_cn" and tts_key:
+                from nora.infra.tts import MiniMaxTtsSpeaker
+
+                speaker = MiniMaxTtsSpeaker(
+                    api_key=tts_key,
+                    voice=cfg.speech.tts.voice or "Cantonese_CuteGirl",
+                    speed=cfg.speech.tts.speed,
+                    pitch=cfg.speech.tts.pitch,
+                    vol=cfg.speech.tts.vol,
+                    emotion=cfg.speech.tts.emotion or None,
+                    text_normalization=cfg.speech.tts.text_normalization,
+                    pronunciation=tuple(cfg.speech.tts.pronunciation),
+                    formatter=_speech_formatter(cfg, doctrine_store, metrics),
+                )
+            else:
+                log.warning(
+                    "[speech.tts] enabled but provider=%r or the variable its api_key_env "
+                    "names is unset — no speaker is wired; voice answers stay text-only",
+                    cfg.speech.tts.provider,
+                )
     return SpeakerWiring(speaker=speaker)
 
 
@@ -166,9 +199,8 @@ def rooms(_discord_bridge, allowlist, music_manager, voice_hub) -> RoomsWiring:
     # The join allow-list IS the set of guilds a controller exists for — one
     # source of truth, so the gate and the client map can never disagree.
     voice_guild_ids = voice_hub.guild_ids if voice_hub is not None else frozenset()
-    # The controller → nora callback consumer (`POST /app/v1/voice/event`) — only when BOTH
-    # halves it glues exist: the hub (whose event-id dedupe and expected-playback
-    # bookkeeping it reads) and the music manager (whose per-guild-locked methods it…
+    # Callbacks need both the hub's deduplication and playback state and the manager's per-guild
+    # locks.
     voice_event_consumer = (
         VoiceEventConsumer(music_manager, voice_hub)
         if music_manager is not None and voice_hub is not None
@@ -177,13 +209,11 @@ def rooms(_discord_bridge, allowlist, music_manager, voice_hub) -> RoomsWiring:
         # there is no app-side session for an event to reconcile.
         else None
     )
-    # Where a guild's music ANNOUNCEMENTS go. Built from the room policy, not from
-    # `cfg.music`: the answer is about a room's people, so it belongs beside the room's
-    # trust flags. The channel it names is a DESTINATION, not a room — see…
+    # Announcement destinations belong to room policy because they concern its members. The
+    # destination channel need not be a room.
     resolve_music_channel = _music_channel_of(allowlist)
-    # A `music_channel` named for a guild that has no audio-controller is DEAD
-    # CONFIGURATION: `[speech.tts] sidecars` — not `policy.toml` — is what gates `/music
-    # play` (`voice_gate`), so nothing will ever announce for that guild. A warning rather…
+    # Warn about unreachable announcement destinations. Sidecar configuration gates playback
+    # independently of room policy.
     for convo in allowlist.rooms():
         if convo.music_channel is None or _discord_bridge:
             # Bridge mode: `[speech.tts] sidecars` maps on the BRIDGE, not
@@ -224,9 +254,8 @@ def platforms(
     voice_guild_ids,
     voice_hub,
 ) -> PlatformsWiring:
-    # `DiscordMusicToolBridge` — the four music agent tools' own collaborator. Built ONLY
-    # when BOTH a Discord adapter and a music manager exist: `music_manager` is already
-    # `None` under `cfg.music.enabled = false` (its own construction above), and `"discord"…
+    # Music tools need both the Discord adapter and a music manager. Disabling music leaves the
+    # manager unset.
     music_bridge: DiscordMusicToolBridge | BridgeMusicTool | None = None
     if _discord_bridge and "discord" in registry:
         # Bridge mode: the app holds NO manager — the deterministic music
@@ -246,19 +275,18 @@ def platforms(
                 hub=voice_hub,
                 voice_guild_ids=voice_guild_ids,
                 resolve_music_channel=resolve_music_channel,
+                command_acts=discord_adapter.command_acts,
             )
         else:
             log.error(
                 "internal error: registry's 'discord' entry is not a DiscordAdapter "
                 "— music agent tools stay unavailable"
             )
-    # `DiscordVoicePresence` — `online_now`'s voice arm. Built whenever a Discord adapter
-    # exists: it reads the live client's guild cache (`voice_states` is already in the
-    # default intents), so unlike the Steam half there is no `[online]` gate and no key —…
+    # Voice membership uses the Discord client's live cache and default intents, requiring no online
+    # key.
     voice_presence: VoicePresenceSource | None = None
-    # `DiscordPresence` — the `online` arm's Discord half: per-person presence (status +
-    # rich presence), NOT voice membership. Same construction rule as `voice_presence`: it
-    # reads the live Discord client (with the `presences` intent enabled), so no `[online]`…
+    # Status and rich presence use the live Discord presences intent independently of voice
+    # membership and online configuration.
     discord_presence: DiscordPresenceSource | None = None
     if "discord" in registry:
         discord_adapter = registry.get("discord")
@@ -276,7 +304,7 @@ def platforms(
         else:
             log.error(
                 "internal error: registry's 'discord' entry is not a DiscordAdapter "
-                "— online_now's Discord arms stay unavailable"
+                "— activity_read's Discord arms stay unavailable"
             )
     return PlatformsWiring(
         discord_presence=discord_presence, music_bridge=music_bridge, voice_presence=voice_presence

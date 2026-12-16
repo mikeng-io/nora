@@ -1,11 +1,5 @@
-"""The compute-job outbox port. A compute job is
-NOT a deferred request repeated on a schedule (unlike `nora.domain.reminders`
-— no `Series`, no recurrence): one job, one delivery, ever.
-
-Every datetime crossing this port is UTC-aware, the same rule
-`nora.domain.reminders`'s module docstring states for `ReminderStore` — kept
-as a SEPARATE local rule/helper here rather than imported from that module,
-since the two ports are independent even though the rule is identical.
+"""One-shot compute outbox. Each job permits one delivery and has no recurrence successor. All
+times crossing the port are UTC-aware.
 """
 
 from __future__ import annotations
@@ -40,26 +34,8 @@ class ComputeJobState(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ComputeJob:
-    """One deferred job awaiting delivery: the generic deferred-delivery outbox
-    any worker uses (`kind` says which).
-
-    `backend_job_id` is `ComputeBackend.launch`'s own return value — the
-    handle `ComputeJobPoller` polls with. `artifact_id`, when set, means this
-    job is revising an existing artifact, matching
-    `ComputeBackend.launch`'s own parameter of the same name and purpose.
-    `requester_person_id`/`platform`/`conversation_id`/`conversation_type`
-    are exactly what `compute_occasion` (nora/app/fire.py) needs to build an
-    `Event` once the job completes — the same four fields
-    `Event`/`Reminder` both already carry, for the same reason (a fire
-    turn needs one Room, one policy decision, one Deliverer binding).
-
-    `kind` names the backend that owns the row, `tag_id` the turn that launched
-    it and `failure_reason` why a failed row failed.
-
-    `task_sha256`/`context_sha256` are the SHA-256 of `task`/`context` as
-    the producer actually sent them — computed
-    once, by the producer itself, never by a backend. A caller can verify
-    the unit file on disk still matches what was launched.
+    """A deferred delivery polled by its backend handle. An artifact id identifies an existing
+    output to revise.
     """
 
     id: UUID
@@ -76,6 +52,7 @@ class ComputeJob:
     result_url: str | None
     result_summary: str | None
     error: str | None
+    # SHA-256 of task/context as sent, computed once by the producer, never by a backend.
     task_sha256: str
     context_sha256: str
     # Which backend owns the row: the poller resolves `ComputeBackend` by it.
@@ -102,8 +79,7 @@ class ComputeJob:
 
 @dataclass(frozen=True, slots=True)
 class ReadBackDocument:
-    """A document a job's result named, read back by code before delivery (R-100). `url` is
-    `""` when no public origin is configured: the document exists and has no link."""
+    """An empty URL means the document exists but no public origin is configured."""
 
     document_id: str
     title: str
@@ -139,20 +115,15 @@ def normalise_compute_job(job: ComputeJob) -> ComputeJob:
 @runtime_checkable
 class ComputeJobStore(Protocol):
     async def create(self, job: ComputeJob) -> None:
-        """Insert-only: the row's fields are written exactly as given, `state`
-        included. A producer always passes `PENDING`, but that is the CALLER's
-        discipline and is not enforced here, so nothing downstream may reason
-        as though it were checked."""
+        """Insert the supplied state unchanged. Producers must choose PENDING because the store
+        does not enforce it.
+        """
         ...
 
     async def get(self, job_id: UUID) -> ComputeJob | None: ...
 
     async def pending(self, *, limit: int) -> list[ComputeJob]:
-        """Every `PENDING` row — `ComputeJobPoller`'s own batch, polled
-        against `ComputeBackend` each tick. Unlike `ReminderStore.due()`,
-        there is no `due_at` filter: EVERY pending row is a candidate on
-        every tick, because "is it done" is a poll, not a clock comparison.
-        """
+        """Poll every pending job on each tick because backend completion has no due time."""
         ...
 
     async def room_jobs(
@@ -172,17 +143,15 @@ class ComputeJobStore(Protocol):
     async def set_checkpoint(
         self, backend_job_id: str, checkpoint: Mapping[str, Any], at: datetime,
     ) -> bool:
-        """Replace the checkpoint of the still-`PENDING` row a backend job belongs to (a
-        worker knows its backend id, never the row's: the row is written after `launch`
-        returns). False when there is no such row yet or it is no longer pending: the
-        caller still holds the checkpoint in memory and writes again at its next update."""
+        """Replace a pending checkpoint by backend id. False tells the worker to retain it for
+        the next update because the job can start before its row exists.
+        """
         ...
 
     async def claim(self, job_id: UUID) -> bool:
-        """`PENDING -> FIRING`, compare-and-set. True iff this caller took
-        the row — the same at-most-once discipline `ReminderStore.claim`
-        exists for, without the recurrence-successor half (a compute job
-        never repeats)."""
+        """Atomically claim a pending job for one delivery. Only the caller that moved it to
+        FIRING may send.
+        """
         ...
 
     async def mark(
@@ -200,41 +169,16 @@ class ComputeJobStore(Protocol):
         ...
 
     async def sweep_firing(self, *, now: datetime) -> list[ComputeJob]:
-        """Boot recovery: `FIRING` rows (a crash mid-delivery) resolve to
-        `FAILED`, never re-delivered — at-most-once, mirroring
-        `ReminderStore.sweep_firing`.
-
-        Returns the rows it swept, not a count. They are terminal the instant
-        this returns, so this is the ONLY moment anything can still find out
-        who was waiting on them — see `nora.app.compute_poller.recover`."""
+        """Fail interrupted deliveries at boot because retrying risks duplicate sends. Return
+        affected rows before their terminal state hides who was waiting.
+        """
         ...
 
     async def sweep_pending(
         self, *, now: datetime, keep_kinds: frozenset[str] = frozenset(),
     ) -> list[ComputeJob]:
-        """Boot recovery for `PENDING` rows; it has no `ReminderStore`
-        counterpart because the two ports differ in what a `PENDING` row means.
-
-        A pending reminder is a due TIME — durable, and a restart loses
-        nothing. A pending compute job is a HANDLE into `ComputeBackend`'s
-        in-process registry (`backend_job_id`), which is memory only. So a
-        restart leaves every surviving `PENDING` row pointing at a job this
-        process has never heard of, and `poll` answers `FAILED("unknown
-        job_id")` for it, which would reach the group as Nora saying their job
-        failed.
-
-        `keep_kinds` names the kinds whose handle is NOT in memory and survives
-        a restart (a video job's handle is the provider's task id): their
-        pending rows are left pending and the poller asks about them again.
-
-        The rest resolve to `FAILED` with an honest reason, under the same
-        at-most-once rule as `sweep_firing`: never re-delivered, never
-        re-polled. Returns the rows it swept.
-
-        What it does NOT do: reach the container. A sandbox that survived the
-        restart runs to completion and may well register its artifact with
-        Drop — the row says the delivery was lost, which is true, and says
-        nothing about the container, which this process genuinely cannot see.
+        """Fail pending jobs with lost in-memory handles at boot. Preserve kinds with durable
+        handles because they can still be polled after restart.
         """
         ...
 

@@ -62,13 +62,10 @@ def test_migrations_are_declared_as_package_data():
 
 
 def test_the_dreamer_instructions_are_declared_as_package_data():
-    """`nora/dreamer/` has no `__init__.py` — it is data, not a package — so
-    `packages.find` will not install it, exactly like `migrations/versions/`
-    above. Without these two lines a wheel built from this tree ships without
-    the Dreamer's doctrine and objectives, and every adaptor fails at startup
-    with a missing-file error nobody would trace back to packaging."""
+    """`nora/dreamer/` is data, not a package, so `packages.find` skips it:
+    without this line a wheel ships without the objectives and every adaptor
+    fails at startup."""
     text = (ROOT / "pyproject.toml").read_text()
-    assert "dreamer/doctrine/*.md" in text
     assert "dreamer/objectives/*.md" in text
 
 
@@ -99,7 +96,8 @@ def test_the_baseline_revision_is_on_disk_where_alembic_looks():
     assert list(versions.glob("*.py")), "no revision files"
     # Assert the Postgres-native baseline is on disk and that a head resolves —
     # without pinning a name a future migration would have to come back and edit.
-    assert (versions / "0001_pg_baseline.py").exists(), "pg baseline revision missing"
+    assert (versions / "0163_managed_history.py").exists(), "pg baseline revision missing"
+    assert (versions / "0163_managed_history.sql").exists(), "pg baseline schema missing"
     assert head_revision(), "no alembic head resolves"
 
 
@@ -134,34 +132,6 @@ def test_compose_passes_every_search_backend_key_into_the_container():
             f"not enough — compose does not inherit host .env into a service, so "
             f"selecting that backend would answer `unavailable` on every call."
         )
-
-
-def test_the_life360_token_alert_matches_the_reason_the_client_emits():
-    """The alert on a dead LIFE360_AUTH_TOKEN must name the SAME
-    `reason` label `Life360Client` increments: a rule on a label nobody emits is
-    silent forever and looks exactly like a healthy one. Derived from the
-    client's own `_alarm(...)` calls, not hand-copied. The generic
-    `PresenceAuthRefused` excludes that reason, so a dead token pages once, with
-    the fix in hand."""
-    import re
-
-    import yaml
-
-    client = (ROOT / "nora" / "infra" / "life360" / "client.py").read_text()
-    assert "token_rejected" in set(re.findall(r'_alarm\("([a-z_0-9]+)"\)', client))
-    rules = {
-        r["name"]: r
-        for r in yaml.safe_load(
-            (DEPLOY / "signoz" / "alerts" / "rules.yaml").read_text()
-        )["rules"]
-    }
-    token = rules["Life360TokenRejected"]
-    assert 'reason="token_rejected"' in token["query"]
-    assert 'reason!="token_rejected"' in rules["PresenceAuthRefused"]["query"]
-    # The annotation is the operator's whole recovery path at 3am.
-    assert "LIFE360_AUTH_TOKEN" in token["description"]
-    assert "recreate" in token["description"]
-
 
 
 def test_the_subagent_doctrine_is_data_declared_as_package_data():

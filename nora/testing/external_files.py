@@ -1,9 +1,5 @@
-"""`FakeExternalFilesSource`: an `ExternalFilesSource` with its files in
-memory. `recognise` is the domain's
-own pure recogniser, so the fake recognises exactly what production does;
-the three reads answer from `files` and raise `ExternalFileError` the way an
-adapter must. Pinned by `tests/contract/test_external_files_source_contract.py`.
-"""
+"""Reuse the domain recognizer for production parity. Serve held files and raise ExternalFileError
+on read failures."""
 
 from __future__ import annotations
 

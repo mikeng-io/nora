@@ -1,14 +1,6 @@
-"""Managed-to-file export, the preparation phases — the complete inventory
-model, the refusals each source produces and the emitted `identity.toml`/
-`policy.toml` documents (`managed_export.py` holds the service that
-composes these; `managed_export_verify.py` holds the live-authority proof).
-
-The inventory covers what active-only port reads hide — suspended people,
-revoked accounts, `left` memberships, holds, unfinished journals, authority
-blocks and link state (`AdmissionFacts`'s inverse: not "is the target
-empty" but "exactly what is in it"). The archived `file_admission` source
-supplies authored metadata only — never ownership or grant authority.
-"""
+"""Prepare file documents and refusals from complete inventory, including inactive rows and
+unfinished operations hidden by active reads. Archived admission files supply authored metadata
+only, never ownership or authority."""
 
 from __future__ import annotations
 
@@ -39,7 +31,7 @@ from nora.persons import PLATFORM_FIELDS
 from nora.policy import Policy, PolicyError, load_policy
 
 #: `nora/persons_file.py::_PERSON_ID_RE` — the person-id alphabet the file
-#: backend validates (it is used verbatim as the Honcho peer id).
+#: backend validates (it is used verbatim as a key in every store).
 _PERSON_ID_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 
 #: Terminal `LinkState` values — a link journal at rest. Anything else is
@@ -67,8 +59,6 @@ _OPEN_OPERATIONS = frozenset({"pending", "incomplete", "blocked"})
 #: `admin` and grant_ of management authority refuse, never fold.
 _FOLDABLE_STRUCTURAL = frozenset({"member", "restricted"})
 
-
-# -- the inventory (what the SQL-aware probe returns) -------------------------
 
 
 @dataclass(frozen=True)
@@ -128,11 +118,8 @@ class InventoryScopedName:
 
 @dataclass(frozen=True)
 class ExportInventory:
-    """The COMPLETE managed inventory under the gate — including the rows
-    the active-only port reads hide: suspended people, revoked accounts,
-    `left` memberships, holds, unfinished journals, authority blocks and
-    link state (`AdmissionFacts`'s inverse — not "is the target empty" but
-    "exactly what is in it")."""
+    """Include suspended people, revoked accounts, departed memberships, holds, pending journals,
+    blocks and link state under the gate because active reads hide them."""
     persons: tuple[InventoryPerson, ...]
     accounts: tuple[InventoryAccount, ...]
     identifiers: tuple[InventoryIdentifier, ...]
@@ -156,7 +143,7 @@ class IdentitySnapshot:
     """The correlated Kratos record the export verifies against the SQL
     correlation — the concrete adapter's read-only proof (never an
     ensure/create)."""
-    identity_id: str
+    kratos_identity_id: str
     external_id: str | None
     state: str
     traits: dict[str, Any]
@@ -171,24 +158,20 @@ class ExportProbe(Protocol):
         """Every managed row the export must reason over."""
 
     async def identity_snapshot(
-        self, identity_id: str
+        self, kratos_identity_id: str
     ) -> tuple[Outcome, IdentitySnapshot | None]:
-        """The Kratos identity at `identity_id` — id, external_id, lifecycle
+        """The Kratos identity at `kratos_identity_id` — id, external_id, lifecycle
         and traits — `denied` when absent, `unavailable` when the service
         cannot answer. Read-only: it never creates or mutates a record."""
 
 
 @dataclass(frozen=True)
 class ExportRefusal:
-    """One refusal. `code` is the bounded vocabulary the command prints;
-    `detail` carries the identifying specifics (person ids, scope ids,
-    identifier values) and lives only in the private report artifact —
-    never on stdout, stderr or in exception logs."""
+    """Print only bounded codes. Keep identifying details in the private report and out of streams
+    and exception logs."""
     code: str
     detail: str = ""
 
-
-# -- the emit model (pure) ----------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -222,8 +205,6 @@ def _digest(data: bytes) -> str:
 def _scope_key(scope: Scope) -> str:
     return f"{scope.kind.value}:{scope.id}"
 
-
-# -- source loading ------------------------------------------------------------
 
 
 def _read_policy(policy_path: Path) -> tuple[Policy, str] | Outcome:
@@ -264,8 +245,6 @@ def _topology_refusals(policy: Policy) -> list[ExportRefusal]:
             f"unsupported-input:dm-admission:{len(policy.dm_persons)}-persons"))
     return refused
 
-
-# -- phase 1: the SQL inventory's own refusals ---------------------------------
 
 
 def _inventory_refusals(inv: ExportInventory) -> list[ExportRefusal]:
@@ -354,8 +333,6 @@ def _inventory_refusals(inv: ExportInventory) -> list[ExportRefusal]:
     return refused
 
 
-# -- phase 2: Kratos (verified correlation + descriptive truth, fail-closed) ----
-
 
 async def _read_identities(
     probe: ExportProbe, people: tuple[InventoryPerson, ...],
@@ -380,7 +357,7 @@ async def _read_identities(
                     "untrustworthy:kratos-correlation-missing",
                     f"person:{pid}"))
             continue  # suspended + absent: the SQL display name carries them
-        if snapshot.identity_id != kid or snapshot.external_id != pid:
+        if snapshot.kratos_identity_id != kid or snapshot.external_id != pid:
             refused.append(ExportRefusal(
                 "untrustworthy:kratos-correlation-mismatch",
                 f"person:{pid}"))
@@ -404,8 +381,6 @@ async def _read_identities(
         traits[pid] = raw
     return traits, refused
 
-
-# -- phase 3: Keto relation classification -------------------------------------
 
 
 def _classify_relations(
@@ -435,8 +410,6 @@ def _classify_relations(
                 folded.append((_scope_key(scope), relation, subject))
     return refused, folded
 
-
-# -- phase 4: the people model -------------------------------------------------
 
 
 def _parse_archive(inv: ExportInventory) -> dict[str, Any] | str | None:
@@ -556,16 +529,13 @@ def _group_accounts(
 def _emit_people(
     inv: ExportInventory,
     traits: dict[str, dict[str, Any]],
-    workspace_names: frozenset[str],
 ) -> tuple[list[_EmitPerson], list[tuple[str, str, str | None,
             list[tuple[str, str]]]], list[tuple[str, str, str | None, str,
-            list[tuple[str, str]]]], list[ExportRefusal], list[str], list[str],
-           list[tuple[str, str]]]:
+            list[tuple[str, str]]]], list[ExportRefusal], list[str], list[str]]:
     """The `identity.toml` model — live ownership, Kratos fields, archive overlay."""
     refused: list[ExportRefusal] = []
     dropped: list[str] = []
     nonportable: list[str] = []
-    workspace_rows: list[tuple[str, str]] = []
 
     archived = _parse_archive(inv)
     if isinstance(archived, str):
@@ -658,18 +628,10 @@ def _emit_people(
             kratos_identity_id=person.kratos_identity_id,
         ))
 
-    for name in sorted(archive_workspaces):
-        binding = archive_workspaces[name]
-        value = binding.get("honcho_workspace") if isinstance(binding, dict) else None
-        if not isinstance(value, str) or not value.strip():
-            dropped.append(f"workspaces:{name}")
-            continue
-        if name not in workspace_names:
-            dropped.append(f"workspaces:{name}")
-            continue
-        workspace_rows.append((name, value))
+    # The file no longer carries a `[workspaces]` table: an archived one is dropped.
+    dropped.extend(f"workspaces:{name}" for name in sorted(archive_workspaces))
     return (people, revoked_accounts, suspended_accounts, refused, dropped,
-            nonportable, workspace_rows)
+            nonportable)
 
 
 def _archived_person_fields(
@@ -690,11 +652,8 @@ def _archived_person_fields(
     return out
 
 
-# -- phase 6: document building (tomlkit — the installed TOML writer) ----------
 
-
-def _build_identity(people: tuple[_EmitPerson, ...],
-                    workspaces: tuple[tuple[str, str], ...]) -> str:
+def _build_identity(people: tuple[_EmitPerson, ...]) -> str:
     doc = tomlkit.document()
     persons_table = tomlkit.table(is_super_table=True)
     for person in people:
@@ -728,13 +687,6 @@ def _build_identity(people: tuple[_EmitPerson, ...],
                 existing.append(block)
         persons_table[person.person_id] = entry
     doc["persons"] = persons_table
-    if workspaces:
-        table = tomlkit.table(is_super_table=True)
-        for name, binding in workspaces:
-            row = tomlkit.table()
-            row["honcho_workspace"] = binding
-            table[name] = row
-        doc["workspaces"] = table
     return tomlkit.dumps(doc)
 
 

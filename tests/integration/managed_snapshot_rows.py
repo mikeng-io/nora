@@ -11,6 +11,9 @@ def _id(kind: str, i: int) -> str:
 
 
 ROWS = {
+    "resource_channel_observation": lambda i: {
+        "guild_id": f"generated-guild-{i}", "channel_id": f"generated-channel-{i}",
+        "name": f"Generated Channel {i}", "retired": False, "registered": True},
     "managed_person": lambda i: {
         "person_id": f"generated-person-{i}", "display_name": f"Generated Identity {i}"},
     "managed_account": lambda i: {
@@ -49,6 +52,7 @@ ROWS = {
 }
 
 REVISE = {
+    "resource_channel_observation": ("name", lambda i: f"Generated Renamed Channel {i}"),
     "managed_person": ("display_name", lambda i: f"Generated Renamed {i}"),
     "managed_account": ("label", lambda i: f"Generated Relabelled {i}"),
     "managed_identifier": ("created_at", lambda i: _AT + timedelta(seconds=i)),

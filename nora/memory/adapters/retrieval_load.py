@@ -1,0 +1,121 @@
+"""Content and presentation rules for selected graph rows."""
+
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Any
+
+from nora.agent.social_read import location_shown
+from nora.domain.lineage import RenderRoom
+from nora.memory.domain.registration import ROLLUP_CONTENT_FIELDS, SEARCHABLE_SOURCES
+from nora.memory.domain.retrieval import RetrievalScope
+
+_ROLE = {
+    "person_id": "author",
+    "messages.person_id": "author",
+    "actor_id": "author",
+    "target_author_id": "target",
+    "person": "subject",
+    "subject_id": "subject",
+    "authority_identity": "author",
+    "nora_act.authority_identity": "author",
+    "requester_person_id": "author",
+    "author": "author",
+}
+_CONDITION_FIELDS = (
+    "done_when", "holds_while", "drop_when", "deadline", "review_time", "trigger",
+    "ending", "ended_at",
+)
+_VALIDITY_FIELDS = ("valid_to", "window_end")
+_ROLLUP_KINDS = {
+    "presence_stays": "stay", "presence_trips": "trip", "presence_derived_places": "place",
+}
+_SHOWN_AS = {"source_kind": "place_kind"}
+
+
+def _instant(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value is not None else None
+
+
+def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -> object:
+    if source in ROLLUP_CONTENT_FIELDS:
+        kind = _ROLLUP_KINDS.get(source, source.removeprefix("rollup_"))
+        return {
+            "kind": kind,
+            **{_SHOWN_AS.get(name, name): image[name]
+               for name in ROLLUP_CONTENT_FIELDS[source] if name in image},
+        }
+    if source == "messages":
+        return {
+            "body": image.get("current_body", image.get("body")),
+            "sender_name": image.get("sender_name"),
+            "is_nora": bool(image.get("is_nora")),
+        }
+    if source == "graph_exchange":
+        return image.get("text")
+    if source == "media_item":
+        sha256 = str(image.get("sha256") or "")
+        return {
+            "title": image.get("title") or "",
+            "description": image.get("description") or "",
+            "media_type": image.get("media_type") or "",
+            "handle": sha256[:6],
+            "media_fetch": sha256[:6],
+            "message_id": image.get("message_id"),
+        }
+    if source == "social_item":
+        return _social_content(image, target)
+    if source in ("claim", "intention", "nora_pass_output"):
+        return image.get("content")
+    if source == "edge":
+        return {field: image[field] for field in ("type", "src_id", "dst_id")}
+    if source == "intention_verdict":
+        return {field: image[field] for field in (
+            "ending", "ended_at", "form", "condition_form",
+        )}
+    if source == "presence_event":
+        # Who and when ride on the row's planes; a place is never on the event.
+        return {"event": image.get("event")}
+    if source == "source_health":
+        return {field: image[field] for field in ("source", "scope", "event", "outcome")}
+    if source == "lesson_tally":
+        return {field: image[field] for field in ("claim_id", "support", "contradiction")}
+    return {name: image[name] for name in SEARCHABLE_SOURCES.get(source, ()) if name in image}
+
+
+def _social_content(image: Mapping[str, Any], target: RenderRoom | None) -> dict[str, object]:
+    """`target` None is a unit read: no room sees it, and a citing row keeps the place limit."""
+    kind = image.get("source_kind")
+    content: dict[str, object] = {"kind": kind}
+    content.update({key: image[key] for key in ("caption", "alt_text") if image.get(key)})
+    if image.get("media_withheld"):
+        return content
+    if ((place := image.get("location")) and (person := image.get("person"))
+            and (target is None or location_shown(person, target))):
+        content["location"] = place
+    if media := image.get("media"):
+        unread = ("not read yet" if image.get("media_outcome") in (None, "capped")
+                  else "could not be read")
+        content["media"] = [
+            {"kind": (item.get("media_type") or "media").partition("/")[0],
+             **({key: item[key] for key in ("title", "description") if item.get(key)}
+                or {"status": unread})}
+            for item in media
+        ]
+    elif kind in ("story_frame", "post", "reel") and not image.get("media_ref"):
+        content["media"] = "media were not kept"
+    return content
+
+
+def _staleness_cause(
+    origin: str | None, scope: RetrievalScope, dm_rooms: frozenset[str],
+) -> str | None:
+    if origin is None:
+        return "items_since_unavailable"
+    if origin in dm_rooms and scope.room_keys.get(origin, origin) != scope.room:
+        return "items_since_out_of_scope"
+    return None
+
+
+def _has_time_trigger(image: Mapping[str, Any]) -> bool:
+    trigger = image.get("trigger")
+    return isinstance(trigger, dict) and trigger.get("kind") == "time"

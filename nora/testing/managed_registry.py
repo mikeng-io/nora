@@ -63,11 +63,11 @@ class FakeIdentityRegistry(IdentityRegistry):
         if existing is not None:
             return complete("read-back"), existing["id"]
         self._counter += 1
-        identity_id = f"kratos-{self._counter}"
+        kratos_identity_id = f"kratos-{self._counter}"
         self.identities[external_id] = {
-            "id": identity_id, "state": "active", "traits": dict(traits),
+            "id": kratos_identity_id, "state": "active", "traits": dict(traits),
         }
-        return complete(), identity_id
+        return complete(), kratos_identity_id
 
     async def identity_state(self, *, external_id: str) -> CheckResult:
         if self.down:

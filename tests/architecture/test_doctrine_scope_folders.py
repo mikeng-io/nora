@@ -1,44 +1,6 @@
-"""`nora/doctrine/` is split into scope folders, and this is the gate that keeps
-the split real rather than cosmetic.
-
-**Why a folder, not just a convention.** `applies_to` already declares which
-occasions a file reaches (`tests/test_doctrine_content.py`'s `EXPECTED`
-table); a folder adds nothing the loader reads (`DoctrineStore._scan` scans
-`**/*.md` and `order` is what places a section in the assembly — see its
-docstring). What the folder buys is a SECOND, independent check on the same
-claim: a file's directory says what kind of surface it is for, and this test
-refuses a file whose declared audiences disagree with the folder it shipped
-in. Two sources of truth that must agree are harder to drift than one, the
-same argument `kind` makes for the section tag (`loader.py`'s module
-docstring).
-
-**The three folders, and what each promises:**
-
-- `core/` — every surface she speaks on. A file here reaches ALL FOUR of her
-  room audiences (`tag`, `heartbeat`, `participation`, `proactive`) AND the
-  public `summons` — not a subset, because "core" means occasion-neutral, and a
-  core file that narrowed its own audience would be a `rooms/` file mis-filed.
-- `rooms/` — group chats. A file here reaches SOME of those same four
-  audiences (`participation-conduct.md` is `participation`-only) — never an
-  audience `core/` does not also cover, because a `rooms/` file is still
-  something SHE reads, never a model measuring her from outside.
-- `instruments/` — prompts for OTHER models, not hers: the Relevance Gate,
-  the reaction picker, the Dreamer. A file here reaches only
-  `relevance_gate`, `reaction` or `dreamer` — never one of the four SHE
-  reads, because an instrument file leaking into her own prompt is exactly
-  the failure `participation.md`'s own frontmatter doctrine warns about
-  (`loader.py` AUDIENCES' docstring: "a name nothing reads removes this file
-  from every prompt silently" cuts both ways — the wrong name ADDS it
-  somewhere it must never reach, too).
-
-- `public/` — strangers (the public summons). A file here reaches EXACTLY
-  `summons` and nothing else: a public file in a group turn would tell her the
-  room is strangers, and a room file in a summons would tell strangers about the
-  room. `core/` is the only folder that reaches both, which is why `core/`
-  declares `summons` too.
-
-**This dict is the one place a folder gets added.**
-"""
+"""Match each authored audience to its folder. Core reaches every surface, rooms
+reach private and shared conversations, public reaches summons, and instruments
+serve only their own models."""
 
 from __future__ import annotations
 
@@ -55,8 +17,8 @@ DOCTRINE_DIR = ROOT / "nora" / "doctrine"
 # minus the three instrument-only names) — the loader's own closed vocabulary
 # is the source; this tuple is asserted against it below rather than
 # hand-duplicated silently.
-_HER_AUDIENCES = frozenset({"tag", "heartbeat", "participation", "proactive"})
-_INSTRUMENT_AUDIENCES = frozenset({"relevance_gate", "reaction", "dreamer", "speech_format"})
+_HER_AUDIENCES = frozenset({"tag", "heartbeat", "proactive"})
+_INSTRUMENT_AUDIENCES = frozenset({"reaction", "dreamer", "speech_format"})
 # The public surface: a turn of hers, but one strangers read. Its own set, so
 # `rooms/` can never draw from it.
 _PUBLIC_AUDIENCES = frozenset({"summons"})

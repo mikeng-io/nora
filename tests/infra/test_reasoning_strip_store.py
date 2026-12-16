@@ -1,16 +1,4 @@
-"""`SqlReasoningStripStore` — the durable half of the reasoning-strip counter.
-
-Single-store file, not a contract suite (there is one implementation). The
-database is MODULE-scoped per `test_participation_state_store.py`'s pattern:
-one `CREATE DATABASE` plus one migration chain for the whole file, truncated
-between tests, because rebuilding the world per test degrades the shared
-testcontainer and the cost lands on an unrelated wall-clock test elsewhere.
-
-Written around the three properties that make this table worth existing rather
-than a counter: the DENOMINATOR survives the write, an ABSENT tag is stored as
-an absence rather than as a value, and an arithmetically impossible row is
-refused by the database rather than trusted from the writer.
-"""
+"""Verify that reasoning-strip counters have durable records in Postgres."""
 
 from __future__ import annotations
 
@@ -120,10 +108,7 @@ async def test_the_row_carries_its_own_denominator(
 async def test_a_dreamer_run_stores_its_absent_tag_as_absent(
     store: SqlReasoningStripStore, engine: Any
 ) -> None:
-    """NULL, not "". A Dreamer run has no tag, and a row claiming an empty one
-    is a row that joins to nothing while looking like it should — the same
-    trap `participation_window_state.last_send_at` states one table over for a
-    1970 instant."""
+    """A Dreamer run has no tag and records its absence as NULL."""
     await store.record_observation(
         _observation(path="dreamer:culture", tag_id=None, reasoning_effort="low")
     )

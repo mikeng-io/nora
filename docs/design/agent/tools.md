@@ -3,7 +3,7 @@ class: design
 subject: the tool registry, the permit that admits a tool to an occasion, and how results report
 owns:
   - tool pool: "the tools an occasion may call, one admitted set drawn from the registry"
-  - permit: "an occasion's admission of one tool, by platform, occasion, grant and executor"
+  - permit: "an occasion's admission of one tool, by platform, occasion, grant and executor, and for a tool-server tool by the room's tool setting"
   - three-state result: "every tool answers ok, nothing found or unavailable, and never conflates them"
   - tool surface: "the resident tools, the shelf and the catalogue, three views of one admitted set"
   - terminal verb: "a delivery tool that ends the pass, such as the reply tool; a pass allowed to stay silent may end without calling one, and silence is recorded as an outcome"
@@ -27,6 +27,10 @@ file owns the registry the surface is drawn from and the contract of a tool's re
 - **The registry** declares every tool with its behaviour. Its descriptions are the source of
   selection text; no catalogue is written beside it.
 - **A permit** admits a tool to an occasion by platform, occasion, delegation grant and executor.
+  A tool-server tool also needs the room's tool setting
+  ([resources](../identity/resources.md#settings)): a gate on the room itself, neither an access
+  statement nor a delegation grant. A direct room uses its primary unit's setting, and an occasion
+  with no room admits no tool-server tool.
   Capabilities reserved for a person's turn, for a worker or for one platform are removed before any
   prompt or loader sees them, so a surface cannot advertise what its permit refuses.
 - **The tool pool** is that admitted set. The **surface** derives the resident tools, any shelf of
@@ -42,8 +46,8 @@ file owns the registry the surface is drawn from and the contract of a tool's re
 
 A catalogue line is the opening of the tool's own description, spent on telling confusable siblings
 apart; it states no cap on the work. A fully resident surface already carries every description and
-adds no second capability block. Naming, description levels and their measurement follow
-[the tool-surface decision](../../adr/0015-tool-surface-policy-v2.md).
+adds no second capability block. Names follow [the canonical table](../../adr/0042-every-tool-name-is-canonical.md);
+description levels and their measurement follow [the tool-surface decision](../../adr/0015-tool-surface-policy-v2.md).
 
 ## Deferral
 

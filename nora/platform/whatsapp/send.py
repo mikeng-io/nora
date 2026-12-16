@@ -1,40 +1,7 @@
-"""whatsapp-bridge send: `POST /send` and `POST /send-media`. Never raises.
-
-Mirrors `nora.platform.signal.send.SignalSender`'s contract — same session
-construction, same "log and return" discipline — because the reader who has
-read one should not have to re-read the other. The status mapping differs
-where the bridge's documented shapes differ: **503 is retryable here** (the
-bridge answers 503 `{"error": "not_connected"}` while the WhatsApp socket is
-down, and a socket reconnecting is transient), where signal-cli's failures
-are not.
-
-A 1:1 send goes only to a JID in `dm_recipients` — the direct addresses of
-the people in `identity.toml` (`nora.persons.Persons.direct_addresses`). Any
-other 1:1 JID is refused without an HTTP call (Nora never messages somebody
-who is not in `identity.toml`), and a sender
-built without the set refuses every 1:1 send.
-
-`mentions`/`styles`/`preview` are the port's DECORATION parameters
-(`nora.domain.ports.PlatformAdapter.send`'s own docstring: "a platform with
-no mention concept ignores them") and are accepted and IGNORED — outbound
-WhatsApp mentions are not in v1 scope. Ignoring them is what the port
-promises: decoration degrades to the plain message, never to a refusal.
-
-Attachments go through `POST /send-media`, one call per attachment, with
-`caption` carrying the message text on the FIRST attachment only — and when
-any attachment exists, `/send` is NOT also called for the text, or the group
-would hear the reply twice. `data_base64` carries the verified bytes.
-
-**`media_type` is the bridge's KIND, not a MIME type** (posting a MIME
-string like `"image/png"` in `media_type` gets a
-bridge 400 `{"error": "media_type must be image|video|audio|sticker|document"}`
-— `handleSendMedia`/`buildMediaPayload` in `bridge.js` switch on one of those
-five literal kinds and reject anything else). `_bridge_media_kind` derives the
-kind from `OutboundAttachment.media_type`'s RFC 6838 top-level type
-(`nora.domain.media.parse_media_type`, the same parser the inbound label path
-uses); the MIME itself still travels, under the bridge's separate `mimetype`
-field, which Baileys needs to pick a codec/extension.
-"""
+"""Refuse direct messages outside the identity list before HTTP, including when the list is absent.
+Unsupported decoration falls back to plain text. Caption only the first attachment and skip the
+separate text send to avoid duplicate replies. The bridge expects a media kind instead of a MIME
+type."""
 
 from __future__ import annotations
 
@@ -51,36 +18,18 @@ from ...infra.service_auth import service_auth_headers
 
 log = logging.getLogger("nora.whatsapp.send")
 
-# The bridge's `/send-media` closed kind vocabulary (`buildMediaPayload` in
-# `deploy/whatsapp-bridge/bridge_helpers.js`) — anything else is a 400.
-# `sticker` is a real bridge kind but is never PRODUCED here: nothing in this
-# codebase builds an outbound sticker send (see module docstring), and
-# `OutboundAttachment` carries no sticker flag to decide it from — the same
-# reason `nora.domain.media` keeps `sticker` as a separate boolean axis from
-# `image/*` rather than something derivable from a MIME type ("a sticker IS
-# an image, so `image/webp` cannot tell pack art from somebody's
-# photograph" — `MediaRef.sticker`'s docstring). So `image/webp` maps to
-# `image` here, same as any other image subtype.
+# Use the bridge's closed media vocabulary because unknown kinds receive HTTP 400.
 _BRIDGE_MEDIA_KINDS = frozenset({"image", "video", "audio"})
 
 
 def _bridge_media_kind(media_type: str) -> str:
-    """The bridge's `media_type` KIND for one attachment's MIME type.
-
-    `image/*`, `video/*` and `audio/*` map to themselves; everything else —
-    `application/pdf`, `text/plain`, an unparseable or empty string — maps to
-    `document`, the bridge's catch-all kind. Never returns anything outside
-    the bridge's five literal kinds, so `/send-media` can never see the 400
-    this function exists to prevent."""
+    """Map image, video and audio MIME families directly and use document otherwise."""
     top, _ = parse_media_type(media_type)
     return top if top in _BRIDGE_MEDIA_KINDS else "document"
 
 
 def _retry_after_seconds(value: str | None) -> float | None:
-    """Parse a `Retry-After` header as seconds — delta-seconds form only,
-    mirroring `nora.platform.signal.send._retry_after_seconds`. A missing or
-    unparseable header degrades to None: the caller still learns the send is
-    retryable, just without a hint of how long to wait."""
+    """Accept delta seconds only. None means retryable without a delay hint."""
     if not value:
         return None
     try:
@@ -90,12 +39,7 @@ def _retry_after_seconds(value: str | None) -> float | None:
 
 
 def _sent_timestamp(body: object) -> int | None:
-    """`timestamp_ms` out of the bridge's `{ok, id, timestamp_ms}` result.
-
-    The PLATFORM's own sent-timestamp — what a later reply's quote resolves
-    against, as in Signal's `_sent_timestamp`.
-    Anything unparseable degrades to None: a send that reached the group must
-    never be reported as failed over a missing field."""
+    """Use platform time for quotes. None must not turn a delivered message into a failure."""
     if not isinstance(body, dict):
         return None
     value = body.get("timestamp_ms")
@@ -106,11 +50,7 @@ def _sent_timestamp(body: object) -> int | None:
 
 
 def _sent_message_id(body: object) -> str | None:
-    """`id` out of the bridge's `{ok, id, timestamp_ms}` result — the
-    platform's own handle for the sent message, which a later reaction or
-    unsend names it by. Anything absent or not a string degrades to None,
-    `_sent_timestamp`'s rule: a send that reached the group must never be
-    reported as failed over a missing field."""
+    """Keep the stanza ID for reactions and withdrawals. None does not invalidate delivery."""
     if not isinstance(body, dict):
         return None
     value = body.get("id")
@@ -210,11 +150,8 @@ class WhatsAppSender:
                     "/send-media", payload, conversation_id=where,
                 )
                 if not result.ok:
-                    # Earlier pieces DID land: `ok=False` alone would invite
-                    # a whole-send retry that double-posts the confirmed
-                    # parts. `uncertain` is the honest state — and the
-                    # confirmed ids stay OUT of the result so nothing mints
-                    # handles a partial action cannot prove.
+                    # Report uncertainty after a partial send because retrying everything would
+                    # duplicate confirmed pieces.
                     return SendResult(ok=False, uncertain=True) if i > 0 else result
                 if result.platform_message_id:
                     ids.append(result.platform_message_id)

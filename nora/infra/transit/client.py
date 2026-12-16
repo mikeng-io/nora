@@ -1,26 +1,6 @@
-"""`TransitClient` — the one public entry point behind the `transit` tool.
-
-Free, keyless, and two hosts wide. It resolves the operator itself
-(`nora.infra.transit.catalogue`) because DEC-24 forbids asking the model to
-supply one: an operator is a fact Nora can look up, and every value a schema
-asks for is a value the model has to invent on every call.
-
-**The fan-out is real, and it is where the wall clock goes.** One tool that hits
-two endpoints one after another is dead time nobody else can remove. The two
-route catalogues are fetched with a single `asyncio.gather`, and so are the ETA
-calls when a route number turns out to belong to more than one operator. Strands
-runs tools concurrently; it cannot parallelise the inside of one.
-
-**Nothing here raises.** Every transport failure lands as `unavailable` with a
-sentence that is not a claim about the route — `nora.infra.transit.arrivals`
-holds the argument for why those two must never collapse.
-
-No key, no credentials, no `config.toml` section. The three URLs are published
-government endpoints and the timeout is a property of them rather than of this
-deployment, so both are constants here — the same argument
-`nora.infra.honcho.client` makes for `_MAX_DISTANCE`. They are constructor
-parameters only so a test can point them at a server that behaves like the real
-ones.
+"""Look up operators to spare the model a guess. Fetch catalogues and independent arrivals
+concurrently because the tool runner cannot parallelize requests inside one call. A transport
+failure says nothing about the route.
 """
 
 from __future__ import annotations
@@ -43,30 +23,21 @@ MTR_SCHEDULE_URL = "https://rt.data.gov.hk/v1/transport/mtr/bus/getSchedule"
 MTR_ROUTES_URL = "https://opendata.mtr.com.hk/data/mtr_bus_routes.csv"
 MTR_STOPS_URL = "https://opendata.mtr.com.hk/data/mtr_bus_stops.csv"
 
-# How many of a resolved place's stop ids may each cost a KMB per-stop ETA
-# call. A terminus is at most two poles per route (one per bound — 265M's
-# real shape); four is headroom, not a target, and anything past it is a
-# resolution too diffuse to be one place anyway.
+# Bound per-stop requests because a diffuse match can fan out across an entire route.
 MAX_STOP_ETA_CALLS = 4
 
-# Eight seconds total per call: the KMB route list (350 KB) and both ETA
-# endpoints answer well inside one second each. This is the
-# ceiling on how much of a turn a bus question may spend before Nora says she
-# could not check, not a latency target.
+# Cap total lookup time to reserve the rest of the turn for the reply.
 TIMEOUT_SECONDS = 8.0
 
 # EVERY route number on both networks, and nothing else. This is also the only
-# thing standing between a model-supplied string and a URL path — `transit` takes
+# thing standing between a model-supplied string and a URL path — `transit_read` takes
 # one model-invented argument, and `../../` in it must never become a request.
 _ROUTE = re.compile(r"[A-Z0-9]{1,7}")
 
 
 class TransitClient:
-    """Live bus and rail-feeder arrivals for Hong Kong.
-
-    Constructed once per process and held by `nora.agent.registry.ToolRegistry`
-    — the route catalogues cache on it, and a per-tag instance would re-pull
-    350 KB for every question anybody asked.
+    """Share the client across turns because rebuilding its route catalogues per question would
+    repeat large downloads.
     """
 
     def __init__(
@@ -93,26 +64,13 @@ class TransitClient:
         )
 
     async def arrivals(self, route: str, near: str = "") -> dict[str, Any]:
-        """The next departures on `route`, or why there are none. NEVER raises.
-
-        `near`, when given, is the place somebody NAMED — the model's one
-        legitimate place decision under DEC-24 — and the resolver
-        (`nora.infra.transit.places`) turns it into that operator's own stop
-        on this route so the times come back for where the person actually
-        is. It never reaches a URL: only dataset-authored stop ids do.
+        """Resolve a requested place to the operator's own stops before reading arrivals because
+        origin times can mislead someone waiting downstream.
         """
         cleaned = str(route or "").strip().upper()
         if not _ROUTE.fullmatch(cleaned):
-            # Not a route number at all, so no catalogue could list it and no
-            # endpoint should be asked. `nothing_found` rather than a refusal:
-            # from where the model sits, «I have no such route» is the same
-            # answer whether the string was malformed or merely unknown.
-            #
-            # The string itself is NOT echoed back, and that is the same hole
-            # `nora.agent.tools._asked_about` exists for: `route` is the one
-            # model-supplied value here, echoing helps only when it is a route
-            # number, and `«../../ETC/PASSWD»` handed back inside a tool result
-            # is a model's own invention reflected at it with Nora's authority.
+            # Omit invalid route input because reflecting arbitrary text would present it as a
+            # verified route.
             return describe("", True, (), ())
         facts = await self._catalogue.lookup(cleaned)
         place = str(near or "")
@@ -126,8 +84,7 @@ class TransitClient:
         return describe(cleaned, facts.complete, facts.operators, answers, resolution)
 
     async def _resolve(self, facts: RouteFacts, place: str) -> PlaceResolution:
-        """One `near` against the stop data — directory (cached) plus, for a
-        KMB route, the two route-stop lists that say which stops it serves."""
+        """Resolve against the stop directory and both KMB directions where applicable."""
         (kmb_stops, mtr_stops), route_stop_ids = await asyncio.gather(
             self._stops.stops(),
             self._kmb_route_stop_ids(facts),
@@ -141,10 +98,7 @@ class TransitClient:
         )
 
     async def _kmb_route_stop_ids(self, facts: RouteFacts) -> frozenset[str] | None:
-        """Which stops this KMB route serves, both bounds at once. `None` when
-        the route is not KMB's — or when EITHER bound could not be read: half
-        a route would turn «I could not check» into a confident
-        «not_on_route» for every stop on the unread half."""
+        """Return None if either direction is unreadable to avoid falsely excluding stops."""
         if facts.kmb_service_type is None:
             return None
         bounds = await asyncio.gather(*(
@@ -174,9 +128,7 @@ class TransitClient:
     async def _ask_at(
         self, facts: RouteFacts, resolution: PlaceResolution,
     ) -> tuple[Answer, ...]:
-        """The ETA reads, scoped to the resolved stop. Only the operator that
-        runs the route contributed stop ids, so this fans out exactly like
-        `_ask` does."""
+        """Ask only the serving operator because stop ids belong to its own network."""
         pending = []
         if resolution.kmb_stop_ids and facts.kmb_service_type is not None:
             pending.append(self._kmb_at(
@@ -195,12 +147,7 @@ class TransitClient:
     async def _kmb_at(
         self, route: str, service_type: str, stop_ids: tuple[str, ...],
     ) -> Answer:
-        """`GET /v1/transport/kmb/eta/{stop_id}/{route}/{service_type}` (spec
-        v1.05 §8) per resolved pole, merged into one
-        payload for `read_kmb`: every row is already at the asked-for stop, so
-        the origin logic's «lowest seq per direction» picks each bound's own
-        pole and nothing else. The ids are DATASET-authored — the one string
-        the model chose (`near`) never reaches a URL."""
+        """Use stop-specific ETAs so each direction selects its own pole."""
         payloads = await asyncio.gather(*(
             self._kmb_stop_eta(stop_id, route, service_type) for stop_id in stop_ids
         ))
@@ -252,10 +199,7 @@ class TransitClient:
         return read_kmb(payload)
 
     async def _mtr(self, route: str, towards: Mapping[str, str]) -> Answer:
-        # POST with a JSON body, and `language: "en"` because every other string
-        # this tool returns is English and mixing the two inside one answer
-        # would only make her pick one at random. She speaks Cantonese to the
-        # group either way; a destination name is data, not voice.
+        # Request English for consistency with the other source labels in the same response.
         body = await get_text(
             self._mtr_schedule_url, self._timeout_seconds,
             payload={"language": "en", "routeName": route},

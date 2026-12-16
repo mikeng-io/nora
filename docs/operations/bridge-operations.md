@@ -45,31 +45,25 @@ Persist attempt identity/state and original/previous attempt traceparent in the 
 
 ## Short linked OTel operations and routing amendment
 
-Current `nora/obs/tracing.py` only admits generation and plumbing; plumbing roots DROP before export. Adding queue spans with that kind would create phantom instrumentation. Propose a third **queue** root kind, an explicit operator-requested exception to deterministic-root suppression. Sample queue roots at 100% initially at this installation's volume; retain ordinary plumbing DROP and existing generation behavior. Start queue roots with this kind at creation, not annotate later. No broad “export all plumbing” switch.
+`nora/obs/tracing.py` declares three root kinds, `generation`, `plumbing` and `queue`, as a retention hint. Its source sampler records and exports every root, and children inherit that decision; retention is the backend collector's, read from the hint ([how a span reaches a collector](observability.md#how-a-span-reaches-a-collector)). Start queue roots with the `queue` kind at creation, not annotate later.
 
 Producer creates one short `queue.enqueue` span for capture/publication; its validated W3C context rides the envelope and durable receipt. If the producer retries later, new bounded span links to the original context. Consumer creates a fresh root per attempt with **SpanKind.CONSUMER**, explicit empty parent and links to producer plus previous attempt when known. The span covers one active phase only, never the queue wait or an entire deferred lifetime. Claim/reclaim/ACK and bridge send attempts are bounded queue operations linking the same event/action; no span stays open over a deployment. Use existing capture/attach helpers extended to expose safe link/parent support, and reset contextvars in finally. A linked remote parent is not installed as an unrelated active context.
 
-When model work starts, its existing engagement/fire generation root stays a **separate trace**, linked to the relevant consumer attempt and carrying safe event/attempt identity and queue timing. Do not make it a child of a queue trace: a queue attempt and a model turn have distinct lifetimes. Under the existing deployment, ParentBased would also blur the Langfuse routing boundary; the accepted SigNoz target below removes that backend split, not the lifetime distinction. Model stages remain children of their existing turn root with current doctrine/tag provenance; queue attempt and turn trace cross-reference IDs. The queue attempt need not span the whole model turn: close handoff and open a linked completion operation when the turn ends.
+When model work starts, its existing engagement/fire generation root stays a **separate trace**, linked to the relevant consumer attempt and carrying safe event/attempt identity and queue timing. Do not make it a child of a queue trace: a queue attempt and a model turn have distinct lifetimes. Model stages remain children of their existing turn root with current doctrine/tag provenance; queue attempt and turn trace cross-reference IDs. The queue attempt need not span the whole model turn: close handoff and open a linked completion operation when the turn ends.
 
 Python producer/consumer uses OTel SDK through the existing provider setup; Go/Node producers need minimal OTLP SDK initialization/export and the same resource/kind/field contract. Export queue OTLP/HTTP to the existing collector, with bridge service.name reflecting service names. No hand-written GenAI attributes and no Strands wrapper around bridge operations. The queue span helper records only allowlisted error type/reason/status, not the existing generic helper’s automatic exception message/stack capture; exceptions still propagate unchanged to the work seam. Test this with a synthetic secret-bearing SDK error. Export setup/timeout/failure remains best effort.
 
-**Collector contract amended 2026-10-30:** the accepted
+**Collector contract:** the
 [SigNoz design](observability.md#accepted-direction-self-hosted-signoz)
 owns backend selection and whole-trace retention. Queue operations and complete
-model traces target SigNoz, with their separate roots and links retained. The
-queue root kind remains a semantic classification; it must not prescribe Jaeger
-as a permanent destination. If bridges ship before the SigNoz cutover, the
-transitional route sends queue traces to Jaeger and excludes queue-only traces
-from Langfuse. Apply that route before Langfuse's selector; do not carry Jaeger's
-chat filter into the SigNoz path. Record which pipeline the acceptance measured.
-Installed collector configuration/readback remains a separately owned prerequisite.
+model traces go to it, with their separate roots and links retained. The queue
+root kind is a semantic classification, not a destination. Installed collector
+configuration/readback remains a separately owned prerequisite.
 
 Synthetic readback must inspect exported span documents in the selected backend
 and lifecycle JSON, not merely local exporter counts. Verify links, actual attempt
 IDs, queue timing, terminal failed-retained versus silence and absence of sensitive
-fields. For the transitional pipeline verify queue traces in Jaeger and no
-queue-only Langfuse exports; for the target verify queue traces and complete
-model traces in SigNoz. Collector outage must leave delivery behavior identical;
+fields. Verify queue traces and complete model traces in SigNoz. Collector outage must leave delivery behavior identical;
 inspection during outage is unavailable, never “zero traces proves none ran.”
 Use the observability design's durable log path once installed; container log
 capture alone does not prove retention after recreation.

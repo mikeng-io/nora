@@ -1,39 +1,11 @@
-"""System time: which table keeps its history how, and the as-of-T read.
-
-Every store Nora writes is append-only in system time, so she can be restored
-as of any T. This module is the one place that says, for every table in the
-schema, which of four things it
-is — `tests/infra/test_row_history.py` fails when a table is in none of them
-or when the migrated database's triggers disagree with `HISTORY_TABLES`:
-
-- **`HISTORY_TABLES`** — changes in place (UPDATE, upsert, DELETE). The live
-  table stays exactly as it was, so every reader and writer is unchanged; the
-  trigger `nora_row_history()` (migration `0068_system_time_history`) appends
-  each version to `row_history` in the same transaction and closes the one it
-  replaced. A DELETE appends a `delete` version holding the removed row: it
-  is hidden (gone from the head, so from every read) and kept. A trigger
-  rather than versioned rows with a head view: the latter means changing
-  every write statement and every read's WHERE, and a history that misses one
-  write site is silently incomplete; the trigger records every path by
-  construction. The heads that stay tables are a compare-and-swap cache
-  derivable from the chain, and no as-of read uses it.
-- **`APPEND_ONLY`** — never changed after insert, so the row IS its own
-  history; each names the column holding its system time (`recorded_at`,
-  added by `0068`, or a pre-existing insert-time column).
-- **`DEFERRED`** — changes in place but is not yet migrated, named: a
-  restore cannot hold them as of T until then, and says so.
-- **`NOT_RESTORED`** — not state a restore needs: operator and trace logs no
-  turn reads, deprecated tiers (tables kept, code gone), and the history
-  and revision tables themselves (the snapshot copies those on their own
-  terms), and the memory index, which is rebuilt from the restored stores.
-  A table nothing restores serves no as-of read, so it may change in place
-  without a history.
-
-`as_of` is the read: the version of each row held at T.
+"""Declare how each table preserves system-time history so an as-of read can reconstruct state
+from retained versions and append-only records. A trigger records every write path by
+construction; a history that missed one write site would be silently incomplete.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Any
@@ -52,18 +24,22 @@ __all__ = [
     "NOT_RESTORED",
     "append_only_as_of",
     "as_of",
+    "copy_versions",
+    "message_ids_as_of",
+    "relink_versions",
 ]
 
-#: The session setting the trigger reads; `off` makes it record nothing. Set
-#: ONLY by `nora.infra.sql.snapshot_at.seed`, with `SET LOCAL`, while it copies
-#: a source's heads and history into a sandbox — recording that copy as new
-#: writes would date every restored row at the moment of the copy.
+#: Disable recording during restore because copying history must not assign fresh timestamps to
+#: restored versions.
 CAPTURE_SETTING = "nora.row_history"
 
 #: Tables that change in place, and the columns that identify a row (the
 #: trigger's arguments). Includes `sticker_index` (an in-place cache) and
 #: `message_edit` (deleted by cascade when a message is pruned).
 HISTORY_TABLES: dict[str, tuple[str, ...]] = {
+    "debrief_obligation": ("unit", "pass_id"),
+    "graph_stimulus_claim": ("unit", "kind", "graph_id", "occurrence", "claimant"),
+    "resource_channel_observation": ("guild_id", "channel_id"),
     "managed_person": ("person_id",),
     "managed_account": ("account_id",),
     "managed_identifier": ("platform", "kind", "value"),
@@ -76,22 +52,35 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "managed_link_request": ("request_id",),
     "managed_observation": ("service", "collection", "scope_kind", "scope_id"),
     "managed_scoped_name": ("person_id", "scope_kind", "scope_id"),
-    "graph_arrival": ("unit", "message_id", "revision"),
-    # Graph truth and retained work participate in the existing as-of history.
-    "entity": ("id",),
-    "relation": ("id",),
-    "relation_evidence": ("id",),
-    "memory_work_item": ("id",),
+    "legacy_graph_arrival": ("unit", "message_id", "revision"),
+    # Legacy graph truth and retained work participate in the existing as-of
+    # history; 0164 renamed them legacy_* and created the Cognitive Graph's
+    # registry/entity/claim/intention/edge over the same identity history.
+    "legacy_entity": ("id",),
+    "legacy_relation": ("id",),
+    "legacy_relation_evidence": ("id",),
+    "legacy_memory_work_item": ("id",),
+    "registry": ("id", "unit"),
+    "graph_exchange": ("unit", "graph_id"),
+    "tool_call_log": ("id",),
+    "watch_result": ("id",),
+    "expired_coverage": ("id",),
+    "forget_request": ("id",),
+    "dispute": ("id",),
+    "claim_support": ("claim_id", "unit"),
+    "lesson_tally": ("claim_id", "unit"),
+    "intention_verdict": ("intention_id", "unit"),
+    "entity": ("id", "unit"),
+    "claim": ("id", "unit"),
+    "intention": ("id", "unit"),
+    "edge": ("id", "unit"),
     "extraction": ("id",),
     "extraction_queue": ("id",),
     "extraction_claim": ("id",),
     "extraction_attempt": ("id",),
     "messages": ("id",),
-    # Written append-only, but `message_edit.message_id` is ON DELETE CASCADE:
-    # a prune deletes a message's edits with no store asking, and only a row
-    # trigger (which fires on a cascaded delete) keeps them. Dropping the
-    # cascade would make every prune of an edited message fail on the foreign
-    # key instead.
+    # Capture cascaded edit deletion because pruning the parent would otherwise erase edit
+    # history. Removing the cascade would block pruning.
     "message_edit": ("id",),
     "note_candidate": ("id",),
     "note": ("id",),
@@ -104,7 +93,6 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "compute_jobs": ("id",),
     "instagram_summons": ("id",),
     "version_announcements": ("version", "platform", "conversation_id"),
-    "participation_window_state": ("platform", "conversation_id"),
     "dream_schedule_state": ("adaptor_name", "scope_id"),
     "consolidation_watermark": ("consolidator_name", "scope_id"),
     "analytics_watermark": ("deriver_name", "subject_id"),
@@ -114,6 +102,12 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
         "sha256", "provider", "model", "chunk_seconds", "chunk_max", "reading_digest",
     ),
     "presence_fixes": ("id",),
+    "fetched_pages": ("conversation_id", "url"),
+    "social_item": ("id",),
+    "social_item_count": ("id",),
+    "social_item_state": ("id",),
+    "social_poll": ("id",),
+    "source_health": ("id",),
     "music_queue": ("id",),
     "music_session": ("guild_id",),
     "geocode_cache": ("lat_rounded", "lng_rounded"),
@@ -122,14 +116,15 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     # `message_edit`'s case exactly (0069).
     "message_reaction": ("id",),
     "message_delete": ("id",),
-    # 0071: the Rollup as versioned builds. A build's rows are
-    # written by its fold and changed in place by later runs of the same
-    # build (a relink, a place's label, an occupancy bin, a unit rollup
-    # recomputed and diffed); a superseded build is never touched again. The
-    # trigger keeps each version, so the Rollup as of T is the build
-    # `rollup_build` says was current at T, with its rows as they were at T.
-    "presence_places": ("circle_id", "place_id"),
+    # 0215: a visual attachment's item, derived from its message and deleted
+    # by the same cascade. A restore copies the versions held at T and
+    # `snapshot_at.seed` derives the rest from the messages it restored.
+    "media_item": ("message_id", "sha256"),
+    # Keep build versions because a historical read needs the Rollup that was current at that
+    # instant.
+    "presence_places": ("circle_id", "place_id", "unit"),
     "presence_stays": ("id",),
+    "presence_event": ("id",),
     "presence_trips": ("id",),
     "presence_derived_places": ("id",),
     "presence_occupancy": ("id",),
@@ -161,18 +156,19 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
 }
 
 #: Append-only tables a restore copies, and each one's system-time column.
-#: `tool_call_log.created_at` is `now()` at insert and is system time; the
-#: others gained `recorded_at` in `0068`.
 APPEND_ONLY: dict[str, str] = {
+    "presence_member_state": "recorded_at",
+    "nora_act": "asserted_at",
+    "nora_act_outcome": "asserted_at",
+    "nora_pass_output": "asserted_at",
     "managed_link_decision": "recorded_at",
     "managed_link_delivery": "created_at",
-    "graph_refusal": "created_at",
+    "legacy_graph_refusal": "created_at",
     "comprehend_web_page": "recorded_at",
     "comprehend_result": "recorded_at",
     "notebook_entry_revision": "recorded_at",
     "note_revision": "recorded_at",
-    # ADR 0020 (0084_documents): a document's identity and one snapshot per revision,
-    # neither ever updated; the current document is the highest revision.
+    # Immutable document revisions make the highest revision the current one.
     "documents": "recorded_at",
     "document_revision": "recorded_at",
     # 0087_document_state: a document's lifecycle, one row per change; the current
@@ -201,20 +197,12 @@ APPEND_ONLY: dict[str, str] = {
     # withdrawal) a revision.
     "memo": "recorded_at",
     "memo_revision": "recorded_at",
-    # 0107_social_stream: an item a member's network showed, every probe and read
-    # of it, and a frame gone or hidden; a change to an item is a state row.
-    "social_item": "recorded_at",
-    "social_poll": "recorded_at",
-    "social_item_state": "recorded_at",
     # 0108_social_perception: each attempt to perceive an item's media.
     "social_perception": "recorded_at",
-    # 0119_social_item_count: a post's or reel's counts, a row where they moved.
-    "social_item_count": "recorded_at",
     # 0109_blob_tombstone: a story frame's bytes deleted at their bound.
     "blob_tombstone": "recorded_at",
     "decision_log": "recorded_at",
     "note_merge_decision": "recorded_at",
-    "tool_call_log": "created_at",
     # 0081_computer_events: the computer audit,
     # two rows (started, finished) per computer tool call, never changed.
     "computer_events": "created_at",
@@ -225,12 +213,14 @@ APPEND_ONLY: dict[str, str] = {
     "doctrine_revision": "recorded_at",
     "config_revision": "recorded_at",
     "deploy_revision": "recorded_at",
-    # 0069 (DEC-234): the cognition loop's stimuli,
-    # its wake log (a unit's watermark is its newest row, never a row
-    # rewritten) and source health.
+    # 0220_room_roster: a room's membership as seen, one row per change; the
+    # roster at T is the room's newest row observed at or before T.
+    "room_roster": "recorded_at",
+    # The newest wake identifies the unit's watermark.
     "stimulus": "recorded_at",
+    "graph_replay_receipt": "recorded_at",
+    "graph_stimulus": "recorded_at",
     "cognition_wake": "recorded_at",
-    "source_health": "recorded_at",
     # 0074_event_revision: the chain `events` is a compare-and-swap cache
     # over, and RSVPs, append-only — a repeat RSVP is an INSERT, never an
     # upsert; the current response is the newest row per (event_id, person_id).
@@ -291,35 +281,32 @@ NOT_RESTORED: dict[str, str] = {
     "stimulus_pending": "derived; snapshot_at.seed rebuilds it",
     # 0105_memory_index: a projection of the stores above, so a restore leaves
     # it empty and `memory_index_state` reads `never` until a rebuild.
+    "graph_search": "derived; rebuild_graph_search from the restored graph",
+    "graph_restore_revocation": "current revocations, refreshed independently of the held cut",
+    "graph_media_revocation": "live digest revocations; restored authority is the current overlay",
+    "graph_claim_revocation": "claim revision revocations, rebuilt from the held source rows",
+    "graph_aggregate_revocation": "held Rollup availability, derived from current revocations",
+    "graph_replay_receipt_input": "derived from the copied replay receipts",
+    "graph_replay_ready_input": "rebuild after restore and registration",
+    "graph_replay_unknown_input": "rebuild after restore and registration",
+    "graph_replay_ready_state": "readiness of the disposable replay projection",
     "memory_node": "derived; nora memory rebuild",
     "memory_edge": "derived; nora memory rebuild",
     "memory_projection_queue": "derived; nora memory rebuild",
     "memory_index_state": "derived; nora memory rebuild",
-    # The platform-bridge queue: live handoff state shared with bridge
-    # processes, bound to the Redis stream ids and leases of the RUNNING
-    # deployment. A restore does not replay in-flight obligations, and the
-    # durable dispositions (done, failed_retained, uncertain) live in the
-    # rows themselves; copying them as of T would fabricate claims and
-    # reservations no live bridge owns.
+    # Exclude live bridge handoff state because replay would fabricate claims without a live
+    # owner.
     "bridge_event": "live queue journal; restored with the deployment, not as of T",
     "bridge_event_alias": "dedupe legs of the live queue journal",
     "bridge_work": "live queue obligations; leasing rows no restore replays",
     "bridge_action": "live action ledger; reservations belong to the running deployment",
-    # 0147_computer_tasks: the scoped-computer durable queue and its browser
-    # tab bindings. A `computer_tasks` row is one obligation against the
-    # RUNNING deployment's `nq:computer:*` Redis entries and live scope VMs;
-    # a `browser_tasks` row names a CDP target on one of them. A restore as
-    # of T replays no in-flight execution and fabricates no claims over VMs
-    # or tabs it does not have — the audit a restored turn reads is
-    # `computer_events` (APPEND_ONLY).
+    # Restore computer audit records only because the sandbox owns neither the live VMs nor
+    # their tab leases.
     "computer_tasks": (
         "live scope-FIFO ledger; obligations of the running deployment, not replayed as of T"
     ),
     "browser_tasks": "live CDP target bindings; no restore holds tabs on absent VMs",
-    # 0152_fetched_pages: a 24h materialization of a public page — its bytes
-    # live in RustFS under `blob_key`; a restore re-fetches the url rather
-    # than replaying a cache, and the row's own expires_at bounds it.
-    "fetched_pages": "ephemeral page materialization; refetched on demand, never restored",
+
 }
 
 
@@ -345,17 +332,26 @@ def _history_as_of(table: str, at: datetime) -> sa.Select[Any]:
 async def as_of(
     conn: AsyncConnection, table: str, at: datetime, *, batch: int = 1000,
 ) -> AsyncIterator[list[dict[str, Any]]]:
-    """Every row `table` held at `at`, as the dicts `to_jsonb` rendered, in
-    batches. Streamed: `messages` and `presence_fixes` are the deployment's
-    two largest tables and a restore holds all of either.
-
-    Inclusive at `at`: a version recorded exactly then was held then.
+    """Stream snapshots in batches to bound memory. Include versions recorded exactly at the
+    requested instant.
     """
     if table not in HISTORY_TABLES:
         raise ValueError(f"{table!r} keeps no row_history; see nora.infra.sql.history")
     result = await conn.stream(_history_as_of(table, at))
     async for part in result.partitions(batch):
         yield [row.image for row in part]
+
+
+async def message_ids_as_of(
+    conn: AsyncConnection, platform: str, room: str, at: datetime,
+) -> set[int]:
+    """Verify physical restore parity for one room using native IDs alone."""
+    image = ROW_HISTORY.c.image
+    stmt = _history_as_of("messages", at).with_only_columns(image["id"].as_integer()).where(
+        image["platform"].as_string() == platform,
+        image["conversation_id"].as_string() == room,
+    )
+    return set(await conn.scalars(stmt))
 
 
 async def append_only_as_of(
@@ -372,3 +368,54 @@ async def append_only_as_of(
     result = await conn.stream(stmt)
     async for part in result.partitions(batch):
         yield [row.image for row in part]
+
+
+async def copy_versions(
+    conn: AsyncConnection,
+    table: str,
+    copies: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]],
+) -> None:
+    """Give each copy (source key, copy key, overlay) its source's versions, links as they were,
+    so a past clock holds it when it held the source. The copy's own insert closes the chain."""
+    if not copies:
+        return
+    await conn.execute(sa.text("""
+        WITH pairs AS (
+            SELECT * FROM jsonb_to_recordset(CAST(:pairs AS jsonb))
+                AS p(source_key jsonb, copy_key jsonb, overlay jsonb)
+        ), ordered AS (
+            SELECT h.id AS source_id, h.superseded_by AS source_next, p.copy_key, h.op,
+                   h.image || p.overlay AS image, h.recorded_at, h.superseded_at
+              FROM row_history h JOIN pairs p ON h.row_key = p.source_key
+             WHERE h.table_name = :table
+             ORDER BY h.recorded_at, h.id
+        ), versions AS MATERIALIZED (
+            SELECT ordered.*, nextval('row_history_id_seq') AS id FROM ordered
+        )
+        INSERT INTO row_history
+            (id, table_name, row_key, op, image, recorded_at, superseded_at, superseded_by)
+        SELECT v.id, :table, v.copy_key, v.op, v.image, v.recorded_at,
+               CASE WHEN n.id IS NOT NULL THEN v.superseded_at END, n.id
+          FROM versions v
+          LEFT JOIN versions n ON n.source_id = v.source_next AND n.copy_key = v.copy_key
+    """), {"table": table, "pairs": json.dumps([
+        {"source_key": source, "copy_key": copy, "overlay": overlay}
+        for source, copy, overlay in copies
+    ], default=str)})
+
+
+async def relink_versions(
+    conn: AsyncConnection, table: str, column: str, moves: list[dict[str, Any]],
+) -> None:
+    """Point `column` from source to copy in every version in each move's (unit, source, copy)
+    unit, whatever the row's live link names now."""
+    if not moves:
+        return
+    await conn.execute(sa.text("""
+        UPDATE row_history h
+           SET image = jsonb_set(h.image, ARRAY[CAST(:column AS text)], to_jsonb(m.copy))
+          FROM jsonb_to_recordset(CAST(:moves AS jsonb)) AS m(unit text, source integer,
+                                                             copy integer)
+         WHERE h.table_name = :table AND h.image ->> 'unit' = m.unit
+           AND h.image ->> CAST(:column AS text) = CAST(m.source AS text)
+    """), {"table": table, "column": column, "moves": json.dumps(moves)})

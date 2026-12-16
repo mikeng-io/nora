@@ -106,7 +106,7 @@ def _runner(store, redis_client, harness, **kw) -> WorkRunner:
         ingest=harness.handler._dispatcher._ingest,
         engagement=harness._engagement,
         slots=harness._engagement._slots, db_locks=DbSpeakingLocks(store),
-        adapters={PLATFORM: harness.sink}, gate=None,
+        adapters={PLATFORM: harness.sink},
         metrics=harness.metrics, instance="w-test", **kw)
 
 
@@ -187,7 +187,7 @@ async def test_replacement_chain_links_and_bounded_lifetimes(
         bridge, redis_client, harness_factory, otlp, caplog):
     store, _, stream = bridge
     h = await harness_factory(script=[ScriptedTurn(
-        tool_calls=[("send_reply", {"text": "replacement reply"})],
+        tool_calls=[("message_send", {"text": "replacement reply"})],
         final_text="replacement reply")])
 
     # 1. Enqueue while the consumer is DOWN — a real producer span's carrier
@@ -217,7 +217,7 @@ async def test_replacement_chain_links_and_bounded_lifetimes(
     turn_a = await store.claim_next(owner="w-test", lease_seconds=60)
     assert turn_a is not None and turn_a.kind == "turn"
     h.set_script(FakeAgentRunner(
-        [ScriptedTurn(tool_calls=[("send_reply", {"text": "x"})],
+        [ScriptedTurn(tool_calls=[("message_send", {"text": "x"})],
                       final_text="x")],
         delay=30.0, on_call=h._calls.append))
     killed = asyncio.ensure_future(runner._execute(turn_a))
@@ -236,7 +236,7 @@ async def test_replacement_chain_links_and_bounded_lifetimes(
     turn_b = await store.claim_next(owner="w-test", lease_seconds=60)
     assert turn_b is not None and turn_b.generation > turn_a.generation
     h.set_script([ScriptedTurn(
-        tool_calls=[("send_reply", {"text": "replacement reply"})],
+        tool_calls=[("message_send", {"text": "replacement reply"})],
         final_text="replacement reply")])
     await runner._execute(turn_b)
     await h.drain()
@@ -304,7 +304,7 @@ async def test_lease_renews_through_a_long_turn(
     DOES expire — the positive control that proves the scanner works."""
     h = await harness_factory(
         delay=3.0, script=[ScriptedTurn(
-            tool_calls=[("send_reply", {"text": "long turn"})],
+            tool_calls=[("message_send", {"text": "long turn"})],
             final_text="long turn")])
     store, _, stream = bridge
     env = _envelope("nora take your time", 2002)
@@ -374,7 +374,7 @@ async def test_lanes_ingest_progresses_while_turn_suspended(
     worker. A stays the only speaker — B's turn is reparked by the DB lock,
     never run, and nothing sends twice."""
     h = await harness_factory(delay=30.0, script=[ScriptedTurn(
-        tool_calls=[("send_reply", {"text": "slow A"})],
+        tool_calls=[("message_send", {"text": "slow A"})],
         final_text="slow A")])
     store, _, stream = bridge
     envs = [_envelope("nora slow A", 2010),
@@ -433,7 +433,7 @@ async def test_killed_lock_backend_halts_turn_and_reclaims(
     generation proceed."""
     caplog.set_level(logging.INFO, "nora.platform.bridge.telemetry")
     h = await harness_factory(delay=15.0, script=[ScriptedTurn(
-        tool_calls=[("send_reply", {"text": "must not send"})],
+        tool_calls=[("message_send", {"text": "must not send"})],
         final_text="must not send")])
     store, _, stream = bridge
     env = _envelope("nora kill my backend", 2020)
@@ -493,7 +493,7 @@ async def test_killed_lock_backend_halts_turn_and_reclaims(
     await asyncio.sleep(1.3)
     await store.expire_leases()
     h.set_script(FakeAgentRunner([ScriptedTurn(
-        tool_calls=[("send_reply", {"text": "recovered"})],
+        tool_calls=[("message_send", {"text": "recovered"})],
         final_text="recovered")], on_call=h._calls.append))
     live = await store.claim_next(owner="w-test", lease_seconds=30)
     assert live is not None and live.generation > turn.generation
@@ -548,7 +548,7 @@ async def test_lost_ack_keeps_pending_and_dedupes_reclaim(
     stays pending, and redelivery registers as a duplicate — the ack lands
     on reclaim without re-ingesting."""
     h = await harness_factory(script=[ScriptedTurn(
-        tool_calls=[("send_reply", {"text": "still once"})],
+        tool_calls=[("message_send", {"text": "still once"})],
         final_text="still once")])
     store, _, stream = bridge
     env = _envelope("nora ack me twice", 2004)
@@ -596,7 +596,7 @@ async def test_lost_ack_keeps_pending_and_dedupes_reclaim(
 
 
 async def test_collector_outage_leaves_work_and_ack_identical(
-        bridge, redis_client, harness, monkeypatch):
+        bridge, redis_client, harness, monkeypatch, request):
     """An exporter that cannot reach its collector changes nothing: the same
     claim→execute→commit→ack sequence completes untraced."""
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
@@ -611,6 +611,7 @@ async def test_collector_outage_leaves_work_and_ack_identical(
     provider = TracerProvider(
         sampler=_tracing.build_sampler(),
         resource=Resource.create({"service.name": "outage"}))
+    request.addfinalizer(provider.shutdown)
     provider.add_span_processor(SimpleSpanProcessor(
         OTLPSpanExporter(endpoint="http://localhost:1/v1/traces")))
     monkeypatch.setattr(_tracing.trace, "get_tracer", provider.get_tracer)
@@ -623,7 +624,6 @@ async def test_collector_outage_leaves_work_and_ack_identical(
     await runner._execute(work)
     assert (await _work_row(store, work.id))["state"] == "done"
     assert await _pending(redis_client, stream) == 0
-    provider.shutdown()
 
 
 # ---------------------------------------------------------------------------

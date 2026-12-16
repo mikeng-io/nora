@@ -1,34 +1,4 @@
-"""Read-only signal-cli directory reads: `listGroups` and `listContacts`.
-
-Both go to the same JSON-RPC endpoint `nora.platform.signal.send` already uses
-(`POST /api/v1/rpc`), and both are pure reads — this module holds the operator
-control plane's half of the daemon conversation and nothing else. `_METHODS`
-below is an allowlist, checked at the one call site, so a write method cannot
-be added here by accident; `tests/test_signal_directory.py` asserts on it.
-
-Field names are as the live daemon returns them, not taken from
-documentation:
-
-    listGroups   -> id, name, description, isMember, isBlocked, members[],
-                    pendingMembers[], requestingMembers[], admins[], banned[],
-                    permission*, messageExpirationTime, groupInviteLink
-    listContacts -> number, uuid, username, name, givenName, familyName,
-                    nickName, nickGivenName, nickFamilyName, note, color,
-                    isArchived, isBlocked, isHidden, profileSharing,
-                    unregistered, messageExpirationTime, profile{}
-
-`id` on a group is the base64 groupId — the same string
-`nora.platform.signal.parser` lifts out of `dataMessage.groupInfo.groupId` and
-stores as `conversation_id`, which is what makes `nora groups` able to print a
-policy verdict beside it.
-
-`members[]` entries pair `number` WITH `uuid` for every member, and that turns
-out to matter more than it looks: few contacts carry both forms, while
-every group member does. Sealed sender means the same
-account reaches Nora as a phone number on one message and as an ACI on
-another, so the group roster is in practice the stronger correlator of the two
-— `nora.app.pending` consumes both.
-"""
+"""Allowlist only contact and group reads at the JSON-RPC call site to prevent accidental writes."""
 
 from __future__ import annotations
 
@@ -63,12 +33,8 @@ class SignalGroup:
 
 @dataclass(frozen=True)
 class SignalContact:
-    """One row of `listContacts`, reduced to what the control plane needs:
-    the id forms that name one account, and the display name to print.
-
-    `name` may be empty — some contacts have no name at all. An empty name is
-    reported as such rather than back-filled from a number, because a
-    fabricated name is worse than an absent one."""
+    """Keep identifiers for one account together even without a display name. An empty name stays
+    empty, never back-filled from a number."""
 
     ids: frozenset[str]
     name: str = ""
@@ -84,14 +50,7 @@ def ids_of(entry: dict[str, Any]) -> frozenset[str]:
 
 
 def _display_name(entry: dict[str, Any]) -> str:
-    """The name signal-cli knows for a contact, in the order a human means it.
-
-    A nickname the operator set himself outranks the profile name the contact
-    chose: it is the string he will recognise, and it is the one Signal shows
-    him. `username` is last and is a real id, not a display name — it is only
-    reached when there is nothing else, and `nora.app.pending` still reports
-    the account as unknown when this comes back empty.
-    """
+    """Prefer the operator's familiar nickname over the profile and use username last."""
     for key in ("nickName", "name"):
         if entry.get(key):
             return str(entry[key])
@@ -175,19 +134,14 @@ async def list_groups(
     ]
 
 
-async def group_members(
+async def member_list(
     *,
     base_url: str,
     account: str,
     timeout: float = 10.0,  # noqa: ASYNC109 -- caller budget, matching send.py
 ) -> dict[str, tuple[dict[str, Any], ...]]:
-    """`listGroups` reduced to `{group id: raw member rows}` — the
-    per-member dicts BEFORE `ids_of` flattens them, for a caller that must
-    type `number`/`uuid` into identifier kinds. The daemon's own field
-    names are the only honest proof of which string is which; an
-    unflattened row keeps the `number`+`uuid` pairing one member carries.
-    Never writes.
-    """
+    """Preserve raw member rows so callers can distinguish phone and UUID fields before
+    flattening."""
     return {
         str(g["id"]): tuple(
             m for m in (g.get("members") or []) if isinstance(m, dict))

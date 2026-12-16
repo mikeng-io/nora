@@ -1,22 +1,6 @@
-"""The bridge's `summons` SSE event → `SummonsCard`, parsed once
-
-A comment that tags her reaches her as a DM card from the commenter; the
-bridge refetches the card's thread to find the post it points at and emits
-this event IN ADDITION to the ordinary message event:
-
-    {"kind": "summons", "message_id": "mid.$…", "room_id": "<short thread id>",
-     "sender": {"fbid": "…", "igid": "…", "username": "…"},
-     "text": "<the comment text>", "shortcode": "<may be empty>",
-     "media_id": "<numeric pk, may be empty>", "received_at_ms": <int>,
-     "resolved": <bool>}
-
-**Fail closed, field by field.** A card with no usable `message_id`, no
-`received_at_ms`, or a `resolved` that is not a JSON boolean is `None`: no
-row, no answer, counted `malformed`. A `resolved: true` card whose shortcode
-or media id is not one is read as UNRESOLVED (recorded, never answered)
-rather than trusted. A sender igid that is not decimal becomes "", which
-matches nobody at the summoner gate. Nothing here logs a field's value.
-"""
+"""Reject malformed summons cards without recording or answering. A claimed resolution with bad post
+identifiers remains unresolved and is recorded without a reply. A nondecimal sender ID becomes an
+empty string so it matches nobody."""
 
 from __future__ import annotations
 

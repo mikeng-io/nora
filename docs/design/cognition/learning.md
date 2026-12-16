@@ -107,7 +107,7 @@ correction. A replay that cannot reproduce the original input is unavailable,
 never a pass.
 
 A read over the graph reports unavailable when a source it needs is unhealthy.
-Counts of passes, admissions, refusals and debrief outcomes are instruments
+Counts of passes, admissions, refusals and leftovers stimuli are instruments
 with their three states; rates are reads, not counters.
 
 Missing, truncated or unmatched evidence is an error, never a pass. The writer

@@ -1,27 +1,5 @@
-"""The selected backend's identity+access read surface.
-
-Every consumer asks ONE object — `ManagedServices.access`, built by
-`nora.people.wire` for whichever backend the deployment selected —
-instead of reading `identity.toml`/`policy.toml` directly
-(`docs/design/people/README.md`).
-
-Identity and grant reads delegate to the selected `BindingStore`,
-`AuthorityService` and `TopologySource`, so dynamic registrations,
-canonical aliases, current suspension/revocation and a managed outage
-behave the same at every protection point: an unavailable authority is
-`UNAVAILABLE`, never a file fallback. The social opt-out's managed source
-is the Kratos identity's `social` trait, folded over the canonical person
-and every retired identity (`identity.md`): an opted-out survivor or
-former id excludes the person's social records, and a preference that is
-missing, malformed or unreadable raises — never a guessed enabled and
-never a partial opt-out set. Descriptive profile facts that still have no
-managed source — Instagram username metadata, Life360 circles — answer
-their file truth only when `file_persons` is given (file mode) and an
-honest absence otherwise; a managed deployment never reads file people or
-grants as authority. File room topology keeps its own authority in both
-modes (`authorization.md`), so `Policy` stays the source for room shape
-and the open-admission flag.
-"""
+"""Read identity and grants through the selected backend. Managed outages must surface as
+unavailable without falling back to files. Social opt-outs span all aliases."""
 
 from __future__ import annotations
 
@@ -30,6 +8,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
+from nora._file_access import check_file_scope
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.lineage import LineageSnapshot
 from nora.domain.managed import (
@@ -42,7 +21,6 @@ from nora.domain.managed import (
     allowed,
     check_denied,
     room_scope_id,
-    split_room_scope_id,
     unknown_scope,
 )
 from nora.domain.managed_ports import (
@@ -57,6 +35,7 @@ from nora.domain.models import (
     PersonRef,
     TranscriptRow,
 )
+from nora.domain.whatsapp_jid import LID_SERVER, PHONE_SERVER, lid_form, parse_jid, phone_form
 from nora.persons import (
     Life360Membership,
     Persons,
@@ -78,7 +57,6 @@ def _ref(person: ManagedPerson) -> PersonRef:
     return PersonRef(
         person_id=person.person_id,
         name=person.display_name or person.person_id,
-        honcho_peer_id=person.person_id,
     )
 
 
@@ -139,24 +117,13 @@ class EmptyPersons:
 
 
 class SocialPreferenceUnavailableError(RuntimeError):
-    """A managed social-preference read that cannot answer: the person is
-    unknown, a `social` trait is missing or malformed, or the registry or
-    binding read failed. Raised so the caller reports `unavailable` — never
-    a guessed enabled and never a partial opt-out set that reads as safe."""
+    """Unknown or unreadable preferences cannot safely imply consent or yield a partial exclusion
+    set."""
 
 
 class IdentityAccess:
-    """One read surface over the selected identity/access backend.
-
-    `file_persons`/`file_policy` are populated by `file_services` only —
-    in managed mode they are `None` and the descriptive reads they would
-    back answer an honest absence. Identity reads come from `bindings`
-    (the selected `BindingStore`); grant reads go through the shared
-    `AuthorityService.check` path so canonical folding, `identity_held`,
-    revocation blocks, scope existence, lifecycle and the grant engine
-    apply identically everywhere. The social opt-out reads the `social`
-    trait off `registry` identities — the same record registration wrote.
-    """
+    """Use the same canonical grants and lifecycle checks everywhere. Only file mode can answer
+    descriptive reads from local files."""
 
     def __init__(
         self,
@@ -203,13 +170,8 @@ class IdentityAccess:
 
     @classmethod
     def for_files(cls, persons: Persons, policy: Policy | None) -> IdentityAccess:
-        """The file backend's access surface — what `file_services` builds
-        (and the honest default wherever a caller only holds the loaded
-        files). No `nora.people` parts: every file-mode read below calls
-        `Persons`/`Policy` directly — the same calls `FileBindingStore`,
-        `FileAuthorityBackend` and `FileTopologySource` made — so file
-        semantics hold verbatim and this module stays importable by
-        `nora.people.app` itself."""
+        """Read Persons and Policy directly to keep this module importable from the people
+        application."""
         return cls(file_persons=persons, file_policy=policy)
 
     # ------------------------------------------------------------------
@@ -268,6 +230,16 @@ class IdentityAccess:
             platform, await self.platform_ids(platform, person_id)
         )
 
+    async def direct_holder(self, platform: str, address: str) -> str | None:
+        """Resolve the person who holds a direct conversation's address."""
+        if platform == "whatsapp":
+            jid = parse_jid(address)
+            if jid is None or jid.server not in (PHONE_SERVER, LID_SERVER):
+                return None
+            address = phone_form(jid.user) if jid.server == PHONE_SERVER else lid_form(jid.user)
+        person = await self.resolve_ref(platform, address)
+        return person.person_id if person is not None else None
+
     async def direct_addresses(self, platform: str) -> frozenset[str]:
         """Every direct-message address on `platform` belonging to a known
         ACTIVE person — the outbound DM allowlist."""
@@ -309,7 +281,10 @@ class IdentityAccess:
                 return None
             return ManagedPerson(
                 person_id=ref.person_id,
-                lifecycle=PersonLifecycle.ACTIVE,
+                lifecycle=(
+                    PersonLifecycle.SUSPENDED if self._persons.is_suspended(ref.person_id)
+                    else PersonLifecycle.ACTIVE
+                ),
                 display_name=ref.name,
             )
         canonical = await self._bindings.canonical_person(person_id)
@@ -320,16 +295,9 @@ class IdentityAccess:
     async def person_ref(
         self, person_id: str, *, scope: Scope | None = None
     ) -> PersonRef | None:
-        """The name view of a known person — a retired id reads through
-        its canonical survivor; suspension does not hide a name (grants,
-        not identity reads, enforce lifecycle).
-
-        `scope` is the caller's trusted read scope: the displayed name is
-        the nearest nickname on the scope's room→unit→workspace ancestry,
-        then the global display name (`authorization.md` «Scoped
-        authority»). An unreadable scoped store raises — a scope never
-        silently borrows another scope's or a stale name; an unset scope
-        keeps the global view."""
+        """Resolve retired IDs to survivors even when suspended. Use the nearest room, unit or
+        workspace nickname before the global name. Propagate lookup errors to prevent stale or
+        cross-scope names."""
         if self._persons is not None:
             return self._persons.by_person.get(
                 self._persons.subject_id_for(person_id)
@@ -345,7 +313,6 @@ class IdentityAccess:
         return PersonRef(
             person_id=person.person_id,
             name=scoped,
-            honcho_peer_id=person.person_id,
         )
 
     async def _scoped_name(self, person_id: str, scope: Scope) -> str | None:
@@ -362,11 +329,8 @@ class IdentityAccess:
     async def resolve_ref(
         self, platform: str, sender_id: str, *, scope: Scope | None = None
     ) -> PersonRef | None:
-        """The sender's person view — `None` for an unmapped account.
-
-        `scope` is the caller's trusted read scope, forwarded to
-        `person_ref`: a name rendered for a room's context resolves through
-        that room's ancestry; an unset scope keeps the global view."""
+        """Resolve the sender within the trusted name scope, returning None for an unmapped
+        account."""
         if self._persons is not None:
             return self._persons.resolve(platform, sender_id)
         account = await self._bindings.resolve(platform, sender_id)
@@ -379,7 +343,8 @@ class IdentityAccess:
         if self._persons is not None:
             return tuple(
                 sorted(
-                    self._persons.by_person.values(),
+                    (ref for ref in self._persons.by_person.values()
+                     if not self._persons.is_suspended(ref.person_id)),
                     key=lambda r: (r.name.casefold(), r.person_id),
                 )
             )
@@ -389,12 +354,8 @@ class IdentityAccess:
     async def room_refs(
         self, platform: str, conversation_id: str
     ) -> tuple[PersonRef, ...]:
-        """The room's roster by name. File mode reads the room's declared
-        `persons` list; managed mode reads recorded membership on the room
-        scope — an open room (`persons = "*"`) lists nobody in file mode
-        because no live roster exists there. Each member's name is that
-        room's scoped view (`person_ref`), never the global or a sibling
-        room's name."""
+        """List room-scoped names from declared or recorded membership. Open file rooms have no
+        enumerable roster."""
         if self._persons is not None:
             if self._policy is None:
                 raise RuntimeError("file room authority is unavailable")
@@ -416,10 +377,7 @@ class IdentityAccess:
         return await self._bindings.canonical_person(person_id)
 
     async def refresh_aliases(self, *, ttl_seconds: float = 60.0) -> None:
-        """Reload the managed alias snapshot if stale. File mode returns
-        immediately — `Persons` already folds live. A backend outage raises:
-        the callers that need it are the same async reads that would fail
-        anyway, so nothing answers on stale aliases."""
+        """Refresh stale managed aliases and propagate outages. File lookups fold aliases live."""
         if self._persons is not None:
             return
         now = time.monotonic()
@@ -468,16 +426,33 @@ class IdentityAccess:
 
     async def person_lifecycle(self, person_id: str) -> PersonLifecycle | None:
         if self._persons is not None:
-            # The file has no lifecycle: `subject_id_for` folds a retired id
-            # and never returns None, so file mode reports ACTIVE — the same
-            # answer `FileBindingStore.person_lifecycle` gave.
-            return PersonLifecycle.ACTIVE
+            return (
+                PersonLifecycle.SUSPENDED if self._persons.is_suspended(person_id)
+                else PersonLifecycle.ACTIVE
+            )
         return await self._bindings.person_lifecycle(person_id)
 
     async def identity_held(self, person_id: str) -> bool:
         if self._persons is not None:
             return False
         return await self._bindings.identity_held(person_id)
+
+    async def member_units(self, person_id: str) -> tuple[str, ...]:
+        """Current managed membership projected into its containing units."""
+        canonical = await self.canonical_person(person_id)
+        if canonical is None:
+            return ()
+        units = set()
+        for membership in await self._bindings.memberships_for(canonical):
+            if membership.state is not MembershipState.MEMBER:
+                continue
+            member_scope = membership.scope
+            scope = (await self._topology.parent_of(member_scope)
+                     if member_scope.kind is ScopeKind.ROOM else member_scope)
+            if (scope is not None and scope.kind is ScopeKind.UNIT
+                    and await self._topology.scope_exists(scope)):
+                units.add(scope.id)
+        return tuple(sorted(units))
 
     async def members_of(self, scope: Scope) -> tuple[ManagedMembership, ...]:
         if self._persons is not None:
@@ -499,15 +474,8 @@ class IdentityAccess:
         self, transcript: Sequence[TranscriptRow], *, platform: str,
         scope: Scope | None = None,
     ) -> tuple[TranscriptRow, ...]:
-        """Fill each row's `person_name`/`person_id` from the selected
-        backend — `Persons.name_transcript`'s semantics over whichever
-        directory answers.
-
-        `scope` is the trusted read scope the transcript renders for —
-        `person_ref`'s contract: the nearest nickname on its
-        room→unit→workspace ancestry, then the global name; an unset scope
-        keeps the global view, and an unreadable scoped store raises rather
-        than answering a stale substitute."""
+        """Name transcript rows in the trusted scope, falling back to global names only when no
+        nearer nickname applies."""
         if self._persons is not None:
             return self._persons.name_transcript(transcript, platform=platform)
         out: list[TranscriptRow] = []
@@ -529,28 +497,13 @@ class IdentityAccess:
     async def check(
         self, *, scope: Scope, person_id: str, permit: str
     ) -> CheckResult:
-        """The one authoritative check path, unchanged."""
+        """Ask the selected backend about a resolved identity at this scope."""
         if self._policy is not None:
-            # `AuthorityService` over the file backend, inlined: canonicalize,
-            # no holds, all file people ACTIVE, then `FileAuthorityBackend`'s
-            # own `Policy` rules — verbatim.
-            person_id = cast(Persons, self._persons).subject_id_for(person_id)
-            if scope.kind is not ScopeKind.ROOM:
-                return check_denied("file mode has no scoped management")
-            platform, conversation_id = split_room_scope_id(scope.id)
-            if self._policy.conversation(platform, conversation_id) is None:
-                return unknown_scope("no such room in policy.toml")
-            if permit in ("speak", "view"):
-                return (
-                    allowed()
-                    if self._policy.is_allowed(
-                        platform=platform,
-                        conversation_id=conversation_id,
-                        person_id=person_id,
-                    )
-                    else check_denied()
-                )
-            return check_denied("file mode delegates no management")
+            persons = cast(Persons, self._persons)
+            person_id = persons.subject_id_for(person_id)
+            return check_file_scope(
+                self._policy, scope, person_id, permit, suspended=persons.is_suspended(person_id),
+            )
         return await self._authority.check(
             scope=scope, person_id=person_id, permit=permit
         )
@@ -559,22 +512,15 @@ class IdentityAccess:
         self, *, platform: str, conversation_id: str,
         person_id: str | None, permit: str = "speak",
     ) -> CheckResult:
-        """Whether `person_id` may `permit` in this room — `is_allowed`'s
-        selected-backend form. An unmapped sender is admitted only under
-        the room's approved open-admission flag; a mapped sender goes
-        through `check` so suspension, revocation and outages hold."""
+        """Require open admission for unmapped senders. Check mapped grants against current
+        suspension and revocation."""
         await self.refresh_aliases()
         if self._policy is not None:
-            convo = self._policy.conversation(platform, conversation_id)
-            if convo is None:
-                return unknown_scope("scope-not-in-topology")
-            if person_id is None:
-                return allowed() if convo.persons is None else check_denied(
-                    "unmapped-sender")
-            return await self.check(
-                scope=Scope(
-                    ScopeKind.ROOM, room_scope_id(platform, conversation_id)),
-                person_id=person_id, permit=permit,
+            persons = cast(Persons, self._persons)
+            canonical = persons.subject_id_for(person_id) if person_id is not None else None
+            return self._policy.check_room(
+                platform, conversation_id, canonical, permit,
+                suspended=canonical is not None and persons.is_suspended(canonical),
             )
         scope = Scope(ScopeKind.ROOM, room_scope_id(platform, conversation_id))
         if person_id is None:
@@ -603,12 +549,8 @@ class IdentityAccess:
     # ------------------------------------------------------------------
 
     async def social_off(self, person_id: str) -> bool:
-        """Whether the person's social records are opted out. File mode
-        reads `Persons`; managed mode folds the person's canonical id and
-        every retired id and asks the Kratos `social` trait — an opt-out on
-        ANY of them (survivor or former) opts the folded person out. A
-        person that cannot be resolved or read raises
-        `SocialPreferenceUnavailableError`, never a guessed enabled."""
+        """Any retired or surviving ID can opt out the entire person. Unreadable managed preferences
+        raise."""
         if self._persons is not None:
             return self._persons.social_off(person_id)
         return await self._opted_out(await self._preference_ids(person_id))
@@ -616,13 +558,8 @@ class IdentityAccess:
     async def social_off_ids(
         self, among: Iterable[str] | None = None
     ) -> frozenset[str]:
-        """Every id an opted-out listed person may be recorded under —
-        the canonical id plus each retired alias — so a node carrying any
-        of them is excluded. File mode reads `Persons`. Managed mode raises
-        `SocialPreferenceUnavailableError` for `among=None`: the roster
-        enumerates ACTIVE canonical people only, so an opt-out set that
-        cannot cover inactive or retired people would be a partial answer
-        reading as safe — the caller must name the persons."""
+        """Include every alias of each opted-out person. Managed reads require explicit candidates
+        because the active roster omits inactive identities."""
         if self._persons is not None:
             return self._persons.social_off_ids(among)
         if among is None:

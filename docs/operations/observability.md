@@ -39,65 +39,55 @@ permissions and incomplete-run semantics.
 
 ## Accepted direction: self-hosted SigNoz
 
-**Decision accepted 2026-10-30; backend and application cutover deployed
-2026-10-31. Migration acceptance remains open.** [ADR 0034](../adr/0034-self-hosted-signoz-unifies-application-and-llm-observability.md)
+**Where it lives.** The backend (its Compose, the ingester
+image, the alert rules, the dashboards and the scripts that apply them) is the
+private repository `mikeng-io/nora-observability`, so Nora and its observability
+stack release and break independently. This repository keeps only what changes
+Nora's own services: the instrumentation (`nora/obs/`, `nora/agent/telemetry.py`),
+the `/metrics` endpoints, the OTLP endpoint URLs in config, and one generic hook,
+`compose.d/*.yaml` under the runtime root, which `scripts/secret_delivery.py`
+layers onto every Compose operation without knowing what the files are for. The
+SigNoz overlay (journald log tags, the shared network, bridge endpoints) is
+installed there from `nora-observability`. A path written `nora-observability:<path>` below is in that repository;
+its tests read this repository's metric names and overlay from a checkout.
+
+[ADR 0034](../adr/0034-self-hosted-signoz-unifies-application-and-llm-observability.md)
 records why. [Issue #440](https://github.com/mikeng-io/nora/issues/440) tracks
-implementation and its evidence. This section owns the target design and
-acceptance. The Langfuse/Jaeger procedures below remain historical readback
-references; the running endpoint, installed overlay and backend evidence decide
-which store to query. Moving the endpoint does not prove readable AI contents.
+implementation and its evidence. This section owns the backend selection and
+acceptance; the running endpoint, installed overlay and backend evidence decide
+which store to query. The Langfuse/Jaeger sections below are readback references
+for data still held in those stores, not the current route. Moving the endpoint does not prove readable AI contents.
 
-**Local acceptance record (synthetic, Docker Desktop, `signoz:v0.148.1` +
-custom ingester `nora-signoz-ingester:v0.144.15`):** the repo's own
-`deploy/signoz/deployment/compose.yaml` builds and runs the stack (the
-collector image is BUILT from `deploy/signoz/collector/Dockerfile`, not the
-stock image, because the journald receiver shells out to `journalctl`).
-Verified on that stack:
+**Properties a backend change keeps.** Verified on a synthetic local stack; the
+run evidence is in its PR. The collector image is built from
+`nora-observability:deploy/signoz/collector/Dockerfile`, not the stock image,
+because the journald receiver shells out to `journalctl`.
 
-- a real Strands multi-call agent with a tool plus the vision client's raw
-  span path reach the backend through the repo's OTLP pipeline;
+- a Strands agent with a tool, and the vision client's raw span path, reach the
+  backend through the repo's OTLP pipeline;
 - the journald receiver selects on `CONTAINER_TAG` (the compose `tag:` option)
-  and the probe's `SyslogIdentifier` — a REAL journal produced by
-  `systemd-journal-remote` shows nora/presence/analytics and probe lines
-  delivered while `random-svc`/plain entries are dropped (the previous
-  stanza `filter` dropped the wanted lines: filter drops on TRUE);
-- durable delivery measured: entries written while the ingester was DOWN
-  arrive exactly once after restart; container recreation keeps the cursor
-  with zero duplicates; a bounded ClickHouse outage replays through the
-  file-storage queue with no loss (journal source via `journal-remote`
-  `/upload`, counting rows in `signoz_logs.distributed_logs_v2`);
-- all 19 metric rules provision and EVALUATE cleanly — quoted-label syntax
-  is required (`sum by ("service.name")`, `up{"service.name"="..."}`);
-  unquoted dots are a promql parse error and the rule silently never fires.
-  `{{ $labels.service.name }}` renders blank in annotations; the working
-  form is `{{ index $labels "service.name" }}`;
-- the log-based `SessionProbeAlert` (LOGS_BASED_ALERT, clickhouse_sql) fires
-  on a probe alert line and notifies — the probe's page path is restored;
-- the notification channel is Slack-format `slack_configs` pointed at a
-  Discord `/slack` webhook URL: `discord_configs` does NOT exist in the
-  pinned community API (verified `channel_unsupported_kind`), and Discord
-  natively consumes Slack-format posts — the recorded payloads are
-  Slack `attachments`: a generated OTLP gauge transition produced both
-  `[FIRING:1]` and `[RESOLVED]` posts in the local receiver. The receiver must
-  acknowledge with Slack's plaintext `ok` response: the earlier fixture's
-  empty HTTP 200 was rejected by the pinned notifier and did not establish
-  successful firing delivery or recovery. This is local protocol proof;
-  delivery to the real Discord endpoint remains a cutover check.
+  and the probe's `SyslogIdentifier`; a stanza `filter` drops on TRUE;
+- delivery is durable: entries written while the ingester is down arrive
+  exactly once after restart, container recreation keeps the cursor, and a
+  bounded ClickHouse outage replays through the file-storage queue with no loss;
+- metric rules quote dotted labels (`sum by ("service.name")`,
+  `up{"service.name"="..."}`): unquoted dots are a promql parse error and the
+  rule silently never fires; annotations use `{{ index $labels "service.name" }}`;
+- the log-based `SessionProbeAlert` fires on a probe alert line and notifies;
+- notifications use Slack-format `slack_configs` pointed at a Discord `/slack`
+  webhook (`discord_configs` does not exist in the pinned API), and the receiver
+  acknowledges with Slack's plaintext `ok`.
 
 What local proof does not cover: the host's own journald group/permissions
-(the `SIGNOZ_JOURNAL_GID` mechanism is documented, not exercised), a real
-Discord delivery (the URL is validated but the endpoint is a local mock), the
-evaluators' Langfuse sessions (span format is UNCHANGED — no SDK flag flip —
-so there is nothing to re-prove; content readability in the AI Explorer is
-normalization-limited as noted below), and host capacity.
+(`SIGNOZ_JOURNAL_GID`), delivery to the real Discord endpoint, and host capacity.
 
 ### Scope and ownership
 
 Use **SigNoz Community** for application APM, LLM/agent traces and centralized
 logs. Retain Sentry for grouped error reporting, linked to the same OTel trace.
 The standalone Prometheus, Alertmanager and alert-bridge services are RETIRED in
-this change — `deploy/signoz/alerts/rules.yaml` ports the 19 metric rules 1:1
-(verified against `deploy/signoz/alerts/rules.yaml` in git history) plus the
+this change — `nora-observability:deploy/signoz/alerts/rules.yaml` ports the 19 metric rules 1:1
+(verified against `nora-observability:deploy/signoz/alerts/rules.yaml` in git history) plus the
 probe's `SessionProbeAlert`, and the SigNoz channel delivers to Discord in the
 Slack message format Discord natively accepts (see Alerting below);
 `prometheus-client` and each service's
@@ -169,8 +159,7 @@ empty. New source must still be installed and read back in the pinned UI.
 Check system messages, tool arguments/results, cache fields,
 errors and multi-call agents against the pinned collector/backend before enabling
 it. Existing content authorization and secret redaction remain; changing the
-backend does not decide the open field-level redaction questions in
-[the content investigation](trace-redaction.md).
+backend does not change [trace content redaction](#trace-content-redaction).
 No cloud export or additional content capture is implied.
 
 For retained event-only traces, open the model/tool span in Overview and read
@@ -205,15 +194,6 @@ with `/v1/traces`. Other endpoints (including cloud, legacy Langfuse, file and
 console exporters) are refused before model execution. No ambient exporter is
 re-enabled. Credentials use the existing resolver and never become trace content.
 No configuration switch, host installation or historical import is implied.
-
-The Cognition-loop evaluator (`python -m scripts.cognition_loop`)
-uses the same configured export.
-It resolves the sink before opening private evidence or executing its body,
-and prints the trace reference on stderr while retaining the JSON report on
-stdout. There is no private-only project/inspection exemption. Each run has a
-unique identity; each case runs its recorded wakes in order as one unit's
-session, with metadata binding wake time and the snapshot locator fingerprint.
-The completed writer records its session identity.
 
 `RunEvidence.capture` retains the SDK's in-memory evaluation processors and
 private durable recorder, adds trace identity plus this single checked OTLP
@@ -345,108 +325,31 @@ be distinguishable from a genuine zero-error/zero-usage interval.
 
 ### Cutover and acceptance
 
-One integrated implementation follows this design; these are evidence boundaries,
-not parallel task lists. Use generated data, with no production messages copied
-into fixtures and no paid model calls required for the ingestion proof.
-
-1. **Application/SDK:** export a multi-call agent with a tool, a raw vision call,
-   and a failure before any model call. Check parentage, session/service/release
-   identity, explicit outcomes, missing-usage behavior and leaf-model totals.
-2. **Collector/Community UI:** send those spans through the pinned real pipeline.
-   Read full traces and input/output in the license-free Community UI; match
-   per-call and trace token/cache/cost values to the generated source. Confirm
-   parent summaries add no second charge. No HTTP 200-only acceptance.
-3. **Logs/errors:** emit an identifiable synthetic exception under a span. Query
-   the line via SigNoz, follow matching trace IDs from Sentry, then recreate the
-   source container and restart the reader/backend. Verify retained history and
-   replay after a bounded backend outage, including any duplicates or losses.
-4. **Debug access:** use official SigNoz MCP with read-only investigative access
-   to find the synthetic log, trace and usage. Reuse Sentry MCP for error issues;
-   do not add Nora runtime tools for operating the observability backend.
-5. **Capacity and operations:** measure representative queries and storage growth;
-   prove missing-ingestion visibility and absence-alert delivery before retiring
-   the old scrape/alert path. An alert evaluated by a stopped backend cannot
-   report that backend's death; the existing lack of an external dead-man path
-   is a known ceiling, not solved by consolidation.
-6. **Retirement:** migrate every producer before stopping shared services.
-   Langfuse also serves Cortex; moving Nora alone cannot retire its stack.
-   Keep historical data/backups accessible under existing access/retention
-   controls; no bulk import into SigNoz is assumed and no data deletion is
-   authorized here. Verify Langfuse-dependent eval/readback consumers have a
-   replacement or remain supported. Retire Jaeger and old collector filters only
-   after trace acceptance. Alertmanager and alert-bridge are retired in this
-   change — the 19-rule port and webhook delivery are verified locally above.
-
-**Deploy sequence (the mechanism, ordered):** the base `docker-compose.yml`
-must stay deployable alone — Komodo's release bundle owns it and a missing
-backend must never block an app release — so the SigNoz wiring is an OVERLAY,
-`deploy/signoz/docker-compose.signoz.yaml`, applied at cutover, not merged in:
-
-1. Build and start the backend: `SIGNOZ_JOURNAL_GID=$(getent group
-   systemd-journal | cut -d: -f3)` beside the compose `.env`, then
-   set independent random hexadecimal `SIGNOZ_CLICKHOUSE_PASSWORD` and
-   `SIGNOZ_POSTGRES_PASSWORD` (at least 32 characters each) in private
-   `secret.toml`, then run `uv run python -m scripts.signoz_compose up -d --build`.
-   This uses the existing secret loader without printing credentials. Use the
-   same helper for subsequent backend Compose operations. On an existing
-   Postgres volume, changing its environment does not rotate the stored role
-   password: rotate that role privately before changing the configured value.
-   This creates the external `signoz-network` and the collector that reads the
-   journal as uid 10001 inside the host's journal group.
-2. Before the first automatic release with the retired alert bridge, update
-   the installed `komodo_deploy.py` ownership cohort together with
-   `secret_delivery.py` under the deployment lock. Install the merged
-   `scripts/secret_delivery.py` in both helper locations described in [configuration](configuration.md#host-migration-and-installed-files),
-   and copy `deploy/signoz/docker-compose.signoz.yaml` into that same path
-   under the runtime root. The helper includes this overlay on every Compose
-   operation (including Komodo releases) whenever tracing is enabled and its
-   endpoint names `signoz-ingester`; a missing overlay fails before recreation.
-   This keeps the network and journal driver through later automatic releases.
-   Point the app's `[obs.tracing]` at the in-network endpoint
-   `http://signoz-ingester:4318/v1/traces` (the loopback publishes
-   `127.0.0.1:14317/14318` are for the operator's own OTLP reads over
-   Tailscale, matching every other loopback admin surface — nothing binds a
-   broad interface).
-3. Recreate the instrumented services WITH the overlay:
-   `docker compose -f docker-compose.yml -f
-   deploy/signoz/docker-compose.signoz.yaml up -d nora presence analytics
-   signal-bridge discord-bridge whatsapp-bridge instagram-bridge
-   bridge-projection` — journald logging with the service `tag`, the `signoz`
-   network join, and the bridge's OTLP endpoint move off the host-gateway
-   (which otherwise still reaches the LEGACY collector's port).
-4. Only after acceptance below: retire the old collector/alert stack and
-   `host.docker.internal` OTLP references. Rollback is redeploying without
-   the `-f` overlay; the journal keeps history either way, so no parallel
-   alert stack ever runs permanently.
-
-Rollback before retirement selects the previous backend routing and application
-configuration; it does not erase the new data. Do not assume SDK-dropped or
-expired data can be recovered by changing the exporter. Deployment and retirement
-follow the existing deploy/readback skills, with the operator notified before a
-live deploy. SDK proof, backend proof, merged code and deployed acceptance remain
-separate states.
+The backend's cutover sequence, acceptance evidence and rollback belong to the
+observability repository (`mikeng-io/nora-observability`), not here. What Nora
+guarantees to it: spans on the OTLP endpoint in `[obs.tracing]`, `/metrics` on its
+services, structured logs on stdout, and the generic `compose.d/*.yaml` hook.
+SDK proof, backend proof, merged code and deployed acceptance remain separate
+states, and the operator is told before any live deploy.
 
 ---
 
 ## The three signals
 
-The boundary is not a style preference. It was measured, and getting it wrong
-once cost the collector its usefulness: on 2026-08-28 **97 of the operator's
-last 100 Langfuse traces were ingest plumbing**, across twelve rooms Nora does
-not serve. A collector that is 97% plumbing cannot be read for the turns that
-matter.
+The boundary is not a style preference: a trace store dominated by ingest
+plumbing cannot be read for the turns that matter.
 
 | signal | store | answers | the shape of its question |
 |---|---|---|---|
-| **metrics** | Prometheus (`:9100/metrics`) | how many, how often, with what outcome | *aggregate*, over the deployment |
-| **traces** | Langfuse (+ Jaeger) | what happened in THIS turn, in what order, at what cost | *one instance*, re-derivable |
+| **metrics** | each service's `/metrics` (`:9100` for Nora) | how many, how often, with what outcome | *aggregate*, over the deployment |
+| **traces** | the OTLP backend ([above](#accepted-direction-self-hosted-signoz)) | what happened in THIS turn, in what order, at what cost | *one instance*, re-derivable |
 | **logs** | stdout, JSON lines (`docker logs nora`) | what a specific line of code saw | *forensic*, after the fact |
 | **errors** | Sentry | which stack trace, how often, and is it new | *grouped*, per exception |
 
-**The rule that keeps them apart:** Langfuse is an LLM-observability tool, so a
-trace reaches it when the work under it *can contain a model call*. Everything
-else Nora does — sequencing ingest stages, writing a row, resolving an identity,
-counting a refusal — is plumbing, and plumbing's questions are Prometheus'.
+**The rule that keeps them apart:** a trace is worth keeping when the work under
+it *can contain a model call*. Everything else Nora does — sequencing ingest
+stages, writing a row, resolving an identity, counting a refusal — is plumbing,
+and plumbing's questions are the metrics'.
 That is R-76; `docs/engineering/conventions-rationale.md` has the argument and the numbers.
 
 Metric names are append-only. The six retired `nora_message_reading_*` counters
@@ -466,66 +369,28 @@ one media handle does not have to reason about a deployment-wide rate.
 
 ## How a span reaches a collector
 
-Four hops, and **two independent filters**. Both can silently discard your span,
-and only the first is visible from inside this repo — which is why the second is
-written down here at all.
+Two stages, and only the first is in this repo.
 
-```
-  nora process                     otel-collector (nora-host)              stores
-  ────────────                     ──────────────────────              ──────
-  span(...)                                                        ┌─▶ Langfuse
-      │                                                            │   :3100
-      ▼                                                            │
-  ① build_sampler()  ──▶ OTLP/HTTP ──▶ ② tail_sampling/langfuse ───┘
-    ParentBased(          :4318/          keeps a WHOLE trace iff it has
-      _PlumbingIs         v1/traces       a chat or invoke_agent span
-      NotATrace)                     ──▶ ② filter/jaeger  ──────────┬─▶ Jaeger
-                                          drops chat spans only     │   :16686
-                                                                    ┘
-```
-
-**① The SDK sampler (`nora/obs/tracing.py`)** decides *roots*, and children
-inherit under `ParentBased` — a child never re-decides. A root declaring
-`nora.trace_kind = "plumbing"` is dropped; anything else is kept, including an
-undeclared root (getting it wrong towards export costs noise, which complains
-about itself; getting it wrong towards silence costs an invisible gap).
-
-Two consequences worth holding on to:
+**① The SDK sampler (`nora/obs/tracing.py`)** records and exports every root;
+children inherit under `ParentBased`, so a child never re-decides. A root
+declares `nora.trace_kind` (`generation`, `plumbing` or `queue`) as a retention
+hint; an undeclared or unknown kind is still exported, with a warning for an
+unknown one.
 
 * **`nora.trace_kind` on a non-root does nothing.** It is not an error, it is
   inert, and it reads to the next person as though it were working.
-* **The sampler reads attributes set AT SPAN START.** `span()` takes its
-  attributes as arguments for exactly this reason; an attribute added by
-  `annotate()` one line later is one the sampling decision was made without.
+* **Set it at span start.** `span()` takes its attributes as arguments for that
+  reason; an attribute added by `annotate()` later is not part of the root's
+  start attributes.
 
-**② The collector filters** (`~/workspace/otel-collector/config.yaml` on nora-host)
-are a second stage that this repo does not own and cannot see. Read from the
-file 2026-10-01; an earlier version of this section described a
-`service.name != "nora"` filter that is no longer there:
+**② The backend's collector** decides retention from that hint and the trace's
+content. It is configured in `nora-observability`, not here; read its installed
+configuration before concluding a span was dropped.
 
-* the Langfuse pipeline is **tail sampling per trace**: it keeps the whole
-  trace iff it holds at least one span whose `gen_ai.operation.name` is `chat`
-  or `invoke_agent`, after a 90 s decision wait. A per-span filter cannot do
-  this: the app root carries no GenAI marker, so a span filter drops the root
-  and orphans the model call (measured 2026-09-14/15);
-* the Jaeger pipeline drops **only `chat` spans**, which carry the prompts and
-  reasoning. Strands also stamps `gen_ai.operation.name` on `invoke_agent`,
-  `execute_event_loop_cycle` and `execute_tool`, so the earlier "has the
-  attribute" test dropped the whole agent and tool tree (measured 2026-09-23).
-  Read back 2026-10-01: two engagement traces in Jaeger had 1 root, 0 orphans,
-  and lacked exactly their `chat` spans.
-
-So "it is not in Jaeger" is evidence about `chat` spans only: a generation is
-in Langfuse, its agent, cycle and tool spans are in both, and the plumbing
-under a generation root is in both.
-
-The deployed endpoint is `http://host.docker.internal:4318/v1/traces`. The
-`/v1/traces` path is **required**: `OTLPSpanExporter` appends it only when the
+The endpoint is `[obs.tracing] endpoint`, and its `/v1/traces` path is
+**required**: `OTLPSpanExporter` appends it only when the
 endpoint comes from an environment variable, and a literal `endpoint=` is used
-verbatim — without the path it POSTs to the collector root and 404s (seen live
-2026-09-04, 31 export failures). The collector's own exporter is the opposite
-and auto-appends, which is why Langfuse there is configured with
-`traces_endpoint`. Two SDKs, two conventions, one afternoon lost.
+verbatim — without the path it POSTs to the collector root and 404s.
 
 ### Session and observation type (`TraceIdentityProcessor`)
 
@@ -587,7 +452,7 @@ all three via `nora.agent.structured.ask_text`/`ask_structured`, since
 `4448c737`) need **no instrumentation code at all**. Strands' own `Agent`
 instruments itself: an `invoke_agent {name}` span plus a `chat` model-invoke
 span underneath it, both carrying the OTel GenAI semantic conventions and
-Strands' own redaction lever (see "The open redaction question" below). A
+Strands' own redaction lever (see "Trace content redaction" below). A
 caller that wants extra structured fields on those spans (`nora.tag_id`,
 `nora.conversation_id`, a call label) passes them as `Agent(trace_attributes=
 {...})` — `ask_text`'s own `trace_attributes` parameter threads this through:
@@ -602,11 +467,10 @@ got = await ask_text(
 
 Do **not** additionally wrap an `ask_text`/`ask_structured` call in a span of
 your own — the Agent already opens one, and a second span around it produces
-two overlapping traces for one model call (exactly the defect this replaced;
-see `nora/engagement/stages/debrief.py::_complete`'s own docstring for the
-incident).
+two overlapping traces for one model call (exactly the defect this replaced
+in the retired legacy debrief stage).
 
-**Raw `chat.completions.create` calls** (the relevance gate, the vision
+**Raw `chat.completions.create` calls** (the lesson check, the vision
 describer — the two that must stay off the Agent SDK; see "What counts as a
 generation" below for why) instrument through
 `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span`, thin
@@ -657,25 +521,36 @@ produced two nested, overlapping traces (the hand-rolled span AND Strands' own
 agent/model-invoke spans underneath it) for one model call, which is the
 concrete shape behind "10+ separate traces per message" in Langfuse.
 
-### The open redaction question
+### Trace content redaction
 
-Strands' own `Tracer` has a **native redaction lever**
-(`OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_unredacted_attributes=<list>`), which is
-what `docs/operations/trace-redaction.md` (still `status: open-decision`)
-investigates. It is **off by default**, meaning every Agent-backed model call
-— including the tag turn's own — sends its real content to the collector
-unredacted today. That is a config surface, not a per-call-site obligation:
-there is no `trace_safe`-style call a debrief/standing-fold caller makes
-anymore, because there is no seam left to intercept Strands' own automatic
-event recording (`Tracer._add_event_messages` writes the real messages
-directly). `nora.agent.security.trace_safe` still exists — its identifier/
-coordinate screen is unrelated to Agent-backed spans and still guards every
-other exit it always did (dream-screened replies, place lookups) — but no
-current call site uses it to pre-screen content bound for a trace: the two
-raw call sites below never send real content in the first place (see "What a
-raw call owes", above), so there is nothing left for it to screen there
-either. For anything Agent-backed, `docs/operations/trace-redaction.md`'s lever is the only mechanism,
-and it is not yet turned on.
+Trace content goes only to the owner-controlled collector on Nora's own host, and
+Strands' native redaction lever stays off, so every Agent-backed model call,
+including the tag turn's own, sends its real content to that collector
+([ADR 0043](../adr/0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md)).
+Never point a trace exporter off the host: nothing in the code notices, and the
+decision does not hold there. Field-level redaction, if it is wanted, is the
+collector's job.
+
+The lever is `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_unredacted_attributes=<list>`,
+an allowlist of the keys that stay readable:
+
+- token absent: nothing is redacted (the current setting);
+- token present with an empty list: `gen_ai.input.messages`,
+  `gen_ai.output.messages` and `gen_ai.system_instructions` become `[REDACTED]`;
+- entries are separated by `;`, and only a single trailing `*` is honoured
+  (`gen_ai.output.*` matches, `gen_ai.*.messages` matches nothing);
+- `gen_ai.input.messages` covers the group transcript, tool arguments and tool
+  results together, so the transcript cannot be redacted without the trajectory;
+- the agent span carries the doctrine as a plain `system_prompt` attribute that
+  the lever never reaches.
+
+The lever is a config surface, not a per-call-site obligation: there is no
+`trace_safe`-style call a debrief/standing-fold caller makes, because there is
+no seam to intercept Strands' own event recording (`Tracer._add_event_messages`
+writes the real messages directly). `nora.agent.security.trace_safe` still
+guards the exits it owns (dream-screened replies, place lookups), but no call
+site uses it to pre-screen content bound for a trace: the two raw call sites
+below never send real content (see "What a raw call owes", above).
 
 ---
 
@@ -686,7 +561,7 @@ and it is not yet turned on.
 | call | generation? | why |
 |---|---|---|
 | the tag turn, the debrief fold, the standing fold (Strands) | yes | instrumented by the SDK itself — a real `Agent` invocation since `4448c737` |
-| the relevance gate | yes | raw `chat.completions.create`, instrumented through `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span` (must stay off the Agent SDK — see `nora.agent.structured`'s own docstring for the measured safety reason) |
+| the lesson check | yes | raw `chat.completions.create`, instrumented through `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span` |
 | the media comprehension (`comprehend`) | yes | a describer or a summarizer under every branch, though the describer's own raw call has no model-invoke span of its own (Known gaps, below) |
 | the STT service (`deploy/stt`) | **no** | local ASR on Nora's own private network, not an LLM |
 
@@ -698,7 +573,7 @@ runs under `comprehend`. Putting local ASR in an LLM-observability tool is a
 small version of the 97%-plumbing mistake.
 
 **A raw model call owes more than a span.** Two paths bypass the agent SDK
-deliberately (the relevance gate and the vision describer — down from four
+deliberately (the lesson check and the vision describer — down from four
 before `4448c737` moved the debrief and standing fold onto the SDK
 transport), and what such a client must carry itself — a bound, a
 `finish_reason` read, a usage annotation where the layering allows it — is
@@ -751,14 +626,14 @@ In the order it is worth checking, because each step is cheaper than the next:
 
 1. **Is the work running at all?** The Prometheus counter for that path. A
    missing span and an idle path look identical in a collector.
-2. **Was it declared plumbing?** A root with `nora.trace_kind = "plumbing"` is
-   dropped by the SDK sampler. This is the one that hid the media read.
+2. **Did the backend's retention drop it?** The SDK exports every root; a
+   `plumbing` root is kept or dropped by the collector's policy (②).
 3. **Is it a root when you think it is a child, or the reverse?** Trace ids
    answer this and nothing else does — a rootless span *is* a trace, so "one
    trace with gaps" and "N traces" are the same picture until you compare ids.
    `create_task` inheritance is the usual cause.
-4. **Which collector should have it?** A generation goes to Langfuse and is
-   dropped from Jaeger by the collector filter. Absence from one is not absence.
+4. **Which store should have it?** Query the store the running endpoint feeds;
+   absence from another store is not absence.
 5. **Did the export itself fail?** Export happens on `BatchSpanProcessor`'s
    background thread and never surfaces in the app. A wrong endpoint path 404s
    silently (see above).
@@ -783,9 +658,7 @@ Every call site uses plain stdlib `logging.getLogger`; there is no
 `structlog.get_logger()` anywhere. Third-party libraries' records ride the same
 `foreign_pre_chain` into the same JSON stream.
 
-**This was a file until 2026-09-09**, and `docker compose logs nora` was
-empty — a `FileHandler` that predated the container by one day and was never
-revisited. Anything that tells you to grep `data/nora.log` is stale.
+Logs go to stdout; there is no `data/nora.log`.
 
 ### The fields
 
@@ -871,81 +744,10 @@ conventioned; the editorial judgement is not.
 
 ## Alerting
 
-Three stores and no reader was the state until 2026-09-09; the reader is now
-the SigNoz backend itself. The ingester's prometheus receiver scrapes the
-same three endpoints, `deploy/signoz/alerts/rules.yaml` carries the same 19
-metric rules plus the probe's log-based rule
-(`scripts/signoz_provision.py` applies them to the backend), and a
-SigNoz notification channel POSTs the alert to its sink — a Discord webhook
-in deployment, an HTTP recording endpoint in test.
-
-```
-nora:9100  ─┐
-presence:  ─┼─▶ signoz-ingester ──▶ ClickHouse ──▶ SigNoz rules ──▶ Discord
-  9101      │   (scrape 30s,       (series)        (every 1m,       (Slack-format
-analytics: ─┘    prometheus        store)          per-rule)        post to a
-  9103          receiver)                                        /slack webhook)
-probe journal ──▶ journald ───────▶ logs_v2 ──────▶ SessionProbeAlert ──▶ (same)
-```
-
-**It lands in the same Discord channel the participation mirror posts to**, so
-an alert arrives beside the determinations it is about rather than in a second
-place to remember. The channel is `slack_configs` pointed at a Discord webhook
-URL with the `/slack` suffix: Discord documents that endpoint as consuming the
-Slack message format, which is what the pinned backend emits. `discord_configs`
-does NOT exist in the community API at `v0.148.1` (the kind registry is
-slack/webhook/pagerduty/opsgenie/msteams/googlechat/jira/jsmops/incidentio/
-telegram/email — provisioning `discord_configs` answers
-`channel_unsupported_kind`, verified against the running stack), so the Slack
-receiver is the native path, not a stand-in for one.
-
-**The rule semantics ported intact** — every expression, `for` window, severity
-and annotation of the old `deploy/signoz/alerts/rules.yaml` (in git history)
-carries across. Two changes the port required, both recorded at the top of
-`rules.yaml`: scrape `job`/`instance` labels do not survive the OTel prometheus
-receiver — queries and annotations use `service.name`/`service.instance.id`
-instead — and `PrometheusNotIngesting` is replaced by `IngestionSilent`, which
-measures the ingestion path's own scrape (`absent(up{"service.name"=
-"/signoz-otel-collector"})`), not the old Prometheus self-scrape. Measured on
-the running backend: dotted label names need QuOTED PromQL (`sum by
-("service.name")`, `{"service.name"="nora"}` — unquoted dots are a parse
-error and the rule evaluates nothing forever), and annotation templates need
-`{{ index $labels "service.name" }}` (`{{ $labels.service.name }}` renders
-empty). `scripts/signoz_provision.py` fails closed if existing rules cannot
-be listed — a 500 is a stop, not "no rules exist".
-
-**An alert path that shares a failure domain with what it watches is
-decoration**, so the delivery chain is still outside Nora's process: the
-backend evaluates and the webhook POST goes from the SigNoz container, not
-through her. A Discord webhook URL is created by hand in the Discord UI and
-carried as `NORA_ALERT_WEBHOOK` (secret.toml delivery) — the retired
-alert-bridge's `DISCORD_BOT_TOKEN` REST path is gone with it.
-
-**Every rule is an ABSENCE**, which is the whole reason this exists alongside
-Sentry rather than instead of it — see "what counts as an error" below.
-
-| alert | fires on | the incident behind it |
-|---|---|---|
-| `TargetDown` | `up == 0` for 3m | `nora-egress.service` sat `failed` for sixteen days |
-| `HeartbeatStalled` | tick age > 300s | a stalled loop in a process that still answers HTTP |
-| `PlatformSilent` | adapter event age > 900s (keep-alives and heartbeats count, so it is a silent socket, not a quiet room) | the one condition the old shell watchdog checked — on no timer, into no channel |
-| `PresenceCollectionStalled` | a circle's last successful collection is over 1800s old | 2026-09-24: Life360 stopped accepting the collector's login and the container stayed healthy while nothing recorded |
-| `PresenceNotRecording` | no location fix written for anyone in 2h, restarts included | the restart-proof twin of the rule above: a gauge that counts from boot is reset by every recreate |
-| `PresenceAuthRefused` | Life360 refused the login (`auth_403`, `banned`, `challenge`) | a refused login does not heal on its own and a restart does not fix it |
-| `Life360TokenRejected` | the `LIFE360_AUTH_TOKEN` was rejected | token mode never falls back to the password, so a dead token stays dead until a person copies a new one |
-| `MusicWedged` | nora believes a track is playing and the audio controller reports no sound | the divergence is the failure; a wedged controller sat green for days |
-| `MusicControllerUnreadable` | 5+ unreadable controller polls in 10m | «I do not know» is not «not playing», and needs different hands |
-| `MusicStreamFailing` | 3+ music streams failed in 15m | the loud failure the silent one hides behind: a track that keeps failing burns the queue |
-| `UnavailableOutcomes` | any `*_total{status="unavailable"}` increasing | R-27's third state — the thing this codebase produces *instead of* raising |
-| `MediaCustodyNotConfigured` | attachments arriving with custody off | the silent degrade `media.py` counts rather than raises |
-| `ComputerDown` | `nora_computer_up == 0` for 5m | the 2026-10-01 audit of Nora's computer found no series at all that said computerd was down, hung, stopped by a lapsed Docker login, or answering 401 after a token rotation |
-| `ComputerCallsFailing` | 5+ computer calls answered `unavailable` in 15m | computerd answering and failing (a full disk, an OS error) keeps `nora_computer_up` at 1 |
-| `ComputerAuditFailing` | any computer audit write failing, by stage | `nora_computer_audit_failures_total` was never seen live: its series did not exist until the first failure |
-| `OAuthRefreshStale` | an image OAuth lane has not refreshed for twice its `refresh_interval_hours` (DEC-308), on the timestamp the boot republishes | 2026-10-09: the xAI login was refused on the first call after twelve idle days, and nothing had logged it |
-| `OAuthAccessTokenExpired` | a lane's access token is past its expiry for 30m | xAI's token lives ~6h, so waiting for the 48h staleness window would leave a lane stuck on a transient failure broken for most of two days |
-| `OAuthRefreshRefused` | a lane's refresh token was refused, or its state dir is unwritable | neither heals by retrying: it needs a new login, so it fires at once instead of waiting for the staleness window |
-| `IngestionSilent` | the ingester's own scrape produces no `up` for 5m | a monitoring stack's own failure mode is to go quiet and leave everything green |
-| `SessionProbeAlert` | a probe alert line (`container.name=nora-session-probe`, `alert` attr set) in 15m | the probe's page path survives the alert-bridge retirement: the unit's `SyslogIdentifier` puts the line in the journal, the rule counts it |
+The alert rules, their catalogue, the notification channel and how they are put
+live belong to the observability repository (`mikeng-io/nora-observability`).
+Nora's side of that contract is below: the metric series and log lines the rules
+read, and what counts as an error.
 
 ### The admission-projection surfaces
 
@@ -954,7 +756,7 @@ private API ports (Signal 18090, Discord 18093, WhatsApp 18081, Instagram
 18082). The ingester scrapes those counters alongside the application's queue
 inspector metrics. Its `NORA_BRIDGE_API_TOKEN` projection uses the same non-empty
 API-token override, then legacy `NORA_BRIDGE_TOKEN` fallback as the bridges;
-`scripts/signoz_compose.py` obtains both through the existing private `source()`.
+`nora-observability:scripts/signoz_compose.py` obtains both through the existing private `source()`.
 No additional credential is introduced. Missing scrape credentials produce a
 failed target, never an authenticated zero. The publisher's existing 8091 metrics
 endpoint is also scraped over `signoz-network`.
@@ -981,22 +783,19 @@ the JSON, never off the process's word.
 
 **What this pipeline cannot say, stated rather than discovered.** There is **no
 dead-man switch**: `IngestionSilent` is evaluated BY the SigNoz backend, so a
-backend that is down cannot report its own death — the same ceiling the old
-stack had. A dead-man switch needs a receiver OUTSIDE this deployment that
+backend that is down cannot report its own death — a structural ceiling. A dead-man switch needs a receiver OUTSIDE this deployment that
 alerts on the absence of a regular ping (an external heartbeat service); the
-repo carries none. **Not alerted on, on purpose (2026-10-03,
-AGENTS.md «A guard needs a consequence»):** a restart loop, a rising error count, a
-stalled cognition wake loop, a stimulus backlog, failing cognition sessions and a
-lost delete. Five of them were built 2026-10-02 around a loop that had never run, and
-the sixth guarded a held delete that was never once held. A cognition problem is read
-from the rows (`cognition_wake_outcome`, `cognition_session`) when someone notices.
+repo carries none. **Not alerted on, on purpose** (a guard needs a consequence,
+[code standards](../engineering/code-standards.md#what-a-change-contains)): a
+restart loop, a rising error count, a stalled cognition wake loop, a stimulus
+backlog, failing cognition sessions and a lost delete. None had a consequence an
+alert would act on. A cognition problem is read from the rows (`cognition_wake_outcome`, `cognition_session`) when someone notices.
 
 `UnavailableOutcomes` is written generically over every `*_total` carrying the
 label, so a counter added next month is covered the day it ships — the same
 derive-don't-hand-copy rule AGENTS.md holds for label vocabularies. Its summary
-used to read `{{ $labels.__name__ }}`, which rendered empty (Prometheus drops the
-metric name in `increase` and `sum`; read back with promtool 2026-10-01), so it
-now says which query names the counter. `nora_computer_calls_total` is the one
+names the counter through the query, not `{{ $labels.__name__ }}`, which renders
+empty because Prometheus drops the metric name in `increase` and `sum`. `nora_computer_calls_total` is the one
 series left to its own thresholded rule.
 
 **The computer is a labelled gauge on purpose (DEC-261).** `nora_computer_up` is
@@ -1009,7 +808,7 @@ absence-free rule is that a dead Nora exports nothing either, and `TargetDown` i
 the rule for that. The two computer counters are created at zero at start
 (`nora.app.computer_metrics.ComputerMetrics.prime`), because `increase()` over a
 series whose first sample is already 1 reads 0 and a rare failure after one of
-nora's 2 to 24 daily restarts (the 2026-10-02 audit: 47 starts in 4.5 days) would be invisible to the rule written for it.
+nora's frequent restarts would be invisible to the rule written for it.
 Read back: `ssh nora-host 'curl -s localhost:9100/metrics | grep ^nora_computer_'` shows
 `nora_computer_up` (1 when healthy) and the zero-valued counters; with the computer
 off it shows neither.
@@ -1045,60 +844,20 @@ trace id — so `otel_span_processor()` attaches the SDK's `SentrySpanProcessor`
 to the SAME `TracerProvider` at every entry point, and the event then carries
 the span's own trace/span id. Proven in-memory in
 `tests/unit/test_sentry_otel_correlation.py`; tracing stays with
-`nora.obs.tracing` and lands in Langfuse today, SigNoz at cutover.
+`nora.obs.tracing` and lands in the OTLP backend.
 
 ## Known gaps
 
 Recorded here so they are findings rather than surprises.
 
-- **Vision spans now carry usage** — resolved per the bullet above (was:
-  "exports as a generation costing zero tokens").
 - **WARNING-versus-ERROR is still per-author**, as is which fields an event
   must carry. The transport and the field set are conventioned now; the
   editorial judgement is not.
-- **A vision read now exports real usage** through an injected
-  `VisionSpanRecorder` (`nora/agent/telemetry.py` in deployment)
-  — the layer-boundary problem resolved by a constructor seam, not an import.
-  Verified in the local acceptance record above: the fake-provider call's span
-  carries `gen_ai.usage.{input,output,total}_tokens` and provider/model
-  attributes. What remains unsettled is video: a comprehension is still one
-  span over sequential chunk calls (next bullet).
 - **A video comprehension is one span covering several sequential model calls.**
   The per-chunk calls are not individually visible; the caveat about what the
   read did not see rides in `provenance` instead.
-- **Debug spans from probes share the production Langfuse project.**
-  `probe2`, `in-container-probe`, `nora-plain-span`, `fanout-test-span-2` and
-  others are still in it (counted 2026-09-09).
-- **The debrief/standing fold lost a redaction guarantee they used to have,
-  moving onto strands.telemetry (2026-09-19).** Before this, the hand-rolled
-  wrapper around those calls ran `nora.agent.security.trace_safe` on the
-  prompt/completion before putting either on a span — a whole-text identifier/
-  coordinate screen, independent of `docs/operations/trace-redaction.md`'s native-lever question. Now
-  that the call runs through a real Strands `Agent`, its content reaches the
-  collector however Strands' own event recording writes it, with no seam left
-  to substitute pre-screened text — so this content is exactly as unredacted
-  as the tag turn's own Agent-backed content already was (consistent with the
-  existing precedent, not a new exposure class, but a real guarantee this
-  specific call site used to have and no longer does). `docs/operations/trace-redaction.md`'s native
-  lever is the only mechanism left that could restore it, for every
-  Agent-backed call at once, and it is off by default.
-- **The relevance gate's prompt (every room's transcript, including rooms
-  Nora does not serve) now reaches the collector too — an OPERATOR DECISION,
-  not a side effect discovered after the fact.** Moving the gate's raw call
-  onto `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span`
-  (2026-09-19) means Strands' `Tracer` records `gen_ai.system.message`/
-  `.user.message` span events unconditionally — the same mechanism that
-  carries real content for every Agent-backed call, which this raw call
-  never went through before. Before this change, the gate's span carried
-  only its own safe verdict JSON; the comment in `nora/ingest/
-  relevance_gate.py` that said the prompt was never put on the wire was true
-  until this date. `docs/engineering/evaluation-measurement.md`  «Sampling and stability» had
-  already named this exact fork — "either unscreened model text goes on the
-  collector wire, or a second gate-specific mapper is written… 40 of 150
-  [eval] cases wait on it" — one day before the session that resolved it.
-  The operator was asked directly and chose to accept it, specifically to
-  unblock that eval-suite gap; this was not verified by re-running the eval
-  mapper against a live case and should be confirmed by whoever picks that
-  up next. `docs/operations/trace-redaction.md`'s native redaction lever governs this content too
-  (`Tracer._redact` runs on both the Agent path and this raw-span path), so
-  turning it on would cover both at once.
+- **Debrief and standing-fold content is not pre-screened.** Those calls run
+  through a Strands `Agent`, so their content reaches the collector however
+  Strands' own event recording writes it, with no seam to substitute
+  pre-screened text: it is as unredacted as the tag turn's Agent-backed content
+  ([trace content redaction](#trace-content-redaction)).

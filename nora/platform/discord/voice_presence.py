@@ -1,28 +1,13 @@
-"""`DiscordVoicePresence` — the `VoicePresenceSource` port's real
-implementation. Answers "who is in a voice channel
-right now" from the LIVE client's guild cache — the same `member.voice`
-read `DiscordMusicToolBridge` makes before joining, pointed at every guild
-the client can see instead of one conversation's guild, because the
-`online_now` question is room-scoped, not channel-scoped.
-
-Zero new intents: `voice_states` is already in `Intents.default()`
-(`adapter.py`), which is what keeps `member.voice` populated. Voice
-membership answers ONLY the narrow "who is in which voice channel"
-question — it does not stand in for "Discord online"; per-person status +
-rich presence is `discord_presence.py`'s read, behind the `presences` intent.
-
-NEVER raises — matches `TrackSource`/`WeatherProvider`'s discipline
-(`nora/domain/ports.py`): no live client, a guild-cache miss, or anything
-discord.py throws mid-scan is `None` — the WHOLE READ unavailable (R-5) —
-and a member simply not in a voice channel is an ABSENT KEY, their
-`nothing_found`. The two never share a shape.
-"""
+"""Read every visible guild because activity is room-scoped. Default voice_states supplies
+membership, which cannot establish online status. Return None on any read error and omit keys for
+members outside voice channels."""
 
 from __future__ import annotations
 
 import logging
 
 from nora.domain.ports import VoiceChannelRef
+from nora.platform.bridge.cache import find_members
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.channels import is_voice_channel
 
@@ -45,31 +30,24 @@ class DiscordVoicePresence:
             return {}
         try:
             return self._scan(member_ids=member_ids)
-        except Exception:  # the never-raises backstop (R-5)
+        except Exception:
             log.exception("voice presence scan failed")
             return None
 
     def _scan(self, *, member_ids: frozenset[str]) -> dict[str, VoiceChannelRef] | None:
         client = self._adapter.current_client()
-        if client is None:
+        members = find_members(
+            client, member_ids,
+            accepts=lambda member: (
+                member.voice is not None and is_voice_channel(member.voice.channel)
+            ),
+        )
+        if members is None:
             return None
-        wanted = set(member_ids)
         out: dict[str, VoiceChannelRef] = {}
-        for guild in client.guilds:
-            for member_id in sorted(wanted):
-                try:
-                    member = guild.get_member(int(member_id))
-                except ValueError:
-                    continue  # not a Discord snowflake at all
-                if member is None or member.voice is None:
-                    continue
-                channel = member.voice.channel
-                # Voice channels only — a stage channel is not "in voice"
-                # for this tool's purposes.
-                if is_voice_channel(channel):
-                    out[member_id] = VoiceChannelRef(
-                        channel_id=str(channel.id),
-                        channel_name=channel.name,
-                    )
-                    wanted.discard(member_id)
+        for member_id, member in members.items():
+            channel = member.voice.channel
+            out[member_id] = VoiceChannelRef(
+                channel_id=str(channel.id), channel_name=channel.name,
+            )
         return out

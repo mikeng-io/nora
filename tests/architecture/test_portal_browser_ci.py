@@ -37,7 +37,10 @@ def test_the_portal_browser_job_runs_the_named_module_on_pr_heads():
     )
     assert "if" not in journey  # every event runs the named module
     install = next(s for s in steps if "playwright install" in (s.get("run") or ""))
+    baseline = next(s for s in steps if s.get("name") == "Configure baseline apt indexes")
     images = next(s for s in steps if "docker pull" in (s.get("run") or ""))
+    assert baseline["run"].strip() == "bash scripts/ci-apt-baseline.sh"
+    assert names.index(baseline["name"]) < names.index(install["name"])
     assert names.index(install["name"]) < names.index(journey["name"])
     assert names.index(images["name"]) < names.index(journey["name"])
     assert "$(cat deploy/postgres/image)" in images["run"]

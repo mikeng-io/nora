@@ -47,7 +47,7 @@ def _consumer(world: World, *, mode: str = "dry_run", turns=None,
               inbox: SummonsInbox | None = None) -> SummonsConsumer:
     occasion = world.occasion(
         mode=mode, turns=turns if turns is not None else [ScriptedTurn(
-            tool_calls=[("send_reply", {"text": REPLY})],
+            tool_calls=[("message_send", {"text": REPLY})],
         )] * 4,
     )
     return SummonsConsumer(

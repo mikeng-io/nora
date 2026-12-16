@@ -1,22 +1,6 @@
-"""Watch a directory of instruction files and keep serving the last good scan.
-
-The reload state machine shared by `nora.doctrine.loader` and the Dreamer's
-instruction store. It knows nothing about doctrine: the metric name and the log
-subject are the caller's to name.
-
-**The property it exists for is the failure path, not the happy one.** A live
-edit that breaks a file must not take the running system's instructions away:
-the previous good scan keeps being served, a counter goes up, and the operator
-sees one `..._reload_failed` line. But the *first* scan has no previous good
-value, so a broken corpus at startup RAISES — a process that starts with no
-instructions and says nothing about it is the `unavailable`-reported-as-
-`nothing_found` failure, one layer down. That asymmetry is the whole design.
-
-`mtime` vs `startup` is the caller's `reload` string, matching
-`[doctrine] reload` — `startup` freezes the corpus after the first successful
-scan and is what tests and one-shot tools want; `mtime` re-fingerprints on every
-read.
-"""
+"""Share last-good instruction reloads. Fail startup without a valid scan. Later failures preserve
+service and emit a corpus-specific counter and log. Startup mode freezes the first success while
+mtime mode fingerprints each read."""
 
 from __future__ import annotations
 
@@ -36,41 +20,20 @@ T = TypeVar("T")
 
 @dataclass(frozen=True, slots=True)
 class Loaded:
-    """What one successful scan loaded: the text of every file it matched,
-    keyed by path relative to the watched directory, and when (wall clock,
-    epoch seconds). Read by `nora.app.revisions` to record each load, so
-    "which instructions were in force at T" is answerable.
-
-    Read from disk BESIDE the scan, not by it: `scan` is the caller's and
-    returns parsed sections, not bytes. An edit landing between the two
-    moves the fingerprint, so the next read rescans and records again.
-    """
+    """Record load time in epoch seconds and relative paths for historical readback. Capture raw
+    files alongside parsed results. A concurrent edit changes the fingerprint and triggers
+    another scan."""
 
     generation: int
     loaded_at: float
-    #: `None` when a file could not be read beside a scan that succeeded (a
-    #: pull landing mid-read): the scan is still served, nothing is counted
-    #: as a reload failure, and the next read rescans so the load that IS
-    #: recorded has its files.
+    # None means a concurrent read failed after successful parsing. Serve the scan without counting
+    # a reload failure and retry for a complete recording.
     files: tuple[tuple[str, str], ...] | None
 
 
 class DirectoryWatcher(Generic[T]):
-    """One directory, one scan function, one last-good value.
-
-    `scan` is the caller's whole parse-and-validate pass, returning whatever the
-    caller wants to cache — a tuple of doctrine sections, a mapping of Dreamer
-    objectives. It is a plain `__init__` collaborator, not a subclass hook: the
-    watcher never inspects the value it holds, which is what lets two callers
-    with unrelated record types share one reload machine.
-
-    `failure_counter` is the caller's own Prometheus counter name, so each corpus
-    counts its failures separately (the doctrine uses
-    `nora_doctrine_reload_failures_total`). `subject` names the corpus in the log
-    line for the same reason. Both are required — a shared
-    machine that defaulted them would attribute one corpus's failures to
-    another.
-    """
+    """Cache the caller's validated value without interpreting its type so unrelated corpora share
+    reload logic. Require distinct counter and log names to attribute failures correctly."""
 
     def __init__(
         self,
@@ -103,30 +66,13 @@ class DirectoryWatcher(Generic[T]):
 
     @property
     def generation(self) -> int:
-        """Increments on every SUCCESSFUL scan, and never on a failed one.
-
-        A caller holding derived state (the doctrine's per-audience assembled
-        cache) invalidates it by watching this rather than by being called back:
-        the value changed iff the generation moved, and a failed reload — which
-        deliberately leaves the last good value in place — must not invalidate
-        anything.
-        """
+        """Advance only on success so a failed reload preserves both the last good value and its
+        derived caches."""
         return self._generation
 
     def fingerprint(self) -> tuple[tuple[str, int, int], ...]:
-        """Path, mtime and size of every matching file, sorted.
-
-        Size is in there beside mtime because an edit written back at the file's
-        original timestamp — a restored backup, `rsync --times`, an editor that
-        preserves timestamps — moves no clock at all, and the resulting failure
-        is the worst kind: the operator sees their edit on disk while the running
-        system serves the old text with nothing logged.
-
-        The full path rather than `p.name`, because `glob` may be nested: the
-        Dreamer's tree is `doctrine/*.md` plus `objectives/*.md`, where two
-        files can share a basename. For a flat directory the two are the same
-        string modulo the prefix.
-        """
+        """Sort by full path because nested files can share a basename. Include size to catch
+        changes that preserve modification time."""
         return tuple(sorted((str(p), p.stat().st_mtime_ns, p.stat().st_size)
                             for p in self._dir.glob(self._glob)))
 
@@ -158,21 +104,16 @@ class DirectoryWatcher(Generic[T]):
         try:
             value = self._scan()
         except self._error as exc:
-            # Only the caller's OWN error is tolerated. A `scan` that fails some
-            # other way (a bug, a disk error) is not a bad instruction file, and
-            # swallowing it into the last-good path would report a broken system
-            # as a stale one — the wrong of the two, and unrecoverable because
-            # nothing counts it.
+            # Only tolerate the caller's parse errors. Falling back on disk errors or bugs would
+            # conceal a broken system as stale instructions.
             self._on_failure(exc)
             return
         files: tuple[tuple[str, str], ...] | None
         try:
             files = texts_under(self._dir, self._glob)
         except (OSError, UnicodeDecodeError):
-            # The scan succeeded on these files a moment ago, so this is the
-            # disk moving under us (a pull mid-read), not a bad file: serve the
-            # good scan, count nothing, and leave the fingerprint unset so the
-            # next read rescans and reads the files again.
+            # A concurrent edit can interrupt recording after a good scan. Serve it without counting
+            # a failure and leave the fingerprint unset to retry.
             files = None
         self._value = value
         self._loaded = True

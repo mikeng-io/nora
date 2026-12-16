@@ -8,9 +8,9 @@ from psycopg import sql
 
 from nora.domain.media import MediaBlob
 from nora.domain.models import NormalizedMessage
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from tests.conftest import _pg_database
+from tests.fixtures.legacy_projection import ProjectingRecordStore
 from tests.infra.pg_baseline import PgBaseline
 
 
@@ -43,6 +43,25 @@ def record_template_state(pg_admin, pg_template):
         return _row_and_sequence_state(conn)
 
 
+def test_shared_postgres_data_is_in_memory_and_non_durable(_pg_container, pg_admin):
+    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db)) as conn:
+        settings = conn.execute(
+            "SELECT current_setting('fsync'), current_setting('synchronous_commit'), "
+            "current_setting('full_page_writes'), current_setting('max_wal_size'), "
+            "current_setting('data_directory')"
+        ).fetchone()
+    assert settings is not None
+    fsync, synchronous_commit, full_page_writes, max_wal_size, data_directory = settings
+    filesystem = _pg_container.get_wrapped_container().exec_run(
+        ["stat", "-f", "-c", "%T", data_directory]
+    )
+    assert filesystem.exit_code == 0, filesystem.output
+    observed = (
+        fsync, synchronous_commit, full_page_writes, max_wal_size, filesystem.output.strip(),
+    )
+    assert observed == ("off", "off", "off", "128MB", b"tmpfs")
+
+
 @pytest.mark.parametrize("attempt", [0, 1])
 async def test_record_reuse_resets_committed_state(
     record_pg_url, pg_module_url, pg_admin, record_template_state, attempt,
@@ -60,7 +79,7 @@ async def test_record_reuse_resets_committed_state(
         "generated record", {},
         media_blobs=(MediaBlob(sha256='a' * 64, media_type='image/png', size=1, filename=None),),
     )
-    store = SqlRecordStore(create_sql_engine(record_pg_url))
+    store = ProjectingRecordStore(create_sql_engine(record_pg_url))
     try:
         assert await store.append(message=message, person_id="generated-person") == 1
         await store.append_edit(message_id=1, message=message)

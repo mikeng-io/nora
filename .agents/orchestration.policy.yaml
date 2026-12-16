@@ -26,12 +26,12 @@ review_tiers:
     capabilities:
       - Read the diff for scope and reconcile the gate and read-back with acceptance.
     required_evidence:
-      - Orchestrator records the applicable review row, appropriate validation and read-back.
+      - Orchestrator records appropriate validation and read-back against acceptance.
   - id: light
     capabilities:
       - Independently check a bounded change and its named acceptance paths.
     required_evidence:
-      - Fresh independent reviewer reports reachable findings against the exact head.
+      - An independent reviewer reports reachable findings against the exact head.
   - id: full
     capabilities:
       - Independently trace affected callers, failure paths and cross-cutting boundaries.

@@ -1,38 +1,6 @@
-"""The computer session sweeper.
-
-One pass (`ComputerSessionSweeper.sweep_once`) over every open session; the
-loop around it is `nora.app.runtime.computer_sweep_loop`, `prune_loop`'s
-shape, started by composition only while `[computer] enabled`.
-
-The rules, per open session, read against the live machine (the `state`
-endpoint) and the session's own `last_activity_at` (every computer call in
-the room moves it):
-
-- **idle**: no computer call for `idle_expiry_hours` and no tmux job in the
-  room running (a pane runs a job when its command is not a shell OR its
-  shell has any child, computerd's `pane_running`).
-- **running past the limit**: a tmux job still runs, but no call for
-  `max_running_days`. Expired, the job FLAGGED in the audit row and a
-  counter, and never killed.
-- **jobs ended**: the session was seen holding tmux sessions, none is
-  left, and there has been no call for `idle_after_minutes`.
-
-Otherwise it stays open. Fail-closed on what it cannot see: a room whose
-state cannot be read, or whose tmux cannot be listed, is skipped this pass,
-never read as «nothing running».
-
-Each expiry is a compare-and-set on `last_activity_at` under the session's
-lease, taken with `try_acquire` (the sweeper is a background actor): a call
-in flight holds the lease and the sweeper defers; a call that lands between
-the read and the write moves `last_activity_at` and the set fails. Each one
-writes ONE `computer_events` row, actor `sweeper`.
-
-**It never destroys anything.** An expiry is a database state change and one
-audit row, nothing else: no tmux session is killed (a shell with a child
-running reads as idle to a naive check, so killing is never safe), no file is
-deleted (the runtime it holds offers neither), no session row is deleted (expiry is a status), no
-audit row is changed (the table refuses it). It runs no command at all.
-"""
+"""Skip sessions whose machine or tmux state is unreadable because work may still be running. Check
+activity again under the lease so a new call prevents expiry. Flag overlong jobs without killing
+them. An expiry is a status change and one audit row; nothing is killed, deleted or run."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 ---
 name: nora-deploy
-description: Follows automatic Nora deployment and verifies it when required; handles explicit manual deployment, host config changes and failure recovery. Selects the installed checkout or Komodo deployment mode, serializes deployment, validates config and reads back owned services. Load for deploy, ship, rebuild, recreate, restart or live config edits. Not for trace/metric/row evidence (nora-readback).
+description: Follows automatic Nora deployment and verifies it when required; handles explicit manual deployment, host config changes and failure recovery. Confirms Komodo owns the installation, serializes deployment, validates config and reads back owned services. Load for deploy, ship, rebuild, recreate, restart or live config edits. Not for trace/metric/row evidence (nora-readback).
 ---
 
 # nora-deploy
@@ -10,88 +10,66 @@ a merge or application image rollout does not apply them. Preserve the database
 volume, obtain operator coordination, and read back Docker `HostConfig.Init` plus
 an uninterrupted backend before claiming the ownership repair is live.
 
+Check [deployment authority](../../../docs/engineering/orchestration.md#escalation) before acting.
 Ordinary merged code, doctrine, Dreamer and runtime skills ship through the
 release/image/Komodo pipeline. Do not add a manual deploy to the landing flow.
 Use deployment read-back when acceptance requires live evidence. Manual dispatch,
 rebuild or recreation is reserved for an explicit operator request, host config
 changes or failure recovery; the procedures below do not expand task scope.
 
-Examples: SSH alias `nora-host`, checkout `~/workspace/nora`; substitute installed paths.
+Examples: SSH alias `nora-host`, runtime root `~/workspace/nora`; substitute installed paths.
 Background: `AGENTS.md`, `docs/engineering/conventions-rationale.md`, `docs/operations/runbook.md` (§3/3b).
 
 - Run multi-line work as `ssh nora-host bash -s <<'EOF' ... EOF`, never a long
-  `ssh nora-host '...'` (Host notes).
+  `ssh nora-host '...'` ([host notes](reference.md)).
 - Capture every rc before reading its log: `cmd > log 2>&1; RC=$?`. Never pipe
   a step whose success matters.
 - Report each item as VERIFIED (with the reading), UNVERIFIED (why) or FAILED.
 
-## 0. Select the installed deployment mode
+## 0. Confirm Komodo owns deployment
 
 Inspect production `/etc/komodo/nora-deploy/{release-deploy,release-attempt}.json`
 on the host (through existing Periphery if needed); never use rehearsal state.
-Unreadable state or unavailable Periphery is UNVERIFIED, not checkout mode.
+Unreadable state, unavailable Periphery or both files absent is UNVERIFIED: stop
+and report it, since Komodo is the only deployment path.
 An outstanding attempt requires native failure recovery, even without a success receipt.
 
 **Receipt exists: Komodo owns deployment.** Use the existing production Stack and
-runtime root, following [the procedure](../../../deploy/komodo/README.md). Checkout steps do not apply:
+runtime root, following [the procedure](../../../deploy/komodo/README.md):
 
 - Code, doctrine, Dreamer and runtime skills ship through a complete release or
   manually selected master bundle and native Stack deployment. A master pull alone
   changes none of those image-owned files; never rebuild local tags or restore source mounts.
-- Config/identity/policy edits retain backups, candidate validation and in-place
-  copying. Hold the shared lock for file edits, then **release it before calling
-  the native Stack**: its wrapper acquires the same lock and validates again.
-  Write the scoped file reload request below, then use manual `DeployStack` even
-  when Git files have not changed.
+- Config/identity/policy edits follow step 3: hot-reloaded edits need no Stack
+  call; restart-only and loaded-once edits use the scoped reload request and manual
+  `DeployStack` even when Git files have not changed. Hold the shared lock for file
+  edits, then **release it before calling the native Stack**: its wrapper acquires
+  the same lock and validates again.
 - Rollback reverts the selecting commit on `deployments`, then uses the native
   Stack. This does not roll back database schema or host config (step 4).
 
-**Both files confirmed absent: checkout mode.** Start with
-[change selection](reference.md#checkout-mode-change-selection). Recheck mode after
-acquiring the checkout lock, before mutating files or services.
+## 1. What deploys
 
-In checkout mode only, ensure the external memory network exists under that lock:
+Deployment starts at a complete bundle that Stack `nora-releases` reads from the
+`deployments` branch: a published stable Release or an owner-dispatched master
+snapshot. A master push builds and deploys nothing directly: it prepares release
+metadata, and only the published Release triggers `release-images.yml`, which
+commits `compose.json` and `release.json` after every image finishes. Release
+policy, breaking-change notes and standing authority belong to `nora-release`;
+bundle publication to [the Komodo flow](../../../deploy/komodo/README.md#ownership-and-flow).
 
-```bash
-docker network inspect honcho_memory >/dev/null 2>&1 || docker network create --internal honcho_memory
-```
-
-Then follow the legacy reference's `up -d --force-recreate` procedure. This
-bootstrap prerequisite does not authorize checkout deployment in Komodo mode.
-
-## 1. Release and deployment
-
-Production uses Stack `nora-releases`. Every releasable master push prepares
-patch metadata and merges it only after required checks, then release-please
-publishes the stable Release; minor and major are owner dispatches
-(`nora-release`). A breaking range ships too: its host change is in the notes,
-and the deploy refuses a host missing a required setting. Standing authority
-includes this existing release/deployment path; no daily evaluator is involved.
-The tag and GitHub Release trigger `release-images.yml`; all images must finish
-before it commits `compose.json` and `release.json` to `deployments`.
-
-For a master fix before a formal release, the owner may instead dispatch
-`gh workflow run release-images.yml --ref master -f target=master`, optionally
-adding `-f candidate=<full-master-sha>`. This resolves current master once,
-requires successful trusted CI on that SHA, stamps its actual `git describe`
-version and publishes the complete SHA-labelled image cohort without a tag or
-version bump. Master pushes do not build or deploy. Daily release automation
-has no admission to this entry. Releases and snapshots share publication ordering.
-
-Keep `MASTER_DEPLOY_ENABLED` absent/false until the operator updates and verifies
-the reviewed **installed** wrapper outside the fetched clone: the old wrapper
-refuses snapshot stamps. Follow the [one-time prerequisite](../../../deploy/komodo/README.md#manual-deploy-master);
-merging the source does not install it. Preserve formal releases' existing
-`RELEASE_IMAGES_ENABLED` control. Publication/readback of desired state is not
-proof of deployment; an identical-source rerun is refused without claiming success.
+The owner's snapshot entry follows [Manual Deploy master](../../../deploy/komodo/README.md#manual-deploy-master).
+Keep `MASTER_DEPLOY_ENABLED` absent/false until the operator verifies the reviewed
+**installed** wrapper outside the fetched clone: the old wrapper refuses snapshot
+stamps, and merging the source does not install it. Preserve `RELEASE_IMAGES_ENABLED`.
+Publication is not deployment; an identical-source rerun is refused without claiming success.
 
 The enabled `nora-release-poll` Procedure calls `DeployStackIfChanged` every ten
 minutes. Let it apply ordinary releases. Use native `DeployStack` manually only
 for an explicit operator request, host config changes or failure recovery.
 The installed wrapper holds the shared deploy lock, validates config, reconciles
 changed services through native Compose and verifies the whole owned cohort, then
-writes `release-deploy.json`. A complete bundle can reuse proven unchanged adapter
-artifacts with their original provenance; Nora always rebuilds for its baked stamp.
+writes `release-deploy.json`.
 
 ## 2. Read back the selected release
 
@@ -102,36 +80,49 @@ a successful workflow or an old receipt alone does not prove deployment.
 Follow [the installed procedure](../../../deploy/komodo/README.md#failure-and-recovery).
 Then prove the requested behaviour through `nora-readback` when applicable.
 
-## 3. Config-only change
+## 3. Config change
 
 `~/workspace/nora` remains the live runtime root for `config.toml`, `policy.toml`,
-`identity.toml`, `.env`, `data/` and `state/`, plus infrastructure and the computer
-unit. **Do not delete or reset it.** Doctrine and Dreamer are image-owned in
+`identity.toml`, `secret.toml`, `.env`, `data/` and `state/`, plus infrastructure and the
+computer unit. **Do not delete or reset it.** Doctrine and Dreamer are image-owned in
 Komodo mode; a host `git pull` does not update them.
 
-Hold `flock -o -E 75 -w 900 /tmp/nora-deploy.lock` while editing files. Back up
-first, edit a candidate copy, validate it through the running container, then
-copy it into place in situ (preserving the mount inode).
-While still locked, write mode-0600 `/etc/komodo/nora-deploy/config-reload.json`
-with `{"files":["config.toml"]}` (or `identity.toml` / `policy.toml`, combined when
-needed). It contains names only; no values or private hashes. See the
-[scoped reload procedure](../../../deploy/komodo/README.md#loaded-once-host-file-reload).
-Secrets use private `secret.toml` with explicit environment overrides; never print them. Release the lock before manual native
-`DeployStack`: the wrapper reacquires it, validates again and force-recreates only
-owned readers of the requested files. Without the request unchanged containers
-retain their IDs and loaded-once state. The request clears only after verified success.
-Ordinary identity and policy edits need no request: a valid file hot-reloads
-in-process within three seconds — read each consumer's `nora_config_reloads_total`
-`applied` outcome and `/health` config staleness. A `refused` outcome retains the
-last good file; restore/fix the copy. `restart_required` refuses the whole file:
-write the scoped reload request and use native Stack recreation for policy
-`[units]` or identity `[workspaces]` binding edits.
-See [the publication contract and restart-only boundary](../../../docs/design/people/authority.md).
-On failure restore the backup under the lock, then use native Stack recovery
-and repeat receipt, image, health and process-config readback.
+**Select the authority first.** `[identity] backend` decides who owns bindings and
+access. In `file` mode, `identity.toml` and `policy.toml` grants are file edits. In
+`managed` mode, person/account bindings and scoped access belong to the managed
+services and a file edit does not change them
+([configuration](../../../docs/operations/configuration.md#managed-identity-and-access)).
+Changing the backend is a restart boundary.
 
-The service/file table is in [reference.md's change-selection section](reference.md#checkout-mode-change-selection),
-not step 0. Its checkout build/pull commands are legacy only.
+**Edit under the lock.** Hold `flock -o -E 75 -w 900 /tmp/nora-deploy.lock`. Back up
+first, edit a candidate copy, validate it through the running container, then copy
+it into place in situ (preserving the mount inode). On failure restore the backup
+under the lock. Never `sed -i` the live file: it writes a new inode that a running
+container never sees. Never bind-mount from `~/workspace/nora` to validate: Docker
+creates a missing source as root.
+
+**Then branch once on what the edit touches** ([live policy change](../../../docs/design/identity/access.md#live-policy-change)):
+
+| edit | applies by | after the copy |
+|---|---|---|
+| `identity.toml` / `policy.toml`: rooms, admission, people, accounts, names, labels, tools, trust flags | in-process hot reload within three seconds | release the lock; read each consumer's `nora_config_reloads_total` `applied` outcome and `/health` config staleness (`stale` false with a non-null `disk_mtime`; a null `disk_mtime` proves nothing). `refused` keeps the last good file: fix or restore the copy |
+| workspace structure, a unit's workspace, which unit is primary (outcome `restart_required`, which refuses the whole file) | restart only | scoped reload request |
+| `config.toml`, `secret.toml`, `.env` | loaded once | scoped reload request |
+
+**Scoped reload request.** While still locked, write mode-0600
+`/etc/komodo/nora-deploy/config-reload.json` naming the files, e.g.
+`{"files":["config.toml"]}`: names only, no values or private hashes. Release the
+lock, then run manual native `DeployStack`: the wrapper reacquires it, validates
+again and force-recreates only owned readers of the named files
+([procedure](../../../deploy/komodo/README.md#loaded-once-host-file-reload)). Without
+the request unchanged containers retain their IDs and loaded-once state. The
+request clears only after verified success. Then repeat receipt, image, health and
+process-config readback; on failure use native Stack recovery.
+
+Secret delivery, the installed helper and credential recreation follow
+[configuration](../../../docs/operations/configuration.md#host-migration-and-installed-files);
+`.env`-only examples are legacy compatibility. Never print values or copy rotating
+OAuth state into the bootstrap source.
 
 ## 4. Rollback
 
@@ -143,11 +134,5 @@ version order. Preserve failure evidence and follow native recovery for a retry.
 A revert does **not** roll back database schema: migrations upgrade to head on
 startup. It also does not roll back host config. Check schema/config compatibility
 before selecting an older bundle; otherwise roll forward or use a coordinated,
-tested database restore. Never use legacy local retag/recreate commands here.
-
-## Credential-source amendment
-
-Use [the configuration migration procedure](../../../docs/operations/configuration.md) for
-secret.toml, installed helper delivery and scoped recreation. Older .env-only
-examples above remain legacy compatibility instructions. Do not print values or
-copy rotating OAuth state into the bootstrap source.
+tested database restore. Never use local retag/recreate commands. A revert PR that
+rolls forward keeps its migration file: the database is already at that revision.

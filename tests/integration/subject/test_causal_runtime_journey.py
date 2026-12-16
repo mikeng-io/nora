@@ -15,19 +15,19 @@ from opentelemetry import trace
 
 from nora.__main__ import App
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema import BRIDGE_ACTION, MESSAGES, STIMULUS
+from nora.infra.sql.schema import BRIDGE_ACTION, MESSAGES
 from nora.platform.bridge.queue import StreamProducer
 from nora.platform.bridge.service import action_http_status, action_response
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import RunEvidence, read_events, validate_events
 from nora.subject.journey import envelope, settled_event
-from nora.subject.journey_world import action_service, memory_service
+from nora.subject.journey_world import action_service
 from nora.subject.obtain import SubjectSpec, build_config, default_policy, obtain
 from nora.subject.sandbox import eval_host_lock
 from nora.testing.causal_protocol import completion
 from nora.testing.signal_daemon import FakeSignalDaemon
 from scripts.memory_graph_spike import measured_run_budget
-from tests.integration.subject.test_recorded_wake_runtime import services
+from tests.integration.subject.protocol_services import services
 
 
 @pytest.fixture
@@ -59,25 +59,18 @@ def reply_service(cfg, requests, errors):
         position = len(requests)
         requests.append(body)
         try:
-            assert position < 2 and body["model"] == cfg.llm.model
+            assert position < 1 and body["model"] == cfg.llm.model
             assert body["stream"] is True
             tools = {tool["function"]["name"]: tool["function"]
                      for tool in body.get("tools", [])}
-            if position == 0:
-                assert "Generated bridge admission input." in json.dumps(body["messages"])
-                arguments = {"text": "Generated protocol acknowledgement."}
-                validate(arguments, tools["send_reply"]["parameters"])
-                result = completion(cfg.llm.model, "", stream=True)["response"]
-                result["chunks"][0]["choices"][0]["delta"] = {"role": "assistant",
-                    "tool_calls": [{"index": 0, "id": "generated-reply", "type": "function",
-                        "function": {"name": "send_reply", "arguments": json.dumps(arguments)}}]}
-                result["chunks"][1]["choices"][0]["finish_reason"] = "tool_calls"
-            else:
-                assert not tools
-                assert "Generated protocol acknowledgement." in json.dumps(body["messages"])
-                result = completion(cfg.llm.model, json.dumps({
-                    "standing": "Generated protocol acknowledgement.", "working_set": []}),
-                    stream=True)["response"]
+            assert "Generated bridge admission input." in json.dumps(body["messages"])
+            arguments = {"text": "Generated protocol acknowledgement."}
+            validate(arguments, tools["message_send"]["parameters"])
+            result = completion(cfg.llm.model, "", stream=True)["response"]
+            result["chunks"][0]["choices"][0]["delta"] = {"role": "assistant",
+                "tool_calls": [{"index": 0, "id": "generated-reply", "type": "function",
+                    "function": {"name": "message_send", "arguments": json.dumps(arguments)}}]}
+            result["chunks"][1]["choices"][0]["finish_reason"] = "tool_calls"
         except (AssertionError, KeyError) as exc:
             errors.append((position, body.get("model"), type(exc).__name__))
             return web.json_response({"error": "unmatched generated model request"}, status=422)
@@ -105,14 +98,13 @@ async def test_real_app_bridge_admission_settles_before_cancellation(
         port = listener.getsockname()[1]
     policy = default_policy(("signal", "g1"), unit="generated-unit") + "home_room = true\n"
     overrides = {"platforms.signal.mode": "bridge", "platforms.signal.enabled": True,
-                 "cognition.enabled": True, "obs.metrics.port": port}
+                 "obs.metrics.port": port}
     spec = SubjectSpec(database_url=clean_pg_url, workdir=tmp_path / "subject",
                        policy=policy, overrides=overrides)
     cfg = build_config(spec)
-    requests, feeds, actions, errors, owners = [], [], [], [], {}
+    requests, actions, errors, owners = [], [], [], {}
     daemon = FakeSignalDaemon(sent_at_ms=int(time.time() * 1000) + 10000)
-    apps = services(cfg, requests)
-    apps["honcho.base_url"] = memory_service(feeds)
+    apps = services(cfg, requests, daemon)
     if tagged:
         model = reply_service(cfg, requests, errors)
         for key in tuple(apps):
@@ -152,19 +144,18 @@ async def test_real_app_bridge_admission_settles_before_cancellation(
             producer = StreamProducer(runtime.redis, reader.stream)
             stream_id, canonical = await producer.enqueue(incoming)
             assert canonical == incoming.event_id and stream_id
-            event, work = await settled_event(engine, canonical, task)
+            event, work = await settled_event(engine, canonical, task, cfg=subject.cfg)
             async with engine.connect() as conn:
                 recorded = (await conn.execute(sa.select(MESSAGES).where(
                     MESSAGES.c.platform_message_id == str(incoming.sent_ms)))).mappings().all()
-                stimuli = (await conn.execute(sa.select(STIMULUS).where(
-                    STIMULUS.c.conversation_id == room))).mappings().all()
             if room == "g1":
-                assert len(recorded) == len(stimuli) == 1
-                assert len(feeds) == (2 if tagged else 1)
+                assert len(recorded) == 1
                 assert recorded[0]["person_id"] == "miles_novak"
                 assert event["state"] == "done"
-                assert {w["kind"] for w in work} >= {"ingest", "stimulus", "memory_feed"}
-                assert feeds[0]["content"] == incoming.message["body"]
+                kinds = {w["kind"] for w in work}
+                assert "ingest" in kinds
+                assert "stimulus" not in kinds
+                assert "memory_feed" not in kinds
                 if tagged:
                     async with engine.connect() as conn:
                         sent = (await conn.execute(sa.select(MESSAGES).where(
@@ -180,7 +171,7 @@ async def test_real_app_bridge_admission_settles_before_cancellation(
                     assert daemon.sent[0]["params"]["message"] == sent[0]["body"]
             else:
                 assert event["state"] == "intentional_skip"
-                assert recorded == stimuli == feeds == []
+                assert recorded == []
             assert not env.denied, [(e["method"], e["path"]) for e in env.denied]
             env.check()
         finally:
@@ -193,7 +184,9 @@ async def test_real_app_bridge_admission_settles_before_cancellation(
                 await engine.dispose()
         assert not subject.deps.background._tasks
         assert not errors
-        assert len(requests) == (2 if tagged else 0)
+        # One model call a tag turn: the reply. The Standing fold runs inside
+        # the cognition session now, not as a second call on admission.
+        assert len(requests) == (1 if tagged else 0)
         evidence, _ = runtime_evidence
         captured = [json.loads(e["attributes"]["nora.model.request.body"])
                     for e in read_events(evidence.path) if e.get("name") == "nora.model.request"]

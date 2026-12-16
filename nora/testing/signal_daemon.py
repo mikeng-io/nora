@@ -1,28 +1,13 @@
-"""A fake signal-cli HTTP daemon for route/capture tests — real wire, real JSON-RPC.
-
-`nora.platform.signal.send.SignalSender`, `SignalReactor` and the bridge
-wrapper's `_rpc`/`capture` paths all speak HTTP to signal-cli's daemon mode:
-`POST /api/v1/rpc` for JSON-RPC methods and `GET /api/v1/events` for the SSE
-capture stream. This double serves both over REAL aiohttp, so a test drives
-the same client code production runs instead of a fake that bypasses it.
-
-Failure knobs model what the real daemon does, not invented shapes:
-
-- `drop_next_rpc` — severs the connection without answering (the deployed
-  "send landed but the answer was lost" window: the client's `ok=False`
-  genuinely cannot say whether the effect applied);
-- `rpc_errors` — a JSON-RPC `error` body for a named method (the daemon
-  answering a bad call, distinct from a transport failure).
-
-Every accepted call is recorded (`sent`, `reactions`, `attachments`) so a
-test asserts on upstream EFFECTS, not on internal bookkeeping.
-"""
+"""Serve signal-cli JSON-RPC and SSE over aiohttp to exercise production clients. A dropped response
+leaves delivery uncertain even on failure. An explicit RPC error rejects the request. Record
+accepted calls to verify upstream effects."""
 
 from __future__ import annotations
 
 import asyncio
 import base64
 import json
+from collections.abc import Callable
 from typing import Any
 
 from aiohttp import web
@@ -49,8 +34,6 @@ class FakeSignalDaemon:
         self._attachment_result_shape = attachment_result_shape
         self._events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
 
-    # ---- test surface ------------------------------------------------------
-
     async def emit(self, event: dict[str, Any]) -> None:
         """Queue one signal-cli receive event onto the SSE stream."""
         await self._events.put(event)
@@ -60,8 +43,6 @@ class FakeSignalDaemon:
         app.router.add_get("/api/v1/events", self.events)
         app.router.add_post("/api/v1/rpc", self.rpc)
         return app
-
-    # ---- the wire -----------------------------------------------------------
 
     async def events(self, request: web.Request) -> web.StreamResponse:
         resp = web.StreamResponse(
@@ -125,3 +106,36 @@ class FakeSignalDaemon:
         return web.json_response({
             "jsonrpc": "2.0", "id": request_id,
             "error": {"code": -32601, "message": f"unknown method {method}"}})
+
+
+_DEFAULT_GROUPS = ({"id": "g1", "members": [{"number": "+852111"}]},)
+
+
+def signal_bridge_reads(
+    groups: Callable[[], list[dict[str, Any]]] = lambda: list(_DEFAULT_GROUPS),
+) -> web.Application:
+    """The Signal bridge's reads (`/v1/self`, `/v1/health`, `POST /v1/reads` op
+    `roster` from signal-cli `listGroups` records), shaped as the bridge answers.
+    The one fake of it, so a route change is made once."""
+    application = web.Application()
+
+    async def read(request: web.Request) -> web.Response:
+        return web.json_response({
+            "/v1/self": {"primary": "generated-self", "aliases": []},
+            "/v1/health": {"ok": True},
+        }[request.path])
+
+    async def reads(request: web.Request) -> web.Response:
+        body = await request.json()
+        if body.get("op") != "roster":
+            return web.json_response({"error": "unknown read"}, status=404)
+        gid = (body.get("params") or {}).get("conversation_id")
+        members = next((g.get("members") or [] for g in groups()
+                        if g.get("id") == gid or g.get("groupId") == gid), None)
+        return web.json_response({"available": members is not None,
+                                  "members": members or [], "observed_ms": 0})
+
+    for path in ("/v1/self", "/v1/health"):
+        application.router.add_get(path, read)
+    application.router.add_post("/v1/reads", reads)
+    return application

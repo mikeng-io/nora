@@ -1,25 +1,7 @@
-"""The managed-backend use cases: registration, scoped authority and
-reconciliation (`docs/design/people/authority.md`,
-`authorization.md`).
-
-Every mutation flows one path: journal the intended effect → revalidate the
-actor at commitment → apply the store effects step by step → read back →
-mark `complete`. A step that cannot apply leaves the journal row
-`incomplete`, and a revocation step that fails raises an `AuthorityBlock`
-on the affected (person, scope) — the stale grant must not keep working
-while a store is down. `reconcile` resumes exactly the steps a crash left,
-which is why each step is idempotent on its own and replay needs no actor:
-the actor was validated at first commitment, and the journaled effect is
-the authority for finishing it.
-
-Actors arrive already constructed — `Operation` itself refuses a kind/
-target/payload mismatch and the actor-kind admission table, so the service
-never re-checks those. What construction CANNOT check is live authority:
-an operator's delegation standing NOW, a holder's binding standing NOW, the
-scope's real containment NOW. That revalidation is this layer's job —
-registration here, authority in `managed_authority`, journal plumbing in
-`managed_ops`.
-"""
+"""Journal intent, revalidate live delegation, binding and containment at commitment, then apply and
+verify before completion. Operation construction checks shape and actor kind only. Failed
+revocation blocks stale grants by person and scope. Idempotent pending steps replay from
+committed intent without a fresh actor."""
 
 
 from __future__ import annotations
@@ -276,8 +258,6 @@ class RegistrationService:
                 person=person, account=account, membership=membership),
         )
 
-    # -- observe / register -------------------------------------------------
-
     async def _observe(self, op: Operation) -> Outcome:
         payload = cast(AccountObservation, op.payload)
         recorded = await self._bindings.operation(op.operation_id)
@@ -410,17 +390,17 @@ class RegistrationService:
                 ),
             )
         if outcome.status is OutcomeStatus.COMPLETE and "kratos" in record.steps:
-            outcome, identity_id = await self._registry.ensure_identity(
+            outcome, kratos_identity_id = await self._registry.ensure_identity(
                 # Ownership is external_id, never a descriptive trait.
                 # Persist the file social default; conflict read-back preserves preferences.
                 external_id=person.person_id,
                 traits={"display_name": person.display_name, "social": True},
             )
-            if outcome.status is OutcomeStatus.COMPLETE and identity_id:
+            if outcome.status is OutcomeStatus.COMPLETE and kratos_identity_id:
                 await self._mark(record, "kratos")
                 outcome = await self._run_binding(
                     record, "correlation", lambda: self._bindings.correlate_kratos(
-                        person_id=person.person_id, kratos_identity_id=identity_id,
+                        person_id=person.person_id, kratos_identity_id=kratos_identity_id,
                     )
                 )
         if outcome.status is not OutcomeStatus.COMPLETE:
@@ -442,8 +422,6 @@ class RegistrationService:
 
     async def _mark(self, record: OperationRecord, step: str) -> None:
         await _step_done(self._bindings, record, step)
-
-    # -- lifecycle ------------------------------------------------------------
 
     async def _suspend(self, op: Operation) -> Outcome:
         return await self._lifecycle(op, PersonLifecycle.SUSPENDED)
@@ -487,8 +465,6 @@ class RegistrationService:
         await _finish(self._bindings, record, OperationJournalState.COMPLETE,
                       "complete")
         return complete()
-
-    # -- unlink -----------------------------------------------------------------
 
     async def _unlink(self, op: Operation) -> Outcome:
         payload = cast(Unlink, op.payload)

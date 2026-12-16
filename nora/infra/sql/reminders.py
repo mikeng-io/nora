@@ -1,40 +1,6 @@
-"""`ReminderStore` over SQLAlchemy Core. Role: the heartbeat's fire queue. No
-scheduling and no policy live here — this module only stores rows and moves
-them between states.
-
-Shaped like `nora.infra.sql.audit`: the engine comes through `__init__`, every
-write is one statement inside `async with self._engine.begin()`, and every read
-is one statement inside `async with self._engine.connect()`.
-
-THREE STATE TRANSITIONS ARE DELIBERATELY NARROWER THAN `mark`
-------------------------------------------------------------
-`mark` moves any row that still exists, whatever state it is in — the heartbeat
-owns a row it has already CLAIMED and must be able to close it out. `claim`,
-`cancel` and `sweep_firing` all add a state predicate to the WHERE clause
-instead:
-
-- `claim` matches `state = 'pending'`, which is what makes taking a row a
-  compare-and-set. `due()` is a query, not a claim, and the tick awaits a turn
-  per group before it reaches the later rows — so a cancel landing in that
-  window must win, and it only can if the predicate is in the statement. It is
-  also the one write that INSERTS: a recurring row's successor is minted in the
-  same transaction (DEC-85), because the claim is the only exactly-once point in
-  a reminder's life and the successor has to inherit that.
-- `cancel` matches `state = 'pending'` so a reminder that already fired cannot
-  be retroactively "cancelled", and matches `conversation_id` because a uuid
-  carries no scope of its own — the STORE enforces the scope, not the tool that
-  was handed the uuid.
-- `sweep_firing` matches `state = 'firing'` only. It is boot recovery for rows
-  whose process died mid-fire, and it resolves them to FAILED rather than back
-  to PENDING: at-most-once is a decision, because nothing links a row to
-  the message it may already have delivered, so re-queueing double-sends
-  anything that crashed after egress.
-
-Both report through `rowcount`, which is why the predicate can live in SQL at
-all — the caller learns whether a row actually changed without a read-back.
-
-`FakeReminderStore` (`nora/testing/reminders.py`) is the second implementation;
-`tests/contract/test_reminder_store_contract.py` is the one suite both pass.
+"""Claim due work and create its recurrence successor atomically because a crash after claiming
+must not break the series. cancel matches the conversation too: a uuid carries no scope of its
+own, so the store enforces it.
 """
 
 from __future__ import annotations
@@ -74,10 +40,8 @@ from nora.domain.reminders import (
 from nora.domain.ticks import due_tick_of_at, tick_of_at
 from nora.infra.sql.schema import REMINDERS
 
-# PostgreSQL SQLSTATE 23505, unique_violation. Matched EXACTLY rather than
-# treating every `IntegrityError` as a duplicate: this table also carries
-# `ck_reminders_state`, and a bad state value arrives as an `IntegrityError`
-# too — reporting that as "duplicate id" would name the wrong defect.
+# Match only unique violations because check failures also raise IntegrityError but do not
+# establish a duplicate.
 _PG_UNIQUE_VIOLATION = "23505"
 
 
@@ -85,15 +49,7 @@ log = logging.getLogger("nora.infra.sql.reminders")
 
 
 def _row_to_series(r: Row[*tuple[Any, ...]]) -> Series | None:
-    """The seven recurrence columns, back as the one optional value object.
-
-    `recurrence = 'none'` is the ONLY thing read to decide: the all-or-nothing
-    CHECK (`ck_reminders_recurrence`) is what makes that safe, so this does not
-    re-derive the invariant from six `IS NULL` tests the database already
-    refuses to violate. `Series`/`RecurrenceRule` then validate what they were
-    handed — an unknown zone or an out-of-range occurrence raises here rather
-    than becoming a reminder nobody can compute a successor for.
-    """
+    """Trust the recurrence discriminator because a constraint keeps all seven fields consistent."""
     if r.recurrence == Recurrence.NONE.value:
         return None
     return Series(
@@ -111,13 +67,7 @@ def _row_to_series(r: Row[*tuple[Any, ...]]) -> Series | None:
 
 
 def _row_to_reminder(r: Row[*tuple[Any, ...]]) -> Reminder:
-    """A row, normalised on the way OUT.
-
-    `timestamptz` already comes back UTC-aware from asyncpg, so
-    `normalise_reminder` changes nothing today — it is here so the port's rule
-    has one enforcement point per direction per store rather than resting on a
-    driver behaviour stated nowhere in this module.
-    """
+    """Normalize on read to enforce UTC independently of driver behavior."""
     return normalise_reminder(
         Reminder(
             id=r.id,
@@ -139,14 +89,7 @@ def _row_to_reminder(r: Row[*tuple[Any, ...]]) -> Reminder:
 
 
 def _insert_values(row: Reminder) -> dict[str, Any]:
-    """One row's INSERT payload — shared by `create` and by `claim`'s successor.
-
-    ONE builder, not two, and that is the point: the successor is written by a
-    different method than the first occurrence, and a column added to one path
-    but not the other would produce a series whose second occurrence quietly
-    lost its recurrence and stopped. `series` is destructured here rather than
-    in each caller for the same reason.
-    """
+    """Share insert fields because omitting recurrence on a successor ends the series."""
     series = row.series
     return {
         "id": row.id,
@@ -188,22 +131,9 @@ class SqlReminderStore:
         self._engine = engine
 
     async def create(self, reminder: Reminder) -> None:
-        """Insert-only, with the primary key's own unique violation translated
-        to `DuplicateReminderError` so the in-memory store can be held to the
-        same observable behaviour.
-
-        A proactive row on a note or a resolved (subject, action, destination)
-        is inserted `ON CONFLICT DO NOTHING`: the statement decides,
-        so two decisions racing for one note cannot both land, and a row that
-        did not land is `DuplicateProactiveNoteError` or
-        `DuplicateProactiveSubjectError`, never a silent no-op.
-
-        The clause is UNTARGETED: Postgres admits one `ON CONFLICT` per INSERT
-        and a row may carry a note AND a subject, so neither partial index can
-        be the sole named arbiter. Skipping on ANY unique conflict is what the
-        bare clause does; the post-checks below name which constraint held the
-        row out — the id first (the more basic fault, and the one the in-memory
-        store names), then the note, then the subject."""
+        """Translate unique violations by key so callers distinguish duplicate ids from occupied
+        proactive bookings.
+        """
         row = normalise_reminder(reminder)
         try:
             async with self._engine.begin() as conn:
@@ -217,12 +147,9 @@ class SqlReminderStore:
         self, reminders: Sequence[Reminder], *, arbitration_key: str | None = None,
         arbitration_rooms: Sequence[tuple[str, str]] = (),
     ) -> None:
-        """`create` for a batch, in ONE transaction: the advisory lock (when
-        `arbitration_key` names a unit) serialises check-and-insert against
-        every other writer keyed the same — across processes, which the
-        per-destination unique index cannot cover — and any raised duplicate
-        or `ConflictingProactiveActError` aborts the transaction, so no
-        partial batch can persist."""
+        """Lock the unit before checking and inserting because destination indexes cannot
+        prevent cross-room races. Roll back every destination on conflict.
+        """
         rows = [normalise_reminder(r) for r in reminders]
         if not rows:
             return
@@ -249,10 +176,7 @@ class SqlReminderStore:
         self, conn: Any, rows: Sequence[Reminder],
         dests: set[tuple[str, str]], rooms: set[tuple[str, str]],
     ) -> None:
-        """The cross-room arbiter, run INSIDE the locked transaction: for
-        every subject the batch carries, an open row at a unit room the batch
-        does not cover is a conflict — whatever `check_remind` ruled a moment
-        ago, THIS read is what races a second process against."""
+        """Check conflicting rooms under lock because preflight can race another writer."""
         subjects = {
             s for r in rows if (s := proactive_subject(r)) is not None
         }
@@ -283,11 +207,7 @@ class SqlReminderStore:
                 )
 
     async def _insert_one(self, conn: Any, row: Reminder) -> None:
-        """One INSERT of `create`'s contract, against an open connection:
-        untargeted `ON CONFLICT DO NOTHING` for a keyed proactive row, then
-        the blocker-naming post-checks in `create`'s order — id, note,
-        subject. Shared by `create` and `create_many` so the batch cannot
-        arbitrate less than the single write."""
+        """Share conflict classification so batch and single writes enforce identical keys."""
         note_id = open_proactive_note(row)
         subject = open_proactive_subject(row)
         stmt = pg_insert(REMINDERS).values(**_insert_values(row))
@@ -295,8 +215,6 @@ class SqlReminderStore:
             stmt = stmt.on_conflict_do_nothing()
         result = await conn.execute(stmt)
         if result.rowcount:
-            from nora.infra.sql.graph_projection import register_arrival
-            await register_arrival(conn,"reminder",row.id)
             return
         if (
             await conn.execute(
@@ -341,28 +259,8 @@ class SqlReminderStore:
         return None if row is None else _row_to_reminder(row)
 
     async def due(self, *, now: datetime, limit: int) -> Sequence[Reminder]:
-        """PENDING rows whose `due_tick` has passed, `due_at` then `id` ascending.
-
-        Eligibility is the tick (`nora.domain.ticks`): a row is due when its
-        `due_tick` — `ceil(due_at)`, CHECK-bound — is at or under the current
-        tick `floor(now)`. A reminder due at :30 of a minute fires at the next
-        minute boundary, never early; one due exactly on the boundary is due
-        in its own tick. `due_at` remains the requested instant the answer
-        orders by (monotone in the tick, so the order is unchanged) and the
-        audit field.
-
-        `limit` is the tick's batch size and is always positive in production,
-        but the guard is not optional: unguarded, `LIMIT -1` raises
-        `InvalidRowCountInLimitClauseError` here while the fake's `[:-1]`
-        returns everything-except-the-last. `check_limit` is the ONE rule both
-        stores call — a guard on one side only is exactly the drift the contract
-        suite exists to catch.
-
-        `id` breaks ties on `due_at`. Without it, equal `due_at` rows come back
-        in whatever heap order the last UPDATE left behind, and a tie across the
-        `limit` boundary makes the batch's membership — not merely its order —
-        unspecified. Postgres compares `uuid` bytewise, which is the same order
-        Python's `UUID.__lt__` produces, so the fake's key matches exactly.
+        """Select by tick because rounding up prevents early firing. Preserve requested time and
+        id for deterministic ordering.
         """
         stmt = (
             sa.select(REMINDERS)
@@ -378,23 +276,7 @@ class SqlReminderStore:
         return self._decode_due(rows)
 
     def _decode_due(self, rows: Sequence[Any]) -> list[Reminder]:
-        """Rows → `Reminder`s, SKIPPING any single row that cannot be decoded.
-
-        Per-row rather than a comprehension.
-        `_row_to_reminder` raises on a `recurrence_tz` this host's tzdb cannot
-        resolve — the column is free `Text` and no CHECK constraint can validate
-        an IANA name — and that raise escapes `due()` into `HeartbeatLoop.tick`
-        ABOVE its per-group `try`, whose docstring promises that one bad reminder
-        must not strand the others. One unreadable row therefore stopped EVERY
-        reminder firing, in every conversation, on every tick, until repaired by
-        hand — visible only as `nora_errors_total{stage="heartbeat"}`.
-
-        Reachability is conditional today (the tools validate the zone at write
-        time, so it needs an out-of-band edit or a tzdata rename dropping a zone
-        this row was written with), which is exactly the shape of thing that
-        arrives once and is then permanent. Skipping is the fail-closed answer:
-        the bad row never fires, every other row still does, and the operator
-        gets a named log line instead of a dead heartbeat."""
+        """Log and skip undecodable legacy rows independently."""
         out: list[Reminder] = []
         for row in rows:
             try:
@@ -438,10 +320,9 @@ class SqlReminderStore:
     async def in_rooms(
         self, rooms: Sequence[tuple[str, str]], *, limit: int,
     ) -> Sequence[Reminder]:
-        """Every row in the given rooms, EVERY state — the unit's ledger of
-        reminders as it stands now, not the pending work queue `all_pending`
-        serves. A state cut that only saw pending rows could not show a
-        reminder that fired and was delivered inside the window."""
+        """Include all states because a reminder can be scheduled and delivered within the same
+        window.
+        """
         if not rooms:
             return ()
         in_rooms = sa.or_(*(
@@ -487,10 +368,9 @@ class SqlReminderStore:
     async def history(
         self, *, requester_person_id: str, since: datetime, limit: int,
     ) -> Sequence[Reminder]:
-        """One requester's rows since `since`, every state, oldest first —
-        the decision log. Same per-row
-        decode discipline as `due()`: one undecodable row is skipped and
-        named, never a dead read."""
+        """Read every state in creation order. Report and skip malformed records so a single row
+        cannot hide the remaining history.
+        """
         stmt = (
             sa.select(REMINDERS)
             .where(
@@ -533,32 +413,9 @@ class SqlReminderStore:
         return self._decode_due(rows)
 
     async def claim(self, reminder_id: UUID, *, now: datetime) -> bool:
-        """`PENDING -> FIRING`, decided by the statement itself — and, for a
-        recurring row, the successor written in the SAME TRANSACTION.
-
-        The third narrowed transition: `mark` matches on id alone, so taking a
-        row with it would overwrite a cancel that landed while an earlier
-        group's turn was in flight, and the reminder would be spoken anyway.
-        `rowcount` is the answer — the taker learns whether it won without a
-        read-back, which is what makes this a compare-and-set rather than a
-        check the next statement can invalidate.
-
-        THE SELECT DOES NOT DECIDE ANYTHING (DEC-85). It only supplies the
-        series the successor is computed from; the UPDATE's `state = 'pending'`
-        predicate is still the whole decision, and the INSERT is reached only
-        after `rowcount` says this caller won. Two concurrent claims under READ
-        COMMITTED both read the row, then one blocks on the other's row lock and
-        re-evaluates the predicate against the committed version — finds
-        `firing`, matches nothing, inserts nothing. Exactly one successor,
-        without a lock this module has to name.
-
-        ONE TRANSACTION, so the pair is all-or-nothing: a crash between them
-        cannot leave a claimed row with no successor (a series that ends at the
-        first crash) or a successor with no claim (the same reminder twice).
-        `plan_successor` derives the successor's id from `(series_id,
-        occurrence)`, so even a double-mint is a primary-key violation rather
-        than a duplicate reminder — the transaction rolls back, the row stays
-        PENDING, and `nora_errors_total{stage="heartbeat"}` carries the fault.
+        """Only the conditional update decides ownership because a prior read can race
+        cancellation. Insert the successor only after a winning row count, in the same
+        transaction.
         """
         take = (
             sa.update(REMINDERS)
@@ -583,19 +440,14 @@ class SqlReminderStore:
                         **_insert_values(normalise_reminder(successor)),
                     )
                 )
-                from nora.infra.sql.graph_projection import register_arrival
-                await register_arrival(conn,"reminder",successor.id)
         return True
 
     async def mark(
         self, reminder_id: UUID, state: ReminderState, *,
         fired_at: datetime | None = None, outcome: str | None = None,
     ) -> bool:
-        """True if a row changed. False means it was already resolved.
-
-        `fired_at`/`outcome` are omitted from the UPDATE when they are None
-        rather than written as NULL, so a later `mark` that only moves the state
-        cannot blank the stamp an earlier one set.
+        """False means already resolved. Omit an unspecified fired_at because writing NULL would
+        erase a prior stamp.
         """
         values: dict[str, Any] = {"state": state.value}
         if fired_at is not None:
@@ -605,9 +457,6 @@ class SqlReminderStore:
         stmt = sa.update(REMINDERS).where(REMINDERS.c.id == reminder_id).values(**values)
         async with self._engine.begin() as conn:
             result = await conn.execute(stmt)
-            if result.rowcount:
-                from nora.infra.sql.graph_projection import register_arrival
-                await register_arrival(conn,"reminder",reminder_id)
         return bool(result.rowcount)
 
     async def cancel(self, reminder_id: UUID, *, conversation_id: str) -> bool:
@@ -622,17 +471,12 @@ class SqlReminderStore:
         )
         async with self._engine.begin() as conn:
             result = await conn.execute(stmt)
-            if result.rowcount:
-                from nora.infra.sql.graph_projection import register_arrival
-                await register_arrival(conn,"reminder",reminder_id)
         return bool(result.rowcount)
 
     async def sweep_firing(self, *, now: datetime) -> int:
-        """`fired_at` is stamped here too, and it is not cosmetic: it records
-        when the row was HANDLED, which for a swept row is the only timestamp
-        that exists — the process that set it FIRING is gone, and nothing else
-        in the table says when. Every other terminal write goes through
-        `_resolve` -> `mark(fired_at=now)`; this one stamps it itself."""
+        """Stamp recovery time because the interrupted process left no other record of when the
+        row became terminal. FAILED, never PENDING: a re-queue double-sends past egress.
+        """
         stmt = (
             sa.update(REMINDERS)
             .where(REMINDERS.c.state == ReminderState.FIRING.value)
@@ -654,11 +498,9 @@ class SqlReminderStore:
         requester_person_id: str, subject_kind: str, subject_id: str,
         action: str, limit: int = 5,
     ) -> Sequence[Reminder]:
-        """Whether THIS (subject,action) was already DELIVERED in the named
-        rooms — a payload-keyed existence read, not a history scan: `sent`
-        outcome on a CLOSED row, regardless of when the row was created.
-        Bounded by `limit`; the caller treats a full page as "unproven
-        remainder", never as absence."""
+        """Check delivered outcomes within the named rooms. A full page leaves an unproven
+        remainder and cannot establish absence.
+        """
         if not rooms:
             return ()
         in_rooms = sa.or_(*(

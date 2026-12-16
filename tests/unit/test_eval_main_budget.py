@@ -30,9 +30,9 @@ def test_sdk_report_survives_a_failed_real_evidence_recorder(monkeypatch, tmp_pa
     from nora.subject.eval_evidence import EvidenceError, RunEvidence
 
     _prefill_capture()
-    case = Case(name="missing-recording", input="Generated", metadata={"expect": "go"})
+    case = Case(name="missing-recording", input="Generated", metadata={"expect": "reply"})
     experiment = Experiment(cases=[case], evaluators=[MeetsGrader()])
-    task = nora_task(Spec(source_url="unused", entry="gate"))
+    task = nora_task(Spec(source_url="unused", entry="tag"))
     with TemporaryFile() as lock:
         evidence = RunEvidence(run_id="generated", metadata={}, lock_fd=lock.fileno(),
                                private_root=tmp_path)
@@ -86,20 +86,9 @@ def test_judge_timeout_reaches_existing_judge(monkeypatch, tmp_path, configured_
 
     monkeypatch.setattr(m, "Judge", bounded_judge)
     monkeypatch.setattr("sys.argv", ["python -m evals", "tool_selection", "--case",
-                                     "route_where_is_now", "--judge", "--judge-timeout", "90"])
+                                     "route_location_read_now", "--judge", "--judge-timeout", "90"])
     assert m.main() == 0
     assert seen and seen[0]["timeout_seconds"] == 90
-
-
-def test_spend_keeps_missing_usage_unmeasured(capsys):
-    import evals.backbone as b
-
-    b.drain_spend()
-    b._SPEND.append({b.NORA_CALLS: 1, b.NORA_INPUT_TOKENS: 0,
-                     b.NORA_OUTPUT_TOKENS: 0, b.NORA_CACHED_TOKENS: 0,
-                     b.NORA_STOPS: "stop", "usage_known": False})
-    m._print_spend()
-    assert "usage UNMEASURED for 1 call(s)" in capsys.readouterr().out
 
 
 def test_config_option_reaches_the_judge_endpoint(
@@ -124,7 +113,7 @@ model = "routed-judge"
 
     monkeypatch.setattr(m, "_run_one", run_one)
     monkeypatch.setattr("sys.argv", [
-        "python -m evals", "tool_selection", "--case", "route_where_is_now",
+        "python -m evals", "tool_selection", "--case", "route_location_read_now",
         "--judge", "--config", str(config),
     ])
     assert m.main() == 0
@@ -139,9 +128,6 @@ def _stub(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, runs: list[str]) -> N
     written = tmp_path / "config.evaluation.toml"
     written.write_text("", encoding="utf-8")  # the deployment's index off
     monkeypatch.setattr(m, "materialise", lambda **k: str(written))
-    monkeypatch.setattr(m, "_sweep_stale_workspaces", lambda: None)
-    monkeypatch.setattr(m, "graph_surface_lines", lambda *a: runs.append("graph") or [])
-    monkeypatch.setattr(m, "embedder_model_of", lambda text: "m")
     monkeypatch.setattr(m, "_run_one", lambda *a, **k: runs.append("run") or True)
 
     async def _close() -> None:
@@ -190,10 +176,10 @@ def test_a_run_over_the_budget_is_refused_before_any_draw(
     runs: list[str] = []
     _stub(monkeypatch, tmp_path, runs)
     monkeypatch.setattr(
-        "sys.argv", ["python -m evals", "tool_selection", "--memory-index", "--sample", "3"],
+        "sys.argv", ["python -m evals", "tool_selection", "--sample", "3"],
     )
     assert m.main() == 2
-    cases = len(selected_cases("tool_selection", memory_index=True))
+    cases = len(selected_cases("tool_selection"))
     out, err = capsys.readouterr()
     assert f"estimate: {cases} cases x 3 samples x 1 arm = {cases * 3} draws" in out
     assert "over the 60-minute budget" in err
@@ -204,7 +190,7 @@ def test_allow_long_lets_the_same_run_start(monkeypatch, tmp_path, capsys, confi
     runs: list[str] = []
     _stub(monkeypatch, tmp_path, runs)
     monkeypatch.setattr("sys.argv", [
-        "python -m evals", "tool_selection", "--memory-index", "--sample", "3", "--allow-long",
+        "python -m evals", "tool_selection", "--sample", "3", "--allow-long",
     ])
     assert m.main() == 0
     assert runs == ["run"]
@@ -214,9 +200,9 @@ def test_allow_long_lets_the_same_run_start(monkeypatch, tmp_path, capsys, confi
 def test_a_narrow_run_starts_without_allow_long(monkeypatch, tmp_path, capsys, configured_main):
     runs: list[str] = []
     _stub(monkeypatch, tmp_path, runs)
-    [first, second] = [c.name for c in selected_cases("tool_selection", memory_index=True)][:2]
+    [first, second] = [c.name for c in selected_cases("tool_selection")][:2]
     monkeypatch.setattr("sys.argv", [
-        "python -m evals", "tool_selection", "--memory-index", "--sample", "3",
+        "python -m evals", "tool_selection", "--sample", "3",
         "--case", first, "--case", second,
     ])
     assert m.main() == 0

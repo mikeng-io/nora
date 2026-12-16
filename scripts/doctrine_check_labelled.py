@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT))
 
 from openai import AsyncOpenAI  # noqa: E402
 
-from nora.app.raw_clients import _RelevanceGateModelClient  # noqa: E402
+from nora.app.raw_clients import _StructuredCompletionClient  # noqa: E402
 from nora.doctrine.loader import DoctrineStore  # noqa: E402
 from nora.language.doctrine_check import DoctrineCheck  # noqa: E402
 from nora.obs.metrics import Metrics  # noqa: E402
@@ -60,7 +60,7 @@ async def main() -> int:
     store = DoctrineStore(ROOT / "nora" / "doctrine", metrics=Metrics())
     check = DoctrineCheck(
         # The production client (`nora.app.composition`, `[lessons]` wiring).
-        client=_RelevanceGateModelClient(
+        client=_StructuredCompletionClient(
             client=AsyncOpenAI(base_url=args.base_url, api_key=key), model=args.model,
             max_tokens=2048, temperature=0.0, timeout_seconds=61.0,
             reasoning_effort=args.effort,  # type: ignore[arg-type]
@@ -74,11 +74,18 @@ async def main() -> int:
                                            .strip().splitlines(), 1)]
     print(f"model={args.model} effort={args.effort} samples={args.samples} "
           f"rules={len(check.rules())} cases={len(cases)}")
+    return await _run_cases(check, cases, args.samples)
+
+
+async def _run_cases(check: DoctrineCheck, cases: list[dict[str, str]], samples: int) -> int:
     failed = 0
     table = {(e, g): 0 for e in ("conflict", "consistent")
              for g in ("conflict", "consistent", "error")}
     for case in cases:
-        got = [await check.judge(case["lesson"]) for _ in range(args.samples)]
+        got = []
+        for _ in range(samples):
+            verdict, _rules = await check.judge(case["lesson"])
+            got.append(verdict)
         for v in got:
             table[(case["expect"], v.outcome)] += 1
         ok = all(v.outcome == case["expect"] for v in got)

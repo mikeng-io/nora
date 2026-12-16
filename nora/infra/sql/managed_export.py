@@ -1,20 +1,5 @@
-"""The SQL side of the managed-to-file export —
-`nora/people/app/managed_export.py` consumes these rows through
-`nora/people/adapters/managed_export.py`.
-
-Like `managed_handoff.admission_facts`, this reads what the port reads
-hide — but for the opposite reason. Admission needs an empty-or-owned
-proof; export needs the COMPLETE inventory: revoked accounts (they must not
-reappear as bound), suspended people (they must not regain access),
-`left` memberships, holds, unfinished journals, authority blocks, link
-state, and the private `file_admission` journal's archived source texts,
-which carry authored metadata no managed table keeps (account `username`s,
-Life360 `circle_id`s, first/last names, workspace bindings).
-
-Reads run on plain connections — the caller's `bindings.mutation()` gate
-already serialises against every managed writer (the same Postgres
-advisory lock the writers take), so each row set is the state the gate
-protects.
+"""Export the full managed inventory because omitting revocations, suspensions or departures can
+restore access during conversion.
 """
 
 from __future__ import annotations

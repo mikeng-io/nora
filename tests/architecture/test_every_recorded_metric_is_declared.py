@@ -93,21 +93,22 @@ _METRICS_METHODS = frozenset({"inc", "gauge", "observe", "gauge_function"})
 _MIN_NAME_READS = 245
 _MIN_DISTINCT_NAMES = 117
 
-# Recording sites whose name argument cannot be read statically, pinned by
-# (path, enclosing function, method, argument source text). Every row is either
-# a forwarding wrapper's own body — the `name` parameter, checked instead at
-# the callers that pass it a literal — or `Metrics`' internals calling
-# `.inc()`/`.observe()` on a prometheus-client collector object, which takes a
-# VALUE and is not a metric-name site at all. `reload.py::_on_failure` is the
-# one genuine gap: its name is bound at construction, so it is unchecked here.
+# Recording sites whose name argument cannot be read statically, pinned by (path, function, method,
+# argument). Each is a forwarding wrapper (checked at its callers) or an `.inc()`/`.observe()` on a
+# non-metric receiver. `reload.py::_on_failure` is the one real gap, unchecked.
 _UNRESOLVABLE: frozenset[tuple[str, str, str, str]] = frozenset(
     {
         ("nora/instructions/reload.py", "_on_failure", "inc", "self._failure_counter"),
-        ("nora/app/cognition_session.py", "_inc", "inc", "name"),
         ("nora/obs/metrics.py", "inc", "inc", "value"),
         ("nora/obs/metrics.py", "observe", "observe", "value"),
         ("nora/presence/collector.py", "_count", "inc", "name"),
         ("nora/location/app/circles.py", "inc", "inc", "metric"),
+        ("nora/memory/app/acts.py", "record_act_outcome", "observe", "act"),
+        ("nora/memory/app/acts.py", "stream", "observe", "act"),
+        ("nora/memory/app/acts.py", "invoke", "_attempt", "act"),
+        ("nora/memory/app/acts.py", "_attempt", "observe", "act"),
+        ("nora/memory/app/acts.py", "settle", "observe", "act"),
+        ("nora/memory/app/acts.py", "settle", "_attempt", "act"),
     }
 )
 

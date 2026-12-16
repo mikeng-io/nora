@@ -1,28 +1,20 @@
-"""`#n` numbers the rows the prompt SHOWED; `who_said` searches the deeper read.
+"""`#n` numbers the rows the prompt showed, not the deeper quote read.
 
-`[store] prompt_window` shows fewer rows than are read. `send_reply(reply_to=n)`
-and a note's `[#n]` must resolve against the shown rows (what the model saw
-numbered), while `who_said` keeps the deeper `lookup_window`. Sharing one
-tuple would make `reply_to=2` quote an older, unseen row.
+Verbatim attribution is outside this pairing because it reads recorded history.
 """
 
 from __future__ import annotations
 
 from nora.agent.registry import ToolRegistry
+from nora.agent.room import Room
 from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.obs.metrics import Metrics
-from nora.testing import FakeMemoryStore
-from nora.testing.note_store import InMemoryNoteStore
+from nora.persons import Persons
+from nora.testing import FakeRecordStore
 from tests.fakes import SinkSender
-from tests.test_note_tools import (
-    GROUP,
-    MILES,
-    NOW,
-    UNIT,
-    _FakePersons,
-    _NullStore,
-    _room,
-)
+
+GROUP = "fixture-room"
+NOW = 1_788_000_000_000
 
 
 def _row(i: int) -> TranscriptRow:
@@ -45,17 +37,19 @@ class _Deliverer(SinkSender):
         super().__init__()
         self.quotes: list = []
 
-    async def deliver(self, text, *, source, quote=None):
+    async def deliver(self, text, *, source, quote=None, fulfils=True):
         self.quotes.append(quote)
         return True
 
 
-def _tools(deliverer=None, notes=None) -> dict:
-    registry = ToolRegistry(notes=notes, note_unit=lambda _p, _c: UNIT)
+def _tools(deliverer=None) -> dict:
+    registry = ToolRegistry()
+    persons = Persons({}, {})
     specs = registry.specs(
-        store=_NullStore(), conversation_id=GROUP, conversation_type="group",
-        persons=_FakePersons(MILES), honcho=FakeMemoryStore(),
-        deliverer=deliverer or _Deliverer(), metrics=Metrics(), room=_room(),
+        store=FakeRecordStore(), conversation_id=GROUP, conversation_type="group",
+        persons=persons,
+        deliverer=deliverer or _Deliverer(), metrics=Metrics(),
+        room=Room(platform="signal", conversation_id=GROUP, roster_source=None, persons=persons),
         transcript=SHOWN, lookup_window=READ,
     )
     return {spec.name: spec.call for spec in specs}
@@ -63,30 +57,12 @@ def _tools(deliverer=None, notes=None) -> dict:
 
 async def test_reply_to_n_quotes_the_nth_shown_row_not_the_nth_read_row():
     deliverer = _Deliverer()
-    await _tools(deliverer)["send_reply"](text="ok", reply_to=2)
+    await _tools(deliverer)["message_send"](text="ok", reply_to=2)
     assert deliverer.quotes[0].ts == SHOWN[1].ts          # #2 of the 3 shown
     assert deliverer.quotes[0].ts != READ[1].ts           # not the 2nd read row
 
 
 async def test_reply_to_beyond_the_shown_rows_is_sent_unthreaded():
     deliverer = _Deliverer()
-    await _tools(deliverer)["send_reply"](text="ok", reply_to=len(SHOWN) + 1)
+    await _tools(deliverer)["message_send"](text="ok", reply_to=len(SHOWN) + 1)
     assert deliverer.quotes == [None]
-
-
-async def test_a_note_citation_maps_to_the_nth_shown_rows_id():
-    store = InMemoryNoteStore()
-    out = await _tools(notes=store)["note_create"](
-        title="Dinner", description="d", uncertainty="u", closing_condition="c",
-        body="## Decided\n## Open\n- where [#2]", anchor_date=20261011,
-    )
-    assert out["status"] == "ok", out
-    assert len(await store.standing(unit=UNIT)) == 1
-    bodies = [r.body for r in store.revisions.values()]
-    assert any(f"[{SHOWN[1].id}]" in b for b in bodies), bodies
-    assert not any(f"[{READ[1].id}]" in b for b in bodies)
-
-
-async def test_who_said_still_searches_the_whole_read():
-    out = await _tools()["who_said"](words="收隊")        # said in READ[3], not in SHOWN
-    assert out["status"] == "ok", out

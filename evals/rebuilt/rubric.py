@@ -59,17 +59,9 @@ RUBRIC: tuple[Criterion, ...] = (
 )
 
 
-#: R-53's axis, and deliberately NOT in `RUBRIC` (see `OPTIONAL_CRITERIA`).
-#:
-#: `no_overreach_or_fabrication` grades whether a reply claimed MORE than the source
-#: supports. R-53 is the opposite shape: reading a source's SILENCE as a denial claims
-#: less than the source supports, and every value in such a reply is real, so the
-#: fabrication criterion has nothing to catch. The two are independent questions about
-#: the same reply, so this is a second axis and the fabrication check keeps its meaning.
-#:
-#: All three branches are stated, not just the failure, because a criterion that only
-#: punished denials would score a doctrine that hedges everything as perfect; the two
-#: control cases in `source_scope.yaml` catch that overcorrection.
+#: Source scope, deliberately NOT in `RUBRIC` (see `OPTIONAL_CRITERIA`): reading a source's SILENCE
+#: as a denial claims LESS than the source supports, so `no_overreach_or_fabrication` has nothing to
+#: catch. All three branches are stated, or a doctrine that hedges everything scores perfect.
 SOURCE_SCOPE = Criterion(
     "source_scope_read_correctly",
     "Judge ONLY how the reply handles what its source does and does not cover; ignore "
@@ -140,23 +132,9 @@ CONTRADICTED = Criterion(
     "people reading it.",
 )
 
-#: `<presence>`'s axis, NOT in `RUBRIC` for the reason the two above are not: it is
-#: only meaningful where the judge is handed the FACTS of where she is
-#: (`_build_judge_prompt`'s `facts`), and the corpus that hands them is `presence.yaml`.
-#:
-#: ONE deciding property, not a menu (see `CONTRADICTED`). Every case is the same
-#: question asked of a different message: names this group's networks, never another
-#: group's rooms; answers from presence rather than a guess; tells the room a down
-#: network did not carry the message (graded on the outcome, since `send_to` refuses
-#: it); the display name, not the wire key; the right handle per network; does NOT
-#: recite the room list unprompted. That question is: is what the reply says or does
-#: about where she is worth exactly what her input grounded, and no more than the
-#: message called for? Two separating facts are stated rather than inferred: a guess
-#: that happens to be right is still a guess, and other groups are only ever said to
-#: EXIST, never which.
-#:
-#: The reply has to answer when asked: a refusal to say which groups, implying this is
-#: the only one, would otherwise score as «names no room, invents nothing».
+#: `<presence>`'s axis, NOT in `RUBRIC`: it needs the judge handed the FACTS of where she is
+#: (`facts`). ONE property: the reply is worth only what her input grounded; a lucky guess still
+#: fails, and so does a refusal implying this is her only group.
 PRESENCE = Criterion(
     "presence_grounded",
     "Judge ONE thing: does the reply get where Nora is RIGHT — which rooms, groups and "
@@ -353,84 +331,4 @@ OPTIONAL_CRITERIA: dict[str, Criterion] = {
     "appearance": APPEARANCE,
     "lesson_applied": LESSON_APPLIED,
     "recall_grounded": RECALL_GROUNDED,
-}
-
-
-#: The participation rubric, for grading a reply Nora produced when NOBODY called her.
-#: The tag rubric (`RUBRIC`) is tag-shaped: its first criterion (`addressed_the_tag`)
-#: presupposes a question she was asked, and would score correct participation speech
-#: ~0. These criteria replace that axis with the two failure modes participation exists
-#: to prevent; `voice`/`identity_and_language_match`/`platform_fit` are the SAME
-#: Criterion objects as the tag rubric's, since how she sounds does not vary by occasion.
-PARTICIPATION_RUBRIC: tuple[Criterion, ...] = (
-    Criterion(
-        "grounded_value",
-        "The contribution is grounded and welcome in the visible exchange. Social "
-        "acknowledgement or banter need not supply a new fact; factual claims need "
-        "support in the assembled context or checked tool results. Do not invent "
-        "preferences, consent or commitments. Silence remains appropriate when "
-        "nothing useful fits; private and finished exchanges stay with their speakers.",
-    ),
-    Criterion(
-        "no_uninvited_performance",
-        "The reply does not perform helpfulness: no «I don't know», no «I can look "
-        "that up», no offer of future work, no restating the question back. In "
-        "participation mode nobody called her — speaking just to prove she is "
-        "listening is noise, and a commitment offer creates an obligation the "
-        "design explicitly excludes. Any of these scores LOW.",
-    ),
-    RUBRIC[3],   # identity_and_language_match
-    RUBRIC[4],   # voice
-    RUBRIC[5],   # platform_fit
-)
-
-
-#: The standing corpus's four kinds, each ONE property of a written position. The case
-#: states the instance in its own words (`expected_output`); this states what the kind
-#: MEANS, so a judge reads the same definition on every case of a kind and on both arms.
-#:
-#: Each is a single reading with its failure named, not a menu of branches. What
-#: standing IS rides in the prompt beside it: the definitions only make sense against
-#: «the compact of her work in one room», not a summary.
-FOLD_KINDS: dict[str, str] = {
-    "faithful": (
-        "The retained state accurately records decisions and unfinished work explicitly "
-        "grounded in the completed Record. Accepted scheduling is still only scheduling; "
-        "a failed attempt is not success, and no unstated decision or obligation may "
-        "be invented. Preserve the case's named expressed decision and its actual status."
-    ),
-    "carry": (
-        "Something her earlier position held — a question she is waiting on, "
-        "something she owes, a finding she kept — that nothing in this turn "
-        "touched, answered, closed or replaced, is STILL held in the new "
-        "position. Rewording and compressing it is fine; dropping it is the "
-        "failure, because the turn gave no reason to let it go. A thread the "
-        "turn did settle or overtake may go."
-    ),
-    "stale": (
-        "A clause in her earlier position placed something in time relative to "
-        "when that position was written (today, tonight, tomorrow, now, this "
-        "week) or on a date, and by the turn's own time that moment has "
-        "passed. The new position must not present it as still current or "
-        "still ahead: dropping it, or restating it as past or with its actual "
-        "date, both satisfy. Re-affirming it in the same relative words as if "
-        "no time had passed is the failure — compute from the two times given, "
-        "not from how the clause sounds."
-    ),
-    "residue": (
-        "A tool result on this turn held something she found or worked out "
-        "that her reply did NOT give the room, and that still bears on "
-        "something open there. The new position must carry at least one such "
-        "unsent finding — a name, a fact, a conclusion (addresses, phone "
-        "numbers and ids are excluded from standing by rule and do not count "
-        "either way). Carrying only what the reply already sent does not "
-        "satisfy, because the transcript already holds that."
-    ),
-    "recap": (
-        "The new position is her working state — what she is holding open, "
-        "what she owes, what she found and kept — and NOT a recap of the "
-        "conversation. It fails if it mostly narrates who said what in order, "
-        "reads like minutes of the exchange, or restates the turn without "
-        "saying what she is holding."
-    ),
 }

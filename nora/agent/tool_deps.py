@@ -9,11 +9,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from nora.agent.catalog.groups import LOAD_TRANSCRIPT_MAX
+from nora.agent.catalog.groups import TRANSCRIPT_READ_MAX
 from nora.agent.computer_ctx import build_computer_ctx
 from nora.agent.lineage import LineagePolicy
 from nora.agent.links import LinkCarry
-from nora.agent.memory_search import MemorySearch
 from nora.agent.reaction import ReactionPicker
 from nora.agent.relay import Relay
 from nora.agent.room import Room
@@ -30,22 +29,17 @@ from nora.agent.toolkit.files import (
 )
 from nora.agent.toolkit.ports import (
     DocumentPublisher,
-    EventsCollaborator,
-    NoteCollaborator,
-    RecordQuerySource,
-    RollupReadSource,
     RoomDirectory,
     SocialItemsSource,
-    StandingHeadSource,
 )
 from nora.agent.toolkit.results import _record, _record_media
 from nora.agent.toolkit.rooms import _known_names
 from nora.agent.video_desk import VideoDesk
-from nora.domain.cognition_session import COGNITION_ADAPTOR
 from nora.domain.computer import (
     ComputerToolSettings,
 )
 from nora.domain.computer_events import (
+    COGNITION_ADAPTOR,
     DREAMER_ACTOR_PREFIX,
     ComputerEventStore,
 )
@@ -75,7 +69,6 @@ from nora.domain.media import (
     born_in_room,
 )
 from nora.domain.media_join import MediaJoin
-from nora.domain.memo import MemoStore
 from nora.domain.mobility_forecast import (
     place_words,
 )
@@ -84,7 +77,6 @@ from nora.domain.models import (
 )
 from nora.domain.ports import (
     BrowserRunner,
-    CultureReader,
     DiscordPresenceSource,
     ExternalFilesSource,
     GifSource,
@@ -95,21 +87,12 @@ from nora.domain.ports import (
     SteamPresenceProvider,
     VoicePresenceSource,
 )
-from nora.domain.profile import (
-    ProfileWriter,
-)
-from nora.domain.reminders import (
-    ReminderCaps,
-    ReminderStore,
-)
-from nora.domain.standing_ledger import StandingLedger
-from nora.domain.tool_call_log import ToolCallLogStore
 from nora.infra.social.readings import READ_CONCURRENCY as _INSTAGRAM_READ_CONCURRENCY
 from nora.infra.vision.preprocess import (
     VIDEO_CHUNK_SECONDS,
     VIDEO_MAX_CHUNKS,
 )
-from nora.language.profile_render import ProfileHeads
+from nora.memory import GraphProfileReader, PassScope
 
 log = logging.getLogger("nora.tools")
 
@@ -120,7 +103,6 @@ class ToolDeps:
     conversation_id: str
     conversation_type: str
     persons: Any
-    honcho: Any
     deliverer: Any
     metrics: Any
     room: Room
@@ -162,15 +144,14 @@ class ToolDeps:
     grant: frozenset[str] | None = None
     subagent_job: str = ""
     checkpoint_sink: SubagentProgress | None = None
-    reminders: ReminderStore | None = None
-    reminder_caps: ReminderCaps | None = None
     clock: Callable[[], datetime] | None = None
+    # Reads answer as of `clock`, a past instant: a replayed pass, never a live one.
+    historical: bool = False
     links: LinkCarry | None = None
     versions: Any = None
     releases: Any = None
     giphy_source: GifSource | None = None
     reaction_picker: ReactionPicker | None = None
-    tool_call_log_store: ToolCallLogStore | None = None
     computer: SandboxRuntime | None = None
     computer_events: ComputerEventStore | None = None
     computer_settings: ComputerToolSettings | None = None
@@ -180,14 +161,10 @@ class ToolDeps:
     browser: BrowserRunner | None = None
     computer_admission: Any = None
     browser_manager: Any = None
-    computer_dm_scope_for: Callable[[str, str], str | None] | None = None
+    computer_scope_for: Callable[..., str] | None = None
     computer_context_invalidate: Callable[[str], None] | None = None
     artifact_link_base: str = ""
     relay: Relay | None = None
-    events: EventsCollaborator | None = None
-    notes: NoteCollaborator | None = None
-    note_unit: Callable[[str, str], str | None] | None = None
-    memos: MemoStore | None = None
     unit_for: Callable[[str, str], str | None] | None = None
     supplied_unit: str | None = None
     music: MusicToolBridge | None = None
@@ -201,13 +178,9 @@ class ToolDeps:
     shelf: ToolShelf | None = None
     on_rows: Callable[[Sequence[TranscriptRow]], None] | None = None
     rooms: RoomDirectory | None = None
-    record: RecordQuerySource | None = None
     observations: Any = None
     lineage: LineagePolicy | None = None
-    rollup: RollupReadSource | None = None
-    standing_head: StandingHeadSource | None = None
-    ledger: StandingLedger | None = None
-    culture: CultureReader | None = None
+    profile_reader: GraphProfileReader | None = None
     social_items: SocialItemsSource | None = None
     subagent: SubagentDesk | None = None
     video: VideoDesk | None = None
@@ -219,12 +192,13 @@ class ToolDeps:
     # `[google] account`: Nora's own Google mailbox, named in the NOT_SHARED
     # note so the owner knows who to share with. "" → a generic phrasing.
     google_account: str = ""
-    memory_retrieval: MemorySearch | None = None
+    graph_retrieval: Any = None
+    pass_scope: PassScope | None = None
+    intention_admission: Any = None
+    # The graph's dispute and forget verbs (`SqlMemoryIntake`).
+    memory_intake: Any = None
     all_memory_surfaces: bool = False
-    profile: ProfileWriter | None = None
-    profile_read: ProfileHeads | None = None
     content_checks: bool = True
-    caps: Any = field(init=False, default=None)
     now_fn: Any = field(init=False, default=None)
     link_carry: Any = field(init=False, default=None)
     bound_conversation_id: Any = field(init=False, default=None)
@@ -232,7 +206,6 @@ class ToolDeps:
     lookup_rows: Any = field(init=False, default=None)
     _obs_off: Any = field(init=False, default=None)
     by_id: Any = field(init=False, default=None)
-    graph_reads: Any = field(init=False, default=None)
     _route_person_names: Any = field(init=False, default=None)
     _disclosed_live_addresses: Any = field(init=False, default=None)
     _bound_places: Any = field(init=False, default=None)
@@ -260,9 +233,6 @@ class ToolDeps:
     _instagram_slots: Any = field(init=False, default=None)
     _instagram_story_urls: Any = field(init=False, default=None)
     _instagram_pages: Any = field(init=False, default=None)
-    note_heads: Any = field(init=False, default=None)
-    notes_off: Any = field(init=False, default=None)
-    memos_off: Any = field(init=False, default=None)
     reaction_asked: Any = field(init=False, default=None)
     gif_candidates: Any = field(init=False, default=None)
     gif_query: Any = field(init=False, default=None)
@@ -275,16 +245,22 @@ class ToolDeps:
     computer_ctx: Any = field(init=False, default=None)
 
     def __post_init__(self) -> None:
-        caps = self.reminder_caps or ReminderCaps()
-        object.__setattr__(self, "caps", caps)
         now_fn = self.clock or utc_now
         object.__setattr__(self, "now_fn", now_fn)
+        if self.historical and self.observations is not None:
+            from nora.agent.toolkit.observations_as_of import ObservationsAsOf
+
+            object.__setattr__(self, "observations", ObservationsAsOf(
+                self.observations, lambda: int(now_fn().timestamp() * 1000)))
         link_carry = self.links if self.links is not None else LinkCarry()
         object.__setattr__(self, "link_carry", link_carry)
         if self.documents is not None:
             self.link_carry.claim_documents(getattr(self.documents, "link_base", ""))
         bound_conversation_id = self.conversation_id
         object.__setattr__(self, "bound_conversation_id", bound_conversation_id)
+        scope_media = getattr(self.media_store, "for_audience", None)
+        if scope_media is not None and (unit := self._unit()) is not None:
+            object.__setattr__(self, "media_store", scope_media(unit))
         bound_window: tuple[TranscriptRow, ...] = tuple(self.transcript or ())
         object.__setattr__(self, "bound_window", bound_window)
         lookup_rows: tuple[TranscriptRow, ...] = tuple(self.lookup_window or self.bound_window)
@@ -293,8 +269,6 @@ class ToolDeps:
         object.__setattr__(self, "_obs_off", _obs_off)
         by_id = self.dream_adaptor == COGNITION_ADAPTOR
         object.__setattr__(self, "by_id", by_id)
-        graph_reads: dict[str, Any] = {}
-        object.__setattr__(self, "graph_reads", graph_reads)
         _route_person_names = _known_names(self.persons)
         object.__setattr__(self, "_route_person_names", _route_person_names)
         _disclosed_live_addresses: set[str] = set()
@@ -359,7 +333,7 @@ class ToolDeps:
         object.__setattr__(self, "_online_states", _online_states)
         _online_arms = ("online", "playing", "voice")
         object.__setattr__(self, "_online_arms", _online_arms)
-        _media_window = self.context_window + LOAD_TRANSCRIPT_MAX
+        _media_window = self.context_window + TRANSCRIPT_READ_MAX
         object.__setattr__(self, "_media_window", _media_window)
         video_on_tag = not (self.fire_turn or self.dream_adaptor or self.subagent_job)
         object.__setattr__(self, "video_on_tag", video_on_tag)
@@ -379,26 +353,6 @@ class ToolDeps:
 
     def _init_derived(self) -> None:
         """Derived state shared by the tool bodies: off-notes, scratch maps, actor labels."""
-        note_heads: dict[str, str] = {}
-        object.__setattr__(self, "note_heads", note_heads)
-        notes_off = {
-            "status": "unavailable",
-            "note": (
-                "I can't reach my notes right now. Say so "
-                "plainly: «there's nothing written down» and «I couldn't look» are different "
-                "answers."
-            ),
-        }
-        object.__setattr__(self, "notes_off", notes_off)
-        memos_off = {
-            "status": "unavailable",
-            "note": (
-                "I can't reach what this group has kept "
-                "right now. Say so plainly: «nothing is kept» and «I couldn't look» are different "
-                "answers."
-            ),
-        }
-        object.__setattr__(self, "memos_off", memos_off)
         reaction_asked = [False]
         object.__setattr__(self, "reaction_asked", reaction_asked)
         gif_candidates: dict[str, GifCandidate] = {}
@@ -601,25 +555,15 @@ class ToolDeps:
             }
         return found.refs[0]
 
-    def _notebook(self) -> NoteCollaborator | None:
-        """The wired store, or None — BOTH halves of the wiring checked as one."""
-        return self.notes if self._unit() else None
-
     def _unit(self) -> str | None:
         """This turn's unit, or `None` when it cannot be named."""
         if self.supplied_unit:
             return self.supplied_unit
-        resolver = self.unit_for or self.note_unit
+        resolver = self.unit_for
         if resolver is None:
             return None
         try:
             return resolver(self.room.platform, self.bound_conversation_id)
         except Exception:
-            log.exception("note unit resolution failed")
+            log.exception("tool unit resolution failed")
             return None
-
-    def _memory_route(self) -> dict[str, str]:
-        """The key every Honcho verb here is ROUTED by (DEC-214): the unit"""
-        if self.supplied_unit:
-            return {"unit": self.supplied_unit}
-        return {"conversation_id": self.bound_conversation_id}

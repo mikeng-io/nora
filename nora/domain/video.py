@@ -1,15 +1,6 @@
-"""A video job's typed request.
-
-A clip takes one to three minutes to render, so `video_create` starts a job and returns; the
-finished clip reaches the room later through the deferred-job outbox (`compute_jobs`,
-`ComputeJobPoller`, `compute_occasion`). This module is the provider-neutral vocabulary both
-sides share: what the tool asks for (`VideoRequest`, `LaunchRequest.payload`), what a backend
-answers when it is asked to start one (`VideoStart`), and the kind its rows carry.
-
-The references (photos, clips and voice notes) travel as BYTES in memory only: they are needed
-once, by the create call. What `compute_jobs.payload` keeps is `VideoRequest.as_payload()`, the
-prompt, the sha256 and kind of each reference and the sha256 of the first frame (the custody
-handle each was resolved from), never the media itself.
+"""Deliver through the deferred outbox because rendering takes minutes. Only creation needs
+reference bytes. Persist the prompt, reference kinds and hashes, and first-frame hash for
+custody.
 """
 
 from __future__ import annotations
@@ -28,10 +19,8 @@ VIDEO_OUTCOMES: tuple[str, ...] = (
     "expired", "no_url",
 )
 
-#: What `nora_video_clip_keep_total{outcome}` counts: fetching a finished clip's bytes from the
-#: provider's link (`downloaded`, a transient `retry`, the permanent `too_large` / `not_mp4`,
-#: and `gave_up` when retries ran past their deadline), then keeping them in Nora's own storage
-#: (`stored`, or `unstored` when the blob store or the media index refused or is not wired).
+#: Distinguish a successful provider fetch from durable custody because blob storage or indexing
+#: can still fail.
 CLIP_KEEP_OUTCOMES: tuple[str, ...] = (
     "downloaded", "retry", "too_large", "not_mp4", "gave_up", "stored", "unstored",
 )
@@ -44,32 +33,22 @@ ReferenceKind = Literal["image", "video", "audio"]
 
 @dataclass(frozen=True)
 class VideoReference:
-    """One reference Nora already holds: a photo, clip or voice note sent in this conversation,
-    or her canonical picture (`ImageReference`'s custody rule). `data` is the blob's bytes, as
-    held; the backend fits a clip or a voice note to the provider's limits before sending.
-
-    `sound` is whether a clip may keep its sound track: the tool sets it only when audio
-    references are allowed, since a clip of someone talking lends their voice as a voice note
-    does. `mime` and `seconds` are empty until the backend has fitted the bytes (`prepare`):
-    set, `data` is what is sent, as it is."""
+    """A retained media reference. Gate audio separately because a clip may contribute someone's
+    voice as well as their image.
+    """
 
     sha256: str
     data: bytes = field(repr=False)
     kind: ReferenceKind = "image"
     sound: bool = False
+    # Empty until the backend fits the bytes (prepare); once set, data is sent as it is.
     mime: str = ""
     seconds: float = 0.0
 
 
 @dataclass(frozen=True)
 class VideoRequest:
-    """What `video_create` asks for. Resolution, duration, ratio and model are the
-    deployment's (`[video_gen]`), never the model's: the backend applies them.
-
-    Two modes, never both in one request (the provider refuses a mix): `references` (photos,
-    clips and voice notes, in the order given) keep a subject, a motion or a voice in a scene
-    the prompt writes; `first_frame` is a photo that becomes the clip's opening frame, and the
-    prompt writes only what moves after it (image-to-video)."""
+    """Use one provider input mode per request. Deployment owns model, dimensions and duration."""
 
     prompt: str
     references: tuple[VideoReference, ...] = ()
@@ -95,23 +74,16 @@ class VideoRequest:
 
 @dataclass(frozen=True)
 class VideoStart:
-    """What a video backend answers when asked to start a job.
-
-    `started` carries `job_id` (what the row's `backend_job_id` holds and the poller polls
-    with) and `params`, the settings the backend actually sent (for the row's payload, so a
-    clip can be traced to what produced it). Otherwise no task id came back: `refused` when
-    the provider turned the request away (`reason` says why, in plain words), `unavailable`
-    when it could not be reached or answered something unreadable.
-
-    `uncertain` is True for an `unavailable` whose request may have REACHED the provider (it
-    timed out or broke after sending): a clip may be rendering and billed with no task id to
-    follow. The desk records it against the cap rather than let a retry spend again.
+    """A started task has a traceable provider handle. Distinguish explicit refusal from an
+    uncertain launch without a handle.
     """
 
     status: Literal["started", "refused", "unavailable"]
     job_id: str = ""
     reason: str = ""
     params: dict[str, Any] = field(default_factory=dict)
+    # The request may have reached the provider and be rendering, billed: it counts against the
+    # cap rather than let a retry spend again.
     uncertain: bool = False
 
 
@@ -121,9 +93,7 @@ FREE_FAILURE = "failed"
 
 
 def clip_counts(*, failure_reason: str | None, result_url: str | None) -> bool:
-    """Whether a video row counts against the daily cap. Only a task the provider failed
-    (`FREE_FAILURE`) is free, and the row's STATE cannot say that: the poller marks a row
-    `done` whenever the room was told, failure or not. So it is read from `failure_reason`.
-    Every other row counts: pending, delivered, timed out, lost mid-delivery (a clip may
-    have rendered), or uncertain at create."""
+    """Exempt only confirmed provider failures by reason because terminal state tracks
+    notification and cannot prove whether a clip rendered.
+    """
     return bool(result_url) or failure_reason != FREE_FAILURE

@@ -28,6 +28,10 @@ from aiohttp import web
 from opentelemetry import trace
 
 from evals import backbone
+from nora.domain.standing import Standing
+from nora.infra.sql import create_sql_engine
+from nora.infra.sql.notes import SqlNoteStore
+from nora.infra.sql.standing import SqlStandingStore
 from nora.platform.bridge.service import ActionReply, action_response
 from nora.platform.bridge.wire import ActionRequest
 from nora.subject import Knowledge, Message, SubjectSpec, know, obtain
@@ -35,8 +39,7 @@ from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError, RunEvidence, read_events
 from nora.subject.obtain import _DEFAULT_IDENTITY, default_policy
 from nora.subject.sandbox import eval_host_lock
-from nora.testing.signal_daemon import FakeSignalDaemon
-from tests.fakes import FakeHoncho
+from nora.testing.signal_daemon import FakeSignalDaemon, signal_bridge_reads
 
 #: One room, the shape `SubjectSpec`'s defaults give a test.
 ROOM = ("signal", "g1")
@@ -81,16 +84,7 @@ class OfflineSubjectServices:
 
         model.router.add_post("/v1/chat/completions", unavailable)
         daemon = FakeSignalDaemon()
-        bridge = web.Application()
-
-        async def identity(_request: web.Request) -> web.Response:
-            return web.json_response({"primary": "generated-self", "aliases": []})
-
-        async def groups(_request: web.Request) -> web.Response:
-            return web.json_response(daemon.groups)
-
-        async def health(_request: web.Request) -> web.Response:
-            return web.json_response({"ok": True})
+        bridge = signal_bridge_reads(lambda: daemon.groups)
 
         async def action(request: web.Request) -> web.Response:
             body = await request.json()
@@ -117,13 +111,9 @@ class OfflineSubjectServices:
             ])
 
         bridge.router.add_post("/api/v1/rpc", signal_rpc)
-        bridge.router.add_get("/v1/self", identity)
-        bridge.router.add_get("/v1/groups", groups)
-        bridge.router.add_get("/v1/health", health)
         bridge.router.add_post("/v1/actions", action)
         async with IsolatedServices(database_url=database_url, redis=redis, applications={
             "llm.base_url": model,
-            "honcho.base_url": FakeHoncho().application(),
             "platforms.signal.base_url": bridge,
         }) as environment:
             yield environment
@@ -180,6 +170,44 @@ def dated(
     )
 
 
+async def embed_graph_source(url: str) -> int:
+    """Give a generated eval source the graph-search vectors production's
+    backfill would hold, through the real projection queue. Returns the
+    number of vectors held; zero means the fixture proved nothing."""
+    import sqlalchemy as sa
+
+    from nora.config import MemoryIndexConfig
+    from nora.infra.embedder import fingerprint
+    from nora.infra.sql import create_sql_engine, graph_search_embed
+    from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
+    from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
+    from nora.memory.wire import rebuild_graph_search
+
+    model = fingerprint(MemoryIndexConfig().embedder_model)
+    engine = create_sql_engine(url)
+    written = 0
+    try:
+        async with engine.begin() as conn:
+            units = tuple(await conn.scalars(sa.select(REGISTRY.c.unit).distinct()))
+            for unit in units:
+                await rebuild_graph_search(conn, unit)
+            items = await graph_search_embed.pick(conn, limit=500, now_ms=0)
+            for n, item in enumerate(items):
+                vector = [0.0] * EMBEDDING_DIMENSIONS
+                vector[n % EMBEDDING_DIMENSIONS] = 1.0
+                written += int(await graph_search_embed.store(
+                    conn, item, vector=vector, now_ms=1, model=model,
+                ))
+        async with engine.connect() as conn:
+            held = await conn.scalar(sa.select(sa.func.count()).select_from(
+                REGISTRY.join(GRAPH_SEARCH, (REGISTRY.c.id == GRAPH_SEARCH.c.graph_id)
+                              & (REGISTRY.c.unit == GRAPH_SEARCH.c.unit))
+            ).where(GRAPH_SEARCH.c.embedding.is_not(None)))
+    finally:
+        await engine.dispose()
+    return int(held or 0)
+
+
 async def seed_source(
     url: str,
     workdir: Path,
@@ -212,17 +240,34 @@ async def seed_source(
             subject,
             Knowledge(
                 transcript=transcript,
-                standing=knowledge.standing,
-                standing_age_hours=knowledge.standing_age_hours,
-                notes=knowledge.notes,
-                culture=knowledge.culture,
-                conclusions=knowledge.conclusions,
                 rooms=knowledge.rooms,
                 spacing_seconds=knowledge.spacing_seconds,
             ),
             now_ms=before_ms,
             leave_room_for_arrival=False,
         )
+        # Tests that measure an as-of restore need the old rows in their source.
+        engine = create_sql_engine(url)
+        try:
+            if knowledge.standing is not None:
+                await SqlStandingStore(engine).write(standing=Standing(
+                    platform=room[0], conversation_id=room[1], body=knowledge.standing,
+                    fold_count=1,
+                    updated_at=before_ms - int((knowledge.standing_age_hours or 0) * 3_600_000),
+                ))
+            for offset, note in enumerate(knowledge.notes):
+                await SqlNoteStore(engine).create(
+                    unit=subject.unit, title=note.title, description=note.description,
+                    uncertainty=note.uncertainty, closing_condition=note.closing_condition,
+                    established_in=room[1], body=note.body, established_by="fixture",
+                    now_ms=before_ms + offset, anchor_date=note.anchor_date,
+                    anchor_entity_ids=note.anchor_entity_ids,
+                )
+        finally:
+            await engine.dispose()
+    embedded = await embed_graph_source(url)
+    if transcript and embedded == 0:
+        raise ValueError("seeded source produced no graph-search vector")
     return Source(
         url=url, room=room, before_ms=before_ms, policy=policy, identity=identity,
         template=template,

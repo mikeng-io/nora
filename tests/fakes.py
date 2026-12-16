@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import asyncio
 import copy
-import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
-from aiohttp import web
-from aiohttp.test_utils import TestServer
+import discord
 
 from nora.domain.managed import (
     ManagedAccount,
@@ -128,6 +127,16 @@ class FakeClock:
         self.t += seconds
 
 
+class StaticTranscriptGraph:
+    """A graph-retrieval double returning one hit under the canonical self-name."""
+
+    async def transcript_history(self, room, conversation_id, scope, now, words, *, self_name):
+        return {
+            "status": "ok", "coverage": "complete", "match_count": 1,
+            "said_by": [{"who": self_name, "line": "I checked the venue"}],
+        }
+
+
 class FixedModelSource:
     """A `nora.agent.factory.ModelSource` stand-in that hands out ONE given model.
 
@@ -161,13 +170,7 @@ def dreamer_runtime_for(
     tests patched out (`factory.create_dream_agent`/`invoke`) or drove with a
     stub model before the sibling `LiveCognitionAgentRunner` was removed
     (node 30)."""
-    from nora.agent.dreamer import AdaptorBudget, DreamerRuntime
-
-    class _Instructions:
-        def for_objective(self, name: str) -> Any:
-            from types import SimpleNamespace
-
-            return SimpleNamespace(text="", sha256="", versions={})
+    from nora.agent.dreamer import DreamerRuntime
 
     class _Tools:
         def read_only(self) -> frozenset[str]:
@@ -177,309 +180,8 @@ def dreamer_runtime_for(
             return {}
 
     return DreamerRuntime(
-        models=models, instructions=_Instructions(), tools=_Tools(),
-        budgets={}, default_budget=AdaptorBudget(
-            turns=10, total_tokens=1_000_000, output_tokens=100_000,
-            timeout_seconds=30.0,
-        ),
-        retry=retry, metrics=metrics, model_name="test",
+        models=models, tools=_Tools(), retry=retry, metrics=metrics,
     )
-
-
-#: Honcho's own id rule (`WorkspaceCreate.id` in its OpenAPI).
-_HONCHO_ID = re.compile(r"^[a-zA-Z0-9_-]+$")
-
-
-class FakeHoncho:
-    """A Honcho v3 server in-process, for the eval side's per-draw workspaces
-    and the subject's own memory traffic.
-
-    Shaped after the deploy host's `/openapi.json`, including its wrong-call
-    answers, because a fake that answers everything 200 cannot show a leak or a
-    mis-ordered delete:
-
-    - a workspace id outside `^[a-zA-Z0-9_-]+$` (or over 512) is a 422;
-    - `DELETE /v3/workspaces/{id}` is a 409 while any session in it is active,
-      and 202 otherwise;
-    - `DELETE .../sessions/{id}` marks the session inactive, 202;
-    - list endpoints page, and a `size` over 100 is a 422;
-    - any call under a workspace that does not exist is a 404, so a write
-      after the delete, or into a workspace nobody created, is visible.
-
-    `requests` records `(method, path, workspace)` for every call, the
-    workspace being the path segment after `/v3/workspaces/` (or the created
-    id, for the create).
-
-    Messages and named scopes are modelled too (DEC-214), because the memory
-    backfill's safety rests on reading back what a session HOLDS: a message
-    POST into a session that does not exist is a 404, a list is paged like
-    every other list, and a session's scope memberships are recorded both
-    from `SessionCreate.scopes` and from `POST /scopes/{id}/sessions` (204,
-    404 for a session that does not exist). `fail_messages_after` makes the
-    N+1th message POST a 503 — Honcho's outage shape — and every later one.
-    """
-
-    def __init__(self) -> None:
-        self.workspaces: dict[str, dict] = {}
-        self.sessions: dict[str, dict[str, dict]] = {}
-        self.writes: dict[str, list[str]] = {}
-        self.deleted: list[str] = []
-        self.requests: list[tuple[str, str, str | None]] = []
-        # (workspace, session) -> the messages it holds, in arrival order.
-        self.messages: dict[tuple[str, str], list[dict]] = {}
-        # (workspace, scope) -> the sessions that are members of it.
-        self.scopes: dict[tuple[str, str], set[str]] = {}
-        # workspace -> its conclusions, as Honcho lists them.
-        self.conclusions: dict[str, list[dict]] = {}
-        self.deleted_sessions: list[tuple[str, str]] = []
-        self.dreams: list[tuple[str, dict]] = []
-        self.defer_session_deletes = False
-        self._delete_queue: list[tuple[str, str]] = []
-        self.fail_messages_after: int | None = None
-        # `hold_message_response` holds a message POST's RESPONSE open after
-        # the write is recorded — the "accepted, response lost" window a
-        # non-idempotent caller dies inside. `_message_posts` still counts
-        # the landed write; `release_message_response` lets the handler
-        # finish (nothing may still be listening).
-        self.hold_message_response = False
-        self.release_message_response = asyncio.Event()
-        # (workspace, scope, session) for every `scope_backfill` Honcho would
-        # enqueue — each one an omni dream per touched collection, i.e. model
-        # spend — and a switch that makes the scope-member list unreadable.
-        self.scope_backfills: list[tuple[str, str, str]] = []
-        self.fail_member_lists = False
-        self._message_posts = 0
-        self._server: TestServer | None = None
-        self.url = ""
-
-    def seed(self, workspace: str, *, created_at: str, metadata: dict | None = None) -> None:
-        self.workspaces[workspace] = {
-            "id": workspace, "metadata": dict(metadata or {}), "configuration": {},
-            "created_at": created_at,
-        }
-        self.sessions.setdefault(workspace, {})
-
-    def run_delete_queue(self) -> None:
-        """What Honcho's deriver does with each queued session delete: the
-        session's messages and every document stored under it go."""
-        for workspace, sid in self._delete_queue:
-            self.messages.pop((workspace, sid), None)
-            self.conclusions[workspace] = [
-                c for c in self.conclusions.get(workspace, []) if c.get("session_id") != sid
-            ]
-        self._delete_queue.clear()
-
-    def application(self) -> web.Application:
-        app = web.Application()
-        app.router.add_route("*", "/{tail:.*}", self._handle)
-        return app
-
-    async def start(self) -> str:
-        self._server = TestServer(self.application())
-        await self._server.start_server()
-        self.url = str(self._server.make_url("/")).rstrip("/")
-        return self.url
-
-    async def close(self) -> None:
-        if self._server is not None:
-            await self._server.close()
-
-    @staticmethod
-    def _page(items: list, request: web.Request) -> web.Response:
-        size = int(request.query.get("size", 50))
-        page = int(request.query.get("page", 1))
-        if size > 100 or size < 1 or page < 1:
-            return web.json_response({"detail": "bad page"}, status=422)
-        return web.json_response({
-            "items": items[(page - 1) * size: page * size], "total": len(items),
-            "page": page, "size": size, "pages": (len(items) + size - 1) // size,
-        })
-
-    async def _handle(self, request: web.Request) -> web.Response:
-        path, method = request.path, request.method
-        body = await request.json() if request.can_read_body else None
-        parts = path.strip("/").split("/")
-        if parts[:2] != ["v3", "workspaces"]:
-            self.requests.append((method, path, None))
-            return web.json_response({"detail": "not found"}, status=404)
-        if len(parts) == 2 and method == "POST":
-            workspace = (body or {}).get("id", "")
-            self.requests.append((method, path, workspace))
-            legal = isinstance(workspace, str) and len(workspace) <= 512
-            if not legal or not _HONCHO_ID.match(workspace):
-                return web.json_response({"detail": "invalid id"}, status=422)
-            if workspace not in self.workspaces:
-                self.seed(
-                    workspace, created_at=datetime.now(UTC).isoformat(),
-                    metadata=(body or {}).get("metadata") or {},
-                )
-                self.workspaces[workspace]["configuration"] = dict(
-                    (body or {}).get("configuration") or {}
-                )
-            return web.json_response(self.workspaces[workspace])
-        if parts[2:] == ["list"] and method == "POST":
-            self.requests.append((method, path, None))
-            wanted = ((body or {}).get("filters") or {}).get("id")
-            return self._page(
-                [w for w in self.workspaces.values() if wanted is None or w["id"] == wanted],
-                request,
-            )
-
-        workspace, rest = parts[2], parts[3:]
-        self.requests.append((method, path, workspace))
-        if workspace not in self.workspaces:
-            return web.json_response({"detail": "workspace not found"}, status=404)
-        sessions = self.sessions[workspace]
-        if not rest and method == "PUT":
-            # `WorkspaceUpdate`: provided metadata REPLACES the current one.
-            if (body or {}).get("metadata") is not None:
-                self.workspaces[workspace]["metadata"] = dict(body["metadata"])
-            return web.json_response(self.workspaces[workspace])
-        if rest == ["conclusions"] and method == "POST":
-            rows = (body or {}).get("conclusions") or []
-            for row in rows:
-                observer = row.get("observer_id", "")
-                if observer.startswith("scope.") and (
-                    (workspace, observer.removeprefix("scope.")) not in self.scopes
-                ):
-                    return web.json_response({"detail": "peer not found"}, status=404)
-            self.writes.setdefault(workspace, []).append(f"{method} /{'/'.join(rest)}")
-            held = self.conclusions.setdefault(workspace, [])
-            for row in rows:
-                held.append({
-                    "id": f"c{len(held) + 1}", "content": row.get("content"),
-                    "observer_id": row.get("observer_id"),
-                    "observed_id": row.get("observed_id"),
-                    "session_id": row.get("session_id"), "level": "explicit",
-                    "created_at": datetime.now(UTC).isoformat(),
-                })
-            return web.json_response(held[-len(rows):], status=201)
-        if rest == ["conclusions", "list"] and method == "POST":
-            filters = (body or {}).get("filters") or {}
-            return self._page(
-                [c for c in self.conclusions.get(workspace, [])
-                 if all(c.get(k) == v for k, v in filters.items())],
-                request,
-            )
-        if not rest and method == "DELETE":
-            if any(s["is_active"] for s in sessions.values()):
-                return web.json_response({"detail": "active sessions"}, status=409)
-            del self.workspaces[workspace]
-            del self.sessions[workspace]
-            self.deleted.append(workspace)
-            return web.json_response({}, status=202)
-        if rest == ["sessions"] and method == "POST":
-            sid = (body or {}).get("id", "")
-            sessions.setdefault(sid, {"id": sid, "is_active": True, "workspace_id": workspace})
-            for scope in (body or {}).get("scopes") or ():
-                self.scopes.setdefault((workspace, scope), set()).add(sid)
-                # `crud.get_or_create_session`: a session with messages gets a
-                # backfill per listed scope, member already or not.
-                if self.messages.get((workspace, sid)):
-                    self.scope_backfills.append((workspace, scope, sid))
-            return web.json_response(sessions[sid])
-        if rest == ["scopes"] and method == "POST":
-            scope = (body or {}).get("id", "")
-            created = (workspace, scope) not in self.scopes
-            self.scopes.setdefault((workspace, scope), set())
-            return web.json_response({"id": scope}, status=201 if created else 200)
-        if len(rest) == 3 and rest[0] == "scopes" and rest[2] == "sessions" and method == "POST":
-            wanted = (body or {}).get("session_ids") or []
-            if (workspace, rest[1]) not in self.scopes:
-                return web.json_response({"detail": "scope not found"}, status=404)
-            if any(sid not in sessions for sid in wanted):
-                return web.json_response({"detail": "session not found"}, status=404)
-            self.scopes[(workspace, rest[1])].update(wanted)
-            # `crud.add_sessions_to_scope`: EVERY named session that has
-            # messages gets a backfill enqueued — members included.
-            for sid in wanted:
-                if self.messages.get((workspace, sid)):
-                    self.scope_backfills.append((workspace, rest[1], sid))
-            return web.Response(status=204)
-        if (
-            len(rest) == 4 and rest[0] == "scopes" and rest[2:] == ["sessions", "list"]
-            and method == "POST"
-        ):
-            if (workspace, rest[1]) not in self.scopes:
-                return web.json_response({"detail": "scope not found"}, status=404)
-            members = sorted(self.scopes[(workspace, rest[1])])
-            if self.fail_member_lists:
-                return web.json_response({"detail": "unavailable"}, status=503)
-            return self._page(
-                [{"id": sid, "workspace_id": workspace} for sid in members], request,
-            )
-        if (
-            len(rest) == 3 and rest[0] == "sessions" and rest[2] == "messages"
-            and method == "POST"
-        ):
-            if rest[1] not in sessions:
-                return web.json_response({"detail": "session not found"}, status=404)
-            self._message_posts += 1
-            if (
-                self.fail_messages_after is not None
-                and self._message_posts > self.fail_messages_after
-            ):
-                return web.json_response({"detail": "unavailable"}, status=503)
-            self.writes.setdefault(workspace, []).append(f"{method} /{'/'.join(rest)}")
-            held = self.messages.setdefault((workspace, rest[1]), [])
-            for m in (body or {}).get("messages", []):
-                held.append({
-                    "id": f"m{len(held) + 1}", "content": m.get("content", ""),
-                    "peer_id": m.get("peer_id"), "session_id": rest[1],
-                    "metadata": m.get("metadata") or {},
-                    "created_at": m.get("created_at") or datetime.now(UTC).isoformat(),
-                })
-            if self.hold_message_response:
-                await self.release_message_response.wait()
-            return web.json_response(held[-len((body or {}).get("messages", [])):] or [])
-        if (
-            len(rest) == 4 and rest[0] == "sessions" and rest[2:] == ["messages", "list"]
-            and method == "POST"
-        ):
-            if rest[1] not in sessions:
-                return web.json_response({"detail": "session not found"}, status=404)
-            return self._page(list(self.messages.get((workspace, rest[1]), [])), request)
-        if rest == ["sessions", "list"] and method == "POST":
-            return self._page(list(sessions.values()), request)
-        if len(rest) == 2 and rest[0] == "sessions" and method == "DELETE":
-            if rest[1] not in sessions:
-                return web.json_response({"detail": "session not found"}, status=404)
-            sessions[rest[1]]["is_active"] = False
-            # Honcho's cascade (`crud.delete_session`) runs from a QUEUE after
-            # the 202; `defer_session_deletes` keeps it queued until
-            # `run_delete_queue()`, so a caller that assumes it is instant shows.
-            self.deleted_sessions.append((workspace, rest[1]))
-            self._delete_queue.append((workspace, rest[1]))
-            if not self.defer_session_deletes:
-                self.run_delete_queue()
-            return web.json_response({}, status=202)
-        if len(rest) == 3 and rest[0] == "sessions" and rest[2] == "peers" and method == "GET":
-            if rest[1] not in sessions:
-                return web.json_response({"detail": "session not found"}, status=404)
-            spoke = {m["peer_id"] for m in self.messages.get((workspace, rest[1]), [])}
-            return self._page([{"id": p} for p in sorted(spoke)], request)
-        if rest == ["schedule_dream"] and method == "POST":
-            self.dreams.append((workspace, dict(body or {})))
-            return web.Response(status=204)
-        if rest == ["scopes", "list"] and method == "POST":
-            return self._page(
-                [{"id": s} for (w, s) in sorted(self.scopes) if w == workspace], request,
-            )
-
-        # Every other verb the subject's client uses, recorded against THIS
-        # workspace and answered in the real shape.
-        self.writes.setdefault(workspace, []).append(f"{method} /{'/'.join(rest)}")
-        if rest[-1:] == ["representation"]:
-            return web.json_response({"representation": ""})
-        if rest[-1:] == ["card"]:
-            return web.json_response({"peer_card": None})
-        if rest[-1:] == ["chat"]:
-            return web.json_response({"content": ""})
-        if rest[-1:] == ["search"]:
-            return web.json_response([])
-        if rest == ["peers"]:
-            return web.json_response({"id": (body or {}).get("id"), "workspace_id": workspace})
-        return web.json_response({"ok": True})
 
 
 class FakeAdmissionProbe:
@@ -591,7 +293,7 @@ class FakeAdmissionKratos:
     @staticmethod
     def _view(external_id: str, record: dict[str, Any]) -> AdmissionIdentity:
         return AdmissionIdentity(
-            identity_id=record["id"],
+            kratos_identity_id=record["id"],
             external_id=external_id,
             state=record["state"],
             traits=dict(record["traits"]),
@@ -622,3 +324,110 @@ class FakeAdmissionKratos:
         if record is None:
             return denied("absent"), None
         return complete(), self._view(external_id, record)
+
+
+# ---- Discord gateway: a client-shaped object driven through the real listener
+
+
+class FakeDiscordChannel(discord.abc.Messageable):
+    """A guild channel shaped for the cache reads — including
+    `discord.abc.Messageable`, which `music_notify._messageable` requires
+    of the announce destination (the isinstance is the real code's own
+    cross-guild/DM guard)."""
+
+    def __init__(self, channel_id: int, name: str, guild: FakeDiscordGuild,
+                 type_value: int) -> None:
+        self.id = channel_id
+        self.name = name
+        self.guild = guild
+        self.type = SimpleNamespace(value=type_value)
+        self.parent_id = None
+        self.members: list = []
+        self.send = AsyncMock(return_value=SimpleNamespace(
+            id=4242, created_at=datetime.now(UTC)))
+        self.typing = AsyncMock()
+        self.fetch_message = AsyncMock()
+
+
+class FakeDiscordMember:
+    def __init__(self, member_id: int, *, voice=None) -> None:
+        self.id = member_id
+        self.name = f"m{member_id}"
+        self.display_name = self.name
+        self.nick: str | None = None
+        self.global_name: str | None = None
+        self.bot = False
+        self.system = False
+        self.voice = voice
+        self.status = "online"
+        self.activities: list = []
+
+
+class FakeDiscordGuild:
+    def __init__(self, guild_id: int) -> None:
+        self.id = guild_id
+        self.channels: list[FakeDiscordChannel] = []
+        self.threads: list = []
+        self._members: dict[int, FakeDiscordMember] = {}
+        self.unavailable = False
+        self.chunked = True
+
+    @property
+    def text_channels(self) -> list[FakeDiscordChannel]:
+        return [c for c in self.channels if c.type.value == 0]
+
+    @property
+    def members(self) -> list[FakeDiscordMember]:
+        return list(self._members.values())
+
+    def get_member(self, member_id: int):
+        return self._members.get(member_id)
+
+    def add_member(self, member: FakeDiscordMember) -> FakeDiscordMember:
+        self._members[member.id] = member
+        return member
+
+
+class FakeDiscordClient:
+    """`discord.Client`'s surface for `DiscordListener`, `CommandTree` and
+    the cache reads — `event`/`start`/`is_closed`/`is_ready`/`close`, the
+    guild/channel cache and `_connection`/`http` for `CommandTree`."""
+
+    def __init__(self, guilds: list[FakeDiscordGuild]) -> None:
+        self.guilds = guilds
+        self.user = SimpleNamespace(id=999999999, name="nora-it")
+        self._handlers: dict = {}
+        self._closed = False
+        self._connection = SimpleNamespace(_command_tree=None)
+        self.http = None
+        self.started_with: str | None = None
+
+    def event(self, fn):
+        self._handlers[fn.__name__] = fn
+        return fn
+
+    async def start(self, token: str) -> None:
+        self.started_with = token
+        await self._handlers["on_ready"]()
+
+    def is_closed(self) -> bool:
+        return self._closed
+
+    def is_ready(self) -> bool:
+        return not self._closed
+
+    async def close(self) -> None:
+        self._closed = True
+
+    def get_guild(self, guild_id: int):
+        return {g.id: g for g in self.guilds}.get(guild_id)
+
+    def get_channel(self, channel_id: int):
+        for g in self.guilds:
+            for ch in (*g.channels, *g.threads):
+                if ch.id == channel_id:
+                    return ch
+        return None
+
+    async def fetch_channel(self, channel_id: int):
+        return self.get_channel(channel_id)

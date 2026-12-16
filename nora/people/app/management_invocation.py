@@ -38,13 +38,8 @@ SCOPED_HUMAN_OPERATIONS = frozenset({
 
 @dataclass(frozen=True)
 class ResolvedTarget:
-    """The account references a resolved membership target rode in on —
-    `(platform, value)` pairs as the caller named them. A membership
-    target cannot carry an account (`Target` forbids it), so the
-    `ownership` observed-revision cannot see a binding that moved between
-    resolution and commitment; `apply` re-resolves each reference inside
-    the mutation gate and refuses when one now names a different or no
-    canonical person, instead of mutating the stale person."""
+    """Keep original account references because membership targets carry no account revision to
+    detect moved bindings. Resolve again under the gate and refuse missing or changed owners."""
 
     refs: frozenset[tuple[str, str]] = frozenset()
 
@@ -62,10 +57,8 @@ class HumanManagement:
     async def authenticate(
         self, authentication: AccountAuthentication | RoomAuthentication
     ) -> AuthenticationResult:
-        """The same `AccountSessions` check `apply` re-runs inside the
-        gate — invoked ahead of target reads so a sender whose exact
-        binding, lifecycle, hold or registry identity cannot currently
-        authenticate never reaches them."""
+        """Check the exact session before target reads so unauthenticated senders cannot reach them.
+        Repeat inside the mutation gate."""
         return await self._sessions.check(authentication)
 
     async def apply(

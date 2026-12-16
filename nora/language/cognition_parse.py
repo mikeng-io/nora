@@ -1,11 +1,5 @@
-"""Reading the rendered agenda back: the emitted items, rows and bindings.
-
-`parse_rendered_agenda` projects an emitted agenda (or a stored request's
-user-role content) to its item structure, retaining exact bytes;
-`shown_source_rows`, `ledger_source_row` and `rendered_new_sources` project the
-source rows a request showed, for judges and for new-source recording. Pure:
-strings in, typed rows out.
-"""
+"""Recover agenda items and bindings from exact emitted bytes. Judges and new-source recording use
+only rows visible in the request."""
 
 from __future__ import annotations
 
@@ -99,14 +93,9 @@ def _parse_shown(
 
 
 def shown_source_rows(agenda: str | Mapping[str, Any]) -> dict[str, dict[str, str]]:
-    """The non-reaction source rows a request shows, with provenance, for judges.
-
-    Each row carries its rendered bytes, its item's room label and the `<reads>`
-    carrier binding that room's reads resolve through — how the row reached the
-    writer, not where the event physically is. Only what the request itself
-    shows is projected; a room with no shown binding, or a label shared by two
-    bindings, is `unavailable` rather than guessed or looked up elsewhere.
-    """
+    """Return visible non-reaction rows with exact bytes and the carrier used to reach them,
+    independent of physical event location. Missing or ambiguous bindings are unavailable because
+    only the request establishes provenance."""
     items, bindings = _parse_shown(agenda)
     by_label: dict[str, list[RenderedAgendaBinding]] = {}
     for binding in bindings:

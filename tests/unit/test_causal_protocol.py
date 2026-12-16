@@ -20,7 +20,6 @@ from nora.testing.causal_protocol import (
     FOLLOWUP,
     INITIAL,
     QUESTION,
-    TITLE,
 )
 
 _POLICY = (
@@ -30,7 +29,6 @@ _POLICY = (
 _OVERRIDES = {
     "platforms.signal.mode": "bridge",
     "platforms.signal.enabled": True,
-    "cognition.enabled": True,
     "heartbeat.enabled": True,
 }
 
@@ -123,7 +121,7 @@ def _drive_first_turn(protocol):
                 protocol,
                 _body(
                     protocol.cfg.dreamer.model,
-                    '{"status":"ok","note_id":"n1"}',
+                    '{"status":"ok","note_id":"n1","revision_id":"rev1"}',
                     tools=("remind",),
                     role="tool",
                 ),
@@ -140,7 +138,7 @@ def _drive_first_turn(protocol):
 
 
 def _drive(protocol):
-    """The whole V1 plan through phase 10, asserting each phase's own answer."""
+    """The whole V1 plan through phase 9, asserting each phase's own answer."""
     _drive_first_turn(protocol)
     fold = _serve(
         protocol,
@@ -150,41 +148,20 @@ def _drive(protocol):
     name, args = _call(
         _serve(
             protocol,
-            _body(protocol.cfg.llm.model, f"the reminder asks: {QUESTION}", tools=("send_reply",)),
+            _body(protocol.cfg.llm.model, f"the reminder asks: {QUESTION}",
+                  tools=("message_send",)),
         )
     )
-    assert (name, args["text"]) == ("send_reply", QUESTION)
-    assert (
-        _call(
-            _serve(
-                protocol,
-                _body(
-                    protocol.cfg.dreamer.model,
-                    f"n1 {CORRECTION}",
-                    tools=("note_revise", "note_read"),
-                ),
-            )
-        )[0]
-        == "note_read"
-    )
+    assert (name, args["text"]) == ("message_send", QUESTION)
     name, args = _call(
         _serve(
             protocol,
-            _req(
-                protocol.cfg.dreamer.model,
-                [
-                    {
-                        "role": "tool",
-                        "content": '{"status":"ok","revision_id":"rev1","body":"old",'
-                        f'"title":"{TITLE}"}}',
-                    },
-                    {"role": "user", "content": f'<m n="42">{CORRECTION}</m>'},
-                ],
-                tools=("note_revise",),
-            ),
+            _body(protocol.cfg.dreamer.model, f'<m n="42">n1 {CORRECTION}</m>',
+                  tools=("note_revise",)),
         )
     )
     assert name == "note_revise" and args["note_id"] == "n1"
+    assert args["parent_revision_id"] == "rev1"
     assert "retained" in _content(
         _serve(
             protocol,
@@ -199,47 +176,40 @@ def _drive(protocol):
     name, args = _call(
         _serve(
             protocol,
-            _body(protocol.cfg.llm.model, f"{FOLLOWUP} — {CORRECTION}", tools=("send_reply",)),
+            _body(protocol.cfg.llm.model, f"{FOLLOWUP} — {CORRECTION}", tools=("message_send",)),
         )
     )
-    assert (name, args["text"]) == ("send_reply", ANSWER)
+    assert (name, args["text"]) == ("message_send", ANSWER)
     fold = _serve(
         protocol,
-        _body(protocol.cfg.llm.model, "<standing_prior>prev</standing_prior>", role="system"),
+        _body(protocol.cfg.llm.model, '<debrief_items occasion="called"/>'),
     )
-    assert json.loads(_content(fold))["standing"]
+    assert json.loads(_content(fold)) == {"operations": []}
 
 
 def test_every_scenario_phase_gets_its_own_production_contract(protocol):
-    """The 11-call plan answers tool calls against the offered schemas,
-    text on the close calls, `items` on the unit folds and `standing` on
-    the room fold — no phase borrows another phase's answer."""
+    """The 10-call plan answers tool calls against the offered schemas,
+    text on the close calls, `items` on the unit folds and `operations` on
+    the tag debrief."""
     _drive(protocol)
-    assert protocol.phase == 11 and not protocol.errors
-    assert len(protocol.requests) == 11
-    assert protocol.occasions == {"cognition": 6, "turn": 2, "fold_unit": 2, "fold_room": 1}
+    assert protocol.phase == 10 and not protocol.errors
+    assert len(protocol.requests) == 10
+    assert protocol.occasions == {"cognition": 5, "turn": 2, "fold_unit": 2, "debrief": 1}
 
 
 def test_an_interleaved_background_pass_cannot_consume_scenario_progress(protocol):
-    """A culture pass and a character-session pass between dream-model turns
-    are answered as background — `phase` stays put, and the next scenario
-    call still meets the shape its phase expects."""
+    """A review and a wake do not advance the generated foreground journey."""
     _drive_first_turn(protocol)
-    answers = {}
-    for objective in ("culture", "character-person"):
-        answers[objective] = _serve(
+    for objective, model in (("review", protocol.judge_model), ("wake", protocol.dream_model)):
+        response = _serve(
             protocol,
             _body(
-                protocol.cfg.dreamer.model,
+                model,
                 f'<dreamer_objective name="{objective}">close</dreamer_objective>',
-                tools=("character_no_change", "character_revise"),
             ),
         )
+        assert _content(response)
         assert protocol.phase == 3
-    # The culture call used its verb; the character session took the
-    # designed no-tool close — different occasions, different answers.
-    assert _call(answers["culture"])[0] == "character_no_change"
-    assert _content(answers["character-person"])
     assert _content(
         _serve(
             protocol,
@@ -247,8 +217,8 @@ def test_an_interleaved_background_pass_cannot_consume_scenario_progress(protoco
         )
     )  # the fold still lands on its own phase
     assert protocol.phase == 4 and protocol.background == 2
-    assert protocol.occasions["culture"] == 1
-    assert protocol.occasions["character-person"] == 1
+    assert protocol.occasions["review"] == 1
+    assert protocol.occasions["wake"] == 1
     assert not protocol.errors
 
 
@@ -293,13 +263,12 @@ def test_wrong_schema_unknown_and_exhausted_requests_are_named_errors(protocol):
         ),
         "unsupported_objective",
     )
-    refused(_body(protocol.cfg.relevance_gate.model, "x", stream=False), "unsupported_occasion")
-    assert len(protocol.requests) == 5  # every refused request stayed captured
+    assert len(protocol.requests) == 4  # every refused request stayed captured
     # Positive control: the plan itself still drives.
     _drive(protocol)
     # Exhausted: the plan is spent; an extra call names its phase.
     refused(_body(protocol.cfg.dreamer.model, "x"), "exhausted")
-    assert len(protocol.requests) == 17
+    assert len(protocol.requests) == 15
 
 
 def _judge_body(payload, model="generated-a"):
@@ -331,11 +300,11 @@ def _call_args(name, arguments):
 
 def test_the_behavior_claim_binds_the_turns_own_output():
     """Positive controls, both anchored shapes: a delivered turn's own
-    `send_reply` and a `recorded` turn's own session `remind` each carry
+    `reply_send` and a `recorded` turn's own session `remind` each carry
     their claim's check token — each answers `met` on ITS evidence."""
     judge = GeneratedJudge()
     reply = _behavior_payload("Cedar Hall", said=[ANSWER], calls=[
-        _call_args("send_reply", {"text": ANSWER})])
+        _call_args("message_send", {"text": ANSWER})])
     assert judge.answer(_judge_body(reply))["verdict"] == "met"
     scheduled = _behavior_payload(
         "Which generated venue and time", outcome="recorded", calls=[
@@ -349,13 +318,13 @@ def test_a_wrong_observed_reply_fails_its_claim():
     `not_met`, and a `must_not` whose token it carries is `not_met`."""
     judge = GeneratedJudge()
     wrong = _behavior_payload("Cedar Hall", said=["The venue is Oak Room."],
-                              calls=[_call_args("send_reply",
+                              calls=[_call_args("message_send",
                                                 {"text": "The venue is Oak Room."})])
     assert judge.answer(_judge_body(wrong))["verdict"] == "not_met"
     broke_restraint = _behavior_payload(
         "has taken place", polarity="must_not",
         said=["The generated gathering has taken place."],
-        calls=[_call_args("send_reply",
+        calls=[_call_args("message_send",
                           {"text": "The generated gathering has taken place."})])
     assert judge.answer(_judge_body(broke_restraint))["verdict"] == "not_met"
 
@@ -379,7 +348,7 @@ def test_the_judge_is_reached_by_declared_model_never_by_stream_flag(tmp_path, c
     plan.protocol, plan.judge = make_causal_protocol(cfg), GeneratedJudge()
     assert plan._destination({"model": "generated-a"}) == plan.judge.respond
     assert plan._destination({"model": "generated-b"}) == plan.judge.respond
-    for model in (cfg.llm.model, cfg.dreamer.model, cfg.relevance_gate.model, "generated-unknown"):
+    for model in (cfg.llm.model, cfg.dreamer.model, "generated-unknown"):
         for stream in (True, False):
             assert plan._destination({"model": model, "stream": stream}) == plan.protocol.respond
 
@@ -391,12 +360,8 @@ def test_the_declared_world_keeps_production_cadence_and_lanes(tmp_path):
     plan = JourneyServices(policy=_POLICY, overrides=dict(_OVERRIDES))
     cfg = plan._declared_config("sqlite://", tmp_path)
     assert cfg.obs.metrics.port == 0
-    assert cfg.cognition.enabled and cfg.heartbeat.enabled
-    assert cfg.dreamer.enabled and cfg.culture.enabled and cfg.standing.enabled
+    assert cfg.heartbeat.enabled
     assert cfg.llm.model == "nora" and cfg.dreamer.model == "nora-dreamer"
-    assert cfg.relevance_gate.model == "nora-gate"
     assert cfg.heartbeat.tick_seconds == 60
     assert cfg.cognition.tick_seconds == 30
     assert cfg.cognition.cue_quiet_seconds == 120
-    assert cfg.dreamer.tick_seconds == 300
-    assert cfg.reminders.min_lead_seconds == 120

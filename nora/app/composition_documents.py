@@ -4,7 +4,8 @@ import functools
 from dataclasses import dataclass
 from typing import Any
 
-from nora.agent.catalog.groups import LOAD_TRANSCRIPT_MAX
+import nora.memory as memory
+from nora.agent.catalog.groups import TRANSCRIPT_READ_MAX
 from nora.app.composition_helpers import _room_ids_of
 from nora.app.documents_service import DocumentService, rooms_named
 from nora.engagement.documents_context import DocumentsContextReader
@@ -22,14 +23,15 @@ def service(
     allowlist: Any, audit: Any, cfg: Any, clock: Any,
     cognition_context_screen: Any, cognition_shared_document_room: Any, content_checks: Any,
     documents_store: Any, media_objects: Any, metrics: Any, persons: Any,
-    route_client: Any, access: Any = None,
+    route_client: Any, engine: Any, access: Any = None,
 ) -> ServiceWiring:
 
+    registration = engine.get_execution_options()["item_registration"]
     document_service = DocumentService(
         store=documents_store,
         records=audit,
         media=media_objects,
-        media_window=cfg.store.context_window + LOAD_TRANSCRIPT_MAX,
+        media_window=cfg.store.context_window + TRANSCRIPT_READ_MAX,
         room_ids=_room_ids_of(allowlist),
         # Sync surface: the managed backend's person read is async, so under
         # managed `is_person` refuses every id rather than trusting a stale
@@ -41,13 +43,15 @@ def service(
         ),
         public_url=cfg.documents.public_url,
         # A Map names its places and the service looks them up. The same
-        # client `route` and `place_info` use, so `[route]` off means a Map is `unavailable`.
+        # client `route_search` and `place_read` use, so `[route]` off means a Map is `unavailable`.
         place_locator=route_client,
         # The read grant, from the same policy.toml the portal reads with (8765_44827).
         rooms_of=functools.partial(rooms_named, allowlist),
         content_checks=content_checks,
         shared_room=cognition_shared_document_room,
         autonomous_screen=cognition_context_screen,
+        writes=memory.EffectRecorder(memory.wire.act_envelope(engine)),
+        room_unit=registration.scope.room_unit,
     )
     # `<documents>`: the one reader the tag path and the fire path
     # share. `None` while `[documents]` is off, so no room renders the block (the same

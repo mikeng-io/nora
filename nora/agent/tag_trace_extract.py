@@ -1,11 +1,5 @@
-"""The `nora/agent/` extraction boundary: turn a completed Strands `Agent`
-into a `TagTrace` with no SDK types surviving past this module.
-
-Defensive throughout, for `agent_runner.py::_final_text`'s reason: a renamed
-or absent SDK field degrades to an empty trace and never raises into a turn
-that otherwise succeeded. This is a background-reasoning-continuity feature,
-not the reply path -- it must never be the reason a tag fails.
-"""
+"""Extract a framework-independent trace. Degrade missing SDK fields to empty values because
+background continuity must not cost a successful reply."""
 
 from __future__ import annotations
 

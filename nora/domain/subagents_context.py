@@ -1,12 +1,5 @@
-"""`SubagentsView`: what the `<subagents>` block renders.
-
-A plain value the reader builds and the renderer only formats, the shape
-`nora.domain.documents_context` gives `<documents>`. It carries `now`, so every age is
-computed against the moment the turn read, never the moment the prompt was rendered.
-
-The view holds only what code read: the room's job rows and, for a job still running, what
-the worker reports about itself. A fact the read could not get is a field that says so
-(`progress_known`), never a default that reads as a measurement.
+"""Calculate job ages at read time so rendering later does not change them. Use progress_known
+to distinguish missing progress from a reading.
 """
 
 from __future__ import annotations

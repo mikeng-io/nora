@@ -1,29 +1,7 @@
-"""`FakeMemoryIndex`: the memory index's read in memory, for the walk's unit
-tests (`nora.agent.memory_search`). It answers through
-`nora.domain.memory_index.in_scope` and `narrowed`, the Python statement of the filter
-`SqlMemoryIndex` writes in SQL, and `tests/contract/test_memory_index_contract.py`
-runs both against the same graph, so the fake cannot drift from the store.
-
-Lexical matching is containment only (score 1 per term held, averaged over
-the terms): pg_trgm's word similarity has no faithful Python twin, and a
-fake that guessed at it would answer differently from the store on exactly
-the near-miss cases. The contract suite uses whole words, where the two
-agree.
-
-Vectors: `vectors` maps a node's key to `(model, vector)`. The dense
-read is an exact cosine search, which the store's two-stage search equals on
-any set no larger than its candidates; given-up nodes (`given_up`) are what
-the store counts at `EMBED_MAX_ATTEMPTS`, and `seed(unembedded_of=...)`
-reads them with every other embeddable node holding no vector of that
-model. The fake has no clock: `fresh` are the waiting nodes that have owed
-their vector for less than any positive `fresh_seconds` window (counted
-only with a text, as the store counts them), every other waiting node has
-waited longer. The fake has no `empty` failures (an `IndexedNode` carries no
-`embed_error`). `bag_of_words` is a toy embedding
-(one hashed axis per word) under which cosine tracks shared words, so a
-test can say «near» and «far» with texts; `FakeQueryEmbedder` embeds a
-question with it, the way `LlamaEmbedder.embed_query` does with the model.
-"""
+"""Use domain filters and average literal term hits because Python lacks faithful pg_trgm
+similarity. Exact cosine agrees within the SQL candidate bound. Given-up entries still lack
+vectors. Without a clock, only marked text entries fall within any positive freshness window.
+Nodes lack embed_error so empty failures cannot be modeled. Hashed word axes approximate overlap."""
 
 from __future__ import annotations
 
@@ -129,8 +107,7 @@ class FakeMemoryIndex:
         self.calls: list[str] = []
 
     def _admits(self, node: IndexedNode, scope: MemoryScope) -> bool:
-        """The scope and the question's narrowing (`scope.only`), as
-        `SqlMemoryIndex` applies both inside every read."""
+        """Apply both scope and question narrowing inside every read as SQL does."""
         if not in_scope(node, scope):
             return False
         linked = {
@@ -278,7 +255,6 @@ class FakeMemoryIndex:
 
 
 def _embeddable(node: IndexedNode) -> bool:
-    """`memory_index._embeddable`'s rule: live, an embedded kind, and a text
-    (or an attachment, embedded from its bytes)."""
+    """Admit live embeddable kinds with text or attachment bytes."""
     return node.state == "live" and node.kind in EMBEDDED_KINDS and (
         bool(node.text) or node.kind in ATTACHMENT_KINDS)

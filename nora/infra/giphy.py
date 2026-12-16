@@ -10,11 +10,15 @@ import aiohttp
 from nora.domain.media import GifCandidate
 from nora.domain.ports import OutboundAttachment
 
+GIPHY_URL = "https://api.giphy.com/v1/gifs"
+
 
 class GiphyClient:
     def __init__(
-        self, *, api_key: str, timeout_seconds: float = 10.0, max_bytes: int = 2_000_000
+        self, *, api_key: str, base_url: str = GIPHY_URL,
+        timeout_seconds: float = 10.0, max_bytes: int = 2_000_000,
     ) -> None:
+        self._base_url = base_url.rstrip('/')
         self._api_key, self._timeout, self._max_bytes = api_key, timeout_seconds, max_bytes
 
     @staticmethod
@@ -47,7 +51,7 @@ class GiphyClient:
             async with (
                 aiohttp.ClientSession(timeout=timeout) as session,
                 session.get(
-                    "https://api.giphy.com/v1/gifs/search",
+                    f"{self._base_url}/search",
                     params={"api_key": self._api_key, "q": query, "limit": 8, "rating": "pg"},
                 ) as response,
             ):
@@ -65,7 +69,7 @@ class GiphyClient:
             timeout = aiohttp.ClientTimeout(total=self._timeout)
             async with aiohttp.ClientSession(timeout=timeout) as session:
                 async with session.get(
-                    f"https://api.giphy.com/v1/gifs/{candidate.id}",
+                    f"{self._base_url}/{candidate.id}",
                     params={"api_key": self._api_key, "rating": "pg"},
                 ) as response:
                     body = await response.json() if response.status == 200 else {}

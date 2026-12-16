@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from nora.subject.circle import create_sql_engine
-from nora.subject.effects import wake_census
+from nora.subject.effects import graph_wake_passes
 from nora.subject.journey import declared_envelope
 from scripts.cognition_loop.cases import BEHAVIOR_KIND, STATE_KINDS, Expectation
 from scripts.cognition_loop.verdicts import Rollup
@@ -141,72 +141,37 @@ def _bind_declared_wakes(declared: Any, produced: list[Any],
     return produced[:declared] + [None] * (declared - len(produced))
 
 
-async def _wake_census(subject: Any) -> dict[str, Any]:
-    """Every wake/outcome row, read after the owned lifecycle closed."""
+async def _wake_census(subject: Any) -> list[dict[str, Any]]:
+    """Every graph wake pass after the App stops."""
     engine = create_sql_engine(subject.database_url)
     try:
-        return await wake_census(engine)
+        return await graph_wake_passes(engine)
     finally:
         await engine.dispose()
 
 
-def _census_reconcile(census: dict[str, Any], *, scope: Any,
-                      reported: list[Any], after: int,
-                      ) -> tuple[list[Any], list[str], list[dict[str, Any]]]:
-    """Census vs report rows: (observed ids, errors, unaccounted rows)."""
-    errors: list[str] = []
-    foreign = [row.get("id") for row in census["wakes"]
-               if row.get("unit") != scope.unit]
+def _census_reconcile(census: list[dict[str, Any]], *, scope: Any,
+                      reported: list[Any], opening: set[tuple[str, str]],
+                      ) -> tuple[list[str], list[str], list[dict[str, Any]]]:
+    errors = []
+    new = [row for row in census if (row["unit"], row["id"]) not in opening]
+    foreign = [row["id"] for row in new if row["unit"] != scope.unit]
     if foreign:
-        errors.append(f"the wake census found wake(s) in a foreign unit: "
-                      f"{foreign}")
-    by_wake: dict[Any, list[dict[str, Any]]] = {}
-    foreign_outcomes: list[Any] = []
-    for row in census["outcomes"]:
-        if row.get("unit") != scope.unit:
-            foreign_outcomes.append(row.get("wake_id"))
-        else:
-            by_wake.setdefault(row.get("wake_id"), []).append(row)
-    if foreign_outcomes:
-        errors.append(f"the wake census found wake outcome(s) in a foreign "
-                      f"unit: {foreign_outcomes}")
-    scoped = sorted(
-        (row for row in census["wakes"]
-         if row.get("unit") == scope.unit and type(row.get("id")) is int),
-        key=lambda row: row["id"])
-    stale = [row["id"] for row in scoped if row["id"] <= after]
-    if stale:
-        errors.append(f"the wake census found wake(s) predating the "
-                      f"journey's execution boundary: {stale}")
-    scoped = [row for row in scoped if row["id"] > after]
+        errors.append(f"the wake census found wake(s) in a foreign unit: {foreign}")
+    scoped = [row for row in new if row["unit"] == scope.unit]
     observed = [row["id"] for row in scoped]
-    orphans = sorted(wake_id for wake_id in by_wake
-                     if wake_id not in set(observed))
-    if orphans:
-        errors.append(f"the wake census found wake outcome(s) naming no "
-                      f"scoped wake: {orphans}")
-    unsettled = sorted(wake_id for wake_id in observed
-                       if not any(row.get("outcome") == "closed"
-                                  for row in by_wake.get(wake_id, ())))
+    unsettled = [row["id"] for row in scoped if not row["closed"]]
     if unsettled:
-        errors.append(f"the wake census found wake(s) never closed: "
-                      f"{unsettled}")
-    repeated = sorted(wake_id for wake_id, rows in by_wake.items()
-                      if len(rows) > 1)
-    if repeated:
-        errors.append(f"the wake census found repeated wake outcome(s): "
-                      f"{repeated}")
+        errors.append(f"the wake census found wake(s) never closed: {unsettled}")
     if len(reported) != len(set(reported)):
         errors.append("a report row repeated a produced wake id")
     unaccounted = [row for row in scoped if row["id"] not in set(reported)]
     if unaccounted:
         errors.append(f"the wake census found produced wake(s) absent from "
                       f"the report: {[row['id'] for row in unaccounted]}")
-    vanished = sorted((wake_id for wake_id in set(reported)
-                       if wake_id not in set(observed)), key=repr)
+    vanished = sorted(set(reported) - set(observed), key=repr)
     if vanished:
-        errors.append(f"the wake census lacks wake(s) the report claims: "
-                      f"{vanished}")
+        errors.append(f"the wake census lacks wake(s) the report claims: {vanished}")
     return observed, errors, unaccounted
 
 

@@ -1,20 +1,6 @@
-"""In-process metrics recording (spec C.9), backed by prometheus-client.
-
-Callers record through `inc`/`gauge`/`observe`; this module also exports
-Prometheus text format directly via `render`.
-
-Every `Metrics()` instance owns its own `CollectorRegistry` — collectors are
-instance state, not a module global. That is what gives tests real isolation:
-prometheus-client's `CollectorRegistry` has no `reset()`, so a fresh instance
-per test (`tests/conftest.py`) replaces resetting a shared one.
-
-`get`/`snapshot` do PARTIAL label matching: a query mentions only the labels
-it cares about and the result sums over every dimension it left unspecified.
-This is what lets `metrics.get("nora_errors_total", stage="ambient")` keep
-working when `nora_errors_total` also carries a `platform` label that a call
-site may not pass (in which case it is recorded under `platform=""`, never
-dropped or rejected).
-"""
+"""Use a registry per instance because Prometheus registries have no reset. Partial queries sum
+unspecified dimensions. Record omitted platform labels as empty strings so the event still
+counts."""
 
 from __future__ import annotations
 
@@ -38,10 +24,7 @@ def _obs_key(name: str, labels: dict[str, object]) -> tuple[str, tuple[tuple[str
 
 
 def _full_labels(labelnames: tuple[str, ...], provided: dict[str, object]) -> dict[str, str]:
-    """Every declared labelname gets a value. A caller that hasn't been
-    passed the label (e.g. a background sweep with no platform of its own)
-    degrades to `""` instead of crashing: prometheus-client requires a value
-    for every declared label on every observation."""
+    """Use empty strings for missing labels because Prometheus requires every value."""
     return {label: str(provided.get(label, "")) for label in labelnames}
 
 
@@ -51,13 +34,7 @@ def _series_matches(series_labels: tuple[tuple[str, str], ...], query: dict[str,
 
 
 class Metrics:
-    """Records through prometheus-client collectors held on its own registry.
-
-    Construct one per test, and exactly one for the whole process in
-    production (`nora.app.composition.build_dependencies` builds it and
-    threads it through `Dependencies`) — never a module-level singleton
-    (DEC-13); there is nothing to reset, so a fresh instance per scope is used.
-    """
+    """Own a registry per instance and share one instance across the production process."""
 
     def __init__(self, registry: CollectorRegistry | None = None) -> None:
         self._registry = registry if registry is not None else CollectorRegistry()
@@ -95,8 +72,8 @@ class Metrics:
             else:
                 counter.inc(value)
             return
-        # honcho_feed_success/honcho_feed_failure are Gauges (see _GAUGES'
-        # comment) but are incremented, never .set(); Gauge supports .inc().
+        # A Gauge declared under a name that must not end in `_total` is
+        # incremented, never .set(); Gauge supports .inc().
         gauge = self._gauges[name]
         labelnames = self._gauge_labels[name]
         if labelnames:
@@ -113,17 +90,7 @@ class Metrics:
             gauge.set(value)
 
     def gauge_function(self, name: str, fn: Callable[[], float]) -> None:
-        """Bind a gauge to a callback evaluated at SCRAPE time, not at call time.
-
-        For gauges that must keep MOVING when the thing they measure has
-        stopped. `gauge(name, value)` writes a number once, so a loop that
-        publishes its own age would freeze that age when it dies. The callback
-        runs inside `CollectorRegistry.collect()` (prometheus-client's
-        `set_function`), so every scrape, `snapshot()`, `get()` and `render()`
-        recomputes it.
-
-        Unlabeled gauges only; a labeled gauge raises `ValueError`.
-        """
+        """Evaluate at scrape time so time-dependent gauges advance even when events stop."""
         if self._gauge_labels[name]:
             raise ValueError(
                 f"{name} declares labels {self._gauge_labels[name]}; "
@@ -158,13 +125,7 @@ class Metrics:
         return matched
 
     def snapshot(self) -> dict[tuple, float]:
-        """Every counter/gauge sample, keyed `(name, sorted label pairs)`.
-
-        Includes prometheus-client's own bookkeeping series (histogram
-        buckets, the `_created` companions) under their own distinct names —
-        callers filter by the exact name they want, as `nora.obs.health.
-        _sum_series` and `get` below both do, so these never interfere.
-        """
+        """Key all samples, including collector bookkeeping, by name and sorted labels."""
         result: dict[tuple, float] = {}
         for family in self._registry.collect():
             for sample in family.samples:
@@ -172,11 +133,7 @@ class Metrics:
         return result
 
     def get(self, name: str, **labels: object) -> float:
-        """Sum every series named `name` whose labels match every kwarg given.
-
-        Unspecified label dimensions are summed over, not required — see the
-        module docstring for why.
-        """
+        """Sum matching series across unspecified label dimensions."""
         total = 0.0
         for (series_name, series_labels), value in self.snapshot().items():
             if series_name == name and _series_matches(series_labels, labels):

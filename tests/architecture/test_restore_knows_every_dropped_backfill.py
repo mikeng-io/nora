@@ -28,6 +28,11 @@ from nora.infra.sql.snapshot_at import BACKFILLED, copied_tables
 ROOT = Path(__file__).resolve().parents[2]
 VERSIONS = ROOT / "nora" / "infra" / "sql" / "migrations" / "versions"
 HISTORY_BEGAN = 68
+#: The scan's findings in 0069 to 0163 (0094 and 0150) before they became the baseline.
+SQUASHED = frozenset({
+    ("compute_jobs", "kind"), ("compute_jobs", "payload"),
+    ("reminders", "due_tick"), ("stimulus", "due_tick"),
+})
 
 #: An `alter_column(` call whose arguments drop the default, wherever
 #: `server_default=None` sits among them; its first two quoted strings, in
@@ -81,8 +86,7 @@ def test_the_pattern_reads_the_formatting_variants() -> None:
 
 def test_the_scan_finds_the_known_cases() -> None:
     # A scan that matched nothing would pass the tests below vacuously.
-    assert ("compute_jobs", "kind") in _dropped_backfills()
-    assert ("stimulus", "due_tick") in _added_columns()
+    assert ("presence_fixes", "unit") in _added_columns()
 
 
 def test_every_dropped_backfill_on_a_copied_table_is_restored() -> None:
@@ -96,7 +100,7 @@ def test_every_dropped_backfill_on_a_copied_table_is_restored() -> None:
 
 
 def test_no_backfill_entry_outlives_its_migration() -> None:
-    stale = set(BACKFILLED) - (_dropped_backfills() | _added_columns())
+    stale = set(BACKFILLED) - (_dropped_backfills() | _added_columns() | SQUASHED)
     assert not stale, (
         f"{sorted(stale)} name no migration that dropped a backfill default "
         "or added the column on a copied table"

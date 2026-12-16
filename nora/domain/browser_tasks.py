@@ -1,23 +1,5 @@
-"""Browser task bindings: which task owns which tab on which VM instance.
-
-`browser_tasks` (migration `0147`) records an OWNERSHIP fact, not a page:
-task `id` owns CDP `target_id` inside scope `scope` on VM `instance`. It is
-what lets a continuation find its own tab after a turn ends, what stops one
-task closing another's page, and what makes a recreated VM visible: a row's
-`instance` that no longer matches the resolved endpoint's instance is
-`expired` — the tab is gone with the old VM, and the handle must answer so,
-never silently attach to a replacement.
-
-Popups a task opens are rows of the same task (`via="popup"`): they count
-against the scope's four-target cap and are closed with it.
-
-`detail.segment_id` identifies the latest computer execution segment, distinct
-from the reusable browser task handle; continuation and capture refresh it.
-
-`last_url`/`last_title` are OBSERVED page text — untrusted, never used for
-actions, refreshed on activity. Status: `open` while the tab may live,
-`closed` when the task released or the tab was seen gone, `expired` when the
-idle sweep or a new VM instance retired it. Nothing is deleted.
+"""Bind each task to a tab on a particular scope and VM instance so a continuation cannot resume
+on another task's page or a replacement VM.
 """
 
 from __future__ import annotations
@@ -54,6 +36,7 @@ class BrowserTab:
     created_at: datetime
     last_activity_at: datetime
     via: str = "task"  # "task" or "popup"
+    # Observed page text: untrusted, never used for actions.
     last_url: str = ""
     last_title: str = ""
     detail: Any = field(default_factory=dict)

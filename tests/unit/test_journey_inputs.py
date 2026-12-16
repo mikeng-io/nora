@@ -149,7 +149,7 @@ def test_declared_source_projects_actor_source_and_clock():
 
 def test_input_ctx_binds_the_declared_declaration_and_instant():
     ctx = _input_ctx({"envelope": _fields()}, sent=1, engine=None,
-                     boundary=None, cursor=None)
+                     boundary=None, cursor=None, now_ms=1)
     assert ctx["at_ms"] == SENT
     assert ctx["input"] == "the declared body"
     assert ctx["envelope"].sender_id == ACTOR

@@ -40,7 +40,6 @@ import aiohttp
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
-from opentelemetry.sdk.trace import TracerProvider
 
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import Mention, OutboundAttachment, OutboundQuote
@@ -59,8 +58,6 @@ THREAD_ROUTES = (
     "PUT /threads/{thread_fbid}/messages/{message_id}/reaction",
     "PUT /threads/{thread_fbid}/typing",
 )
-
-_tracer = TracerProvider().get_tracer("test")
 
 
 def _fixture(name: str) -> dict:
@@ -212,13 +209,13 @@ def _send_args(fx: dict) -> tuple[ConversationTarget, str, dict]:
 
 
 @pytest.mark.parametrize("name", _names("messages"))
-async def test_a_send_against_the_bridges_own_bodies(bridge, name):
+async def test_a_send_against_the_bridges_own_bodies(bridge, name, local_tracer):
     fake, base = bridge
     fx = _fixture(name)
     fake.load(fx)
     target, text, kwargs = _send_args(fx)
 
-    with _tracer.start_as_current_span("turn") as span:
+    with local_tracer.start_as_current_span("turn") as span:
         result = await InstagramSender(base).send(target, text, **kwargs)
 
     _route, _path, body, _tp = _assert_one_call(fake, fx, span)
@@ -266,14 +263,14 @@ def _assert_reaches_upstream(body: dict, fx: dict) -> None:
 
 
 @pytest.mark.parametrize("name", _names("reaction"))
-async def test_a_reaction_against_the_bridges_own_bodies(bridge, name):
+async def test_a_reaction_against_the_bridges_own_bodies(bridge, name, local_tracer):
     fake, base = bridge
     fx = _fixture(name)
     fake.load(fx)
     thread, message = _path_ids(fx["path"])
     request = fx["request"]
 
-    with _tracer.start_as_current_span("turn") as span:
+    with local_tracer.start_as_current_span("turn") as span:
         result = await InstagramReactor(base).react(
             target=ConversationTarget("instagram", thread, "group"),
             emoji=request.get("emoji", ""), to_message_id=message or "",
@@ -305,13 +302,13 @@ async def test_a_reaction_against_the_bridges_own_bodies(bridge, name):
 
 
 @pytest.mark.parametrize("name", _names("members"))
-async def test_a_roster_read_against_the_bridges_own_bodies(bridge, name):
+async def test_a_roster_read_against_the_bridges_own_bodies(bridge, name, local_tracer):
     fake, base = bridge
     fx = _fixture(name)
     fake.load(fx)
     thread, _ = _path_ids(fx["path"])
 
-    with _tracer.start_as_current_span("turn") as span:
+    with local_tracer.start_as_current_span("turn") as span:
         roster = await InstagramRoster(base).roster(conversation_id=thread)
 
     _assert_one_call(fake, fx, span)

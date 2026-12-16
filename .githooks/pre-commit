@@ -30,4 +30,7 @@ fi
 if command -v uv >/dev/null 2>&1 && [ -f "$TOPLEVEL/scripts/check_documents.py" ]; then
   (cd "$TOPLEVEL" && uv run --quiet python -m scripts.check_documents --staged) || exit 1
 fi
+if command -v uv >/dev/null 2>&1 && [ -f "$TOPLEVEL/scripts/check_comments.py" ]; then
+  (cd "$TOPLEVEL" && uv run --quiet python -m scripts.check_comments --staged) || exit 1
+fi
 exec python3 -I -S "$SCANNER" staged

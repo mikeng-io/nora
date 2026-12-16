@@ -1,0 +1,221 @@
+"""Fix the managed audience and compile the lineage permits before searching."""
+
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
+from dataclasses import replace
+from datetime import datetime
+from typing import Any
+
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy, entry_permits, section_permits
+from nora.domain.lineage import (
+    MESSAGE,
+    UNRESOLVED,
+    Lineage,
+    LineageEntry,
+    RenderRoom,
+    RoomFacts,
+    message,
+    room_key,
+    social_subjects,
+    split_room,
+)
+from nora.domain.managed import room_scope_id
+from nora.domain.management import Scope, ScopeKind
+from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope, RetrievalUnavailableError
+
+
+def _rooms(room: RoomFacts) -> frozenset[str]:
+    return room.ids | {room_key(room.platform, ref) for ref in room.ids}
+
+
+class RetrievalAccess:
+    def __init__(self, access: IdentityAccess, lineage: LineagePolicy) -> None:
+        self.access = access
+        self._lineage = replace(lineage, mode="on", _access=access)
+
+    async def unit_room_index(
+        self, unit: str,
+    ) -> tuple[tuple[RoomFacts, ...], dict[str, str], frozenset[str]]:
+        rooms = tuple(r for r in self._lineage.rooms if r.unit == unit and r.primary_id)
+        addresses = {p: await self.access.direct_addresses(p) for p in {r.platform for r in rooms}}
+        refs: dict[str, set[str]] = defaultdict(set)
+        direct: set[str] = set()
+        for room in rooms:
+            key = room_key(room.platform, room.primary_id)
+            for alias in _rooms(room):
+                refs[alias].add(key)
+            if room.ids & addresses[room.platform]:
+                direct.add(key)
+        keys = {ref: next(iter(options)) for ref, options in refs.items() if len(options) == 1}
+        return rooms, keys, frozenset(ref for ref, key in keys.items() if key in direct)
+
+    async def authority(
+        self, room: ReadingRoom, concerns: frozenset[str], as_of: datetime | None,
+    ) -> tuple[RenderRoom, RetrievalScope, frozenset[str]]:
+        try:
+            if room.whole_unit:
+                if not room.expected_unit or room.conversation_id or room.platform:
+                    raise RetrievalUnavailableError("unit_authority_unavailable")
+                unit = room.expected_unit
+                rooms, keys, dm_rooms = await self.unit_room_index(unit)
+                # This view has no human audience. Reads carry exclusions into admission.
+                facts = RoomFacts("", frozenset(), unit, frozenset())
+                target = RenderRoom(facts, rooms=rooms, mode="on")
+                scope = RetrievalScope(
+                    unit, "", False, frozenset(), frozenset(), as_of, keys,
+                    search_rooms=frozenset(keys) - dm_rooms, search_dm_rooms=dm_rooms,
+                    whole_unit=True,
+                )
+                return target, scope, dm_rooms
+            rendered = await self._lineage.read_room(
+                platform=room.platform, conversation_id=room.conversation_id, live=room.live,
+            )
+            here = rendered.room
+            if (
+                here is None or not here.unit
+                or (room.expected_unit is not None and room.expected_unit != here.unit)
+                or (here.persons is None and (rendered.live is None or not rendered.live.available))
+            ):
+                raise RetrievalUnavailableError("reading_room_unavailable")
+            rooms = tuple(r for r in rendered.rooms if r.unit == here.unit)
+            direct = {platform: await self.access.direct_addresses(platform)
+                      for platform in {r.platform for r in rooms}}
+            dm_rooms = frozenset(
+                alias for r in rooms if r.ids & direct[r.platform] for alias in _rooms(r)
+            )
+            live = rendered.live
+            people = concerns | (here.persons or frozenset())
+            if live is not None:
+                people |= live.person_ids
+            audience = frozenset(rendered.canonical(person) for person in people)
+            if self.access.is_file_backend:
+                audience |= frozenset(
+                    alias for person in audience for alias in self.access.former_ids_for(person)
+                )
+            else:
+                audience |= frozenset(
+                    alias for alias in rendered.aliases if rendered.canonical(alias) in audience
+                )
+            key = room_key(here.platform, here.primary_id or room.conversation_id)
+            room_keys = {
+                alias: room_key(r.platform, r.primary_id)
+                for r in rooms if r.primary_id for alias in _rooms(r)
+            }
+            search_rooms = frozenset(
+                alias for source in (*rooms, here) for alias in _rooms(source)
+                if entry_permits(message(alias), rendered, origin=None)
+            )
+            scope = RetrievalScope(
+                here.unit, key, key in dm_rooms, audience, frozenset(), as_of, room_keys,
+                audience_complete=not room.require_live_for_exclusions or (
+                    here.persons is not None and live is not None and live.available
+                    and not live.degraded and not live.unnamed
+                ),
+                search_rooms=search_rooms,
+                search_dm_rooms=dm_rooms,
+            )
+            return rendered, scope, dm_rooms
+        except RetrievalUnavailableError:
+            raise
+        except Exception as exc:
+            raise RetrievalUnavailableError("access_view_unavailable") from exc
+
+
+def unit_permits(scope: RetrievalScope, source: str, origin: str | None, raw: Any) -> bool:
+    if origin is None and source in ("messages", "graph_exchange"):
+        return False
+    rooms = scope.search_rooms or frozenset()
+    if source == "claim":
+        rooms |= scope.search_dm_rooms
+    return (origin is None or origin in rooms) and all(
+        (entry.origin in rooms if entry.origin is not None else entry.kind != UNRESOLVED)
+        for entry in Lineage.from_json(raw, origin=origin).entries()
+    )
+
+
+def name_scope(scope: RetrievalScope) -> Scope:
+    """The identity scope whose names a read in `scope` shows: its unit, or its one room."""
+    if scope.whole_unit:
+        return Scope(ScopeKind.UNIT, scope.unit)
+    platform, room = split_room(scope.room)
+    if platform is None:
+        raise RetrievalUnavailableError("reading_room_unavailable")
+    return Scope(ScopeKind.ROOM, room_scope_id(platform, room))
+
+
+async def scoped_names(
+    access: IdentityAccess, scope: RetrievalScope, people: Iterable[str],
+) -> dict[str, str]:
+    """Each of `people` named in `scope`; one the scope cannot name is left out."""
+    names: dict[str, str] = {}
+    chosen = name_scope(scope)
+    try:
+        for ref in dict.fromkeys(people):
+            if (person := await access.person_ref(ref, scope=chosen)) is not None:
+                names[person.person_id] = person.name
+    except Exception as exc:
+        raise RetrievalUnavailableError("anchor_identity_unavailable") from exc
+    return names
+
+
+def exclusions(image: Mapping[str, Any]) -> tuple[str, ...]:
+    lineage = Lineage.from_json(image.get("lineage"), origin=image.get("origin_room"))
+    return tuple(dict.fromkeys((
+        *(image.get("excluded_identities") or ()),
+        *(person for entry in lineage.entries() for person in entry.exclude_persons),
+    )))
+
+
+async def opted_out_rows(
+    access: IdentityAccess,
+    versions: Mapping[str, tuple[Mapping[str, Any], bool]],
+    preferences: dict[str, bool],
+) -> set[str]:
+    """Resolve post authors in one batch and reuse preferences within this read."""
+    by_row: dict[str, frozenset[str]] = {}
+    for key, (image, revoked) in versions.items():
+        if revoked:
+            continue
+        lineage = Lineage.from_json(image.get("lineage"), origin=image.get("origin_room"))
+        authors = social_subjects(lineage)
+        if isinstance(person := image.get("person"), str):
+            authors |= {person}
+        if authors:
+            by_row[key] = authors
+    subjects = {
+        person for authors in by_row.values() for person in authors if person not in preferences
+    }
+    if subjects:
+        opted_out = await access.social_off_ids(subjects)
+        preferences.update((person, person in opted_out) for person in subjects)
+    return {
+        key for key, authors in by_row.items() if any(preferences[author] for author in authors)
+    }
+
+
+def _permits(
+    raw: Any, target: RenderRoom, *, origin: str | None, source: str,
+    dm_rooms: frozenset[str], reading_room: str,
+) -> bool:
+    if raw in ({}, []):
+        return True
+    lineage = Lineage.from_json(raw, origin=origin)
+    if not lineage.sections:
+        return section_permits((), target, origin=origin)
+    if source != "claim" or origin not in dm_rooms:
+        return all(
+            section_permits(entries, target, origin=origin) for _, entries in lineage.sections
+        )
+
+    def claim_entry_permits(entry: LineageEntry) -> bool:
+        if entry.origin in dm_rooms and entry.kind in (MESSAGE, UNRESOLVED):
+            # A claim may be read across a DM boundary while its evidence stays in the DM.
+            return entry_permits(replace(entry, origin=reading_room), target, origin=reading_room)
+        return entry_permits(entry, target, origin=origin)
+
+    return all(
+        all(claim_entry_permits(entry) for entry in entries)
+        if entries else section_permits(entries, target, origin=origin)
+        for _, entries in lineage.sections
+    )

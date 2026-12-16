@@ -214,7 +214,7 @@ def test_the_detector_reads_the_carried_text_after_the_dash_free_rewrite() -> No
 
 class _Scripted:
     """The real provider's `format_request`, a scripted answer: reasons, calls
-    `now` twice, then answers. Records every request it formats, so the test
+    `clock_read` twice, then answers. Records every request it formats, so the test
     reads what would have gone on the wire."""
 
     def _init_script(self) -> None:
@@ -234,7 +234,7 @@ class _Scripted:
         yield {"contentBlockStop": {}}
         if self.calls <= 2:
             yield {"contentBlockStart": {"start": {"toolUse": {
-                "name": "now", "toolUseId": f"t{self.calls}"}}}}
+                "name": "clock_read", "toolUseId": f"t{self.calls}"}}}}
             yield {"contentBlockDelta": {"delta": {"toolUse": {"input": "{}"}}}}
             yield {"contentBlockStop": {}}
             yield {"messageStop": {"stopReason": "tool_use"}}

@@ -754,9 +754,7 @@ async def test_an_observation_mark_round_trips_per_source(store: _Store):
     assert mark == _observation(1_700_000_000_000)
 
 
-async def test_observation_marks_are_isolated_by_service_collection_scope(
-    store: _Store,
-):
+async def test_observation_marks_are_isolated_by_service_collection_scope(store: _Store):
     """Each exact (service, collection, scope kind, scope id) keeps its own
     mark — nothing bleeds across a neighbour's ordering."""
     other_room = Scope(ScopeKind.ROOM, "signal/conv-2")
@@ -789,8 +787,7 @@ async def test_observation_marks_are_isolated_by_service_collection_scope(
 
 
 async def test_recording_an_observation_replaces_the_mark_whole(store: _Store):
-    """The port is an upsert — admission ordering lives at the boundary,
-    so the newest write wins whole: instant, operation AND effect."""
+    """An upsert replaces the instant, operation and effect together."""
     await store.record_observation(_observation(1_000, effect="first"))
     await store.record_observation(_observation(
         2_000, operation_id="generated-op-2", effect="second"))

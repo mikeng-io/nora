@@ -1,14 +1,6 @@
-"""`SqlLessonStore` — lessons per unit, each a revision chain.
-
-Append-only: `create` inserts a `lesson` and its first revision, `append` adds
-the next one. The head is the highest `seq`; nothing is updated or deleted, so
-nothing here keeps `row_history` (`nora.infra.sql.history.APPEND_ONLY`).
-
-**`append` takes the next `seq` inside one transaction**, and
-`uq_lesson_revision_seq` is what decides a race: two writers on one lesson
-cannot both land the same `seq`, the loser raises. The Lessons session runs one
-at a time per unit (`DreamerRuntime` serialises per key) and the operator's CLI
-is the only other writer, so a collision is rare and loud, never a forked chain.
+"""Append unit lesson revisions without separate row history because the chain itself preserves
+earlier versions. append takes the next seq inside one transaction, and uq_lesson_revision_seq
+decides a race.
 """
 
 from __future__ import annotations
@@ -21,7 +13,6 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.lessons import Lesson, LessonConflictError, LessonRevision
-from nora.infra.sql import memory_index
 from nora.infra.sql.schema import LESSON, LESSON_REVISION
 
 __all__ = ["SqlLessonStore"]
@@ -38,8 +29,7 @@ def _revision(row: sa.Row[*tuple[Any, ...]]) -> LessonRevision:
 
 
 def _is_uuid(text: str) -> bool:
-    """A lesson id comes from a model or the operator's shell; a string that is
-    not a UUID names no lesson, and must not reach Postgres as a type error."""
+    """Reject malformed ids before lookup so bad input cannot cause a PostgreSQL type error."""
     try:
         UUID(text)
     except ValueError:
@@ -120,7 +110,6 @@ class SqlLessonStore:
                     instruction_sha256=instruction_sha256, model=model,
                 ).returning(*LESSON_REVISION.c)
             )).one()
-            await memory_index.project(conn, "lesson", str(lesson_id))
         return Lesson(id=lesson_id, unit=unit, created_at=written_at, head=_revision(row))
 
     async def append(
@@ -130,11 +119,9 @@ class SqlLessonStore:
         written_at: int, established_by: str, instruction_sha256: str | None = None,
         model: str | None = None,
     ) -> LessonRevision:
-        """The next revision of an existing lesson, compare-and-set on the head:
-        `expected_seq` is the head the caller judged its write against. Raises
-        `LookupError` when the lesson is not there and `LessonConflictError` when
-        its head is no longer `expected_seq` (or a racing writer took the next
-        `seq` first)."""
+        """Append only against the expected head. Report a racing sequence allocation as the
+        same conflict as a changed head.
+        """
         try:
             return await self._append(
                 lesson_id=lesson_id, expected_seq=expected_seq, body=body,
@@ -173,5 +160,4 @@ class SqlLessonStore:
                 ).returning(*LESSON_REVISION.c)
             )).one()
             # A retirement is a revision too (`state='retired'`).
-            await memory_index.project(conn, "lesson", lesson_id)
         return _revision(row)

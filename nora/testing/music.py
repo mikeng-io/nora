@@ -1,16 +1,5 @@
-"""`FakeMusicQueueStore` — the in-memory second implementation of
-`nora.domain.music.MusicQueueStore`.
-
-Bound to `nora.infra.sql.music_queue.SqlMusicQueueStore` by
-`tests/contract/test_music_queue_store_contract.py`, exactly as CLAUDE.md
-requires of any port with two implementations.
-
-Where a dict cannot coast (same shape `nora.testing.reminders`' own
-docstring calls out): `enqueue` must derive `position` from THIS guild's
-current rows, not a global counter, and `added_at` must go through
-`ensure_utc` the same way the SQL store's `timestamptz` column does it for
-free.
-"""
+"""Compute queue positions from current guild rows because a global counter crosses guilds.
+Normalize added_at to UTC to match PostgreSQL timestamptz."""
 
 from __future__ import annotations
 
@@ -22,7 +11,6 @@ from nora.domain.music import MusicSession, QueuedTrack, ensure_utc
 
 
 class FakeMusicQueueStore:
-    """In-memory MusicQueueStore. Passes tests/contract/test_music_queue_store_contract.py."""
 
     def __init__(self) -> None:
         self._rows: dict[UUID, QueuedTrack] = {}

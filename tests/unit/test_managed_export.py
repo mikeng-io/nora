@@ -74,6 +74,7 @@ persons = ["ada"]
 
 [units.family]
 workspace = "home"
+primary = true
 
 [units.work]
 workspace = "work"
@@ -157,7 +158,7 @@ class _Probe:
         )
 
     async def identity_snapshot(
-        self, identity_id: str
+        self, kratos_identity_id: str
     ) -> tuple[Outcome, IdentitySnapshot | None]:
         """The correlated Kratos record looked up BY identity id — the same
         by-id proof `SqlExportProbe` takes from `KratosClient.get_identity`."""
@@ -165,9 +166,9 @@ class _Probe:
         if registry is None or registry.down:
             return unavailable("no-identity-reader"), None
         for external_id, ident in registry.identities.items():
-            if ident["id"] == identity_id:
+            if ident["id"] == kratos_identity_id:
                 return complete(), IdentitySnapshot(
-                    identity_id=identity_id,
+                    kratos_identity_id=kratos_identity_id,
                     external_id=external_id,
                     state=ident["state"],
                     traits=dict(ident["traits"]),
@@ -571,6 +572,21 @@ username = "generated-handle"
     emitted = tomllib.loads(report.bundle.identity_toml)
     block = emitted["persons"]["miles"]["signal"][0]
     assert block["username"] == "generated-handle"
+
+
+async def test_export_drops_an_archived_workspaces_table_and_still_loads(graph):
+    """The host's archived `[workspaces.*]` table: dropped, and the file still loads."""
+    store, *_ = _seed(graph)
+    archive = '[workspaces.default]\nhoncho_workspace = "generated-home"\n'
+    probe = _Probe(store, graph[2], archive=("op-archive", archive, 'default = "deny"\n'))
+    *_, policy_path, _export = graph
+    export = _export_for(store, graph[1], graph[2], policy_path, probe=probe)
+    report = await export.export(policy_path)
+    assert report.outcome.status is OutcomeStatus.COMPLETE, report.refusals
+    assert "workspaces" not in tomllib.loads(report.bundle.identity_toml)
+    assert "workspaces:default" in json.loads(report.bundle.manifest_json)["dropped"]
+    out = _write_bundle(Path(policy_path).parent, report.bundle)
+    assert "miles" in load_persons(out / "identity.toml").by_person
 
 
 async def test_export_reports_unavailable_when_kratos_is_down(graph):

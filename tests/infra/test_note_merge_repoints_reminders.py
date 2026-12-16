@@ -1,44 +1,17 @@
-"""`SqlNoteStore.merge_into` resolves BOTH notes' open proactive reminders
-onto the survivor's single slot, inside the fold's own transaction.
+"""Postgres note merges resolve both open proactive reminders in one transaction.
 
-TRUE OF POSTGRES ONLY, so this cannot live in
-`tests/contract/test_note_store_contract.py`: that suite's harness never
-wires a `FakeReminderStore` into the `InMemoryNoteStore` param it also runs
-(see `nora/testing/note_store.py`'s `merge_into` docstring — that double CAN
-model this, just not through the shared harness), and
-`uq_reminders_proactive_open_note` (migration 0064) is a real Postgres index
-with no in-memory equivalent regardless.
-
-THE DEFECT THIS GUARDS AGAINST: the index keys on the RAW note id a
-proactive row's `payload` carries. Folding two notes that each held an open
-row without resolving them leaves both rows alone — neither row's OWN note id
-ever collides, so the index never objects — and both then forward to the
-survivor through `nora.app.proactive_screen`'s `successor()` chase and both
-fire. Reachable through the Cognition session's `note_merge` (DEC-277).
-
-`revision_id` must move too: re-pointing `note_id` alone leaves `revision_id`
-naming a revision of the RETIRED duplicate — not in the survivor's chain at
-all — which makes `tag_path_progressed_since_wake` (walked from
-`ProactiveScreen.refusal`'s normal, non-`_follow_survivor` branch, since the
-row now names the survivor directly) fall through to the note's ROOT revision
-and return `True` the moment it meets any tag-path write, which is nearly
-every note's creation. A forwarded reminder would be CANCELLED, not delivered.
-`test_a_repointed_row_fires_when_nothing_moved_since_it_was_linked` guards
-that: moving only `note_id` makes `ProactiveScreen.refusal` return a
-cancellation instead of `None`.
+The partial unique index keys on the raw note ID in the payload.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
 
-from nora.app.proactive_screen import ProactiveScreen
 from nora.domain.notes import Note, NoteRevision, StaleNoteHeadError
 from nora.domain.reminders import Reminder, ReminderState
 from nora.infra.sql.engine import create_sql_engine
@@ -46,7 +19,6 @@ from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.notes import SqlNoteStore
 from nora.infra.sql.reminders import SqlReminderStore
 from nora.infra.sql.schema import REMINDERS
-from nora.policy import Conversation
 
 WS = "friends"
 T0 = datetime(2026, 9, 25, 9, 0, tzinfo=UTC)
@@ -101,23 +73,6 @@ async def _fold(
         reset_strikes=True, established_by="dream:note-merge:friends:1",
         now_ms=now_ms, on_reminder_outcome=on_reminder_outcome,
     )
-
-
-@dataclass
-class _Policy:
-    """The two reads `ProactiveScreen` makes — always allowed, always this
-    unit."""
-
-    unit: str = WS
-
-    def proactive_allowed(self, *, platform: str, conversation_id: str) -> bool:
-        return True
-
-    def conversation(self, platform: str, conversation_id: str) -> Conversation:
-        return Conversation(
-            platform=platform, ids=frozenset({conversation_id}), persons=None,
-            unit=self.unit, primary_id=conversation_id,
-        )
 
 
 async def test_only_the_duplicate_has_an_open_row_is_repointed(stores) -> None:
@@ -291,37 +246,6 @@ async def test_both_rows_firing_neither_is_cancelled(stores) -> None:
         "untouched, not re-pointed — the keeper is left exactly as it was too"
     )
     assert outcomes == ["skipped_firing_collision"]
-
-
-async def test_a_repointed_row_fires_when_nothing_moved_since_it_was_linked(
-    stores,
-) -> None:
-    """A row on the duplicate, re-pointed onto the survivor by a fold with no
-    intervening tag-path write, must FIRE at `ProactiveScreen.refusal` —
-    `None` — not be cancelled.
-
-    A stale `revision_id` would make `tag_path_progressed_since_wake` walk from
-    the survivor's head down through `parent_revision_id`, never find the
-    duplicate's `revision_id` among the survivor's own ancestors, and fall to
-    the note's root revision — `established_by="tag:miles"` (`_make_note`'s own
-    default) — which reads as tag-path progress on ANY note, so the row would
-    come back `(CANCELLED, "cancelled_note_moved")`.
-    """
-    notes, reminders, _engine = stores
-    survivor = await _make_note(notes, title="Saturday dinner")
-    duplicate = await _make_note(notes, title="Neway booking")
-    row = _proactive_row(duplicate, due_at=T0 + timedelta(hours=1))
-    await reminders.create(row)
-
-    await _fold(notes, survivor=survivor, duplicate=duplicate)
-
-    repointed = await reminders.get(row.id)
-    assert repointed is not None and repointed.payload is not None
-    assert repointed.payload["note_id"] == survivor.id
-
-    screen = ProactiveScreen(policy=_Policy(), notes=notes)
-    verdict = await screen.refusal(repointed)
-    assert verdict is None, f"should have fired; screen said {verdict!r}"
 
 
 async def test_a_repointed_row_is_cancelled_moved_when_the_survivor_moved_first(

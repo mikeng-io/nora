@@ -1,12 +1,5 @@
-"""`InMemoryMemoStore` — the domain-only double for
-`nora.infra.sql.memo.SqlMemoStore`, bound to it by
-`tests/contract/test_memo_store_contract.py` so the two cannot drift.
-
-It refuses what Postgres refuses (`ck_memo_revision_*`): an empty title or
-body, one over the ceiling, no citation, a mode or state outside the closed
-sets. A fake that stored whatever it was handed would turn a missing guarantee
-into a passing gate.
-"""
+"""Mirror PostgreSQL refusals for blank or oversized text, missing citations and invalid modes or
+states so invalid writes cannot pass in memory."""
 
 from __future__ import annotations
 

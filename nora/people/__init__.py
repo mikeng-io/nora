@@ -1,4 +1,3 @@
-"""The people area."""
 from nora.people import wire as wire
 from nora.people.app.authentication import AccountSessions as AccountSessions
 from nora.people.app.holder_link import (

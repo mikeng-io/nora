@@ -1,41 +1,7 @@
-"""`PlatformOnboarding` — the scheduled consumer that turns typed
-collection discovery into management operations (`identity.md` «Platform
-discovery and membership»).
-
-SHAPE. Each `OnboardingRule` is one operator-approved row — a platform's
-collection, the scope its member set feeds, and the provisioning service
-identity it acts under. Rules are the ONLY source of onboarding: nothing
-here scans a platform for collections, and a scope the service is not
-approved for is refused by `RosterProvisioning`'s own admission before it
-ever reaches a store.
-
-WHAT RUNS. `run()` is one task: it drains three cheap in-memory
-notification sets, syncs every rule that is due, then reconciles the
-authority journal — all sequenced, so the cost is bounded by the number
-of rules, never by event rate.
-
-- `notify_sender` (every inbound message, both runtimes) queues a FIRST
-  ENCOUNTER: an untyped sender in a covered collection is observed under
-  the rule's identity — the roster stays the truth for membership; the
-  sender note only makes the person resolvable before it lands. Each
-  note re-derives the sender's provable identifier group, so a pair the
-  provider reveals later still enriches the SAME account.
-- `notify_observation` (the bridged/direct membership lane) and
-  `notify_resumed` (a gateway resume) mark the matching rule dirty, so an
-  add/remove/revise — or a gap in those — reconciles promptly instead of
-  waiting out the interval.
-- The interval itself is the repair: a complete snapshot establishes
-  departures, a partial or unavailable read never can, and the linear
-  retry streak keeps a downed platform from pinning the loop. A complete
-  snapshot carries departure evidence only while its own upstream-read
-  stamp is fresh — a stale, undated or future-stamped roster is
-  unavailable, never a departure.
-
-`RosterProvisioning` is the one mutation gate: a sync is journaled under
-a deterministic operation id (`onboard:<rule>:<observed_ms>:<digest>`),
-so a restarted pass with the same roster replays and a different roster
-is a new operation — never a silent rewrite.
-"""
+"""Use only approved rules. Reject unauthorized scopes before storage. Drain notifications, sync due
+rules and reconcile in sequence to bound work by rule count. Deltas and resumes trigger early
+repair. Only complete, fresh, dated upstream snapshots establish departures. Linear retries
+prevent outages pinning the loop. Journal by rule, read time and digest for exact replay."""
 
 from __future__ import annotations
 
@@ -124,13 +90,9 @@ class PlatformOnboarding:
         self._next_at: dict[str, float] = {}
         self._streak: dict[str, int] = {}
 
-    # -- notifications (cheap, sync, any lane) --------------------------------
-
     def notify_observation(self, observation: Observation) -> None:
-        """A membership delta marks its collection's rules dirty. The obs'
-        `object_ref` is typed by the platform's own discovery — a
-        `channel:` ref maps to no collection, so a room object can never
-        dirty a guild roster rule."""
+        """Mark only matching collections dirty so a typed room reference cannot trigger a guild
+        sync."""
         if observation.object_kind != "membership":
             return
         for rule in self._rules.values():
@@ -145,10 +107,9 @@ class PlatformOnboarding:
     def notify_sender(
         self, *, platform: str, conversation_id: str, sender_id: str
     ) -> None:
-        """A message in a covered collection queues the sender for
-        first-encounter registration — `collection_of` maps the room to
-        its collection (a Discord room to its guild), so a sender outside
-        every approved collection queues nothing."""
+        """Queue first encounters only in approved collections. Re-derive identifiers on each
+        observation so later provider evidence enriches the same account without granting
+        membership."""
         if not sender_id:
             return
         for rule in self._rules.values():
@@ -192,10 +153,8 @@ class PlatformOnboarding:
         self, adapter: Any, *,
         on_message: Callable[[Any], Awaitable[None]],
     ) -> dict[str, Any]:
-        """The full kwargs `adapter.listen` is called with — a platform
-        with no rule gets the bare `on_message` it always got, so a
-        `SupervisedAdapter` passes exactly the signature it did before
-        onboarding existed."""
+        """Keep on_message alone for platforms without rules so supervised adapters retain their
+        signature."""
         platform = getattr(adapter, "platform", "")
         rules = [r for r in self._rules.values() if r.platform == platform]
         if not rules:
@@ -221,8 +180,6 @@ class PlatformOnboarding:
             extras["on_observation"] = _observed
             extras["on_resumed"] = _resumed
         return extras
-
-    # -- the loop -------------------------------------------------------------
 
     async def run(self) -> None:
         log.info(

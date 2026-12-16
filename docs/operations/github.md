@@ -35,39 +35,36 @@ native secret scanning/push protection, Dependabot security updates and private
 vulnerability reporting; restricts Actions to GitHub-owned actions plus the two
 named external actions; and keeps workflow tokens read-only by default. The merge
 rules (required checks, no force-push, immutable release tags) are separate and
-work while private: see Merge rules below. The check names are bound to the GitHub
-Actions App, rather than arbitrary status producers. The release App has no
-branch-rule bypass.
+work while private: [Merge rules](#merge-rules) own the required names. The check
+names are bound to the GitHub Actions App, rather than arbitrary status producers.
+The release App has no branch-rule bypass.
 
-CI always reports `checks` on a PR. One full git merge-base diff (including both
-sides of renames and deleted paths, without the API file cap) selects work once;
-the final join uses that same plan and rejects failed, cancelled, missing or
-unexpectedly skipped jobs. Unknown inputs select every component. Selection
-errors broaden work and fail the final result. CI and `pr-metadata` remain the
-required names; engineering dispatch still consumes the CI workflow.
+The CI workflow's final `checks` job reports on every PR. On a PR, one full git
+merge-base diff (including both sides of renames and deleted paths, without the
+API file cap) selects work once; the final join uses that same plan and rejects
+failed, cancelled, missing or unexpectedly skipped jobs. Unknown inputs select
+every component. Selection errors broaden work and fail the final result.
+Engineering dispatch consumes the CI workflow.
 
-Ordinary docs use `scripts/affected_tests.py` to discover actual test readers,
-without Python static checks or CodeQL. Runtime Markdown under `nora/` selects
-Python checks; scanning runs when source or analysis inputs change. Executable
-MDX follows its component. The site has its own
-artifact build. Portal runs npm check/build; the Go bridge
-runs vet/test with its module toolchain. Manifest changes also require dependency
-review, blocking high/critical vulnerable dependency introductions on PRs.
+On a PR, ordinary docs use `scripts/affected_tests.py` to discover actual test
+readers, without Python static checks or CodeQL. Runtime Markdown under `nora/`
+selects Python checks; scanning runs when source or analysis inputs change.
+Executable MDX follows its component. The `portal` job runs npm check/build and
+`portal-browser` its browser journey; the Go bridge runs vet/test with its module
+toolchain. Manifest changes also require dependency review, blocking
+high/critical vulnerable dependency introductions on PRs. A master push or
+manual dispatch selects every component, docs-only pushes included; graph-reader
+pins run on PRs only.
 
-Automatic hosted backend validation runs the bounded fast baseline in
-`scripts/ci_fast_tests.py`. It targets three minutes; automatic component jobs
-have a four-minute limit to leave room inside the five-minute overall target.
-Failure, cancellation or a missing result fails checks. Complete backend
-acceptance, including SQL, integration, source-wide architecture and timing
-checks, is on demand by dispatching CI at the desired ref. Release PRs do not
-wait for a complete run. Fast-baseline green is not full-suite acceptance.
-JUnit reports and per-file durations remain attached to the actual run.
+[Test selection](../engineering/test-selection.md) owns the automatic backend
+baseline, Affected and Complete. Failure, cancellation or a missing result fails
+`checks`.
 
 CodeQL advanced setup runs JS/TS, Go and Actions analysis automatically for selected
 inputs. Python analysis is on demand through manual CI dispatch because its hosted
 run exceeded the automatic budget. All scans retain full-language analysis. Default-branch
 pushes refresh the selected language baselines; manual runs
-refresh all four. Docs-only pushes retain the same selective policy as PRs. GitHub-owned
+refresh all four. GitHub-owned
 actions are SHA pinned and allowed by the existing GitHub-owned action policy;
 only scan jobs have security-events write permission. No PR administration token
 is passed to source-executing jobs.
@@ -133,8 +130,13 @@ breaking declarations remain visible. Generated metadata is
 excluded to avoid loops. Internal types can stay hidden in the changelog.
 Existing tags and version history remain unchanged.
 
-Every releasable master push ships a PATCH; no commit type or footer selects
-minor. Minor and major are owner milestones, selected by owner dispatch at an
+Every releasable master push prepares a patch once the release verdict passes.
+The verdict walks master's first parents back from the release source, past
+pushes where Complete intentionally skipped, to the newest push where it
+executed; there both that push's CI and Complete runs must have succeeded, with
+Complete's shards requested. A failed CI run stops preparation even when
+Complete passed. Minor and major
+are owner milestones, selected by owner dispatch at an
 exact full master SHA. `!` / `BREAKING CHANGE:` markers list a host change under
 ⚠ BREAKING CHANGES and never stop automatic processing; the deploy refuses a
 host that is not ready (`nora-release` «The version convention»).
@@ -145,13 +147,16 @@ The repository has native auto-merge enabled. Only the generated release PR on
 required checks and an up-to-date base. The contribution check binds one metadata
 commit to its recorded full `Release-Candidate` and current base. Never use Update
 branch: another master push re-prepares the range in the same PR. Actions
-concurrency serializes work; a coalesced run reads latest master, so concurrent
-merges may collect but cannot disappear. A merged-but-unpublished PR is resumed
-before another version can be planned; a remaining manifest/tag mismatch fails
+concurrency serializes work. A coalesced run reads latest master and checks that
+source's verdict, so concurrent merges may collect into one release. If master
+advances during the wait, the newer push owns auto-merge. The workflow resumes
+a merged-but-unpublished PR before planning another version. A manifest/tag mismatch fails
 closed. Never merge application/implementation PRs through this authority.
 
-Only owner dispatches/reruns can select a break's bump or recover publication;
-both actor identities and the exact full current master candidate are checked:
+Owner prepare dispatch skips the Complete wait and can recover from a red
+verdict caused by a flaky test. Owner dispatch also selects milestones and
+recovers publication. Both actor identities and the exact current master SHA
+are checked:
 
 ```bash
 gh workflow run release-please.yml --ref master -f action=prepare -f bump=<patch|minor|major> -f candidate=<full-master-sha>
@@ -166,9 +171,9 @@ release-image control. This is standing release/deployment authority for automat
 patches and owner-dispatched milestones. Read actual publication, image
 and deployed state separately; a tag alone proves no deployment.
 
-Devin release automation is stopped (operator, 2026-10-28; issue #316 closed not
-planned). Do not invoke/re-enable it. The daily assessment procedure and its
-seven-day criteria are removed; there is no AI release evaluator or paid agent.
+Devin release automation is stopped by operator ruling. Do not invoke or
+re-enable it. There is no daily assessment procedure, AI release evaluator or
+paid agent.
 
 The additional owner-only [Deploy master entry](../../deploy/komodo/README.md#manual-deploy-master)
 stays default-off behind `MASTER_DEPLOY_ENABLED` until installed-wrapper readiness
@@ -229,10 +234,14 @@ python3 scripts/configure_github_rules.py --apply    # write it, then read it al
 
 `master` needs a pull request, merge commits only, resolved conversations, an up-to-date branch
 and the `checks` and `pr-metadata` jobs (the second runs the PR content check and fails on a bad
-title, body or branch); force-push and deletion are blocked, and `v*` tags
+title, body or branch). Three names are easy to confuse: `CI` is the workflow and
+`checks` its required final job; `Contribution content` is the workflow and
+`pr-metadata` its required job, which also publishes an informational `PR content`
+check run on the PR head. Wait on `checks` and `pr-metadata`. Force-push and
+deletion are blocked, and `v*` tags
 cannot be moved or deleted. There are no bypass actors, so the owner cannot merge a failing PR
 either; the way out is editing the ruleset in the repository settings. Only checks that report
-on every pull request may be required: selective dependency, CodeQL and site jobs
+on every pull request may be required: selective dependency, CodeQL and portal jobs
 feed the unconditional `checks` result instead of being required individually.
 Add Aikido's PR check here only after
 a PR shows the name it reports under.
@@ -260,10 +269,9 @@ publication; merging the implementation does not turn automatic deployment on.
 
 ## Contribution content checks
 
-`Contribution content` validates PR/issue metadata with default-branch code. The
-required `PR content` check is published on the actual PR head, including after
-title/body edits. Branch protection requires it after running the owner setup
-command above. Issue completeness and spelling/style suggestions are advisory.
+`Contribution content` validates PR/issue metadata with default-branch code. Its
+`pr-metadata` job, required by [Merge rules](#merge-rules), publishes the `PR content`
+check on the actual PR head, including after title/body edits. Issue completeness and spelling/style suggestions are advisory.
 These use standard hosted runners and an offline spelling dictionary, with no
 paid service, model calls or production secrets. See CONTRIBUTING.md for the rules.
 
@@ -274,161 +282,52 @@ verify the live check after merge. Keep manual dispatch on master.
 
 ## Engineering admission pilot
 
-> Historical board-dependent pilot: Nora Engineering was retired on 2026-11-02.
-> The controller and its admission format remain unchanged. Do not use the retired
-> board to admit new work; any future pilot revival needs a separately scoped
-> decision. [Roadmap conventions](../engineering/conventions.md#roadmap) govern outcome planning.
+The pilot's board is retired. Do not use it to admit new work; a revival needs a
+separately scoped decision, and git history holds its former admission procedure.
+[Roadmap conventions](../engineering/conventions.md#roadmap) govern outcome planning.
 
-`Engineering dispatch` runs only trusted `master` source, using API JSON. PR
-ready/synchronize/reopen events are read-only review intake; completed CI events
-are notifications requiring explicit owner admission. Neither launches paid work.
-Valid notifications return `nothing_found` with rc 0 without querying task
-eligibility; malformed/unsupported events and failed manual measurements remain
-`unavailable` with rc 1. A notification is not an admission or review result.
-There is no issue-comment command, Project event trigger, PR-code execution,
-CLI integration, board writer, auto-enrollment, approval, merge or Done action.
-GitHub Issues remain canonical and Project 8 is their scheduling view.
+The `Engineering dispatch` workflow remains and keeps these controls. It runs
+only trusted `master` source, using API JSON. PR ready/synchronize/reopen events
+are read-only review intake; completed CI events are notifications requiring
+explicit owner admission. Neither launches paid work. Valid notifications return
+`nothing_found` with rc 0; malformed/unsupported events and failed manual
+measurements remain `unavailable` with rc 1. A notification is not an admission
+or review result. There is no issue-comment command, Project event trigger,
+PR-code execution, board writer, auto-enrollment, approval, merge or Done action.
+No automatic repair or background retry follows a notification.
 
-All flags default off when absent. After independent review, the parent owns
-activation: `ENGINEERING_REPOSITORY=mikeng-io/nora`, the configured secret
-`DEVIN_API_KEY`, variable `DEVIN_ORG_ID`, and `ENGINEERING_CI_ENABLED=true` for
-session spending. No Project PAT or copied GitHub credential is needed. Actions
-uses its ordinary `GH_TOKEN` for repository facts and native linked-issue reads;
-it does not read the private Project. Also configure
-`DEVIN_SECURITY_PROFILE_ID` for a dedicated organization-owned profile, created
-by the parent after review without changing org defaults. Before claim and
-immediately before creation, the controller reads the official v3beta1 profile
-endpoint and requires matching profile/org IDs, mandatory enforcement, read-only
-Devin MCP and git, removed GitHub CLI token, explicit empty MCP server list, and
-only exact hostname destinations `github.com` and `api.github.com`. Null MCP or
-network policy means no opinion and is rejected; wildcards/extra hosts are
-rejected. Session creation pins that profile and `secret_ids: []`. Missing or
-weakened profiles block spending. Keep CI off until profile setup/readback and
-parent acceptance; this implementation has not activated a paid pipeline. Leave
-the separate native CI Automation disabled so there is only one dispatcher.
+**Default-off flags.** `ENGINEERING_CI_ENABLED` gates session spending and
+`ENGINEERING_REVIEW_SELECTOR_ENABLED` gates `action=review`; both are off unless
+set to `true`. Keep them off, and leave any native CI Automation disabled so
+there is only one dispatcher.
 
-The pilot accepts only owner-authored, open, non-draft, same-repository PRs to
-master; both author and dispatch actor must currently have write/maintain/admin
-permission. GitHub's built-in `GITHUB_TRIGGERING_ACTOR` must also be the owner,
-including on reruns; the original actor/event alone is insufficient. Forks, bots
-and non-owner collaborators are outside this initial
-ceiling. Exactly one native closing-issue link must resolve to an open nonempty
-issue. Immediately before dispatch, the orchestrator uses its existing connected
-`gh` authentication to verify that same issue's live membership in owner Project
-8 and read its current Status, Priority, Execution tier and Review tier. No token
-is copied into Actions and no local executor, daemon or signing layer is added.
-The owner's explicit dispatch confirms that scheduling snapshot. Actions validates
-its canonical shape and binds its issue/head, but **does not revalidate live
-Project membership or fields**. CI requires admitted Ready; review candidates
-require admitted Ready or Review and a non-none review tier. A Project change
-after the orchestrator's readback is outside this controller's measurement.
-Labels, titles, PR body assertions and Project membership alone grant nothing.
+**Controller controls** (`scripts/engineering_dispatch.py`):
 
-Dispatch **on master**, with `action=investigate` or `repair`, `number`, the full
-current PR `head`, the current failed CI `check_run_id`, and an `admission` JSON
-object. The object has these keys (no copied task/design body):
+- dispatch and reruns are owner-only, on `master`: the actor, the triggering
+  actor and the event sender must all be the owner;
+- before claim and again before creation, the security profile must be
+  mandatory, with read-only Devin MCP and git, the GitHub CLI token removed, an
+  empty MCP server list, and a network policy allowing exactly `github.com` and
+  `api.github.com`; a missing or weaker profile blocks spending;
+- sessions are created with `max_acu_limit=1`, `bypass_approval=false`,
+  `secret_ids: []` and that profile pinned;
+- at most 2 reservations per rolling 24 hours across all actions; an
+  action/PR/head never relaunches, and any unresolved claim blocks all launches;
+- receipts are the controller's own marked comments; never forge, edit or
+  delete one.
 
-| Key | Owner confirms |
-|---|---|
-| `head` | Same exact input head as the dispatch |
-| `issue_updated_at` | Current canonical issue GraphQL `updatedAt` |
-| `project_ref` | Exactly `https://github.com/users/mikeng-io/projects/8` |
-| `project_issue_ref` | Exact same native canonical issue URL read by Actions |
-| `status`, `priority`, `execution_tier`, `review_tier` | Current Project readback via existing `gh`; values from the root schema, semantic classification resolved |
-| `scope_ref` | Current issue section bounds paths, non-goals and investigation or repair authority |
-| `acceptance_ref` | Current issue section gives acceptance or revisioned design acceptance pointer |
-| `prerequisites_ref` | Current issue section records resolved dependencies, environment and permission prerequisites |
-| `ownership_ref` | Current issue section confirms no other active run/PR worker owns this work |
-| `capability_ref` | Current issue section records evidence that the normal service route meets the assigned capability |
-| `confirmed` | JSON `true`: the owner has read and confirms all those current facts |
+**Recovery.** For a pending or running receipt that holds a session ID,
+owner-dispatch `action=reconcile` with `admission={"receipt_id": <comment-id>}`.
+It resolves the receipt only when the session ended (`exit` or `error`) with no
+child sessions; that establishes no acceptance. An ambiguous claim without a
+session ID is never released automatically: it needs operator investigation of
+the issue and run evidence. There is no automated relaunch.
 
-The five scope/evidence references must be the canonical issue URL plus a section anchor. The issue
-may link immutable docs/design/evidence there; the dispatcher does not guess semantics
-or resolve arbitrary external URLs. Existing issue forms lack structured fields,
-so this explicit trusted confirmation is required. Actions binds it to issue
-revision/head and the owner-confirmed scheduling fields; repeated API reads before
-claim and immediately before dispatch cover the current issue, base, paths and
-CI evidence only. After its own receipt comment, comparison ignores only issue
-`updatedAt` and still binds the body digest and other repository facts. Actual
-issue body changes block launch. Project classification/status changes require
-fresh orchestrator admission; they are not detected by an Actions Project query.
-Investigation is read-only; repair needs its own explicit admitted scope and
-produces a local patch/evidence only. The parent owns push and landing. The
-already-read issue body, paths and base are ephemeral session input, never a
-tracked task copy. Missing logs/check tooling must be reported unavailable.
-Operator confirmation covers external workers and Project status; controller
-receipts are the machine-measured ownership signal in Actions.
-
-CI must be a completed failure from the GitHub Actions App, the current latest
-check of that name on that exact SHA, linked to the repository's `ci.yml` run and
-matching check suite. Missing associations, merge-SHA-only evidence, stale/pending
-checks, unknown values and API/pagination errors are unavailable, never a clear
-result. No automatic repair or background retry follows a notification.
-
-CI uses official v3 session creation, normal **service mode** (underlying model
-and vendor are not asserted), `max_acu_limit=1`, `bypass_approval=false`, disposable
-sessions and instructions forbidding children/review/auto-fix/merge/deploy. One
-Actions concurrency group serializes all controller operations. Before spending,
-a pending receipt is written on the canonical issue. All repository issue/PR
-comments are read with bounded pagination; hitting the bound blocks. Only the
-Actions bot's marked receipts whose producing run is this owner-dispatched master
-workflow count. Other trusted default-branch workflows and repository admins
-share that trust boundary; preserve receipt history and do not forge/edit/delete
-receipts. Two reservations across all actions per rolling 24 hours is the cap;
-action+PR+head never relaunches, and any unresolved claim blocks all launches.
-The accounting covers this controller, not unrelated/native/manual spending.
-
-A validated session URL plus a subsequent GET confirming its identity and pinned
-profile changes a receipt to running; create responses do not populate the profile
-binding. A claim alone is never Running. If readback or receipt update fails, the
-validated URL is retained in the failure output and, when writable, the pending
-receipt. Request/authentication/validation rejections (400/401/403/404/405/415/422)
-resolve the claim as rejected; it still counts toward the cap and blocks the same
-action/PR/head. A preflight abort before the create call similarly resolves as
-`not_started`. Conflict, timeout, throttling, server errors and ambiguous creation
-retain the global claim and never retry. For a known running or pending-with-run
-receipt, owner-dispatch `action=reconcile`
-with `admission={"receipt_id": <comment-id>}`. This reads the current official v3
-session and resolves the receipt only for exit/error with no children; it does not
-establish acceptance or update Project status. An ambiguous claim without a run
-identity cannot be released by this route: investigate the issue/run evidence
-and escalate to the parent. There is no automated recovery/relaunch engine.
-
-For **review selection**, set `ENGINEERING_REVIEW_SELECTOR_ENABLED=true`, then
-owner-dispatch `action=review` with number, head and the same current admission
-object (no CI check ID). The exact qualified signal is JSON `state: "ok"` plus
-`candidate: {pr, head, issue, acceptance_ref, review_tier}` in the workflow log.
-It means admission qualified a request, not that a review ran. Automatic intake
-without this confirmation is only a notification. The cheap exclusion skips only
-Markdown at the root or under docs/design (excluding policy/security/boundary
-paths), and exact client config paths `.mcp.json`, `.cursor/mcp.json`,
-`.vscode/mcp.json`, `.codex/config.toml`, `.claude/.mcp.json`, `.claude/mcp.json`.
-Both sides of renames count. Runtime Markdown, mixed changes, general Claude
-settings, tests, CI, gate and unknown paths remain subject to canonical tiers.
-This exclusion does not assign tiers or override an unresolved semantic decision.
-
-The operator configures Review Console themselves. For each qualified candidate:
-
-1. Recheck its exact head, current issue acceptance, non-none Project review tier
-   and absence of another active reviewer before selecting that PR in Console.
-2. Verify **automatic-review** enrollment scope and the budget mechanism applicable
-   to that route; avoid blanket repository enrollment/every-push review. Console
-   authentication is an external prerequisite, never bypassed by this controller.
-3. Read back the actual reviewed commit SHA and findings. The API/Console may fetch
-   a newer head after selection: a raced result does not review the admitted head.
-4. Treat Devin Review as supplemental; vendor independence remains unproven unless
-   separately evidenced. Never autoapprove, auto-fix, merge or mark Done from it.
-
-**Manual Review API creation is absent.** Its documented per-PR Console spend cap
-applies only to automatic reviews and does not cap a manual API trigger. No flag
-can enable that POST here. A verified applicable account/org budget mechanism
-and separately reviewed implementation would be needed to add it. `docs/engineering/review.md`
-supplies context, not enrollment control, and cannot cancel a paid review.
-[Official security profile](https://docs.devin.ai/api-reference/v3/security-profiles/get-organizations-security-profile),
-[profile enforcement](https://docs.devin.ai/product-guides/security-profiles),
-[official session API](https://docs.devin.ai/api-reference/v3/sessions/post-organizations-sessions),
-[manual Review API](https://docs.devin.ai/api-reference/v3/pr-reviews/post-organizations-pr-reviews),
-[Review budget scope](https://docs.devin.ai/work-with-devin/devin-review).
+**Devin Review** is supplemental: its vendor independence is unproven unless
+separately evidenced, and it never auto-approves, auto-fixes, merges or marks
+Done. `action=review` only selects a candidate. Manual Review API creation is
+absent and no flag enables it. `docs/engineering/review.md` supplies context,
+not enrollment control, and cannot cancel a paid review.
 
 ## Publication readiness
 

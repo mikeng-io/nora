@@ -95,23 +95,6 @@ def _tool_result() -> str:
         [_row()], now=datetime(2026, 10, 10, tzinfo=UTC), display_name="Nora"))
 
 
-def _memory_backfill() -> str:
-    from nora.app.memory_backfill import _items
-
-    return repr(_items(_row()))
-
-
-def _memory_hits() -> str:
-    """search_memory / search_memory_workspace: Honcho's stored words, which
-    hold raw links for anything fed before links were rendered as handles."""
-    from nora.agent.toolkit.results import _memory_hits_result
-
-    return repr(_memory_hits_result(
-        hits=[("p1", f"budget {URL} pls")], roster={"p1": "A"},
-        record=lambda *_a, **_k: None, partial_view=None,
-    ))
-
-
 def _bullets() -> str:
     """Honcho conclusions and cards (`<peer_card>`, `<people_in_window>`)."""
     from nora.domain.blocks import render_bullets
@@ -128,26 +111,20 @@ def _record_item(text: str):
     )
 
 
-def _cognition_message() -> str:
-    from nora.language.cognition_render import _message_row
-
-    return _message_row(
-        _record_item(f"budget {URL}"), (), now_ms=2_000, tz=UTC, message_chars=400,
-    ).show(None)
-
-
-def _cognition_own() -> str:
-    from nora.language.cognition_render import _own_row
-
-    return _own_row(
-        _record_item(f"budget {URL}"), now_ms=2_000, tz=UTC, message_chars=400,
-    ).show(None)
-
-
 def _affected_target() -> str:
     from nora.domain.observations import target_context
 
     return repr(target_context(_row(), deleted=False, author="A"))
+
+
+def _render_exchange() -> str:
+    from dataclasses import replace
+
+    from nora.memory.adapters.graph_row_render import render_graph_row
+    from tests.unit.test_graph_row_render import ITEM, RENDER
+
+    exchange = replace(ITEM, kind="aggregate", source="graph_exchange", content=f"Speaker: {URL}")
+    return render_graph_row(exchange, **RENDER)
 
 
 def _judge_lifecycle() -> str:
@@ -175,11 +152,8 @@ RENDERERS = {
     "blocks.render_bullets": _bullets,
     "reaction.render_recent": _reaction,
     "tools._transcript_messages": _tool_result,
-    "tools._memory_hits_result": _memory_hits,
-    "memory_backfill._items": _memory_backfill,
-    "cognition_render._message_row": _cognition_message,
-    "cognition_render._own_row": _cognition_own,
     "observations.target_context": _affected_target,
+    "graph.render_exchange": _render_exchange,
     "grading.bind_evidence": _judge_lifecycle,
 }
 
@@ -193,26 +167,6 @@ def test_each_renderer_shows_the_handle_and_never_the_file_id(name):
 
 def _leaks(out: str) -> bool:
     return "google.com" in out.lower() or "https" in out or ID[:4] in out
-
-
-@pytest.mark.parametrize("own", [False, True])
-def test_a_cut_never_splits_a_link_into_a_raw_stub(own):
-    """The Cognition agenda swaps the link BEFORE cutting a message to its
-    allowance; cutting first would leave half a URL and a prefix of the file id
-    for the model, and a stub long enough to parse would carry a wrong code.
-    Swap first, then cut, at every length and through `_shrunk`'s search."""
-    from nora.language.cognition_render import _message_row, _own_row, _shrunk
-
-    rec = _record_item("y" * 60 + " budget " + URL + " ok")
-    for chars in range(1, 160):
-        row = (
-            _own_row(rec, now_ms=2_000, tz=UTC, message_chars=chars) if own
-            else _message_row(rec, (), now_ms=2_000, tz=UTC, message_chars=chars)
-        )
-        out = row.show(None)
-        assert not _leaks(out), (chars, out)
-        for room in (60, 120, 180, 240):
-            assert not _leaks(_shrunk(row, room)), (chars, room)
 
 
 def test_affected_target_renders_links_before_its_text_cap():
@@ -231,42 +185,21 @@ def test_affected_target_renders_links_before_its_text_cap():
     assert deleted.text is None and deleted.was is None
 
 
-def test_the_operator_review_channel_keeps_the_link_clickable():
-    """`markup=False` is the operator's Discord review channel, not a prompt:
-    the link stays as posted there, and only there."""
-    out = render_rows(
-        [_row()], style=RowStyle(), speaker=lambda r: "A", body=lambda r: r.body,
-        markup=False,
-    )
-    assert URL in out
-
-
 #: Hand-built prompt text and tool results, by (module, function): each must
 #: call `render_file_links` (or the tools' `_file_handles` wrapper) INSIDE
 #: that function, because it builds text without `render_elements`.
 HAND_BUILT = {
-    ("nora/agent/prefill.py", "build_tag_message"): "<tag_message>, the message she answers",
+    ("nora/engagement/stages/graph_debrief.py", "_evidence_body"):
+        "graph debrief evidence and room messages",
+    ("nora/agent/prefill.py", "_tag_block"): "<tag_message>, the message she answers",
     ("nora/agent/prefill.py", "_replying_to_block"): "<replying_to>, the quoted parent",
-    ("nora/subject/context_selector_render.py", "selector_prompt"):
-        "the eval selector's <tag_message>",
     ("nora/agent/reaction.py", "render_recent"): "the GIF picker's recent lines",
     ("nora/agent/toolkit/transcript.py", "_transcript_messages"):
-        "load_transcript / room_read / record_query results",
-    ("nora/conversation/adapters/tools/record.py", "who_said"): "who_said hits",
-    ("nora/agent/toolkit/results.py", "_memory_hits_result"): "search_memory(_workspace) hits",
-    ("nora/people/adapters/tools/__init__.py", "about"): "about's Honcho conclusions and card",
-    ("nora/memory/adapters/tools/search.py", "ask_memory"): "ask_memory's Honcho answer",
-    ("nora/ingest/stages/memory_feed.py", "run"): "the live Honcho feed",
-    ("nora/app/adoption.py", "backfill"): "adoption's Honcho back-feed",
-    ("nora/app/memory_backfill.py", "_items"): "`nora memory backfill`",
-    ("nora/app/fire.py", "_window_query"): "the fire path's recall search key",
-    ("nora/engagement/context.py", "_recall_tagger"): "the tagger recall search key",
-    ("nora/language/cognition_render.py", "_words"):
-        "the Cognition agenda's message and own-send words (record hits, own_sends)",
+        "transcript_read / record_query results",
+    ("nora/conversation/adapters/tools/record.py", "transcript_search"): "transcript_search hits",
     ("nora/domain/blocks.py", "render_rows"): "every line renderer",
     ("nora/domain/blocks.py", "render_elements"): "every element renderer",
     ("nora/domain/blocks.py", "render_bullets"): "every Honcho conclusion and card",
-    ("evals/rebuilt/fold_evidence.py", "render_evidence"): "the fold judge's evidence",
     ("evals/rebuilt/grading.py", "bind_evidence"):
         "the drive judge's bound lifecycle effects (subject_effects rows)",
 }
@@ -313,20 +246,13 @@ BUILDERS: dict[str, str | tuple[str, ...]] = {
     # ADR 0037 moved the tool sinks: the store reads now live in
     # toolkit/transcript.py (the shared renderer; its callers enrich first)
     # and query.py below; the renderers themselves are in HAND_BUILT above.
-    "nora/conversation/adapters/tools/query.py":
-        "renders record hits through the shared _transcript_messages (HAND_BUILT)",
-    "nora/app/adoption.py": ("backfill",),
-    "nora/app/memory_backfill.py": ("_items",),
-    "nora/app/fire.py": ("_window_query",),
-    "nora/engagement/context.py": ("_recall_tagger",),
-    "nora/app/cognition_context.py": "blocks: shared context_render through render_messages",
-    "nora/app/runtime.py": "blocks: the Dreamer's rows reach its adaptors' render_row_window",
-    "nora/engagement/stages/debrief.py": "blocks: debrief_render.render_elements",
-    "nora/ingest/relevance_gate.py": "blocks: render_messages",
-    "nora/subject/dreaming.py": "blocks: the same adaptors as runtime.py",
+    "nora/app/fire.py": "blocks: prefill.render_transcript (render_messages)",
+    "nora/engagement/context.py": "blocks: prefill.render_transcript (render_messages)",
+    "nora/app/wake_floor.py": "blocks: shared context_render through render_messages",
+    "nora/memory/adapters/debrief_store.py": "graph_debrief._evidence_body (HAND_BUILT)",
     "nora/subject/sandbox.py": "blocks: prefill.render_transcript (render_messages)",
-    "nora/infra/sql/character.py": "blocks: character.py's render_row_window",
     "nora/infra/sql/snapshot.py": "blocks: the snapshot's rows reach the eval subject's renderers",
+    "nora/infra/sql/graph_exchanges.py": "blocks: exchange rows go through render_graph_row",
 }
 
 
@@ -344,47 +270,8 @@ def test_every_transcript_builder_is_classified():
             assert not missing, f"{rel}: {missing} are not checked in HAND_BUILT"
 
 
-#: Callers of `MemoryStore.feed` with the function that must render, or the
-#: reason the text is not a member's message.
-FEEDERS: dict[str, str] = {
-    "nora/ingest/stages/memory_feed.py": "run",
-    "nora/app/adoption.py": "backfill",
-    "nora/app/memory_backfill.py": "_items",
-}
-_FEED_EXEMPT = {
-    "nora/engagement/stages/feedback.py": "feeds Nora's OWN sent replies, never a member's text",
-    "nora/ingest/comprehension.py": "feeds a media comprehension, not message text",
-}
-
-
 def _sources() -> list[Path]:
     return sorted((ROOT / "nora").rglob("*.py")) + sorted((ROOT / "evals").rglob("*.py"))
-
-
-def _feeders() -> set[str]:
-    out = set()
-    for path in _sources():
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        if any(
-            isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-            and n.func.attr == "feed" and any(k.arg == "text" for k in n.keywords)
-            for n in ast.walk(tree)
-        ):
-            out.add(path.relative_to(ROOT).as_posix())
-    return out
-
-
-def test_every_honcho_feed_is_classified_and_its_function_renders():
-    """Honcho's deriver is a model and recall hands its text back to her, so a
-    fed URL is a URL she reads later."""
-    feeders = _feeders()
-    assert "nora/ingest/stages/memory_feed.py" in feeders, "the discovery finds nothing"
-    assert feeders == set(FEEDERS) | set(_FEED_EXEMPT), (
-        f"unclassified feeders: {sorted(feeders - set(FEEDERS) - set(_FEED_EXEMPT))}; "
-        f"stale: {sorted((set(FEEDERS) | set(_FEED_EXEMPT)) - feeders)}"
-    )
-    for rel, fn in FEEDERS.items():
-        assert (rel, fn) in HAND_BUILT, f"{rel}::{fn} feeds Honcho and is not checked"
 
 
 #: Attributes that carry a member's message text.
@@ -403,12 +290,6 @@ def _mentions_message_text(node: ast.AST) -> bool:
 #: (module, function, keyword) sites that pass a message's text into a DATA
 #: carrier, not a model, each with where the text is rendered later.
 _INPUT_EXEMPT = {
-    ("nora/app/cognition_grounding.py", "_own_sends", "text"):
-        "a RecordItem; cognition_render._words renders it",
-    ("nora/infra/sql/character.py", "episodes", "text"):
-        "an Episode; character and lessons render it through render_row_window",
-    ("nora/infra/sql/profile_inputs.py", "rollup", "text"):
-        "an Episode; Profile renders its question through render_row_window",
     ("nora/ingest/stages/edit_gate.py", "run", "message"):
         "a NormalizedMessage for the trigger gate, which reads no model",
     ("nora/subject/knowledge.py", "know", "message"):
@@ -455,15 +336,10 @@ def test_no_message_text_is_passed_raw_as_a_model_input():
 #: Functions that interpolate a `.body` into an f-string and are NOT handing a
 #: member's message to a model, each with the reason.
 _FSTRING_EXEMPT = {
-    ("nora/app/lessons_cli.py", "render_chain"): "a lesson revision, on the operator CLI",
-    ("nora/app/lessons_cli.py", "_line"): "a lesson, on the operator CLI",
     ("nora/domain/blocks.py", "render"): "ContextBlock's own body, already rendered",
     ("nora/domain/notes.py", "__post_init__"): "a length in an error message",
     ("nora/domain/standing.py", "__post_init__"): "a length in an error message",
     ("nora/testing/standing_store.py", "write"): "a length in an error message",
-    ("evals/rebuilt/fold_evidence.py", "render_evidence"):
-        "ONE f-string here is her prior Standing (`prior.body`, model-written); "
-        "the room's rows are rendered in their own f-string, checked by HAND_BUILT",
 }
 
 

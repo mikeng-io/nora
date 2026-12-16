@@ -1,49 +1,18 @@
-"""Publishing a document, and who may read one (ADR 0020).
-
-`DocumentService.publish` is the ONE path a model-written document takes into the
-store, and the order is the point, because each step decides what the next may trust:
-
-1. `check_document` judges the bytes (`nora.documents.check`). A refusal carries
-   findings; a failure of the checker itself is `unavailable`, never a pass.
-2. Every `Image` names a picture by a media code. The code is resolved WITHIN THIS
-   ROOM and to exactly one picture, then rewritten to that picture's full sha256:
-   the stored document holds content addresses, never the short code a model typed.
-3. The rewritten document is checked AGAIN, so what is stored is what was judged, and
-   its canonical form, hash and search text are the ones the checker computed.
-4. A new document or a new revision is written. A revision must be made in the room
-   the document was made in, so a room can never overwrite another room's document.
-
-MEDIA IN A ROOM. A code resolves against the pictures in view in that room, the way
-`media_fetch` resolves one: the room's own message rows (`messages.media_json`, which
-is where an inbound photo lives, and is the same-room rule for free: a photo sent to
-room A is not in room B's rows), and the media index rows born in this room
-(`provenance.platform` and `provenance.conversation_id`: a picture Nora generated, or
-one the computer registered). A code that matches nothing is refused; a code that
-matches more than one picture is refused and the model is told to use a longer one. It
-never picks. A row with no room on it (a sticker, a comprehension-born row) cannot be
-placed, so it never resolves: the rule fails closed.
-
-LIFECYCLE (`set_state`). A document made in this room can be archived, deleted or
-restored by Nora on behalf of a known person, through the same same-room rule a revision
-takes; the store appends a `document_state` row and never touches a revision. A revision
-of a document that is not `active` is refused (`document_not_active`), and `read` answers
-a deleted document like an unknown one, so only `set_state` reaches it, to restore it.
-
-`rooms_named` answers the other question, for the read side: which rooms name a
-person, from the CURRENT policy, so a removal revokes access. A `persons = "*"` room
-names nobody (the policy cannot say who is in it), so only a document's creator reads
-what was made there.
-"""
+"""Check before resolving unique room images to hashes, then recheck so stored bytes match the
+verdict. Checker failure is unavailable. Reject images without room provenance and revisions from
+other rooms. Read against current policy so removals revoke access. Wildcard rooms name nobody,
+leaving only creator access."""
 
 from __future__ import annotations
 
 import copy
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
-from typing import Any, Literal, cast
+from typing import Any, Literal, TypeVar, cast
 from uuid import UUID, uuid4
 
+from nora.agent.egress import internal_span, text_fragments
 from nora.agent.security import PlaceLocator
 from nora.app.documents_media import document_maps, ground_maps, resolve_media
 from nora.documents import catalog_prompt
@@ -61,6 +30,7 @@ from nora.domain.documents import (
     may_read,
 )
 from nora.domain.ports import MediaObjectStore, RecordStore
+from nora.memory import ActAuthority, EffectRecorder, Outcome
 from nora.policy import Policy
 
 _HANDLE_TRIES = 5
@@ -103,10 +73,8 @@ class ReadResult:
 
 @dataclass(frozen=True, slots=True)
 class StateResult:
-    """`ok` carries the state the document is now in and the one it was in (`changed` is
-    false when it was already there, and nothing was written). `refused` carries a
-    finding: `no_such_document` (unknown here, or another room's), `unknown_person`,
-    `bad_state`. `unavailable` means nothing is known to have changed."""
+    """Report old and current state on success. An unchanged state needs no write. A refusal
+    carries a finding; unavailable means nothing is known to have changed."""
 
     status: Literal["ok", "refused", "unavailable"]
     document_id: UUID | None = None
@@ -131,24 +99,20 @@ def rooms_named(policy: Policy, person_id: str) -> frozenset[RoomKey]:
 
 
 def room_names_audience(policy: Policy, platform: str, conversation_id: str) -> bool:
-    """Whether everyone the room `(platform, conversation_id)` names can read a document made in
-    it: true only for an explicit, non-empty `persons` list. A `"*"` room names nobody, so only a
-    document's creator reads what was made there (`may_read`), and an unlisted room names nobody.
-    The caller reads the document room-scoped, so it was made in this room, and `rooms_named`
-    gives each listed person that room's read. Fail closed: anything else is False."""
+    """Require explicit nonempty membership before promising room-wide access."""
     convo = policy.conversation(platform, conversation_id)
     return convo is not None and convo.persons is not None and bool(convo.persons)
 
 
 def room_label(policy: Policy, platform: str, conversation_id: str) -> str:
-    """The operator's label of the room `(platform, conversation_id)` names, or "" when no
-    allowed room answers to it. The portal shows it beside a document, but only to someone
-    whose own rooms include it (`nora.web.documents`), so it never names a room to a person
-    who is not in it."""
+    """Return the policy label or an empty string when no allowed room matches."""
     for convo in policy.rooms():
         if convo.platform == platform and conversation_id in convo.ids:
             return convo.label
     return ""
+
+
+_T = TypeVar("_T")
 
 
 class DocumentService:
@@ -172,11 +136,15 @@ class DocumentService:
         content_checks: bool = True,
         shared_room: Callable[[str, str, str], bool] | None = None,
         autonomous_screen: Callable[[str], str | None] | None = None,
+        writes: EffectRecorder | None = None,
+        room_unit: Callable[[str, str], str | None] | None = None,
     ) -> None:
         self._autonomous_screen = autonomous_screen
         self._shared_room = shared_room
         self._content_checks = content_checks
         self._store = store
+        self._writes = writes
+        self._room_unit = room_unit
         self._rooms_of = rooms_of
         self._records = records
         self._media = media
@@ -210,9 +178,7 @@ class DocumentService:
         base_revision: int | None,
         person_id: str | DocumentAuthority,
     ) -> PublishResult | None:
-        """The refusal a revision's TARGET would earn at the write (another room's or an unknown
-        id, a document `person_id` may not revise, not active, a stale revision), or `None`.
-        Read-only, and the write checks again, so a race between the two is still caught there."""
+        """Recheck target eligibility at write time to catch races after preflight."""
         if document_id is None:
             return None
         try:
@@ -247,8 +213,7 @@ class DocumentService:
         return catalog_prompt()
 
     def _named(self, person_id: str | DocumentAuthority | None) -> frozenset[RoomKey]:
-        """The rooms whose explicit list names `person_id`; nothing without a wiring or a
-        requester, so only a creator reads (`may_read`)."""
+        """Without a requester or policy, no room grants access beyond creator rights."""
         if isinstance(person_id, DocumentAuthority):
             return frozenset(
                 (p, c)
@@ -268,14 +233,7 @@ class DocumentService:
         handle: str,
         person_id: str | DocumentAuthority | None,
     ) -> StoredDocument | None:
-        """The document named by `document_id`, or by the 12-hex `handle` a link carries,
-        when it was made in THIS room (any id the room answers to), in ANY state, and `person_id`
-        may read it (`may_read`); else `None`.
-
-        The ONE resolution `read` and `set_state` share. A handle is matched among this
-        room's documents `person_id` may read, and one that matches none or more than one, like
-        another room's document, one the viewer may not read or an unknown id, is the same `None`:
-        it is never picked."""
+        """Resolve readable room IDs or unique 12-hex handles across all states, else None."""
         here = self._room_ids(platform, conversation_id) | {conversation_id}
         named = self._named(person_id)
         current: StoredDocument | None = None
@@ -330,10 +288,8 @@ class DocumentService:
         handle: str = "",
         person_id: str | DocumentAuthority | None = None,
     ) -> ReadResult:
-        """The current revision of a document made in THIS room that `person_id` may read,
-        named by its id or by the 12-hex handle its link carries. Another room's document, a
-        document of this room `person_id` may not read, an unknown id, a handle that fits none
-        or two of those, and a deleted document all answer exactly alike (`no_such_document`)."""
+        """Return the readable current revision. Unknown, ambiguous, foreign, unauthorized and
+        deleted documents all yield no_such_document."""
         try:
             current = await self._in_room(
                 platform=platform, conversation_id=conversation_id,
@@ -364,14 +320,8 @@ class DocumentService:
         state: str,
         handle: str = "",
     ) -> StateResult:
-        """Archive, delete or restore a document made in THIS room, for `person_id`.
-
-        The document is named by its id, or by the 12-hex handle its link carries. The gate
-        is the one a revision takes: a known person, and a document made in this room (any
-        id the room answers to). A handle is resolved among THIS room's documents in any
-        state, and one that matches none or more than one, like another room's document,
-        answers exactly like an unknown id. A deleted document is found here, and only
-        here, so it can be restored."""
+        """Resolve all states so deleted documents can be restored. Treat ambiguous and foreign
+        handles exactly like unknown IDs."""
         if isinstance(person_id, DocumentAuthority) or not self._is_person(person_id):
             return StateResult(
                 "refused",
@@ -395,8 +345,12 @@ class DocumentService:
             previous = current.summary.state
             target = current.summary.id
             if previous != wanted:
-                written = await self._store.set_state(
-                    document_id=target, state=wanted, set_by=person_id
+                written = await self._write(
+                    target, platform, conversation_id, person_id,
+                    lambda: self._store.set_state(
+                        document_id=target, state=wanted, set_by=person_id,
+                    ),
+                    succeeded=bool,
                 )
                 if not written:
                     return StateResult("refused", findings=_no_such_document().findings)
@@ -414,15 +368,21 @@ class DocumentService:
             url="" if wanted == "deleted" else self._link(target),
         )
 
-    async def _fresh_id(self, platform: str, conversation_id: str, person_id: str) -> UUID:
-        """A new document id whose 12-hex handle no document its room can read already has,
-        in ANY state: an archived or deleted one counts, because a restore would bring it
-        back and two documents would then share the handle.
+    async def _write(
+        self, document_id: UUID, platform: str, room: str, person_id: str | None,
+        call: Callable[[], Awaitable[_T]], *, succeeded: Callable[[_T], bool] = bool,
+    ) -> _T:
+        if self._writes is None:
+            return await call()
+        unit = self._room_unit(platform, room) if self._room_unit is not None else None
+        return await self._writes.invoke(
+            "document.write", f"document:{document_id}", str(uuid4()),
+            ActAuthority(unit, person_id, room=room), call,
+            judge=lambda result: Outcome("done" if succeeded(result) else "failed"),
+        )
 
-        A link resolves its handle among what the viewer may read and refuses a handle that
-        matches two, so a clash would make both documents' links 404 for the whole room
-        forever. 48 bits make one astronomically unlikely, so this is a guard, not a loop of
-        retries: a few draws, then the last one (and a clash is still refused, never picked)."""
+    async def _fresh_id(self, platform: str, conversation_id: str, person_id: str) -> UUID:
+        """Reserve handles across all states because deleted documents can be restored."""
         rooms = frozenset(
             (platform, cid)
             for cid in self._room_ids(platform, conversation_id) | {conversation_id}
@@ -441,8 +401,7 @@ class DocumentService:
         return candidate
 
     def _link(self, document_id: UUID) -> str:
-        """The link to hand the room, or "" when there is no public origin. It carries the
-        12-hex handle, never the UUID, so it passes egress whole."""
+        """Use a 12-hex handle for egress and return an empty link without a public origin."""
         if not self._public_url:
             return ""
         return f"{self._public_url}/documents/{handle_of(document_id)}"
@@ -458,8 +417,7 @@ class DocumentService:
         raw: bytes | str | dict[str, Any], document_id: UUID | None,
         base_revision: int | None,
     ) -> PublishResult | tuple[dict[str, Any], str]:
-        """The `DocumentAuthority` publish path: cited replacements on the stored spec,
-        answered with `(spec, written_by)` so the common path stores what was judged."""
+        """Apply cited replacements to the stored spec and return authorship for persistence."""
         if person_id.read_only:
             return PublishResult("refused", note="Historical sessions cannot revise documents.")
         if (
@@ -593,8 +551,6 @@ class DocumentService:
                 ),
             )
         if document_id is not None and base_revision is None:
-            # A revision that does not say which revision it started from would silently
-            # replace newer work.
             return PublishResult(
                 "refused",
                 findings=(
@@ -613,11 +569,14 @@ class DocumentService:
             )
         if not checked.ok or checked.document is None:
             return PublishResult("refused", findings=checked.findings)
+        if any(map(internal_span, (checked.text, *text_fragments(checked.document)))):
+            finding = Finding("", "internal_exposure", "Remove the quoted internal material.")
+            return PublishResult("refused", findings=(finding,))
 
         rewritten, media, findings, down = await resolve_media(
             records=self._records, media=self._media, room_ids=self._room_ids,
             now_ms=self._now_ms, window=self._window, platform=platform,
-            conversation_id=conversation_id, document=checked.document,
+            conversation_id=conversation_id, document=checked.document, room_unit=self._room_unit,
         )
         if down:
             return PublishResult(
@@ -626,12 +585,8 @@ class DocumentService:
         if findings:
             return PublishResult("refused", findings=tuple(findings))
         if document_maps(rewritten):
-            # The target's cheap checks first: a stale `base_revision` or another room's id is
-            # answered before any billed lookup, so the model's «read it again and publish
-            # again» after a conflict does not pay for the same places twice.
             early = await self._target_problem(
-                platform, conversation_id, document_id, base_revision, person_id
-            )
+                platform, conversation_id, document_id, base_revision, person_id)
             if early is not None:
                 return early
         rewritten, findings, down = await ground_maps(
@@ -645,9 +600,8 @@ class DocumentService:
         if findings:
             return PublishResult("refused", findings=tuple(findings))
         final: Checked = check_document(rewritten)
+        # Grounding can add enough data to exceed the document limits.
         if final.status == "refused":
-            # What grounding added (a pair per place) can push a document that passed the first
-            # check past a limit; that is the writer's to fix, not «could not be re-checked».
             return PublishResult("refused", findings=final.findings)
         if not final.ok or final.document is None:
             return PublishResult(
@@ -661,17 +615,17 @@ class DocumentService:
             media=media,
             written_by=written_by,
         )
-
         try:
             if document_id is None:
                 if not isinstance(person_id, str):
                     return _no_such_document()
-                made = await self._store.create(
-                    document_id=await self._fresh_id(platform, conversation_id, person_id),
-                    platform=platform,
-                    conversation_id=conversation_id,
-                    created_by=person_id,
-                    revision=revision,
+                new_id = await self._fresh_id(platform, conversation_id, person_id)
+                made = await self._write(
+                    new_id, platform, conversation_id, person_id,
+                    lambda: self._store.create(
+                        document_id=new_id, platform=platform, conversation_id=conversation_id,
+                        created_by=person_id, revision=revision,
+                    ),
                 )
                 return self._ok(made.summary.id, made.summary.revision)
             current = await self._revision_target(
@@ -679,10 +633,14 @@ class DocumentService:
             )
             if isinstance(current, PublishResult):
                 return current
-            stored = await self._store.add_revision(
-                document_id=document_id,
-                base_revision=current.summary.revision,
-                revision=revision,
+            stored = await self._write(
+                document_id, platform, conversation_id,
+                person_id if isinstance(person_id, str) else None,
+                lambda: self._store.add_revision(
+                    document_id=document_id, base_revision=current.summary.revision,
+                    revision=revision,
+                ),
+                succeeded=lambda result: result.status == "ok",
             )
         except Exception:  # noqa: BLE001 - a store that is down is `unavailable`
             return PublishResult(
