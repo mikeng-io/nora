@@ -159,6 +159,12 @@ async def scoped_names(
     return names
 
 
+def excludes_audience(scope: RetrievalScope, excluded: Iterable[str]) -> bool:
+    """A row excluding these people is not shown where they may be present."""
+    people = frozenset(excluded)
+    return bool(people) and (not scope.audience_complete or bool(scope.audience & people))
+
+
 def exclusions(image: Mapping[str, Any]) -> tuple[str, ...]:
     lineage = Lineage.from_json(image.get("lineage"), origin=image.get("origin_room"))
     return tuple(dict.fromkeys((

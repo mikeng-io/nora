@@ -289,6 +289,27 @@ async def test_the_proactive_surface_moves_its_trigger_with_a_shown_item(scenari
     assert new["trigger"] == {**trigger, "at": "2099-11-01T12:00:00+00:00"}
 
 
+async def test_a_proactive_write_excludes_whoever_its_shown_basis_excludes(scenario):
+    # A live roster makes the audience complete, so a row excluding someone absent may show.
+    scenario, roster = _group_with_roster(scenario, (PERSON,))
+    await seed_due(scenario)
+    await scenario.item("move-evidence")
+    await scenario.claim("move-basis", excluded_identities=[OTHER])
+    await write_edge(scenario, "scheduled", "move-basis", "rests_on")
+    await write_edge(scenario, "move-basis", "move-evidence", "cites")
+    trigger = {"kind": "time", "at": "2099-11-01T12:00:00Z", "zone": "UTC"}
+    move = opening(op="revise", base="scheduled", delivery="choose_moment",
+                   trigger=trigger, citations=["move-evidence"])
+    runner = ScriptedRunner((("graph_commit", {"operations": [move]}),))
+    poller, _, _ = setup(scenario, runner, roster=roster)
+    await poller.poll()
+    [outcome] = runner.results
+    assert outcome["status"] == "ok", outcome
+    intentions = await _rows(scenario.engine, INTENTION)
+    [new] = [row for row in intentions.values() if row["replaces"] == "scheduled"]
+    assert OTHER in new["excluded_identities"]
+
+
 @pytest.mark.parametrize("sends", [True, False], ids=["send", "silence"])
 async def test_a_routed_proactive_pass_only_addresses_its_own_intention(scenario, sends):
     await seed_due(scenario)

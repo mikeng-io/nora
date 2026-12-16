@@ -48,6 +48,11 @@ ENGINE_SQL_OWNERS = (
     | {("nora.memory.adapters.query_engine_edges", name)
        for name in ("adjacent_ids", "adjacent_structure", "read_edges", "successor_keys")}
     | {
+        # Every exclusion on a selected row's edges and references, whoever reads.
+        ("nora.memory.adapters.query_engine_exclusions", name)
+        for name in ("_carried", "candidate_edges", "held_images", "held_exclusions")
+    }
+    | {
         ("nora.memory.adapters.query_engine_search", name)
         for name in (
             "lexical_candidates",

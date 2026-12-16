@@ -32,15 +32,11 @@ def adjacent_ids(
     cap: int,
     *,
     selected: bool = False,
-    excluding: bool = False,
 ) -> sa.CompoundSelect[Any]:
     c = EDGE.c
     filters = [c.unit == unit]
     if types:
         filters.append(c.type.in_(types))
-    if excluding:
-        # An edge's exclusions are set when it is written and never updated.
-        filters.append(sa.func.cardinality(c.excluded_identities) > 0)
     if time.system_at is None:
         filters.append(c.state == "live")
     if time.event_ceiling is not None:
@@ -159,7 +155,7 @@ async def advance_revisions(
 
 async def read_edges(
     read: "SqlGraphRead", endpoints: tuple[str, ...], types: tuple[EdgeType, ...],
-    *, load_fan_out: int | None = None, exclusions_only: bool = False,
+    *, load_fan_out: int | None = None,
 ) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]:
     if read._closed:
         return GraphReadResult("unavailable", cause="snapshot_closed"), {}
@@ -175,13 +171,10 @@ async def read_edges(
     if load_fan_out is not None:
         # The selected set is fixed. Reserve two endpoint slots per edge.
         cap = min(read._budget.edges // 2, max(anchors, len(keys) * load_fan_out))
-        if exclusions_only:
-            # A row's exclusions must not depend on the fan-out share of the budget.
-            cap = read._budget.edges // 2
         row_limit = cap
     reuse = read._reuse
     if (
-        reuse is not None and len(endpoints) <= anchors and not exclusions_only
+        reuse is not None and len(endpoints) <= anchors
         and (cached := reuse.edges(keys, types, row_limit)) is not None
     ):
         return cached
@@ -190,7 +183,6 @@ async def read_edges(
         async with deadline:
             statement = adjacent_ids(
                 read._unit, keys, types, read._time, cap, selected=load_fan_out is not None,
-                excluding=exclusions_only,
             )
             if read._time.system_at is None:
                 ids, routes, versions = await adjacent_structure(

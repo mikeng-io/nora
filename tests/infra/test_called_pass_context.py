@@ -10,11 +10,13 @@ import pytest
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.prefill import engagement_floor
+from nora.agent.room import Room
 from nora.domain.framing import TAG_HEADER
 from nora.domain.models import Quote
 from nora.engagement.context import TranscriptInjection
 from nora.engagement.graph_context import EngagementGraph
 from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.cognitive_graph_store import pointer_id
 from nora.infra.sql.item_registration import (
     RegistrationScope,
@@ -22,13 +24,19 @@ from nora.infra.sql.item_registration import (
     SqlItemRegistration,
     item_graph_id,
 )
-from nora.memory import wire
-from nora.memory.app.act_scope import graph_handles
+from nora.memory import ActAuthority, act_pass, seed_pass_shown, wire
+from nora.memory.app.act_scope import graph_handles, pass_exclusions
+from nora.memory.app.admission import Stored
+from nora.memory.domain.admission_proposals import Condition, CreateIntention, Scope
 from nora.obs.metrics import Metrics
-from tests.infra.test_pass_anchors import pointers
+from tests.infra.test_cognitive_graph_admission import _rows
+from tests.infra.test_pass_anchors import NOW, SCOPE, pointers
 from tests.infra.test_pass_assembly import _counted
-from tests.infra.test_retrieval_scope import PERSON, ROOM, UNIT, write_edge
+from tests.infra.test_pass_leftovers import CONTEXT
+from tests.infra.test_retrieval_scope import OTHER, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
+from tests.infra.test_room_busy import service as admission
+from tests.infra.test_room_busy import slots
 from tests.infra.test_situation_staleness import intention
 from tests.unit.test_engagement_pipeline import _msg, _request
 
@@ -52,7 +60,7 @@ async def _prompt(graph, ctx, row, now, *, unit=UNIT, catalogue=""):
         ctx, display_name="Nora", tagger_name="Fixture reader",
         context_window=10, now=now, catalogue=catalogue,
     )
-    pre, tag, shown = await graph.prompt(
+    pre, tag, shown, _ = await graph.prompt(
         "called", ctx, floor=floor, unit=unit, display_name="Nora",
         now=now, header=TAG_HEADER, row_id=row,
     )
@@ -261,3 +269,46 @@ async def test_a_different_stimulus_reuses_every_byte_before_the_clock(scenario,
     # A later call must not age unchanged evidence in the cached prefix.
     _, later, _ = await _prompt(graph, changed, row, now + timedelta(minutes=10))
     assert later != second and later.encode().partition(clock)[0] == prefix
+
+
+async def test_a_called_pass_writes_exclude_whoever_its_shown_rows_exclude(scenario):
+    access, ctx, row, now = await build_called_context(scenario)
+    await scenario.claim("withheld-room-claim", excluded_identities=[OTHER],
+                         content={"text": "Generated withheld fact"})
+    await write_edge(scenario, "withheld-room-claim", ROOM_ENTITY, "about")
+    assembler, _ = _counted(scenario)
+    graph = EngagementGraph(access, message_graph_ids(scenario, access), assembler)
+    floor = engagement_floor(ctx, display_name="Nora", tagger_name="Fixture reader",
+                             context_window=10, now=now, catalogue="")
+    *_, shown, excluded = await graph.prompt(
+        "called", ctx, floor=floor, unit=UNIT, display_name="Nora", now=now,
+        header=TAG_HEADER, row_id=row,
+    )
+    assert "withheld-room-claim" in shown
+    item = item_graph_id("messages", (row,), UNIT)
+    proposal = CreateIntention(
+        content="Follow up on the called request.", id="called-intention", basis="committed",
+        owner="nora", owed_to=PERSON, form="achieve",
+        condition=Condition("act_event", {"own_delivery": True}),
+        scope=Scope(UNIT), citations=(item,),
+    )
+    with act_pass(ActAuthority(UNIT, pass_context=CONTEXT)):
+        seed_pass_shown(shown, excluded)
+        written = await admission(scenario, slots(scenario)).admit((proposal,), CONTEXT, shown)
+    assert written.outcomes == (Stored("called-intention"),)
+    stored = (await _rows(scenario.engine, INTENTION))["called-intention"]
+    assert OTHER in stored["excluded_identities"]
+
+
+async def test_a_transcript_search_seeds_the_exclusions_of_the_lines_it_read(scenario):
+    await scenario.item("withheld-line", "Generated marker line", excluded_identities=[OTHER])
+    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    lineage = LineagePolicy.from_policy(scenario.policy, access=access)
+    graph = wire.graph_read_tools(scenario.engine, access, lineage, None, None)
+    room = Room(platform="signal", conversation_id=ROOM, roster_source=None, access=access)
+    with act_pass(ActAuthority(UNIT, pass_context=CONTEXT)):
+        result = await graph.transcript_history(
+            room, ROOM, SCOPE, NOW, "marker", self_name="Nora",
+        )
+        assert result["said_by"]
+        assert OTHER in pass_exclusions(CONTEXT)

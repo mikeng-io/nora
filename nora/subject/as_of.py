@@ -117,7 +117,7 @@ async def render_tag_blocks(
             ctx, "called", "", subject.deps.doctrine_store.get(applies_to="tag").sha256,
         )
         with scope:  # the live turn's scope, so graph handles stay unique across the prompt
-            pre, tag_message, _shown = await subject.deps.engagement.called_pass_prompt(
+            pre, tag_message, _shown, _excluded = await subject.deps.engagement.called_pass_prompt(
                 ctx, floor=floor, display_name=display_name, now=now,
                 header=TAG_HEADER, row_id=row_id, room=room,
             )

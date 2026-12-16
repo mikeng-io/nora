@@ -274,6 +274,7 @@ class GraphReadTools:
                 "status": "unavailable", "cause": cause,
                 "note": "I couldn't check the recorded conversation.",
             }
+        seed_pass_shown((), (person for row in result.rows for person in row.excluded_identities))
         names = {p.person_id: p.name for p in view.people}
         hits = []
         for row in sorted(result.rows, key=lambda item: item.occurred_at or item.asserted_at):

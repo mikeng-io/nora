@@ -284,7 +284,7 @@ async def test_selected_edges_scale_with_rows_without_expanding_the_walk(scenari
 async def test_settled_rows_report_a_partial_edge_load(scenario):
     await intention(scenario, "settled", state="ended", ending="achieved", ended_at=AT)
     await intention(scenario, "other", state="ended", ending="achieved", ended_at=AT)
-    await scenario.claim("denied", excluded_identities=[PERSON])
+    await scenario.claim("denied", exposure="operator")
     await write_edge(scenario, "settled", "denied", "rests_on")
     for index in range(33):
         key = f"premise-{index:02d}"
@@ -355,6 +355,60 @@ async def test_a_cut_edge_load_keeps_the_exclusion_the_pass_writes_inherit(scena
     for room, shown in ((READ, True), (with_other, False)):
         read = await scenario.service().retrieve(room, references("follow-up"), BOUNDS, now=NOW)
         assert any(row.graph_id == "follow-up" for row in read.rows) is shown
+
+
+async def _settled_with_premise(scenario, *, premises: int, edge: list, premise: list) -> str:
+    await intention(scenario, "settled", state="ended", ending="achieved", ended_at=AT)
+    for index in range(premises):
+        key = f"premise-{index:02d}"
+        await scenario.claim(key)
+        await write_edge(scenario, "settled", key, "rests_on")
+    await scenario.claim("zz-premise", excluded_identities=premise)
+    # The edge sorts after every other premise edge, so an edge bound cuts it first.
+    key = "edge:rests_on:settled:zz-premise"
+    await scenario.graph.create(EDGE, {
+        "id": key, "unit": UNIT, "kind": "edge", "basis": "computed", "state": "live",
+        "exposure": "internal", "writer": "fixture", "type": "rests_on", "src_id": "settled",
+        "dst_id": "zz-premise", "asserted_at": AT, "excluded_identities": edge,
+    })
+    return key
+
+
+@pytest.mark.parametrize("premises", [0, 33], ids=["whole", "cut"])
+@pytest.mark.parametrize("carrier", ["edge", "premise"])
+async def test_a_settled_row_is_withheld_wherever_its_premises_exclude_someone(
+    scenario, carrier, premises,
+):
+    await _settled_with_premise(
+        scenario, premises=premises, edge=[OTHER] if carrier == "edge" else [],
+        premise=[OTHER] if carrier == "premise" else [],
+    )
+    anchors, bounds = RetrievalAnchors(include_settled=True), replace(BOUNDS, rows=16)
+    service = scenario.service()
+    (row,) = (await service.retrieve(READ, anchors, bounds, now=NOW)).rows
+    assert OTHER in row.excluded_identities
+    with_other = replace(READ, live=LiveRoom(frozenset({PERSON, OTHER})))
+    assert not (await service.retrieve(with_other, anchors, bounds, now=NOW)).rows
+
+
+async def test_an_as_of_read_keeps_an_edge_exclusion_cleared_since(scenario):
+    await scenario.claim("fact")
+    await scenario.entity("topic")
+    key = "edge:about:fact:topic"
+    await scenario.graph.create(EDGE, {
+        "id": key, "unit": UNIT, "kind": "edge", "basis": "computed", "state": "live",
+        "exposure": "internal", "writer": "fixture", "type": "about", "src_id": "fact",
+        "dst_id": "topic", "asserted_at": AT, "excluded_identities": [OTHER],
+    })
+    at = await scenario.now()
+    # An exchange rewrite clears an edge's exclusions in place.
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(EDGE).where(EDGE.c.id == key).values(excluded_identities=[]))
+    service = scenario.service()
+    with_other = replace(READ, live=LiveRoom(frozenset({PERSON, OTHER})))
+    for as_of, shown in ((None, True), (at, False)):
+        read = await service.retrieve(with_other, references("fact"), BOUNDS, as_of=as_of)
+        assert any(row.graph_id == "fact" for row in read.rows) is shown
 
 
 async def test_withheld_and_tombstoned_rows_do_not_fill_the_settled_slots(scenario):

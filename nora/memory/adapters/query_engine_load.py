@@ -13,6 +13,7 @@ from nora.domain.graph_registration import identities_column
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import read_edges
+from nora.memory.adapters.query_engine_exclusions import held_exclusions
 from nora.memory.adapters.query_engine_places import PlaceMark, place_marks
 from nora.memory.adapters.query_engine_ranges import enrichment_keys, occurrence_counts
 from nora.memory.adapters.query_engine_session import SqlGraphRead
@@ -25,7 +26,7 @@ from nora.memory.adapters.retrieval_load import (
     _instant,
     _staleness_cause,
 )
-from nora.memory.adapters.retrieval_scope import exclusions
+from nora.memory.adapters.retrieval_scope import excludes_audience, exclusions
 from nora.memory.domain.clock_projection import clock_projection
 from nora.memory.domain.graph import ClaimPart, PointerKind
 from nora.memory.domain.query_engine import GraphEdge, GraphRow
@@ -77,57 +78,48 @@ async def _load_rows(
     if linked.status == "unavailable":
         raise RetrievalUnavailableError(linked.cause or "evidence_unavailable")
     all_edges = tuple(row.edge for row in linked.values if row.edge is not None)
-    excluding, endpoints = all_edges, dict(endpoints)
-    if linked.status == "partial":
-        excluding = await _exclusion_edges(read, tuple(base), all_edges, endpoints, fan_out)
     citation_state = {key: row.deleted_source for key, row in endpoints.items()}
+    held = await held_exclusions(read, base)
     support = await _claim_enrichment(read, base)
-    current_grades = await _current_grades(read, excluding)
+    current_grades = await _current_grades(read, all_edges)
     references, reference_rows = await _reference_rows(read, base, all_edges)
     marks = await place_marks(read, base)
-    scheduled = tuple(
-        row.graph_id
-        for row in base.values()
-        if row.kind == "intention" and row.image is not None and _has_time_trigger(row.image)
-    )
-    ceiling = read._time.event_ceiling or read._time.system_at
-    published, publication_partial = {}, False
-    if scheduled:
-        published, publication_partial = await occurrence_counts(
-            read._conn,
-            read.unit,
-            scheduled,
-            ceiling,
-        )
+    # Every exclusion the row carries, including edges this audience may not read.
+    every_edge = tuple(dict.fromkeys((*all_edges, *held.edges)))
+    cited = {**{edge.target: False for edge in held.edges}, **citation_state}
+    excluded: dict[str, tuple[str, ...]] = {}
+    for row in base.values():
+        excluded[row.graph_id] = tuple(dict.fromkeys((
+            *_row_relations(row, base, every_edge, cited)[2],
+            *held.references.get(row.graph_id, ()),
+            *_linked_exclusions(row, support, current_grades, references, reference_rows),
+            *marks.get(row.graph_id, PlaceMark({})).excluded,
+        )))
+    # A row is never shown to an audience its exclusions cover. It reads as absent.
+    hidden = {key for key, people in excluded.items() if excludes_audience(audience.scope, people)}
+    kept = {key: row for key, row in base.items() if key not in hidden}
+    edges = tuple(edge for edge in all_edges if not {edge.source, edge.target} & hidden)
+    scheduled, published, publication_partial = await _publications(read, kept)
     rows = []
     withheld = clock_projection() if read._time.event_ceiling is not None else None
-    for row in base.values():
+    for row in kept.values():
         graph_id, image = row.graph_id, row.image or {}
         if withheld is not None and image.get("open_unproven"):
             # Shown open because no version held at the clock records its end.
             withheld.note("open_unproven", (graph_id,))
         unavailable = "tombstoned_since" if row.deleted_source else None
-        relations, evidence, edge_exclusions = _row_relations(row, base, all_edges, citation_state)
-        if excluding is not all_edges:
-            edge_exclusions = _row_relations(row, base, excluding, citation_state)[2]
+        relations, evidence, _ = _row_relations(row, kept, edges, citation_state)
         support_row = support.get(("claim_support", graph_id))
         tally_row = support.get(("lesson_tally", graph_id))
         claim_support, lesson_tally = _claim_support(support_row), _lesson_tally(tally_row)
-        grade, grade_exclusions = current_grades.get(
-            graph_id, (cast(str | None, image.get("grade")), ()),
+        grade = current_grades.get(graph_id, (cast(str | None, image.get("grade")), ()))[0]
+        refs = tuple(
+            RetrievedReference(ref.label, withheld=True) if ref.graph_id in hidden else ref
+            for label, key in references.get(graph_id, ())
+            if (ref := _reference(label, key, reference_rows)) is not None
         )
-        refs = tuple(ref for label, key in references.get(graph_id, ())
-                     if (ref := _reference(label, key, reference_rows)) is not None)
         if any(ref.label == "confirmed by" and ref.graph_id for ref in refs):
             grade = "confirmed"
-        excluded = tuple(dict.fromkeys((
-            *exclusions(image), *edge_exclusions, *grade_exclusions,
-            *(identity for ref in refs if ref.graph_id
-              for identity in exclusions(reference_rows[ref.graph_id].image or {})),
-            *(exclusions(support_row.image or {}) if claim_support and support_row else ()),
-            *(exclusions(tally_row.image or {}) if lesson_tally and tally_row else ()),
-            *marks.get(graph_id, PlaceMark({})).excluded,
-        )))
         keys = {"claim": _VALIDITY_FIELDS, "intention": _CONDITION_FIELDS}.get(row.kind, ())
         close_when = {} if unavailable else {key: image.get(key) for key in keys}
         if graph_id in scheduled:
@@ -174,7 +166,7 @@ async def _load_rows(
                 ),
                 grade=grade,
                 prediction=cast(str | None, image.get("prediction")),
-                excluded_identities=excluded,
+                excluded_identities=excluded[graph_id],
                 references=refs,
                 edge_cause=linked.stop.cause if linked.stop else None,
             )
@@ -182,21 +174,40 @@ async def _load_rows(
     return tuple(rows)
 
 
-async def _exclusion_edges(
-    read: SqlGraphRead, keys: tuple[str, ...], loaded: tuple[GraphEdge, ...],
-    endpoints: dict[str, GraphRow], fan_out: int,
-) -> tuple[GraphEdge, ...]:
-    # The cut may drop an edge that excludes someone. Load every such edge, or none.
-    extra, extra_ends = await read_edges(
-        read, keys, (), load_fan_out=fan_out, exclusions_only=True,
+async def _publications(
+    read: SqlGraphRead, rows: Mapping[str, GraphRow],
+) -> tuple[tuple[str, ...], Mapping[str, int], bool]:
+    scheduled = tuple(
+        row.graph_id
+        for row in rows.values()
+        if row.kind == "intention" and row.image is not None and _has_time_trigger(row.image)
     )
-    if extra.status != "ok":
-        raise RetrievalUnavailableError(extra.cause or "edge_exclusions_unavailable")
-    for key, row in extra_ends.items():
-        endpoints.setdefault(key, row)
-    return tuple(dict.fromkeys(
-        (*loaded, *(row.edge for row in extra.values if row.edge is not None)),
-    ))
+    if not scheduled:
+        return scheduled, {}, False
+    ceiling = read._time.event_ceiling or read._time.system_at
+    published, partial = await occurrence_counts(read._conn, read.unit, scheduled, ceiling)
+    return scheduled, published, partial
+
+
+def _linked_exclusions(
+    row: GraphRow,
+    support: Mapping[tuple[str, str], GraphRow],
+    grades: Mapping[str, tuple[str | None, tuple[str, ...]]],
+    references: Mapping[str, list[tuple[str, str | None]]],
+    rows: Mapping[str, GraphRow],
+) -> tuple[str, ...]:
+    """The row's own exclusions and those of the grade, references and support shown with it."""
+    found = [*exclusions(row.image or {}), *grades.get(row.graph_id, (None, ()))[1]]
+    for label, key in references.get(row.graph_id, ()):
+        if (ref := _reference(label, key, rows)) is not None and ref.graph_id:
+            found.extend(exclusions(rows[ref.graph_id].image or {}))
+    support_row = support.get(("claim_support", row.graph_id))
+    if _claim_support(support_row) and support_row is not None:
+        found.extend(exclusions(support_row.image or {}))
+    tally_row = support.get(("lesson_tally", row.graph_id))
+    if _lesson_tally(tally_row) and tally_row is not None:
+        found.extend(exclusions(tally_row.image or {}))
+    return tuple(found)
 
 
 def _marked(content: object, mark: PlaceMark | None) -> object:

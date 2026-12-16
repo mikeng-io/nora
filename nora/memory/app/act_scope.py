@@ -211,7 +211,6 @@ def pass_exclusions(context: PassContext) -> tuple[str, ...]:
     if (
         active is None or held is None or held.pass_id != context.pass_id
         or held.unit != context.unit or held.occasion != context.occasion
-        or context.occasion not in ("wake", "wake_history", "review")
     ):
         return ()
     return tuple(sorted(active.shown_exclusions))

@@ -174,7 +174,7 @@ class EngagementPipeline:
         self, ctx: TagContext, *, floor: Sequence[ContextBlock],
         display_name: str, now: datetime, header: str,
         row_id: int | None = None, room: Room | None = None,
-    ) -> tuple[list[dict[str, Any]], str, frozenset[str]]:
+    ) -> tuple[list[dict[str, Any]], str, frozenset[str], frozenset[str]]:
         """Render the called pass from assembled context identically for live and
         replay callers."""
         msg = ctx.message
@@ -454,11 +454,11 @@ class EngagementPipeline:
                 ctx, display_name=self._display_name, tagger_name=tagger_name, now=now,
                 context_window=self._context_window, catalogue=surface.prompt_catalogue,
             )
-            pre_fill, tag_message, shown = await self.called_pass_prompt(
+            pre_fill, tag_message, shown, excluded = await self.called_pass_prompt(
                 ctx, floor=floor, display_name=self._display_name, now=now,
                 header=TAG_HEADER, row_id=request.message_row_id, room=room,
             )
-            seed_pass_shown(shown)
+            seed_pass_shown(shown, excluded)
 
             # Invocation cannot know final delivery. Replace its provisional outcome
             # after delivery checks.

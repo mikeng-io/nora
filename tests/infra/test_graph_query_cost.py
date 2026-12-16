@@ -91,7 +91,8 @@ async def test_called_graph_assembly_statement_budget(scenario, called, record_p
     assert any("outside_window_witnesses" in sql for sql, _ in statements)
     assert older not in shown and older not in rendered
     record_property("called_statements", len(statements))
-    assert len(statements) <= 20, _statement_summary(statements)
+    # Each of the two row loads reads the exclusions this audience cannot see.
+    assert len(statements) <= 22, _statement_summary(statements)
 
 
 def _statement_summary(statements):

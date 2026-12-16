@@ -314,7 +314,7 @@ class ProactiveFire:
             )
             if not assembled.intention_visible:
                 raise LookupError("Due intention or trigger is unavailable in this scope")
-            seed_pass_shown(assembled.shown)
+            seed_pass_shown(assembled.shown, assembled.shown_exclusions)
             prompt = assembled.render()
             ok, _, reason, _, trace = await invoke.run(
                 runner=agent.runner, doctrine=doctrine, tools=surface.tools, pre_fill=[],

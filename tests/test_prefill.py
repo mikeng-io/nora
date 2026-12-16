@@ -732,8 +732,8 @@ def test_the_notes_index_says_which_day_each_note_is_about():
 async def test_the_header_is_byte_identical_whatever_blocks_this_turn_has():
     bare = _ctx(_rows("hi"))
     full = _ctx(_rows("hi"), tagger=PersonRef("miles", "Miles"), computer=_computer())
-    bare_messages, bare_body, _ = await _graph_prompt(bare)
-    full_messages, full_body, _ = await _graph_prompt(full)
+    bare_messages, bare_body, *_ = await _graph_prompt(bare)
+    full_messages, full_body, *_ = await _graph_prompt(full)
     assert bare_messages[1] == full_messages[1]
     for messages in (bare_messages, full_messages):
         assert messages[0]["content"][0]["text"].endswith(_header())
@@ -945,7 +945,7 @@ def test_room_members_is_escaped_one_line_each_and_sits_before_presence():
 
 
 async def _called_prompt(ctx):
-    pre, rendered, _ = await _graph_prompt(ctx)
+    pre, rendered, *_ = await _graph_prompt(ctx)
     return pre[0]["content"][0]["text"] + "\n" + rendered
 
 

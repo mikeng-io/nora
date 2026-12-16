@@ -639,14 +639,14 @@ class FirePath:
                 context_window=self._context_window, now=now, catalogue=surface.prompt_catalogue,
                 proactive_event=True,
             )
-            pre_fill, tag_message, shown = await self._graph.prompt(
+            pre_fill, tag_message, shown, excluded = await self._graph.prompt(
                 "proactive", ctx, floor=floor, unit=self._unit_for(occasion),
                 display_name=self._display_name, now=now, header=header, room=room,
                 show_nora_profile=bool(self._policy and self._policy.shows_self_in(
                     occasion.platform, occasion.conversation_id,
                 )),
             )
-            seed_pass_shown(shown)
+            seed_pass_shown(shown, excluded)
 
             failure, stop_reason, final_text = await self._invoke(
                 doctrine=doctrine, tools=surface.tools, limits=surface.limits(self._limits),

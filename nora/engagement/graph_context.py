@@ -66,7 +66,8 @@ class EngagementGraph:
         unit: str | None, display_name: str, now: datetime, header: str,
         row_id: int | None = None, room: Room | None = None,
         show_nora_profile: bool = True,
-    ) -> tuple[list[dict[str, Any]], str, frozenset[str]]:
+    ) -> tuple[list[dict[str, Any]], str, frozenset[str], frozenset[str]]:
+        """The pass's context, its addressing message, and the ids and exclusions it shows."""
         msg = ctx.message
         scope = PassScope(ReadingRoom(msg.platform, msg.conversation_id), unit or "",
                           nora_name=display_name, show_nora_profile=show_nora_profile)
@@ -87,7 +88,8 @@ class EngagementGraph:
             if stimulus.name != "tag_message":
                 raise ValueError("Engagement must end with the addressing message")
             prefix = replace(assembled, blocks=tuple(context)).render()
-            return engagement_prefill(header, context=prefix), stimulus.render(), assembled.shown
+            return (engagement_prefill(header, context=prefix), stimulus.render(),
+                    assembled.shown, assembled.shown_exclusions)
 
     async def _assemble(
         self, pass_name: EngagementPass, ctx: TagContext, floor: Sequence[ContextBlock],
