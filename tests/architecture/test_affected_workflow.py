@@ -80,10 +80,15 @@ def test_jobs_check_out_full_history_and_keep_bounded_timeouts():
     assert JOBS["affected-shard"]["timeout-minutes"] == (
         "${{ needs.affected-plan.outputs.full == 'true' && 20 || 14 }}"
     )
-    for name in ("affected-plan", "affected-shard"):
-        checkout = JOBS[name]["steps"][0]
+    complete = yaml.safe_load((WORKFLOWS / "complete.yml").read_text())["jobs"]
+    for name, job in (
+        ("affected-plan", JOBS["affected-plan"]),
+        ("affected-shard", JOBS["affected-shard"]),
+        ("complete-shard", complete["complete-shard"]),
+    ):
+        checkout = job["steps"][0]
         assert checkout["uses"].startswith("actions/checkout@")
-        assert checkout["with"]["fetch-depth"] == 0, name
+        assert checkout["with"].get("fetch-depth") == 0, name
 
 
 def test_python_jobs_set_up_through_the_shared_action():
