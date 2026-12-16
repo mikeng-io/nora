@@ -140,10 +140,9 @@ class WakeToolSurface:
             Use a batch-local entity ref as an about target on an evidenced sibling.
             Use fact for an attribute that still holds and situation for a one-off event.
             To promote a guess, create the trait with a ref and retire the guess with
-            confirmed_by naming that ref.
-            Guess claims carry a prediction and window end. On a wake, a lesson
-            about Nora's practice needs an inferred about link to Nora and three
-            verdicts or a person's correction. A separate law check can refuse it.
+            confirmed_by naming that ref. Guess claims carry a prediction and window end.
+            On a wake, a lesson about Nora's practice needs an inferred about link to
+            Nora and three verdicts or a person's correction. A law check can refuse it.
             Returns `status`: ok, refused or unavailable, with a `note`.
 
             Args:

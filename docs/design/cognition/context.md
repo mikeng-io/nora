@@ -64,10 +64,11 @@ with their unit-wide last sighting when known. Speakers and resolved mentions
 use canonical person IDs. Distinct unmapped senders keep separate opaque
 references without exposing their accounts.
 
-Only `rooms` supplies room names and descriptions. Every block, record and
-tool uses a stable reference derived from the room id, never the native conversation id
-or a label. A server takes its reference from its platform
-server ID and its channels retain distinct references. Tools resolve references
+Only `rooms` supplies room names and networks. A room's configuration note
+is for operators alone. Every block, record and tool uses
+a stable reference derived from the room id, never the native conversation id
+or a label. A server takes its reference from its platform server ID and
+its channels retain distinct references. Tools resolve references
 only within the permitted directory. A reference grants no access by itself.
 
 **Order within a block** is computed, never a model-made score: derived rows
