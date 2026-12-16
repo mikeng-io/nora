@@ -1,19 +1,25 @@
 """Pass settlement and reflection on recorded items through Postgres."""
 
+import asyncio
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
+import pytest
+import sqlalchemy as sa
+
+from nora.agent.delivery_acts import DeliveryActs
 from nora.agent.egress import LeakGuard
 from nora.agent.guards import ToolCallLog
 from nora.doctrine.loader import Doctrine
+from nora.infra.sql.cognitive_graph_schema import PENDING_PASS_STIMULUS
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
     SqlItemRegistration,
 )
-from nora.memory import ActAuthority, ActEnvelope, Outcome, act_pass
+from nora.memory import ActAuthority, ActEnvelope, Outcome, act_pass, settle_pass
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.tools.intentions import _make_graph_commit
 from nora.memory.domain.acts import Act, ActIdentity
@@ -21,7 +27,7 @@ from nora.memory.wire import admission
 from nora.obs.metrics import Metrics
 from nora.testing.room_slots import FakeRoomSlots
 from tests.infra.test_cognitive_graph_admission import PASS
-from tests.infra.test_retrieval_scope import ROOM, UNIT
+from tests.infra.test_retrieval_scope import AT, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.unit.test_engagement_pipeline import _msg
 
@@ -68,11 +74,11 @@ def event(use, result, *, cancel=None):
     )
 
 
-async def send(acts, authority=AUTHORITY, *, fulfils=False):
+async def send(acts, authority=AUTHORITY, *, fulfils=False, verdict="done"):
     act = Act(ActIdentity("platform.reply", CONTEXT.pass_id, 0), "delivery",
               f"signal:{ROOM}", authority, "unknown", fulfils=fulfils)
     assert await acts.reserve(act)
-    await acts.observe(act, Outcome("done", {"text": "Saved send"}))
+    await acts.observe(act, Outcome(verdict, {"text": "Saved send"}))
     async with acts._engine.connect() as conn:
         items = await acts.read_pass_items(conn, UNIT, CONTEXT.pass_id)
     return next(item.id for item in items if item.kind == "outcome")
@@ -106,8 +112,6 @@ async def test_read_only_refused_and_cancelled_tools_are_individual_graph_items(
 
 
 async def stimuli(scenario):
-    import sqlalchemy as sa
-
     from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS
 
     async with scenario.engine.connect() as conn:
@@ -117,8 +121,6 @@ async def stimuli(scenario):
 
 
 async def _pass(scenario, *, extra):
-    from tests.infra.test_retrieval_scope import AT
-
     _, store = wiring(scenario, clock=lambda: AT)
     envelope = ActEnvelope(store)
     if extra:
@@ -148,10 +150,67 @@ async def test_a_reply_alone_leaves_no_stimulus(scenario):
     store = await _pass(scenario, extra=False)
     await store.settle_pass(AUTHORITY)
     assert not await stimuli(scenario)
+    async with scenario.engine.connect() as conn:
+        assert not await conn.scalar(sa.select(PENDING_PASS_STIMULUS.c.pass_id))
+
+
+@pytest.mark.parametrize("reply", ["failed_send", "silence"])
+async def test_called_outcome_survives_cancelled_settlement(scenario, reply):
+    from tests.infra.test_wake_claims import claim_store
+
+    _, store = wiring(scenario, clock=lambda: AT)
+    envelope = ActEnvelope(store)
+    if reply == "failed_send":
+        await send(store, verdict="failed")
+    else:
+        await envelope.record_silence(AUTHORITY, reason="held")
+
+    def cancel_commit(_conn):
+        raise asyncio.CancelledError
+
+    engine = scenario.engine.sync_engine
+    sa.event.listen(engine, "commit", cancel_commit)
+    try:
+        with act_pass(AUTHORITY, envelope):
+            await settle_pass()
+    finally:
+        sa.event.remove(engine, "commit", cancel_commit)
+    assert not await stimuli(scenario)
+    await claim_store(scenario).recover(AT, timedelta(minutes=1), unit=UNIT)
+    rows = await stimuli(scenario)
+    assert len(rows) == 1
+    [row] = rows
+    assert (row.occurrence, row.cues) == (CONTEXT.pass_id, [])
+    async with scenario.engine.connect() as conn:
+        items = await store.read_pass_items(conn, UNIT, CONTEXT.pass_id)
+        assert [row.graph_id, *row.dependents] == [item.id for item in items]
+        assert not await conn.scalar(sa.select(PENDING_PASS_STIMULUS.c.pass_id))
+
+
+async def test_recovery_waits_for_the_last_called_item_even_if_settlement_never_runs(scenario):
+    from tests.infra.test_wake_claims import claim_store
+
+    services, store = wiring(scenario, clock=lambda: AT)
+    envelope = ActEnvelope(store)
+    delivery = DeliveryActs(
+        envelope, RegistrationScope(scenario.policy, scenario.persons), services.revisions,
+    )
+    claims = claim_store(scenario, running_called=delivery.running_called)
+    ctx = SimpleNamespace(message=MESSAGE, tag_id=CONTEXT.pass_id, tagger=None)
+    with delivery.pass_scope(ctx, "called", "", ""):
+        await envelope.record_tool(AUTHORITY, 0, tool_use("graph_read"), "ok", {})
+        await send(store)
+        await claims.recover(AT, timedelta(minutes=1), unit=UNIT)
+        assert not await stimuli(scenario)
+        await envelope.record_tool(AUTHORITY, 1, tool_use("message_send"), "ok", {})
+
+    # A fresh poller has only the committed evidence and its pending key.
+    await claim_store(scenario).recover(AT, timedelta(minutes=1), unit=UNIT)
+    [row] = await stimuli(scenario)
+    assert row.occurrence == CONTEXT.pass_id and len(row.dependents) == 3
 
 
 async def test_a_failed_append_is_recovered_from_the_recorded_pass(scenario):
-    from tests.infra.test_retrieval_scope import AT
     from tests.infra.test_situation_staleness import refuse_count
     from tests.infra.test_wake_claims import claim_store
 
@@ -168,7 +227,6 @@ async def test_a_failed_append_is_recovered_from_the_recorded_pass(scenario):
 
 async def test_the_claiming_wake_reads_the_pass_with_open_intentions(scenario):
     from nora.memory import WakeClosed
-    from tests.infra.test_retrieval_scope import AT
     from tests.infra.test_situation_staleness import intention
     from tests.infra.test_wake_claims import GROUP, POLICY, claim_store
     from tests.infra.test_wake_runner import WakeModel, runner
@@ -186,7 +244,6 @@ async def test_the_claiming_wake_reads_the_pass_with_open_intentions(scenario):
 
 
 async def test_the_called_pipeline_carries_unresolved_work_without_an_urgent_wake(scenario):
-    from nora.agent.delivery_acts import DeliveryActs
     from nora.memory import record_pass_failure
     from nora.testing import FakeRecordStore
     from tests.unit.test_engagement_pipeline import (

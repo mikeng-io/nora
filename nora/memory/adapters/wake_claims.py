@@ -1,7 +1,7 @@
 """Claim and settle reflection input in Postgres."""
 
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Set
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -74,9 +74,13 @@ async def _lock_claims(conn: AsyncConnection, unit: str) -> None:
 
 
 class SqlWakeClaims:
-    def __init__(self, engine: AsyncEngine, access: RetrievalAccess) -> None:
+    def __init__(
+        self, engine: AsyncEngine, access: RetrievalAccess,
+        *, running_called: Set[tuple[str, str]] = frozenset(),
+    ) -> None:
         self._engine = engine
         self._access = access
+        self._running_called = running_called
 
     async def advance_to_admission(
         self, unit: str, target: str, clock: Callable[[], datetime], policy: WakePolicy,
@@ -138,7 +142,7 @@ class SqlWakeClaims:
         """Find the earliest wake or clock publication at or before `until` for `unit`."""
         claim_cutoff = until if claim_until is None else claim_until
         async with self._engine.begin() as conn:
-            await recover_pass_stimuli(conn, now, unit)
+            await recover_pass_stimuli(conn, now, unit, self._running_called)
             await _lock_claims(conn, unit)
             parked = (await conn.execute(sa.select(C.kind, C.graph_id, C.occurrence).where(
                 C.unit == unit, C.claimant == "wake", C.state == "parked",
@@ -256,7 +260,7 @@ class SqlWakeClaims:
     ) -> None:
         scope = C.unit == unit if unit is not None else sa.true()
         async with self._engine.begin() as conn:
-            await recover_pass_stimuli(conn, now, unit)
+            await recover_pass_stimuli(conn, now, unit, self._running_called)
             await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                 scope, C.claimant == "wake", C.state == "claimed", C.claimed <= now - bound,
                 C.pass_id.not_in(sorted(running)),

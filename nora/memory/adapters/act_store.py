@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Set
 from datetime import UTC, datetime
 from typing import cast
 
@@ -134,6 +135,9 @@ class SqlActStore:
                 **planes, act_id=parent["id"], verdict=outcome.verdict,
                 result=without_reasoning(outcome.result),
             ))
+            if parent["occasion"] == "called":
+                await _queue_recovery(conn, parent["unit"], parent["pass"], False,
+                                      planes["occurred_at"])
 
     async def append_pass(
         self, authority: ActAuthority, kind: str, content: list[str] | None,
@@ -164,6 +168,9 @@ class SqlActStore:
                 )
                 .on_conflict_do_nothing(index_elements=[table.c.id]),
             )
+            if context.occasion == "called":
+                await _queue_recovery(conn, context.unit, context.pass_id, False,
+                                      planes["occurred_at"])
 
     async def read_pass(self, unit: str, pass_id: str) -> dict[str, list[str] | None]:
         table = NORA_PASS_OUTPUT
@@ -181,6 +188,11 @@ class SqlActStore:
             return
         now = self._registration.semantic_now() or datetime.now(UTC)
         async with self._engine.begin() as conn:
+            if context.occasion == "called":
+                pending = PENDING_PASS_STIMULUS.c
+                await conn.execute(sa.delete(PENDING_PASS_STIMULUS).where(
+                    pending.unit == context.unit, pending.pass_id == context.pass_id,
+                ))
             await publish_pass(conn, context.unit, context.pass_id, context.occasion == "proactive",
                                now)
 
@@ -225,6 +237,15 @@ class SqlActStore:
         return tuple(PassItem(*row) for row in rows)
 
 
+async def _queue_recovery(
+    conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, now: datetime,
+) -> None:
+    """Keep a recovery key with the evidence until settlement commits."""
+    await conn.execute(insert(PENDING_PASS_STIMULUS).values(
+        unit=unit, pass_id=pass_id, proactive=proactive, eligible_at=now,
+    ).on_conflict_do_nothing())
+
+
 async def publish_pass(
     conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, now: datetime,
 ) -> None:
@@ -237,16 +258,17 @@ async def publish_pass(
                 await SqlGraphStimuli.append_in(conn, stimulus)
     except Exception:
         logging.getLogger(__name__).exception("Pass stimulus pending")
-        await conn.execute(insert(PENDING_PASS_STIMULUS).values(
-            unit=unit, pass_id=pass_id, proactive=proactive, eligible_at=now,
-        ).on_conflict_do_nothing())
+        await _queue_recovery(conn, unit, pass_id, proactive, now)
 
 
-async def recover_pass_stimuli(conn: AsyncConnection, now: datetime, unit: str | None) -> None:
+async def recover_pass_stimuli(
+    conn: AsyncConnection, now: datetime, unit: str | None, running: Set[tuple[str, str]],
+) -> None:
     pending = PENDING_PASS_STIMULUS.c
     scope = pending.unit == unit if unit is not None else sa.true()
     rows = await conn.execute(sa.delete(PENDING_PASS_STIMULUS).where(
         scope, pending.eligible_at <= now,
+        sa.tuple_(pending.unit, pending.pass_id).not_in(sorted(running)),
     ).returning(*pending))
     for row in rows:
         await publish_pass(conn, row.unit, row.pass_id, row.proactive, row.eligible_at)

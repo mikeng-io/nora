@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from contextlib import contextmanager
 from typing import Protocol, TypeVar
 
 from nora.domain.models import ConversationTarget, TagContext
@@ -41,17 +41,20 @@ class DeliveryActs:
         self._envelope = envelope
         self._scope = scope
         self._revisions = revisions
+        self.running_called: set[tuple[str, str]] = set()
 
+    @contextmanager
     def pass_scope(
         self, ctx: TagContext, occasion: Occasion, model: str, doctrine: str,
         *, intention: str | None = None,
-    ) -> AbstractContextManager[None]:
+    ) -> Iterator[None]:
         message = ctx.message
         unit = message.admitted_unit or self._scope.room_unit(
             message.platform, message.conversation_id,
         )
         if unit is None:
-            return nullcontext()
+            yield
+            return
         revisions = self._revisions()
         context = PassContext(
             unit, message.conversation_id, message.conversation_type == "dm",
@@ -60,13 +63,22 @@ class DeliveryActs:
             revisions.get("rev_config") or "", revisions.get("rev_identity") or "",
             revisions.get("rev_policy") or "",
         )
-        return act_pass(
+        with act_pass(
             ActAuthority(
                 unit, ctx.tagger.person_id if ctx.tagger else None, intention,
                 message.conversation_id, context,
             ),
             self._envelope,
-        )
+        ):
+            # The delivery outcome can precede the final tool receipt and expression.
+            key = (unit, ctx.tag_id)
+            if occasion == "called":
+                self.running_called.add(key)
+            try:
+                yield
+            finally:
+                if occasion == "called":
+                    self.running_called.discard(key)
 
     async def run(
         self, executor: str, target: ConversationTarget, event: str, ordinal: int,

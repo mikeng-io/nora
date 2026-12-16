@@ -60,7 +60,7 @@ def graph_stimulus_claim_table(metadata: sa.MetaData) -> sa.Table:
 
 
 def pending_pass_stimulus_table(metadata: sa.MetaData) -> sa.Table:
-    """Only failed queue writes need a retry key. Evidence stays on the original items."""
+    """Unsettled calls and failed queue writes retain a key to their original items."""
     return sa.Table(
         "pending_pass_stimulus", metadata,
         sa.Column("unit", sa.Text, primary_key=True),

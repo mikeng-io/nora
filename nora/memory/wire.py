@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Set
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -249,8 +249,9 @@ def proactive_claims(engine: AsyncEngine) -> SqlProactiveClaims:
 
 def wake_claims(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
+    *, running_called: Set[tuple[str, str]] = frozenset(),
 ) -> SqlWakeClaims:
-    return SqlWakeClaims(engine, RetrievalAccess(access, lineage))
+    return SqlWakeClaims(engine, RetrievalAccess(access, lineage), running_called=running_called)
 
 
 def replay_receipts(

@@ -449,7 +449,7 @@ def _reachable_from_e6(entry: dict) -> bool:
             if tool in WAKE_TOOLS | WAKE_HISTORY_TOOLS:
                 return True
         else:
-            assert path in {"pass", "debrief", "replay", "review", "eval-evidence"}, path
+            assert path in {"pass", "replay", "review", "eval-evidence"}, path
             return True
     return False
 
