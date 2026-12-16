@@ -138,3 +138,17 @@ def bootstrap_fallback(
     held = git(root, "log", "--full-history", "--format=%H", "-1", revision, "--", *pinned)
     assert held.returncode == 0, held.stderr
     return not held.stdout.strip() and is_ancestor(bootstrap, revision, root)
+
+
+GRAPH_SCHEMA = "nora/infra/sql/cognitive_graph_schema.py"
+
+
+def first_landing(
+    revision: str, markers: tuple[str, ...], head: str = "HEAD", root: Path = _ROOT,
+) -> bool:
+    """Whether the base predates the graph, so the head's own pins are the inventory.
+
+    Only an ancestor of the head whose history never held a pins file or the graph schema."""
+    held = git(root, "log", "--full-history", "--format=%H", "-1", revision, "--", *markers)
+    assert held.returncode == 0, held.stderr
+    return not held.stdout.strip() and is_ancestor(revision, head, root)

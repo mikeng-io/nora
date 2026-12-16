@@ -1,57 +1,9 @@
-"""Every place Nora sends a prompt to a model is a declared context-assembly
-occasion, found by DISCOVERY and not by a list somebody keeps.
+"""Every place Nora sends a prompt to a model is a declared context-assembly occasion, by DISCOVERY.
 
-The rule: **every Nora agent assembles its prompt through context assembly, no
-exception.** A violation is a failure. There is no list of known violations, no
-debt count and no ceiling to hide one in.
-
-A hand list of occasions (as `test_the_registry_is_exhaustive.py` reads) cannot
-fail for a new occasion, which could then hand-write its whole prompt: no
-`ContextBlock`, no escaping, a different id shape from the one its own tools
-demand. Nothing would notice, because nothing looks for it.
-
-This test looks. It reads source (no import of `nora`) and finds, with no list
-of occasions:
-
-  1. every module that calls a model: `create_agent`, `create_dream_agent`,
-     `ask_text`, `ask_structured`, `invoke_async`, `.invoke` on a runner or
-     factory, `invoke.run`, a raw `completions.create`, a `post` or `build_request`
-     that spells `chat/completions`, a `.complete(system=, prompt=)`, or a
-     bound collaborator's `._complete(client, request)` — the eval `Judge`'s
-     door — under the name it was imported by;
-  2. every class that defines `inputs`, which is how a Dreamer adaptor hands
-     its prompt to a runtime that calls the model for it.
-
-A module that builds a prompt must declare it: a module-level, non-empty
-`_BLOCKS: tuple[...] = (...)` literal, AND a call to `assemble(...)` imported
-from `nora.domain.blocks`, so the table's `order` is the order the model
-reads. Three kinds of module need no table, each with a written reason: a
-MECHANISM (the SDK or transport layer that never decides what a prompt says),
-a RUNNER (it runs a prompt that another named module builds, and that
-builder must itself be declared and, for `imports`, really imported) and an
-EXEMPT occasion that is not a context at all (an authored prompt plus an
-image). A module that is none of these and builds a prompt fails
-`test_nothing_builds_a_prompt_outside_context_assembly`; the fix is to join it
-to context assembly, never to widen a table below to excuse it.
-
-**What the net cannot see**, so a reviewer knows what is left to review. None
-of it is recorded as debt here: a hand-built text the net cannot see is fixed,
-or covered by a purpose-built architecture test like
-`test_framing_is_one_typed_place.py` (authored prompt text in one typed
-module), `test_withdrawal_reaches_every_prompt.py` (a withdrawn head reaches no
-prompt) or `test_one_quote_resolver.py`; never added to a list.
-
-  - text a module hand-builds INSIDE a RUNNER, a MECHANISM or an EXEMPT. The net
-    knows such a module runs a prompt, not that it also writes one. A NEW such
-    text is found by a person, and gets a test of its own;
-  - a model door this file does not know. Honcho's `chat` (a dialectic query
-    to a memory service's own model) and image generation are not matched;
-  - a model call reached only through an imported helper (the net is
-    per-module, with no call graph);
-  - a dead `_BLOCKS` joined by `assemble` over a list that does not come from
-    it. `test_the_registry_is_exhaustive` checks rows against builds for the
-    occasions it finds, not how they are joined.
-"""
+A module building a prompt declares a non-empty `_BLOCKS` and calls `assemble(...)`, or is a
+MECHANISM, RUNNER or EXEMPT occasion with a reason. Reading source per module, it misses calls
+via an imported helper, hand-built text inside RUNNER, MECHANISM and EXEMPT modules (review
+those), Honcho's `chat`, image generation and a dead `_BLOCKS`."""
 
 from __future__ import annotations
 
@@ -63,13 +15,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 PKG = ROOT / "nora"
 
-#: Model doors outside `nora/` the net has been extended to cover, one file
-#: each. A file joins when its prompt is declared, and from then on the SAME
-#: rule holds — a `_BLOCKS` walked by `assemble`, or a MECHANISM, RUNNER or
-#: EXEMPT entry — because a door left unscanned is the failure this file
-#: exists to end. It is a list of what IS held to the rule, never of what
-#: may ignore it.
-#: Each addition also lets that file's renderers justify block-type declarations.
+#: Model doors outside `nora/` held to the same rule: a file joins when its prompt is declared
+#: (`_BLOCKS` walked by `assemble`, or a MECHANISM, RUNNER or EXEMPT entry). A list of what IS held
+#: to the rule, never of what may ignore it; each addition lets its renderers justify block types.
 EXTRA_MODEL_DOORS = (
     ROOT / "scripts" / "memory_graph_spike.py",
     ROOT / "evals" / "judge.py",

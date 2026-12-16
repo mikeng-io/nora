@@ -106,11 +106,22 @@ _MR_AT = sa.cast(
     * 1_000_000, sa.BigInteger)
 _OBS_AT = sa.cast(
     sa.extract("epoch", OBS.c.recorded_at) * 1_000_000, sa.BigInteger)
+#: When an observation says it occurred, its receipt time when the platform gave none.
+_OCCURRED = sa.func.coalesce(OBS.c.occurred_ms, OBS.c.received_ms)
+
+
+def _known_by(before_ms: int | None) -> tuple[Any, ...]:
+    """Rows that occurred and were received by `before_ms`; None bounds nothing."""
+    if before_ms is None:
+        return ()
+    at = _OCCURRED
+    return at <= before_ms, OBS.c.received_ms <= before_ms
 
 
 def _rx_union_stmt(
     scope: SourceScope, refs: frozenset[str], *,
     unit: str | None, through_id: int | None = None, per_object: int = REACTION_STATES_MAX,
+    before_ms: int | None = None,
 ) -> Any:
     """Count typed and legacy reactions before limiting so clipped reads remain detectable."""
     null_int = sa.cast(sa.null(), sa.BigInteger)
@@ -125,6 +136,7 @@ def _rx_union_stmt(
         )))
     if through_id is not None:
         obs_where = sa.and_(obs_where, OBS.c.id <= through_id)
+    obs_where = sa.and_(obs_where, *_known_by(before_ms))
     t_ranked = sa.select(
         OBS, _OBS_AT.label("at"),
         sa.func.row_number().over(
@@ -151,6 +163,12 @@ def _rx_union_stmt(
         MESSAGE_REACTION.c.unit.is_not_distinct_from(unit),
         graph_visible(MESSAGE_REACTION),
     )
+    if before_ms is not None:
+        # A legacy reaction counts as of `before_ms` when sent and recorded by then.
+        mr_where = sa.and_(
+            mr_where, MESSAGE_REACTION.c.ts <= before_ms,
+            sa.cast(MESSAGE_REACTION.c.created_at, sa.DateTime(timezone=True))
+            <= sa.func.to_timestamp(before_ms / 1000.0))
     bound = None
     if through_id is not None:
         bound = sa.select(OBS.c.recorded_at).where(
@@ -283,14 +301,18 @@ def _rx_fold(
 
 #: Hash the same scoped UTF-8 bytes as Python because a bounded page scan cannot reliably
 #: resolve handles.
-_HANDLE_DIGEST = sa.func.substr(
-    sa.func.encode(
-        sa.func.sha256(sa.func.convert_to(
-            sa.func.concat(
-                sa.func.coalesce(ST.c.account_key, ""), sa.literal("|"),
-                sa.func.coalesce(ST.c.thread, ""), sa.literal("|"),
-                ST.c.source_kind, sa.literal(":"), ST.c.object_ref),
-            "UTF8")), "hex"), 1, 12)
+def _handle_digest(table: Any) -> Any:
+    return sa.func.substr(
+        sa.func.encode(
+            sa.func.sha256(sa.func.convert_to(
+                sa.func.concat(
+                    sa.func.coalesce(table.c.account_key, ""), sa.literal("|"),
+                    sa.func.coalesce(table.c.thread, ""), sa.literal("|"),
+                    table.c.source_kind, sa.literal(":"), table.c.object_ref),
+                "UTF8")), "hex"), 1, 12)
+
+
+_HANDLE_DIGEST = _handle_digest(ST)
 
 
 class SqlObservationStore:
@@ -426,8 +448,10 @@ class SqlObservationStore:
 
     async def heads(
         self, *, scope: SourceScope, kind: str | None = None,
-        limit: int = 100,
+        limit: int = 100, before_ms: int | None = None,
     ) -> list[ObservationHead]:
+        if before_ms is not None:
+            return await self._heads_as_of(scope, kind, limit, before_ms)
         where = self._head_scope(scope)
         if kind is not None:
             where = sa.and_(where, ST.c.source_kind == kind)
@@ -441,12 +465,46 @@ class SqlObservationStore:
         return await self._union_reactions(
             scope, [row_to_head(r) for r in rows])
 
+    async def _heads_as_of(
+        self, scope: SourceScope, kind: str | None, limit: int, before_ms: int,
+    ) -> list[ObservationHead]:
+        """Objects known by `before_ms`, newest first, each folded from those rows alone."""
+        where = [self._observation_scope(scope), *_known_by(before_ms)]
+        if kind is not None:
+            where.append(OBS.c.source_kind == kind)
+        async with self._engine.connect() as conn:
+            touched = (await conn.execute(
+                sa.select(OBS.c.source_kind, OBS.c.object_ref).where(*where)
+                .group_by(OBS.c.source_kind, OBS.c.object_ref)
+                .order_by(sa.func.max(_OCCURRED).desc(), sa.func.max(OBS.c.id).desc())
+                .limit(max(limit, 0)))).all()
+        return [head for kind_, ref in touched
+                if (head := await self._known_head(scope, kind_, ref, before_ms)) is not None]
+
+    async def _known_head(
+        self, scope: SourceScope, kind: str, object_ref: str, before_ms: int,
+    ) -> ObservationHead | None:
+        head, partial = await self.as_of(
+            scope=scope, kind=kind, object_ref=object_ref, through_id=None, before_ms=before_ms)
+        # A fold cut short cannot establish the state at the boundary.
+        return None if partial else head
+
     async def head_for_handle(
-        self, *, scope: SourceScope, handle: str,
+        self, *, scope: SourceScope, handle: str, before_ms: int | None = None,
     ) -> ObservationHead | None:
         kind, digest = parse_handle(handle)
         if not kind:
             return None
+        if before_ms is not None:
+            async with self._engine.connect() as conn:
+                refs = (await conn.scalars(
+                    sa.select(OBS.c.object_ref).where(
+                        self._observation_scope(scope), *_known_by(before_ms),
+                        OBS.c.source_kind == kind,
+                        sa.literal(digest) == _handle_digest(OBS))
+                    .distinct().limit(2))).all()
+            return (await self._known_head(scope, kind, refs[0], before_ms)
+                    if len(refs) == 1 else None)
         async with self._engine.connect() as conn:
             row = (await conn.execute(
                 sa.select(ST).where(
@@ -466,19 +524,20 @@ class SqlObservationStore:
 
     async def history(
         self, *, scope: SourceScope, kind: str, object_ref: str,
-        after_id: int = 0, limit: int = 1000,
+        after_id: int = 0, limit: int = 1000, before_ms: int | None = None,
     ) -> list[StoredObservation]:
         async with self._engine.connect() as conn:
             rows = (await conn.execute(
                 sa.select(OBS).where(
                     self._observation_scope(scope), OBS.c.source_kind == kind,
-                    OBS.c.object_ref == object_ref, OBS.c.id > after_id)
+                    OBS.c.object_ref == object_ref, OBS.c.id > after_id,
+                    *_known_by(before_ms))
                 .order_by(OBS.c.id).limit(max(limit, 0)))).mappings().all()
         return [_row_to_stored(r) for r in rows]
 
     async def as_of(
         self, *, scope: SourceScope, kind: str, object_ref: str,
-        through_id: int, limit: int = 1000,
+        through_id: int | None, limit: int = 1000, before_ms: int | None = None,
     ) -> tuple[ObservationHead | None, bool]:
         """Fold at most the retained row limit. More history means the result is partial and
         cannot establish state at the requested boundary.
@@ -487,7 +546,8 @@ class SqlObservationStore:
             async with self._engine.connect() as conn:
                 rows = (await conn.execute(_rx_union_stmt(
                     scope, frozenset({object_ref}), unit=self._room_unit(scope),
-                    through_id=through_id, per_object=max(limit, 0) + 1))).all()
+                    through_id=through_id, per_object=max(limit, 0) + 1,
+                    before_ms=before_ms))).all()
             typed, tmeta, legacy, lmeta, bound = _split_rx_rows(rows)
             all_rows = sorted(
                 (r for v in typed.values() for r in v), key=lambda r: r.id)
@@ -518,11 +578,12 @@ class SqlObservationStore:
             return union_head(
                 tr, object_ref=object_ref, account_key=account_key,
                 thread=thread), more
+        through = () if through_id is None else (OBS.c.id <= through_id,)
         async with self._engine.connect() as conn:
             kept_rows = (await conn.execute(
                 sa.select(OBS).where(
                     self._observation_scope(scope), OBS.c.source_kind == kind,
-                    OBS.c.object_ref == object_ref, OBS.c.id <= through_id)
+                    OBS.c.object_ref == object_ref, *_known_by(before_ms), *through)
                 .order_by(OBS.c.id).limit(
                     max(limit, 0) + 1))).mappings().all()
         more = len(kept_rows) > max(limit, 0)
@@ -535,10 +596,9 @@ class SqlObservationStore:
         self, *, scope: SourceScope, since_ms: int = 0, limit: int = 50,
         before_ms: int | None = None,
     ) -> list[StoredObservation]:
-        at = sa.func.coalesce(OBS.c.occurred_ms, OBS.c.received_ms)
-        where = [self._observation_scope(scope), at >= since_ms]
-        if before_ms is not None:
-            where.append(at <= before_ms)
+        # A row known only after `before_ms` stays out even when it says it occurred earlier.
+        at = _OCCURRED
+        where = [self._observation_scope(scope), at >= since_ms, *_known_by(before_ms)]
         async with self._engine.connect() as conn:
             rows = (await conn.execute(
                 sa.select(OBS).where(*where)
@@ -548,6 +608,7 @@ class SqlObservationStore:
 
     async def by_ids(
         self, *, scope: SourceScope, ids: tuple[int, ...], limit: int = 200,
+        before_ms: int | None = None,
     ) -> list[StoredObservation]:
         """Specific observation rows of one scope, bounded — the grounder's
         batch read of the rows agenda stimuli name. A row of ANOTHER scope
@@ -557,7 +618,8 @@ class SqlObservationStore:
         async with self._engine.connect() as conn:
             rows = (await conn.execute(
                 sa.select(OBS).where(
-                    self._observation_scope(scope), OBS.c.id.in_(tuple(ids)))
+                    self._observation_scope(scope), OBS.c.id.in_(tuple(ids)),
+                    *_known_by(before_ms))
                 .order_by(OBS.c.id).limit(max(limit, 0)))).mappings().all()
         return [_row_to_stored(r) for r in rows]
 

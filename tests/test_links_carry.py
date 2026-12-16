@@ -1,12 +1,8 @@
-"""DEC-89 — the link a tool minted reaches the group even when the model drops it.
+"""The link a tool minted reaches the group even when the model drops it.
 
-THE PROBE these tests are built around: four restaurant recommendations, a
-`place_read` `maps_url` minted for every one, and not a single link in any
-reply. The tool's own docstring asks for it. So the assertion that matters is
-the end-to-end one at the bottom — the tools and the sender share ONE carrier
-and a named place carries its link out — and everything above it is the
-narrowness that keeps this from rewriting her words more than it has to.
-"""
+THE PROBE: four recommendations, a `place_read` `maps_url` for each, and not one link in any
+reply. Only links for named places are appended, her wording untouched; tools and sender share
+ONE carrier."""
 
 import pytest
 

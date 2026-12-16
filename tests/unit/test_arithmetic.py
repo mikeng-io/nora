@@ -1,18 +1,8 @@
 """`nora.agent.arithmetic.evaluate` — the safe evaluator behind the `math_run` tool.
 
-Each asserted number is a case where the obvious implementation is confidently
-wrong rather than obviously broken:
-
-  Decimal("2.005").quantize(Decimal("0.01"))  ->  2.00   # ROUND_HALF_EVEN
-  Decimal(1485) / 7 -> 212.1428...; 212.14 * 7 -> 1484.98 (two cents short)
-  Decimal(2) ** Decimal(9999999999) -> Overflow at once, but 2**9999999999
-  over ints runs effectively forever
-
-The tests are written so that reverting the code under test turns them
-red: the banker's-rounding probe asserts the answer you get ONLY by choosing
-ROUND_HALF_UP, and the remainder probe asserts a field that does not exist if
-the shortfall is dropped.
-"""
+Each asserted number is a case where the obvious implementation is confidently wrong: Decimal
+half-even rounding (2.005 -> 2.00), 212.14 * 7 = 1484.98 two cents short, and Decimal overflow where
+int `2**9999999999` runs forever. Reverting the code under test turns each probe red."""
 
 from decimal import Decimal
 

@@ -1,12 +1,8 @@
 """Every `nora_errors_total{stage=...}` a fail-soft path declares is one some call site raises.
 
-`tests/architecture/test_every_recorded_metric_is_declared.py` covers metric
-NAMES. Nothing covered label VALUES, and for a fail-soft block they are the
-whole instrument: the block is lost and the turn is not, so absence is the only
-symptom and `nora_errors_total` is the only tell. A declaration nothing
-increments is the mirror lie `docs/engineering/code-standards.md` already names ("a declared
-metric with no call site is a lie").
-"""
+Label VALUES are the whole instrument for a fail-soft block (the block is lost, the turn is not):
+absence is the only symptom, `nora_errors_total` the only tell. A declaration nothing increments
+is a lie. Metric NAMES are covered elsewhere."""
 
 from __future__ import annotations
 

@@ -55,16 +55,9 @@ async def _clock_read() -> str:
 
 
 class _ScriptedModel(Model):
-    """Calls `clock_read` on every pass, optionally emitting its reasoning first.
-
-    `reasons=True` is what a model at `reasoning_effort != "none"` does, and
-    what the OmniRoute transport then cannot carry into the SECOND request:
-    the loop appends this whole message — reasoning block included — to
-    `agent.messages`, and the next completion is formed from it.
-
-    `reasons=False` is the same loop at `reasoning_effort = "none"`. It is the
-    control, and it is the population the tag path runs in.
-    """
+    """Calls `clock_read` on every pass, optionally emitting reasoning first. `reasons=True` is a
+    model at `reasoning_effort != "none"`, whose reasoning the OmniRoute transport cannot carry
+    into the SECOND request; `reasons=False` is the control, the population the tag path runs in."""
 
     def __init__(self, *, reasons: bool, tool_passes: int = 2) -> None:
         self._reasons = reasons
@@ -269,19 +262,11 @@ async def test_the_provenance_on_the_row_is_read_off_the_model_not_from_config()
 
 
 async def test_a_cancelled_model_call_is_not_an_opportunity():
-    """The pass `ReplyGuard` refuses is never formatted, so it strips nothing.
-
-    `clock_read` is declared TERMINAL here, so the guard cancels the second pass —
-    and at that moment `agent.messages` holds exactly the reasoning-carrying
-    assistant message a naive watch would count. A request that is never sent
-    has no reasoning to lose. This is what holds the watch's registration
-    AFTER the guard in `factory.create_agent`: reorder them and the cancelled
-    pass is counted, inflating both halves of the ratio on most tag turns.
-    """
-    # `clock_read` terminal at a budget of ONE, so the turn is over the moment it
-    # has run — the same declaration `tests/test_guards_terminal.py` uses
-    # for its own cancellation probe. DEC-42 ends a turn when no terminal
-    # verb can be called AGAIN, so a budget of 4 would not cancel anything.
+    """The pass `ReplyGuard` refuses is never formatted, so it strips nothing: `clock_read` is
+    TERMINAL, so the guard cancels pass two though `agent.messages` holds the reasoning. The
+    watch registers AFTER the guard in `factory.create_agent`; reorder and it counts that pass."""
+    # `clock_read` terminal at a budget of ONE, so the turn is over the moment it has run. A turn
+    # ends when no terminal verb can be called AGAIN, so a budget of 4 would not cancel anything.
     model, _, store, metrics = await _drive(
         reasons=True, terminal={"clock_read"}, budgets={"clock_read": 1},
     )

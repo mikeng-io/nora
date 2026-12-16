@@ -37,6 +37,10 @@ def connection_clock(conn: AsyncConnection) -> datetime | None:
     return sql_clock(conn, None)
 
 
+class WindowStopped(Exception):  # noqa: N818 -- a requested stop, not a failure
+    """The caller asked the window to stop; every wake it started has settled."""
+
+
 @dataclass(frozen=True, slots=True)
 class RecordedWake:
     """One wake attempt observed during a window run."""
@@ -196,7 +200,8 @@ async def _recorded_wakes(
 async def _tick_observe(driver: JourneyDriver) -> None:
     observe = getattr(driver.subject.deps, "graph_observe", None)
     if observe is not None:
-        await observe.tick()
+        # The driven unit only: a window never publishes, matches or verifies another's work.
+        await observe.tick(driver.subject.unit)
 
 
 async def _drain_poller(driver: JourneyDriver, poller: Any) -> None:
@@ -323,7 +328,7 @@ async def _run_candidate(
             await asyncio.sleep(min(driver.subject.cfg.heartbeat.tick_seconds, 0.05))
         await _tick_observe(driver)
         return False
-    await poller.poll()
+    await poller.poll(driver.subject.unit)
     await _drain_poller(driver, poller)
     await _tick_observe(driver)
     return True
@@ -336,8 +341,13 @@ async def run_window(
     driver: JourneyDriver, clock: SemanticClock, *, since: datetime, until: datetime,
     advance: Callable[[datetime, str], None],
     timeout_seconds: float = 300.0, max_steps: int = 200, max_wakes: int = DEFAULT_MAX_WAKES,
+    stop: Callable[[], bool] | None = None,
 ) -> WindowRun:
-    """Advance `(since, until]` admission-by-admission through the real wake poller."""
+    """Advance `(since, until]` admission-by-admission through the real wake poller.
+
+    `stop` is read after every drain: when it returns True the window raises
+    `WindowStopped` with no wake of its own in flight.
+    """
     if since.utcoffset() is None or until.utcoffset() is None or until <= since:
         raise EvidenceError("window requires aware instants with since < until")
     poller = driver.subject.deps.wake_poller
@@ -362,13 +372,18 @@ async def run_window(
             while True:
                 driver._require_running()
                 await _drain_poller(driver, poller)
+                if stop is not None and stop():
+                    raise WindowStopped
                 debrief_pending, debrief_parked = await _debrief_state(
                     engine, unit, opening_debrief,
                 )
                 if debrief_parked:
                     raise EvidenceError("window debrief obligation parked")
-                proactive_busy, proactive_parked, proactive_due = await _proactive_state(
-                    engine, unit, until, opening_proactive,
+                # Heartbeat off: nothing here claims proactive work, so none is waited on;
+                # a claim a dead process left is the backfill's finalize to settle.
+                proactive_busy, proactive_parked, proactive_due = (
+                    await _proactive_state(engine, unit, until, opening_proactive)
+                    if heartbeat_on else (False, False, None)
                 )
                 if proactive_parked:
                     raise EvidenceError("window proactive claim parked")
@@ -418,7 +433,7 @@ async def run_window(
                     advance(until, "window_end")
                     await _tick_observe(driver)
                     if until == last_tick and last_polled_tick != until:
-                        await poller.poll()
+                        await poller.poll(unit)
                         last_polled_tick = until
                         await _drain_poller(driver, poller)
                         await _tick_observe(driver)

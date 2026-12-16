@@ -190,11 +190,9 @@ async def test_a_turn_cut_off_by_a_budget_cap_is_not_labelled_no_send_call():
 
 
 async def test_an_ordinary_stop_reason_still_counts_no_send_call():
-    """The other half of R-23: only the BUDGET reasons are relabelled. A model
-    that finished its turn (`end_turn`) or was cut off by the provider's own
-    per-call ceiling (`max_tokens`) and still never called `reply_send` chose
-    not to speak, and must keep saying so — a relabelling that swallowed
-    `no_send_call` entirely would trade one blind spot for another."""
+    """Only the BUDGET reasons are relabelled: a model that finished (`end_turn`) or hit the
+    provider's per-call ceiling (`max_tokens`) without `message_send` chose not to speak and must
+    keep saying so; swallowing `no_send_call` would trade one blind spot for another."""
     for stop_reason in ("end_turn", "tool_use", "max_tokens", None):
         metrics = Metrics()
         handle = deliver.build(
@@ -374,14 +372,9 @@ async def test_check_outcome_emits_its_own_span(exported_spans):
 async def test_a_deliberate_silence_and_a_send_failure_are_different_shapes(
     exported_spans,
 ):
-    """A model that never called
-    `reply_send` (she chose not to speak) and a model whose reply the
-    PLATFORM rejected (the send failed) must not read the same in the span.
-
-    PROBE: replace `deliverer.last_outcome` with the coarse `delivered` bool
-    in the `annotate(...)` call and both turns below collapse to
-    `nora.outcome=False` with nothing to tell them apart.
-    """
+    """A model that never called `message_send` (chose not to speak) and one whose reply the
+    PLATFORM rejected must not read the same in the span. PROBE: pass the coarse `delivered` bool
+    to `annotate(...)` and both collapse to `nora.outcome=False`."""
     metrics = Metrics()
 
     silent = build(

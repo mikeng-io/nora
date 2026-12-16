@@ -35,7 +35,7 @@ class VerificationBatch(Protocol):
 
 
 class VerificationStore(Protocol):
-    def batch(self) -> AbstractAsyncContextManager[VerificationBatch]: ...
+    def batch(self, unit: str | None = None) -> AbstractAsyncContextManager[VerificationBatch]: ...
 
 
 class HealthReader(Protocol):
@@ -56,8 +56,8 @@ class IntentionVerifier:
         self._max_poll_gap_ms = max_poll_gap_ms
         self._room_slots = room_slots
 
-    async def run_once(self) -> None:
-        async with self._store.batch() as batch:
+    async def run_once(self, *, unit: str | None = None) -> None:
+        async with self._store.batch(unit) as batch:
             for due in await batch.due_intention_heads(self._clock()):
                 if self._room_busy(due):
                     continue

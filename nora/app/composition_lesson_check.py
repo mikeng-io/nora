@@ -10,6 +10,7 @@ from nora.app.startup import StartupError
 from nora.config import Config
 from nora.doctrine.loader import DoctrineStore
 from nora.instructions.dreamer import DreamerInstructions
+from nora.instructions.frontmatter import InstructionError
 from nora.language.doctrine_check import CHECK_OBJECTIVE, DoctrineCheck
 from nora.obs.metrics import Metrics
 
@@ -26,7 +27,11 @@ def build_graph_lesson_check(
     model_client_for: Callable[[str], AsyncOpenAI], metrics: Metrics,
 ) -> DoctrineCheck | None:
     model = independent_judge_model(cfg)
-    if not instructions.objective_body(CHECK_OBJECTIVE).strip():
+    try:
+        objective = instructions.objective_body(CHECK_OBJECTIVE)
+    except InstructionError as exc:
+        raise StartupError(f"Dreamer instruction error: {exc}") from exc
+    if not objective.strip():
         raise StartupError(f"the {CHECK_OBJECTIVE} objective is empty")
     return DoctrineCheck(
         client=_StructuredCompletionClient(

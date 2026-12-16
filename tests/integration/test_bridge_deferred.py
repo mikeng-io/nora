@@ -189,10 +189,8 @@ async def test_legacy_event_without_handoff_fails_closed(
 
 async def test_a_memory_feed_row_persisted_before_it_left_ends_failed_retained(
         bridge, redis_client, harness):
-    """`memory_feed` is no longer a work kind, but rows of that kind written
-    before it left are still in `bridge_work`. A claimed one must end
-    `failed_retained`, inspectable, never stay queued and never be dropped or
-    run as something else; and no new one can be enqueued."""
+    """`memory_feed` is no longer a work kind but old rows remain in `bridge_work`: a claimed one
+    must end `failed_retained`, never queued, dropped or run as something else."""
     store, _, _ = bridge
     async with store._engine.begin() as conn:
         with pytest.raises(ValueError, match="unknown work kind"):

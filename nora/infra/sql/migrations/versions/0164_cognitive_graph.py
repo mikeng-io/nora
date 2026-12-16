@@ -1,20 +1,9 @@
 """The Cognitive Graph's tables; the generic memory-graph stores go legacy_*.
 
-Renames the six generic stores (`entity`, `relation`, `relation_evidence`,
-`memory_work_item`, `graph_refusal`, `graph_arrival`) to `legacy_*` — their
-triggers, constraints and indexes ride along — and relabels their row_history
-rows so an as-of read keeps meaning the legacy table. Creates `registry`,
-`entity`, `claim`, `intention` and `edge` (design/cognition): every kind row's
-registry row is foreign-keyed on the composite (id, unit, kind), edge
-endpoints on (id, unit), so a row without its identity or an edge across
-units cannot be written. `replaces` is unique and points back through the
-registry, so a revision names a registered base and a stale base takes a
-second child. All five keep row history.
-
-The table definitions are duplicated into the live schema in
-`nora/infra/sql/cognitive_graph_schema.py`; change one and change the other,
-or `test_schema_parity` fails.
-"""
+Renames the six generic stores (relabelling row_history so an as-of read keeps meaning them) and
+creates `registry`, `entity`, `claim`, `intention`, `edge`. Keys (id, unit, kind) and (id, unit)
+stop a row lacking identity or an edge crossing units; unique `replaces` prevents a second child
+of the same base. Mirrors `cognitive_graph_schema.py`: change both."""
 
 import sqlalchemy as sa
 from alembic import op

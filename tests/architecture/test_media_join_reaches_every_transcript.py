@@ -42,6 +42,9 @@ _TRANSCRIPT_READS = (
 #: Inverted, a new module reading the record store appears in the discovered
 #: set and has to be classified — joined, or exempted here with a sentence.
 _NOT_A_BUILDER = {
+    # Its `recent`/`by_ids` are the observation store's, bounded to a replayed pass's
+    # instant: room objects (polls, pins, members), never transcript rows.
+    "nora/agent/toolkit/observations_as_of.py": "reads room observations, not the transcript",
     "nora/conversation/adapters/tools/query.py": (
         "reads source events and individual affected message references"
     ),
@@ -174,6 +177,10 @@ _NOT_A_RAW_READER = {
     # `idx_messages_body_trgm` names `MESSAGES.c.body` in an index; it reads
     # nothing.
     "nora/infra/sql/schema.py": "declares an index over the column, reads nothing",
+    "nora/subject/window_mark.py": (
+        "the eval window replay reads a body only to derive a message's graph cues "
+        "and raise its stimulus; renders no transcript"
+    ),
 }
 
 
@@ -228,15 +235,9 @@ def _discovered_readers(root: pathlib.Path | None = None) -> dict[str, set[str]]
     return found
 
 
-#: Every module that reads transcript rows and renders them for a model, with
-#: the read that makes it one. DERIVED-CHECKED: `test_the_builder_set_is_not
-#: _hand_maintained` asserts this equals the discovered set minus
-#: `_NOT_A_BUILDER`, so a new builder cannot be forgotten — only classified.
-#: The `path=` label each builder must pass. Nothing else guards it — the
-#: label is what separates a tag window from a 1000-row backfill in
-#: two histograms whose buckets differ by two orders of magnitude, and a
-#: copy-pasted `path="tag"` in the fire path would put them in one series with
-#: nobody able to see it.
+#: Every module that reads transcript rows for a model, with the read that makes it one;
+#: DERIVED-CHECKED to equal the discovered set minus `_NOT_A_BUILDER`. `path=` is guarded nowhere
+#: else: a reused label mixes tag and backfill observations in each histogram, hiding saturation.
 PATHS = {
     "nora/engagement/context.py": "tag",
     "nora/app/fire.py": "fire",
@@ -550,11 +551,8 @@ def test_the_screen_is_injected_rather_than_imported_by_the_join() -> None:
 def test_each_builder_labels_its_own_path(rel: str, path: str) -> None:
     """One `path=` per site, and each its own.
 
-    The two cost histograms are labelled BY path because the callers have
-    nothing in common but the code — a tag window is a handful of blobs under a
-    reply's latency, a backfill is a thousand-row replay — so a copy-pasted
-    label collapses them into one series where the batch paths saturate and
-    nobody can see it. Nothing else in the suite reads what any site passes."""
+    The two cost histograms are labelled BY path, so a copy-pasted label would collapse a tag window
+    (a few blobs) and a thousand-row backfill into one series nobody can see."""
     tree = ast.parse(_source(rel))
     passed = {
         kw.value.value

@@ -254,8 +254,8 @@ async def test_adoption_against_the_real_postgres_store(clean_pg_url):
 
 
 async def test_a_second_platform_resolves_through_the_same_person():
-    """A2/DEC-14: every account a person owns lands on one person, so adoption
-    must key on the row's own platform, not assume Signal."""
+    """Every account a person owns lands on one person, so adoption must key on the row's own
+    platform, not assume Signal."""
     persons = Persons(
         by_person={"miles": MILES},
         index={("signal", "+852111"): "miles", ("telegram", "@miles"): "miles"},

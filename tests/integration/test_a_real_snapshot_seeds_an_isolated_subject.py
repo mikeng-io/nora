@@ -1,19 +1,7 @@
-"""Read a room's state as of an instant into a separate Postgres sandbox.
+"""Read a room's state as of an instant into a separate Postgres sandbox, in three claims.
 
-The source is seeded through `know()` and the production stores. The
-assertions read the copied state and the source back independently.
-**Three claims, and none is provable from the others:**
-
-1. the sandbox holds a FAITHFUL copy AT THE MOMENT'S OWN CLOCK — every row at
-   its real `ts`, the standing with the `updated_at` it had, the culture
-   account and the notebook that were current then, and nothing from after;
-2. the SOURCE is untouched by the seeding. The source is the deployment's
-   clone and is opened read-only, but "opened read-only" is a claim about an
-   engine and this asserts the rows;
-3. the sandbox database is a real, migrated, DROPPED-afterwards database
-   beside the source — isolation by database is only isolation if the
-   database exists and goes away.
-"""
+A FAITHFUL copy AT THE MOMENT'S OWN CLOCK (nothing later); the SOURCE untouched (asserted on
+rows, "read-only" being only an engine claim); a real, migrated, DROPPED-afterwards database."""
 
 from __future__ import annotations
 
@@ -670,15 +658,8 @@ async def test_an_image_from_before_a_dropped_backfill_restores_the_backfill(
 async def test_an_image_from_before_a_column_made_nullable_restores_its_default(
     clean_pg_url: str, pg_template: str, engine: Any,
 ) -> None:
-    """`rollup_response.follows` was added NOT NULL with default 0, then made
-    nullable under the tombstone CHECK (a live row must hold it). An image
-    recorded before the column existed has no `follows` key: it restores as
-    the default 0, or the CHECK refuses the table. A NULL an image does
-    record (a tombstoned row's) stays NULL.
-
-    Both rows are written through SQL (their trigger records genuine images);
-    the live row's `follows` key is then stripped from its image.
-    """
+    """An image recorded before `rollup_response.follows` existed has no `follows` key, so it
+    restores as 0 (else the tombstone CHECK refuses the table), while a recorded NULL stays NULL."""
     rows = {7001: "live", 7002: "tombstoned"}
     async with engine.begin() as conn:
         for row_id, state in rows.items():

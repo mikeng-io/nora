@@ -1,19 +1,9 @@
 """Closed-lifecycle wake census controls for the autonomous journey.
 
-Each control drives the REAL `autonomous_journey` entry — the real step
-collector, the real graph-claim wait, the post-shutdown
-census, the denominator binding and the retained `report.json` — over
-REAL disposable-SQL wake rows. The production wakes are generated rows
-written at an arranged instant through the driver's own seams (the
-`produce` call before a wait, the judges' first dispatch inside
-`_finalize`, the `stop` hook inside the owned teardown): a deterministic
-arrangement of timing, never an autonomous model decision. A wake SQL
-recorded between the last planned wait and the end of the owned App
-lifecycle must invalidate the run, never report a complete census.
-
-The driver runs `prepare_effect_reads`, which creates eval indexes —
-DDL — so every case here owns a dedicated database.
-"""
+Each drives the REAL `autonomous_journey` entry over REAL wake rows written at an arranged
+instant: deterministic timing, never a model decision. A wake after the last planned wait and
+before the owned shutdown completes invalidates the run. `prepare_effect_reads` runs DDL: a
+database per case."""
 
 from __future__ import annotations
 
@@ -395,10 +385,8 @@ async def test_wake_count_error_projects_origin_without_message_bodies(
 
 async def test_claim_wait_timeout_names_the_units_passes_and_unclaimed_stimuli(
         clean_pg_url, tmp_path, monkeypatch):
-    """A claim wait that times out says which of slow, never claimed or never
-    closed it was: the unit's passes with claim states and times, the stimuli
-    no wake has claimed with their eligibility, the expected input, and no
-    message body. Another unit's pass is not this unit's census."""
+    """A timed-out claim wait names slow, never claimed or never closed, with the unit's passes
+    and unclaimed stimuli but no message body; another unit's pass is not counted."""
     async with _world(clean_pg_url, tmp_path, monkeypatch) as subject:
         driver = _Driver(subject)
         try:

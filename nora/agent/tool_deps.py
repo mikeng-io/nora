@@ -145,6 +145,8 @@ class ToolDeps:
     subagent_job: str = ""
     checkpoint_sink: SubagentProgress | None = None
     clock: Callable[[], datetime] | None = None
+    # Reads answer as of `clock`, a past instant: a replayed pass, never a live one.
+    historical: bool = False
     links: LinkCarry | None = None
     versions: Any = None
     releases: Any = None
@@ -245,6 +247,11 @@ class ToolDeps:
     def __post_init__(self) -> None:
         now_fn = self.clock or utc_now
         object.__setattr__(self, "now_fn", now_fn)
+        if self.historical and self.observations is not None:
+            from nora.agent.toolkit.observations_as_of import ObservationsAsOf
+
+            object.__setattr__(self, "observations", ObservationsAsOf(
+                self.observations, lambda: int(now_fn().timestamp() * 1000)))
         link_carry = self.links if self.links is not None else LinkCarry()
         object.__setattr__(self, "link_carry", link_carry)
         if self.documents is not None:

@@ -18,10 +18,8 @@ from nora.infra.sql.migrations_runner import (
 
 @pytest.mark.fresh_database
 def test_0164_downgrade_refuses_while_the_graph_holds_data(clean_pg_url):
-    """A populated graph cannot downgrade: dropping the five tables would
-    lose their rows, and the restored `entity` name would collide with
-    new-graph row_history. The refusal covers rows still present and rows
-    already deleted — their history remains either way."""
+    """A populated graph cannot downgrade: dropping the five tables would lose rows and the
+    restored `entity` name would collide with row_history; deleted rows count too."""
     # Test the refused downgrade at its own transaction boundary. Later
     # concurrent index downgrades commit before the chain reaches this one.
     graph_revision = "0164_cognitive_graph"

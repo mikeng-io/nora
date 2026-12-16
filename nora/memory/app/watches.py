@@ -28,7 +28,9 @@ class WatchAttempt(Protocol):
 
 
 class WatchStore(Protocol):
-    def next(self, after: WatchKey | None) -> AbstractAsyncContextManager[WatchAttempt | None]: ...
+    def next(
+        self, after: WatchKey | None, unit: str | None = None,
+    ) -> AbstractAsyncContextManager[WatchAttempt | None]: ...
 
 
 class WatchPoller:
@@ -44,14 +46,14 @@ class WatchPoller:
         self._due: datetime | None = None
         self._after: WatchKey | None = None
 
-    async def run_once(self) -> None:
+    async def run_once(self, *, unit: str | None = None) -> None:
         at = self._clock()
         if self._due is not None and at < self._due:
             return
         self._due = at + WATCH_INTERVAL
         seen: set[WatchKey] = set()
         for _ in range(WATCH_LIMIT):
-            async with self._store.next(self._after) as attempt:
+            async with self._store.next(self._after, unit) as attempt:
                 if attempt is None or attempt.key in seen:
                     return
                 reference = attempt.reference

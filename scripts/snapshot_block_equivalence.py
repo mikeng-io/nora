@@ -4,6 +4,30 @@ Use only the eval clone on the host. Missing inputs, unavailable reads and
 truncated evidence cannot establish equivalence. See --help for capture steps.
 """
 
+# Run ON the deploy host from a worktree at the source's migration head, on the eval clone (never
+# production) taken AFTER the turn. Save the agent generation's second user message (clock, blocks)
+# from Langfuse to /tmp/turn-prefill.txt: room speech, never in the repo or an issue.
+
+# Find the tagging row's `messages.id` in the clone, and record the external services the
+# subject and render touch into a recorded-services document (`nora.subject.recorded_services`,
+# `bindings` and `services`: every resolved `base_url` bound to a finite sequence of responses).
+
+# Pass the live `config.toml` flags for the three tiers a tag reads (`notes`, `standing`,
+# `culture`): `uv run python scripts/snapshot_block_equivalence.py --source "$EVAL_SOURCE_URL" --at
+# <ISO time> --message-id N --prefill FILE --services FILE --workdir DIR --set notes.enabled=true`
+
+# `--at` is the turn's SYSTEM time, which is what the snapshot is taken at; the subject's clock
+# is the tagging row's own `ts`. Config, policy and identity load as recorded at `--at`: an
+# absent load is a named error, never a template fallback, and a missing one of the three exits 2.
+
+# The subject runs in a case-owned environment (`nora.subject.environment`) that refuses any
+# endpoint the recording does not own, under the eval evidence lock with canonical capture, so
+# an unsettled or truncated path is an evidence error, not a silent pass.
+
+# The output names the blocks compared, excepted (memory: `peer_card`, `peer_history`; Live:
+# `tool_catalogue`, `presence`) and any that differ; a doctrine, Dreamer or deploy load not
+# recorded by `--at` is named too.
+
 from __future__ import annotations
 
 import argparse

@@ -41,11 +41,40 @@ END $$
 """)
 
 
+#: A backfill clone's name; the driver refuses any other database.
+BACKFILL_DATABASE = re.compile(r"nora_backfill_[a-z0-9_]+")
+
+
 async def prepare_trial_write_clock(url: str) -> None:
     """Bind the trial's native defaults and history recorder to its SQL session clock."""
     if not re.fullmatch(r"nora_e6_trial_(?:[0-9a-f]{12}_){2}[0-9a-f]{12}",
                         make_url(url).database or ""):
         raise EvidenceError("write clock requires a disposable eval trial")
+    await _install(url)
+
+
+async def prepare_backfill_write_clock(url: str) -> bool:
+    """Bind a backfill clone's defaults to its session clock once; return whether it installed.
+
+    A resumed run finds the clock already installed: rewriting the defaults twice
+    would nest the clock function inside itself.
+    """
+    if not BACKFILL_DATABASE.fullmatch(make_url(url).database or ""):
+        raise EvidenceError("write clock requires a backfill clone")
+    engine = harness_engine(url)
+    try:
+        async with engine.connect() as conn:
+            installed = await conn.scalar(sa.text(
+                "SELECT to_regprocedure('nora_eval_clock.clock_timestamp()') IS NOT NULL"))
+    finally:
+        await engine.dispose()
+    if installed:
+        return False
+    await _install(url)
+    return True
+
+
+async def _install(url: str) -> None:
     engine = harness_engine(url)
     try:
         async with engine.begin() as conn:

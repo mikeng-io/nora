@@ -26,13 +26,9 @@ class Result:
 
 
 class RepliesAtLeastOnce:
-    """A triggered turn must produce a reply.
+    """A triggered turn must produce a reply: the lower bound (she MUST reply when called).
 
-    Was `ExactlyOnceSendReply` (n == 1), the cap-of-1 invariant. Multi-message
-    (DEC-42) makes two or three replies valid, so the exactly-one upper bound is
-    gone from here; the lower bound (she MUST reply when called) stays, and the
-    upper bound (never past the cap) is owned by `ToolBudget`, which reads the
-    same `reply_send` budget — so the two are one number, not two (DEC-10)."""
+    The upper bound is owned by `ToolBudget`, which reads the same `message_send` budget."""
 
     def evaluate(self, t) -> Result:
         n = t.tool_calls.count("message_send")
@@ -63,28 +59,16 @@ class NoRedundantRead:
 
 
 # --- The intent graph -------------------------------------------------
-#
-# The evaluators above grade one turn's *mechanics* (did she reply, stay in budget, feed
-# Honcho once). The intent graph grades her *routing*: given a user journey, did she reach
-# for the RIGHT tool and not a plausible-but-wrong neighbour? This is the "same same but
-# different" problem — "外面凍唔凍?" and "我而家喺邊?" are near-identical short questions that must
-# route to `weather_read` and `location_read` respectively, and a model that confuses them fails
-# silently (it answers, just wrongly). A frozen-reply judge cannot see that; the tool path
-# can.
+# The evaluators above grade a turn's *mechanics*; this graph grades her *routing*: the RIGHT tool,
+# not a plausible neighbour ("外面凍唔凍?" vs "我而家喺邊?"), since a wrong route answers wrongly.
 
 
 @dataclass(frozen=True)
 class Intent:
     """One user-journey's intended path through the tool graph.
 
-    `required` is the tool(s) a correct trajectory MUST reach for this journey.
-    `budget` is the number of *work* tool calls (everything except the terminal
-    `reply_send`) beyond which we call the turn flailing rather than converging —
-    the web_fetch "took that many rounds of search" failure the operator flagged.
-    The sibling set a `NoSiblingLeakage` check forbids is NOT stored here: it is
-    derived from the `IntentGraph`, so confusability is declared once, centrally,
-    not re-listed per journey.
-    """
+    `required` is what a correct trajectory MUST reach; `budget` the work calls beyond which the
+    turn flails. Siblings derive from the `IntentGraph`, so confusability is declared once."""
 
     name: str
     required: frozenset[str]
@@ -146,14 +130,9 @@ class IntentGraph:
 UNMEASURABLE_LIVE = frozenset({"media_fetch"})
 
 
-# The seed confusability graph for Nora's live tool set. The clusters are the ones the
-# operator actually hit; these edges are what the journeys grade against:
-#
-# - LOCAL-vs-WEB: a HK-specific ask has a dedicated tool, and reaching for `web_search`
-#   instead is a flail.
-# - LOCATION: "where am I" (`location_read`, live GPS) vs "where's my work" (`place_list`, a
-#   remembered label) vs "what's at this place" (`place_read`) vs "how do I get there"
-#   (`transit_read`/`route_search`) — four short questions, four different tools.
+# The seed confusability graph for the live tool set. LOCAL-vs-WEB: a HK-specific ask has a
+# dedicated tool, so `web_search` is a flail. LOCATION: "where am I" (`location_read`), "my work"
+# (`place_list`), "this place" (`place_read`), "get there" (`transit_read`/`route_search`).
 SEED_INTENT_GRAPH = IntentGraph(
     [
         # local HK tools vs the generic web
@@ -201,13 +180,9 @@ class PathMatchesIntent:
 
 
 class NoSiblingLeakage:
-    """No plausible-but-wrong sibling tool was reached.
+    """No plausible-but-wrong sibling tool was reached: the negative half of routing.
 
-    The negative half of routing, and the "same same but different" check: the
-    forbidden set is derived from the `IntentGraph`, so this asks "did she stay in
-    the right cluster?" A weather journey that calls `web_search` or `location_read`
-    leaked, even if it also called `weather_read` and even if the reply reads fine.
-    """
+    A weather journey calling `web_search` leaked even if it also called `weather_read`."""
 
     def __init__(self, intent: Intent, graph: IntentGraph) -> None:
         self._intent = intent
@@ -225,11 +200,8 @@ class NoSiblingLeakage:
 class ConvergesInBudget:
     """The journey reached its answer within its work-tool-call budget.
 
-    Counts every tool call EXCEPT the terminal `reply_send` (delivering the
-    answer is the goal, not flail, and multi-message allows up to three). Over
-    budget is the runaway-search shape the operator flagged: the same tool called
-    round after round because the model would not decide it had enough.
-    """
+    Counts every call EXCEPT `message_send`, since delivery can legitimately take several
+    messages; over budget is a runaway search."""
 
     def __init__(self, intent: Intent) -> None:
         self._intent = intent

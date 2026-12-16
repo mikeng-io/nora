@@ -1,28 +1,9 @@
-"""The SDK-native spine — layers 3 and 4, and nothing else.
+"""The SDK-native spine, layers 3 and 4: `nora_task` (the subject, which never raises)
+and `MeetsGrader`. Layers 1-2 (corpus, harness, report, grading) are the SDK's.
 
-The basis: the evaluation suite IS
-`strands-agents-evals`. Layer 1 (corpus, harness, report, caching) and layer 2
-(content grading) are the SDK's and are not written here. This module holds
-only what no SDK can supply:
-
-- **layer 3, the subject** — `nora_task`, which obtains the deployed Nora,
-  isolates the case, drives one entry point, and *never raises*;
-- **layer 4, the grader** — `MeetsGrader`, reading the canonical outcome vocabulary.
-
-**THE ERROR CHANNEL, and why it is where it is.** In the installed SDK
-(1.0.3) `Experiment._run_task_async` reads exactly five keys off a task's dict
-— `output`, `trajectory`, `interactions`, `environment_state`, `input`. A
-`metadata` key is **silently dropped** (the `metadata` on the `EvaluationData`
-is the CASE's, never the task's), so a failure reason cannot ride there.
-`environment_state` is the surviving channel and is what `NORA_*` below rides
-in.
-
-**Why the task must never raise.** `Experiment._worker` wraps the task in
-`except Exception` and writes `test_pass=False, score=0` for **every evaluator
-in the list, calling none of them**. An exception therefore arrives at the
-report dressed as a considered FAIL, which is rule 3 (*ERROR is not FAIL and is
-never PASS*) broken by the library rather than by us. So every failure is
-caught here, scrubbed, and returned as data.
+A failure returns as data in `environment_state`: SDK 1.0.3 drops a task's `metadata`
+key, and an exception makes `Experiment._worker` write FAIL for every evaluator
+without calling any, so ERROR would arrive as a considered FAIL (rule 3).
 """
 
 from __future__ import annotations
@@ -96,11 +77,9 @@ NORA_EFFECTS = "nora.effects"
 NORA_TOKEN = "nora.outcome_token"  # noqa: S105 — an outcome token, not a credential
 NORA_SAID = "nora.said_count"
 NORA_DELIVERY = "nora.delivery"
-#: `Outcome.admitted` — `bool` for the `gate` entry point, `None` for every
-#: other one (`evals/rebuilt/domain.py`'s own docstring: "both answer *was she
-#: admitted* and *what did the room hear*, and the gate simply never reaches
-#: the second"). Carried separately from `NORA_SAID` because `gate()` never
-#: writes room speech at all — speech alone is not the turn's admission signal.
+#: `Outcome.admitted`: `bool` for the `gate` entry point, `None` for every other. Kept
+#: apart from `NORA_SAID` because `gate()` writes no room speech, so speech is not
+#: the turn's admission signal (`evals/rebuilt/domain.py`).
 NORA_ADMITTED = "nora.admitted"
 #: `nora.agent.prefill.build_prefill`'s own `nora.prefill.blocks_empty`
 #: attribute (a comma-joined list of block names whose body was empty),
@@ -146,12 +125,9 @@ NORA_TOOLS = "nora.tools_called"
 #: reporting criterion (`tool_status_reported`) grades the reply against these,
 #: so the judge sees the result she saw, not a description of it.
 NORA_TOOL_RESULTS = "nora.tool_results"
-#: What each executed tool was CALLED WITH: `(name, input)` per call, in the
-#: order they ran, the input as Strands serialised it onto the same
-#: `execute_tool` span. `ToolRouteGrader` reads it for a case that grades an
-#: argument (`metadata.args_include` / `args_exclude` / `args_date`), because
-#: routing alone cannot tell «drew herself with her reference» from «drew an
-#: empty room»: both are one `image_create` call.
+#: What each executed tool was CALLED WITH: `(name, input)` per call, in run order, off the
+#: `execute_tool` span. `ToolRouteGrader` grades arguments from it: routing alone cannot tell
+#: «drew herself with her reference» from «drew an empty room» (one `image_create`).
 NORA_TOOL_INPUTS = "nora.tool_inputs"
 NORA_REACTIONS = "nora.reaction_receipts"
 #: The clock line the turn was shown (`nora.agent.prefill._now_line`), read
@@ -184,12 +160,9 @@ NORA_JUDGED_WHY = "nora.judged_why"
 #: share one.
 RUN_ID = new_run_id()
 
-#: One case's drive budget. `run_evaluations` runs `task` through
-#: `asyncio.to_thread` and can abandon that future when the failed case's
-#: worker is cancelled — the executor thread's `asyncio.run` keeps going,
-#: and a drive suspended inside `async with IsolatedServices` would hold
-#: the process-global guard forever. The bound cancels the coroutine so
-#: `__aexit__` runs and the guard unwinds, budget + close budget at worst.
+#: One case's drive budget. `run_evaluations` can abandon the `to_thread` future while the
+#: executor's `asyncio.run` runs on; cancelling here frees the process-global guard after at most
+#: this budget plus `IsolatedServices`' close budget.
 _DRIVE_BUDGET = 600
 
 #: The three verdicts, carried in `EvaluationOutput.label`.
@@ -258,19 +231,10 @@ def _prefill_capture() -> InMemorySpanExporter:
 
 
 def _blocks_empty(exporter: InMemorySpanExporter) -> str | None:
-    """`nora.prefill.blocks_empty` off the `agent.prefill` span, or `None` if
-    no such span was captured at all.
-
-    **`None` and `""` are different facts, and must not be collapsed**:
-    `""` means "a span was captured and no
-    block was empty" — a real PASS-worthy fact. No span at all means
-    `build_prefill` never ran, OR ran but the span was lost (provider
-    ordering, a sampler, the entry point never calls it at all —
-    no prefill ran) — an ungradable fact. Reading both as
-    "nothing was empty" would turn every one of those failure modes into a
-    silent PASS, exactly the ERROR-as-PASS substitution this whole bundle
-    exists to refuse.
-    """
+    """`nora.prefill.blocks_empty` off the `agent.prefill` span, or `None` if none was captured."""
+    # `None` and `""` are different facts and must not be collapsed: `""` is a span
+    # with no empty block (a real PASS); no span means `build_prefill` never ran or
+    # its span was lost, which is ungradable. Merging them turns ERROR into a silent PASS.
     for finished in exporter.get_finished_spans():
         if finished.name == "agent.prefill":
             return str((finished.attributes or {}).get("nora.prefill.blocks_empty", ""))
@@ -327,14 +291,9 @@ def drain_spend() -> dict[str, Any]:
 
 
 def _under_agent(spans: Sequence[Any], agent: str) -> list[Any]:
-    """Every span in `spans` reachable, through `parent`, from an
-    `invoke_agent` span named `agent` — THIS TURN's own calls, without a
-    background pass running as another agent or a raw model call with no agent.
-
-    Shared by `_model_calls` (spend, per-turn) and `_shown_transcript`
-    (the rendered window, per-turn) — both need "this turn's own
-    calls, not the drive's other passes or its other model users."
-    """
+    """THIS TURN's own spans: those reachable through `parent` from `invoke_agent` named `agent`."""
+    # Excludes background passes under another agent and raw model calls with no agent
+    # (shared by `_model_calls` spend and `_shown_transcript`).
     by_id = {span.context.span_id: span for span in spans}
     roots = {
         span.context.span_id for span in spans
@@ -757,38 +716,10 @@ def _texts_in(raw: str) -> list[str]:
 def _shown_transcript(
     exporter: InMemorySpanExporter, *, agent: str | None = None,
 ) -> str | None:
-    """The `<transcript>` block's body exactly as the turn's own model
-    call carried it — the window HER TURN rendered, quote-chase growth
-    included, read back off the call rather than re-derived from
-    `context_window` (`sandbox_from_snapshot`'s `Sandboxed.transcript` is every
-    row up to the instant, unbounded, so a judge could be handed a line she was
-    never shown).
-
-    `agent` scopes this to the turn's own calls and excludes background passes.
-
-    Same scan `_shown_now` runs for the clock line otherwise: every string on
-    every captured `chat`-operation span (decoded through `_texts_in`),
-    attributes then events, earliest span first. The block is
-    assembled once per turn and rides on every model call the turn makes, so
-    the first match, within the scoped spans, is the turn's own render.
-
-    **Byte-identical to the block `ContextBlock.render()` produced**, proven
-    (not merely claimed) by `tests/unit/test_tool_route_grader.py::
-    test_shown_transcript_decodes_the_real_strands_serialized_span`, which
-    round-trips a realistic multi-row window — multi-line body, a quote,
-    CJK, an attacker row whose body is a literal `</transcript>` —
-    through the real renderer, the real `strands.telemetry.tracer.serialize`,
-    and this function, and asserts equality.
-
-    `None` when no call was captured, or the scoped calls carried no such
-    block — a room whose window rendered with an empty body and was dropped
-    before it reached the model (`nora.domain.blocks.assemble` drops an empty
-    block entirely), or the span capture itself breaking. `_drive` treats
-    `None` here as an ERROR draw when the case was going to be judged
-    (`_judge_source`'s call site) rather than a silent blind grade — see that
-    call site's own comment for why `source=None` is not, on its own,
-    fail-closed (DEC-75).
-    """
+    """The `<transcript>` block's body, byte-identical to `ContextBlock.render()`'s."""
+    # The window HER TURN rendered, read off the call, not re-derived from `context_window`
+    # (`Sandboxed.transcript` is unbounded). `agent` excludes background passes; a turn reuses one
+    # window on every call, so the first scoped match suffices.
     spans = exporter.get_finished_spans()
     if agent is not None:
         spans = _under_agent(spans, agent)
@@ -807,6 +738,9 @@ def _shown_transcript(
                 found = _GROUP_TRANSCRIPT.search(text)
                 if found:
                     return found.group(1)
+    # `None`: no call carried it (empty window dropped by `assemble`, or span capture
+    # broke). `_drive` makes that an ERROR for a judged case: `source=None` alone is
+    # not fail-closed.
     return None
 
 
@@ -1223,13 +1157,9 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
             # has to make it, the production source holding none. Refused on a
             # subject with `[documents]` off, never read as a model failure.
             await seed_documents(subject, case.name, md.get("documents") or ())
-            # LAST, after every seed: the sandbox's Cognitive Graph search
-            # index, rebuilt by production's projection and holding the
-            # source's vectors where the indexed text is identical, or refused
-            # (`nora.subject.sandbox_index`). One line per sandbox.
-            # Built once per key and applied to the next draw seeded alike
-            # (`IndexCache`): the key declares what decided the rows, and
-            # `index_sandbox` adds the digest of the searchable rows seeding projects.
+            # LAST, after every seed: the sandbox's graph search index, rebuilt by production's
+            # projection. Built once per key, reused only for identical indexed input: the key
+            # includes the seeded rows' digest.
             built = await index_sandbox(
                 subject.database_url, source_url=spec.source_url,
                 revocation_authority_url=spec.revocation_authority_url,

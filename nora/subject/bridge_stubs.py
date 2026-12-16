@@ -36,6 +36,11 @@ DISCORD_CHANNELS_ENV = "NORA_EVAL_DISCORD_CHANNELS"
 #: same refusal shape keeps oversized test payloads honest.
 MAX_ATTACHMENT_BYTES = 64 * 1024 * 1024
 GuildChannels = Mapping[str, Mapping[str, str]]
+#: Image providers and their OAuth issuers; a subject never reaches the deployment's.
+IMAGE_ENDPOINTS = (
+    "image_gen.openai.base_url", "image_gen.xai.base_url", "image_gen.xai.issuer_url",
+    "image_gen.openai_codex.base_url", "image_gen.openai_codex.issuer_url",
+)
 
 
 def discord_channels() -> GuildChannels | None:
@@ -222,3 +227,37 @@ class BridgeStubs:
             })
 
         return health
+
+
+async def _image_provider_unavailable(_request: web.Request) -> web.Response:
+    return web.Response(status=503, text="no image provider in evaluation")
+
+
+async def _image_issuer_discovery(request: web.Request) -> web.Response:
+    # Discovery names this stand-in's own token endpoint: an unreachable
+    # discovery would make the lane fall back to the provider's real one.
+    return web.json_response(
+        {"token_endpoint": f"{request.scheme}://{request.host}/oauth2/token"})
+
+
+def stub_services(
+    cfg: Any, bridge: BridgeStubs, apps: dict[str, web.Application],
+    handles: Mapping[str, str] = {},
+) -> None:
+    """Serve every enabled platform `apps` does not bind from `bridge`; refuse image providers.
+
+    The deployment's image providers and OAuth issuers answer `unavailable` unless
+    `apps` binds them: a subject never spends production's image quota or rotates its logins.
+    """
+    for name in type(cfg.platforms).model_fields:
+        platform = getattr(cfg.platforms, name)
+        path = f"platforms.{name}.base_url"
+        if platform.enabled and path not in apps:
+            apps[path] = app = web.Application()
+            bridge.add_routes(name, app, direct=platform.mode == "direct",
+                              fallback_handle=handles.get(name, f"eval-self-{name}"))
+    unavailable = web.Application()
+    unavailable.router.add_get("/.well-known/openid-configuration", _image_issuer_discovery)
+    unavailable.router.add_route("*", "/{tail:.*}", _image_provider_unavailable)
+    for path in IMAGE_ENDPOINTS:
+        apps.setdefault(path, unavailable)

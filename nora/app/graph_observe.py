@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 
 
 class _Executor(Protocol):
-    async def run_once(self) -> None: ...
+    async def run_once(self, *, unit: str | None = None) -> None: ...
 
 
 class GraphObserve:
@@ -29,12 +29,13 @@ class GraphObserve:
                            ("intention_verify", verifier), ("watch_poller", watches))
         self._metrics = metrics
 
-    async def tick(self) -> None:
+    async def tick(self, unit: str | None = None) -> None:
+        """One Observe pass; `unit` (a replay driving one unit) limits every stage to it."""
         for stage, executor in self._executors:
             if executor is None:
                 continue
             try:
-                await executor.run_once()
+                await executor.run_once(unit=unit)
             except Exception:
                 log.exception("observe tick failed (%s)", stage)
                 self._metrics.inc("nora_errors_total", stage=stage)

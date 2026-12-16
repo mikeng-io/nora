@@ -1,12 +1,8 @@
 """`nora.agent.structured.ask_text`'s `MaxTokensReachedException` catch.
 
-Strands' event loop raises this unconditionally on a max-tokens cutoff
-(`event_loop.py:304-311`) rather than returning normally, so
-the `finish_reason == "length"` branch
-can only ever fire if `ask_text` converts the raise itself — the same salvage
-`nora.agent.factory.invoke` already does for the tag turn's Agent invocation
-(`tests/test_factory.py`'s two tests of the same shape).
-"""
+Strands' event loop raises this unconditionally on a max-tokens cutoff rather than returning, so the
+`finish_reason == "length"` branch can only fire if `ask_text` converts the raise itself, the same
+salvage `nora.agent.factory.invoke` does for the tag turn's Agent invocation."""
 
 from __future__ import annotations
 

@@ -594,33 +594,43 @@ enabled = false
 # tick_seconds = 120
 # safety_lag = 600            # unprocessed fixes (not messages) held back
 # settled_seconds = 900       # no new fix for this long closes a stay
+
 # max_age_seconds = 86400     # force-process after this age even at lag 0
 # batch_limit = 400           # steady-state batch size
 # backfill_batch_limit = 20000
+
 # backfill_threshold = 4000
 # grace_seconds = 60
 # stay_radius_m = 120
+
 # stay_min_dwell_seconds = 600
 # cluster_eps_m = 100
 # cluster_min_samples = 3
+
 # min_nights = 3
 # min_weekdays = 3
 # label_freshness_days = 45
-# place_match_radius_m = 150  # a Life360 saved place claims stays/clusters this close (100-500; DEC-190)
+
+# place_match_radius_m = 150  # a Life360 saved place claims stays/clusters this close (100-500)
 # stay_wander_radius_m = 400  # a non-driving fix this far from a stay's centre extends it
 # anomaly_min_samples = 5     # fewer prior stays than this and no anomaly is claimed
+
 # anomaly_z_threshold = 3.0   # |z| above this counts as an anomaly
 # corridor_max_edit_distance = 2   # route-identity tolerance for corridors
 # corridor_min_samples = 3         # similar trips needed before a corridor is named; counted across cycles
+
 # corridor_cluster_batch_limit = 500 # unclustered trips re-clustered per pass; must be >= corridor_min_samples or startup refuses; cost grows quadratically
 # min_trip_fixes = 3               # shorter runs between stays are noise, not trips
 # max_trip_duration_seconds = 10800 # force-settle a trip past this span, even mid-drive
+
 # colocation_radius_m = 150.0          # two members' stays within this are together
 # colocation_min_overlap_seconds = 600 # ...for at least this long
 # response_window_seconds = 3600       # how long after her send an answer still counts
+
 # follow_window_seconds = 120          # an unquoted member message this soon after her send, naming no one else, answers it; later it must name her
 # follow_names = ["nora"]              # whole-word names that address her in a message body
 # deviation_silence_days = 2           # silent in every room and never home for N days
+
 # health_max_poll_gap_seconds = 900    # longest poll gap a healthy collector leaves
 # tz_name = "Asia/Hong_Kong"
 # metrics_port = 9103
