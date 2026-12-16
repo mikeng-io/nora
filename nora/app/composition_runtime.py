@@ -5,20 +5,17 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from nora.app.composition_helpers import _note_unit_of
 from nora.app.runtime import BackgroundTasks
 from nora.config_reload import POLL_SECONDS
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.resource_registry import SqlResourceRegistryStore
-from nora.infra.sql.stimuli import SqlStimulusStore
 from nora.infra.sql.tag_debounce import SqlTagDebounceStore
-from nora.ingest.stages import stimulus as stimulus_stage
 from nora.obs.health import LLMState
 from nora.platform.discord.bridge_control import BridgeChannelDirectory
 from nora.policy import Policy
 from nora.tag import Debounce
 
-"""Runtime-support wiring steps: tasks, slots, stimulus."""
+"""Runtime-support wiring steps: tasks and slots."""
 
 log = logging.getLogger(__name__)
 
@@ -51,13 +48,13 @@ async def tasks(
         # The bridge-mode directory's TTL snapshot only stays live while
         # its refresh loop runs — a real registered loop, not lazy reads.
         background.spawn(channel_directory.run())
-    # R-9's rate limiter, with its window persisted so a force-recreate does not empty it (a
-    # duplicate tag arriving seconds after a restart would otherwise run a second turn).
-    # `spawn` is REQUIRED alongside the store, not optional: `Debounce.allow` is…
+    # Persist the limiter window so recreation cannot admit an immediate duplicate.
+    clock = engine.get_execution_options().get("semantic_clock")
     debounce = Debounce(
         cfg.engagement.trigger.min_interval_seconds,
         store=SqlTagDebounceStore(engine),
         spawn=background.spawn,
+        **({"clock": lambda: clock().timestamp()} if clock is not None else {}),
     )
     # ONCE, here, before any adapter is listening — `allow` cannot do it for
     # itself. It also prunes the rows whose window has already elapsed, which
@@ -89,36 +86,11 @@ class SlotsWiring:
     slots: Any
 
 
-def build_slots(background: Any, cfg: Any)-> SlotsWiring:
+def build_slots(background: Any, cfg: Any, policy: Any) -> SlotsWiring:
 
-    # R-10's per-conversation lock and R-30's FIFO queue, built ONCE here. Every path that
-    # may speak into a conversation holds this same instance — two would be two locks and no
-    # serialisation at all. Built HERE, above the registry, because the relay below needs…
-    slots = ConversationSlots(maxlen=cfg.engagement.queue.max_depth, spawn=background.spawn)
+    # Share one lock and FIFO across speaking paths because independent locks cannot serialize a
+    # conversation.
+    slots = ConversationSlots(
+        maxlen=cfg.engagement.queue.max_depth, spawn=background.spawn, policy=policy,
+    )
     return SlotsWiring(slots=slots)
-
-
-@dataclass(frozen=True)
-class StimulusWiring:
-    stimulus_store: Any
-    stimulus_wiring: Any
-
-
-def stimulus(allowlist: Any, cfg: Any, engine: Any, registry: Any)-> StimulusWiring:
-
-
-    # The cognition loop's stimuli: OFF under `[cognition] enabled = false`, the shipped
-    # default. On, the ingest pipeline appends one stimulus per recorded person-authored
-    # item, and the evaluator reads them and starts sessions. The evaluator is built after…
-    stimulus_wiring: stimulus_stage.Wiring | None = None
-    stimulus_store: SqlStimulusStore | None = None
-    if cfg.cognition.enabled:
-        stimulus_store = SqlStimulusStore(engine)
-        stimulus_wiring = stimulus_stage.Wiring(
-            store=stimulus_store,
-            unit_of=_note_unit_of(allowlist),
-            self_ids=registry.self_aliases(),
-            reply_quiet_seconds=cfg.cognition.reply_quiet_seconds,
-            timeout_seconds=cfg.cognition.store_timeout_seconds,
-        )
-    return StimulusWiring(stimulus_store=stimulus_store, stimulus_wiring=stimulus_wiring)

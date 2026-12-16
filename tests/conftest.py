@@ -34,6 +34,7 @@ from testcontainers.core.container import DockerContainer
 from testcontainers.postgres import PostgresContainer
 from testcontainers.redis import RedisContainer
 
+from scripts.ci_shards import NAMED_TEST_FILES
 from tests.infra.pg_baseline import PgBaseline
 from tests.isolation_hooks import (
     OBTAIN,
@@ -44,6 +45,7 @@ from tests.isolation_hooks import (
 )
 
 pytest_plugins = ["scripts.pytest_gate"]
+collect_ignore = sorted(path.removeprefix("tests/") for path in NAMED_TEST_FILES)
 
 _SPAN_EXPORT_THREADS = pytest.StashKey[set[threading.Thread]]()
 
@@ -238,7 +240,7 @@ class _PgAdmin:
 def _pg_container() -> Iterator[PostgresContainer]:
     container = (
         PostgresContainer(PG_IMAGE, driver="psycopg")
-        .with_tmpfs_mount("/var/lib/postgresql", "size=1g")
+        .with_tmpfs_mount("/var/lib/postgresql", "size=2g")
         .with_command([
             "postgres", "-c", "fsync=off", "-c", "synchronous_commit=off",
             "-c", "full_page_writes=off", "-c", "max_wal_size=128MB",
@@ -553,9 +555,6 @@ dir = "nora/doctrine"
 language_hint = "yue-Hant-HK"
 reload = "mtime"
 strict = true
-[honcho]
-base_url = "http://honcho.generated:8000"
-workspace_id = "nora"
 [engagement]
 policy = "trigger_text"
 [engagement.trigger]
@@ -566,20 +565,8 @@ min_interval_seconds = 5
 account = "generated-signal-account"
 base_url = "http://signal-bridge.generated:18090"
 [dreamer]
-enabled = true
 model = "nora-dreamer"
 reasoning_effort = "low"
-[relevance_gate]
-enabled = true
-shadow = false
-[participation]
-enabled = true
-[standing]
-enabled = true
-[culture]
-enabled = true
-[notes]
-enabled = true
 [store]
 data_dir = "/generated/data"
 max_per_conversation = 100

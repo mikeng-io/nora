@@ -193,7 +193,7 @@ def test_annotate_on_an_ended_span_does_not_raise(spans):
     than caught."""
     with span("engagement"):
         pass
-    annotate(**{"nora.outcome": "send_reply"})     # must not raise
+    annotate(**{"nora.outcome": "message_send"})     # must not raise
     (recorded,) = spans.get_finished_spans()
     assert "nora.outcome" not in (recorded.attributes or {})
 
@@ -207,7 +207,7 @@ def test_annotate_survives_a_broken_tracer(monkeypatch):
         raise RuntimeError("tracer is broken")
 
     monkeypatch.setattr(t.trace, "get_current_span", boom)
-    annotate(**{"nora.outcome": "send_reply"})     # must not raise
+    annotate(**{"nora.outcome": "message_send"})     # must not raise
 
 
 def test_attached_replaces_the_inherited_context_rather_than_nesting_in_it(spans):
@@ -466,14 +466,9 @@ async def test_traced_read_records_row_count_and_duration_on_success(spans):
 
 
 async def test_traced_read_uses_count_when_the_result_has_no_len(spans):
-    """`MemoryStore.representation` answers a `Recollection`, which has no `__len__`, so
-    `_row_count` alone would leave it unmeasured forever even though the read plainly has
-    a count. `count=` is the caller's own answer to "how many", for a result `_row_count`
-    cannot read.
+    """An object without `__len__` is unmeasured by `_row_count`: `count=` is the caller's answer.
 
-    PROBE: make `traced_read` ignore its `count` argument (always fall back to
-    `_row_count`) and this reddens — `nora.store.row_count` disappears.
-    """
+    PROBE: make `traced_read` ignore `count` and `nora.store.row_count` disappears."""
     class _Recollection:
         def __init__(self, conclusions):
             self.conclusions = conclusions

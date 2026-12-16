@@ -1,41 +1,32 @@
 from __future__ import annotations
 
-import asyncio
-import logging
 from types import SimpleNamespace
 from typing import Literal
 
 from nora.agent.room import find_by_name
-from nora.agent.security import scan_identifiers
-from nora.agent.toolkit.results import _memory_result, _record, _record_room
-from nora.agent.toolkit.rooms import _about_ok_note, _asked_about, _miss
+from nora.agent.toolkit.results import _record, _record_room
+from nora.agent.toolkit.rooms import _asked_about, _miss
 from nora.agent.toolkit.spec import _spec
 from nora.agent.whereis import (
     _dedupe,
-)
-from nora.domain.external_files import (
-    render_file_links,
 )
 from nora.domain.models import (
     PersonRef,
 )
 from nora.domain.ports import (
     DiscordPresenceState,
-    Recollection,
     SteamPlayerState,
     VoiceChannelRef,
 )
 
 from .membership import _make_member_update as _make_member_update
 
-log = logging.getLogger("nora.tools")
 
-
-def _make_group_members(deps):
+def _make_member_list(deps):
     metrics = deps.metrics
     room = deps.room
 
-    async def group_members() -> dict:
+    async def member_list() -> dict:
         """Who is in this conversation. Call this when somebody asks who is
         here.
 
@@ -47,7 +38,7 @@ def _make_group_members(deps):
         Returns `status`: ok (`members`, `scope`) or unavailable (`note`)."""
         view = await room.members()
         if not view.available:
-            _record_room(metrics, "group_members", "unavailable")
+            _record_room(metrics, "member_list", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't check who is in this group right now. Say so, "
@@ -55,7 +46,7 @@ def _make_group_members(deps):
             }
         _record_room(
             metrics,
-            "group_members",
+            "member_list",
             "ok",
             members=len(view.people),
             unnamed=view.unnamed,
@@ -66,9 +57,7 @@ def _make_group_members(deps):
             # A count, never the ids: the only thing Nora holds for these
             # accounts is a phone number or an ACI, kept off the wire.
             "members_i_have_no_name_for": view.unnamed,
-            # What the platform's roster actually IS. Discord has no "who is in
-            # this channel" endpoint — `nora.platform.discord. roster` reads the
-            # GUILD's member list, which may exceed this channel's audience (the
+            # Discord exposes guild membership, which may exceed the channel audience.
             "scope": (
                 "this Discord server's member list, which can exceed this channel's audience"
                 if room.platform == "discord"
@@ -76,15 +65,15 @@ def _make_group_members(deps):
             ),
         }
 
-    return group_members
+    return member_list
 
 
-def _make_lookup_person(deps):
+def _make_member_search(deps):
     content_checks = deps.content_checks
     metrics = deps.metrics
     room = deps.room
 
-    async def lookup_person(name: str) -> dict:
+    async def member_search(name: str) -> dict:
         """Work out who a name or nickname in this conversation refers to. Call
         this when a message uses a name you do not recognise.
 
@@ -102,7 +91,7 @@ def _make_lookup_person(deps):
         """
         view = await room.scope()
         if not view.available:
-            _record_room(metrics, "lookup_person", "unavailable")
+            _record_room(metrics, "member_search", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't check who is in this group right now, so I can't "
@@ -114,10 +103,10 @@ def _make_lookup_person(deps):
         # phone numbers in it.
         if not matches:
             miss = _miss(name, view, content_checks=content_checks)
-            _record_room(metrics, "lookup_person", miss["status"], candidates=0)
+            _record_room(metrics, "member_search", miss["status"], candidates=0)
             return miss
         if len(matches) > 1:
-            _record_room(metrics, "lookup_person", "ambiguous", candidates=len(matches))
+            _record_room(metrics, "member_search", "ambiguous", candidates=len(matches))
             return {
                 "status": "ambiguous",
                 **_asked_about(name, content_checks=content_checks),
@@ -125,7 +114,7 @@ def _make_lookup_person(deps):
                 "note": "More than one person here goes by that. Ask which one.",
             }
         person = matches[0]
-        _record_room(metrics, "lookup_person", "ok", candidates=1)
+        _record_room(metrics, "member_search", "ok", candidates=1)
         return {
             "status": "ok",
             **_asked_about(name, content_checks=content_checks),
@@ -134,54 +123,11 @@ def _make_lookup_person(deps):
             "note": "This person is in this conversation.",
         }
 
-    return lookup_person
+    return member_search
 
 
-def _make_about(deps):
-    async def about(person: str, query: str | None = None) -> dict:
-        """What you know about someone in this conversation: their standing profile.
-        Call this when your answer depends on knowing somebody.
-
-        Use it for what they do, what they like and how they usually are, when
-        you were not given it. It returns conclusions built up over time, not messages; for
-        something actually said, use `load_transcript`. It knows only people in
-        THIS conversation.
-
-        SHOULD: write `query` yourself, as the question you need answered about
-        the person, not the raw tag message and not the topic.
-
-        Returns `status`: ok (`identity`, `profile`), already_present,
-        nothing_known, unavailable, not_found or ambiguous, with a `note` on
-        how to report it.
-
-        Args:
-            person: The name or nickname of the person, as the message said it.
-            query: The angle to recall them by; defaults to the tag message.
-        """
-        c = SimpleNamespace(
-            person=person,
-            query=query,
-            ai_peer=deps.ai_peer,
-            content_checks=deps.content_checks,
-            honcho=deps.honcho,
-            metrics=deps.metrics,
-            question=deps.question,
-            room=deps.room,
-            _memory_route=deps._memory_route,
-        )
-        k_, _, v_ = await _about__scope(c)
-        if k_:
-            return v_
-        k_, _, v_ = await _about__conclusions(c)
-        if k_:
-            return v_
-        return None  # type: ignore[return-value]
-
-    return about
-
-
-def _make_online_now(deps):
-    async def online_now(
+def _make_activity_read(deps):
+    async def activity_read(
         what: Literal["online", "playing", "voice"],
         names: list[str] | None = None,
     ) -> dict:
@@ -213,173 +159,35 @@ def _make_online_now(deps):
             _online_arms=deps._online_arms,
             _online_states=deps._online_states,
         )
-        k_, _, v_ = await _online_now__check_what(c)
+        k_, _, v_ = await _activity_read__check_what(c)
         if k_:
             return v_
-        k_, _, v_ = await _online_now__states(c)
+        k_, _, v_ = await _activity_read__states(c)
         if k_:
             return v_
         if c.what == "playing":
-            k_, _, v_ = await _online_now__missing_steam(c)
+            k_, _, v_ = await _activity_read__missing_steam(c)
             if k_:
                 return v_
         elif c.what == "voice":
-            k_, _, v_ = await _online_now__missing_discord(c)
+            k_, _, v_ = await _activity_read__missing_discord(c)
             if k_:
                 return v_
         else:
-            k_, _, v_ = await _online_now__resolve_states(c)
+            k_, _, v_ = await _activity_read__resolve_states(c)
             if k_:
                 return v_
-        k_, _, v_ = await _online_now__result(c)
+        k_, _, v_ = await _activity_read__result(c)
         if k_:
             return v_
         return None  # type: ignore[return-value]
 
-    return online_now
+    return activity_read
 
 
-async def _about__scope(c):
-    c.view = await c.room.scope()
-    if not c.view.available:
-        _record_room(c.metrics, "about", "unavailable")
-        return (
-            True,
-            None,
-            {
-                "status": "unavailable",
-                "note": (
-                    "I can't work out who that is right "
-                    "now. Say you can't check, and do not say you don't know them."
-                ),
-            },
-        )
-    c.matches = c.view.find(c.person)
-    if not c.matches:
-        c.miss = _miss(c.person, c.view, content_checks=c.content_checks)
-        _record_room(c.metrics, "about", c.miss["status"], candidates=0)
-        return (True, None, c.miss)
-    if len(c.matches) > 1:
-        _record_room(c.metrics, "about", "ambiguous", candidates=len(c.matches))
-        return (
-            True,
-            None,
-            {
-                "status": "ambiguous",
-                **_asked_about(c.person, content_checks=c.content_checks),
-                ("could_be"): [p.name for p in c.matches],
-                "note": "More than one person here goes by that. Ask which one.",
-            },
-        )
-    c.ref = c.matches[0]
-    if (
-        c.room.tagger_card_injected
-        and c.room.tagger is not None
-        and (c.ref.person_id == c.room.tagger.person_id)
-    ):
-        _record_room(c.metrics, "about", "already_present", candidates=1)
-        return (
-            True,
-            None,
-            {
-                "status": "already_present",
-                "person": c.ref.name,
-                "note": (
-                    "Who they are and what you remember about them are both already in front of "
-                    "you, "
-                    "under peer_card and peer_history. Use those. Do not say you cannot remember, "
-                    "and "
-                    "do not look again."
-                ),
-            },
-        )
-
-    async def _card_of(peer: str) -> tuple[str, ...]:
-        try:
-            return tuple(await c.honcho.peer_card(peer_id=peer, **c._memory_route()))
-        except Exception:
-            log.exception("about: card read failed for %s", peer)
-            return ()
-
-    c._card_of = _card_of
-    try:
-        c.card, c.memory = await asyncio.gather(
-            c._card_of(c.ref.honcho_peer_id),
-            c.honcho.representation(
-                peer_id=c.ai_peer,
-                target=c.ref.honcho_peer_id,
-                **c._memory_route(),
-                search_query=(c.query or c.question or c.ref.name)[:500],
-            ),
-        )
-    except Exception:
-        log.exception("about failed for %s", c.ref.person_id)
-        c.card, c.memory = ((), Recollection(reachable=False))
-    if not c.memory.reachable:
-        c.metrics.inc("nora_recall_total", status="unavailable")
-        _record_room(c.metrics, "about", "unavailable")
-        return (
-            True,
-            None,
-            {
-                "status": "unavailable",
-                "person": c.ref.name,
-                "note": (
-                    "My memory is not answering. Say you can't check right now, and do not say "
-                    "you don't "
-                    "remember them."
-                ),
-            },
-        )
-    return (False, None, None)
-
-
-async def _about__conclusions(c):
-    c.kept = tuple(
-        __cv
-        for __cv in c.memory.conclusions
-        if scan_identifiers(__cv, content_checks=c.content_checks) is None
-    )
-    c.kept_card = tuple(
-        __cv for __cv in c.card if scan_identifiers(__cv, content_checks=c.content_checks) is None
-    )
-    c.withheld = len(c.memory.conclusions) - len(c.kept) + (len(c.card) - len(c.kept_card))
-    if not c.kept and (not c.kept_card):
-        c.metrics.inc("nora_recall_total", status="empty")
-        _record_room(c.metrics, "about", "ok", conclusions=0, withheld=c.withheld)
-        return (
-            True,
-            None,
-            {
-                "status": "nothing_known",
-                "person": c.ref.name,
-                "withheld": c.withheld,
-                (
-                    "note"
-                ): "I checked and I remember nothing about them yet. That is not the same as "
-                "not knowing who they are.",
-            },
-        )
-    c.metrics.inc("nora_recall_total", status="ok")
-    _record_room(c.metrics, "about", "ok", conclusions=len(c.kept), withheld=c.withheld)
-    c.result: dict = {
-        "status": "ok",
-        "person": c.ref.name,
-        "identity": [render_file_links(__cv) for __cv in c.kept_card],
-        ("profile"): [render_file_links(__cv) for __cv in c.kept],
-        "withheld": c.withheld,
-        "partial_view": c.view.degraded,
-    }
-    c.note = _about_ok_note(identity=bool(c.kept_card), profile=bool(c.kept))
-    if c.note:
-        c.result["note"] = c.note
-    return (True, None, _memory_result(c.result))
-    return (False, None, None)
-
-
-async def _online_now__check_what(c):
+async def _activity_read__check_what(c):
     if str(c.what) not in c._online_arms:
-        _record(c.metrics, "online_now", "unavailable", reason="what")
+        _record(c.metrics, "activity_read", "unavailable", reason="what")
         return (
             True,
             None,
@@ -387,7 +195,7 @@ async def _online_now__check_what(c):
                 "status": "unavailable",
                 "note": (
                     "I can't answer that with "
-                    "online_now. It answers who is online, who is playing what, or who is in a "
+                    "activity_read. It answers who is online, who is playing what, or who is in a "
                     "voice "
                     "channel."
                 ),
@@ -401,7 +209,7 @@ async def _online_now__check_what(c):
         or (c.what == "voice" and (not c.voice_wired))
         or (c.what == ("online") and (not (c.steam_wired or c.presence_wired or c.voice_wired)))
     ):
-        _record(c.metrics, "online_now", "unavailable")
+        _record(c.metrics, "activity_read", "unavailable")
         return (
             True,
             None,
@@ -416,7 +224,7 @@ async def _online_now__check_what(c):
         )
     c.view = await c.room.scope()
     if not c.view.available or c.view.degraded:
-        _record(c.metrics, "online_now", "unavailable", reason="room")
+        _record(c.metrics, "activity_read", "unavailable", reason="room")
         return (
             True,
             None,
@@ -440,7 +248,7 @@ async def _online_now__check_what(c):
                 c.picked.extend(find_by_name(c.refs, c.wanted))
         c.refs = _dedupe(tuple(c.picked))
     if not c.refs:
-        _record(c.metrics, "online_now", "nothing_found", what=c.what)
+        _record(c.metrics, "activity_read", "nothing_found", what=c.what)
         return (
             True,
             None,
@@ -452,10 +260,10 @@ async def _online_now__check_what(c):
                 ),
             },
         )
-    return await _online_now__fetch_states(c)
+    return await _activity_read__fetch_states(c)
 
 
-async def _online_now__fetch_states(c):
+async def _activity_read__fetch_states(c):
     c.steam_ids_by_person = {
         ref.person_id: c.persons.platform_ids("steam", ref.person_id) for ref in c.refs
     }
@@ -467,7 +275,7 @@ async def _online_now__fetch_states(c):
         c.all_steam_ids = frozenset().union(*c.steam_ids_by_person.values())
         c.players = await c.online_source.summaries(steam_ids=c.all_steam_ids)
         if c.players is None:
-            _record(c.metrics, "online_now", "unavailable", what=c.what)
+            _record(c.metrics, "activity_read", "unavailable", what=c.what)
             return (
                 True,
                 None,
@@ -487,7 +295,7 @@ async def _online_now__fetch_states(c):
         c.all_member_ids = frozenset().union(*c.discord_ids_by_person.values())
         c.channels = await c.voice_source.in_voice(member_ids=c.all_member_ids)
         if c.channels is None and c.what == "voice":
-            _record(c.metrics, "online_now", "unavailable", what=c.what)
+            _record(c.metrics, "activity_read", "unavailable", what=c.what)
             return (
                 True,
                 None,
@@ -507,14 +315,14 @@ async def _online_now__fetch_states(c):
     return (False, None, None)
 
 
-async def _online_now__states(c):
+async def _activity_read__states(c):
     if c.presence is not None and c.what == "online":
         c.all_member_ids = frozenset().union(*c.discord_ids_by_person.values())
         c.presence_states = await c.presence.presence(member_ids=c.all_member_ids)
         c.presence_checked = c.presence_states is not None
 
     def _steam_state(ref: PersonRef) -> SteamPlayerState | None:
-        """The one answered summary for this person, or None — an id"""
+        """Return an answered Steam summary for the person or None."""
         if c.players is None:
             return None
         for sid in sorted(c.steam_ids_by_person[ref.person_id]):
@@ -553,7 +361,7 @@ async def _online_now__states(c):
     c._presence_state = _presence_state
 
     def _discord_fields(state: DiscordPresenceState) -> dict:
-        """The Discord-presence half of an `online` entry: Discord's own"""
+        """Project Discord status and activity for an online entry."""
         out: dict = {"discord_status": state.status}
         if state.game:
             out["discord_game"] = state.game
@@ -601,7 +409,7 @@ async def _online_now__states(c):
     return (False, None, None)
 
 
-async def _online_now__missing_steam(c):
+async def _activity_read__missing_steam(c):
     for _w1 in c.refs:
         c.ref = _w1
         if not c.steam_ids_by_person[c.ref.person_id]:
@@ -625,7 +433,7 @@ async def _online_now__missing_steam(c):
     return (False, None, None)
 
 
-async def _online_now__missing_discord(c):
+async def _activity_read__missing_discord(c):
     for _w1 in c.refs:
         c.ref = _w1
         if not c.discord_ids_by_person[c.ref.person_id]:
@@ -641,7 +449,7 @@ async def _online_now__missing_discord(c):
     return (False, None, None)
 
 
-async def _online_now__resolve_states(c):
+async def _activity_read__resolve_states(c):
     for _w1 in c.refs:
         c.ref = _w1
         c.has_steam = bool(c.steam_ids_by_person[c.ref.person_id])
@@ -703,9 +511,9 @@ async def _online_now__resolve_states(c):
     return (False, None, None)
 
 
-async def _online_now__result(c):
+async def _activity_read__result(c):
     if c.readable == 0:
-        _record(c.metrics, "online_now", "nothing_found", what=c.what)
+        _record(c.metrics, "activity_read", "nothing_found", what=c.what)
         return (
             True,
             None,
@@ -727,21 +535,18 @@ async def _online_now__result(c):
     if c.what == "online":
         c.out["discord_wired"] = c.presence_checked
     c.out["note"] = c._online_ok_note(c.out)
-    _record(c.metrics, "online_now", "ok", what=c.what, people=len(c.people))
+    _record(c.metrics, "activity_read", "ok", what=c.what, people=len(c.people))
     return (True, None, c.out)
-    return (False, None, None)
 
 
 def build(deps):
-    online_now = _make_online_now(deps)
-    group_members = _make_group_members(deps)
-    lookup_person = _make_lookup_person(deps)
-    about = _make_about(deps)
+    activity_read = _make_activity_read(deps)
+    member_list = _make_member_list(deps)
+    member_search = _make_member_search(deps)
     member_update = _make_member_update(deps)
     return (
-        _spec("online_now", online_now),
-        _spec("group_members", group_members),
-        _spec("lookup_person", lookup_person),
-        _spec("about", about),
+        _spec("activity_read", activity_read),
+        _spec("member_list", member_list),
+        _spec("member_search", member_search),
         _spec("member_update", member_update),
     )

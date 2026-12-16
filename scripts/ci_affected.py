@@ -69,6 +69,8 @@ def expand(selection: list[str] | str, repo: Path) -> list[str]:
     files: set[str] = set()
     for target in selection:
         path = target.partition("::")[0].rstrip("/")
+        if path in ci_shards.NAMED_TEST_FILES:
+            continue
         if (repo / path).is_dir():
             files.update(file for file in suite if file.startswith(path + "/"))
         elif (repo / path).is_file():
@@ -174,6 +176,7 @@ def publish(repo: Path, chosen: dict, reused: bool) -> None:
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print(f"reused={str(reused).lower()}", file=output)
         print(f"count={count}", file=output)
+        print(f"full={str(chosen['selection'] == affected_tests.ALL).lower()}", file=output)
         print(f"matrix={json.dumps(list(range(count)))}", file=output)
         print(f"shards={json.dumps(chosen['shards'])}", file=output)
     print("\n".join(selection_lines(chosen)))

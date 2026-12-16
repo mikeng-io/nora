@@ -16,6 +16,8 @@ import dataclasses
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from nora.analytics.rollup import MobilityRollup, RollupConfig
 from nora.domain.mobility import (
     DerivedPlace,
@@ -149,18 +151,42 @@ def test_the_match_radius_is_not_the_cluster_radius():
     assert own.saved_place_id is None
 
 
-def test_duplicate_tags_in_two_circles_merge_into_one_place():
-    # Regression 6: two tags ~50 m apart in different circles are one residence.
+def test_saved_places_in_two_circles_50_m_apart_stay_two_places():
+    # Each saved place is its own place: each stay goes to the nearer pin.
     north = (HOME_A[0] + 25 / 111_320.0, HOME_A[1])
     south = (HOME_A[0] - 25 / 111_320.0, HOME_A[1])
     tags = [
         TaggedPlace("c2", "b", "Home (circle 2)", south[0], south[1], 60.0),
-        TaggedPlace("c1", "a", "Home", north[0], north[1], 60.0),
+        TaggedPlace("c1", "a", "Home (circle 1)", north[0], north[1], 60.0),
     ]
-    stays = _nights(north, range(0, 6, 2)) + _nights(south, range(1, 6, 2))
-    [place] = _plan(stays, tagged=tags)
-    assert (place.saved_place_id, place.tag_name) == ("a", "Home")
-    assert len(place.stays) == 6
+    near_north = _nights(north, range(0, 6, 2))
+    near_south = _nights(south, range(1, 6, 2))
+    plan = _plan(near_north + near_south, tagged=tags)
+    by_tag = {(p.saved_place_id, p.tag_name): set(p.stays) for p in plan}
+    assert by_tag == {
+        ("a", "Home (circle 1)"): set(near_north),
+        ("b", "Home (circle 2)"): set(near_south),
+    }
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_saved_places_at_one_point_never_merge_or_double_count(reverse):
+    # A tie goes to the lowest (circle_id, place_id); the other pin still
+    # takes a stay only its own larger radius reaches.
+    tags = [
+        TaggedPlace("c2", "a", "Home (circle 2)", HOME_A[0], HOME_A[1], 300.0),
+        TaggedPlace("c1", "z", "Home (circle 1)", HOME_A[0], HOME_A[1], 60.0),
+    ]
+    if reverse:
+        tags.reverse()
+    nights = _nights(HOME_A, range(5))
+    [place] = _plan(nights, tagged=tags)
+    assert (place.saved_place_id, set(place.stays)) == ("z", set(nights))
+
+    far = _stay(6, 14, 16, (HOME_A[0] + 200 / 111_320.0, HOME_A[1]))
+    plan = _plan([*nights, far], tagged=tags)
+    by_tag = {p.saved_place_id: set(p.stays) for p in plan}
+    assert by_tag == {"z": set(nights), "a": {far}}
 
 
 def test_a_subject_with_no_tagged_place_is_still_auto_identified():

@@ -1,0 +1,479 @@
+"""Read the wake floor through the room that owns the claimed set."""
+
+import asyncio
+from collections.abc import Callable, Iterable
+from dataclasses import replace
+from datetime import datetime
+
+from sqlalchemy.exc import SQLAlchemyError
+
+import nora.memory as memory
+from nora.access import IdentityAccess
+from nora.agent.egress import mask_coordinates
+from nora.agent.lineage import LineagePolicy
+from nora.agent.room import Room, RoomView
+from nora.domain.blocks import ContextBlock, render_elements, render_group
+from nora.domain.composed import compose_body
+from nora.domain.context_data import MembersView, RoomLine, TranscriptLine
+from nora.domain.documents import DocumentAuthority
+from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.lineage import LiveRoom, room_key, split_room
+from nora.domain.media_join import MediaJoin
+from nora.domain.models import DeliveryStatus
+from nora.domain.ports import Roster
+from nora.domain.presence import PresenceFix, recent_fix
+from nora.domain.presence_circles import CircleUnavailableError
+from nora.domain.self_presence import UnitRooms
+from nora.domain.transcript_history import RecordQuery
+from nora.engagement.documents_context import DocumentsContextReader
+from nora.engagement.self_presence import PresenceReader
+from nora.engagement.slot_keys import resolve_slot_room
+from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.presence import PresenceStore
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.language.context_render import (
+    render_clock,
+    render_members,
+    render_reads,
+    render_rooms,
+    render_transcript,
+    transcript_rows,
+)
+from nora.language.documents_render import render_documents
+from nora.language.presence_render import render_presence, render_unit_presence
+from nora.memory import PassScope, ReadingRoom, WakeClaim, graph_handles, seed_pass_shown
+from nora.policy import Conversation, Policy
+
+# lines, rows left out of the window, rows withheld, excluded identities, older rows exist
+TranscriptRead = tuple[tuple[TranscriptLine, ...], int, int, frozenset[str], bool]
+
+
+class WakeRoomFloor:
+    def __init__(
+        self, policy: Policy, access: IdentityAccess, room_for: Callable[[str, str], Room],
+        records: SqlTranscriptHistory, audit: SqlRecordStore, presence: PresenceReader,
+        documents: DocumentsContextReader | None, screen: Callable[[str], str | None], *,
+        display_name: str, record_chars: int, prompt_window: int,
+        media_join: MediaJoin | None = None,
+        room_at: Callable[[str, str, datetime], Room] | None = None,
+        presence_unavailable_cause: str | None = None,
+        positions: PresenceStore | None = None,
+    ) -> None:
+        self._policy = policy
+        self._access = access
+        self._authority = memory.wire.RetrievalAccess(
+            access, LineagePolicy.from_policy(policy, access=access),
+        )
+        self._room_for = room_for
+        self._room_at = room_at
+        self._records = records
+        self._audit = audit
+        self._presence = presence
+        self._positions = positions
+        self._presence_unavailable_cause = presence_unavailable_cause
+        self._documents = documents
+        self._screen = screen
+        self._display_name = display_name
+        self._record_chars = record_chars
+        self._prompt_window = prompt_window
+        self._media_join = media_join
+
+    async def scope(self, claim: WakeClaim) -> tuple[PassScope, bool]:
+        scope, direct = await self.scope_for(claim.group.unit, claim.group.room)
+        if claim.group.room is not None and not direct:
+            raise LookupError("Direct wake room unavailable")
+        return scope, direct
+
+    async def room_keys(self, unit: str) -> tuple[dict[str, str], frozenset[str]]:
+        """Return the canonical room for each known alias, and the direct aliases."""
+        _, keys, direct = await self._authority.unit_room_index(unit)
+        return keys, direct
+
+    async def shared_rooms(self, unit: str) -> dict[str, Conversation]:
+        """Return the unit's shared rooms by the name she is shown for each."""
+        keys, direct = await self.room_keys(unit)
+        rooms = {}
+        for key in sorted({key for ref, key in keys.items() if ref not in direct}):
+            platform, id_ = split_room(key)
+            room = self._policy.conversation(platform, id_) if platform is not None else None
+            if room is not None and room.unit == unit and room.absorbed:
+                label = room.label or key
+                rooms[f"{label} ({platform})" if label in rooms else label] = room
+        return rooms
+
+    async def scope_for(self, unit: str, reading_room: str | None) -> tuple[PassScope, bool]:
+        if reading_room is None:
+            return PassScope(
+                ReadingRoom("", "", expected_unit=unit, whole_unit=True), unit,
+                nora_name=self._display_name,
+            ), False
+        room = resolve_slot_room(self._policy.rooms(), reading_room, unit=unit)
+        if room is None or not room.absorbed:
+            raise LookupError("Wake reading room unavailable in claim unit")
+        platform, id_ = room.platform, room.primary_id
+        view = await self._room_for(platform, id_).scope()
+        live = LiveRoom(frozenset(person.person_id for person in view.people),
+                        view.unnamed, view.available, view.degraded)
+        if not view.available and (room.persons is None or not self._access.is_file_backend):
+            raise LookupError("Wake reading-room membership unavailable")
+        direct = bool(room.ids & await self._access.direct_addresses(platform))
+        return PassScope(
+            ReadingRoom(platform, id_, live), unit, nora_name=self._display_name,
+        ), direct
+
+    async def floor(
+        self, claim: WakeClaim, scope: PassScope, now: datetime,
+    ) -> tuple[tuple[ContextBlock, ...], frozenset[str]]:
+        if scope.room.whole_unit:
+            return await self._unit_floor(claim, scope, now)
+        platform, id_ = scope.room.platform, scope.room.conversation_id
+        room = self._conversation(platform, id_, scope.unit)
+        key = room_key(platform, id_)
+        label = room.label or "Current room"
+        since = min((s.eligible_at for s in claim.stimuli), default=now)
+        now_ms, since_ms = int(now.timestamp() * 1000), int(since.timestamp() * 1000)
+        direct = bool(room.ids & await self._access.direct_addresses(platform))
+        if not direct:
+            raise LookupError("Direct wake room unavailable")
+        async with asyncio.TaskGroup() as reads:
+            members = reads.create_task(self._room(platform, id_, now).scope())
+            presence = (
+                None if self._presence_unavailable_cause is not None
+                else reads.create_task(
+                    self._presence.read(platform=platform, conversation_id=id_, direct=direct),
+                )
+            )
+            directory = reads.create_task(
+                self._presence.rooms(platform=platform, conversation_id=id_, direct=direct),
+            )
+            documents = reads.create_task(self._document_index(room, id_, scope.unit, now_ms))
+            conversation = reads.create_task(self._direct_transcript(
+                room, id_, scope.unit, since_ms, now_ms, claim, now))
+        view = members.result()
+        room_index = directory.result()
+        rooms = []
+        for entry in room_index.rooms or ():
+            if self._screen(entry.label) or self._screen(entry.description or ""):
+                continue
+            activity = await self._audit.room_activity(
+                conversation_id=entry.conversation_id, since_ts=since_ms,
+                platform=entry.platform, as_of_ms=now_ms,
+            )
+            rooms.append(RoomLine(entry, activity.last_ts))
+        transcript, shown = conversation.result()
+        return (
+            render_clock(now=now, last_session_ms=None, report_first_look=False),
+            render_members(MembersView(label, view.people, not view.available or view.degraded,
+                                       view.unnamed, binding=key)),
+            (
+                _unavailable("presence", cause=self._presence_unavailable_cause)
+                if presence is None
+                else render_presence(presence.result(), room_is=room.description)
+            ),
+            transcript,
+            render_rooms(rooms, now=now) if room_index.rooms is not None else _unavailable("rooms"),
+            render_reads(((key, label),)),
+            documents.result(),
+        ), shown
+
+    async def _direct_transcript(
+        self, room: Conversation, id_: str, unit: str, since_ms: int, now_ms: int,
+        claim: WakeClaim, now: datetime,
+    ) -> tuple[ContextBlock, frozenset[str]]:
+        """The direct conversation's own recent exchange, read only from its own rooms."""
+        keys, direct = await self.room_keys(unit)
+        own = frozenset(ref for ref in direct if keys[ref] == room_key(room.platform, id_))
+        claims = {s.graph_id for s in claim.stimuli
+                  if s.source == "messages" and s.kind in ("new_item", "strong_cue")}
+        try:
+            lines, more, withheld, exclusions, older = await self._transcript(
+                room, id_, unit, since_ms, now_ms, claims, wake_rooms=own, direct=True,
+            )
+        except (OSError, LookupError, RuntimeError, SQLAlchemyError):
+            return _unavailable("transcript"), frozenset()
+        return self._cited(lines, exclusions, now, not_listed=more, withheld=withheld,
+                           read_limited=older)
+
+    def _cited(
+        self, lines: Iterable[TranscriptLine], exclusions: Iterable[str], now: datetime, *,
+        not_listed: int, withheld: int, read_limited: int, notices: str = "",
+    ) -> tuple[ContextBlock, frozenset[str]]:
+        """Render transcript lines with graph handles and return the claimed items it shows."""
+        lines = list(lines)
+        shown: set[str] = set()
+        delivered: set[str] = set()
+        for line in lines:
+            if line.item is not None:
+                (delivered if line.row.is_nora else shown).add(line.item)
+        handles = graph_handles(shown | delivered)
+        lines = [replace(line, item=handles[line.item]) if line.item is not None else line
+                 for line in lines]
+        # Her sends are never claimed, so the floor is what makes them citable.
+        seed_pass_shown(delivered, exclusions)
+        transcript = render_transcript(
+            (), display_name=self._display_name, now=now, not_listed=not_listed,
+            withheld=withheld, read_limited=read_limited,
+        )
+        body = transcript_rows(lines, display_name=self._display_name, now=now)
+        text = "\n".join(filter(None, (body, notices)))
+        return replace(transcript, body=compose_body(text)), frozenset(shown)
+
+    async def _unit_floor(
+        self, claim: WakeClaim, scope: PassScope, now: datetime,
+    ) -> tuple[tuple[ContextBlock, ...], frozenset[str]]:
+        keys, direct = await self.room_keys(scope.unit)
+        allowed = frozenset(key for ref, key in keys.items() if ref not in direct)
+        by_room: dict[str, list[GraphStimulus]] = {}
+        for stimulus in claim.stimuli:
+            key = keys.get(stimulus.room) if stimulus.room is not None else None
+            if key is not None and key in allowed:
+                by_room.setdefault(key, []).append(stimulus)
+        rooms: dict[str, Conversation] = {}
+        for key in sorted(by_room):
+            platform, id_ = split_room(key)
+            room = self._policy.conversation(platform, id_) if platform is not None else None
+            if room is not None and room.unit == scope.unit and room.absorbed:
+                rooms[key] = room
+
+        aliases = frozenset(keys) - direct
+        # Each room's members are read once: the unit's presence and directory reuse them.
+        readers = {key: self._room(room.platform, room.primary_id, now)
+                   for key, room in rooms.items()}
+        async with asyncio.TaskGroup() as tasks:
+            seen = {key: tasks.create_task(room.scope()) for key, room in readers.items()}
+        async with asyncio.TaskGroup() as tasks:
+            views = {
+                key: tasks.create_task(self._unit_room(
+                    room, seen[key].result(), now, by_room[key], aliases))
+                for key, room in rooms.items()
+            }
+            unit = tasks.create_task(self._unit_reads(
+                allowed, claim, now, {key: room.roster for key, room in readers.items()}))
+        presence, directory = unit.result()
+        sections: dict[str, list[ContextBlock]] = {"members": [], "documents": []}
+        lines: list[TranscriptLine] = []
+        unavailable: list[str] = []
+        exclusions: set[str] = set()
+        more = withheld = older = 0
+        for key, task in views.items():
+            blocks, read = task.result()
+            for block in blocks:
+                sections[block.name].append(block)
+            if read is None:
+                unavailable.append(rooms[key].label or key)
+                continue
+            rows, extra, hidden, excluded, earlier_cut = read
+            older += earlier_cut
+            lines.extend(rows)
+            more += extra
+            withheld += hidden
+            exclusions.update(excluded)
+        notices = render_elements(unavailable, tag="room", attrs=lambda room, _: (
+            ("name", room), ("status", "unavailable"),
+        ), body=lambda _: "")
+        transcript, shown = self._cited(lines, exclusions, now, not_listed=more,
+                                        withheld=withheld, read_limited=older, notices=notices)
+        return (
+            render_clock(now=now, last_session_ms=None, report_first_look=False),
+            *(
+                ContextBlock(name, compose_body("\n".join(
+                    render_group("room", _as_group(block.attrs), str(block.body))
+                    for block in blocks
+                )), when_empty="self_close")
+                for name, blocks in sections.items()
+            ),
+            presence,
+            transcript,
+            directory,
+            render_reads(
+                tuple((label, label) for label in await self.shared_rooms(scope.unit)),
+                whole_unit=True,
+            ),
+        ), shown
+
+    async def _unit_room(
+        self, room: Conversation, view: RoomView, now: datetime, stimuli: list[GraphStimulus],
+        aliases: frozenset[str],
+    ) -> tuple[tuple[ContextBlock, ...], TranscriptRead | None]:
+        platform, id_ = room.platform, room.primary_id
+        key = room_key(platform, id_)
+        label = room.label or key
+        unavailable = not view.available or view.degraded
+        now_ms = int(now.timestamp() * 1000)
+        documents = await self._document_index(room, id_, room.unit, now_ms)
+        message_claims = {
+            s.graph_id for s in stimuli
+            if s.source == "messages" and s.kind in ("new_item", "strong_cue")
+        }
+        read: TranscriptRead | None = ((), 0, 0, frozenset(), False)
+        if message_claims:
+            since_ms = min(int(s.eligible_at.timestamp() * 1000) for s in stimuli)
+            try:
+                read = await self._transcript(
+                    room, id_, room.unit, since_ms, now_ms, message_claims, wake_rooms=aliases,
+                )
+            except (OSError, LookupError, RuntimeError, SQLAlchemyError):
+                read = None
+        members = render_members(MembersView(
+            label, view.people, unavailable, view.unnamed,
+            last_seen=await self._last_seen(read[0], now_ms) if read else (),
+        ), now=now)
+        return (members, replace(documents, attrs=tuple(
+            {**dict(documents.attrs), "room": label}.items(),
+        ))), read
+
+    async def _last_seen(
+        self, lines: tuple[TranscriptLine, ...], as_of_ms: int,
+    ) -> tuple[tuple[str, PresenceFix], ...] | None:
+        authors = {line.row.person_id for line in lines if line.item and line.row.person_id}
+        if self._positions is None or not authors:
+            return ()
+        latest: dict[str, PresenceFix] = {}
+        try:
+            for member in await self._access.life360_memberships():
+                person_id, circle_id = member.person_id, member.circle_id
+                if person_id not in authors or circle_id is None:
+                    continue
+                fix = await self._positions.latest_fix(
+                    circle_id=circle_id, person_id=person_id, as_of_ms=as_of_ms,
+                )
+                if fix is not None and recent_fix(fix, as_of_ms) and (
+                    person_id not in latest or fix.ts > latest[person_id].ts
+                ):
+                    address = mask_coordinates(fix.address or "")
+                    latest[person_id] = replace(
+                        fix, address=address if address and not self._screen(address) else None,
+                    )
+        except (CircleUnavailableError, OSError, SQLAlchemyError):
+            return None
+        return tuple(sorted(latest.items()))
+
+    async def _unit_reads(
+        self, allowed: frozenset[str], claim: WakeClaim, now: datetime,
+        known: dict[str, Roster],
+    ) -> tuple[ContextBlock, ContextBlock]:
+        """The unit's presence and room directory, from one read of each."""
+        platform, id_ = split_room(min(allowed, default=""))
+        if platform is None:
+            return (_unavailable("presence", cause=self._presence_unavailable_cause),
+                    render_rooms((), now=now) if not allowed else _unavailable("rooms"))
+        presence, directory = await self._presence.unit(
+            platform=platform, conversation_id=id_, allowed_rooms=allowed, known=known,
+        )
+        return (
+            _unavailable("presence", cause=self._presence_unavailable_cause)
+            if self._presence_unavailable_cause is not None
+            else render_unit_presence(presence),
+            await self._directory(directory, claim, now),
+        )
+
+    async def _directory(
+        self, directory: UnitRooms, claim: WakeClaim, now: datetime,
+    ) -> ContextBlock:
+        if directory.rooms is None:
+            return _unavailable("rooms")
+        since_ms = int(min((s.eligible_at for s in claim.stimuli), default=now).timestamp() * 1000)
+        lines = []
+        for entry in directory.rooms:
+            if self._screen(entry.label) or self._screen(entry.description or ""):
+                continue
+            room = self._policy.conversation(entry.platform, entry.conversation_id)
+            if room is None or not room.absorbed:  # list only the rooms she can read
+                continue
+            try:
+                activity = await self._audit.room_activity(
+                    conversation_id=entry.conversation_id, since_ts=since_ms,
+                    platform=entry.platform, as_of_ms=int(now.timestamp() * 1000),
+                )
+            except (OSError, SQLAlchemyError):
+                lines.append(RoomLine(entry, activity_unavailable=True))
+            else:
+                lines.append(RoomLine(entry, activity.last_ts))
+        return render_rooms(lines, now=now)
+
+    def _room(self, platform: str, id_: str, now: datetime) -> Room:
+        return self._room_at(platform, id_, now) if self._room_at is not None else self._room_for(
+            platform, id_,
+        )
+
+    def _conversation(self, platform: str, id_: str, unit: str) -> Conversation:
+        room = self._policy.conversation(platform, id_)
+        if room is None or room.unit != unit or not room.absorbed:
+            raise LookupError("Wake reading room unavailable in claim unit")
+        return room
+
+    async def _transcript(
+        self, room: Conversation, id_: str, unit: str,
+        since_ms: int, now_ms: int, message_claims: set[str], *, wake_rooms: frozenset[str],
+        direct: bool = False,
+    ) -> TranscriptRead:
+        keys = tuple((room.platform, id_) for id_ in sorted(room.ids | {id_}))
+        earlier, earlier_cut, _ = await self._records.context_rows(
+            RecordQuery(keys, -(2**63), since_ms, limit=self._prompt_window),
+            as_of_ms=now_ms, unit=unit, wake_rooms=wake_rooms, direct=direct,
+        )
+        window, more, _ = await self._records.context_rows(
+            RecordQuery(keys, since_ms, now_ms + 1, limit=self._record_chars),
+            as_of_ms=now_ms, unit=unit, wake_rooms=wake_rooms, direct=direct,
+        )
+        hits = (*earlier, *window)
+        rows = []
+        for hit in hits:
+            if hit.deleted or hit.row.body is None:
+                continue
+            if self._screen(hit.row.body) or (
+                hit.row.edit and self._screen(hit.row.edit.was or "")
+            ):
+                continue
+            rows.append(hit)
+        named = await self._access.name_transcript(
+            [hit.row for hit in rows], platform=room.platform,
+            scope=self._room_for(room.platform, id_).room_scope,
+        )
+        if self._media_join is not None:
+            named = await self._media_join.enrich(named, path="wake")
+        visible = [
+            (row, hit) for row, hit in zip(named, rows, strict=True)
+            if not self._screen(row.body or "")
+        ]
+        lines = tuple(
+            TranscriptLine(
+                row, room.label or room_key(room.platform, id_),
+                item=hit.graph_id if (
+                    row.delivery_status is DeliveryStatus.SENT if row.is_nora
+                    else hit.graph_id in message_claims
+                ) else None,
+                platform=hit.platform, conversation_id=hit.conversation_id,
+            )
+            for row, hit in visible
+        )
+        return lines, int(more), len(hits) - len(lines), frozenset(
+            person for row, hit in visible for person in hit.excluded_identities
+        ), earlier_cut
+
+    async def _document_index(
+        self, room: Conversation, id_: str, unit: str, now_ms: int,
+    ) -> ContextBlock:
+        if self._documents is None:
+            return _unavailable("documents")
+        authority = DocumentAuthority(
+            unit, frozenset((room.platform, alias) for alias in room.ids | {id_}),
+            0, as_of_ms=now_ms, read_only=True,
+        )
+        view = await self._documents.read(
+            platform=room.platform, conversation_id=id_, person_id=authority,
+        )
+        return render_documents(view) or _unavailable("documents")
+
+
+def _unavailable(name: str, *, cause: str | None = None) -> ContextBlock:
+    attrs: tuple[tuple[str, str], ...] = (("status", "unavailable"),)
+    if cause:
+        attrs += (("cause", cause),)
+    return ContextBlock(name, compose_body(""), attrs=attrs, when_empty="self_close")
+
+
+def _as_group(attrs: tuple[tuple[str, str | None], ...]) -> tuple[tuple[str, str | None], ...]:
+    """A per-room block's attributes on its `<room>` group, the room as its `name`."""
+    return tuple(("name" if key == "room" else key, value)
+                 for key, value in attrs if key != "source")

@@ -26,6 +26,9 @@ exec "$(command -v git)" "$@"
 `command -v` takes whichever git PATH gives (`/usr/bin/git` or Homebrew's
 `/opt/homebrew/bin/git`).
 
+Use this only for that rewrite refusal. A permission or sandbox denial of the
+access itself is unavailable evidence: report it, never route around it.
+
 ## Background commands
 
 Launch a long run as the Bash command itself with `run_in_background`, never

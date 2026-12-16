@@ -1,17 +1,6 @@
-"""The sub-agent worker's prompt: its brief as the model reads it.
-
-The worker starts blank, so this prompt is everything it knows about the request, and it is
-three context blocks, each saying what it is and who wrote it (AGENTS.md: a model's input has
-to explain itself):
-
-- `subagent_launch`: written by code (when, in which timezone, for whom, in which folder);
-- `subagent_brief`: written by Nora (objective, deliverable, inputs, documents to revise);
-- `subagent_decisions`: what was settled before the launch, each `decision` carrying `by`,
-  so "the operator decided" is distinguishable from "Nora assumed".
-
-ONE formatter. Pure: a brief and its launch facts in, a string out. Every free-text value is
-escaped by the shared renderers, so a decision's answer that holds a tag cannot write a block.
-"""
+"""A blank worker receives launch facts including timezone from code, the brief from Nora and
+decisions attributed individually so assumptions differ from operator rulings. Escape free text
+so answers cannot forge blocks."""
 
 from __future__ import annotations
 

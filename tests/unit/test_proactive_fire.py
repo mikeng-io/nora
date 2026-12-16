@@ -1,0 +1,73 @@
+"""Task-deadline semantics of the proactive fire boundary."""
+
+import asyncio
+from datetime import UTC, datetime
+from typing import Any, cast
+
+import pytest
+
+from nora.app.proactive_fire import FireAgent, FireRoom, ProactiveFire
+from nora.domain.identity import PlatformIdentity
+from nora.domain.models import ConversationTarget
+from nora.memory import DueIntention, ProactiveClaim
+from nora.obs.metrics import Metrics
+
+
+class _Doctrine:
+    sha256 = "generated-doctrine"
+
+
+class _DoctrineStore:
+    def get(self, **_kwargs: Any) -> _Doctrine:
+        return _Doctrine()
+
+
+class _Adapter:
+    platform = "signal"
+
+    def __init__(self) -> None:
+        self.started = False
+
+    async def resolve_identity(self) -> PlatformIdentity:
+        self.started = True
+        await asyncio.sleep(0)
+        return PlatformIdentity("signal", "generated-self")
+
+
+class _Claims:
+    def __init__(self) -> None:
+        self.settlements = 0
+
+    async def settle(self, _claim: ProactiveClaim, _now: datetime) -> str:
+        self.settlements += 1
+        return "closed"
+
+
+async def test_a_zero_fire_budget_times_out_before_settlement_starts() -> None:
+    adapter = _Adapter()
+    claims = _Claims()
+    agent = FireAgent(
+        cast(Any, None), cast(Any, None), cast(Any, _DoctrineStore()),
+        "generated-canary", "Nora", 1, {}, False, 0, Metrics(),
+        lambda: {}, None, None,
+    )
+    fire = ProactiveFire(
+        cast(Any, FireRoom(
+            cast(Any, None), cast(Any, None), cast(Any, None), cast(Any, None), None,
+            cast(Any, None), {"signal": cast(Any, adapter)}, {}, None,
+        )),
+        agent, cast(Any, None), cast(Any, claims), cast(Any, None), cast(Any, None),
+        cast(Any, None), lambda: datetime.now(UTC),
+    )
+    now = datetime.now(UTC)
+    claim = ProactiveClaim(
+        DueIntention("generated-unit", "generated-intention", "generated-occurrence",
+                     now, None, "generated-person"),
+        now,
+    )
+
+    with pytest.raises(TimeoutError):
+        await fire.run(claim, ConversationTarget("signal", "generated-room", "group"))
+
+    assert adapter.started
+    assert claims.settlements == 0

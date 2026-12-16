@@ -1,6 +1,6 @@
 ---
 name: meshy-3d-generation
-description: "Create or edit digital 3D assets with Meshy: models, textures, rigging, animation, and reference images. For physical printing, use meshy-3d-printing."
+description: "Create or edit digital 3D assets with Meshy: models, textures, rigging, animation, and reference images. For physical printing, use meshy-3d-printing where it is installed; otherwise report printing as unsupported."
 ---
 
 # Meshy 3D Generation

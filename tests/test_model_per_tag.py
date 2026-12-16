@@ -41,16 +41,14 @@ from nora.domain.models import NormalizedMessage, TagContext
 from nora.obs.metrics import Metrics
 
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
-# `now` is the terminal verb here, with room for two calls: the guard relaxes
-# after the first (she has spoken) and cancels after the second (the terminal
-# budget is spent), so one tag produces exactly the two-element sequence
-# `required, auto` — which is the whole mechanism, expressed as a list.
-BUDGETS = {"now": 2}
-TERMINAL = frozenset({"now"})
+# `clock_read` is the terminal verb here, with room for two calls: the guard relaxes after the first
+# and cancels after the second, so one tag yields exactly `required, auto`.
+BUDGETS = {"clock_read": 2}
+TERMINAL = frozenset({"clock_read"})
 LIMITS = {"turns": 6, "output_tokens": 12_000, "total_tokens": 64_000}
 
 
-async def _now() -> str:
+async def _clock_read() -> str:
     """The current time.
 
     Returns: a fixed string.
@@ -102,7 +100,9 @@ class _RecordsToolChoice(Model):
         if tag == "A" and choice == AFTER_SPEAKING:
             self._relaxed.set()
         yield {"messageStart": {"role": "assistant"}}
-        yield {"contentBlockStart": {"start": {"toolUse": {"name": "now", "toolUseId": "t1"}}}}
+        yield {
+            "contentBlockStart": {"start": {"toolUse": {"name": "clock_read", "toolUseId": "t1"}}}
+        }
         yield {"contentBlockDelta": {"delta": {"toolUse": {"input": "{}"}}}}
         yield {"contentBlockStop": {}}
         yield {"messageStop": {"stopReason": "tool_use"}}
@@ -139,11 +139,11 @@ def _ctx() -> TagContext:
         sender_id="+852111", sender_name="Miles", timestamp=1, body="nora.000 hi", raw={},
     )
     return TagContext(tag_id="tag-1", message=msg, tagger=None, transcript=(),
-                      peer_card=(), started_at=0.0)
+                      started_at=0.0)
 
 
 async def _run_tag(runner: LiveAgentRunner, tag: str) -> None:
-    tool = adapt(ToolSpec(name="now", description="", schema={}, call=_now,
+    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
                           budget=2, terminal=True))
     await runner.invoke(
         doctrine=_doctrine(tag), tools=[tool], pre_fill=[],

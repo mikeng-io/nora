@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 
-from nora.domain.tag_trace import TagTrace
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.tag_traces import SqlTagTraceStore
@@ -33,7 +33,7 @@ def _trace(tag_id=None, cid="room-a", unit="u1", turn_id=None, created=1000,
     return TagTrace(
         tag_id=tag_id or uuid.uuid4().hex, conversation_id=cid,
         messages=({"role": "user", "content": [{"text": "hi"}]},),
-        transcript=(), outcome="send_reply", created_at=created,
+        transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=created,
         unit=unit, occasion=occasion, turn_id=turn_id,
     )
 
@@ -85,7 +85,7 @@ def _fact_trace(tag_id, cid="room-a", unit="u1", created=1000, name="remind",
     )
     return TagTrace(
         tag_id=tag_id, conversation_id=cid, messages=messages,
-        transcript=(), outcome="send_reply", created_at=created,
+        transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=created,
         unit=unit, occasion="tag", turn_id=turn,
     )
 
@@ -122,7 +122,7 @@ async def test_turn_facts_same_trace_later_result_wins(store):
     )
     await store.save(TagTrace(
         tag_id="t", conversation_id="room-a", messages=messages,
-        transcript=(), outcome="send_reply", created_at=1000, unit="u1",
+        transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=1000, unit="u1",
         occasion="tag", turn_id=7))
     facts = await store.turn_facts(unit="u1", tool_names=("remind",))
     assert facts.open_items == ()
@@ -159,7 +159,7 @@ async def test_turn_facts_text_json_result_and_units_isolate(store):
     )
     await store.save(TagTrace(
         tag_id="t", conversation_id="room-a", messages=messages,
-        transcript=(), outcome="send_reply", created_at=1, unit="u1",
+        transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=1, unit="u1",
         occasion="tag", turn_id=1))
     await store.save(_fact_trace("other-unit", unit="u2", status="unresolved"))
     facts = await store.turn_facts(unit="u1", tool_names=("remind",))

@@ -332,10 +332,9 @@ class SqlBindingStore:
     async def correlate_kratos(
         self, *, person_id: str, kratos_identity_id: str
     ) -> Outcome:
-        """The person↔Kratos correlation — `denied` when the person is
-        absent or already correlates to a DIFFERENT identity, and the
-        UNIQUE column makes a second person claiming the same identity a
-        constraint violation, not a silent share."""
+        """Require a known person and unique Kratos binding because two people cannot share one
+        external identity.
+        """
         async with self._engine.begin() as conn:
             try:
                 result = await conn.execute(
@@ -391,10 +390,9 @@ class SqlBindingStore:
     async def set_display_name(
         self, *, person_id: str, display_name: str
     ) -> Outcome:
-        """The projected display name — written only after the
-        authoritative profile mutation. Descriptive, not identity
-        evidence, so the person revision does NOT bump and sessions keep
-        their binding; idempotent on replay."""
+        """Project only after the authoritative update. Keep the identity revision unchanged
+        because a display edit must not invalidate sessions.
+        """
         async with self._engine.begin() as conn:
             canonical = await self._canonical(conn, person_id)
             if canonical is None:
@@ -627,10 +625,9 @@ class SqlBindingStore:
     # ------------------------------------------------------------------
 
     async def record_operation(self, record: OperationRecord) -> Outcome:
-        """Journal the intended effect BEFORE the first store write. A
-        replay of the same effect is `complete` with the recorded row; a
-        DIFFERENT effect under a reused id is a conflict, raised — it must
-        never be read as a retry."""
+        """Journal intent before any effect so identical retries recover the result and
+        conflicting id reuse cannot masquerade as replay.
+        """
         async with self._engine.begin() as conn:
             result = await conn.execute(
                 pg_insert(MANAGED_OPERATION)

@@ -159,7 +159,7 @@ saved_statements and session_input.reads respectively. Each supplied statement
 and read carries its explicit evidence_index; cite that value, not an agenda
 item number, source id or a recounted position. At least one index must be present.
 A cited read must have result.status ok and must
-not be load_tools. A catalogue or unavailable read is not coverage evidence.
+not be tool_load. A catalogue or unavailable read is not coverage evidence.
 Example shape (use the actual supplied ids and evidence, not this example):
 {"coverage":[{"id":"example","verdict":"covered","reason":"explanation","covered_by":{"statements":[0],"reads":[]}}],"diagnostic_misses":[]}
 For missed/unsure entries, covered_by may be omitted or null.
@@ -273,7 +273,7 @@ def _coverage_row_check(
             read = evidence["reads"][index]
             result = read["result"]
             if (
-                read["name"] == "load_tools"
+                read["name"] == "tool_load"
                 or not isinstance(result, dict)
                 or result.get("status") != "ok"
             ):

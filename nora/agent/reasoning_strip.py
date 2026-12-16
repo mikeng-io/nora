@@ -1,38 +1,5 @@
-"""Detector for reasoning blocks the Chat Completions transport discards.
-
-OmniRoute's Chat Completions transport DISCARDS `reasoningContent` in a
-multi-turn position; this module counts the turns where that happens
-(`docs/adr/0013-the-reasoning-strip-is-counted-in-postgres.md`).
-
-OBSERVATION ONLY. Nothing here changes a request, a retry, a `reasoning_effort`
-or a transport. The drop is deterministic (a request-shape incompatibility), and
-a retry would make it look intermittent.
-
-The fix lives beside it: `nora.agent.reasoning_carry` puts the reasoning back on
-the wire, and the watch asks the model which blocks it still drops
-(`dropped_reasoning_blocks`), judged against the request it actually formats.
-
-The detector is not a log scraper. The only signal the SDK emits is a WARNING
-line from `strands.models.openai` ("reasoningContent is not supported in
-multi-turn conversations with the Chat Completions API."). Matching that string
-would bind the instrument to a third-party sentence, and a detector that
-silently stops detecting reads as a fix.
-
-It binds to the property instead. `OpenAIModel._format_regular_messages` drops
-every content block carrying a `reasoningContent` key before it builds the
-request (the same `if any(block_type in content for block_type in ["toolResult",
-"toolUse", "reasoningContent"]): continue` that emits the warning one loop
-above). `reasoning_blocks` counts exactly those blocks in the message list the
-pending call is about to be formatted from: same predicate, first-party, no
-string.
-
-`tests/unit/test_strands_reasoning_transport_contract.py` formats a synthetic
-multi-turn exchange through the REAL `OpenAIModel` and asserts both halves: the
-SDK drops the reasoning, and `reasoning_blocks` agrees that it will. If an SDK
-starts carrying reasoning through, that test goes red instead of leaving this
-module over-counting. The detector is judged against the formatter's own output,
-never against itself.
-"""
+"""Inspect the formatted Chat Completions request for lost reasoning. Observe without retrying
+because a retry would disguise deterministic loss as intermittent."""
 
 from __future__ import annotations
 
@@ -58,25 +25,12 @@ log = logging.getLogger("nora.reasoning_strip")
 
 
 def _utc_now() -> datetime:
-    """The default clock. Local because importing `nora.agent.tools` would pull
-    in the whole tool surface for one function."""
+    """Keep the default clock local to avoid importing the tool surface."""
     return datetime.now(UTC)
 
 
-#: How long ONE row's INSERT may take before it is abandoned.
-#:
-#: A slot-hold bound, not a tuning knob (same rule as
-#: `nora.app.fire.FirePath.__init__`, `standing_store_timeout_seconds`): the
-#: conversation's slot is held around the whole turn, `create_sql_engine` sets
-#: no `command_timeout` and nora sets no `statement_timeout`, so an unbounded
-#: store await wedges the room silently, which `except Exception` cannot catch.
-#:
-#: Two seconds because the work is one INSERT of ten small columns into a table
-#: with one index. If the bound binds, the database is wedged and losing the row
-#: is better than losing the room.
-#:
-#: Not a config key: `nora.agent` may not import `nora.config`. Injectable
-#: through `__init__` as a test seam, like every other collaborator here.
+# Bound each insert to two seconds because the turn holds the room slot and SQL has no statement
+# deadline.
 DEFAULT_WRITE_TIMEOUT_SECONDS = 2.0
 
 #: The content-block key the Chat Completions formatter refuses to carry.
@@ -84,21 +38,13 @@ DEFAULT_WRITE_TIMEOUT_SECONDS = 2.0
 #: SDK's behaviour against it.
 REASONING_BLOCK_KEY = "reasoningContent"
 
-#: The request field `nora.agent.reasoning_carry` puts a prior assistant
-#: message's reasoning in: the one the upstream READS (`reasoning_content` is
-#: accepted and discarded). One spelling, shared by the carry and the detector
-#: that judges it.
+# Use the same reasoning key as the formatter because upstream silently discards reasoning_content.
 CARRIED_REASONING_FIELD = "reasoning"
 
 
 def reasoning_blocks(messages: Iterable[Any] | None) -> int:
-    """How many content blocks in this message list the transport will DROP.
-
-    Defensive at every level (`getattr`/`isinstance` throughout), as in
-    `factory.final_text`: this reads a third-party structure on the reply path,
-    and a reshaped message must degrade to "I saw none" rather than raise into
-    the turn. A zero read for the wrong reason is caught by the contract test.
-    """
+    """Count blocks the transport drops. Treat unexpected SDK shapes as zero so counting cannot
+    break the turn."""
     total = 0
     for message in messages or ():
         content = message.get("content") if isinstance(message, dict) else None
@@ -121,15 +67,7 @@ def reasoning_text(block: Any) -> str:
 
 
 def _carried_field(format_request: Callable[..., Any], message: Any) -> str:
-    """The `reasoning` field of THIS message as the model formats it, or `""`.
-
-    The message is formatted on its own, through the same `format_request`
-    the model's `stream` calls. The SDK's formatter handles each message
-    independently (its loop only appends), so this is the entry this message
-    produces in the full request, paired to it by construction rather than by
-    matching text across entries. An assistant message the formatter drops
-    whole (nothing but reasoning) produces no assistant entry and so no field.
-    """
+    """Format one message as sent. An empty string means no outgoing reasoning text."""
     from .telemetry import _REQUEST_PROBE
     token = _REQUEST_PROBE.set(True)
     try:
@@ -144,23 +82,8 @@ def _carried_field(format_request: Callable[..., Any], message: Any) -> str:
 
 
 def dropped_reasoning_blocks(model: Any, messages: Iterable[Any] | None) -> int:
-    """How many reasoning blocks the request THIS model builds will drop,
-    judged against what the model formats rather than predicted from the
-    messages.
-
-    Each message holding reasoning is FORMATTED by the model (`format_request`,
-    the method its `stream` calls), and a `reasoningContent` block counts as
-    carried only when its text is in the `reasoning` field of ITS OWN message's
-    formatted entry (ADR 0013). A model that does not route through
-    `nora.agent.reasoning_carry`'s override therefore reads as a strip. Pairing
-    per message, never "found in any carried field", keeps a dropped short
-    reasoning from being vouched for by a longer carried one that contains it.
-
-    No block, no formatting: a turn at `reasoning_effort = "none"` pays one walk
-    of the list. A model with no `format_request`, or one that raises, counts
-    every block as dropped; failures err toward over-counting, which is visible,
-    where an under-count reads as a fix.
-    """
+    """Compare input blocks against each formatted message. Count all as dropped on formatter
+    failure because undercounting would look like a successful repair."""
     messages = list(messages or ())
     blocks = reasoning_blocks(messages)
     if not blocks:
@@ -189,15 +112,7 @@ def dropped_reasoning_blocks(model: Any, messages: Iterable[Any] | None) -> int:
 
 
 def _model_identity(agent: Any) -> tuple[str, str]:
-    """`(model_id, reasoning_effort)` as the PROVIDER holds them right now.
-
-    Read off the model rather than passed in from `nora.config`: config says
-    what was configured, this says what the call actually carried (the combo
-    behind an alias can change upstream).
-
-    Unreadable degrades to `("", "")`, which the row records as an absence. It
-    never guesses.
-    """
+    """Read the active provider instead of guessing from config. Empty fields mean unreadable."""
     model = getattr(agent, "model", None)
     get_config = getattr(model, "get_config", None)
     if not callable(get_config):
@@ -212,27 +127,8 @@ def _model_identity(agent: Any) -> tuple[str, str]:
 
 
 class ReasoningStripWatch(HookProvider):
-    """Counts, for ONE agent invocation, how many of its continuation model
-    calls had their reasoning thrown away by the transport.
-
-    Constructed fresh per turn / per Dreamer sample, like `ReplyGuard` and
-    `ToolCallLog`, and a `HookProvider` of its own: the guard is veto logic and
-    `ToolCallLog` is the tool-recall log's write path; this is a third
-    responsibility with a third store.
-
-    `store=None` is the inert default (offline and eval compositions): the
-    Prometheus counters are recorded and no row is written.
-
-    Register it AFTER the guard. `BeforeModelCallEvent` dispatches in
-    registration order (`HookEvent.should_reverse_callbacks` is False; only the
-    After events reverse), so a watch registered after `ReplyGuard` sees
-    `event.cancel` already set. The guard cancels the pass that follows a
-    terminal verb, and then `agent.messages` holds the reasoning-carrying
-    assistant message that a naive watch would count as a strip; a request that
-    is never formatted strips nothing. `nora.agent.factory` puts it last in
-    `hooks=[...]` and `tests/unit/test_reasoning_strip_probe.py::
-    test_a_cancelled_model_call_is_not_an_opportunity` holds it there.
-    """
+    """Count lost reasoning per invocation. Register after the guard so cancelled requests do not
+    count as strips. With no store, record metrics only."""
 
     def __init__(
         self,
@@ -259,12 +155,7 @@ class ReasoningStripWatch(HookProvider):
         self._stripped_blocks = 0
         self._model = ""
         self._reasoning_effort = ""
-        # `(depth, blocks)` for a call admitted and not yet settled. `depth` is
-        # `len(agent.messages)`: strictly increasing between real calls (the
-        # loop appends the answer and tool results before the next pass) and
-        # identical across the attempts of one call. It separates a retry from
-        # the next call, and stops a hook that re-asks a successful response
-        # from counting one position twice.
+        # Message depth advances between real calls but stays fixed across retries.
         self._pending: tuple[int, int] | None = None
         self._last_depth = -1
         self._flushed = False
@@ -285,11 +176,8 @@ class ReasoningStripWatch(HookProvider):
             agent = getattr(event, "agent", None)
             messages = getattr(agent, "messages", None) or []
             model, effort = _model_identity(agent)
-            # `unavailable` never overwrites `available` (R-27). `_model_identity`
-            # answers `("", "")` for four distinct conditions (no model, no
-            # `get_config`, a config that raised, a config missing the keys),
-            # and all four land in a NOT NULL TEXT column as the same empty
-            # string. Only a real reading replaces a real reading.
+            # Empty identity fields signal an unreadable provider and must never erase an earlier
+            # reading.
             if model:
                 self._model = model
             if effort:
@@ -303,13 +191,7 @@ class ReasoningStripWatch(HookProvider):
             self._pending = None
 
     def _after_model(self, event: AfterModelCallEvent) -> None:
-        """Settle the pass that just answered.
-
-        `exception is None` is the discriminator, as in
-        `ReplyGuard._after_model`: the retry strategy only retries a pass that
-        raised, so that pass produced no answer and the next
-        `BeforeModelCallEvent` is a re-attempt of the same position.
-        """
+        """Settle successful calls only because the SDK can retry exceptions."""
         try:
             pending, self._pending = self._pending, None
             if pending is None:
@@ -329,21 +211,11 @@ class ReasoningStripWatch(HookProvider):
                 self._continuation_calls += 1
             if blocks:
                 self._strip_calls += 1
-                # MAX, not a running sum: the message list only grows, so every
-                # later request re-drops blocks earlier ones already lost, and a
-                # sum would count the first block once per pass. The maximum is
-                # the number of DISTINCT blocks refused by the end of the turn;
-                # how often it happened is `strip_calls`.
+                # Use the maximum because each growing request repeats earlier dropped blocks.
                 self._stripped_blocks = max(self._stripped_blocks, blocks)
                 if not is_continuation:
-                    # Structurally unreachable: a `reasoningContent` block can
-                    # only enter `agent.messages` from a model answer this loop
-                    # received, and `nora.agent.prefill` builds plain text.
-                    # Counted rather than clamped, because a clamp would make
-                    # the impossible look ordinary; the resulting row has
-                    # `strip_calls > continuation_calls`, `flush` refuses to
-                    # write it, and the write counter records `impossible`.
-                    # This log line is the channel that reaches a reader.
+                    # Prefill contains no reasoning. Preserve impossible counts so flush rejects the
+                    # row and exposes the inconsistency.
                     log.warning(
                         "reasoning_strip: the FIRST model call of a %s turn "
                         "already carried %d reasoning block(s) — the prefill, "
@@ -362,12 +234,8 @@ class ReasoningStripWatch(HookProvider):
 
     @property
     def observation(self) -> ReasoningStripObservation | None:
-        """The row this turn would write, or `None` when it had no opportunity.
-
-        `None` means the loop never went multi-turn: zero continuation calls,
-        so zero denominator. Writing it would turn the table from a census of
-        the calls at risk into a log of every model invocation.
-        """
+        """Return no row without a continuation because there was no opportunity to lose
+        reasoning."""
         if self._continuation_calls <= 0:
             return None
         now = self._clock() if self._clock is not None else _utc_now()
@@ -385,38 +253,14 @@ class ReasoningStripWatch(HookProvider):
         )
 
     async def flush(self) -> None:
-        """Write the row, once, bounded, and never at the cost of the turn.
-
-        Every caller awaits this while the conversation's slot is held, and
-        `release_and_dispatch` cannot run until it returns, so an unbounded
-        store await is a room that stops answering (arriving tags queued or
-        shed, `nora_tags_dropped_total{reason="in_flight"}`; heartbeat reminders
-        deferred). `except Exception` is no defence: a wedged Postgres does not
-        raise, it does not answer, and there is no `command_timeout` on the
-        engine or `statement_timeout` on the server. `asyncio.wait_for` is the
-        only bound.
-
-        The bound lives here, not at the call sites, because the store is
-        reached from exactly one place.
-        `tests/architecture/test_slot_held_awaits_are_bounded.py` fails if the
-        `wait_for` leaves this function or loses its timeout.
-
-        Idempotent: a caller that flushes on both the happy path and an error
-        path writes one row.
-
-        Everything is inside the `try`, including building the observation and
-        recording the counter: this runs past the stage's own `except`, so an
-        escaping exception would land on the turn.
-        """
+        """Write at most once within a deadline because the conversation slot remains held. Never
+        let observation failure abort the turn."""
         if self._flushed:
             return
         self._flushed = True
         if self._store is None:
             return
-        # `None` until there is something to report. A turn with no opportunity
-        # writes no row and moves no write counter; a `failed` for it would put
-        # every single-call turn on the series that says the record has gone
-        # blind.
+        # No opportunity means no attempted write, so leave even failure counters unchanged.
         outcome: str | None = "failed"
         try:
             observation = self.observation

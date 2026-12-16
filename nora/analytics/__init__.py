@@ -1,6 +1,3 @@
-"""The mobility rollup — the loop that orchestrates `nora.domain.mobility`
-(pure segmentation/clustering/labelling) against `nora.infra.sql.mobility`
-(the derived-layer store): `nora.analytics.rollup.MobilityRollup`.
-"""
+"""Fold recorded fixes and polls into the mobility store."""
 
 from __future__ import annotations

@@ -1,0 +1,255 @@
+"""Read admission facts through the unit's registry and the registered planes."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import replace
+from typing import Literal, cast
+
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.sql import FromClause
+
+from nora.domain.graph_registration import identities_column
+from nora.domain.lineage import Lineage
+from nora.infra.sql.aggregate_revocations import aggregate_unavailable
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    ENTITY,
+    GRAPH_EXCHANGE,
+    GRAPH_STIMULUS,
+    INTENTION,
+    REGISTRY,
+)
+from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
+from nora.infra.sql.schema import MESSAGES, METADATA
+from nora.infra.sql.social_item_writes import held_place
+from nora.memory.app.admission_identity import AdmissionIdentity
+from nora.memory.domain.admission_ports import AdmissionUnavailableError
+from nora.memory.domain.admission_proposals import IdentityAuthor, RowFacts, SourceReference
+from nora.memory.domain.graph import Kind
+from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
+
+GRAPH_TABLES = {table.name: table for table in (CLAIM, EDGE, ENTITY, INTENTION)}
+_PLANES = (
+    "kind",
+    "basis",
+    "state",
+    "unit",
+    "origin_room",
+    "excluded_identities",
+    "exposure",
+    "lineage", "asserted_at",
+)
+_SPEECH = {"messages", "message_edit", "message_reaction"}
+
+
+class SqlAdmissionRows:
+    def __init__(self, engine: AsyncEngine, identity: AdmissionIdentity) -> None:
+        self._engine = engine
+        self._identity = identity
+
+    async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]:
+        try:
+            async with self._engine.connect() as raw:
+                conn = await raw.execution_options(isolation_level="REPEATABLE READ")
+                result: dict[str, RowFacts] = {}
+                pending: set[str] = set(ids)
+                visited: set[str] = set()
+                while pending:
+                    result.update(await self._batch(conn, unit, pending))
+                    forward = await self._dependencies(conn, unit, pending)
+                    for source, targets in forward.items():
+                        if source in result:
+                            result[source] = replace(result[source], dependencies=tuple(targets))
+                    visited.update(pending)
+                    pending = {target for targets in forward.values() for target in targets}
+                    pending.difference_update(visited)
+                return result
+        except sa.exc.SQLAlchemyError as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
+    async def _batch(
+        self,
+        conn: AsyncConnection,
+        unit: str,
+        ids: set[str],
+    ) -> dict[str, RowFacts]:
+        exchange = GRAPH_EXCHANGE.c
+        revoked_exchange = sa.exists(sa.select(exchange.graph_id).where(
+            exchange.unit == unit, exchange.graph_id == REGISTRY.c.id,
+            sa.func.nora_exchange_revoked(unit, sa.func.to_jsonb(exchange.members)),
+        ))
+        registry = dict(
+            (
+                await conn.execute(
+                    sa.select(REGISTRY.c.id, REGISTRY.c.kind).where(
+                        REGISTRY.c.unit == unit, REGISTRY.c.id.in_(ids),
+                        ~sa.func.nora_graph_revoked(unit, REGISTRY.c.id),
+                        sa.or_(REGISTRY.c.table_name.is_distinct_from("graph_exchange"),
+                               ~revoked_exchange),
+                    )
+                )
+            ).all()
+        )
+        found: dict[str, RowFacts] = {}
+        for kind in set(registry.values()):
+            keys = {key for key, value in registry.items() if value == kind}
+            tables = (
+                ITEM_SOURCES
+                if kind == "item"
+                else AGGREGATE_FAMILIES
+                if kind == "aggregate"
+                else {kind: GRAPH_TABLES[kind]}
+            )
+            graph_id = "graph_id" if kind in ("item", "aggregate") else "id"
+            for name in tables:
+                if not keys:
+                    break
+                table = METADATA.tables[name]
+                values = await conn.execute(
+                    _select(table, graph_id).where(
+                        table.c[graph_id].in_(keys), table.c.unit == unit
+                    )
+                )
+                for row in values.mappings():
+                    found[row["id"]] = await self._facts(name, row)
+                    keys.discard(row["id"])
+            if keys:
+                raise AdmissionUnavailableError(commit_uncertain=False)
+        return found
+
+    @staticmethod
+    async def _dependencies(
+        conn: AsyncConnection,
+        unit: str,
+        ids: set[str],
+    ) -> dict[str, list[str]]:
+        edges = await conn.execute(
+            sa.select(EDGE.c.src_id, EDGE.c.dst_id).where(
+                EDGE.c.unit == unit,
+                EDGE.c.state == "live",
+                EDGE.c.type.in_(("draws_on", "rests_on")),
+                EDGE.c.src_id.in_(ids),
+            )
+        )
+        result: dict[str, list[str]] = {}
+        for source, target in edges:
+            result.setdefault(source, []).append(target)
+        return result
+
+    async def _facts(self, table: str, row: sa.RowMapping) -> RowFacts:
+        origin, unit = row["origin_room"], row["unit"]
+        platform = row.get("source_platform")
+        room = await self._identity.room(origin, unit, platform=platform) if origin else None
+        author: IdentityAuthor | Literal["nora"] | None = None
+        if table in _SPEECH:
+            sender = row["sender"]
+            if row.get("source_is_nora") or self._identity.is_nora(platform, sender):
+                author = "nora"
+            elif sender and row["sender_identity"]:
+                identity = await self._identity.identity(row["sender_identity"])
+                if identity is not None:
+                    author = IdentityAuthor(identity)
+        is_dm = row.get("source_room_type") == "dm" or bool(room and room.is_dm)
+        origin_id = room.id if room and room.unit == unit else (None if is_dm else origin)
+        return RowFacts(
+            row["id"],
+            cast(Kind, row["kind"]),
+            row["basis"],
+            row["state"],
+            unit,
+            origin_id,
+            is_dm,
+            tuple(row["identities"]),
+            tuple(row["excluded_identities"]),
+            row["exposure"],
+            Lineage.from_json(row["lineage"], origin=origin),
+            form=row.get("form"),
+            trigger=row.get("trigger"),
+            delivery_mode=row.get("delivery_mode"),
+            pointer_kind=row.get("pointer_kind"),
+            source=table if table in ITEM_SOURCES else AGGREGATE_FAMILIES.get(table),
+            author=author,
+            source_ref=SourceReference(row["source_ref_kind"], row["source_ref_value"])
+            if row.get("source_ref_kind") is not None else None,
+            fetched_url=row.get("fetched_url"),
+            table=table, evidence_at=row["evidence_at"],
+            verdict_ending=row.get("ending") if table == "intention_verdict" else None,
+            aimed_at_nora=bool(row.get("aimed_at_nora")),
+            pointer_ref=row.get("pointer_ref"), part=row.get("part"),
+            asserted_at=row["asserted_at"], window_end=row.get("window_end"),
+            has_place_tag=bool(row.get("has_place_tag")),
+        )
+
+
+def _select(table: sa.Table, id_column: str) -> sa.Select:
+    visibility = (graph_visible(table) if id_column == "graph_id"
+                  else ~sa.func.nora_graph_revoked(table.c.unit, table.c.id))
+    if table.name in AGGREGATE_FAMILIES and "build_id" in table.c:
+        visibility &= ~aggregate_unavailable(table)
+    lineage: sa.ColumnElement = table.c.lineage
+    if table.name in AGGREGATE_FAMILIES and "build_lineage" in table.c:
+        lineage = sa.case(
+            (lineage == sa.cast(sa.literal("{}"), JSONB), table.c.build_lineage),
+            else_=lineage,
+        )
+    needed = [
+        table.c[id_column].label("id"), lineage.label("lineage"),
+        *(table.c[name] for name in _PLANES if name != "lineage"),
+    ]
+    needed.append(table.c[identities_column(table.name)].label("identities"))
+    needed.append(sa.func.coalesce(table.c.occurred_at, table.c.asserted_at).label(
+        "evidence_at",
+    ))
+    needed.extend(
+        table.c[name]
+        for name in ("form", "trigger", "delivery_mode", "pointer_kind", "pointer_ref",
+                     "part", "ending", "source_ref_kind", "source_ref_value",
+                     "window_end")
+        if name in table.c
+    )
+    if table.name == "fetched_pages":
+        needed.append(table.c.url.label("fetched_url"))
+    if table.name == "social_item":
+        needed.append(held_place(table).label("has_place_tag"))
+    if table.name == "graph_exchange":
+        needed.append(table.c.platform.label("source_platform"))
+    source: FromClause = table
+    if table.name in ITEM_SOURCES:
+        stimulus = GRAPH_STIMULUS.c
+        source = table.outerjoin(GRAPH_STIMULUS, sa.and_(
+            stimulus.unit == table.c.unit, stimulus.graph_id == table.c.graph_id,
+            stimulus.kind == "strong_cue", stimulus.occurrence == "",
+            stimulus.cues.contains(["addresses_nora"]),
+        ))
+        needed.append(stimulus.graph_id.is_not(None).label("aimed_at_nora"))
+    if table.name == "message_delete":
+        source = source.join(MESSAGES, MESSAGES.c.id == table.c.message_id)
+        needed.extend((
+            MESSAGES.c.platform.label("source_platform"),
+            MESSAGES.c.conversation_type.label("source_room_type"),
+        ))
+    if table.name not in _SPEECH:
+        stmt = sa.select(*needed).select_from(source)
+        return stmt.where(visibility)
+    parent = MESSAGES
+    sender = parent if table.name == "message_edit" else table
+    stmt = sa.select(
+        *needed,
+        sender.c.sender_id.label("sender"),
+        sender.c.person_id.label("sender_identity"),
+        parent.c.platform.label("source_platform"),
+        parent.c.conversation_type.label("source_room_type"),
+        (parent.c.is_nora if sender is parent else sa.literal(0)).label("source_is_nora"),
+    )
+    if table is parent:
+        return stmt.select_from(source).where(visibility)
+    return stmt.select_from(
+        source.outerjoin(
+            parent,
+            (parent.c.id == table.c.message_id) & (parent.c.unit == table.c.unit),
+        )
+    ).where(visibility, visible_message_parent())

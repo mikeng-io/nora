@@ -1,0 +1,221 @@
+"""Append-only act and outcome items in the Cognitive Graph."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import cast
+
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from nora.infra.sql.cognitive_graph_schema import (
+    GRAPH_STIMULUS_CLAIM,
+    NORA_ACT,
+    NORA_ACT_OUTCOME,
+    NORA_PASS_OUTPUT,
+)
+from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.item_registration import SqlItemRegistration, item_graph_id
+from nora.memory.adapters.admission_store import _stamp
+from nora.memory.app.acts import PassItem
+from nora.memory.domain.acts import (
+    Act,
+    ActAuthority,
+    ActIdentity,
+    ActKind,
+    Guarantee,
+    Outcome,
+    Verdict,
+)
+from nora.memory.domain.authored_output import without_reasoning
+
+ACT = NORA_ACT
+OUTCOME = NORA_ACT_OUTCOME
+_PROVENANCE = ("writer", "occasion", "pass", "trace", "model", "rev_code",
+               "rev_instruction", "rev_skill", "rev_config", "rev_identity", "rev_policy")
+
+
+class SqlActStore:
+    def __init__(self, engine: AsyncEngine, registration: SqlItemRegistration) -> None:
+        self._engine = engine
+        self._registration = registration
+
+    async def by_key(self, executor: str, key: str) -> Act | None:
+        return await self._find(executor, ACT.c.idempotency_key == key)
+
+    async def by_destination(self, executor: str, destination: str) -> Act | None:
+        return await self._find(executor, ACT.c.destination == destination)
+
+    async def _find(self, executor: str, predicate: sa.ColumnElement[bool]) -> Act | None:
+        act = ACT.c
+        async with self._engine.connect() as conn:
+            row = (await conn.execute(sa.select(
+                act.executor, act.trigger_id, act.ordinal, act.act_kind, act.destination,
+                act.unit, act.authority_identity, act.authority_intention, act.origin_room,
+                act.guarantee, act.idempotency_key, act.fulfils,
+            ).where(act.executor == executor, predicate),
+            )).mappings().one_or_none()
+        if row is None:
+            return None
+        return Act(
+            ActIdentity(row["executor"], row["trigger_id"], row["ordinal"]),
+            cast(ActKind, row["act_kind"]), row["destination"],
+            ActAuthority(row["unit"], row["authority_identity"], row["authority_intention"],
+                         row["origin_room"]),
+            cast(Guarantee, row["guarantee"]), row["idempotency_key"], row["fulfils"],
+        )
+
+    async def reserve(self, act: Act) -> bool:
+        identity, authority = act.identity, act.authority
+        stmt = insert(ACT).values(
+            id=identity.id, executor=identity.executor, trigger_id=identity.trigger_id,
+            ordinal=identity.ordinal, act_kind=act.kind, destination=act.destination,
+            authority_identity=authority.identity, authority_intention=authority.intention,
+            guarantee=act.guarantee, idempotency_key=act.key, fulfils=act.fulfils,
+        ).on_conflict_do_nothing(index_elements=[ACT.c.id])
+        async with self._engine.begin() as conn, conn.begin_nested() as attempt:
+            if not await _current_claim(conn, authority):
+                return False
+            at = self._registration.semantic_now()
+            planes = await self._registration.planes(
+                conn, ACT, unit=authority.unit, occurred_at=at or datetime.now(UTC), asserted_at=at,
+                identities=(authority.identity,), room=authority.room, key=(identity.id,),
+            )
+            if authority.pass_context is None:
+                planes["writer"] = identity.executor
+            else:
+                planes.update(_stamp(authority.pass_context))
+            inserted = (await conn.execute(stmt.values(**planes).returning(ACT.c.id))).scalar()
+            if inserted is None:
+                await attempt.rollback()
+        return inserted is not None
+
+    def _owned(self, act: Act) -> sa.ColumnElement[bool]:
+        return sa.and_(
+            ACT.c.id == act.identity.id, ACT.c.unit == act.authority.unit,
+            ACT.c.guarantee == act.guarantee, ACT.c.idempotency_key == act.key,
+        )
+
+    async def latest(self, act: Act) -> Outcome | None:
+        async with self._engine.connect() as conn:
+            row = (await conn.execute(
+                sa.select(OUTCOME.c.verdict, OUTCOME.c.result)
+                .select_from(ACT.outerjoin(OUTCOME, ACT.c.id == OUTCOME.c.act_id))
+                .where(self._owned(act)).order_by(OUTCOME.c.id.desc()).limit(1),
+            )).first()
+        if row is None:
+            return None
+        return Outcome(cast(Verdict, row.verdict or "uncertain"), row.result)
+
+    async def observe(self, act: Act, outcome: Outcome) -> None:
+        async with self._engine.begin() as conn:
+            parent = (await conn.execute(
+                sa.select(ACT).where(self._owned(act)).with_for_update(),
+            )).mappings().one()
+            latest = (await conn.execute(
+                sa.select(OUTCOME.c.verdict).where(OUTCOME.c.act_id == parent["id"])
+                .order_by(OUTCOME.c.id.desc()).limit(1),
+            )).scalar()
+            if latest is not None and (latest != "uncertain" or outcome.verdict == latest):
+                return
+            at = self._registration.semantic_now()
+            planes = await self._registration.planes(
+                conn, OUTCOME, unit=parent["unit"], occurred_at=at or datetime.now(UTC),
+                asserted_at=at,
+                identities=parent["identities"], room=parent["origin_room"],
+                failed=outcome.verdict == "failed",
+            )
+            planes.update({column: parent[column] for column in _PROVENANCE})
+            await conn.execute(sa.insert(OUTCOME).values(
+                **planes, act_id=parent["id"], verdict=outcome.verdict,
+                result=without_reasoning(outcome.result),
+            ))
+
+    async def append_pass(
+        self, authority: ActAuthority, kind: str, content: list[str] | None,
+        *, ordinal: int | None = None, silence_reason: str | None = None,
+        recheck_reason: str | None = None,
+    ) -> None:
+        context = authority.pass_context
+        if context is None:
+            raise ValueError("pass output requires pass provenance")
+        table = NORA_PASS_OUTPUT
+        key = (context.unit, context.pass_id, kind)
+        row_id = item_graph_id(table.name, key if ordinal is None else (*key, ordinal),
+                               context.unit)
+        async with self._engine.begin() as conn:
+            if kind == "silence" and not await _current_claim(conn, authority):
+                return
+            at = self._registration.semantic_now()
+            planes = await self._registration.planes(
+                conn, table, unit=context.unit, occurred_at=at or datetime.now(UTC), asserted_at=at,
+                identities=(authority.identity,), room=context.room, key=(row_id,),
+            )
+            planes.update(_stamp(context))
+            await conn.execute(
+                insert(table).values(
+                    **planes, id=row_id, output_kind=kind, content=content,
+                    authority_intention=authority.intention, silence_reason=silence_reason,
+                    recheck_reason=recheck_reason,
+                )
+                .on_conflict_do_nothing(index_elements=[table.c.id]),
+            )
+
+    async def read_pass(self, unit: str, pass_id: str) -> dict[str, list[str] | None]:
+        table = NORA_PASS_OUTPUT
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                sa.select(table.c.output_kind, table.c.content)
+                .where(table.c.unit == unit, table.c["pass"] == pass_id,
+                       table.c.output_kind.in_(("expression", "silence"))),
+            )
+            return {row.output_kind: row.content for row in rows}
+
+    async def read_pass_items(self, unit: str, pass_id: str) -> tuple[PassItem, ...]:
+        output = NORA_PASS_OUTPUT.c
+        act, outcome = ACT.c, OUTCOME.c
+        outputs = sa.select(
+            output.graph_id, output.output_kind.label("kind"), output.asserted_at,
+            sa.literal("nora").label("who"), sa.case(
+                (output.recheck_reason.is_not(None), sa.func.jsonb_build_object(
+                    "reason", output.silence_reason, "recheck_reason", output.recheck_reason,
+                )),
+                (output.silence_reason.is_not(None),
+                 sa.func.jsonb_build_object("reason", output.silence_reason)),
+                else_=output.content,
+            ).label("content"),
+        ).where(output.unit == unit, output["pass"] == pass_id, output.state == "live",
+                graph_visible(NORA_PASS_OUTPUT))
+        deliveries = (
+            act.unit == unit, act["pass"] == pass_id, act.act_kind == "delivery",
+            act.state == "live", graph_visible(ACT),
+        )
+        acts = sa.select(
+            act.graph_id, sa.literal("send"), act.asserted_at, sa.literal("nora"),
+            sa.func.jsonb_build_object("act", act.id, "executor", act.executor,
+                                       "destination", act.destination),
+        ).where(*deliveries)
+        outcomes = sa.select(
+            outcome.graph_id, sa.literal("send_outcome"), outcome.asserted_at, sa.literal("nora"),
+            sa.func.jsonb_build_object("act", act.id, "outcome", outcome.verdict,
+                                       "result", outcome.result),
+        ).select_from(OUTCOME.join(ACT, (outcome.act_id == act.id) & (outcome.unit == act.unit))
+                      ).where(*deliveries, outcome.state == "live", graph_visible(OUTCOME))
+        items = outputs.union_all(acts, outcomes).subquery()
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(sa.select(items).where(items.c.graph_id.is_not(None))
+                                      .order_by(items.c.asserted_at, items.c.graph_id))
+            return tuple(PassItem(*row) for row in rows)
+
+
+async def _current_claim(conn: AsyncConnection, authority: ActAuthority) -> bool:
+    context = authority.pass_context
+    if context is None or context.occasion != "proactive" or authority.intention is None:
+        return True
+    claim = GRAPH_STIMULUS_CLAIM.c
+    return await conn.scalar(sa.select(claim.pass_id).where(
+        claim.unit == context.unit, claim.pass_id == context.pass_id,
+        claim.graph_id == authority.intention,
+        claim.claimant == "proactive", claim.state == "claimed",
+    ).with_for_update()) is not None

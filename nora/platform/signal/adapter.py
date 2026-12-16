@@ -34,19 +34,9 @@ class SignalAdapter(DegradeLatch):
         on_consent: Callable[[dict], Awaitable[bool]] | None = None,
         dm_gate: Callable[[str], Awaitable[bool]] | None = None,
     ) -> None:
-        """`metrics` is required, not optional with a null default: identity
-        enrichment degrading uncounted is R-17's entire subject, and an optional
-        collaborator is how it stayed uncounted before.
-
-        `dm_recipients` is every direct address in `identity.toml`; the sender
-        refuses a direct message to anything else.
-
-        `on_consent` is the narrow link-consent seam (`account-linking.md`):
-        when wired, each raw event is offered to it BEFORE `parse_event`,
-        because the room parser drops private decision envelopes as non-room
-        DMs. It consumes the event (returns True) only when the envelope was
-        a private link decision — a refusal or an unavailable answer is still
-        consumed, so a consent attempt can never fall through into a room."""
+        """Require metrics to expose degraded enrichment. Offer consent events before parsing
+        because the room parser drops private decisions. Consume refusals and unavailable decisions
+        too so a consent attempt cannot fall through to a room."""
         self._base_url = base_url
         self._account = account
         self._metrics = metrics
@@ -57,18 +47,8 @@ class SignalAdapter(DegradeLatch):
         self._identity: PlatformIdentity | None = None
 
     async def resolve_identity(self) -> PlatformIdentity:
-        """Memoized after the first successful call: `resolve_identity` is meant to
-        be a stable, idempotent answer to "who am I" (see the port's own module
-        docstring), not a fresh daemon round-trip every time — `nora.obs.health`
-        calls this on every `/health` poll to fill in `sse.account` (Trap A), and a
-        network hit on every poll would defeat the point of asking a question whose
-        answer does not change while the process is alive.
-
-        Memoization is on SUCCESS-OR-DEGRADED alike, deliberately: a degraded
-        derivation is still a stable answer, and retrying it per call would put
-        a daemon round trip back on the `/health` path. The degradation is
-        counted once, at startup, which is when an operator can act on it.
-        """
+        """Cache the first answer, degraded or not: /health polls this, and a retry per call would
+        put a daemon round trip back on that path. Degradation is counted once, at startup."""
         if self._identity is None:
             identifiers = await derive_identifiers(
                 self._base_url, self._account, metrics=self._metrics,
@@ -83,14 +63,7 @@ class SignalAdapter(DegradeLatch):
     async def listen(
         self, *, on_message: Callable[[NormalizedMessage], Awaitable[None]]
     ) -> None:
-        """Satisfies the port's `listen(*, on_message)` — no `parse()` on the public
-        surface (see `nora.domain.ports`'s module docstring: forcing every adapter to
-        pretend its transport is dict-shaped is wrong for Discord/Telegram). Parsing
-        happens here, internally, via `nora.platform.signal.parser.parse_event`; a
-        `None` result — a DM, a sync message, a self-send, an empty body (R-12's
-        first pass) — is dropped before `on_message` is ever called. This
-        parse-and-drop step lives here, not in `nora.ingest.pipeline`.
-        """
+        """Parse Signal events inside the adapter before dispatching normalized messages."""
 
         await self._listener.listen(
             lambda event: self._handle_event(event, on_message))
@@ -130,10 +103,7 @@ class SignalAdapter(DegradeLatch):
         emoji: str,
         to_author: str,
         to_timestamp: int,
-        # Accepted and IGNORED: Signal addresses a message by (author,
-        # timestamp), which is what the two parameters above are. Discord needs
-        # its own snowflake, so the port carries both — see
-        # `nora.domain.ports.PlatformAdapter.react`.
+        # Signal addresses reactions by author and timestamp and needs no platform message ID.
         to_message_id: str = "",
         remove: bool = False,
     ) -> ReactionResult:

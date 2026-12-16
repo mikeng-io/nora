@@ -16,15 +16,14 @@ from typing import Any
 import pytest
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
-from nora.agent.dreamer import UNIT_SAFE_TOOLS
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.domain.models import PersonRef
 from nora.obs.metrics import Metrics
-from nora.testing import FakeMemoryStore, FakeSocialProvider
+from nora.testing import FakeSocialProvider
 from tests.fakes import SinkSender
 
-MILES = PersonRef(person_id="miles", name="Miles Novak", honcho_peer_id="miles")
+MILES = PersonRef(person_id="miles", name="Miles Novak")
 _OK = {"status": "ok", "text": "<social_post>the post</social_post>"}
 _X_ROWS = frozenset({("x", "post"), ("x", "profile"), ("x", "posts"), ("x", "search")})
 
@@ -56,7 +55,7 @@ def _specs(social) -> tuple:
     )
     return ToolRegistry(social=social).specs(
         store=_NoStore(), conversation_id="g1", conversation_type="group",
-        persons=_Persons(), honcho=FakeMemoryStore(), deliverer=SinkSender(),
+        persons=_Persons(), deliverer=SinkSender(),
         metrics=Metrics(), room=room,
     )
 
@@ -222,7 +221,6 @@ def test_the_native_tool_row(name):
     assert row.output_contract == "three_state"
     assert row.source_tier == "web"
     assert row.level == 3
-    assert name in UNIT_SAFE_TOOLS
 
 
 @pytest.mark.parametrize("name", ["x_read", "x_search"])
@@ -255,7 +253,6 @@ def test_x_read_s_schema_has_what_as_an_enum_and_nothing_required():
 def test_social_fetch_is_gone():
     assert "social_fetch" not in NATIVE_TOOLS
     assert "social_fetch" not in {s.name for s in _specs(None)}
-    assert "social_fetch" not in UNIT_SAFE_TOOLS
 
 
 # ---- `url` is `link` ----------

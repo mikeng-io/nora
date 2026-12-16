@@ -1,18 +1,6 @@
-"""Admission-owned Kratos identities — durable creation evidence and the
-correlated concrete read (`docs/design/people/identity.md`:
-`external_id` correlates, it never proves ownership).
-
-Ordinary `IdentityRegistry.ensure_identity` resolves a 409 by read-back on
-`external_id` alone — right for registration, wrong for the one-time
-import: an unrelated identity already holding an imported person's
-external id must refuse untouched, and a create that committed remotely
-before its local correlation must be recoverable by a NEW process reading
-the SAME durable evidence. The marker therefore rides the remote write
-itself in `metadata_admin` — admin-only, never a holder-editable
-descriptive trait — and binds the record to this exact import and its
-intended effect. It is command ownership only: account ownership stays in
-the binding store.
-"""
+"""An external_id collision proves correlation only. Stamp the remote create with admin-only import
+and effect metadata so a restart can prove command ownership even before local correlation.
+Refuse unrelated records untouched. Account ownership remains in the binding store."""
 
 from __future__ import annotations
 

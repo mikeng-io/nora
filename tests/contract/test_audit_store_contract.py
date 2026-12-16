@@ -19,6 +19,7 @@ from nora.infra.sql.audit import SqlRecordStore, reaction_states
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGE_REACTION
 from nora.testing.fakes import FakeRecordStore
+from tests.fixtures.receipt import received_when_sent
 
 
 def _msg(conv="g1", body="hello", ts=1, sender="+852111", platform="signal",
@@ -149,9 +150,7 @@ def _with_link(conv="g1", ts=1, file_id=_FILE_ID) -> NormalizedMessage:
     from nora.domain.external_files import file_refs_in
 
     body = f"see https://docs.google.com/document/d/{file_id}/edit"
-    return dataclasses.replace(
-        _msg(conv=conv, ts=ts, body=body), external_files=file_refs_in(body),
-    )
+    return dataclasses.replace(_msg(conv=conv, ts=ts, body=body), external_files=file_refs_in(body))
 
 
 async def test_file_links_are_stored_beside_the_row_and_read_back(store):
@@ -195,20 +194,20 @@ async def test_recent_with_a_negative_limit_is_empty(store):
     assert await store.recent(conversation_id="g1", limit=-1) == []
 
 
-async def test_depth_to_counts_the_recent_size_that_reaches_that_ts(store):
-    """Count rows from the requested timestamp to the newest row."""
-    for i in range(5):
-        await store.append(message=_msg(body=f"m{i}", ts=i))
-    assert await store.depth_to(conversation_id="g1", ts=2) == 3
-
-
-async def test_depth_to_is_none_for_a_ts_no_row_carries(store):
-    await store.append(message=_msg(ts=1))
-    assert await store.depth_to(conversation_id="g1", ts=999) is None
+async def test_quote_depth_uses_the_same_visible_rows_as_recent(store):
+    parent = await store.append(message=_msg(ts=1))
+    removed = await store.append(message=_msg(ts=2))
+    await store.append(message=_msg(ts=3))
+    assert await store.hide_message(message_id=removed, now_ms=4)
+    depth = await store.depth_to(conversation_id="g1", ts=1)
+    assert depth == 2
+    assert [row.ts for row in await store.recent(conversation_id="g1", limit=depth)] == [1, 3]
+    assert await store.hide_message(message_id=parent, now_ms=5)
+    for ts in (1, 999):
+        assert await store.depth_to(conversation_id="g1", ts=ts) is None
 
 
 async def test_depth_to_is_scoped_to_the_conversation(store):
-    """A timestamp in another room is outside this read."""
     await store.append(message=_msg(conv="g1", ts=1))
     await store.append(message=_msg(conv="g2", ts=5))
     assert await store.depth_to(conversation_id="g1", ts=5) is None
@@ -255,9 +254,7 @@ async def test_set_delivery_outcome_corrects_the_rows_timestamp(store):
     the post-send update, with no second write, so WAL's single writer is untouched and
     the record-first ordering is preserved."""
     row_id = await store.append(message=_msg(ts=1785950108283))
-    await store.set_delivery_outcome(
-        row_id=row_id, status=DeliveryStatus.SENT, ts=1785950108291,
-    )
+    await store.set_delivery_outcome(row_id=row_id, status=DeliveryStatus.SENT, ts=1785950108291)
     assert (await store.recent(conversation_id="g1", limit=1))[0].ts == 1785950108291
 
 
@@ -387,9 +384,8 @@ async def test_stats_reports_totals(store):
     await store.append(message=_msg(conv="g1", body="second"))
     await store.append(message=_msg(conv="g2"), is_nora=True)
     s = await store.stats()
-    assert s["messages"] == 3
-    assert s["conversations"] == 2
-    assert s["nora_messages"] == 1
+    assert s.pop("schema_revision")
+    assert s == {"messages": 3, "conversations": 2, "nora_messages": 1}
 
 
 async def test_recent_rows_are_transcript_rows_not_dicts(store):
@@ -506,9 +502,7 @@ async def test_recent_carries_the_resolved_person_id(store):
         person_id="miles",
     )
     await store.append(
-        message=NormalizedMessage(
-            "signal", "g1", "group", "+852999", None, 2, "who dis", {}),
-    )
+        message=NormalizedMessage("signal", "g1", "group", "+852999", None, 2, "who dis", {}))
     rows = await store.recent(conversation_id="g1", limit=10)
     assert [r.person_id for r in rows] == ["miles", None]
 
@@ -791,8 +785,6 @@ async def test_a_signal_lookup_prefers_the_same_sender_but_does_not_require_it(s
 
 
 async def test_quoted_ts_of_points_a_revision_at_its_message(store):
-    """Signal quotes the revision the replier saw; the transcript keeps the
-    message at its original ts. An exact message match always wins."""
     row = await store.append(message=_msg(body="v1", ts=1))
     await store.append_edit(message_id=row, message=_edit("v2", 7))
     await store.append(message=_msg(body="other", ts=9))
@@ -800,6 +792,8 @@ async def test_quoted_ts_of_points_a_revision_at_its_message(store):
     assert await store.quoted_ts_of(conversation_id="g1", ts=9) == 9
     assert await store.quoted_ts_of(conversation_id="g1", ts=12345) == 12345
     assert await store.quoted_ts_of(conversation_id="g2", ts=7) == 7
+    assert await store.hide_message(message_id=row, now_ms=10)
+    assert await store.quoted_ts_of(conversation_id="g1", ts=7) == 7
 
 
 # ---------------------------------------------------------------------------
@@ -1140,6 +1134,12 @@ async def test_filtered_room_transcript_record_store_contract(store):
     await store.append(message=_with_media(conv="g2", ts=350))
     for ts in range(310, 355):
         await store.append(message=_msg(body="newer text", ts=ts))
+    audio = MediaBlob(sha256="cd" * 32, media_type=" AUDIO/OGG; codecs=opus", size=4)
+    await store.append(message=dataclasses.replace(_msg(body="[audio cdcdcd]", ts=110),
+                                                   media_blobs=(audio,)))
+    if isinstance(store, SqlRecordStore):  # SQL stamps receipt at insert: align it with send
+        async with store._engine.begin() as conn:
+            await received_when_sent(conn)
     page = await store.recent(conversation_id="g1", as_of_ms=450, kind="image", limit=2)
     assert [row.ts for row in page] == [200, 300]
     older = await store.recent_before(
@@ -1147,9 +1147,6 @@ async def test_filtered_room_transcript_record_store_contract(store):
     )
     assert [row.ts for row in older] == [100]
     assert await store.recent(conversation_id="g1", kind="video", limit=2) == []
-    audio = MediaBlob(sha256="cd" * 32, media_type=" AUDIO/OGG; codecs=opus", size=4)
-    await store.append(message=dataclasses.replace(_msg(body="[audio cdcdcd]", ts=110),
-                                                   media_blobs=(audio,)))
 
     async def reads(kind, at):
         return await store.recent(conversation_id="g1", kind=kind, as_of_ms=at, limit=9)

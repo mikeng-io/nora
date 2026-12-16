@@ -16,7 +16,7 @@ def test_trace_attributes_carry_the_provenance_fields(tmp_path):
     write(d, "identity.md", name="soul", order=10, body="x")
     doctrine = DoctrineStore(d, canary="C", metrics=Metrics()).get()
     msg = NormalizedMessage("signal", "g1", "group", "+1", "Miles", 1, "hi", {})
-    attrs = trace_attributes(TagContext("t1", msg, None, (), (), 0.0), doctrine)
+    attrs = trace_attributes(TagContext("t1", msg, None, (), 0.0), doctrine)
     assert attrs["tag_id"] == "t1"
     assert attrs["conversation_id"] == "g1"
     assert attrs["doctrine_sha256"] == doctrine.sha256
@@ -31,7 +31,7 @@ def test_trace_attributes_never_carry_message_content(tmp_path):
     d.mkdir()
     write(d, "identity.md", name="soul", order=10, body="x")
     msg = NormalizedMessage("signal", "g1", "group", "+1", "Miles", 1, "a private thing", {})
-    attrs = trace_attributes(TagContext("t1", msg, None, (), (), 0.0),
+    attrs = trace_attributes(TagContext("t1", msg, None, (), 0.0),
                              DoctrineStore(d, canary="C", metrics=Metrics()).get())
     assert "a private thing" not in json.dumps(attrs)
 
@@ -67,16 +67,11 @@ def test_file_exporter_writes_to_a_path(tmp_path, registered_trace_providers):
 
 
 def test_otlp_http_setup_does_not_crash_on_an_unreachable_endpoint(registered_trace_providers):
-    """PROBE: tracing is never load-bearing. Building the OTLP/HTTP exporter is network-free
-    (it only configures a `requests.Session`); later, async export failures never
-    propagate either — they are retried and logged on BatchSpanProcessor's own background
-    thread, never raised here. `StrandsTelemetry.setup_otlp_exporter` has its own internal
-    `try/except Exception: logger.exception(...)`, so this holds even though
-    `setup_agent_tracing` itself does not wrap the call."""
     setup_agent_tracing(
         sampler=build_sampler(), service_name="nora", exporter="otlp_http",
         endpoint="http://127.0.0.1:1/v1/traces", headers_env="",
     )
+    assert len(registered_trace_providers) == 1
 
 
 def test_setup_agent_tracing_raises_on_an_unknown_exporter():

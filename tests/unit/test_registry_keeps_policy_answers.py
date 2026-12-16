@@ -46,7 +46,7 @@ DECLARED_ROOMS = (
 )
 LIVE_ROOMS = (
     _room("discord", f"{FIRST_GUILD}/{DISCOVERED}", "first", "Projects",
-          tools=frozenset({"demo"}), location=True, relevance_gate=True, discovered=True),
+          tools=frozenset({"demo"}), location=True, ambient=True, discovered=True),
     _room("discord", f"{SECOND_GUILD}/{DISCOVERED}", "third", "Sketches", discovered=True),
 )
 

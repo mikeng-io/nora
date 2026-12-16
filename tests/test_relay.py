@@ -28,8 +28,8 @@ from nora.persons import Persons
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import Conversation, Policy
 
-MILES = PersonRef(person_id="miles_novak", name="Miles", honcho_peer_id="miles_novak")
-ADA = PersonRef(person_id="ada", name="Ada", honcho_peer_id="ada")
+MILES = PersonRef(person_id="miles_novak", name="Miles")
+ADA = PersonRef(person_id="ada", name="Ada")
 
 SIGNAL_ROOM = "Z3JvdXA="
 DISCORD_ROOM = "111/222"
@@ -395,14 +395,10 @@ async def test_empty_text_sends_nothing():
     ids=["degraded", "disconnected", "health_raises", "health_hangs", "no_adapter"],
 )
 async def test_a_destination_that_is_not_up_is_never_tried(script, says, heals):
-    """She must not call `send_to` into a network `<presence>` says is down. The
-    guard is mechanical: the destination's transport is read through the SAME
-    reader and mapping the block renders from, and anything but `up` answers
-    `unavailable` in the block's own words without the fire path or the
-    destination's slot ever being touched.
+    """She must not `message_send` with `room` into a network `<presence>` says is down.
 
-    A health read that raises or hangs is «could not be checked», and that
-    refuses too: fail-closed, never read as `up`."""
+    The guard uses the block's reader and mapping, so the refusal names the same transport state;
+    anything but `up`, or a failed health read, is `unavailable`, unfired."""
     from nora.obs.metrics import Metrics
 
     metrics = Metrics()
@@ -511,7 +507,7 @@ _DASHES = ("—", "–")
 
 
 async def test_every_non_ok_relay_outcome_carries_a_note():
-    """`send_to`'s description names its statuses; what to tell the person
+    """`room_send`'s description names its statuses; what to tell the person
     here is each result's `note`. Every refusal and every unavailable path is
     driven, so one that loses its note goes red."""
     dupe = Conversation(
@@ -555,7 +551,7 @@ async def test_a_relay_that_went_tells_her_to_say_so_here():
     rides with the `ok` it is about."""
     out = await _send(_relay(_policy())[0])
     assert out["status"] == "ok" and out["room"] == "Friends"
-    assert "send_reply" in out["note"]
+    assert "message_send" in out["note"]
 
 
 @pytest.mark.parametrize("address", ["Friends", "  fRiEnDs  ", " SIGNAL "])

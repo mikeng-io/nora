@@ -1,8 +1,6 @@
-"""AST view of a tool's callable for the surface-policy checks: after the
-area split the closure lives in `nora/<area>/adapters/tools*.py` as
-a generated factory plus `__` steps; `_tool_view` rebuilds the single nested
-shape the checks were written against. Shared by
-`tests/test_tool_surface_policy.py` and `tests/unit/test_generate_image_description.py`.
+"""AST view of a tool's callable for the surface-policy checks: after the area split the closure
+lives in `nora/<area>/adapters/tools*.py` as a generated factory plus `__` steps, and `_tool_view`
+rebuilds the single nested shape the checks were written against. Shared by the tool-surface tests.
 """
 
 import ast
@@ -44,10 +42,13 @@ _TOOL_SOURCES: dict[Path, tuple[str, ast.Module]] = {
 def _spec_targets() -> dict[str, tuple[Path, str]]:
     """tool name -> (file, its callable's name), from every `build()`'s"""
     out: dict[str, tuple[Path, str]] = {}
+    factories: dict[str, tuple[Path, str]] = {}
     for path, (src, _) in _TOOL_SOURCES.items():
-        for m in re.finditer(r'_spec\("([^"]+)",\s*([a-z_]+)', src):
-            out[m.group(1)] = (path, m.group(2))
-    return out
+        for m in re.finditer(r'_spec\("([^"]+)",\s*([a-z_]+)(\s*\()?', src):
+            # `_spec(name, _make_x(deps))` names the factory, not the tool's callable.
+            target = factories if m.group(3) else out
+            target[m.group(1)] = (path, m.group(2))
+    return factories | out
 
 
 def _func_docs(fname: str) -> list[tuple[Path, str]]:
@@ -302,7 +303,16 @@ def _tool_view(name: str) -> tuple[ast.AST, dict[str, ast.AST], dict[str, ast.Di
         for c in ast.iter_child_nodes(f)
         if isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
+    if name == "graph_commit":
+        # The wake registration imports the submission implementation.
+        _, submission = _TOOL_SOURCES[def_path.with_name("intentions.py")]
+        file_defs.update(
+            (n.name, n) for n in ast.iter_child_nodes(submission)
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+        )
     fn = _desplit(inner, file_defs)
+    if name == "graph_commit":
+        fn = _submission_body(fn, file_defs)
 
     functions = {n: _desplit(d, file_defs) for n, d in {**file_defs, **inner_defs}.items()}
 
@@ -455,3 +465,63 @@ def _helper_closure_params(call: ast.Call, helper: ast.AST, fn: ast.AST) -> set[
         {kw.arg: kw.value for kw in call.keywords if isinstance(kw.value, ast.Name)}
     )
     return {p for p, v in args.items() if _named_def(fn, v.id) is not None}
+
+
+def _submission_body(fn, file_defs):
+    returns = [node for node in ast.iter_child_nodes(fn) if isinstance(node, ast.Return)]
+    if len(returns) == 1:
+        value = returns[0].value
+        if (isinstance(value, ast.Await) and isinstance(value.value, ast.Call)
+                and isinstance(value.value.func, ast.Name)
+                and value.value.func.id == "submit_operations"):
+            return file_defs["submit_operations"]
+    return fn
+
+
+def _sent_specs() -> dict[str, str]:
+    """Tool specifications as sent by Strands, including parameters."""
+    import json
+
+    from nora.agent.ports import adapt
+    from nora.agent.registry import ToolRegistry
+    from nora.agent.room import Room
+    from nora.obs.metrics import Metrics
+
+    class _Persons:
+        def resolve(self, platform: str, sender_id: str):
+            return None
+
+    class _Store:
+        async def recent(self, *, conversation_id: str, limit: int):
+            return []
+
+    room = Room(platform="discord", conversation_id="g1", roster_source=None,
+                persons=_Persons())
+    specs = ToolRegistry().specs(
+        store=_Store(), conversation_id="g1", conversation_type="group",
+        persons=_Persons(), deliverer=None,
+        metrics=Metrics(), room=room, dream_adaptor="policy",
+    )
+    return {
+        s.name: json.dumps(adapt(s).tool_spec, ensure_ascii=False) for s in specs
+    }
+
+
+def _wake_specs() -> dict:
+    from nora.agent.room import Room
+    from nora.memory import PassScope, ReadingRoom
+    from nora.memory.adapters.tools.wake import WAKE_VERB_NAMES, WakeToolSurface
+    from nora.obs.metrics import Metrics
+    from tests.infra.test_pass_anchors import NOW
+
+    surface = WakeToolSurface(
+        None, None, lambda platform, id_: Room(
+            platform=platform, conversation_id=id_, roster_source=None,
+        ), Metrics(), content_checks=False, offered=WAKE_VERB_NAMES, allowed_operations=(),
+    )
+    offered = {
+        tool.tool_name: tool.tool_spec
+        for tool in surface.bind(PassScope(ReadingRoom("signal", "fixture"), "unit"), NOW,
+                                 lambda: None)
+    }
+    return offered

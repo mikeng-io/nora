@@ -324,14 +324,9 @@ def _dream_agent(*, tools=None, guard=None):
 
 
 def test_the_dream_agent_carries_no_terminal_verb():
-    """The hard line: the Dreamer may look and may not act, and every terminal
-    verb IS an act verb (`send_reply`, `send_gif`). A terminal verb in front of
-    this model would give a loop with nobody waiting on it a way to speak to the
-    group unprompted.
-
-    The ceiling is asserted first and both halves are asserted non-empty: a
-    `read_only_tools()` that returned nothing, or a `terminal_tools()` that did,
-    would make the disjointness below trivially true and this test decorative."""
+    """The Dreamer may look and may not act, and every terminal verb (`message_send`) IS an act
+    verb, so one would let a loop nobody waits on speak unprompted. Both sets are asserted
+    non-empty."""
     registry = ToolRegistry()
     read_only, terminal = registry.read_only_tools(), registry.terminal_tools()
     assert read_only and terminal
@@ -554,7 +549,7 @@ def test_r29_survives_activation_only_the_operator_dir_loads(tmp_path):
 
 
 def test_the_model_spec_still_defaults_to_required():
-    """The tag path's turn MUST end in `send_reply`, and `tool_choice=
+    """The tag path's turn MUST end in `reply_send`, and `tool_choice=
     "required"` is what makes the model call it at all. This default is the
     thing that must not move; the Dreamer gets its own spec instead."""
     from nora.agent.factory import FIRST_CALL, ModelSpec
@@ -612,22 +607,15 @@ async def test_invoke_catches_max_tokens_and_carries_the_partial_text():
 
 
 async def test_invoke_carries_an_empty_partial_when_only_tool_use_blocks():
-    """A cut-off THAT STRANDS RECOVERED has nothing to salvage.
-
-    Before appending the partial, Strands replaces EVERY tool-use block with
-    a fixed English notice — `recover_message_on_max_tokens_reached` at
-    event_loop.py:601 — so a cut-off mid-send_reply leaves a message whose
-    ONLY text blocks are that canned sentence. That is SDK machinery, not
-    the model's words: `partial_text` must be empty and the turn stays
-    silent (R-5). The fake reproduces the POST-recovery shape the SDK
-    actually appends (recovered = text blocks, no toolUse)."""
+    """A cut-off Strands RECOVERED has nothing to salvage: it replaces EVERY tool-use block with
+    a fixed notice, so `partial_text` is empty and the turn stays silent."""
     from strands.types.exceptions import MaxTokensReachedException
 
     from nora.domain.errors import PartialReplyError
 
     class _FakeAgent:
         messages: ClassVar[list[dict[str, str]]] = [{"role": "assistant", "content": [
-            {"text": "The selected tool send_reply's tool use "
+            {"text": "The selected tool message_send's tool use "
                      "was incomplete due to maximum token limits "
                      "being reached."},
         ]}]

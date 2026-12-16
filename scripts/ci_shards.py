@@ -22,6 +22,12 @@ from scripts import ci_ledger, testmon_record
 if TYPE_CHECKING:
     import pytest
 
+NAMED_TEST_FILES = frozenset({
+    "tests/infra/test_graph_query_acceptance.py",
+    "tests/infra/test_graph_query_cutover.py",
+    "tests/infra/test_graph_query_wall_time.py",
+})
+
 SHARDS = 12
 DURATIONS = "test-durations.json"
 FAST_CLASS = "fast-class.json"
@@ -59,7 +65,7 @@ def test_files(repo: Path) -> list[str]:
         path.relative_to(repo).as_posix()
         for pattern in ("test_*.py", "*_test.py")
         for path in (repo / "tests").rglob(pattern)
-    })
+    } - NAMED_TEST_FILES)
 
 
 def publish_plan(repo: Path) -> None:
@@ -128,7 +134,8 @@ def run_shard(index: int) -> int:
     durations: Counter[str] = Counter()
     for report in reports:
         for case in ET.parse(report).iter("testcase"):  # noqa: S314 -- pytest-owned report
-            name = case.get("file")
+            node = ci_ledger.collected_node(case)
+            name = node.partition("::")[0] if node is not None else case.get("file")
             if name not in files:
                 raise ValueError(f"Shard {index} produced a report for an unassigned file: {name}")
             durations[name] += float(case.attrib["time"])
@@ -222,8 +229,7 @@ def _node_durations(shard: Path) -> dict[str, Decimal]:
     durations: dict[str, Decimal] = {}
     for report in reports:
         for case in ET.parse(report).iter("testcase"):  # noqa: S314 -- pytest-owned report
-            property_ = case.find("properties/property[@name='nora_node']")
-            node = property_.get("value") if property_ is not None else None
+            node = ci_ledger.collected_node(case)
             file, _, test = (node or case.get("file", "")).partition("::")
             if not file.startswith(("tests/unit/", "tests/domain/")):
                 continue

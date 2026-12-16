@@ -320,7 +320,7 @@ async def sql_answer(
 ) -> list[str]:
     query = Walk(
         unit=question["unit"],
-        persons=frozenset(question["persons"]),
+        identities=frozenset(question["persons"]),
         # Both arms exclude record edges, including the seed's depth-0 edges.
         layers=("rollup", "notebook"),
         depth=3,
@@ -377,10 +377,10 @@ async def age_comparison(
 ) -> dict[str, Any]:
     edges = await rows(
         engine,
-        "SELECT r.* FROM relation r WHERE status='current' "
-        "AND layer!='record' AND NOT EXISTS (SELECT 1 FROM entity e "
+        "SELECT r.* FROM legacy_relation r WHERE status='current' "
+        "AND layer!='record' AND NOT EXISTS (SELECT 1 FROM legacy_entity e "
         "WHERE e.kind=r.src_kind AND e.id=r.src_id AND e.unit<>r.unit) "
-        "AND NOT EXISTS (SELECT 1 FROM entity e WHERE e.kind=r.dst_kind "
+        "AND NOT EXISTS (SELECT 1 FROM legacy_entity e WHERE e.kind=r.dst_kind "
         "AND e.id=r.dst_id AND e.unit<>r.unit)",
     )
     questions = []
@@ -653,34 +653,21 @@ def evidence_exchanges(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return exchanges
 
 
-async def index_replay_sandbox(subject: Any, *, source_url: str) -> SandboxIndex:
-    """The replay sandbox's memory index, built before inspect or replay:
-    `sandbox_as_of` restores no `memory_*` table
-    (`nora.infra.sql.history.NOT_RESTORED`), and a `social` or `play`
-    stimulus's `records.load` reads a `memory_node` row that does not exist
-    until the index is projected. The same preparation a graph-surface eval
-    draw gets between seeding and the drive (`evals.backbone`,
-    `nora.subject.sandbox_index`): production's `rebuild` on the restored
-    rows, the source's vectors adopted where the input is identical, and the
-    coverage read back fail-closed — never an empty index, never a model
-    call to fill it."""
-    index = subject.cfg.memory.index
-    if index.read and index.embed:
-        await check_served_model(index.embedder_url, index.embedder_model)
-    graph = None
-    if subject.cfg.memory.graph.enabled:
-        from nora.app.graph_project import projection_context
+async def index_replay_sandbox(
+    subject: Any, *, source_url: str, revocation_authority_url: str | None = None,
+) -> SandboxIndex:
+    """Build the derived substrate a recorded-wake replay needs.
 
-        reload = subject.deps.config_reload
-        graph = projection_context(
-            reload.policy, reload.persons,
-            nora_name=subject.cfg.doctrine.display_name, produce=False)
+    `sandbox_as_of` restores no derived row (`NOT_RESTORED`), so `graph_search` is built as a
+    graph-surface eval draw builds it, vectors adopted not generated."""
+    index = subject.cfg.memory.index
+    if index.embed:
+        await check_served_model(index.embedder_url, index.embedder_model)
     return await index_sandbox(
         subject.database_url,
-        source_url=source_url,
+        source_url=source_url, revocation_authority_url=revocation_authority_url,
         model_id=subject.cfg.memory.index.embedder_model,
-        graph=graph,
-        require_vectors=index.read or subject.cfg.memory.graph.enabled,
+        require_vectors=index.embed,
     )
 
 
@@ -736,12 +723,8 @@ def evidence_file(directory: Path) -> Path:
 
 def main() -> int:
     """The graph-only replay scorer and its frozen-evidence entries are
-    retired: `python -m scripts.cognition_loop` is the evaluator. The
-    helpers below stay for the tests that still import them."""
-    raise SystemExit(
-        "the graph-only replay scorer is retired; "
-        "use `python -m scripts.cognition_loop`"
-    )
+    retired. The helpers below stay for the tests that still import them."""
+    raise SystemExit("the graph-only replay scorer is retired")
 
 
 

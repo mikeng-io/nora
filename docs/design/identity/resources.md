@@ -105,8 +105,7 @@ room carries none of its own and takes its tools from the primary unit.
 |---|---|---|
 | label and description | group room, space | the room's address within its unit, and what it is for |
 | conversation ids | group room | every platform id the room carries, of which one is primary |
-| ambient | group room, space | whether an ambient offer may run for unaddressed messages ([loop](../cognition/loop.md)); a space's rooms are mention-only unless the space names them ambient. A registered room is recorded either way |
-| relevance gate | group room, space | whether the optional relevance gate stands in front of the room's ambient offer ([loop](../cognition/loop.md)); it applies only where the room is ambient |
+| ambient | group room, space | whether ingest records unaddressed messages for reflection ([loop](../cognition/loop.md)). A space can grant all admitted rooms or name individual rooms. Discovered rooms without the grant are mention-only. |
 | tools | group room, space | the tool servers a room may use |
 | location disclosure | group room, space | whether the room may hear where its people are |
 | home room, proactive | group room | the room she acts from for the unit, and whether her own unprompted rows may fire there |

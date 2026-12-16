@@ -1,9 +1,7 @@
 """Behaviours of the presence Rollup fold that the schedule-agreement gate
 (`test_rollup_determinism.py`) cannot see, on SYNTHETIC data only.
 
-People are `p_alpha`; places are invented points around a neutral spot. Each
-test here is named in `scripts/mutations/cognition-step2a-rollup.json` with
-the one-line change that must turn it red.
+People are `p_alpha`; places are invented points around a neutral spot.
 """
 
 from __future__ import annotations

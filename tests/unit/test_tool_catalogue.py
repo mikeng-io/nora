@@ -12,8 +12,7 @@ from __future__ import annotations
 import tiktoken
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
-from nora.agent.catalog.groups import HOT_TOOLS, LOADER_TOOL
-from nora.agent.catalog.surface import on_memory_surface
+from nora.agent.catalog.groups import GRAPH_PASS_TOOLS, GRAPH_TOOLS, HOT_TOOLS, LOADER_TOOL
 from nora.agent.registry import ToolRegistry
 from nora.agent.surface import DREAMER_ONLY_TOOLS, ToolScope
 
@@ -49,16 +48,9 @@ BLOCK_CEILING = 2_730
 #: tag turn admits.
 TAG_PLATFORMS = ("signal", "discord", "whatsapp", "instagram")
 
-# The per-line ceiling. Lines carry the tokens that discriminate between
-# neighbours (`search_memory` «in this group's history» against
-# `search_memory_workspace` «across EVERY room»; `create_event` «a NEW
-# gathering» against `update_event` «ALREADY proposed»), so cutting them to a
-# tighter number would remove the reason the line exists.
-#
-# So this is set where it catches the failure it is FOR — a line that has
-# become a description — rather than where it forces cosmetic surgery on lines
-# doing real work. A description is 100+ tokens; nothing legitimate is near 40.
-# The block ceiling and the mean below are what bind ordinary drift.
+# The per-line ceiling. Lines carry the tokens that discriminate neighbours (`create_event` «a NEW
+# gathering» against `update_event` «ALREADY proposed»), so a tighter cap removes the line's reason.
+# Set where it catches a line that became a description (100+ tokens; nothing legitimate nears 40).
 LINE_CEILING = 40
 # A when-clause costs ~8-12 tokens and every line carries one.
 MEAN_CEILING = 33
@@ -69,14 +61,13 @@ def _lines() -> list[str]:
 
 
 def _tag_catalogue(platform: str, *, graph: bool = False) -> list[str]:
-    """The catalogue lines a TAG turn on `platform` is shown: every registered
-    tool its scope admits, never a Dreamer-only one, on ONE memory surface
-    (DEC-316: `graph` is `[memory.index] read`)."""
+    """Tag catalogue lines for this platform and graph state, graph-pass-only tools excluded."""
     scope = ToolScope(platform=platform, dreamer=False)
     return [
         line for line in _lines()
         if scope.admits(name := line.split(" — ")[0][2:])
-        and on_memory_surface(name, graph=graph)
+        and name not in GRAPH_PASS_TOOLS
+        and (graph or name not in GRAPH_TOOLS)
     ]
 
 
@@ -86,7 +77,7 @@ def test_every_registered_tool_has_a_catalogue_line():
     cannot be reached — DEC-28's failure, where a model was read as refusing to
     use a tool it had never been shown."""
     named = {line.split(" — ")[0][2:] for line in _lines()}
-    # `load_tools` is plumbing, not a capability: the block header says how to
+    # `tool_load` is plumbing, not a capability: the block header says how to
     # load, and a line for the loader would be a line spent on itself.
     expected = {
         name for name, spec in NATIVE_TOOLS.items()
@@ -143,27 +134,16 @@ def test_no_single_line_has_become_a_description():
 
 
 def test_confusable_pairs_are_discriminated_in_the_catalogue_itself():
-    """The whole risk of a one-line catalogue is selection between neighbours,
-    so the neighbours are pinned HERE rather than left to a model eval.
-
-    `where_is`/`where_been` is the pair most easily confused: unless `where_is`
-    says RIGHT NOW, both lines read as questions about the past. The other three
-    discriminate already; they are pinned so a docstring edit cannot quietly
-    remove the distinction.
-    """
+    """The whole risk of a one-line catalogue is selection between neighbours, so they are pinned
+    HERE, not in a model eval. `location_read`/`location_query` is the pair most easily confused
+    unless `location_read` says RIGHT NOW; the rest keep docstring edits from blurring it."""
     by_name = {line.split(" — ")[0][2:]: line for line in _lines()}
 
-    assert "RIGHT NOW" in by_name["where_is"]
-    assert "HAS BEEN" in by_name["where_been"]
+    assert "RIGHT NOW" in by_name["location_read"]
+    assert "HAS BEEN" in by_name["location_query"]
 
-    assert "named" in by_name["parking_status"]
-    assert "nearest" in by_name["find_parking"]
-
-    assert "this group's" in by_name["search_memory"]
-    assert "EVERY room" in by_name["search_memory_workspace"]
-
-    assert "NEW" in by_name["event_propose"]
-    assert "ALREADY" in by_name["event_revise"]
+    assert "named" in by_name["parking_read"]
+    assert "nearest" in by_name["parking_search"]
 
     assert "history" in by_name["version_list"]
     assert "upgrades" in by_name["version_list"]
@@ -181,40 +161,8 @@ def test_the_hot_set_is_marked_and_matches_the_one_declaration():
     assert marked == set(HOT_TOOLS)
 
 
-def test_send_reply_is_resident_whatever_its_usage_share():
-    """Structural, not measured. `send_reply` is the terminal verb — the turn
-    ends by `ReplyGuard` observing it (DEC-21/DEC-32) — so a turn that had to
-    fetch it before it could reply is a turn that can fail to end. Re-deriving
-    the hot set from fresh call counts must never drop it."""
-    assert "send_reply" in HOT_TOOLS
-
-
-def test_the_catalogue_and_the_gate_digest_render_the_same_way():
-    """Two renderings of one thing is the drift DEC-150 deleted the capability
-    block for. `capability_digest` (the Relevance Gate's read-only view) and
-    `tool_catalogue` (the model's full view) share `_digest_lines`, so a tool
-    in both must render identically apart from the resident marker."""
-    registry = ToolRegistry()
-    digest = {
-        line.split(" — ")[0][2:]: line.split(" — ", 1)[-1]
-        for line in registry.capability_digest().splitlines()
-    }
-    catalogue = {
-        line.split(" — ")[0][2:]: line.split(" — ", 1)[-1]
-        for line in registry.tool_catalogue().splitlines()
-    }
-    shared = set(digest) & set(catalogue)
-    assert shared, "the two renderings share no tools — one of them is empty"
-    assert {name: digest[name] for name in shared} == {
-        name: catalogue[name] for name in shared
-    }
-
-
-def test_the_catalogue_covers_more_than_the_gate_digest():
-    """They are scoped to different readers and must not collapse into one.
-    The gate asks «could an answer exist», so it sees read-only tools; the
-    model is about to choose, so it sees the act verbs too."""
-    registry = ToolRegistry()
-    assert len(registry.tool_catalogue().splitlines()) > len(
-        registry.capability_digest().splitlines()
-    )
+def test_reply_send_is_resident_whatever_its_usage_share():
+    """Structural, not measured: `message_send` is the terminal verb (`ReplyGuard` ends the turn
+    on observing it), so a turn that had to fetch it first can fail to end. Re-deriving the hot
+    set from call counts must never drop it."""
+    assert "message_send" in HOT_TOOLS

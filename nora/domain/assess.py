@@ -1,17 +1,5 @@
-"""The Assess adaptor's own vocabulary: the nightly, deterministic
-data-quality checks and the report Assess writes about them.
-
-**Assess reports only.** It is not in `nora.infra.sql.history.HISTORY_TABLES`
-or `APPEND_ONLY`'s write path for any tier: `assess_report` is the one store
-this adaptor writes (reports and metrics only).
-Nothing reads an `assess_report` row on a turn; it exists for the operator
-and for `nora_dq_failures_total{check}`.
-
-**Fail-closed, not fail-silent** (AGENTS.md's Measure spine, `CMS.md`): a
-check that cannot run because the tier it checks does not exist yet is
-`not_applicable`, never `ok` — a check that
-silently reports zero failures because it checked nothing would read exactly
-like a check that ran and found nothing wrong, and those are different facts.
+"""Nightly data quality checks write reports and metrics only. Turns never consume them. A
+missing tier is inapplicable because an unrun check cannot establish that data is clean.
 """
 
 from __future__ import annotations
@@ -26,10 +14,7 @@ __all__ = [
     "DqStatus",
 ]
 
-#: Every nightly data-quality check. Written out, not derived, because this IS
-#: the vocabulary — `nora.app.assess_dq` has exactly one function per entry,
-#: and `tests/unit/test_assess_dq.py::test_every_named_check_has_a_function`
-#: ties the two so a renamed or dropped check cannot drift silently.
+#: Each named nightly check must have exactly one corresponding function.
 DQ_CHECKS: tuple[str, ...] = (
     "cross_room_duplicate_events",
     "rollup_rebuild_divergence",
@@ -39,18 +24,8 @@ DQ_CHECKS: tuple[str, ...] = (
     "empty_lineage_rows",
 )
 
-#: `ok` — the check ran and found nothing. `fail` — the check ran and found
-#: at least one violation (`failing > 0`). `not_applicable` — the check could
-#: not run because what it checks does not exist yet on this deployment (a
-#: tier not shipped, a table not migrated): distinct from `ok` on purpose, so
-#: a dashboard reading `ok` never means "checked, nothing wrong" when it
-#: really means "nothing here to check yet". `error` — the check itself
-#: raised (a query error, a connection drop, a programming bug) rather than
-#: running to a verdict: distinct from both `ok` and `fail` on purpose, so
-#: "the check ran clean" is never conflated with "the check never finished",
-#: and distinct from `not_applicable` because an error is a live problem, not
-#: an honestly-skipped check (`AGENTS.md`'s Measure spine: an ERROR is never
-#: a PASS).
+#: Only completed checks can pass or fail. Missing prerequisites make a check inapplicable,
+#: while an exception means the check itself needs attention.
 DqStatus = Literal["ok", "fail", "not_applicable", "error"]
 
 

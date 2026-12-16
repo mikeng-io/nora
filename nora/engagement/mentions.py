@@ -1,52 +1,6 @@
-"""Rehydrate Signal's @-mention placeholders into names, per tag (DEC-34).
-
-**A Signal mention is not text.** The body carries U+FFFC where the name
-appears and the identity lives in a parallel `mentions` array.
-`nora.platform.signal.parser._mentioned_ids` reads that array only to decide
-whether Nora was tagged; a transcript rendered from the raw body would show
-every @-mention as a void. Stored rows look like:
-
-    id 28 | '￼ 邊個係阿豹妹？'
-    id 24 | '￼'                      <- a message that was ONLY a mention
-
-That includes mentions of HERSELF: 「@nora 你好」 arrives as 「￼ 你好」, so the
-one message shape unambiguously addressed to Nora would be the one she could
-not see was addressed to her.
-
-WHERE THIS RUNS. On `TagContext`, once, between `context.assemble` and the
-prefill — not inside `nora.agent.prefill`, and not at ingest.
-
-* Not at INGEST, because `messages.body` is an append-only audit of what
-  arrived (A9). Rewriting it there would store a rendering, and the rendering
-  depends on `identity.toml`, which changes when a human joins. `raw_json`
-  already carries the full envelope for every row ever audited, so doing it
-  here works retroactively on history nobody has to migrate.
-* Not in `prefill`, because resolution needs `Persons` and Nora's own id forms,
-  and `nora.agent` may not import `nora.platform` (they are independent
-  siblings in the layers contract). `nora.engagement` sits above both.
-
-WHY `Persons` AND NOT `Room`. `Room` is the scope for a LOOKUP: answering "who is in
-this group" from her whole address book would leak, so `RoomView` answers it
-from the platform's own membership list. A mention is not a lookup: the account
-was named INSIDE this conversation, by a member of it, in a message Nora received. Resolving it
-discloses nothing the room did not already assert, so intersecting with a
-roster would buy no scope and would cost a daemon round trip at the front of
-every model call — the one thing `Room`'s laziness is built to avoid.
-
-WHAT AN UNRESOLVED MENTION RENDERS. `@someone`, and a counter — never the
-number and never the ACI. `mentions[].name` is on the wire and is NOT used:
-on every real stored row it IS the phone number (see `MentionSpan`). The
-resolved name is put through `scan_identifiers` as well, so an `identity.toml`
-whose `name` field is itself an identifier cannot launder one into the prompt.
-
-ESCAPING (R-13/R-13b). The substitution happens UPSTREAM of the single
-`nora.domain.prompt.escape` call every prompt block already makes on the body,
-so the inserted name is escaped exactly once, by the same code that escapes the
-group-authored text around it. Escaping here as well would emit `&amp;amp;` in
-a prompt; escaping in neither place is the R-13 hole. Pinned by
-`tests/integration/test_mentions.py::
- test_a_mention_of_a_person_whose_name_carries_markup_is_escaped`.
-"""  # noqa: RUF002 - the two rows above are quoted verbatim from data/messages.db
+"""Resolve Signal placeholders after assembly to preserve the audit and before prompt escaping to
+escape names once. The conversation already names the accounts, so resolving them needs no roster
+lookup. Use @someone for unknown identities because the wire name can be a phone number."""
 
 from __future__ import annotations
 
@@ -70,14 +24,8 @@ UNKNOWN = "@someone"
 
 
 class MentionRenderer:
-    """Resolves one tag's @-mentions to names. Constructed fresh per tag.
-
-    Takes `self_ids` — `PlatformIdentity.aliases`, the same flattened set R-12
-    tests membership in — because Nora is deliberately absent from
-    `identity.toml` and so resolves to nobody through `Persons`. Without it her
-    own mention would render `@someone`, which is worse than the placeholder it
-    replaced: it would assert that somebody unknown was tagged.
-    """
+    """Use the adapter's own aliases to identify self mentions: Nora is absent from identity, so her
+    own mention would otherwise render as an unknown person."""
 
     def __init__(
         self, *, persons: Persons | None = None, display_name: str,
@@ -115,11 +63,7 @@ class MentionRenderer:
         )
 
     async def _row(self, row: TranscriptRow, platform: str) -> TranscriptRow:
-        """An EDITED row carries two texts from two envelopes:
-        its body is the latest edit's, whose
-        spans index into `edit.raw_json`, and `edit.was` is the first text,
-        whose spans index into the row's own `raw_json`. Each is looked up in
-        the envelope it came from — the rule `mention_spans` exists to keep."""
+        """Resolve edited and original bodies against their own envelopes because spans differ."""
         if row.edit is None:
             return dataclasses.replace(
                 row, body=await self._text(row.body, row.raw_json, row.id, platform),
@@ -155,13 +99,7 @@ class MentionRenderer:
         spans = mention_spans(event)
         if not spans:
             return body
-        # RIGHT TO LEFT. `start`/`length` index the body as it was BEFORE any
-        # substitution, and a handle is longer than the one character it
-        # replaces, so a left-to-right pass shifts every later span by the
-        # growth of every earlier one. Descending order makes every edit land
-        # strictly to the RIGHT of every span not yet applied, so no offset a
-        # later iteration reads has been touched. (Sorting rather than
-        # trusting the wire order: the array's order is not specified.)
+        # Replace right to left because expanding a placeholder shifts every later offset.
         out = body
         for span in sorted(spans, key=lambda s: s.start, reverse=True):
             end = span.start + span.length
@@ -187,9 +125,7 @@ class MentionRenderer:
             )
             if ref is None:
                 continue
-            # `scan_identifiers`, not `scan_reply`: this text is going into the
-            # PROMPT, not into the room, so a model name in somebody's name is
-            # not a disclosure — only an identifier is (DEC-30).
+            # Apply identifier screening to prompt names without imposing reply-only restrictions.
             if scan_identifiers(ref.name, content_checks=self._content_checks):
                 break
             return f"@{ref.name}"

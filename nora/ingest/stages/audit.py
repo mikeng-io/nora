@@ -27,22 +27,8 @@ async def run(
     decision: Any = None,
     unit: str | None = None,
 ) -> int | None:
-    """Return the recorded row's id, or None when the message was dropped and
-    ingest should stop. The id is what the stimulus stage names the Record
-    item by (`messages:<id>`).
-
-    `person` is already resolved (identity runs first) so it lands in this one
-    INSERT rather than a follow-up UPDATE — WAL allows a single writer and this
-    path drops the message on contention.
-
-    `tx_hook` is the durable caller's same-commit write; it is invoked as
-    `tx_hook(conn, row_id, context)` where `context` carries the canonical
-    handoff facts the caller cannot otherwise see inside the append's
-    transaction: the custody-enriched `message`, the resolved `person`, the
-    admission-time `absorbed` flag, the room's `unit` at admission (deferred
-    writers pin their scope to it — a moved unit binding can never route old
-    content into a new unit) and — when the caller asked for the gate
-    first (durable) — the `decision`."""
+    """Return the recorded ID for stimulus provenance. None stops ingest when the message was
+    dropped."""
     try:
         inner = (
             None if tx_hook is None else

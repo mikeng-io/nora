@@ -1,0 +1,201 @@
+"""Admit reflection passes on a clock without running their models in the poll loop."""
+
+import asyncio
+import logging
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from typing import Protocol, TypeVar
+
+from nora.app.wake_pass import wake_lane
+from nora.config import CognitionConfig
+from nora.memory import (
+    WakeClaim,
+    WakeFailed,
+    WakeGroup,
+    WakeOutcome,
+    WakePass,
+    WakePolicy,
+    WindowStep,
+)
+from nora.obs.logging import bind_tag_id, clear_tag_id
+from nora.obs.metrics import Metrics
+from nora.obs.tracing import TRACE_KIND, annotate, root_span
+
+log = logging.getLogger(__name__)
+
+
+def wake_policy(config: CognitionConfig) -> WakePolicy:
+    return WakePolicy(
+        config.quiet_seconds, config.cue_quiet_seconds, config.batch_max,
+        config.max_age_seconds, config.cooldown_seconds,
+        config.max_concurrent_sessions, config.backoff_max_seconds,
+        config.batch_min, config.sweep_seconds,
+    )
+
+
+class WakeClaimStore(Protocol):
+    async def groups(self, now: datetime) -> tuple[tuple[WakeGroup, ...], int]: ...
+    async def recover(
+        self, now: datetime, bound: timedelta, running: frozenset[str] = frozenset(),
+        unit: str | None = None,
+    ) -> None: ...
+    async def claim(
+        self, group: WakeGroup, now: datetime, policy: WakePolicy,
+    ) -> WakeClaim | None: ...
+    async def settle(self, claim: WakeClaim, outcome: WakeOutcome, now: datetime) -> int: ...
+    async def advance_to_admission(
+        self, unit: str, target: str, clock: Callable[[], datetime], policy: WakePolicy,
+        advance: Callable[[datetime, str], None],
+    ) -> bool: ...
+    async def next_window_step(
+        self, unit: str, now: datetime, until: datetime, policy: WakePolicy, *,
+        ignore_parked: frozenset[tuple[str, str, str]] = frozenset(),
+        claim_until: datetime | None = None,
+    ) -> WindowStep: ...
+
+
+class DebriefRetry(Protocol):
+    async def poll(self, unit: str | None = None) -> None: ...
+
+
+class ScheduledReview(Protocol):
+    def poll(self, now: datetime, only: str | None = None) -> None: ...
+    def cancel(self) -> None: ...
+    async def drain(self) -> None: ...
+
+
+_S = TypeVar("_S", bound=WakeClaimStore)
+
+
+class WakePoller:
+    def __init__(
+        self, store: WakeClaimStore, runner: WakePass, debrief: DebriefRetry,
+        metrics: Metrics, clock: Callable[[], datetime], *, config: CognitionConfig,
+        review: ScheduledReview | None = None,
+    ) -> None:
+        self._store = store
+        self._runner = runner
+        self._debrief = debrief
+        self._metrics = metrics
+        self._clock = clock
+        self._review = review
+        self._tick_seconds = config.tick_seconds
+        self._timeout = config.session_timeout_seconds
+        self._admission = wake_policy(config)
+        self._running: dict[str, asyncio.Task[None]] = {}
+        self._passes: dict[str, str] = {}
+
+    async def run(self) -> None:
+        try:
+            while True:
+                try:
+                    await self.poll()
+                except Exception:
+                    log.exception("Wake poll failed")
+                await asyncio.sleep(self._tick_seconds)
+        finally:
+            if self._review is not None:
+                self._review.cancel()
+            for task in self._running.values():
+                task.cancel()
+            await self.drain()
+
+    async def drain(self) -> None:
+        await asyncio.gather(*self._running.values(), return_exceptions=True)
+        if self._review is not None:
+            await self._review.drain()
+
+    async def recover(self) -> None:
+        await self._recover_at(self._clock())
+
+    async def advance_to_admission(
+        self, unit: str, target: str, clock: Callable[[], datetime],
+        advance: Callable[[datetime, str], None],
+    ) -> bool:
+        return await self._store.advance_to_admission(unit, target, clock, self._admission, advance)
+
+    async def next_window_step(
+        self, unit: str, now: datetime, until: datetime, *,
+        ignore_parked: frozenset[tuple[str, str, str]] = frozenset(),
+        claim_until: datetime | None = None,
+    ) -> WindowStep:
+        return await self._store.next_window_step(
+            unit, now, until, self._admission,
+            ignore_parked=ignore_parked, claim_until=claim_until,
+        )
+
+    async def next_review_step(
+        self, unit: str, now: datetime, until: datetime,
+    ) -> tuple[datetime, str] | None:
+        if self._review is None:
+            return None
+        fn = getattr(self._review, "next_admission", None)
+        if fn is None:
+            return None
+        step: tuple[datetime, str] | None = await fn(unit, now, until)
+        return step
+
+    def wrap_store(self, wrap: Callable[[WakeClaimStore], _S]) -> _S:
+        """Let a non-production driver decorate how claims settle; production never calls it."""
+        wrapped = wrap(self._store)
+        self._store = wrapped
+        return wrapped
+
+    async def _recover_at(self, now: datetime, unit: str | None = None) -> None:
+        # A pass this process is still running is never stale: a moved semantic clock would
+        # otherwise release it mid-run and let a second pass claim the same stimuli. A poll
+        # scoped to one unit recovers only that unit's claims.
+        await self._store.recover(
+            now, timedelta(seconds=self._timeout), frozenset(self._passes.values()), unit)
+
+    async def poll(self, unit: str | None = None) -> None:
+        """Claim and start due wakes; `unit` limits it to one unit's groups and reviews."""
+        now = self._clock()
+        if self._review is not None:
+            self._review.poll(now, unit)
+        await self._recover_at(now, unit)
+        groups, unplaced = await self._store.groups(now)
+        groups = tuple(g for g in groups if unit is None or g.unit == unit)
+        if unplaced:
+            self._metrics.inc("nora_errors_total", value=unplaced, stage="wake_unplaced_room")
+        for group in groups:
+            lane = wake_lane(group.unit)
+            if (lane in self._running
+                    or len(self._running) >= self._admission.max_concurrent_sessions):
+                continue
+            claim = await self._store.claim(group, now, self._admission)
+            if claim is not None:
+                self._passes[lane] = claim.pass_id
+                self._running[lane] = asyncio.create_task(self._pass(claim))
+        await self._debrief.poll(unit)
+
+    async def _pass(self, claim: WakeClaim) -> None:
+        pass_id = claim.pass_id
+        bind_tag_id(pass_id)
+        try:
+            with root_span(
+                "wake", links=(), parent=None, **{TRACE_KIND: "generation", "nora.tag_id": pass_id},
+            ):
+                await self._run_and_settle(claim)
+        except Exception:
+            log.exception("Wake settlement failed")
+        finally:
+            clear_tag_id()
+            self._running.pop(wake_lane(claim.group.unit))
+            self._passes.pop(wake_lane(claim.group.unit), None)
+
+    async def _run_and_settle(self, claim: WakeClaim) -> None:
+        outcome: WakeOutcome = WakeFailed("cancelled")
+        try:
+            async with asyncio.timeout(self._timeout):
+                outcome = await self._runner.run(claim)
+        except TimeoutError:
+            outcome = WakeFailed("timeout")
+        except Exception:
+            log.exception("Wake pass failed")
+            outcome = WakeFailed("error")
+        finally:
+            annotate(**{"nora.outcome": outcome.cause if outcome.state == "failed" else "closed"})
+            parked = await self._store.settle(claim, outcome, self._clock())
+            if parked:
+                self._metrics.inc("nora_wake_stimulus_parked_total", value=parked)

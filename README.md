@@ -88,11 +88,11 @@ flowchart TD
 |---|---|
 | **Interfaces** | Adapters for Signal, Discord, WhatsApp, Instagram and voice turn each platform's events into one normalized shape. |
 | **Ingestion** | Records permitted events, resolves who is speaking, handles media and raises stimuli. Nothing speaks from here. |
-| **Persistent state** | PostgreSQL holds the record and what is derived from it, media has its own custody store, and a memory service supplies interpreted memory while the unified-memory migration completes. State is scoped to people, rooms and social units. |
+| **Persistent state** | PostgreSQL holds the record and the [Cognitive Graph](docs/design/cognition/README.md) derived from it, and media has its own custody store. State is scoped to people, rooms and social units. |
 | **Speaking turns** | A fresh agent per turn, built on the Strands Agents SDK from doctrine, transcript and scoped state. It reads and acts through tools, and speaks only through explicit, governed delivery. |
 | **Cognition** | Background work that reads recorded stimuli, maintains notes, events and reminders, and can schedule its own next look. Slower passes revise her accounts of people and rooms and the lessons she has learned from how her actions landed. |
 | **Policy and doctrine** | Room admission, grants and disclosure are deployment policy. Whether she may speak unasked in a room is its own grant, apart from what she may see. |
-| **Workspace** | A persistent, room-scoped computer workspace and a bounded browser runner let her investigate and carry work from one turn to the next. |
+| **Workspace** | A persistent computer workspace and a bounded browser runner let her investigate and carry work from one turn to the next. A group's workspace is shared across its social unit; a private chat has its own. |
 | **Operations** | Docker Compose deployment, releases published to a `deployments` branch that Komodo applies, and health, metrics and tracing. |
 
 Four ideas run through all of it:
@@ -145,8 +145,8 @@ platform accounts and persistent storage.
 
 Follow the [deployment guide](deploy/README.md) for the Compose setup. You need
 Docker with Docker Compose on a Linux host, PostgreSQL supplied by Compose,
-at least one provisioned messaging platform account, an OpenAI-compatible model
-endpoint and a memory backend. Configure the example files for your own services
+at least one provisioned messaging platform account and an OpenAI-compatible model
+endpoint. Configure the example files for your own services
 and explicitly allow the intended rooms before starting Nora.
 
 ## Development
@@ -160,16 +160,10 @@ make lint typecheck imports
 uv run pytest -q tests/test_docs.py tests/test_architecture_doc.py
 ```
 
-`make test` is incremental; `make test-fast` and `make test-affected` are aliases.
-They compare staged, unstaged and untracked changes against HEAD, or the last
-commit (HEAD~1) when clean. Only exact generated untracked LFS post-hooks are
-ignored. `BASE=<ref>` overrides auto selection. Unmapped/shared-helper changes
-and selector errors run the full suite; the command reports its base and scope.
-`make test-all` explicitly runs the full serial suite. For a named file/function,
-use `uv run python -m scripts.pytest_gate <file-or-node>`.
-
-`make gate` runs static checks and the tests affected by the branch against
-`origin/master`; unknown changes run the full suite. Database and object-store
+`make test` runs the tests affected by your change, `make gate` the branch's
+gate against `origin/master`, and `uv run python -m scripts.pytest_gate
+<file-or-node>` one file or test. The [test guide](tests/README.md) owns how
+changes are selected, when a gate is reused, and when the full suite runs. Database and object-store
 tests need Docker. Live model evaluations are separate and need operator-owned
 services and credentials; ordinary contributors do not need production access.
 See [Contributing](CONTRIBUTING.md) for the full workflow, branch and pull
@@ -183,19 +177,21 @@ credential and doctrine guards remain enabled. Set it to `true` and restart
 to restore those retained filters. Admission, unit scope and location consent
 remain required. See [the decision](docs/adr/0030-content-filters-are-disabled-by-default-and-reversible.md).
 
-The tracked examples describe three separate inputs:
+The tracked examples describe four separate inputs:
 
 | Example | Purpose |
 |---|---|
 | [config.example.toml](config.example.toml) | Services, models and optional capabilities |
 | [identity.example.toml](identity.example.toml) | Platform accounts mapped to people |
 | [policy.example.toml](policy.example.toml) | Allowed rooms, social units and grants |
+| [secret.example.toml](secret.example.toml) | Credential values, private to the host |
 
 Real `config.toml`, `identity.toml`, `policy.toml`, `secret.toml` and `.env` stay outside version
-control. Secrets such as `OMNIROUTE_API_KEY` are environment values, never
-values to paste into documentation. Example files are starting points, not a
-ready-to-run production deployment: platform accounts, memory and model
-services must be provisioned and policy must explicitly allow the intended rooms.
+control. Credential values such as `OMNIROUTE_API_KEY` live in `secret.toml`
+or a process environment variable, never in documentation; the
+[configuration guide](docs/operations/configuration.md) owns their precedence.
+Example files are starting points, not a ready-to-run production deployment:
+platform accounts and model services must be provisioned and policy must explicitly allow the intended rooms.
 
 Nora's character is in `nora/doctrine/`, including `rooms/voice.md`. A deployment
 that bind-mounts `nora/doctrine` can hot-reload it with `doctrine.reload = "mtime"`:
@@ -211,8 +207,10 @@ networks; `build.network: host` is a build-time DNS workaround, not its runtime
 network mode. Configure administration and network access for your own environment.
 
 Releases are cut from Conventional Commit subjects, and a release is separate from
-a deployment. Publishing a release builds the images and commits the selected bundle to
-the `deployments` branch; where a [Komodo](deploy/komodo/README.md) Stack is
+a deployment. Where image publication is enabled (`RELEASE_IMAGES_ENABLED`, see
+[GitHub maintenance](docs/operations/github.md#deployment-documentation)), publishing
+a release builds the images and commits the selected bundle to the `deployments`
+branch; where a [Komodo](deploy/komodo/README.md) Stack is
 installed, it polls that branch and deploys the bundle, then writes a receipt. The
 image records the source revision and its generated version manifest. The
 [deployment guide](deploy/README.md) describes the procedure, and the

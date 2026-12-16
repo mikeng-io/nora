@@ -25,9 +25,9 @@ people look at, look for pictures without being asked. Read a picture with `medi
 name its page in `Sources` and in the caption, skip logos, icons, avatars and adverts, and never guess a code.
 A picture more than 90 days old in the room is out of reach: leave it out.
 
-A person's home or position never goes in a document, and neither does a coordinate or address from `where_is`,
-`where_been` or `reverse_geocode`. If places cannot be looked up, name each place in Markdown text with its
-`maps_url` from `place_info`.
+A person's home or position never goes in a document, and neither does a coordinate or address from `location_read`,
+`location_query` or `place_read`. If places cannot be looked up, name each place in Markdown text with its
+`maps_url` from `place_read`.
 
 Components:
 

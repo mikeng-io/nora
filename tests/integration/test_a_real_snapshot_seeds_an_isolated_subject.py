@@ -1,25 +1,7 @@
-"""`sandbox_from_snapshot()` — a real room's moment, read out of a SOURCE and
-written into a sandbox database of the case's own, end to end against
-Postgres.
+"""Read a room's state as of an instant into a separate Postgres sandbox, in three claims.
 
-**Everything here is seeded through the stores production writes with** —
-`know()` for the moment itself, then `SqlRecordStore`, `SqlStandingStore`,
-`SqlCultureStore`, `SqlNoteStore` for the LATER state every tier carries — and
-read back through them too: a copy checked against rows a test wrote its own
-way measures the test's idea of the schema.
-
-**Three claims, and none is provable from the others:**
-
-1. the sandbox holds a FAITHFUL copy AT THE MOMENT'S OWN CLOCK — every row at
-   its real `ts`, the standing with the `updated_at` it had, the culture
-   account and the notebook that were current then, and nothing from after;
-2. the SOURCE is untouched by the seeding. The source is the deployment's
-   clone and is opened read-only, but "opened read-only" is a claim about an
-   engine and this asserts the rows;
-3. the sandbox database is a real, migrated, DROPPED-afterwards database
-   beside the source — isolation by database is only isolation if the
-   database exists and goes away.
-"""
+A FAITHFUL copy AT THE MOMENT'S OWN CLOCK (nothing later); the SOURCE untouched (asserted on
+rows, "read-only" being only an engine claim); a real, migrated, DROPPED-afterwards database."""
 
 from __future__ import annotations
 
@@ -34,13 +16,13 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.models import NormalizedMessage
-from nora.domain.reminders import DuplicateProactiveNoteError, Reminder, ReminderState
+from nora.domain.reminders import Reminder, ReminderState
 from nora.domain.standing import Standing
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.culture import SqlCultureStore
 from nora.infra.sql.notes import SqlNoteStore
 from nora.infra.sql.reminders import SqlReminderStore
+from nora.infra.sql.room_roster import ROOM_ROSTER
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.standing import SqlStandingStore
 from nora.subject import (
@@ -55,7 +37,6 @@ from nora.subject import (
     sandbox_database,
     sandbox_from_snapshot,
 )
-from nora.subject.proactive import owe
 from tests.sandbox_fixtures import ROOM, Source, offline_subject, seed_source
 
 BEFORE_MS = 1_752_000_000_000
@@ -119,11 +100,10 @@ async def source(
                 # SAME display name, NO person: the only shape that tells
                 # `person=""` (default) from `person=None` (unknown) apart.
                 Message(body="i can't make it", person=None, at_ms=BEFORE_MS - 4 * MINUTE),
-                Message(body="want me to move it?", is_nora=True, at_ms=BEFORE_MS - MINUTE),
+                Message(body="want me to move it?", is_nora=True, at_ms=BEFORE_MS),
             ),
             standing="they are deciding whether friday still works",
             standing_age_hours=3.0,
-            culture="they confirm plans late and nobody minds",
             notes=(NoteSeed(
                 title="Friday dinner", description="whether friday holds",
                 body="nobody has confirmed friday", uncertainty="open",
@@ -139,11 +119,6 @@ async def source(
         body="friday is off; saturday is the plan", fold_count=4,
         updated_at=BEFORE_MS + 2 * HOUR,
     ))
-    culture_key = ROOM[1]
-    await SqlCultureStore(engine).append(
-        key=culture_key, body="they confirm plans late, and now they say so",
-        written_at=BEFORE_MS + 3 * HOUR, established_by="run-8",
-    )
     notes = SqlNoteStore(engine)
     unit = "nora"
     [note] = await notes.standing(unit=unit)
@@ -213,7 +188,12 @@ async def sandbox(source: Source, pg_template: str, tmp_path: Any) -> AsyncItera
 
 
 async def _seed(subject: Subject, source: Source) -> Any:
-    return await sandbox_from_snapshot(subject, source_url=source.url, before_ms=BEFORE_MS)
+    return await sandbox_from_snapshot(
+        subject,
+        revocation_authority_url=source.url,
+        source_url=source.url,
+        before_ms=BEFORE_MS,
+    )
 
 
 async def _rows(subject: Subject) -> list[Any]:
@@ -236,7 +216,7 @@ async def test_rows_keep_their_real_timestamps_and_the_clock_is_the_moment(sandb
     `before_ms`, so the age the model sees is the age the row had then."""
     await _seed(sandbox, source)
     assert [r.ts for r in await _rows(sandbox)] == [
-        BEFORE_MS - 10 * MINUTE, BEFORE_MS - 4 * MINUTE, BEFORE_MS - MINUTE,
+        BEFORE_MS - 10 * MINUTE, BEFORE_MS - 4 * MINUTE, BEFORE_MS,
     ]
     assert int(sandbox.deps.clock().timestamp() * 1000) == BEFORE_MS
 
@@ -283,12 +263,12 @@ async def test_the_judges_source_names_every_speaker_and_marks_hers(sandbox, sou
     one, because the judge is a third-party call."""
     seeded = await _seed(sandbox, source)
     assert seeded.transcript == (
-        '<m n="1" age="10m ago" from="Miles" author_id="miles_novak" '
-        'at="2025-07-08T18:30:00+00:00">are we still on for friday</m>',
-        '<m n="2" age="4m ago" from="Miles" author_id="unknown" '
-        'at="2025-07-08T18:36:00+00:00">i can\'t make it</m>',
-        '<m n="3" age="just now" from="Nora" author_id="nora" '
-        'at="2025-07-08T18:39:00+00:00" delivery="not delivered">want me to move it?</m>',
+        '<m n="1" at="2025-07-08 Tue 18:30" from="Miles" '
+        'author_id="miles_novak">are we still on for friday</m>',
+        '<m n="2" at="2025-07-08 Tue 18:36" from="Miles" '
+        'author_id="unknown">i can\'t make it</m>',
+        '<m n="3" at="2025-07-08 Tue 18:40" from="Nora" author_id="nora" '
+        'delivery="not delivered">want me to move it?</m>',
     )
     joined = "\n".join(seeded.transcript)
     sender_ids = {r.sender_id for r in await _rows(sandbox)}
@@ -297,57 +277,30 @@ async def test_the_judges_source_names_every_speaker_and_marks_hers(sandbox, sou
         assert raw not in joined
 
 
-async def test_the_sandbox_holds_the_position_she_held_then(sandbox, source) -> None:
-    """The earlier fold, with the `updated_at` it had — not the one written two
-    hours later."""
-    await _seed(sandbox, source)
-    eng = create_sql_engine(sandbox.database_url)
-    try:
-        standing = await SqlStandingStore(eng).read(platform=ROOM[0], conversation_id=ROOM[1])
-    finally:
-        await eng.dispose()
-    assert standing is not None
-    assert standing.body == "they are deciding whether friday still works"
-    assert standing.updated_at == BEFORE_MS - 3 * HOUR
-
-
-async def test_the_sandbox_holds_the_culture_account_current_then(sandbox, source) -> None:
-    """Under the subject's OWN culture key — resolved from the policy entry the
-    room composes with, which for this room is its id."""
-    await _seed(sandbox, source)
-    eng = create_sql_engine(sandbox.database_url)
-    try:
-        head = await SqlCultureStore(eng).head(key=sandbox.culture_key)
-    finally:
-        await eng.dispose()
-    assert head is not None
-    assert head.body == "they confirm plans late and nobody minds"
-
-
-async def test_the_sandbox_holds_the_notebook_as_it_stood_then(sandbox, source) -> None:
-    """One note under the subject's OWN unit (the policy entry's), with the body
-    its AS-OF revision carried — not the head's, written four hours after —
-    and not the note created five hours after."""
-    await _seed(sandbox, source)
-    eng = create_sql_engine(sandbox.database_url)
-    try:
-        notes = SqlNoteStore(eng)
-        standing = await notes.standing(unit=sandbox.unit)
-        assert [n.title for n in standing] == ["Friday dinner"]
-        revision = await notes.revision_by_id(revision_id=standing[0].head_revision_id)
-    finally:
-        await eng.dispose()
-    assert revision is not None
-    assert revision.body == "nobody has confirmed friday"
-
-
 # --- the source is untouched -------------------------------------------------
 
 
 async def _pending(subject: Subject) -> list[Any]:
-    """What the sandbox's own store answers a proactive turn — the production
-    read path, not a query of my own."""
-    return list(await subject.deps.reminders.pending_for(subject.room[1]))
+    from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
+
+    intentions, edges, claims = INTENTION.c, EDGE.c, CLAIM.c
+    room = f"{subject.room[0]}:{subject.room[1]}"
+    engine = create_sql_engine(subject.database_url)
+    try:
+        async with engine.connect() as conn:
+            return list((await conn.execute(sa.select(
+                claims.content["text"].astext.label("text"), intentions.state,
+                intentions.trigger["at"].astext.label("due_at"), intentions.owed_to,
+            ).select_from(INTENTION.join(
+                EDGE, (edges.unit == intentions.unit) & (edges.src_id == intentions.id),
+            ).join(
+                CLAIM, (claims.unit == edges.unit) & (claims.id == edges.dst_id),
+            )).where(
+                intentions.unit == subject.unit, intentions.origin_room == room,
+                intentions.state == "open", edges.type == "rests_on",
+            ).order_by(intentions.trigger["at"].astext, intentions.id))).all())
+    finally:
+        await engine.dispose()
 
 
 async def test_the_sandbox_holds_the_reminders_the_room_was_waiting_on(
@@ -356,7 +309,12 @@ async def test_the_sandbox_holds_the_reminders_the_room_was_waiting_on(
     await _seed(sandbox, source)
     assert [r.text for r in await _pending(sandbox)] == [
         "chase the booking", "ask whether friday holds",
-    ], "oldest first, and ONLY the two that were outstanding at the instant"
+    ]
+    engine = create_sql_engine(sandbox.database_url)
+    try:
+        assert not await SqlReminderStore(engine).all_pending(limit=50)
+    finally:
+        await engine.dispose()
 
 
 async def test_a_reminder_resolved_after_the_instant_comes_back_pending(
@@ -367,9 +325,7 @@ async def test_a_reminder_resolved_after_the_instant_comes_back_pending(
     at the instant it had not fired, so all three must be as-of."""
     await _seed(sandbox, source)
     [chased] = [r for r in await _pending(sandbox) if r.text == "chase the booking"]
-    assert chased.state is ReminderState.PENDING
-    assert chased.fired_at is None
-    assert chased.outcome is None
+    assert chased.state == "open"
 
 
 async def test_a_reminder_already_fired_by_then_is_not_in_the_queue(sandbox, source) -> None:
@@ -400,8 +356,8 @@ async def test_the_reminder_keeps_the_due_time_it_really_had(sandbox, source) ->
     `due_at` is the real one to the second."""
     await _seed(sandbox, source)
     [friday] = [r for r in await _pending(sandbox) if r.text == "ask whether friday holds"]
-    assert friday.due_at == _at(BEFORE_MS + 2 * HOUR)
-    assert friday.requester_person_id == "miles_novak"
+    assert datetime.fromisoformat(friday.due_at) == _at(BEFORE_MS + 2 * HOUR)
+    assert friday.owed_to == "miles_novak"
 
 
 async def test_the_source_is_not_written_to(sandbox, source, engine) -> None:
@@ -414,14 +370,13 @@ async def test_the_source_is_not_written_to(sandbox, source, engine) -> None:
                 .order_by(MESSAGES.c.ts.asc(), MESSAGES.c.id.asc())
             )).scalars().all())
         standing = await SqlStandingStore(engine).read(platform=ROOM[0], conversation_id=ROOM[1])
-        head = await SqlCultureStore(engine).head(key=ROOM[1])
         notes = await SqlNoteStore(engine).standing(unit="nora")
         # Reminders too: `_reminders` is the newest read and the only one
         # whose rows the reconstruction also WRITES elsewhere, so a stray
         # `mark`/`cancel` leaking back here is exactly what this catches.
         reminders = await SqlReminderStore(engine).all_pending(limit=50)
         return (
-            bodies, standing.body if standing else None, head.body if head else None,
+            bodies, standing.body if standing else None,
             tuple(sorted((n.title, n.head_revision_id) for n in notes)),
             tuple(sorted((r.text, r.state.value) for r in reminders)),
         )
@@ -435,6 +390,23 @@ async def test_the_source_is_not_written_to(sandbox, source, engine) -> None:
     )
 
 
+async def test_the_sandbox_reads_the_roster_recorded_by_the_moment(
+    sandbox, source, engine,
+) -> None:
+    """Rosters recorded by the moment come with the copy, later ones do not,
+    and the subject's rooms read their members from them."""
+    for at_ms, member in ((BEFORE_MS - HOUR, "+88387175396"), (BEFORE_MS + HOUR, "+85200000009")):
+        at = _at(at_ms)
+        async with engine.begin() as conn:
+            await conn.execute(ROOM_ROSTER.insert().values(
+                platform=ROOM[0], conversation_id=ROOM[1], status="ok", members=[[member]],
+                member_names={member: ["Miles"]}, observed_at=at, recorded_at=at))
+    await _seed(sandbox, source)
+    roster = await sandbox.deps.engagement._rosters[ROOM[0]].roster(conversation_id=ROOM[1])
+    assert roster.members == (frozenset({"+88387175396"}),)
+    assert roster.member_names == {"+88387175396": ("Miles",)}
+
+
 # --- refusals ----------------------------------------------------------------
 
 
@@ -442,7 +414,27 @@ async def test_a_source_that_is_the_subjects_own_database_is_refused(sandbox) ->
     """Reading the room out of the store it is about to be written into would
     seed the copy on top of itself."""
     with pytest.raises(ValueError, match="names the subject's own database"):
-        await sandbox_from_snapshot(sandbox, source_url=sandbox.database_url, before_ms=BEFORE_MS)
+        await sandbox_from_snapshot(
+            sandbox,
+            revocation_authority_url=sandbox.database_url,
+            source_url=sandbox.database_url,
+            before_ms=BEFORE_MS,
+        )
+
+
+async def test_renumbered_sandbox_refuses_current_source_revocations(sandbox, source):
+    engine = create_sql_engine(source.url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("""
+                UPDATE messages SET hidden_at = :withdrawn
+                 WHERE id = (SELECT min(id) FROM messages)
+            """), {"withdrawn": BEFORE_MS + 1})
+    finally:
+        await engine.dispose()
+    with pytest.raises(ValueError, match="renumbered snapshot cannot apply current revocations"):
+        await _seed(sandbox, source)
+    assert await _rows(sandbox) == []
 
 
 async def test_a_subject_whose_clock_is_not_the_moment_is_refused(
@@ -458,7 +450,12 @@ async def test_a_subject_whose_clock_is_not_the_moment_is_refused(
         )) as subject,
     ):
         with pytest.raises(ValueError, match="the subject's clock reads"):
-            await sandbox_from_snapshot(subject, source_url=source.url, before_ms=BEFORE_MS)
+            await sandbox_from_snapshot(
+                subject,
+                revocation_authority_url=source.url,
+                source_url=source.url,
+                before_ms=BEFORE_MS,
+            )
 
 
 async def test_a_moment_before_the_first_row_is_refused(source, pg_template, tmp_path) -> None:
@@ -473,7 +470,12 @@ async def test_a_moment_before_the_first_row_is_refused(source, pg_template, tmp
         )) as subject,
     ):
         with pytest.raises(ValueError, match="holds no row"):
-            await sandbox_from_snapshot(subject, source_url=source.url, before_ms=early)
+            await sandbox_from_snapshot(
+                subject,
+                revocation_authority_url=source.url,
+                source_url=source.url,
+                before_ms=early,
+            )
 
 
 # --- the sandbox database itself ---------------------------------------------
@@ -511,43 +513,7 @@ async def test_the_sandbox_database_exists_at_head_and_is_dropped_afterwards(
     assert name not in _databases(pg_admin)
 
 
-# --- the store itself enforces one open proactive row per note --------------
-
-
-async def test_the_store_refuses_two_open_proactive_rows_on_one_note(sandbox) -> None:
-    """THE PROOF `nora.subject.sandbox._collapse_duplicate_proactive_notes`
-    exists for: the constraint `uq_reminders_proactive_open_note` is what
-    actually enforces "one open proactive reminder per note", at the SQL store
-    `know()` writes through (`nora.infra.sql.reminders.SqlReminderStore.create`).
-
-    Production HISTORY can hold instants with two open proactive rows on one
-    note — `nora.infra.sql.snapshot._reminders` reconstructs the room AS IT WAS,
-    so `Snapshot.reminders` can still carry both. This is what `as_knowledge`
-    would hand `know()` if its own collapse (tested in
-    `tests/unit/test_subject_sandbox_translation.py`) were reverted: the SECOND
-    `create()` call raises here, live, against the real store, with
-    `DuplicateProactiveNoteError`.
-    """
-    duplicate = Knowledge(reminders=(
-        ReminderSeed(
-            text="ask about the dinner plan", due_in_seconds=3600.0,
-            requester_person_id="nora", kind="proactive",
-            payload={"note_id": "note-x", "note_title": "Dinner plan"},
-        ),
-        ReminderSeed(
-            text="ask about the dinner plan again", due_in_seconds=7200.0,
-            requester_person_id="nora", kind="proactive",
-            payload={"note_id": "note-x", "note_title": "Dinner plan"},
-        ),
-    ))
-    with pytest.raises(DuplicateProactiveNoteError):
-        await know(sandbox, duplicate, now_ms=BEFORE_MS)
-
-
-async def test_the_store_allows_two_open_reminders_on_different_notes(sandbox) -> None:
-    """The constraint is scoped to ONE note (`payload ->> 'note_id'`), not to
-    proactive rows in general — a unit legitimately owing reminders about two
-    different open corners the same morning must not collide."""
+async def test_the_subject_seeds_distinct_open_intentions(sandbox) -> None:
     two_notes = Knowledge(reminders=(
         ReminderSeed(
             text="ask about the dinner plan", due_in_seconds=3600.0,
@@ -569,201 +535,6 @@ async def test_the_store_allows_two_open_reminders_on_different_notes(sandbox) -
 
 # --- a note's SOURCE id, end to end -----------------------------------------
 
-
-async def test_a_seeded_note_keeps_its_source_id_end_to_end(
-    sandbox, source, engine,
-) -> None:
-    """A note keeps its SOURCE id in the sandbox. Seeding a note under a FRESH
-    sandbox id while its reminder's payload kept the SOURCE id would leave
-    nothing in the sandbox agreeing on what a note's id is, and the duplicate-note
-    constraint (keyed on `payload ->> 'note_id'`) could not see a seeded row and
-    a fresh one on the SAME note as the same note.
-
-    Two claims:
-    1. the reminder seeded alongside the note carries a `note_id` that IS a
-       real note's id in the sandbox's own store;
-    2. `DuplicateProactiveNoteError` fires for a second `remind` on that note,
-       INSIDE the sandbox — the store sees the seeded row and the new one as
-       one note, not two.
-
-    Revert `nora.subject.sandbox._note_seed`'s `id=note.id` (or `know()`'s
-    branch that honours it) and this goes RED: claim 1 fails first (the
-    seeded reminder's `note_id` is a source id no sandbox note carries).
-    """
-    notes = SqlNoteStore(engine)
-    linked = await notes.create(
-        unit="nora", title="Marathon signup", description="who is running",
-        uncertainty="open", closing_condition="somebody answers",
-        established_in=ROOM[1], body="Blake asked, nobody answered",
-        established_by="test-seed", now_ms=BEFORE_MS - HOUR, anchor_date=20260920,
-    )
-    await SqlReminderStore(engine).create(Reminder(
-        id=UUID("77777777-0000-4000-8000-000000000001"),
-        requester_person_id="nora", platform=ROOM[0], conversation_id=ROOM[1],
-        conversation_type="group", text="ask again about the marathon",
-        created_at=_at(BEFORE_MS - 30 * MINUTE), due_at=_at(BEFORE_MS + HOUR),
-        state=ReminderState.PENDING, fired_at=None, outcome=None,
-        kind="proactive",
-        payload={
-            "note_id": linked.id, "note_title": linked.title,
-            "established_in": ROOM[1],
-        },
-    ))
-
-    await _seed(sandbox, source)
-
-    # 1. The seeded reminder's payload note_id is a REAL sandbox note's id —
-    #    and that id is the SOURCE's own (id-preserving seeding, not luck).
-    sandbox_engine = create_sql_engine(sandbox.database_url)
-    try:
-        sandbox_notes = await SqlNoteStore(sandbox_engine).standing(unit=sandbox.unit)
-        [sandbox_note] = [n for n in sandbox_notes if n.title == "Marathon signup"]
-        assert sandbox_note.id == linked.id
-        [seeded] = [
-            r for r in await _pending(sandbox)
-            if r.text == "ask again about the marathon"
-        ]
-        assert seeded.payload is not None
-        assert seeded.payload["note_id"] == sandbox_note.id
-
-        # 2. The duplicate-note constraint fires for a SECOND `remind` on this
-        #    note, inside the sandbox.
-        with pytest.raises(DuplicateProactiveNoteError):
-            await SqlReminderStore(sandbox_engine).create(Reminder(
-                id=UUID("77777777-0000-4000-8000-000000000002"),
-                requester_person_id="nora", platform=ROOM[0],
-                conversation_id=ROOM[1], conversation_type="group",
-                text="a second, unwanted ask", created_at=_at(BEFORE_MS),
-                due_at=_at(BEFORE_MS + 2 * HOUR), state=ReminderState.PENDING,
-                fired_at=None, outcome=None, kind="proactive",
-                payload={
-                    "note_id": sandbox_note.id, "note_title": sandbox_note.title,
-                },
-            ))
-    finally:
-        await sandbox_engine.dispose()
-
-
-
-async def test_a_case_row_replaces_the_seeded_copy_of_itself(
-    sandbox, source, engine,
-) -> None:
-    """A case cut just before a proactive row fired carries that row as
-    PENDING, on the same note `owe()` then links. The open-note index would
-    refuse the case's own row, so `owe()` cancels the seeded copy and writes its
-    own.
-
-    Revert the cancel loop in `nora.subject.proactive.owe` and this goes RED
-    with `DuplicateProactiveNoteError`."""
-    notes = SqlNoteStore(engine)
-    linked = await notes.create(
-        unit="nora", title="Sunday plan", description="where to meet",
-        uncertainty="open", closing_condition="somebody names a place",
-        established_in=ROOM[1], body="meeting place not settled",
-        established_by="test-seed", now_ms=BEFORE_MS - HOUR, anchor_date=20260920,
-    )
-    await SqlReminderStore(engine).create(Reminder(
-        id=UUID("77777777-0000-4000-8000-000000000003"),
-        requester_person_id="nora", platform=ROOM[0],
-        conversation_id=ROOM[1], conversation_type="group",
-        text="ask where to meet", created_at=_at(BEFORE_MS - 3 * MINUTE),
-        due_at=_at(BEFORE_MS + MINUTE), state=ReminderState.PENDING,
-        fired_at=None, outcome=None, kind="proactive",
-        payload={"note_id": linked.id, "note_title": linked.title},
-    ))
-
-    await _seed(sandbox, source)
-    # The sandbox holds its own copy of the row, under an id of its own.
-    [copy] = [r for r in await _pending(sandbox) if r.text == "ask where to meet"]
-    row = await owe(sandbox, note_title="Sunday plan", intent="ask where to meet")
-
-    pending = {r.id for r in await _pending(sandbox)}
-    assert row.id in pending
-    assert copy.id not in pending
-    cancelled = await sandbox.deps.reminders.get(copy.id)
-    assert cancelled is not None and cancelled.state is ReminderState.CANCELLED
-
-
-async def test_a_case_row_replaces_a_seeded_copy_that_names_no_note(
-    sandbox, source, engine,
-) -> None:
-    """Cognition's rows carry `subject_rows`, not `note_id`, so the seeded
-    copy of the case's own row does not collide: it would fire BESIDE the case's
-    row and the turn would read the intention twice. `owe()` matches it by its
-    identical text and cancels it.
-
-    Revert the text match in `nora.subject.proactive.owe` and this goes RED:
-    the copy is still pending."""
-    await SqlNoteStore(engine).create(
-        unit="nora", title="Day trip", description="where to meet",
-        uncertainty="open", closing_condition="somebody names a place",
-        established_in=ROOM[1], body="meeting place not settled",
-        established_by="test-seed", now_ms=BEFORE_MS - HOUR, anchor_date=20260920,
-    )
-    await SqlReminderStore(engine).create(Reminder(
-        id=UUID("77777777-0000-4000-8000-000000000004"),
-        requester_person_id="nora", platform=ROOM[0],
-        conversation_id=ROOM[1], conversation_type="group",
-        text="ask where to meet for the trip", created_at=_at(BEFORE_MS - 3 * MINUTE),
-        due_at=_at(BEFORE_MS + MINUTE), state=ReminderState.PENDING,
-        fired_at=None, outcome=None, kind="proactive",
-        payload={"by": "cognition:test", "intent": "ask", "subject_rows": "1 2"},
-    ))
-
-    await _seed(sandbox, source)
-    [copy] = [r for r in await _pending(sandbox) if r.text == "ask where to meet for the trip"]
-    row = await owe(sandbox, note_title="Day trip", intent="ask where to meet for the trip")
-
-    pending = {r.id for r in await _pending(sandbox)}
-    assert pending & {row.id, copy.id} == {row.id}
-
-
-async def test_a_note_anchored_only_by_entities_seeds_end_to_end(
-    sandbox, source, engine,
-) -> None:
-    """A note with entity anchors and no date is a legal note. It arrives in the
-    sandbox with the same anchor rather than being refused.
-
-    Revert `anchor_entity_ids` in `nora.subject.sandbox._note_seed` and this
-    goes RED: the note reaches `Note.__post_init__` with no anchor."""
-    await SqlNoteStore(engine).create(
-        unit="nora", title="Ongoing thing", description="a running topic",
-        uncertainty="open", closing_condition="it ends",
-        established_in=ROOM[1], body="still going",
-        established_by="test-seed", now_ms=BEFORE_MS - HOUR,
-        anchor_date=None, anchor_entity_ids=("ent-1",),
-    )
-
-    await _seed(sandbox, source)
-
-    sandbox_engine = create_sql_engine(sandbox.database_url)
-    try:
-        standing = await SqlNoteStore(sandbox_engine).standing(unit=sandbox.unit)
-        [note] = [n for n in standing if n.title == "Ongoing thing"]
-        assert note.anchor_date is None
-        assert note.anchor_entity_ids == ("ent-1",)
-    finally:
-        await sandbox_engine.dispose()
-
-
-async def test_a_hand_written_entity_anchored_note_seeds_through_create(sandbox) -> None:
-    """The other `know()` path: a `NoteSeed` with no source id goes through
-    `SqlNoteStore.create`, which must receive the entity anchor too.
-
-    Revert `anchor_entity_ids=` on `know()`'s `notes.create` call and this
-    goes RED: the note reaches the store with no anchor."""
-    await know(sandbox, Knowledge(notes=(NoteSeed(
-        title="Hand written", description="a running topic", body="still going",
-        anchor_date=None, anchor_entity_ids=("ent-2",),
-    ),)), now_ms=BEFORE_MS)
-
-    sandbox_engine = create_sql_engine(sandbox.database_url)
-    try:
-        standing = await SqlNoteStore(sandbox_engine).standing(unit=sandbox.unit)
-        [note] = [n for n in standing if n.title == "Hand written"]
-        assert note.anchor_entity_ids == ("ent-2",)
-    finally:
-        await sandbox_engine.dispose()
 
 # --- an OLDER row_history image missing a newer column must restore to SQL
 #     NULL, not error or misbehave -----------------------------------------
@@ -805,7 +576,12 @@ async def test_a_row_history_image_missing_the_new_hidden_at_key_restores_as_nul
         assert "hidden_at" not in image, "the fixture must simulate a pre-0075 image"
 
     at = datetime.now(UTC)
-    async with sandbox_as_of(clean_pg_url, at, template=pg_template) as (sandbox_url, report):
+    async with sandbox_as_of(
+        clean_pg_url,
+        at,
+        revocation_authority_url=clean_pg_url,
+        template=pg_template,
+    ) as (sandbox_url, report):
         assert report.copied.get("messages", 0) >= 1
         sandbox_engine = create_sql_engine(sandbox_url)
         try:
@@ -855,7 +631,12 @@ async def test_an_image_from_before_a_dropped_backfill_restores_the_backfill(
         )
 
     at = datetime.now(UTC)
-    async with sandbox_as_of(clean_pg_url, at, template=pg_template) as (sandbox_url, report):
+    async with sandbox_as_of(
+        clean_pg_url,
+        at,
+        revocation_authority_url=clean_pg_url,
+        template=pg_template,
+    ) as (sandbox_url, report):
         assert report.copied.get("compute_jobs", 0) >= 1
         sandbox_engine = create_sql_engine(sandbox_url)
         try:
@@ -869,3 +650,54 @@ async def test_an_image_from_before_a_dropped_backfill_restores_the_backfill(
     assert row.task == "a task from before 0094"
     assert row.kind == "legacy"
     assert row.payload == {}
+
+
+# --- a column a later migration made NULLABLE, default kept -----------------
+
+
+async def test_an_image_from_before_a_column_made_nullable_restores_its_default(
+    clean_pg_url: str, pg_template: str, engine: Any,
+) -> None:
+    """An image recorded before `rollup_response.follows` existed has no `follows` key, so it
+    restores as 0 (else the tombstone CHECK refuses the table), while a recorded NULL stays NULL."""
+    rows = {7001: "live", 7002: "tombstoned"}
+    async with engine.begin() as conn:
+        for row_id, state in rows.items():
+            await conn.execute(sa.text(
+                "INSERT INTO registry (id, unit, kind) VALUES (:graph_id, 'u', 'aggregate')"
+            ), {"graph_id": f"generated-response-{row_id}"})
+            await conn.execute(sa.text(
+                "INSERT INTO rollup_response (id, graph_id, build_id, unit, build_lineage, "
+                "valid_from_ms, valid_to_ms, as_of_ms, message_id, platform, conversation_id, "
+                "sent_ts, replies, reactions, edits, follows, outcome, state) VALUES (:id, "
+                ":graph_id, 1, 'u', '[[\"presence\", \"a\", null]]'::jsonb, :ms, :ms, :ms, "
+                ":message, 'signal', :cid, :ms, 0, 0, 0, :follows, 'open', :state)"
+            ), {"id": row_id, "graph_id": f"generated-response-{row_id}", "message": row_id,
+                "ms": BEFORE_MS, "cid": ROOM[1], "state": state,
+                "follows": 2 if state == "live" else None})
+        result = await conn.execute(sa.text(
+            "UPDATE row_history SET image = image - 'follows' "
+            "WHERE table_name = 'rollup_response' AND superseded_at IS NULL "
+            "AND (image->>'id')::bigint = 7001 RETURNING image"
+        ))
+        [(image,)] = result.all()
+        assert "follows" not in image, "the fixture must simulate a pre-0099 image"
+
+    at = datetime.now(UTC)
+    async with sandbox_as_of(
+        clean_pg_url,
+        at,
+        revocation_authority_url=clean_pg_url,
+        template=pg_template,
+    ) as (sandbox_url, report):
+        assert report.copied.get("rollup_response", 0) >= len(rows)
+        sandbox_engine = create_sql_engine(sandbox_url)
+        try:
+            async with sandbox_engine.connect() as conn:
+                restored = dict((await conn.execute(sa.text(
+                    "SELECT id, follows FROM rollup_response WHERE id IN (7001, 7002)"
+                ))).all())
+        finally:
+            await sandbox_engine.dispose()
+
+    assert restored == {7001: 0, 7002: None}

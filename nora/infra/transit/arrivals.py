@@ -1,55 +1,7 @@
-"""Two operators' wire formats turned into one bounded answer. Pure; never raises.
-
-This is `transit`'s `nora.agent.arithmetic`: no socket, no clock, no injected
-collaborator, one public entry point (`describe`), and every failure expressed
-as a returned value. `nora.infra.transit.client` does the I/O and hands the
-payloads here.
-
-WHAT THE TWO OPERATORS ACTUALLY SEND, read out of their published specifications
-(KMB API Specifications v1.05; MTR Bus API Specification v1.13 and Data
-Dictionary v1.19) and checked against the live endpoints.
-
-**KMB** (`GET /v1/transport/kmb/route-eta/{route}/{service_type}`) returns one
-row per (stop, direction, arrival): `dir` `"O"`/`"I"`, `seq` the stop's position
-along the route, `eta_seq` 1-3 for the next three buses at that stop, and `eta`
-as a real RFC 3339 instant with a `+08:00` offset. **`eta` is nullable**, and the
-spec's own sample shows why — an N-route out of season carries `eta: null` with
-`rmk_en: "This route only operates on Sundays and Public Holidays"`. That remark
-is the only place the reason exists, so it is kept, and it is the one field here
-that is an operator-authored SENTENCE.
-
-**MTR** (`POST .../mtr/bus/getSchedule`) sends no absolute time for a bus at all.
-It sends `departureTimeInSecond` as a *string*, relative to a `routeStatusTime`
-of `"2026/08/06 23:15"` — which is not RFC 3339, and is not even the
-`"yyyy-MM-dd HH:mm"` its own data dictionary claims. Three further traps:
-
-* **`arrivalTimeInSecond` is `"108000"` at every origin stop.** Thirty hours is
-  a sentinel, not an ETA; the dictionary says only "no arrival time text for
-  first stops of non-circular route". A client that believed it would report a
-  bus arriving tomorrow morning.
-* **`departureTimeInSecond` goes negative** (`"-103"`) for a bus that has left.
-* **`isScheduled` is `"1"` for a TIMETABLE entry and `"0"` for a bus the system
-  can see.** 「仲有 9 分鐘」 read off a schedule and 「仲有 9 分鐘」 read off a
-  tracked bus are different claims, and the group cannot tell them apart unless
-  the difference reaches the model. KMB says the same thing in words —
-  `rmk_en: "Scheduled Bus"` — so both fold into one boolean.
-
-**`status` is not a success flag** and nothing here reads it. MTR's dictionary
-defines `"1" = normal` and `"0" = error or alert`; the live endpoint returns
-`"0"` for a route with 27 stops of good data AND for a route that does not
-exist. It carries no information in either direction.
-
-WHAT COMES BACK. Without a place named, departures from the START of each
-direction — neither ETA response names its stops in a way a person could use
-(KMB gives `seq: 7`, MTR gives `busStopId: "K73-D070"`), so the top of the
-route is the one quantity that is well defined without knowing where anybody
-stands, and the note says so. WITH a place named, `nora.infra.transit.places`
-resolves it to the operator's own stop ids (that module is the scope boundary:
-places only, never people) and the departures are AT
-that stop: KMB via the per-stop ETA endpoint, MTR by joining `busStopId`
-against the stops CSV's `STATION_ID` — where the `arrivalTimeInSecond` that is
-a `108000` sentinel at an origin is REAL at every later stop, and is the
-number a person waiting there needs (`_stop_seconds` below).
+"""Normalize KMB and MTR arrivals. Keep KMB remarks because a null ETA can carry the only
+explanation of a service restriction. Reject MTR's 108000-second placeholder and negative
+countdowns because neither represents a future arrival. Read from KMB API spec v1.05 and MTR
+Bus API v1.13 with Data Dictionary v1.19, checked against the live endpoints.
 """
 
 from __future__ import annotations
@@ -68,14 +20,7 @@ from .places import PlaceResolution
 # and a developer machine.
 HKT = timezone(timedelta(hours=8), "HKT")
 
-# ---- the ceilings, as constants ----------------------------------------------
-#
-# A tool result is re-sent on EVERY subsequent model call in the turn, so its
-# real cost is `tokens x calls remaining` against `total_tokens = 64000`. These
-# are sized against the two shapes actually on the wire: 68X has 2 directions,
-# K73 has 2, and a KMB trunk route with peak variants has at most 2 per service
-# type. Four directions x three departures is roughly 700 characters of JSON —
-# the same order as `lookup_person`, an order below `load_transcript(25)`.
+# Bound results because every subsequent model call repeats the tool response.
 MAX_DIRECTIONS = 4
 MAX_DEPARTURES = 3
 # One operator sentence, long enough for the longest `rmk_en` seen in KMB's own
@@ -133,15 +78,11 @@ def _seconds(value: Any) -> int | None:
 
 
 def _instant(value: Any) -> datetime | None:
-    """An RFC 3339 instant from KMB, or None.
-
-    `fromisoformat` on 3.11+ reads the `+08:00` offset and a trailing `Z`. A row
-    whose `eta` is null lands here as None and is dropped by the caller — with
-    its `rmk_en` kept, because that string is the only statement of why.
-    """
+    """Keep remarks when ETA parsing fails because they may explain missing service."""
     if not isinstance(value, str) or not value:
         return None
     try:
+        # fromisoformat on Python 3.11+ reads the +08:00 offset and a trailing Z.
         parsed = datetime.fromisoformat(value)
     except ValueError:
         return None
@@ -149,13 +90,7 @@ def _instant(value: Any) -> datetime | None:
 
 
 def parse_mtr_clock(value: Any) -> datetime | None:
-    """MTR's `routeStatusTime` — `"2026/08/06 23:15"` — as an instant.
-
-    Both separators are accepted because the two sources disagree: the live
-    endpoint sends slashes and MTR's own data dictionary documents
-    `"yyyy-MM-dd HH:mm"`. Neither carries an offset, so HKT is attached — the
-    endpoint serves one city.
-    """
+    """Accept slash and dash dates because MTR's live format differs from its data dictionary."""
     text = _text(value).replace("/", "-")
     if not text:
         return None
@@ -166,8 +101,7 @@ def parse_mtr_clock(value: Any) -> datetime | None:
 
 
 def _eta_seq(row: Mapping[str, Any]) -> int:
-    """`eta_seq` is 1-3 for the next three buses at a stop. 99 sorts a row that
-    has none of it last rather than crashing the sort."""
+    """Use 99 to sort missing sequence numbers after the three scheduled arrivals."""
     value = row.get("eta_seq")
     return value if isinstance(value, int) else 99
 
@@ -186,12 +120,8 @@ def _departure(at: datetime, now: datetime, *, scheduled: bool) -> Departure | N
 
 
 def read_kmb(payload: Any) -> Answer:
-    """A `RouteETA` envelope -> one `Direction` per `dir`, from the first stop.
-
-    "First stop" is the LOWEST `seq` present in this response rather than a
-    hardcoded 1: a direction whose terminus is reporting nothing still has a
-    well-defined top, and 68X's `seq: 7` row at 23:31 must not be mistaken for
-    a departure from the origin at 23:25.
+    """Select the first stop per direction because downstream arrival times cannot establish
+    origin departures.
     """
     if not isinstance(payload, dict):
         return Answer(operator="KMB", reachable=False)
@@ -244,15 +174,7 @@ def read_kmb(payload: Any) -> Answer:
 
 
 def _stop_seconds(bus: Mapping[str, Any]) -> int | None:
-    """How many seconds until this bus is AT a named stop.
-
-    The ARRIVAL, when it is real: at every stop past the origin
-    `arrivalTimeInSecond` is the number a person standing there needs, and at
-    a terminus it is the only number there is (`departureTimeInSecond` reads
-    `"0"` for a bus that ends its run). At an origin the arrival is the
-    thirty-hour `108000` sentinel, which the horizon check screens out, and
-    the departure is the answer — exactly as it is in origin mode.
-    """
+    """Prefer arrival because terminals report zero departure. At origins ignore 108000."""
     arrival = _seconds(bus.get("arrivalTimeInSecond"))
     if arrival is not None and arrival <= MAX_HORIZON_SECONDS:
         return arrival
@@ -264,22 +186,8 @@ def read_mtr(
     towards: Mapping[str, str],
     at_stops: frozenset[str] | None = None,
 ) -> Answer:
-    """A `getSchedule` envelope -> one `Direction` per `lineRef`.
-
-    `towards` comes from the route CSV (`nora.infra.transit.catalogue`): the
-    response itself names no destination, only `lineRef: "K73_YLW"`.
-
-    In origin mode (`at_stops=None`) the origin of a direction is the FIRST
-    `busStop` in document order carrying that `lineRef`, and its
-    `departureTimeInSecond` is the only usable number there — its
-    `arrivalTimeInSecond` is the `108000` sentinel. With `at_stops` given (the
-    place resolver's `STATION_ID`s, which are the same strings as
-    `busStopId` — the join the resolver stands on), the stop read per
-    direction is the NAMED one instead, and `_stop_seconds` picks arrival
-    over departure. A resolved stop absent from the envelope contributes no
-    direction — the response only carries stops with something to report —
-    and that absence
-    lands as `nothing_found` at the stop, never as an invented time.
+    """Resolve destinations from the catalogue because MTR supplies only line references. None
+    for stops selects origin departures.
     """
     if not isinstance(payload, dict):
         return Answer(operator="MTR", reachable=False)
@@ -312,6 +220,7 @@ def read_mtr(
             )
             if seconds is None:
                 continue
+            # isScheduled "1" is a timetable entry, "0" a bus the system sees: different claims.
             departure = _departure(
                 now + timedelta(seconds=seconds), now,
                 scheduled=_text(bus.get("isScheduled")) != "0",
@@ -334,23 +243,15 @@ def read_mtr(
 
 
 def _pick_remark(remarks: Iterable[str]) -> str:
-    """The longest distinct remark, which is the one that says something.
-
-    KMB repeats one `rmk_en` across every null row of a direction, and the
-    informative one ("This route only operates on Sundays and Public Holidays")
-    is always longer than the boilerplate.
-    """
+    """Prefer the longest remark because KMB's service restrictions are longer than boilerplate."""
     candidates = sorted({r for r in remarks if r}, key=len, reverse=True)
     return candidates[0][:MAX_NOTE_CHARS] if candidates else ""
 
 
 # ---- the one public entry point ---------------------------------------------
 
-# The sentences. They are written out here, side by side, because the defect
-# this tool exists to avoid is exactly their collapse into one: 「而家冇車」
-# said about a route that has never existed is confident, wrong, and reads
-# identically to a true answer — and with a place in play the same collapse has
-# a second axis, which the `_NEAR_*` suffixes keep apart (R-27b).
+# Distinguish an unknown route from a service with no arrivals. Saying no buses are running
+# would imply the route exists.
 _NOTE_OK_LIVE = "These are live times for right now, not for a later bus."
 _NOTE_OK_FROM_START = (
     " They leave from the START of each direction, so a bus reaches a stop "
@@ -373,10 +274,7 @@ _NOTE_STOP_NO_SERVICE = (
     "showing there right now; the last buses have most likely gone. Say that, "
     "and do not say the route skips that stop or invent a time."
 )
-# The place-axis outcomes, appended to whichever base note the route answer
-# earned. Each is a DIFFERENT claim, and «no stop by that name» said about a
-# place the route merely skips is the same wrong-confident collapse R-27
-# exists for, one level down.
+# Distinguish unknown places from known stops the route skips.
 _NEAR_SUFFIX = {
     "not_on_route": (
         " About the place they named: it is a real stop, but this route does "
@@ -415,9 +313,7 @@ _NOTE_UNAVAILABLE = (
 
 
 def _ok_note(near: PlaceResolution | None, directions: Sequence[dict[str, Any]]) -> str:
-    """How to report an `ok` (ADR 0015 §3), built per field present: the
-    `scheduled` clause only when a quoted departure came off a timetable, the
-    from-the-start clauses only when the times are not at a named stop."""
+    """Mention timetable estimates and origin times only when the reported fields support them."""
     if near is not None and near.status == "ok":
         note = _NOTE_AT_STOP
     elif near is None:
@@ -436,38 +332,11 @@ def describe(
     answers: Sequence[Answer],
     near: PlaceResolution | None = None,
 ) -> dict[str, Any]:
-    """One bounded, model-facing answer. NEVER raises.
-
-    `ok` / `nothing_found` / `unavailable`, and the ordering of the branches is
-    the whole point (R-27):
-
-    * a route no reachable catalogue lists, with a catalogue missing, is
-      `unavailable` — there is nothing honest to say about it at all;
-    * a route no catalogue lists, with every catalogue read, is `nothing_found`
-      and the note says the ROUTE is unknown;
-    * a known route whose operator could not be reached is `unavailable`;
-    * a known route with nothing running is `nothing_found` and the note says
-      the SERVICE is not running.
-
-    The envelope is NOT wrapped `untrusted="true"`: every field
-    below is a number, a boolean, an RFC 3339 instant or a destination from a
-    published route table — this is closer to `listGroups` than to a web page.
-    `operator_note` is the exception: it is an
-    operator-authored sentence, so it is escaped and wrapped even though its
-    envelope is typed.
-
-    `near`, when a place was asked about, adds one more dimension WITHOUT
-    adding states: the three route statuses stay what they were, the place
-    outcome rides in a `near` object plus a sentence on the note, and the two
-    axes never blur — `nothing_found` at a resolved stop says the STOP is
-    quiet, not that the place or the route is unreal (R-27b).
+    """Return bounded arrival facts and separate place status. Wrap operator remarks because
+    typed envelopes still carry outside prose.
     """
-    # `route` is echoed only when it IS one; `nora.infra.transit.client` passes
-    # an empty string for a value that never matched a route number, and this
-    # drops the key rather than reflecting the model's own string back at it.
-    # `near.asked` is the model's word too — rendered here, SCREENED at the
-    # tool layer (`nora.agent.tools`), which drops it if it is an identifier;
-    # this module sits below `nora.agent` and cannot reach the scanner.
+    # Drop empty route keys because echoing rejected input would turn arbitrary text into a
+    # route label.
     echo: dict[str, Any] = {"route": route} if route else {}
     if not known_operators:
         if not facts_complete:
@@ -509,10 +378,7 @@ def describe(
                     for d in direction.departures
                 ],
             }
-            # Named per direction ONLY when it is ambiguous. No route number is
-            # published by both operators today (none is, as of
-            # the published route tables), so paying for this field on every answer would be paying
-            # for a case that has never occurred.
+            # Label operators per direction only when a route is ambiguous.
             if len(with_service) > 1:
                 rendered["operator"] = answer.operator
             directions.append(rendered)
@@ -535,9 +401,7 @@ def describe(
 
 
 def _near_fields(near: PlaceResolution | None) -> dict[str, Any]:
-    """The `near` object: outcome, echo, and — only when they exist — the
-    resolved name or the candidates. Stop IDS never appear: they are Nora's
-    working state, not something a person can stand at by name (DEC-24)."""
+    """Expose stop names and candidates without disclosing internal stop ids."""
     if near is None:
         return {}
     rendered: dict[str, Any] = {"status": near.status, "asked": near.asked}
@@ -549,8 +413,7 @@ def _near_fields(near: PlaceResolution | None) -> dict[str, Any]:
 
 
 def _with_near(note: str, near: PlaceResolution | None) -> str:
-    """The route note, plus the place-axis sentence when the place did not
-    resolve. A resolved place needs no suffix — its notes are whole."""
+    """Add a place explanation only for unresolved stops."""
     if near is None or near.status == "ok":
         return note
     return note + _NEAR_SUFFIX.get(near.status, "")

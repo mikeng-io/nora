@@ -1,18 +1,6 @@
-"""The sub-agent's typed brief and the facts code adds to it.
-
-The worker starts blank: no transcript, no peer card, no room block. What it needs is in the
-brief, interpreted ONCE by Nora when she launched it, and the worker never re-reads the chat.
-Two kinds of field, kept apart because the model reading them must be able to tell them
-apart:
-
-- `SubagentBrief`: what NORA wrote. The objective, what was settled with the room (each
-  decision with who made it), the workspace paths to work from, the documents to revise and
-  what done looks like. It is the launch payload (`LaunchRequest.payload`), JSON-shaped through
-  `as_payload`, and is what `compute_jobs.payload` keeps in full.
-- `SubagentLaunch`: what CODE adds and the model never chooses: the job, the room, the
-  requester, the launching turn, the time and the timezone.
-
-Rendered by one formatter (`nora.language.subagent_render`).
+"""Separate Nora's instructions from code-supplied facts because the worker must distinguish
+authored requests from verified state. The worker starts blank, with no transcript, peer card
+or room block, and never re-reads the chat: what it needs is in the brief.
 """
 
 from __future__ import annotations

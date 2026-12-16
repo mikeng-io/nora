@@ -3,15 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from nora.agent.lineage import entry_permits
 from nora.agent.room import Room, RoomView, _key, _names_of, tell_apart
 from nora.agent.security import scan_identifiers
-from nora.domain.lineage import (
-    RenderRoom,
-    RoomFacts,
-    room_key,
-)
-from nora.domain.lineage import message as message_lineage
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import (
@@ -47,7 +40,7 @@ _UNCHECKED = "could not check"
 
 
 def _room_name(room: KnownRoom) -> str:
-    """What a room is called to her: the operator's label, or its network when"""
+    """Use the operator's label or fall back to the network name."""
     return room.label or platform_name(room.platform)
 
 
@@ -94,7 +87,7 @@ def _joined(names: Sequence[str]) -> str:
 
 
 def _busiest_sentence(listed: Sequence[Mapping[str, object]]) -> str:
-    """The activity comparison `room_list` states in its `note`, so she does"""
+    """Compare room activity while distinguishing unchecked rooms."""
     window = f"the last {ROOM_ACTIVITY_WINDOW_HOURS} hours"
     unchecked = [str(e["room"]) for e in listed if not isinstance(e[_ACTIVITY_KEY], int)]
     if len(unchecked) == len(listed):
@@ -102,8 +95,7 @@ def _busiest_sentence(listed: Sequence[Mapping[str, object]]) -> str:
     by_messages, messages = _leaders(listed, _ACTIVITY_KEY)
     by_people, people = _leaders(listed, _SPEAKERS_KEY)
     if messages == 0:
-        # R-27: an absence is claimed only over rooms that were READ. With a
-        # room unchecked, «no room had messages» would cover it too.
+        # Limit absence claims to rooms read successfully.
         sentence = (
             f"The rooms that could be checked had no messages in {window}."
             if unchecked
@@ -148,36 +140,11 @@ def _ambiguous_person(
     *,
     by_id: bool,
 ) -> dict:
-    """`ambiguous`, with `could_be` only when every candidate has something"""
+    """Offer alternatives only when every candidate has a distinguishing label."""
     labels = tell_apart(matches, among, by_id=by_id)
     if any(label is None for label in labels):
         return {"status": "ambiguous", "note": _AMBIGUOUS_ASK}
     return {"status": "ambiguous", "could_be": labels, "note": _AMBIGUOUS_PERSON}
-
-
-def _readable_rooms(
-    target: RenderRoom,
-    here: RoomFacts,
-    *,
-    all_rooms: bool,
-) -> tuple[list[RoomFacts], int]:
-    """The rooms `record_query` may read for `here`, and how many of the"""
-    if not all_rooms:
-        return [here], 0
-    rooms: list[RoomFacts] = []
-    withheld = 0
-    for other in target.rooms:
-        if other.unit != here.unit:
-            continue
-        if other == here:
-            rooms.append(other)
-            continue
-        entry = message_lineage(room_key(other.platform, sorted(other.ids)[0]))
-        if entry_permits(entry, target, origin=None):
-            rooms.append(other)
-        else:
-            withheld += 1
-    return rooms, withheld
 
 
 def _asked_about(name: str, *, content_checks: bool = True) -> dict:
@@ -200,19 +167,6 @@ def _miss(name: str, view: RoomView, *, content_checks: bool = True) -> dict:
         "note": "Nobody in this conversation goes by that. Say you're not sure who "
         "they mean. Do not guess, and do not answer as if you knew them.",
     }
-
-
-def _about_ok_note(*, identity: bool, profile: bool) -> str:
-    """How to read an `about` answer (ADR 0015 §3), one clause per part that"""
-    parts = []
-    if identity:
-        parts.append("`identity` is who they are, and it stays true.")
-    if profile:
-        parts.append(
-            "`profile` is what you concluded from what happened with them, not "
-            "what they told you, so it can be wrong."
-        )
-    return " ".join(parts)
 
 
 def _speaker(row: TranscriptRow, display_name: str = "") -> str:

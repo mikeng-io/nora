@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Literal, get_args, get_type_hints
 
-from nora.agent.security import scan_identifiers
+from nora.agent.egress import scan_identifiers, scan_outside
 from nora.agent.toolkit.files import (
     _COVER_NOTE,
     _MEDIA_READING_NOTE,
@@ -65,9 +65,8 @@ def _make__serve_media(deps):
                 "note": f"{withheld} {_COVER_NOTE}" if cover else withheld,
             }
         _record_media(metrics, "ok", cached=cached, chars=len(description))
-        # ADR 0015 §3: the framing rides with the `description` it is about. A vision
-        # model wrote it about somebody else's bytes, so it is how it looks, not a
-        # fact; and it is notes for her eyes, not a reply to hand back to whoever sent
+        # Vision descriptions are private impressions of someone else's media. Frame them as such to
+        # prevent quoting them back as facts.
         served: dict[str, object] = {
             "status": "ok",
             "code": code,
@@ -87,7 +86,7 @@ def _make__canonical_self(deps):
     media_store = deps.media_store
 
     async def _canonical_self(marker: str, tool: str) -> str | None:
-        """DEC-193's narrow custody exemption: the sha of her canonical self"""
+        """Limit the custody exemption to the canonical self image hash."""
         if len(marker) != 64 or media_store is None:
             return None
         try:
@@ -109,7 +108,7 @@ def _make__held_image(deps):
     _held_media = _make__held_media(deps)
 
     async def _held_image(marker: str, tool: str) -> tuple[str, bytes, bool] | None:
-        """The custody check, conversation FIRST: a code in THIS"""
+        """Check conversation custody first."""
         held = await _held_media(marker, tool)
         return None if held is None else held[:3]
 
@@ -121,14 +120,16 @@ def _make__held_media(deps):
     conversation_id = deps.conversation_id
     store = deps.store
     _canonical_self = _make__canonical_self(deps)
+    # Match media_fetch's prefill and transcript_read window so visible picture markers resolve and
+    # older ones miss.
     _media_window = deps._media_window
     now_ms = deps._now_ms
 
     async def _held_media(marker: str, tool: str) -> tuple[str, bytes, bool, str] | None:
-        """`_held_image`'s custody check, with the blob's media type as the"""
+        """Check custody while retaining the blob's media type."""
         truncated = False
         try:
-            if tool == "generate_image":
+            if tool == "image_create":
                 reach = await room_sightings(
                     store, conversation_id=conversation_id, now_ms=now_ms(), window=_media_window,
                 )
@@ -142,6 +143,11 @@ def _make__held_media(deps):
                     for row in rows for blob in blobs_from_media_json(row.media_json)
                     if blob.sha256.startswith(marker)
                 }
+            if matches and deps.media_store is not None:
+                lookup = await deps.media_store.lookup(sha256s=tuple(matches))
+                if not lookup.available:
+                    return None
+                matches = {sha: kind for sha, kind in matches.items() if sha not in lookup.revoked}
         except Exception:
             log.exception("%s could not read the transcript", tool)
             return None
@@ -174,8 +180,8 @@ def _make__held_media(deps):
     return _held_media
 
 
-def _make_generate_image(deps):
-    async def generate_image(
+def _make_image_create(deps):
+    async def image_create(
         prompt: str,
         reference_images: list[str] | None = None,
         size: Literal["small", "medium", "large"] | None = None,
@@ -203,7 +209,7 @@ def _make_generate_image(deps):
 
         `status` is one of:
         - `ok`: made, and posted here unless the result carries a `url`.
-        - `held_for_review`: made, and held by review or this room's cooldown.
+        - `held_for_review`: made and held before delivery.
         - `nothing_found`: the prompt was refused, or a reference is not a photo held here.
         - `unavailable`: it cannot be made or sent right now.
         Every result carries a `note` saying how to report it.
@@ -218,6 +224,7 @@ def _make_generate_image(deps):
         """
         c = SimpleNamespace(
             prompt=prompt,
+            content_checks=deps.content_checks,
             reference_images=reference_images,
             size=size,
             aspect=aspect,
@@ -232,38 +239,38 @@ def _make_generate_image(deps):
             room=deps.room,
             _held_image=_make__held_image(deps),
         )
-        k_, _, v_ = await _generate_image__prepare(c)
+        k_, _, v_ = await _image_create__prepare(c)
         if k_:
             return v_
-        k_, _, v_ = await _generate_image__gif(c)
+        k_, _, v_ = await _image_create__gif(c)
         if k_:
             return v_
-        k_, _, v_ = await _generate_image__generate(c)
+        k_, _, v_ = await _image_create__generate(c)
         if k_:
             return v_
         if c.result.status == "ok":
-            k_, _, v_ = await _generate_image__log(c)
+            k_, _, v_ = await _image_create__log(c)
             if k_:
                 return v_
             if c.result.raw:
-                k_, _, v_ = await _generate_image__store_blob(c)
+                k_, _, v_ = await _image_create__store_blob(c)
                 if k_:
                     return v_
-                k_, _, v_ = await _generate_image__out(c)
+                k_, _, v_ = await _image_create__out(c)
                 if k_:
                     return v_
-            k_, _, v_ = await _generate_image__artifact(c)
+            k_, _, v_ = await _image_create__artifact(c)
             if k_:
                 return v_
-        k_, _, v_ = await _generate_image__empty(c)
+        k_, _, v_ = await _image_create__empty(c)
         if k_:
             return v_
         return None  # type: ignore[return-value]
 
-    return generate_image
+    return image_create
 
 
-async def _generate_image__prepare(c):
+async def _image_create__prepare(c):
     if c.image_generator is None:
         return (
             True,
@@ -368,7 +375,7 @@ async def _generate_image__prepare(c):
     return (False, None, None)
 
 
-async def _generate_image__gif(c):
+async def _image_create__gif(c):
     if c.gif_frames is None:
         return (False, None, None)
     if c.gif_frames < 2:
@@ -380,12 +387,17 @@ async def _generate_image__gif(c):
     return (False, None, None)
 
 
-async def _generate_image__generate(c):
+async def _image_create__generate(c):
+    if scan_outside(c.prompt, content_checks=c.content_checks):
+        return (True, None, {
+            "status": "nothing_found", "note": "Remove private material from the prompt."
+        })
+
     resolved: dict[str, bytes] = {}
     for ref in c.refs:
         marker = ref.marker_code
         try:
-            held = await c._held_image(marker, "generate_image")
+            held = await c._held_image(marker, "image_create")
         except _IncompleteReferenceReadError:
             return True, None, {
                 "status": "unavailable",
@@ -414,7 +426,7 @@ async def _generate_image__generate(c):
             gif_frames=c.gif_frames,
         )
     except Exception:
-        log.exception("generate_image raised")
+        log.exception("image_create raised")
         return (
             True,
             None,
@@ -429,19 +441,19 @@ async def _generate_image__generate(c):
     return (False, None, None)
 
 
-async def _generate_image__log(c):
+async def _image_create__log(c):
     log.info("image_gen: generated via %s", c.result.provider or "?")
     return (False, None, None)
 
 
-async def _generate_image__store_blob(c):
+async def _image_create__store_blob(c):
     c.raw: bytes = c.result.raw
     c.sha256 = ""
     try:
         if c.blob_store is not None:
             c.sha256 = await c.blob_store.put(data=c.raw)
     except Exception:
-        log.exception("generate_image: blob store put failed")
+        log.exception("image_create: blob store put failed")
     try:
         if c.sha256 and c.media_store is not None:
             await c.media_store.save(
@@ -466,7 +478,7 @@ async def _generate_image__store_blob(c):
                 )
             )
     except Exception:
-        log.exception("generate_image: media_store save failed")
+        log.exception("image_create: media_store save failed")
     c.caption = ""
     c.media_type = c.result.media_type or "image/png"
     c.filename = f"nora-generated-{int(datetime.now(UTC).timestamp())}." + (
@@ -499,11 +511,7 @@ async def _generate_image__store_blob(c):
             None,
             {
                 "status": "held_for_review",
-                "note": (
-                    "I made the image and my part "
-                    "is DONE. A review mode or this room's cooldown held the send. Do not make it "
-                    "again."
-                ),
+                "note": "The image is ready. Delivery is on hold. Do not make it again.",
             },
         )
     if not c.sent:
@@ -521,7 +529,7 @@ async def _generate_image__store_blob(c):
     return (False, None, None)
 
 
-async def _generate_image__out(c):
+async def _image_create__out(c):
     return (
         True,
         None,
@@ -536,10 +544,9 @@ async def _generate_image__out(c):
             ),
         },
     )
-    return (False, None, None)
 
 
-async def _generate_image__artifact(c):
+async def _image_create__artifact(c):
     c.artifact = c.result.artifact or ""
     if c.artifact.startswith("data:image/"):
         return (
@@ -564,10 +571,9 @@ async def _generate_image__artifact(c):
             ),
         },
     )
-    return (False, None, None)
 
 
-async def _generate_image__empty(c):
+async def _image_create__empty(c):
     if c.result.status == "nothing_found":
         return (
             True,
@@ -596,4 +602,3 @@ async def _generate_image__empty(c):
         "down": "The image service is having trouble right now; try again in a bit.",
     }.get(c.reason, "I can't make images right now. Say so plainly.")
     return (True, None, {"status": "unavailable", "note": c.note})
-    return (False, None, None)

@@ -1,47 +1,6 @@
-"""The note body's schema, and the one function that holds a body to it.
-
-A body is seven fixed English headings in a fixed order, one markdown list
-item per line under them, and a line grammar per heading. Every line a model
-writes ends in the ids of the messages it rests on; every name in it is a name
-the input showed; every date is absolute. The content stays in the room's own
-language: only the headings and the fixed tokens (`->`, `:`, `(as of …)`,
-`(folded …)`, `no reason given`, `no date given`, `when`, the weekday
-abbreviation) are keys, and code parses keys.
-
-**Writers that call `parse_note_body`**: the tag path's `note_create`/`note_revise`
-and the Cognition session's `note_create`/`note_revise`/`note_merge`
-(`nora.app.cognition_session`). It is called by each WRITER and never by
-`NoteRevision.__post_init__`: a stored body that predates the schema must still
-read back.
-
-**Refused, never repaired**, beyond whitespace: a
-repair that changes more than whitespace is code writing content the model
-did not, and a silent repair makes the refusal rate unreadable. The repairs,
-all of them: trailing whitespace, `\\r\\n`, blank lines (all dropped: the
-normalised body has none, as a conformant body has none), `*`/`+`
-bullets to `-`, heading case. One repair writes content:
-an attributed line's `(<names>)` is completed from the rendered sender when
-only one person can have said it (left out with a single cited sender, or a
-first name exactly one cited sender extends), because who wrote a message is
-code's fact, not the model's.
-
-What it does not check, stated rather than discovered:
-
-- that a cited message SUPPORTS its line. It checks that the message was
-  shown, who wrote it and that it is not Nora's (necessary, not
-  sufficient);
-- the carry-forward rule (`dropped_citation`), which needs the head being
-  revised and belongs to the update arm;
-- `BODY_MAX_CHARS`, which the existing constructors in `nora.domain.notes`
-  already refuse;
-- relative time words («tomorrow», 聽日), which are counted, not refused, and
-  counted where the metric lives, not here;
-- positions (`[#4]`): the tag path maps each to a row id BEFORE the body is
-  stored, so a position reaching this function is uncited;
-- whether a code-written section (`## From memory`, `## Folded`) was written
-  by code. The writer knows who it is; this function does not.
-
-Framework-free, per `nora/domain/`'s rule: stdlib and dataclasses only.
+"""Validate new bodies at write time because older stored bodies must remain readable. Refuse
+malformed writes rather than silently changing their claims. A cited message is checked as shown,
+its author and not Nora's; that it supports its line is not checked.
 """
 
 from __future__ import annotations
@@ -77,7 +36,6 @@ RULES: frozenset[str] = frozenset({
     "bad_date", "unknown_rollup_key", "unknown_turn",
     # A memo body's `## Superseded` written by the model (`nora.domain.memo`):
     # code renders it from the revision chain.
-    "code_written",
 })
 
 _WEEKDAYS: tuple[str, ...] = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -93,7 +51,7 @@ _BULLET = re.compile(r"^[-*+] (.*)$")
 _CITED = re.compile(r"^(?P<rest>.*?)\s*\[(?P<ids>[^\[\]]*)\]$")
 _IDS = re.compile(r"^\s*[0-9]+(\s*,\s*[0-9]+)*\s*$")
 #: A Rollup key cited inside a line's trailing brackets: `rollup(<kind>|<subject>|
-#: <from>/<to>)`, the `(kind, subject, interval)` `rollup_read` shows a row by.
+#: <from>/<to>)`, the `(kind, subject, interval)` identifies a rollup.
 #: A group holds message ids, keys, or both.
 _ROLLUP_KEY = re.compile(r"rollup\(([^()\[\]]*)\)")
 _TURN_KEY = re.compile(r"turn\((t[0-9]+)\)")
@@ -133,11 +91,8 @@ class NoteBodyError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class ShownMessage:
-    """One row the writing pass RENDERED for the model.
-
-    `sender` is the `from` exactly as rendered: the name a `(<names>)` slot
-    must match. `person_id` is what code attaches for it; the model never
-    writes one.
+    """Match attribution against rendered sender names. Only code can supply the associated
+    person id.
     """
 
     id: int
@@ -149,19 +104,8 @@ class ShownMessage:
 
 @dataclass(frozen=True, slots=True)
 class Shown:
-    """What a write may cite and name.
-
-    - `rendered`: the rows this write put in front of the model. Author,
-      owner and Nora checks run on these.
-    - `carried`: the ids the head being revised already cites, as ids only.
-      Accepted without a re-read: a row the audit pruner has since deleted
-      must not turn into a refusal.
-    - `roster`: the room's roster, roster name -> person_id. An `## Owed`
-      owner must be one of its names.
-    - `nora_names`: the names Nora goes by, never an `## Owed` owner.
-    - `rollup_keys`: the Rollup rows this write read, each as `rollup_key(...)`;
-      a line may cite only these inside `rollup(...)` («shown
-      or fetched»).
+    """Bound new citations to shown evidence. Accept carried ids without rereading because
+    pruning must not invalidate an existing note.
     """
 
     rendered: tuple[ShownMessage, ...] = ()
@@ -219,13 +163,8 @@ _BRACKET_GROUP = re.compile(r"\[([^\[\]]*)\]")
 
 
 def cited_ids_in(text: str) -> frozenset[int]:
-    """Every id a text cites as `[<ids>]`, read with a pattern and NOT with
-    `parse_note_body`, so it works on a head that does not parse: a
-    legacy body carries none, a partly structured one carries some.
-
-    What a revision may carry forward (`Shown.carried`) and what the
-    carry-forward check compares. A body with no citations answers the
-    empty set, never an error.
+    """Extract bracketed ids independently of parsing so partially structured heads retain their
+    citations.
     """
     ids: set[int] = set()
     for group in _BRACKET_GROUP.findall(text):
@@ -239,11 +178,9 @@ def cited_ids_in(text: str) -> frozenset[int]:
 
 
 def rollup_keys_in(text: str) -> frozenset[str]:
-    """Every Rollup key a text cites as `rollup(<kind>|<subject>|<from>/<to>)`
-    inside a bracket group (`[12, rollup(...)]`), read with a pattern and NOT
-    with `parse_note_body`, for `cited_ids_in`'s reason: it works on a head that
-    does not parse. What the `citation` edge and the lineage of a note that rests
-    on a Rollup row are computed from."""
+    """Read Rollup citations even from malformed heads because lineage and evidence edges depend
+    on them.
+    """
     return frozenset(
         key.strip() for group in _BRACKET_GROUP.findall(text)
         for key in _ROLLUP_KEY.findall(group) if key.strip()
@@ -251,15 +188,7 @@ def rollup_keys_in(text: str) -> frozenset[str]:
 
 
 def citations_in(text: str) -> tuple[str, ...]:
-    """What a stored body cites, as a revision's `citations` column holds it:
-    `nora.domain.memo.citations_of`'s form and order (per line its ids, then
-    its Rollup keys; ids as digits, keys as `rollup(...)`; each once).
-
-    Read off each line's TRAILING bracket group only, the one group
-    `parse_note_body` checks against what the write was shown, so on a body
-    that parsed this is exactly `citations_of` of the parse, and a bracket
-    inside a line's text is never a citation. Read with a pattern rather than
-    the parser, so a stored body that predates the schema answers too."""
+    """Recover stored citation references without assuming the evidence available at write time."""
     seen: dict[str, None] = {}
     for line in text.splitlines():
         m = _CITED.match(line.strip()) or _TURN_TAIL.match(line.strip())
@@ -280,10 +209,7 @@ def citations_in(text: str) -> tuple[str, ...]:
     return tuple(seen)
 
 
-#: The rules that are about a body's FORM, as against its evidence: what
-#: `in_schema_form` holds a stored body to. The rest (`unknown_id`,
-#: `cites_nora`, `misattributed`, `unknown_owner`) need the rows the writer was
-#: shown, which a reader of a stored body does not have.
+#: Separate grammar from attribution checks because stored readers lack the original evidence.
 FORM_RULES: frozenset[str] = frozenset({
     "unknown_section", "section_order", "missing_section", "not_a_line",
     "uncited", "bad_date",
@@ -298,10 +224,7 @@ class _AnyName(dict[str, str]):
 
 
 def in_schema_form(text: str) -> bool:
-    """Whether a STORED body is in the notebook's sections (its `form`): it parses under the schema
-    when every id it cites counts as carried and every owner as a roster name. A legacy prose body
-    is not; a schema body is, whoever wrote it. Never a refusal: this is what a reader is told it is
-    looking at, and the validator runs on write, never on read."""
+    """Describe stored form without refusing a read. Only writes enforce the schema."""
     shown = Shown(carried=cited_ids_in(text), roster=_AnyName())
     try:
         parse_note_body(text, shown=shown)
@@ -311,16 +234,8 @@ def in_schema_form(text: str) -> bool:
 
 
 def dropped_citations(head: str, body: str) -> tuple[frozenset[int], ...]:
-    """The carry-forward check: the citation sets of the HEAD's lines that
-    no line of the new `body` cites in full, in the head's order. Empty means
-    every line's evidence survives the restatement.
-
-    A restatement may rewrite a line, move it between sections or merge two
-    lines into one citing both; it may not make a line's evidence vanish.
-    Both sides are read LINE BY LINE WITH A PATTERN, never the parser, so the
-    check binds to any `[<ids>]` a head carries, parsed or not: a legacy
-    head with no citations makes it vacuous, and that one revision is held to
-    form only.
+    """Extract carried citation sets line by line because older heads may fail the current
+    parser.
     """
     new_lines = [cited_ids_in(line) for line in body.splitlines()]
     dropped: list[frozenset[int]] = []
@@ -331,22 +246,15 @@ def dropped_citations(head: str, body: str) -> tuple[frozenset[int], ...]:
     return tuple(dropped)
 
 
-#: A citation group as the tag path writes it: positions (`#4`), bare ids,
-#: or both, comma-separated, in square brackets.
+#: Tag writes can mix transcript positions and durable ids within a citation group.
 _POSITIONAL = re.compile(r"\[(\s*#?[0-9]+(?:\s*,\s*#?[0-9]+)*\s*)\]")
 
 
 def resolve_positions(
     text: str, *, rows: Sequence[int], carried: frozenset[int],
 ) -> str:
-    """The tag path's body with every `[#n]` position mapped to the row id
-    her transcript showed at that position, so a stored
-    body holds only ids.
-
-    `rows` is the transcript's row ids in the order the prefill numbered
-    them, 1..N. A position outside 1..N, or a BARE id the note does not
-    already cite (`carried`), is `unknown_id`: she cites what she sees, and a
-    bare id is one only a body she read can have handed her.
+    """Convert displayed positions to durable ids before storage. Refuse out-of-range positions
+    and bare ids the note does not already cite because a writer may cite only what it saw.
     """
     def _one(token: str, group: str) -> str:
         token = token.strip()
@@ -381,10 +289,9 @@ def _canonical_heading(name: str, schema: tuple[str, ...] = SECTIONS) -> str | N
 def split_sections(
     text: str, *, schema: tuple[str, ...] = SECTIONS,
 ) -> list[tuple[str, list[str]]]:
-    """Headings and their raw list items, with the whitespace repairs applied,
-    held to `schema`'s headings in `schema`'s order (a note's `SECTIONS` by
-    default; a memo body passes its own, `nora.domain.memo`). Refuses
-    `unknown_section`, `section_order` and `not_a_line`."""
+    """Read sections in schema order, allowing whitespace repair only. Reject unknown headings
+    and malformed items.
+    """
     sections: list[tuple[str, list[str]]] = []
     for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         line = raw.rstrip()
@@ -430,7 +337,7 @@ def split_sections(
 
 def rollup_key(kind: str, subject: str, start: str, end: str) -> str:
     """The text a note cites a Rollup row by, inside `rollup(...)`: the same
-    `(kind, subject, interval)` `rollup_read` prints for the row (`kind`,
+    `(kind, subject, interval)` identifies the rollup row (`kind`,
     `subject`, `from`, `to`)."""
     return f"{kind}|{subject}|{start}/{end}"
 
@@ -480,7 +387,7 @@ def _check_ids(
             raise NoteBodyError(
                 "unknown_rollup_key",
                 f"{item!r} cites rollup({key}), a Rollup row this write did not read; "
-                f"cite the `kind`, `subject`, `from` and `to` of a row rollup_read returned",
+                f"cite the `kind`, `subject`, `from` and `to` of the rollup row",
             )
     for i in ids:
         row = rendered.get(i)
@@ -502,46 +409,6 @@ def _check_ids(
 _ROLLUP_CITATION = re.compile(r"^rollup\(([^()\[\]]+)\)$")
 
 
-def check_citations(
-    cited: Sequence[str], shown: Shown, *, what: str,
-) -> tuple[tuple[int, ...], tuple[str, ...]]:
-    """The citations of a write that has no body to carry them (an event verb):
-    `cited` are message ids as digits and Rollup rows as
-    `rollup(kind|subject|from/to)`, exactly the two forms a note's brackets
-    take, held to the same `Shown` the same way: an id the write was shown or
-    fetched (or already carried), not one of Nora's own, a Rollup row it read.
-    Returns `(message ids, rollup keys)` in the order given, each once.
-    Raises `NoteBodyError` (`uncited` for none or a token that is neither
-    form, else `_check_ids`'s own) with `what` naming the write in the message."""
-    ids: list[int] = []
-    keys: list[str] = []
-    for raw in cited:
-        token = raw.strip()
-        if token.isdigit():
-            if int(token) not in ids:
-                ids.append(int(token))
-            continue
-        m = _ROLLUP_CITATION.match(token)
-        if m is None:
-            raise NoteBodyError(
-                "uncited",
-                f"{what} cites {token!r}, which is neither a message id (digits) nor "
-                f"rollup(kind|subject|from/to)",
-            )
-        if m.group(1).strip() not in keys:
-            keys.append(m.group(1).strip())
-    if not ids and not keys:
-        raise NoteBodyError(
-            "uncited", f"{what} cites nothing; give the ids of the messages it rests on, "
-            f"or the Rollup rows you read",
-        )
-    _check_ids(
-        tuple(ids), what, {m.id: m for m in shown.rendered}, shown.carried,
-        tuple(keys), shown.rollup_keys,
-    )
-    return tuple(ids), tuple(keys)
-
-
 def _check_date(date: str, weekday: str | None, item: str) -> None:
     if not _DATE.match(date):
         raise NoteBodyError("bad_date", f"{date!r} in {item!r} is not a YYYY-MM-DD date")
@@ -560,15 +427,13 @@ def _check_date(date: str, weekday: str | None, item: str) -> None:
 
 
 def _check_stamp(stamp: str, item: str) -> None:
-    """The date in `(as of <date>)` / `(folded <date>)`: a date as the schema
-    writes every date, optionally with its weekday."""
+    """Read a section date with its optional weekday."""
     date, _, weekday = stamp.partition(" ")
     _check_date(date, weekday or None, item)
 
 
 def _check_dates(item: str) -> None:
-    """Every date-shaped run in a line is a real YYYY-MM-DD day, and a
-    weekday word right after it is that day's, as three letters."""
+    """Validate calendar dates and any adjacent three-letter weekday."""
     for m in _DATE_LIKE.finditer(item):
         word = m.group(4)
         weekday = word if word is not None and word.casefold() in _WEEKDAY_WORDS else None
@@ -595,9 +460,7 @@ def _check_due(due: str, item: str) -> None:
 
 
 def _full_sender(name: str, senders: tuple[str, ...]) -> str:
-    """`name` as the one cited sender it is the first word of (`Tyler` for a
-    rendered `Tyler Cortez`); unchanged when it is a sender already, or when
-    no sender, or more than one, starts with it."""
+    """Expand first names only when exactly one cited sender matches."""
     if name in senders:
         return name
     matches = [s for s in senders if s.split(" ", 1)[0] == name]
@@ -607,12 +470,9 @@ def _full_sender(name: str, senders: tuple[str, ...]) -> str:
 def cited_line(
     heading: str, item: str, shown: Shown, *, may_cite_nora: bool = False,
 ) -> NoteLine:
-    """One `<claim> [<ids>]` line under `heading`, held to the grammar every
-    Register line shares: absolute dates, ending in the ids and
-    Rollup keys it rests on, each one this write was shown or carries. A line
-    may cite one of the agent's own messages only where `may_cite_nora` says so (a
-    memo, which may keep what she found or said; never a note). The memo
-    body's parser (`nora.domain.memo.parse_memo_body`) is its caller."""
+    """Validate one claim and its evidence. Permit Nora's own messages only where the
+    destination accepts her findings.
+    """
     _check_dates(item)
     _rest, ids, keys, turns = _ids(item, heading)
     check_turn_citations(turns, shown)
@@ -680,13 +540,7 @@ def _line(
     m = _NAMED.match(rest)
     names = tuple(n.strip() for n in m.group("names").split(",")) if m else ()
     content = m.group("content") if m is not None else rest
-    # Who said it, when only one person can have: a line that leaves `(<names>)`
-    # out while every rendered message it cites is ONE sender's, or writes a
-    # first name exactly one cited sender extends, is completed from the
-    # rendered `from`. Several cited
-    # senders stay a refusal that lists them: who said a line is the model's
-    # judgement, not every author it cites. A sender a `(<names>)` slot cannot
-    # hold (a comma or a parenthesis) is never filled in.
+    # Infer a missing name only for a unique speaker whose name fits the attribution grammar.
     cited = [rendered[i] for i in ids if i in rendered and not rendered[i].is_nora]
     senders = tuple(dict.fromkeys(s.sender for s in cited))
     holdable = tuple(s for s in senders if not _UNHOLDABLE_NAME.search(s))
@@ -726,10 +580,8 @@ def _line(
             f"a Rollup row says who was where, never who said what: cite the message",
         )
     authors = {rendered[i].sender: rendered[i].person_id for i in ids if i in rendered}
-    # A name is checked against the evidence this write rendered. Only a line
-    # citing CARRIED ids alone may name an author this write was never shown,
-    # taken as the head carried it; one rendered id is enough to check
-    # against. Nora is never an author, carried or not.
+    # Validate names whenever any cited row was shown. Only fully carried evidence can lack a
+    # visible sender.
     unverifiable = not authors
     for name in names:
         if name in shown.nora_names:
@@ -747,12 +599,8 @@ def _line(
 
 
 def parse_note_body(text: str, *, shown: Shown, require_open: bool = False) -> NoteBody:
-    """The body, held to the schema, or `NoteBodyError` naming the rule it broke.
-
-    `require_open` is a create's (and a merge's): the objective's own rule for a
-    new entry is `committed` AND a non-empty `open`, so `## Open` holds at
-    least one line there. Elsewhere an empty `## Open` means «nothing
-    left open as of this revision».
+    """Validate against the note schema or report the broken rule. An empty Open section means
+    nothing remains open unless the write requires outstanding work.
     """
     split = split_sections(text)
     present = dict(split)

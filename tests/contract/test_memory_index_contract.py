@@ -1,19 +1,9 @@
-"""Shared contract for the memory index's read (`nora.domain.memory_index.
-MemoryIndexRead`). Every implementation runs every test.
+"""Shared contract for `MemoryIndexRead`: every implementation (SQL, fake) runs every test.
 
-Two implementations: `nora.infra.sql.memory_read.SqlMemoryIndex` over real
-Postgres, and `nora.testing.memory_index.FakeMemoryIndex`, which the walk's
-unit tests use. The property is the scope: each read returns only in-scope
-nodes, and a hub only as a direct neighbour. One database for the module,
-truncated between tests. Texts are whole words, where pg_trgm and the fake's
-containment agree.
-
-The seeds: `dense` compares only vectors of the asked model,
-nearest first; `exact` matches a term literally and whole (an ASCII term not
-inside a longer word, any other script as a substring); `index_state` with a
-model counts the vector coverage, leaving out nodes the worker gave up on,
-and, given a window, how many waiting nodes were projected within it.
-"""
+Reads return only in-scope nodes, a hub only as a direct neighbour. `dense` compares only the
+asked model's vectors; `exact` matches Latin terms as whole words, other scripts by substring;
+`index_state` counts vector coverage for a given model. Texts are whole words, where pg_trgm and
+the fake agree."""
 
 from __future__ import annotations
 
@@ -37,8 +27,8 @@ from nora.domain.memory_index import (
     in_scope,
 )
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_read import SqlMemoryIndex
 from nora.infra.sql.memory_index import EMBED_MAX_ATTEMPTS
-from nora.infra.sql.memory_read import SqlMemoryIndex
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import MEMORY_EDGE, MEMORY_INDEX_STATE, MEMORY_NODE
 from nora.testing.memory_index import DIMENSIONS, FakeMemoryIndex
@@ -83,7 +73,7 @@ EDGES = [
 
 @pytest.fixture(scope="module")
 def _db(pg_admin: Any) -> Iterator[str]:
-    dbname = "t_memory_read_" + uuid4().hex
+    dbname = "t_graph_read_" + uuid4().hex
     with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{dbname}"')
     url = (
@@ -412,7 +402,7 @@ async def test_a_fresh_wait_is_counted_apart_and_lexical_reads_every_unembedded_
 
 
 # ---------------------------------------------------------------------------
-# the question's narrowing (`MemoryScope.only`, `memory_search`'s filters)
+# the question's narrowing (`MemoryScope.only`, `graph_search`'s filters)
 # ---------------------------------------------------------------------------
 
 

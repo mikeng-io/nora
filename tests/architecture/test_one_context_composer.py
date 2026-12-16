@@ -27,24 +27,7 @@ _INITIAL_LEGACY = frozenset(
     {
         "nora.agent.prefill:_context_header",
         "nora.agent.prefill:_replying_to_block",
-        "nora.agent.prefill:_standing_block",
-        "nora.agent.prefill:build_prefill",
-        "nora.agent.prefill:build_tag_message",
         "nora.agent.speech_format:render_input",
-        "nora.app.profile_spike:event_judge",
-        "nora.ingest.relevance_gate:render_context",
-        "nora.language.character:CharacterNoraAdaptor.inputs",
-        "nora.language.character:CharacterPersonAdaptor.inputs",
-        "nora.language.character:CharacterUnitAdaptor.inputs",
-        "nora.language.character:_social_block",
-        "nora.language.character:room_cultures_block",
-        "nora.language.confirmation_render:confirmation_prompts",
-        "nora.language.culture:CultureAdaptor.inputs",
-        "nora.language.profile:ProfilePersonAdaptor.inputs",
-        "nora.language.profile_collective:ProfileCollectiveAdaptor.inputs",
-        "nora.language.profile_collective:ProfileCollectiveAdaptor.inputs.source_block",
-        "nora.language.profile_verdict:ProfileVerdictAdaptor.inputs",
-        "nora.subject.context_selector_render:selector_prompt",
     }
 )
 

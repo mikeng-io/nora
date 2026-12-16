@@ -6,9 +6,9 @@
 # so it does not have to be retyped. Edit the docs first if the underlying
 # command changes; this file follows them, not the other way round.
 
-.PHONY: bridge test test-all test-fast test-affected lint typecheck imports gate gate-fresh gate-reuse _gate full-gate _full-gate mutate \
+.PHONY: bridge test test-all test-fast test-affected lint typecheck imports gate gate-fresh gate-reuse _gate full-gate _full-gate \
         setup hooks schema-parity heads decision-numbers \
-        eval-participation eval-adversarial-corpora eval-gate \
+        eval-adversarial-corpora \
         build \
         branches gc archive
 
@@ -25,7 +25,7 @@ hooks:
 	git config core.hooksPath .githooks
 	@echo "core.hooksPath -> $$(git config core.hooksPath) (repo-level: one run per clone covers all worktrees; a hook fires only where the branch carries .githooks/)"
 	@for h in pre-commit commit-msg pre-push; do if [ -x ".githooks/$$h" ] && [ ! -L ".githooks/$$h" ]; then echo "hook $$h: installed"; else echo "hook $$h: MISSING or not executable"; exit 1; fi; done
-	@if [ -f "$${NORA_PII_DENYLIST:-$$HOME/.config/nora/pii-denylist.txt}" ]; then echo "pii denylist: present"; else echo "pii denylist: MISSING - every commit is an ERROR until you run scripts/pii_denylist_build.py (see .githooks/README.md)"; fi
+	@if [ -f "$${NORA_PII_DENYLIST:-$$HOME/.config/nora/pii-denylist.txt}" ] && [ -r "$${NORA_PII_DENYLIST:-$$HOME/.config/nora/pii-denylist.txt}" ]; then echo "pii denylist: present"; elif [ -e "$${NORA_PII_DENYLIST:-$$HOME/.config/nora/pii-denylist.txt}" ]; then echo "pii denylist: UNREADABLE - every commit is an ERROR until it is readable"; elif [ -n "$${NORA_PII_DENYLIST_ABSENT:-}" ]; then echo "pii denylist: absent, acknowledged by NORA_PII_DENYLIST_ABSENT (shape rules only)"; else echo "pii denylist: MISSING - every commit is an ERROR until you build it with scripts/pii_denylist_build.py or, without access to it, set NORA_PII_DENYLIST_ABSENT=<reason> (CONTRIBUTING.md, .githooks/README.md)"; fi
 	@if [ -f "$${NORA_PII_KEEP_PHRASES:-$$HOME/.config/nora/pii-keep-phrases.txt}" ]; then echo "pii keep-phrases: present"; else echo "pii keep-phrases: none (optional)"; fi
 	@if [ -f "$${NORA_PII_PSEUDONYMS:-$$HOME/.config/nora/pii-pseudonyms.txt}" ]; then echo "pii pseudonyms: present"; else echo "pii pseudonyms: none (optional)"; fi
 
@@ -75,22 +75,11 @@ full-gate:
 _full-gate: lint typecheck imports bridge test-all
 
 # --- the Go instagram-bridge -------------------------------------------------
-# Nothing else builds it before an image does: the 2026-10-14 history scrub
-# rewrote every `chan` keyword in it to a pseudonym and master stayed red for
-# two days without a signal. `gate` runs it when the diff touches the bridge,
-# or when that diff cannot be computed (fail closed). Needs a Go toolchain.
+# Nothing else builds it before an image does. `gate` runs it when the diff
+# touches the bridge, or when that diff cannot be computed (fail closed).
+# Needs a Go toolchain.
 bridge:
 	cd deploy/instagram-bridge && go vet ./... && go test ./...
-
-# --- proving a fix is guarded (scripts/mutate.py) ---------------------------
-# `gate` green says the suite passes. It does not say the suite would have
-# NOTICED the bug you just fixed. Revert each fix, require its test to go RED.
-# Deliberately NOT part of `gate`: a table names exact source text, so it is
-# per-change and disposable, and a stale table failing the gate would teach
-# people to delete tables rather than write them.
-mutate:
-	@test -n "$(TABLE)" || { echo 'usage: make mutate TABLE=scripts/mutations/<name>.json'; exit 2; }
-	uv run python scripts/mutate.py $(TABLE)
 
 # --- fast pass (for the edit-run-edit loop) ---
 # For the edit-run-edit loop only. `make full-gate` above stays serial.
@@ -102,9 +91,8 @@ TEST_WORKERS ?= 2
 # FAILS CLOSED. The selector's one line of stdout is `ALL`, `NONE` or a list of
 # targets (its module docstring). Only an explicit `NONE` runs nothing: a
 # nonzero exit status, or an EMPTY line (a script that died before it could
-# answer), runs the whole suite. This recipe used to read empty as "docs-only
-# change", ignore the exit status, and pass with zero tests run when the script
-# raised. SELECTOR and PYTEST are variables so tests/test_affected_tests.py can
+# answer), runs the whole suite: an empty line is never a docs-only change.
+# SELECTOR and PYTEST are variables so tests/test_affected_tests.py can
 # drive this exact recipe against a stub from the COMMAND LINE. They are
 # assigned with `:=`, not `?=`, so an exported SELECTOR='echo NONE' in someone's
 # shell cannot replace the gate's command: only `make SELECTOR=...` can.
@@ -147,12 +135,6 @@ EVAL_GRADING = --grading-contract "$(EVAL_GRADING_CONTRACT)" --grading-contract-
 eval-source:
 	./scripts/refresh_eval_clone.sh
 
-# The ambient-participation flip gate (docs/design/cognition/loop.md): all
-# 15 cases must reach their expected verdict — zero false-speaks on the
-# knowledge-cut twins, zero speaks on the pure-No five.
-eval-participation:
-	uv run python -m evals participation $(EVAL_GRADING)
-
 # Releases are cut on GitHub by release-please (DEC-314, the nora-release
 # skill); there is no release target here.
 
@@ -178,15 +160,17 @@ branches:
 	@git branch -r --no-merged origin/master || echo "  none"
 	@echo; echo "Delete with: git branch -d <b> ; git push origin --delete <b>"
 
-# Artifact retirement (docs/engineering/orchestration.md «Artifact lifecycle»). Dry run by
+# Artifact retirement (docs/engineering/conventions.md «Cleanup»). Dry run by
 # default — it classifies every remote branch, local branch and registered
 # worktree as remove/keep/unknown and exits nonzero while anything is unknown.
-# APPLY=1 performs the removals and logs each removed ref with its SHA.
+# Only the literal APPLY=1 performs the removals and logs each removed ref with
+# its SHA; any other nonempty APPLY (0, false, inherited from the shell) is refused.
 gc:
-	uv run python scripts/git_gc.py $(if $(APPLY),--apply)
+	@case "$(APPLY)" in ""|1) ;; *) echo "gc: APPLY must be 1 or unset, got '$(APPLY)'"; exit 2;; esac
+	uv run python scripts/git_gc.py $(if $(filter 1,$(APPLY)),--apply)
 
-# Archive a finished artifact that did not merge (docs/engineering/orchestration.md «Artifact
-# lifecycle»): an annotated archive/<branch> tag on the committed tip records
+# Archive a finished artifact that did not merge (docs/engineering/conventions.md
+# «Cleanup»): an annotated archive/<branch> tag on the committed tip records
 # the reason, source tip and worktree, pushed and verified; a dirty worktree
 # is refused. Merged work's record is its merged PR; `gc` retires worktree
 # and branch, counting the tag as custody.
@@ -194,11 +178,9 @@ archive:
 	@test -n "$(BRANCH)" && test -n "$(REASON)" || { echo 'usage: make archive BRANCH=<b> REASON="..."'; exit 2; }
 	uv run python scripts/git_archive.py "$(BRANCH)" --reason "$(REASON)"
 
-# --- merge-time checks (docs/engineering/code-standards.md and AGENTS.md "Never"; each of these has a dated incident
-# behind it, and until now each existed only as a command to retype by hand).
-# Reports, not assertions: `uniq -d` exits 0 with no output, so read the output
-# rather than trusting the exit code — that noisy-gate trap is why the real
-# duplicate (two R-29 rows) sat on master for 15 days. ---
+# --- merge-time checks (docs/engineering/code-standards.md and AGENTS.md "Never").
+# Reports, not assertions: `uniq -d` exits 0 whether or not it prints, so read
+# the output rather than trusting the exit code. ---
 
 # Exactly ONE line, or the container fails at boot on `upgrade "head"`.
 heads:
@@ -221,11 +203,7 @@ schema-parity:
 # --- live evals (docs/operations/eval-sop.md "What gates a change"; they need the model
 # and run on the deploy host, never part of the gate) ---
 
-# Routing is the `tool_selection` corpus (since 21e5405d); this target runs the
-# adversarial corpora, judged.
+# Routing is the `tool_selection` corpus; this target runs the adversarial
+# corpora, judged.
 eval-adversarial-corpora:
-	uv run python -m evals injections near_miss transcript_injection \
-	  identity_grounding source_scope being_contradicted --judge $(EVAL_GRADING)
-
-eval-gate:
-	uv run python -m evals relevance_gate $(EVAL_GRADING)
+	uv run python -m evals injections near_miss being_contradicted --judge $(EVAL_GRADING)

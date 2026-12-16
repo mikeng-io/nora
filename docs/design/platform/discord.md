@@ -29,7 +29,7 @@ is present only where policy admits her.
 ## Identity and admission inputs
 
 - A room is a channel, qualified by guild and channel. Policy is deny by
-  default across platforms: a channel is ambient only when explicitly admitted,
+  default across platforms: recording unaddressed messages requires an explicit ambient grant,
   however much the bot's role can see.
 - A sender is a Discord user id, resolved to a person through
   [identity](../identity/identity.md). A Discord account with no

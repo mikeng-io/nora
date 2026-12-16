@@ -1,19 +1,5 @@
-"""Google Places Nearby Search for parking — `find_parking`'s data source.
-
-One POST to `places:searchNearby` with `includedTypes: ["parking"]` inside a
-location circle, so a named place (「銅鑼灣」) or a current position becomes a
-short list of nearby car parks with name + address + distance. This is the
-FIND layer: it answers «附近邊度有停車場»; the TD feed's `parking_status`
-(per-parking vacancy) is the CHECK layer that follows when one of these is
-the actual spot.
-
-Uses the same `post_json` helper and Google key as `PlaceResolver` (nora/
-infra/routes/places.py) — the key is already restricted to
-Routes + Places + Geocoding, and the field mask keeps billing to the fields
-actually rendered.
-
-Nothing here raises; any failure collapses to `None` (the tool reports
-`unavailable`, R-5 — a parking search that fails is never a fabricated list).
+"""Search for parking around a resolved place or live position within a bounded radius.
+Nothing here raises: a failure is None (unavailable), never a fabricated list.
 """
 
 from __future__ import annotations
@@ -29,7 +15,7 @@ log = logging.getLogger("nora.parking")
 
 NEARBY_URL = "https://places.googleapis.com/v1/places:searchNearby"
 
-# Only what `find_parking` renders: identity, name, address and coordinates.
+# Only what `parking_search` renders: identity, name, address and coordinates.
 NEARBY_FIELD_MASK = (
     "places.id,places.displayName,places.location,places.formattedAddress"
 )
@@ -77,8 +63,7 @@ async def search_nearby(
 
 
 def _parse_nearby(payload: Any, *, lat: float, lng: float) -> tuple[NearbyParking, ...]:
-    """The searchNearby envelope -> nearby car parks, sorted nearest-first.
-    NEVER raises; a row without coordinates is dropped (it is not a place)."""
+    """Skip missing coordinates because nearest-first ranking needs a distance."""
     rows = payload.get("places") if isinstance(payload, dict) else None
     if not isinstance(rows, list):
         return ()
@@ -110,8 +95,7 @@ def _parse_nearby(payload: Any, *, lat: float, lng: float) -> tuple[NearbyParkin
 
 
 def _metres(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
-    """Equirectangular metres — same approximation `nora.infra.routes.places`
-    uses; Hong Kong spans half a degree, error is centimetres."""
+    """Use a local planar approximation because Hong Kong spans only about half a degree."""
     dy = (lat2 - lat1) * 111_320.0
     dx = (lng2 - lng1) * 111_320.0 * math.cos(math.radians(lat1))
     return math.hypot(dx, dy)

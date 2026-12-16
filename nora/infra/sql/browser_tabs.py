@@ -1,10 +1,5 @@
-"""`BrowserTabStore` over SQLAlchemy Core (`browser_tasks`, migration `0147`;
-`nora.domain.browser_tasks`).
-
-`open_scopes` is the sweep's breadth read; `expire_instance` retires a
-scope's open rows bound to a dead VM instance. Idle expiry is the manager's
-own serialized path (confirm the guest close, then set the row) — there is
-no blind bulk-expire write. Nothing deletes.
+"""Track tab ownership without deleting history. Confirm guest closure before marking a row
+closed because a failed close leaves the tab live.
 """
 
 from __future__ import annotations

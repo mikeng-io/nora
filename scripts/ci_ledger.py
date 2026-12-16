@@ -149,7 +149,17 @@ class Results:
     failed: dict[str, set[str | None]] = field(default_factory=dict)
 
 
+def collected_node(case: ET.Element) -> str | None:
+    recorded = case.find("properties/property[@name='nora_node']")
+    return recorded.get("value", "") if recorded is not None else None
+
+
 def _case_node(case: ET.Element) -> str:
+    node = collected_node(case)
+    if node is not None:
+        if not _node_ok(node):
+            raise ValueError("JUnit nora_node is not a repo-relative pytest node ID")
+        return node
     file = case.get("file", "")
     classname = case.get("classname", "")
     module = file.removesuffix(".py").replace("/", ".")
@@ -232,8 +242,8 @@ def inventoried_cases(files: dict[str, bytes]) -> tuple[list[JUnitCase], list[st
     phases = sorted(name for name in files if re.fullmatch(r"phase-[0-9]+\.xml", name))
     cases = [case for name in phases for case in junit_cases(files[name])]
     reported = {case.node.partition("::")[0] for case in cases}
-    if not reported | set(deselected) <= set(planned):
-        raise ValueError("shard report lists files outside its plan")
+    if outside := sorted((reported | set(deselected)) - set(planned)):
+        raise ValueError(f"shard report lists files outside its plan: {', '.join(outside)}")
     if omitted := sorted(set(planned) - reported - set(deselected)):
         raise ValueError(f"shard report omits planned files: {', '.join(omitted)}")
     return cases, deselected
@@ -331,8 +341,14 @@ def downloaded_attempts(
 ) -> list[Results]:
     """Each attempt's reports; a sharded run needs every one of its `count` shards."""
     if sharded:
+        names = [path.name for path in directory.iterdir() if path.is_dir()]
+        if not names and any(path.is_file() for path in directory.iterdir()):
+            # download-artifact unpacks a lone pattern match into `directory` itself.
+            lone = f"{SHARD_REPORT}-0-{current}"
+            return _sharded_attempts(
+                [lone], current, lambda _: _local_report(directory, sharded=True), count)
         return _sharded_attempts(
-            (path.name for path in directory.iterdir() if path.is_dir()),
+            names,
             current,
             lambda name: _local_report(directory / name, sharded=True),
             count,

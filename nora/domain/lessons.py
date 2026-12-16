@@ -1,30 +1,5 @@
-"""A lesson: practice induced from the outcomes of many of her acts, kept per
-unit as a revision chain.
-
-The types and the pure checks. Nothing here touches a store, a model or a
-clock: `check_lesson` is handed everything it judges, so every refusal is
-testable without a database. The verbs that apply it are
-`nora.language.lesson_book.LessonBook`; the table is
-`nora.infra.sql.lessons.SqlLessonStore`.
-
-**One lesson is one chain of revisions, never overwritten and never deleted.**
-Reinforcing, rewording and retiring a lesson each append a revision; the head
-(the highest `seq`) is what it says now. A retirement is a revision whose
-`state` is `retired`, so an operator's rollback is one more revision that
-copies an earlier one back (the same shape as Character's chain, DEC-183, but
-a lesson, unlike an account, does retire: practice that stopped being true
-must be able to stop being rendered).
-
-**What a write must clear** (`check_lesson`), each a `LESSON_REFUSALS` reason
-the model reads with a `detail` saying what to do instead:
-
-- the citation check, reused from `character_revise` (`check_revision`): at
-  least one citation, each a Record id or `response:<n>` episode the session
-  was handed, and not only her own sends (the echo rule on evidence);
-- the identifier screen (R-18/R-28), the Dreamer's own predicate;
-- the doctrine echo and the lesson echo (`echoes`, defined once, below);
-- no re-learn: an operator's retirement is not undone by the same outcomes;
-- the cap, per lesson and per unit.
+"""Unit practices learned from repeated outcomes. Supply all evidence to the pure checks so
+refusals can be reproduced independently of storage.
 """
 
 from __future__ import annotations
@@ -53,30 +28,43 @@ __all__ = [
     "LESSON_REFUSALS",
     "LESSON_UNIT_MAX_CHARS",
     "NAMES_HER",
+    "CharacterRoom",
     "Lesson",
     "LessonConflictError",
     "LessonEvidenceView",
     "LessonRevision",
+    "UnitKey",
     "check_lesson",
     "echoes",
     "evidence_ceiling",
     "is_correction",
+    "normalized_lesson_length",
 ]
 
-#: **Sizing.** A starting unit is about 800 tokens, roughly 700 characters of
-#: the dense Cantonese this deployment writes (`OUTPUT_TOKENS_PER_CHAR`, 1.15),
-#: which is two lessons. These caps are about three times that, on purpose: a
-#: cap is a refusal threshold, never a reservation, and a cap inside the
-#: emission range makes a coin toss of every write. The lessons block is
-#: prefill on every turn, so its cost bounds how far the caps can grow.
-#: Re-size on measured lessons, never on one sample.
+#: Allow headroom above typical Cantonese output because a tight refusal cap makes writes
+#: unreliable. Active lessons cost context on every turn.
 LESSON_BODY_MAX_CHARS = 400
 
-#: The least a lesson says, in NORMALISED characters (letters and digits, see
-#: `ECHO_GRAM`). Below one echo run the echo test compares a fragment, so a
-#: few characters or bare punctuation would pass it trivially. 12 is two runs
-#: and a clause; a short Cantonese practice is 12 or more.
+#: Require enough normalized characters for overlapping runs because punctuation and short
+#: fragments evade echo checks.
 LESSON_BODY_MIN_CHARS = 12
+
+
+@dataclass(frozen=True)
+class CharacterRoom:
+    """An absorbed room whose messages can supply lesson evidence."""
+
+    key: str
+    platform: str
+    label: str
+
+
+@dataclass(frozen=True)
+class UnitKey:
+    """A unit and its evidence rooms in policy order."""
+
+    unit: str
+    rooms: tuple[CharacterRoom, ...]
 
 
 class LessonConflictError(Exception):
@@ -84,11 +72,8 @@ class LessonConflictError(Exception):
     operator retired it, or another writer revised it): the write was judged
     against a head that is no longer the head, so it is not made."""
 
-#: Different episodes a Lessons session's write must cite (`Citable.min_episodes`):
-#: a lesson is a pattern across many outcomes, and one episode is one data
-#: point. Three is Character · Nora's floor
-#: (`NORA_MIN_EVIDENCE_EPISODES`) for the same reason; unlike hers it is not
-#: lowered to what a stale wake showed, because a lesson changes what she DOES.
+#: Keep the distinct episode floor even on sparse wakes because a lesson changes future
+#: behavior.
 LESSON_MIN_EPISODES = 3
 
 #: `nora_lessons_session_total`'s `outcome`: `written` and `retired` count
@@ -100,26 +85,13 @@ LESSONS_OUTCOMES = frozenset({"written", "retired", "decayed"})
 LESSON_MAX_ACTIVE = 12
 LESSON_UNIT_MAX_CHARS = 2_400
 
-#: The echo test, defined once. Both texts are NORMALISED (case-folded, every
-#: character that is not a letter or digit dropped, so spacing, punctuation and
-#: a re-wrap change nothing, and CJK, whose characters are letters, is kept),
-#: then cut into overlapping runs of `ECHO_GRAM` characters. A lesson ECHOES a
-#: text when at least `ECHO_COVERAGE` of the lesson's runs also occur in that
-#: text: it adds almost nothing the text did not already say. Five characters is
-#: a phrase in Cantonese and a word or two in English, so a lesson that merely
-#: quotes a rule (or a sibling lesson) is caught and one that shares a topic
-#: word is not. A lesson shorter than one run is compared whole.
-#:
-#: This is a restatement test, not a contradiction test: a lesson that CONTRADICTS
-#: law shares no runs with it and is the doctrine check's job.
+#: Compare overlapping letter and digit runs after case folding so punctuation, spacing and
+#: wrapping cannot hide echoes across scripts.
 ECHO_GRAM = 5
 ECHO_COVERAGE = 0.8
 
-#: Why one `lesson_write` or `lesson_retire` call was refused, as the `reason`
-#: the model reads. The first five are `check_revision`'s:
-#: `empty`, `uncited`, `unresolved_citation`, `echo` (every citation her own
-#: send), `thin_evidence` (unused here: `min_episodes` is 0), and
-#: `too_long` (this module's own, per lesson).
+#: Report actionable write or retirement refusals, including self-only evidence and length
+#: violations.
 LESSON_REFUSALS = frozenset({
     "empty", "too_long", "uncited", "unresolved_citation", "echo", "thin_evidence",
     "identifier", "coordinate",
@@ -172,13 +144,9 @@ class Lesson:
 
 @dataclass(frozen=True, slots=True)
 class LessonEvidenceView:
-    """What one live Cognition session is handed for lesson work: the closed
-    `response` episodes and corrections past the unit's `lessons` cursor, the
-    held lessons by their `L` handles, and `citable` — the evidence a write
-    may cite, built from THIS view alone, so a citation can only ever name an
-    episode or row the session was shown. `names` and `labels` are the words
-    the render speaks in (never an id); `cursor` is where `take` moves the
-    watermark when the session closes."""
+    """Closed episodes and messages shown to this session alone define what it may cite. Render
+    names and labels without exposing ids.
+    """
 
     episodes: tuple[Episode, ...] = ()
     corrections: tuple[RoomMessage, ...] = ()
@@ -195,6 +163,11 @@ class LessonEvidenceView:
 
 def _norm(text: str) -> str:
     return "".join(ch for ch in text.casefold() if ch.isalnum())
+
+
+def normalized_lesson_length(text: str) -> int:
+    """Count case-folded letters and digits for the minimum lesson body."""
+    return len(_norm(text))
 
 
 def _grams(text: str) -> frozenset[str]:
@@ -240,13 +213,8 @@ def check_lesson(
     law: Sequence[str], active: Sequence[Lesson], retired_by_operator: Sequence[Lesson],
     replacing: Lesson | None,
 ) -> Refusal | None:
-    """`None` when this lesson may be written, else why not.
-
-    `active` is the unit's active lessons now and `replacing` the one this write
-    revises (`None`: a new lesson). `retired_by_operator` is every lesson whose
-    head is an operator retirement (`LessonRevision.relearn_after`). The
-    identifier screen is the caller's (it is the Dreamer's predicate and this
-    module is pure); it runs before this.
+    """Return a refusal or None after the caller screens identifiers. Check active lessons and
+    the evidence required to relearn retired ones.
     """
     text = body.strip()
     if not text:
@@ -255,7 +223,7 @@ def check_lesson(
     if len(text) > LESSON_BODY_MAX_CHARS:
         return Refusal("too_long", f"the lesson is {len(text)} characters, past the "
                        f"{LESSON_BODY_MAX_CHARS} cap; one practice, said short")
-    if len(_norm(text)) < LESSON_BODY_MIN_CHARS:
+    if normalized_lesson_length(text) < LESSON_BODY_MIN_CHARS:
         return Refusal("too_short", f"the lesson is under {LESSON_BODY_MIN_CHARS} letters "
                        "and digits; say what to do differently in a clause")
     refused = check_revision(body=text, citations=citations, citable=citable)
@@ -299,12 +267,8 @@ def check_lesson(
 #: letter here, so «nora你» still names her.
 NAMES_HER = r"(^|[^a-z])nora([^a-z]|$)"
 
-#: A message that tells her how to act (Lessons):
-#: a prohibition, a "too much", a "next time", a "you always". Read only on a
-#: message that ADDRESSES her (`SqlCharacterEvidence.addressed_since`), and
-#: leaning towards recall: a false positive costs one Lessons session that
-#: judges it and closes unchanged; a miss costs only the wait for the batch.
-#: Not a parser, and never what the correction says: the session reads that.
+#: Favor recall on messages addressed to Nora. False positives cost one session and misses wait
+#: for the batch. The session interprets the correction.
 _CORRECTION = re.compile(
     "|".join((
         # U+2019: iOS types a curly apostrophe by default, and NFKC keeps it.

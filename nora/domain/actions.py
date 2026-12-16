@@ -1,12 +1,5 @@
-"""Bridge action ownership vocabulary (docs/design/platform/README.md §02-wire).
-
-`ActionOwner` is domain — it names WHO may run a durable outbound action,
-and that name travels everywhere: the Deliverer binds a live invocation,
-the bridge services fence execution against it, the store persists it.
-It sits below every consumer (agent, platform, infra) so all of them may
-import the same type without crossing layers. The wire REQUEST/RESPONSE
-shapes stay in `nora.platform.bridge.wire`, which re-exports this type so
-existing `wire.ActionOwner` references keep working.
+"""Shared authority for durable outbound actions. Delivery, bridge fencing and storage must
+agree on the owner without importing each other's wire types.
 """
 
 from __future__ import annotations
@@ -14,10 +7,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-#: The four authorities an action may cite. `work` carries the fenced
-#: bridge_work id + generation; `event_receipt` the journaled receipt
-#: intent; `otp_challenge` a live OTP row; `live_invocation` the pending
-#: outbound `messages` row the reply path reserved.
+#: Work cites an id and generation, receipts a journaled intent, OTP a live challenge and live
+#: invocations a reserved outbound message.
 OWNER_KINDS = frozenset(
     {"work", "event_receipt", "otp_challenge", "live_invocation"})
 

@@ -98,7 +98,9 @@ def test_newest_qualifying_run_wins_over_an_older_rerun(tmp_path, monkeypatch):
     reports = _reports(tmp_path, monkeypatch, github)
     monkeypatch.setattr(ci_fast_tests, "date", SimpleNamespace(today=lambda: date(2026, 12, 7)))
 
-    run_id, result = ci_fast_tests._fetch_record(reports)
+    run_id, revision, result = ci_fast_tests._fetch_record(reports)
+
+    assert revision == "a" * 40
 
     assert run_id == 3
     assert github.created_filter == [">=2026-11-06"]
@@ -224,12 +226,13 @@ def test_masked():
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
 
+    monkeypatch.setattr(ci_fast_tests, "_deleted_ids", lambda *_: set())
     assert ci_fast_tests.main(reports) == 0
 
     results = tmp_path / "backend-results"
     assert _actual_nodes(results) == fast | {fresh, guard_node}
     assert json.loads((results / "fast-class-report.json").read_bytes()) == {
-        "source_run_id": 1, "recorded_fast_ids": 11, "collected": 15,
+        "source_run_id": 1, "recorded_fast_ids": 11, "deleted_fast_ids": 0, "collected": 15,
         "unrecorded_run": 1, "slow_deselected": 3,
         "recorded_fast_ids_not_collected": [rejected],
     }
@@ -293,3 +296,39 @@ def test_coverage_below_ninety_percent_fails_even_when_selected_tests_pass(tmp_p
     _phase(tmp_path, 0, collected[:-1], [], collected[:-1])
     assert ci_fast_tests._report(tmp_path, 1, record, 0) == 1
     assert "collected fewer than 90%" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("live_collects", [True, False])
+def test_only_branch_deletions_leave_the_coverage_denominator(tmp_path, live_collects):
+    def git(*args):
+        return subprocess.check_output(  # noqa: S603
+            ["git", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+             "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", *args],
+            cwd=tmp_path, text=True,
+        ).strip()
+
+    git("init", "-q")
+    removed_file = "tests/unit/test_removed.py"
+    kept = f"{_UNIT}::test_kept"
+    live = f"{_UNIT}::test_live"
+    deleted = {f"{removed_file}::test_old", f"{_UNIT}::test_old"}
+    current = "def test_kept(): pass\ndef test_live(): pass\n"
+    _write_test(tmp_path, _UNIT, current + "def test_old(): pass\n")
+    _write_test(tmp_path, removed_file, "def test_old(): pass\n")
+    git("add", "tests")
+    git("commit", "-qm", "recorded")
+    source = git("rev-parse", "HEAD")
+    (tmp_path / removed_file).unlink()
+    _write_test(tmp_path, _UNIT, current)
+    git("add", "tests")
+    git("commit", "-qm", "remove obsolete tests")
+    collected = [kept, live] if live_collects else [kept]
+    _phase(tmp_path, 0, collected, [], collected)
+    fast = {kept, live} | deleted
+    verdict = ci_fast_tests._report(
+        tmp_path, 12, ci_fast_tests.FastClass(fast, fast), 0, source=source, repo=tmp_path,
+    )
+    result = json.loads((tmp_path / "fast-class-report.json").read_bytes())
+    assert result["deleted_fast_ids"] == 2
+    assert result["recorded_fast_ids_not_collected"] == ([] if live_collects else [live])
+    assert verdict == (0 if live_collects else 1)

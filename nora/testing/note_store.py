@@ -1,55 +1,7 @@
-"""`InMemoryNoteStore` — the note tier's testing double, domain-only.
-`nora.testing` may not import `nora.infra` (`lint-imports`' layered contract
-puts them side by side), so this module builds everything from
-`nora.domain.notes` alone; nothing here talks to SQL.
-
-**This is a SECOND implementation of the note store, not a fake shaped to say
-yes.** CLAUDE.md's rule — "never write a test whose fake answers every request
-the same way… if reverting the code under test doesn't turn the test red, the
-test is decorative" — is the whole reason this file makes the same four
-refusals `nora.infra.sql.notes.SqlNoteStore` makes, and it commits to them here
-so a reader can check the promise without running the suite:
-
-1. **`append_revision` is a compare-and-swap and it REFUSES a stale parent.**
-   If `parent_revision_id` is not the note's current `head_revision_id`, this
-   raises `StaleNoteHeadError` and writes nothing — no revision appended, no
-   head moved. A fake that accepted the write would make
-   `tests/contract/test_note_store_contract.py` green against an
-   implementation that has the defect the CAS exists to prevent, which is worse
-   than having no fake at all: it converts a missing guarantee into a passing
-   gate.
-2. **Every read is unit-scoped, and a cross-unit `read` returns
-   `None`** — indistinguishable from a note that does not exist, because being
-   able to tell the two apart is itself the disclosure.
-3. **`create` is atomic**, which in a dict means the note and its first
-   revision are inserted together and the note's `head_revision_id` always
-   names a revision this store holds. `Note`/`NoteRevision` are constructed
-   before either insert, so a note the domain type refuses (no anchor, an
-   over-long index entry) leaves NOTHING behind — the same outcome the SQL
-   store gets from one transaction.
-4. **`search` reads head bodies only**, by looking up `head_revision_id` rather
-   than scanning `self.revisions`. Scanning would find superseded bodies, which
-   is exactly the "true-in-the-past returned as current" error the SQL store's
-   join is written to avoid; a fake that got the right answer by a different
-   route would stop testing that the route matters.
-
-**One honest asymmetry, recorded rather than papered over.** `search` here is
-`query.lower() in body.lower()`, and the contract suite's wildcard test — a
-query of `%` must return nothing — cannot fail against it, because Python's
-`in` has no wildcards to escape in the first place. That test is load-bearing
-against `SqlNoteStore` (drop `autoescape=True` there and it goes red) and is a
-consistency check here. `re.escape` + `re.search` and `in` are the same function
-of the same inputs, so no test could tell them apart. The property the suite
-pins is the SEMANTIC one both implementations owe — case-insensitive literal
-substring, the caller's query is data — and the simpler expression of it is the
-one that does not imply a mechanism it does not have.
-
-`notes` and `revisions` are public attributes because the contract suite
-needs to reach state the store's own surface cannot produce. That is the
-`read_row`-per-implementation shape `tests/contract/test_dream_sink_contract.py`
-also uses, kept out of the production surface where it would be a
-test seam.
-"""
+"""Avoid infra imports. Match SQL refusals so stale heads cannot advance. Hide cross-unit existence
+with the same None as a miss. Validate note and first revision before atomic insertion. Search
+current bodies only. Python literal matching cannot exercise SQL wildcard escaping. Expose
+dictionaries for states the public port cannot create."""
 
 from __future__ import annotations
 
@@ -84,29 +36,17 @@ from nora.testing.reminders import FakeReminderStore
 
 
 def _like_matches(body: str, query: str) -> bool:
-    """What `body ilike '%' || escape(query) || '%'` means: case-insensitive
-    literal substring, with no wildcard syntax in the caller's query. See the
-    module docstring's asymmetry note for why this is `in` and not an escaped
-    regex — the two are the same function."""
+    """Match literal text case-insensitively. Python containment needs no wildcard escaping."""
     return query.lower() in body.lower()
 
 
 def _looks_like_an_id(value: str) -> bool:
-    """What this double calls malformed, and it is NOT what Postgres calls it.
-
-    `SqlNoteStore` refuses a `replaced_by` that is not a UUID, because the
-    column is `pg.UUID`. This store's ids are a counter, so it cannot apply that
-    rule without making every one of its own ids illegal. It refuses the cases
-    it CAN — empty, blank — and the contract suite must not read the two as
-    identical: a double that claims a refusal it does not implement is worse
-    than one that states the gap.
-    """
+    """Reject blank IDs only. Counter-based IDs cannot enforce PostgreSQL UUID validation."""
     return bool(value and value.strip())
 
 
 def _refuse_if_retired(note: Note) -> None:
-    """Guard 1, as `SqlNoteStore._append_on_conn` enforces
-    it: an append requires an open note."""
+    """Only open notes accept revisions."""
     if note.retired_at is not None:
         raise RetiredNoteError(
             f"note {note.id} was retired ({note.retire_reason}) — read the "
@@ -118,12 +58,7 @@ def _refuse_if_retired(note: Note) -> None:
 
 
 def _open_proactive_row(reminders: FakeReminderStore, note_id: str) -> Reminder | None:
-    """The one OPEN (`pending`/`firing`) proactive row naming `note_id`, or
-    `None` — `nora.infra.sql.notes._repoint_proactive_rows`'s `SELECT ...
-    FOR UPDATE` read, over `FakeReminderStore._rows` instead of a table.
-    At most one exists: `FakeReminderStore.create` enforces the same
-    `open_proactive_note` uniqueness `uq_reminders_proactive_open_note`
-    enforces in Postgres."""
+    """Find the unique pending or firing proactive row for a note, or None."""
     for r in reminders._rows.values():
         if (
             r.kind == PROACTIVE_KIND and r.state.value in OPEN_STATES
@@ -134,9 +69,7 @@ def _open_proactive_row(reminders: FakeReminderStore, note_id: str) -> Reminder 
 
 
 def _keep_open_reminder(a: Reminder, b: Reminder) -> tuple[Reminder, Reminder]:
-    """`nora.infra.sql.notes._keep_open_row`'s twin, over `Reminder` objects
-    instead of a `Row`. Same rule, same tie-break, same firing exception —
-    see that function's docstring."""
+    """Prefer firing rows, then earliest due time, creation time and ID as in SQL."""
     a_firing = a.state is ReminderState.FIRING
     b_firing = b.state is ReminderState.FIRING
     if a_firing != b_firing:
@@ -147,34 +80,17 @@ def _keep_open_reminder(a: Reminder, b: Reminder) -> tuple[Reminder, Reminder]:
 
 @dataclass
 class InMemoryNoteStore:
-    """The note store over three plain dicts. `__init__` takes no arguments —
-    there is no engine to inject — so a contract-suite fixture constructs this
-    with zero setup, the same affordance `SqlNoteStore(engine)`'s docstring
-    states for its own constructor."""
+    """Build a domain-only note store without an engine."""
 
     notes: dict[str, Note] = field(default_factory=dict)
     revisions: dict[str, NoteRevision] = field(default_factory=dict)
-    #: Optional — `None` is the default (`InMemoryNoteStore()`), and `merge_into`
-    #: then skips the reminders step
-    #: entirely (module docstring: this double CANNOT know a duplicate held
-    #: a proactive row unless something hands it the store that would know).
-    #: A caller that wants the fold's reminders half modelled constructs
-    #: `InMemoryNoteStore(reminders=a_fake_reminder_store)` and passes that
-    #: SAME instance wherever it also builds a `ProactiveScreen`/`remind`
-    #: fixture, so both sides observe one shared table — exactly what two
-    #: real stores over one Postgres database give for free.
+    # None skips reminder reconciliation because this store cannot infer existing reminders. Pass
+    # the same reminder store to both sides to model a shared database.
     reminders: FakeReminderStore | None = None
     _ids: itertools.count[int] = field(default_factory=lambda: itertools.count(1))
 
-    #: **UUID-SHAPED, like the real store's.** The Dreamer screens every adaptor
-    #: item against R-18/R-28 and `scan_identifiers` matches any hyphenated uuid,
-    #: so a counter-shaped id (`note-1`, `rev-2`) would sail through this double
-    #: while production rejects every item.
-    #:
-    #: Deterministic rather than random — `uuid4` would make a failure
-    #: unreproducible — but SHAPED like the thing it stands in for, because the
-    #: shape is what the screen reads. A double may be simpler than the real
-    #: store; it may not differ on a property something downstream branches on.
+    # Use deterministic UUID-shaped IDs because identifier screening rejects UUIDs but would miss
+    # counters. Random IDs would prevent reproduction.
     @staticmethod
     def _shaped_id(n: int, kind: str) -> str:
         return f"{n:08x}-0000-4000-8000-{ord(kind[0]):012x}"
@@ -194,10 +110,8 @@ class InMemoryNoteStore:
         anchor_date: int | None = None,
         anchor_entity_ids: tuple[str, ...] = (),
         object_refs: tuple[SourceRef, ...] = (),
-        # Passed through to the FIRST revision, and `None` from the tag path.
-        # `note_create` has no instruction digest; the Cognition session's
-        # writes may. See
-        # `0036_note_revision_provenance` for why the columns are nullable.
+        # Preserve first-revision provenance. Tag writes have no instruction digest while Cognition
+        # writes may supply one.
         instruction_sha256: str | None = None,
         model: str | None = None,
         receipt: Any = None,
@@ -226,11 +140,8 @@ class InMemoryNoteStore:
         return note
 
     async def standing(self, *, unit: str) -> tuple[Note, ...]:
-        """Uncapped and ordered oldest-first, matching `SqlNoteStore`'s
-        `ORDER BY created_at, id`. Dict insertion order would give the same
-        answer for every test that inserts in time order, and a different one
-        the first time a test does not — sorting explicitly is what makes the
-        two implementations agree by construction rather than by coincidence."""
+        """Return all standing notes oldest first by creation time then ID. Insertion order can
+        differ from SQL when writes arrive out of order."""
         live = [
             n for n in self.notes.values()
             if n.unit == unit and n.is_standing
@@ -297,19 +208,9 @@ class InMemoryNoteStore:
         object_refs: tuple[SourceRef, ...] | None = None,
         receipt: Any = None,
     ) -> NoteRevision:
-        """The compare-and-swap — the refusal in the module docstring's (1).
-
-        `evidence_room` is accepted and not kept: lineage is computed from the
-        `messages` a body cites, which this fake does not hold, so its notes
-        carry `Lineage()` (every section unknown, origin room only). Lineage is
-        `SqlNoteStore`'s, tested against Postgres
-        (`tests/infra/test_lineage_store.py`).
-
-        `observed_head` is `None` when the note is absent OR in another
-        unit, matching `SqlNoteStore`: from the caller's side those are the
-        same situation with the same remedy, and reporting the real head across
-        a unit boundary would confirm the note exists.
-        """
+        """Reject stale heads. Return no observed head for absent or cross-unit notes to hide
+        existence. Ignore evidence_room because the fake has no cited messages to derive lineage
+        beyond origin."""
         note = self.notes.get(note_id)
         if note is None or note.unit != unit:
             raise StaleNoteHeadError(
@@ -344,14 +245,8 @@ class InMemoryNoteStore:
     async def search(
         self, *, unit: str, query: str, limit: int,
     ) -> tuple[tuple[Note, str], ...]:
-        """Head bodies only, standing only, unit-scoped — module docstring
-        (4). The body comes from `self.revisions[note.head_revision_id]`, never
-        from a scan of `self.revisions`, because a scan would reach superseded
-        bodies and the whole point of the SQL store's join is that it cannot.
-
-        A non-positive limit clamps to `()` rather than slicing: `list[:-1]`
-        silently drops the last entry, which is a different, wrong answer to the
-        same input."""
+        """Search only current standing heads in the unit so superseded text cannot match. Return
+        nothing for nonpositive limits because a negative slice would still return rows."""
         if limit <= 0 or not query.strip():
             return ()
         hits: list[tuple[Note, str]] = []
@@ -374,8 +269,6 @@ class InMemoryNoteStore:
         chain.sort(key=lambda r: (r.written_at, r.id))
         return tuple(chain)
 
-    # ---- retirement ------------------------------------------------------
-
     async def supersede(
         self,
         *,
@@ -387,29 +280,11 @@ class InMemoryNoteStore:
         now_ms: int,
         expected_head: str | None = None,
     ) -> int:
-        """`SqlNoteStore.supersede`'s behaviour, including guard 3's
-        `expected_head`: a head that moved answers 0.
-
-        **`source` is REFUSED, not accepted and dropped** — the same as
-        `SqlNoteStore`. `note` has no column for a supersession's citation: a
-        note is an open question, and what closed it is the revision history,
-        not a URL. The port carries `source` because the fact tier needs it (a
-        contradicting source IS the warrant there), and a tier that cannot
-        record a field says so by refusing rather than by discarding.
-
-        The refusals below are deliberately NOT delegated to the domain type:
-        a double that refuses only because a constructor refused is more
-        permissive than the real store for any caller that bypasses the
-        constructor.
-        """
+        """Return zero for a changed expected head. Enforce refusals independently because callers
+        may bypass domain validation. Only facts can store supersession sources."""
         if source is not None:
-            # REFUSED, not accepted-and-dropped, and the shared suite has a
-            # test for exactly this distinction. `note` has no column for a
-            # supersession's citation because what closed an open question is
-            # its revision history, not a URL — so a caller passing one is
-            # asking for something this tier cannot do, and answering `ok`
-            # while discarding it is `unavailable` wearing `ok`'s clothes at
-            # the storage boundary. A tier that cannot record a field says so.
+            # Refuse citations rather than silently losing them. Revision history closes a note and
+            # there is no URL column.
             raise ValueError(
                 f"InMemoryNoteStore.supersede cannot record a supersession source "
                 f"({source!r}): `note` has no column for one. What closed a "
@@ -456,29 +331,9 @@ class InMemoryNoteStore:
         model: str | None = None,
         on_reminder_outcome: Callable[[str], None] | None = None,
     ) -> NoteRevision:
-        """`SqlNoteStore.merge_into`: both compare-and-swaps are decided
-        BEFORE either mutation, which is where the SQL transaction's
-        all-or-nothing is observable from outside.
-
-        **Models the reminders half too, when
-        `self.reminders` is wired.** `SqlNoteStore.merge_into` re-points or
-        cancels either note's open proactive reminder inside the same
-        transaction as the fold, because two notes that each held one would
-        otherwise both forward to the survivor and both fire — see that
-        method's docstring, `_repoint_proactive_rows`'s, and
-        `_repoint_row`'s for the exact rules (both tie-breaks, the
-        `proactive_row_forwarded_is_moved` classification, the
-        firing-collision exemption). `self.reminders` defaults to `None`,
-        and `None` is a real, named gap rather than papered over: the
-        property is pinned for real against `self.reminders` only.
-        **Not** through `tests/contract/test_note_store_contract.py`'s dual
-        parametrization — that harness never wires a `reminders` collaborator
-        into either store, so it cannot see this behaviour on either side.
-        `tests/infra/test_note_merge_repoints_reminders.py` pins the SQL
-        half against real Postgres; `tests/unit/
-        test_note_merge_repoints_reminders_fake.py` pins THIS store's own
-        logic directly — two files, not two arms of one suite, because
-        nothing here runs them as one."""
+        """Check both heads before either mutation for atomicity. When reminders are wired, repoint
+        or cancel open rows in the same fold to prevent double firing. Unwired stores cannot
+        prove reminder behavior."""
         if survivor_id == duplicate_id:
             raise ValueError("a note cannot be folded into itself")
         revision = NoteRevision(
@@ -514,6 +369,8 @@ class InMemoryNoteStore:
             replaced_by=survivor_id,
             retire_reason=NoteSupersedeReason.RETIRED_MERGED,
         )
+        # Shared contract fixtures omit this collaborator. Verify reminder behavior separately in
+        # the fake and SQL stores.
         reminders = self.reminders
         if reminders is not None:
             self._repoint_proactive_rows(
@@ -524,16 +381,14 @@ class InMemoryNoteStore:
         return revision
 
     def _chain_by_id(self, note_id: str) -> dict[str, tuple[str | None, str]]:
-        """One note's whole chain as `tag_path_progressed_since_wake`/
-        `proactive_row_forwarded_is_moved` want it."""
+        """Return the full chain for wake progress and forwarding checks."""
         return {
             r.id: (r.parent_revision_id, r.established_by)
             for r in self.revisions.values() if r.note_id == note_id
         }
 
     def _chain_pairs(self, note_id: str) -> list[tuple[int, str]]:
-        """One note's whole chain as `proactive_row_forwarded_is_moved`'s
-        `survivor_chain` wants it — `(written_at, established_by)` pairs."""
+        """Supply the survivor chain as written_at and established_by pairs."""
         return [
             (r.written_at, r.established_by)
             for r in self.revisions.values() if r.note_id == note_id
@@ -544,17 +399,9 @@ class InMemoryNoteStore:
         duplicate_id: str, duplicate_head: str, revision_id: str,
         now_ms: int, on_reminder_outcome: Callable[[str], None] | None,
     ) -> None:
-        """`SqlNoteStore._repoint_proactive_rows`'s twin over
-        `reminders._rows` — same order, same `proactive_row_forwarded_
-        is_moved` call, same outcome vocabulary. No `FOR UPDATE`/
-        `IntegrityError` translation: nothing here awaits between a read
-        and its matching write (the whole method is synchronous), so there
-        is no window for a concurrent insert to land in the way
-        `SqlNoteStore`'s does. `reminders` is a parameter, not read back off
-        `self` — the caller (`merge_into`) already narrowed `self.reminders
-        is not None`, and re-reading `self.reminders` here would need a
-        second `None` check `mypy`/`ruff`'s `S101` (no bare `assert`
-        outside `tests/`) both refuse to let this module skip."""
+        """Match SQL ordering synchronously so no insert can race the read and write."""
+        # The caller already narrowed reminders. Pass that value to avoid another None check or
+        # assertion.
         d_row = _open_proactive_row(reminders, duplicate_id)
         if d_row is None:
             return
@@ -584,10 +431,8 @@ class InMemoryNoteStore:
                 chain=self._chain_by_id(survivor_id),
             )
         ):
-            # The SURVIVOR's own row is stale — the ordinary fire-time walk
-            # on a live note would cancel it `moved`. Classify it before the
-            # keeper is chosen, or a stale survivor row can win the
-            # tie-break over a live duplicate row.
+            # Classify stale survivor reminders before tie-breaking so they cannot displace a live
+            # duplicate.
             reminders._put(replace(
                 s_row, state=ReminderState.CANCELLED,
                 outcome=CANCELLED_NOTE_MOVED, fired_at=fired_at,
@@ -604,15 +449,8 @@ class InMemoryNoteStore:
             return
         keep, drop = _keep_open_reminder(d_row, s_row)
         if drop.state is ReminderState.FIRING:
-            # Both firing (the only way `_keep_open_reminder` hands back a
-            # firing `drop`, since a live-or-firing `d_row` never returned
-            # above): BOTH rows are left alone, keeper included —
-            # `SqlNoteStore._repoint_proactive_rows`'s twin rule. Re-pointing
-            # `keep` here would model a note holding two open reminders at
-            # once, which is exactly the shape `uq_reminders_proactive_open_
-            # note` refuses in Postgres; this fake would not catch that on
-            # its own (a dict has no unique index), so the rule has to be
-            # enforced here explicitly rather than left to raise.
+            # Leave both firing rows untouched. Repointing either could create two open reminders on
+            # one note, which SQL forbids but a dict permits.
             if on_reminder_outcome is not None:
                 on_reminder_outcome("skipped_firing_collision")
             return
@@ -634,16 +472,10 @@ class InMemoryNoteStore:
         survivor_id: str, revision_id: str,
         on_reminder_outcome: Callable[[str], None] | None, outcome: str,
     ) -> None:
-        """`SqlNoteStore._repoint_row`'s twin: the re-point alone — `row`
-        has already been classified `live` (or is `firing`, never
-        classified) by the caller. Moves BOTH `note_id` and `revision_id`;
-        see `SqlNoteStore._repoint_stmt`'s docstring for why `revision_id`
-        has to move too."""
+        """Move note and revision IDs together for live rows or unclassified firing rows."""
         payload = dict(row.payload or {})
         payload["note_id"] = survivor_id
         payload["revision_id"] = revision_id
         reminders._put(replace(row, payload=payload))
         if on_reminder_outcome is not None:
             on_reminder_outcome(outcome)
-
-    # ---- the create path -----------------------------------------------------

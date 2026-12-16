@@ -1,0 +1,103 @@
+"""Render the wake agenda and lesson evidence from the same scoped prefetch."""
+
+from collections.abc import Mapping
+from types import MappingProxyType
+
+from nora.domain.blocks import ContextBlock, render_elements
+from nora.domain.composed import compose_body
+from nora.domain.graph_stimuli import GraphStimulus
+from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks
+from nora.memory.domain.pass_inputs import WakeInput
+from nora.memory.domain.retrieval import RetrievalResult
+
+
+def wake_blocks(
+    data: WakeInput, result: RetrievalResult, builder: GraphPresentationBlocks,
+    anchors: tuple[str, ...],
+    stimulus_heads: Mapping[str, str] = MappingProxyType({}),
+) -> tuple[tuple[ContextBlock, ...], frozenset[str], tuple[str, ...]]:
+    if result.status == "unavailable":
+        return (), frozenset(), ()
+    rows = {row.graph_id: row for row in result.rows if row.unavailable is None}
+
+    def head_id(stimulus: GraphStimulus) -> str:
+        return stimulus_heads.get(stimulus.graph_id, stimulus.graph_id)
+
+    stimuli = tuple(
+        stimulus for stimulus in data.stimuli if head_id(stimulus) in rows
+        and (stimulus.source != "lesson_tally"
+             or rows[head_id(stimulus)].lesson_tally is not None)
+    )
+    open_intentions = tuple(rows[id_] for id_ in anchors
+                            if id_ in rows and rows[id_].kind == "intention"
+                            and rows[id_].state == "open")
+
+    def stimulus_rows(stimulus: GraphStimulus) -> str:
+        return builder.graph_rows((rows[head_id(stimulus)],))
+
+    def stimulus_attrs(stimulus: GraphStimulus, _: int) -> tuple[tuple[str, str], ...]:
+        return (
+            ("kind", stimulus.kind), ("time", builder.when(stimulus.eligible_at)),
+            ("room", builder.room_label(stimulus.room or rows[head_id(stimulus)].origin_room)),
+        )
+
+    remaining = (
+        s for s in stimuli if not (
+            s.source == "messages" and s.kind in ("new_item", "strong_cue")
+            and s.graph_id in data.transcript_claims
+        )
+    )
+    agenda_items = []
+    posts_seen = set()
+    for stimulus in remaining:
+        if rows[head_id(stimulus)].source == "social_item":
+            if stimulus.graph_id in posts_seen:
+                continue
+            posts_seen.add(stimulus.graph_id)
+        agenda_items.append(stimulus)
+    count = len(data.transcript_claims)
+    agenda = []
+    if count:
+        messages = "message" if count == 1 else "messages"
+        agenda.append(
+            f"The transcript has {count} new {messages} marked with `item` as the graph ID to cite."
+            " Delivered sends by nora carry `item` too."
+        )
+    if agenda_items:
+        agenda.append(render_elements(
+            agenda_items, tag="item", attrs=stimulus_attrs, body=stimulus_rows,
+        ))
+    if open_intentions:
+        agenda.append(
+            "Open intentions touched by these changes:\n" + builder.graph_rows(open_intentions)
+        )
+    corrections = tuple(
+        s for s in stimuli
+        if s.kind == "strong_cue" and s.occurrence == "" and "addresses_nora" in s.cues
+        and s.identity not in (None, "nora") and rows[head_id(s)].kind == "item"
+    )
+    verdicts = tuple(
+        s for s in stimuli
+        if s.kind == "verdict" and rows[head_id(s)].source == "intention_verdict"
+    )
+    evidence = render_elements(
+        (*verdicts, *corrections), tag="item", attrs=stimulus_attrs, body=stimulus_rows,
+    )
+    claimed_verdict_ids = {s.graph_id for s in verdicts}
+    previous = tuple(rows[id_] for id_ in anchors
+                     if id_ in rows and rows[id_].source == "intention_verdict"
+                     and id_ not in claimed_verdict_ids)
+    if previous:
+        evidence += "\nEarlier verdicts in the same classes:\n" + builder.graph_rows(previous)
+    blocks = (
+        ContextBlock(
+            name="agenda", body=compose_body("\n".join(agenda)), when_empty="self_close",
+        ),
+        ContextBlock(
+            name="lesson_evidence", body=compose_body(evidence), when_empty="self_close",
+        ),
+    )
+    shown = {head_id(s) for s in stimuli} | {row.graph_id for row in open_intentions}
+    shown.update(key for s in stimuli for key in rows[head_id(s)].shown_ids())
+    shown.update(key for row in previous for key in row.shown_ids())
+    return blocks, frozenset(shown), tuple(s.graph_id for s in stimuli)

@@ -32,7 +32,6 @@ IMPLEMENTATION_FILES = tuple(
             "nora/agent/run_budget_transport.py",
             "nora/subject/run_budget_transport.py",
             "nora/subject/replay_diagnosis.py",
-            "nora/language/cognition_render.py",
             "nora/domain/blocks.py",
             "nora/domain/composed.py",
             "nora/domain/prompt.py",
@@ -124,13 +123,9 @@ class GradingContract:
         if ref["expected_output"].strip():
             if not self.data["judges"]:
                 raise EvidenceError("case acceptance requires an active judge")
-            from evals.rebuilt.entry import ENTRY_POINTS
-
             md = case.metadata or {}
-            port = ENTRY_POINTS.get(md.get("entry", "tag"))
-            if not ((port is not None and port.judged_on == "position") or
-                    {"social_suitability", "contextual_identity", "lesson_applied"}.intersection(
-                        md.get("criteria") or ())):
+            if not {"social_suitability", "contextual_identity"}.intersection(
+                    md.get("criteria") or ()):
                 raise EvidenceError("selected grader does not consume case acceptance")
         # expected_output is the existing grader-only channel. Nothing is
         # added to the subject's stimulus or context metadata.
@@ -150,13 +145,6 @@ class GradingContract:
             if any(str(n) not in inspection.get("new_sources", {}) for n in unit["sources"]):
                 raise EvidenceError("required coverage lacks its declared source")
         return ref
-
-    def verify_sample(self, sample_sha256: str, wakes: list[dict]) -> None:
-        if self.data["sample_sha256"] != sample_sha256:
-            raise EvidenceError("cohort differs from the frozen grading contract")
-        expected = {str(w["id"]) for w in wakes}
-        if set(self.data["cases"]) != expected:
-            raise EvidenceError("grading references do not cover the exact cohort")
 
 
 def load_contract(

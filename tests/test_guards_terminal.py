@@ -1,26 +1,16 @@
-"""DEC-32: which verbs END A TURN is a property of the TOOL, not of the guard.
+"""Which verbs END A TURN is a property of the TOOL, not of the guard, tested in two layers.
 
-Two layers, because the property spans both:
-
-* the unit half — `ReplyGuard` cancels the model call once a tool it was told
-  is terminal has run, and does not otherwise;
-* the SDK half — that cancellation actually stops the real Strands loop, which
-  is the only reason a turn ever ends at all (`tool_choice="required"` means
-  the model cannot stop by declining to call something — DEC-21).
-
-The probe this file exists to be: `test_a_second_verb_declared_terminal_ends_
-the_turn` drives the REAL loop with `now` marked terminal and asserts the model
-is called ONCE. Revert `_before_model` to asking `deliverer.delivered` and it
-goes red — the deliverer in that test has delivered nothing, and `now` has no
-side effect for it to observe. So a second terminal verb (`send_gif`, or a
-distinct feed step on the tag path) is a table edit, not a guard edit.
-"""
+Unit half: `ReplyGuard` cancels the model call once a terminal tool has used its cap. SDK half:
+that cancellation stops the Strands loop, the only way a turn ends under `required`. Synthetic
+budgets of one and two, with `clock_read` marked terminal: a second terminal verb is a table
+edit."""
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterable
 from typing import Any
 
+import pytest
 from strands.models.model import Model
 
 from nora.agent import factory
@@ -36,12 +26,10 @@ from tests.fakes import FixedModelSource, SinkSender
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
 TARGET = ConversationTarget("signal", "g1", "group")
 
-# The terminal verb's budget IS the message cap (DEC-42) — the turn ends when no
-# terminal verb can be called AGAIN, not when one has been called once. `1`
-# here mirrors `send_reply`'s own budget; `BUDGETS_TWICE` is the same
-# declaration with the cap raised, which is what multi-message does.
-BUDGETS = {"now": 1}
-BUDGETS_TWICE = {"now": 2}
+# The terminal verb's budget IS the message cap: the turn ends when no terminal verb can be called
+# AGAIN. Synthetic budgets of one and two separate exhaustion from first use.
+BUDGETS = {"clock_read": 1}
+BUDGETS_TWICE = {"clock_read": 2}
 
 
 # ---- the shapes the SDK really passes -------------------------------------
@@ -101,13 +89,13 @@ def _guard(*, terminal, deliverer=None, metrics=None, budgets=None) -> ReplyGuar
 
 def test_the_turn_is_not_over_before_anything_has_run():
     event = _BeforeModelCall()
-    _guard(terminal={"now"})._before_model(event)
+    _guard(terminal={"clock_read"})._before_model(event)
     assert event.cancel is False
 
 
 def test_a_terminal_tool_that_ran_ends_the_turn():
-    guard = _guard(terminal={"now"})
-    guard._after_tool(_AfterToolCall("now"))
+    guard = _guard(terminal={"clock_read"})
+    guard._after_tool(_AfterToolCall("clock_read"))
     event = _BeforeModelCall()
     guard._before_model(event)
     assert event.cancel == "Reply already sent — the turn is finished."
@@ -115,51 +103,39 @@ def test_a_terminal_tool_that_ran_ends_the_turn():
 
 def test_a_tool_that_is_not_terminal_leaves_the_turn_running():
     """The same call, the same guard, one different declaration."""
-    guard = _guard(terminal={"send_reply"})
-    guard._after_tool(_AfterToolCall("now"))
+    guard = _guard(terminal={"message_send"})
+    guard._after_tool(_AfterToolCall("clock_read"))
     event = _BeforeModelCall()
     guard._before_model(event)
     assert event.cancel is False
 
 
 def test_a_terminal_call_the_guard_cancelled_does_not_end_the_turn():
-    """A vetoed `send_reply` never ran, so it cannot have ended anything.
+    """A vetoed `message_send` never ran, so it cannot have ended anything.
 
-    Strands fires `AfterToolCallEvent` for a cancelled call too, with
-    `exception=None` — so a terminal latch that only checked `exception` would
-    treat an empty-text reply refused by R-4 as a delivered one and cancel the
-    loop in silence. `cancel_message` is what separates them.
-    """
-    guard = _guard(terminal={"now"})
-    guard._after_tool(_AfterToolCall("now", cancel_message="Your reply text is empty."))
+    Strands fires `AfterToolCallEvent` for a cancelled call too, so a latch checking only
+    `exception` would count an empty-text reply as delivered; `cancel_message` separates them."""
+    guard = _guard(terminal={"clock_read"})
+    guard._after_tool(_AfterToolCall("clock_read", cancel_message="Your reply text is empty."))
     event = _BeforeModelCall()
     guard._before_model(event)
     assert event.cancel is False
 
 
 def test_a_terminal_call_that_raised_does_not_end_the_turn():
-    guard = _guard(terminal={"now"})
-    guard._after_tool(_AfterToolCall("now", exception=RuntimeError("boom")))
+    guard = _guard(terminal={"clock_read"})
+    guard._after_tool(_AfterToolCall("clock_read", exception=RuntimeError("boom")))
     event = _BeforeModelCall()
     guard._before_model(event)
     assert event.cancel is False
 
 
 def test_replies_end_the_turn_at_the_cap_not_before():
-    """Multi-message (DEC-42): the turn ends when `send_reply`'s BUDGET is spent,
-    not on the first reply.
+    """The turn ends when `message_send`'s BUDGET is spent, not on the first reply.
 
-    A reply the deliverer REFUSED still spends one — it was RECORDED — so the
-    group sees the same silence either way; but a refused FIRST reply does not
-    end the turn, because messages remain. Once all are spent the turn is over
-    and the (cap+1)th `send_reply` is already refused by the budget. If the
-    budget ever stops refusing that call, this is where the loss surfaces.
-
-    The cap is READ from the registry rather than written here. DEC-10 puts the
-    number with the tool and DEC-32 requires exactly ONE of it; a literal in
-    this test is a second copy that goes stale the next time an operator moves
-    the budget (DEC-95)."""
-    cap = ToolRegistry().budgets()["send_reply"]
+    A delivery refusal the call recorded spends one; a pre-tool veto spends none. The (cap+1)th
+    call is refused. The cap is READ from the registry, the ONE copy."""
+    cap = ToolRegistry().budgets()["message_send"]
     assert cap >= 2, "this test needs headroom to distinguish 'not before' from 'at'"
     guard = ReplyGuard(
         conversation_id="g1", budgets=ToolRegistry().budgets(),
@@ -168,23 +144,25 @@ def test_replies_end_the_turn_at_the_cap_not_before():
     )
     # Every recorded reply BUT the last (delivered nothing) leaves the turn open.
     for _ in range(cap - 1):
-        guard._after_tool(_AfterToolCall("send_reply"))
+        guard._after_tool(_AfterToolCall("message_send"))
         event = _BeforeModelCall()
         guard._before_model(event)
         assert event.cancel is False
     # The last one spends the final message; the turn is now over.
-    guard._after_tool(_AfterToolCall("send_reply"))
+    guard._after_tool(_AfterToolCall("message_send"))
     event = _BeforeModelCall()
     guard._before_model(event)
     assert event.cancel == "Reply already sent — the turn is finished."
-    assert guard.evaluate("send_reply", {"text": "let me try again"}) is not None
+    assert guard.evaluate("message_send", {"text": "let me try again"}) is not None
 
 
 # ---- the table, and what the registry makes of it --------------------------
 
 
 def test_reply_verbs_are_terminal():
-    assert ToolRegistry().terminal_tools() == frozenset({"send_reply", "send_gif", "reaction_send"})
+    assert ToolRegistry().terminal_tools() == frozenset(
+        {"message_send"}
+    )
 
 
 def test_every_spec_carries_the_declaration_the_registry_reports():
@@ -197,7 +175,7 @@ def test_every_spec_carries_the_declaration_the_registry_reports():
     registry = ToolRegistry()
     specs = registry.specs(
         store=_Store(), conversation_id="g1", conversation_type="group",
-        persons=_Persons(), honcho=None, deliverer=_NeverLatches(),
+        persons=_Persons(), deliverer=_NeverLatches(),
         metrics=Metrics(), room=None,
     )
     assert {s.name for s in specs if s.terminal} == set(registry.terminal_tools())
@@ -216,7 +194,7 @@ class _Persons:
 # ---- the SDK half: the cancellation really stops the real loop -------------
 
 
-async def _now() -> str:
+async def _clock_read() -> str:
     """The current time.
 
     Returns: a fixed string.
@@ -249,7 +227,7 @@ class _AlwaysCallsNow(Model):
         self.calls += 1
         yield {"messageStart": {"role": "assistant"}}
         yield {"contentBlockStart": {"start": {"toolUse": {
-            "name": "now", "toolUseId": f"t{self.calls}"}}}}
+            "name": "clock_read", "toolUseId": f"t{self.calls}"}}}}
         yield {"contentBlockDelta": {"delta": {"toolUse": {"input": "{}"}}}}
         yield {"contentBlockStop": {}}
         yield {"messageStop": {"stopReason": "tool_use"}}
@@ -270,7 +248,7 @@ def _ctx() -> TagContext:
         sender_id="+852111", sender_name="Miles", timestamp=1, body="nora.000 hi", raw={},
     )
     return TagContext(
-        tag_id="tag-1", message=msg, tagger=None, transcript=(), peer_card=(), started_at=0.0,
+        tag_id="tag-1", message=msg, tagger=None, transcript=(), started_at=0.0,
     )
 
 
@@ -283,8 +261,8 @@ async def _drive(*, terminal, budgets=None) -> _AlwaysCallsNow:
         canary="C", tag_id="t1", nora_sender_id="nora", message_cap=1, audience="tag",
         metrics=Metrics(),
     )
-    tool = adapt(ToolSpec(name="now", description="", schema={}, call=_now,
-                          budget=budgets["now"]))
+    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
+                          budget=budgets["clock_read"]))
     await LiveAgentRunner(models=FixedModelSource(model), retry=RETRY).invoke(
         doctrine=_doctrine(), tools=[tool], pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=budgets, terminal=terminal,
@@ -296,23 +274,16 @@ async def _drive(*, terminal, budgets=None) -> _AlwaysCallsNow:
 
 
 async def test_a_second_verb_declared_terminal_ends_the_turn():
-    """THE PROBE. `now` is terminal here; the loop must stop after one pass.
+    """THE PROBE: `clock_read` is terminal here, so the loop must stop after one pass.
 
-    Nothing was delivered — the `Deliverer` is real and untouched — so a guard
-    that decides "she has replied" by asking it cannot possibly cancel, and the
-    model runs until R-8's turn cap. That is what makes this red on revert.
-    """
-    model = await _drive(terminal={"now"})
+    Nothing was delivered, so a guard asking the `Deliverer` cannot cancel: red on revert."""
+    model = await _drive(terminal={"clock_read"})
     assert model.calls == 1
 
 
 async def test_the_same_turn_with_nothing_terminal_runs_to_the_cap():
-    """The control: identical model, identical tool, one different declaration.
-
-    Without it, `calls == 1` above could mean anything — a fake that stopped on
-    its own, a limit misread. It stops because of the declaration, and here the
-    declaration is today's real one (`send_reply`), which `now` is not.
-    """
+    """The control: identical model and tool, one different declaration, so `calls == 1` above is
+    the declaration, not a fake that stopped itself."""
     model = await _drive(terminal=ToolRegistry().terminal_tools())
     # The LOOP runs to exactly four — `turns` is 4 and nothing terminal ever
     # stops it, which is the property this control exists to prove. The fifth
@@ -330,25 +301,20 @@ async def test_the_same_turn_with_nothing_terminal_runs_to_the_cap():
 
 
 def test_a_terminal_tool_with_budget_left_does_not_end_the_turn():
-    """The unit half of the relaxation, and the one line of DEC-42 that makes
-    multi-message possible at all.
+    """The unit half of the relaxation that makes multi-message possible: one different number.
 
-    Same guard, same terminal declaration, same single call — one different
-    number. If the turn ended the instant a terminal verb ran, `send_reply`
-    could never produce a second message however high its budget went: the loop
-    would be cancelled before the model was asked again.
-    """
-    guard = _guard(terminal={"now"}, budgets=BUDGETS_TWICE)
-    guard._after_tool(_AfterToolCall("now"))
+    If the turn ended on the terminal verb, `message_send` could never send a second message."""
+    guard = _guard(terminal={"clock_read"}, budgets=BUDGETS_TWICE)
+    guard._after_tool(_AfterToolCall("clock_read"))
     event = _BeforeModelCall()
     guard._before_model(event)
     assert event.cancel is False
 
 
 def test_the_turn_ends_once_the_terminal_budget_is_spent():
-    guard = _guard(terminal={"now"}, budgets=BUDGETS_TWICE)
-    guard._after_tool(_AfterToolCall("now"))
-    guard._after_tool(_AfterToolCall("now"))
+    guard = _guard(terminal={"clock_read"}, budgets=BUDGETS_TWICE)
+    guard._after_tool(_AfterToolCall("clock_read"))
+    guard._after_tool(_AfterToolCall("clock_read"))
     event = _BeforeModelCall()
     guard._before_model(event)
     assert event.cancel == "Reply already sent — the turn is finished."
@@ -373,11 +339,12 @@ async def test_a_raised_terminal_budget_buys_a_second_model_call():
     control at a budget of 1 — identical model, identical tool, identical
     declaration, and it stops after one pass.
     """
-    model = await _drive(terminal={"now"}, budgets=BUDGETS_TWICE)
+    model = await _drive(terminal={"clock_read"}, budgets=BUDGETS_TWICE)
     assert model.calls == 2
 
 
-def test_reaction_continuation_and_failure_reach_the_next_model_call():
+@pytest.mark.parametrize("mode", ["media", "reaction"])
+def test_attachment_or_reaction_delivery_respects_more_and_failed_delivery(mode):
     import json
 
     registry = ToolRegistry()
@@ -387,11 +354,34 @@ def test_reaction_continuation_and_failure_reach_the_next_model_call():
         ('held_for_review', False, True),
     ]:
         guard = _guard(terminal=registry.terminal_tools(), budgets=registry.budgets())
-        event = _AfterToolCall('reaction_send')
-        event.tool_use['input'] = {'more': more}
+        event = _AfterToolCall("message_send")
+        event.tool_use['input'] = {mode: 'value', 'more': more}
         event.result['content'] = [{'text': json.dumps({'status': status})}]
         guard._after_tool(event)
         before = _BeforeModelCall()
         guard._before_model(before)
         assert bool(before.cancel) is closes, (status, more, before.cancel)
-        assert guard.counts['reaction_send'] == 1
+        assert guard.counts[f"message_send.{mode}"] == 1
+
+
+def test_relay_keeps_the_local_reply_owed_and_its_budget_available():
+    guard = _guard(terminal={"message_send"}, budgets={"message_send": 1})
+    relay = _AfterToolCall("message_send")
+    relay.tool_use["input"] = {"room": "another room", "text": "passed on"}
+    relay.result["content"] = [{"text": '{"status": "ok"}'}]
+    guard._after_tool(relay)
+
+    before_local = _BeforeModelCall()
+    guard._before_model(before_local)
+    assert not before_local.cancel
+    assert guard.answer_still_owed
+    assert guard.evaluate("message_send", {"text": "It went through"}) is None
+
+    local = _AfterToolCall("message_send")
+    local.tool_use["input"] = {"text": "It went through"}
+    local.result["content"] = [{"text": '{"status": "ok"}'}]
+    guard._after_tool(local)
+
+    after_local = _BeforeModelCall()
+    guard._before_model(after_local)
+    assert after_local.cancel

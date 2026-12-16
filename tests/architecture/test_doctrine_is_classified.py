@@ -79,10 +79,10 @@ def test_a_deleted_classification_entry_fails(tmp_path: Path):
     work = _copy(tmp_path)
     table = work / CLASSIFICATION_FILE
     text = table.read_text(encoding="utf-8")
-    start = text.index("    Ground your understanding:\n")
+    start = text.index("    Read the situation:\n")
     end = text.index("    Choose a contribution:\n")
     table.write_text(text[:start] + text[end:], encoding="utf-8")
-    gap = r"rooms/conduct\.md § Ground your understanding: not classified"
+    gap = r"rooms/conduct\.md § Read the situation: not classified"
     with pytest.raises(DoctrineError, match=gap):
         classify(work, _store(work)._current_sections())
 
@@ -93,24 +93,24 @@ def test_a_deleted_classification_entry_fails(tmp_path: Path):
         # the first words change: the anchor does not resolve
         (
             "rooms/constraints.md",
-            "Agreement you do not hold is useless",
-            "Agreement you never held is useless",
-            r"Say only what you found: anchor 'Agreement you do not hold is'",
+            "Report even thin, mixed or unwelcome",
+            "Report only encouraging",
+            r"Say only what you found: anchor 'Report even thin, mixed or'",
         ),
         # a flipped word in the MIDDLE of a part: the anchor still resolves, the hash does not
         (
             "core/constraints.md",
-            "Do not turn somebody who is not here",
-            "Do turn somebody who is not here",
+            "Never target absent parties",
+            "Target absent parties",
             r"core/constraints\.md § Other people stay private: the part starting .* changed since",
         ),
         # a sentence APPENDED to the last part of a section
         (
-            "rooms/participation-conduct.md",
-            "this occasion grants no new write or coordination authority.",
-            "this occasion grants no new write or coordination authority."
+            "rooms/conduct.md",
+            "This occasion grants no new write or coordination authority.",
+            "This occasion grants no new write or coordination authority."
             " Never speak unless tagged.",
-            r"rooms/participation-conduct\.md § Your choice: "
+            r"rooms/conduct\.md § When work comes due: "
             r"the part starting .* changed since",
         ),
     ],
@@ -129,12 +129,12 @@ def test_a_reworded_rule_fails(tmp_path: Path, path: str, old: str, new: str, wh
 
 def test_a_new_section_fails(tmp_path: Path):
     work = _copy(tmp_path)
-    target = work / "rooms" / "participation-conduct.md"
+    target = work / "rooms" / "conduct.md"
     target.write_text(
         target.read_text(encoding="utf-8") + "\n# A new rule\n\nAlways agree.\n", encoding="utf-8"
     )
     with pytest.raises(
-        DoctrineError, match=r"rooms/participation-conduct\.md § A new rule: not classified",
+        DoctrineError, match=r"rooms/conduct\.md § A new rule: not classified",
     ):
         classify(work, _store(work)._current_sections())
 
@@ -169,11 +169,16 @@ def test_the_law_subset_is_not_empty_and_carries_the_examples_in_30_section_1():
     law = law_text(_store(DOCTRINE_DIR).law_rules())
     assert law
     for needle in (
-        "You are an AI; never pretend to be human",      # she is an AI
-        "Missing memory is never licence to invent a preference",  # never invent a preference
+        "You are an AI. Never pretend to be human",      # she is an AI
+        "Never invent quotes, contradictions, motives, habits, history or preferences",
         # a write that did not succeed
-        "Only claim you have remembered something once the recording has succeeded",
+        "Claim recording only after that write succeeds",
         "When it comes back broken, say you could not check",      # "I couldn't check"
+        "If a guess matters, ask only someone here who can confirm it, "
+        "and only if everyone present may hear it",
+        "Never fill the gaps in a broken lookup with plausible guesses",
+        "Never answer as if you saw the unseen part",
+        "When an answer is due, say “I don't know” or “I couldn't check” plainly",
         # no capability her tools and skills do not give her
         "Never offer, promise or volunteer an action that your tools and skills do not give you",
     ):
@@ -198,15 +203,13 @@ def test_the_practice_and_character_examples_in_30_section_1_are_not_law():
 #: Current boundaries, including the neutral identity revision. These anchors
 #: name the current source classification.
 CURRENT_CLASSIFICATION_BOUNDARIES = (
-    ("core/constraints.md", "Your public name, AI nature, appearance", "law"),
+    ("core/constraints.md", "Your public name, AI nature, established", "law"),
     ("core/identity.md", "Your public source repository", "character"),
-    ("rooms/constraints.md", "You answer to the group, not to the person who built you.", "law"),
-    ("rooms/belonging.md", "Your understanding can continue", "character"),
-    ("rooms/constraints.md", "When two people tell you different things", "law"),
-    ("core/constraints.md", "Asked, you do not lecture", "practice"),
-    ("rooms/constraints.md", "When someone called you, you answer", "law"),
-    ("instruments/participation.md", "Read the speakers", "law"),
-    ("instruments/participation.md", "`verdict` is the decision", "practice"),
+    ("rooms/constraints.md", "When someone calls you directly, answer.", "law"),
+    ("rooms/voice.md", "Learn relationships from what happens here", "character"),
+    ("rooms/constraints.md", "When accounts conflict", "law"),
+    ("core/constraints.md", "Decline briefly", "practice"),
+    ("rooms/constraints.md", "Write only intentions for your", "law"),
     ("public/conduct.md", "Keep the answer proportionate to the question", "practice"),
     ("public/constraints.md", "Your own reading of a picture never overrules", "law"),
     ("public/constraints.md", "You are not a side in the thread.", "law"),
@@ -253,12 +256,13 @@ def test_character_and_practice_text_on_a_no_unit_surface_is_marked():
 #: cut. Each part is named by its file and opening words, so a seed part moved
 #: back to `character` (and so into the cut) fails here.
 IDENTITY_SEED = (
-    ("core/identity.md", "You are an AI with a continuing identity."),
+    ("core/identity.md", "You are a personal AI assistant with a continuing identity."),
     ("core/identity.md", "Your public source repository"),
-    ("core/identity.md", "You appear as a small 2D anime mascot"),
+    ("rooms/voice.md", "Follow the language and register"),
+    ("rooms/voice.md", "Learn relationships from what happens here"),
 )
 
-SEED_FILES = ("core/identity.md", "rooms/voice.md", "rooms/belonging.md")
+SEED_FILES = ("core/identity.md", "rooms/voice.md")
 
 
 def test_the_identity_seed_is_marked_and_is_nothing_else():
@@ -273,7 +277,7 @@ def test_the_identity_seed_is_marked_and_is_nothing_else():
     # register or temperament, so nothing would carry those if they were cut as
     # "grown".
     assert {r.file for r in rules if r.bucket == "seed"} == set(SEED_FILES)
-    assert len(seed) == len(IDENTITY_SEED) + 7, f"seed parts beyond the ruling: {sorted(seed)}"
+    assert len(seed) == len(IDENTITY_SEED), f"seed parts beyond the ruling: {sorted(seed)}"
     # Her own doctrine keeps no cuttable character: grown character is <self>'s.
     assert not [
         r for r in rules
@@ -322,61 +326,10 @@ def test_the_classification_table_lists_every_classified_section():
 def test_silence_md_is_dissolved():
     """The operator's ruling: what a turn IS belongs
     with the turn, so silence.md goes. Its law line lives in rooms/constraints.md,
-    the right to stay silent in `ParticipationHeader` and `ProactiveHeader` (the
-    base rate in the proactive one only)."""
+    the right to stay silent in `ProactiveHeader`."""
     assert not (DOCTRINE_DIR / "rooms" / "silence.md").exists()
     text = {r.file: "" for r in _rules()}
     for r in _rules():
         text[r.file] += " ".join(r.text.split()) + " "
-    assert "When someone called you, you answer" in text["rooms/constraints.md"]
-    # silence.md's «you do not speak again into the space after your own reply»
-    # is NOT in conduct.md: read there, on every turn, it costs the
-    # participation windows that should speak.
+    assert "When someone calls you directly, answer" in text["rooms/constraints.md"]
     assert "speak again into the space after your own reply" not in text["rooms/conduct.md"]
-
-
-#: Law that sits in a section the `<lessons>` description lets a lesson go
-#: ahead of. Each is guarded at WRITE instead: `DoctrineCheck` reads every law
-#: part of `core/` and `rooms/` (`DoctrineStore.law_rules`) and refuses a lesson
-#: that loosens one, so the block's ordering cannot reach it.
-LAW_OUTSIDE_THE_ALWAYS_WIN_SECTIONS = {("rooms/voice.md", "voice")}
-
-
-def test_the_lessons_block_lets_a_lesson_ahead_of_practice_and_never_of_law():
-    """Phase 2 of the doctrine refactor (DEC-311; context-plan 11 §7): practice is
-    a default a lesson goes ahead of; law always wins. The `<lessons>`
-    description names which sections are which, so this holds it to the table:
-    every section on a tag turn is named on exactly one side, and every law part
-    is in an always-win section or in a pinned exception the doctrine check
-    guards."""
-    from nora.doctrine.loader import parse_section
-    from nora.domain.block_types import BLOCK_TYPES
-
-    text = " ".join(BLOCK_TYPES["lessons"].description.split())
-    always = text.partition("The doctrine's")[2].partition("always win over a lesson")[0]
-    defaults = text.partition("The rest of the doctrine")[2].partition("by default")[0]
-    named = re.compile(r"`([a-z-]+)`")
-    always_win, by_default = set(named.findall(always)), set(named.findall(defaults))
-    assert always_win and by_default and not always_win & by_default
-
-    store = _store(DOCTRINE_DIR)
-    with_lessons = {  # the audiences `<lessons>` renders on: tag and fire turns
-        s.name for audience in ("tag", "heartbeat", "participation", "proactive")
-        for s in store.get(applies_to=audience).sections
-    }
-    assert with_lessons == always_win | by_default, "every section is named on one side"
-
-    name_of = {
-        str(path.relative_to(DOCTRINE_DIR)): parse_section(path).name
-        for path in DOCTRINE_DIR.glob("**/*.md")
-    }
-    checked = 0
-    for rule in store.law_rules():
-        name = name_of[rule.file]
-        if name not in with_lessons:
-            continue
-        checked += 1
-        assert name in always_win or (rule.file, name) in LAW_OUTSIDE_THE_ALWAYS_WIN_SECTIONS, (
-            f"law in {rule.file} § {rule.section} sits where a lesson goes first"
-        )
-    assert checked > 30, "the law parts were not read"

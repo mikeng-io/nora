@@ -1,28 +1,7 @@
-"""`render_checkpoint`: the job checkpoint as compact markdown, ONE renderer for every reader.
-The `<subagents>` block (running jobs), `subagent_read`, the worker's own
-re-anchoring after its history is trimmed, and the delivery to the room all call it, so the
-four sections cannot be written four ways.
-
-Two kinds of line, kept apart on purpose. **Done / Doing / Next / Decisions are the worker's
-words** and are rendered as such, unchecked. **Outputs are code's**: the documents and kept
-files it recorded from tool results, and the rounds it counted. Outputs are rendered from
-`Outputs` alone and never from the checkpoint, so a checkpoint that names a document nobody
-published produces no output line: the claim stays a claim in the worker's own list.
-
-`mode` says who reads and how much:
-
-- `block`: a running job in the `<subagents>` block. Doing and Next only, a few items, each cut.
-  No Outputs (the line above it already names the job), no tag description repeated beyond
-  the block type's.
-- `read`: `subagent_read`, everything, with the rounds.
-- `anchor`: the worker's own, after trimming: everything, WITHOUT the rounds (nothing it reads
-  states how much of the run is left or spent).
-- `delivery`: the room's, as plain markdown for a carrier that escapes once (the compute body
-  does), so no tag and no escaping here.
-
-Pure: values in, a string out. The three tagged modes wrap the body in a `subagent_checkpoint`
-`ContextBlock`, which carries its own description and escapes every value it is given.
-"""
+"""Share one renderer so views agree. Separate worker claims from outputs proved by tool results.
+Blocks show only short Doing and Next lists. Reads include rounds, but anchors omit rounds to
+hide spend. Escape tagged views here. Deliver plain Markdown because the room carrier escapes it
+once."""
 
 from __future__ import annotations
 
@@ -33,7 +12,7 @@ from typing import Literal
 from nora.domain.blocks import ContextBlock
 from nora.domain.checkpoint import SECTIONS, Checkpoint, Outputs
 from nora.domain.composed import compose_body
-from nora.domain.prompt import ago, escape, one_line
+from nora.domain.prompt import ago, escape, evidence_time, one_line
 
 Mode = Literal["block", "read", "anchor", "delivery"]
 
@@ -88,5 +67,7 @@ def render_checkpoint(
         return body
     attrs: tuple[tuple[str, str], ...] = (("job", title),)
     if checkpoint is not None and not checkpoint.empty and checkpoint.at is not None:
-        attrs += (("updated", ago(int((now - checkpoint.at).total_seconds() * 1000))),)
+        updated = (evidence_time(checkpoint.at, now) if mode == "block"
+                   else ago(int((now - checkpoint.at).total_seconds() * 1000)))
+        attrs += (("updated", updated),)
     return ContextBlock(name="subagent_checkpoint", body=compose_body(body), attrs=attrs).render()

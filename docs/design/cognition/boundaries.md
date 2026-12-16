@@ -44,12 +44,21 @@ people's responses to her acts, never only her own earlier words.
 
 - The **unit** is the read boundary. Two rooms that must not share what is
   said belong to different units.
-- The **origin room** binds where a row may render and where an act about it
-  lands; a row whose room does not resolve is refused, never redirected.
+- The **origin room** binds where an act about a row lands, and where the row
+  may render. A named room that does not resolve is refused, and so is a
+  delivery without one; neither is redirected.
 - **Excluded persons** are never revealed to or through: not in a reply, a
-  reminder or its context.
-- **Exposure**: external rows may reach a room through the guards; internal
-  rows are read by Nora and never egress; operator rows are never read by Nora.
+  reminder or its context. Reflection reads rows that exclude someone, so every
+  row it writes in that pass excludes them too, cited or not.
+- **A row shows where all of its evidence may show.** What was said in a room may
+  show in that room, and in another of its unit whose people were all party to
+  it. A row drawn from rooms that share no such place shows in none: reflection
+  still reads it. A row with no origin room belongs to the unit: it shows in
+  every room of the unit its limits allow, and in all of them when it has none.
+  A source whose limits are not known is marked so, and shows only in its own room.
+- **Exposure**: external rows may reach a room through the guards. Location rows
+  may reach rooms with location enabled and stay internal elsewhere. Nora reads
+  internal rows without sharing them. Operator rows are outside her reads.
 - A person in two units has independent state in each.
 - **Opening a pass's items** re-applies each item's origin rules against where
   it would now be shown: a withheld item is counted, never shown, and an item
@@ -65,7 +74,7 @@ people's responses to her acts, never only her own earlier words.
 - **Separate purposes are separate agents**, each with its own units — never a
   private silo inside one Nora.
 - **Public surfaces without a unit** — a public comment summons — read and
-  write no graph state: no prefetch, no debrief, no claims. They keep their own
+  write no graph state: no prefetch, no intentions, no claims. They keep their own
   public ledger and an authored minimum of seed and practice.
 
 ## Egress

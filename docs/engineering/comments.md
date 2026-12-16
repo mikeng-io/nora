@@ -59,6 +59,9 @@ as “no longer than three lines” states a bound.
   first-line Python interpreter directive is exempt. Non-Python coverage
   recognizes comment tokens and string delimiters. Language build and test
   checks own grammar validation for Go, TypeScript, and JavaScript.
+- A changed file under `nora/`, other than `nora/infra/sql/migrations/`, carries
+  nothing: every violation in it fails, even unchanged text. Elsewhere, the
+  carry rules below apply.
 - A length violation with the same text, ignoring leading indentation, carries
   from the previous version of a file the change modifies, deletes, or renames.
   Content violations carry one line at a time. Each old occurrence can carry
@@ -68,7 +71,9 @@ as “no longer than three lines” states a bound.
   a staged merge and `origin/master` for a base comparison when the ref resolves.
 - Run `python -m scripts.check_comments --staged` for the Git index or
   `python -m scripts.check_comments --base REV` to check changes since the common
-  ancestor. Pre-commit enforces on every branch. The pull-request check gates
+  ancestor. The installed pre-commit hook enforces it on every branch when `uv`
+  and the checker are present, and skips it otherwise. On every pull request
+  the `contracts` job runs it against the PR base; it gates
   `master` and reports violations as annotations and job-summary warnings on
   other targets passed via `--base-ref NAME`. Without that option, or when the
   name's last segment is `master`, the check enforces. A blank name is an error.
@@ -81,3 +86,16 @@ as “no longer than three lines” states a bound.
   to the job summary. Density has no passing threshold.
 - [Named architecture tests](../../tests/architecture/test_changed_comments_meet_the_standard.py)
   hold the changed-line rules, language coverage, check wiring and report.
+
+## Bulk trims and pinned owners
+
+- **Bulk trims.** For a bulk trim of comments or docs, check every removed
+  reason against the code that exists now and keep it once, with its condition
+  and direction. Check every restored claim on the final tree. Sampling, or
+  comparing the code with comments stripped, does not establish this.
+- **Pinned owners.** Editing the docstring of an owner pinned by a graph-reader
+  proof changes its fingerprint, which hashes the whole definition. Check the
+  proof against the PR base (`NORA_GRAPH_QUERY_BASE_REF=<base> uv run python -m
+  scripts.pytest_gate tests/architecture/test_graph_query_reader_allowlist.py`),
+  and refresh a pin only after showing the owner's body and read are unchanged
+  apart from the docstring, never just to clear a failure.

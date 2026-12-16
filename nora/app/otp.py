@@ -1,29 +1,6 @@
-"""One-time codes sent to a person in a direct message on Signal or WhatsApp.
-
-The substrate the portal's sign-in is checked against, and later adopting
-somebody: `request` sends a six-digit code to a person's own account and answers
-a challenge id; `verify` takes that id and the code back and answers who it was
-for. Nothing here knows about sessions or cookies; the caller decides what a
-verified person may do.
-
-The selected backend resolves the exact account; delivery never selects another
-account of the same person. Managed challenges retain the original person/account
-revision and revalidate it at redemption and session exchange. File mode keeps
-its existing person-code response. A code proves account control, never link consent.
-
-**Through `deliver.build`, the fourth caller R-1b names.** The message is a
-fixed template and no model writes it, but sending it through the `Deliverer`
-keeps every guard on the wire (R-6, R-18) and the audit-first write. The audit
-row records the message with the code blanked (`record_text`), so the code is
-never at rest anywhere: the store keeps only its HMAC.
-
-**Every request answers the same.** A challenge id comes back whether the code
-was sent, the identifier named nobody, or the person is rate limited, so the
-endpoint cannot be used to learn who is in `identity.toml`. The difference is
-on `nora_otp_requests_total`. # ponytail: the answer is uniform, its timing is
-not (a real send takes longer than a refusal); the portal's own per-client rate
-limit is the upgrade path if that ever matters.
-"""
+"""Send only to the selected account. Revalidate managed bindings at redemption and exchange. Blank
+the audited code and store only its HMAC. Return a challenge ID even for unknown and rate-limited
+accounts to prevent enumeration through the response. A real send can still take longer."""
 
 from __future__ import annotations
 
@@ -88,8 +65,7 @@ class OtpService:
         return f"{seconds // 60} minutes" if seconds >= 120 else f"{seconds} seconds"
 
     def _hash(self, challenge_id: uuid.UUID, code: str) -> str:
-        """The code under the server secret, bound to its challenge so one
-        code's hash says nothing about another's."""
+        """Bind the secret hash to its challenge so repeated codes cannot be correlated."""
         message = f"{challenge_id}:{code}".encode()
         return hmac.new(self._secret, message, hashlib.sha256).hexdigest()
 
@@ -98,10 +74,8 @@ class OtpService:
         return self._identities.managed
 
     async def request(self, *, identifier: str, platform: str, purpose: str) -> str:
-        """Send a code to the person `identifier` names, on `platform`, and
-        answer the challenge id to check it against. Raises `ValueError` only
-        for a platform or purpose outside the closed vocabularies; every other
-        outcome answers an id."""
+        """Return a challenge ID for every outcome except invalid platform or purpose, which raises
+        ValueError."""
         if platform not in DIRECT_PLATFORMS or purpose not in PURPOSES:
             raise ValueError(f"unknown platform {platform!r} or purpose {purpose!r}")
         challenge_id = uuid.uuid4()
@@ -128,13 +102,8 @@ class OtpService:
         if adapter is None:
             return "unavailable"
         now = self._clock()
-        # ponytail: the count and the insert below are two statements, so
-        # requests racing in parallel can pass `max_per_hour` by a few. They
-        # come through the portal behind a token; an advisory lock per person
-        # is the upgrade path if that ever matters.
-        # Two windows: the hour bounds a burst, the day bounds what somebody who
-        # knows a number can do with it all day — both the messages the person
-        # receives and the guesses (`max_attempts` per code) at their codes.
+        # ponytail: Separate count and insert allow small concurrent overruns behind the portal
+        # token. The hourly limit bounds bursts and the daily limit bounds messages and guesses.
         for window, cap in ((timedelta(hours=1), self._max_per_hour),
                             (timedelta(days=1), self._max_per_day)):
             if await self._store.issued_since(
@@ -154,12 +123,8 @@ class OtpService:
         text = _MESSAGES[purpose].format(code=code, lifetime=self._lifetime())
         try:
             identity = await adapter.resolve_identity()
-            # The challenge row was committed BEFORE `_send` (see `issue`
-            # above): it is the durable authority this send's actions carry.
-            # The bridge re-validates it + the pending outbound audit row
-            # (`tag otp-{challenge_id}`, same conversation) under the
-            # reservation CAS — a non-bridge adapter has no `bind_owner` and
-            # is used unchanged.
+            # Commit the challenge before sending because the bridge revalidates that durable
+            # authority.
             if hasattr(adapter, "bind_owner"):
                 adapter = adapter.bind_owner(ActionOwner(
                     kind="otp_challenge", id=str(challenge_id)))
@@ -169,7 +134,7 @@ class OtpService:
                 tag_id=f"otp-{challenge_id}", nora_sender_id=identity.primary,
                 conversation_id=target.conversation_id,
                 # One message, no tools: nothing here is a model turn.
-                budgets={"send_reply": 1}, terminal=frozenset(),
+                budgets={"message_send": 1}, terminal=frozenset(),
                 metrics=self._metrics, audience=ONE_TIME_CODE, composer=None,
             )
             sent = await handle.deliverer.deliver(
@@ -182,13 +147,9 @@ class OtpService:
         return "sent" if sent else "send_failed"
 
     async def verify(self, *, challenge_id: str, code: str, purpose: str) -> str | None:
-        """The person a live code for `purpose` was sent to, when `code` is it;
-        else None, whatever the reason.
-
-        # ponytail: a made-up id costs one SELECT and a real one several, so
-        # somebody holding the API token could tell the two apart by timing,
-        # and burn one of the person's attempts doing so. The token is the
-        # control; a per-client limit in the portal is the upgrade path."""
+        """Return the recipient for a live purpose-bound match and None for any failure. The API
+        token limits access because timing can distinguish invented IDs and verification can burn
+        attempts."""
         person_id = None
         try:
             parsed = uuid.UUID(challenge_id)

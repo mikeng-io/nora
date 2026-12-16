@@ -1,4 +1,4 @@
-FROM python:3.12-slim-trixie@sha256:cb33f7f771ecec2ef1225cf39b159591a040391bd73e4c01f00fdfc4c47611d2 AS llama-build
+FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS llama-build
 RUN apt-get update && apt-get install -y --no-install-recommends git cmake g++ ninja-build libvulkan-dev glslc spirv-headers glslang-dev && rm -rf /var/lib/apt/lists/*
 RUN git init /src && cd /src && git remote add origin https://github.com/ggml-org/llama.cpp.git && git fetch --depth=1 origin 78ffbaa18533c2ed51eab2ef5ae0702330efc3e9 && git checkout FETCH_HEAD
 RUN set -e; for device in cpu vulkan; do \
@@ -6,6 +6,7 @@ RUN set -e; for device in cpu vulkan; do \
       cmake -S /src -B /build/$device -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DGGML_NATIVE=OFF -DGGML_VULKAN=$vk -DGGML_CUDA=OFF -DLLAMA_CURL=OFF \
         -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON \
+        -DLLAMA_USE_PREBUILT_UI=OFF \
         -DCMAKE_INSTALL_RPATH='$ORIGIN' && \
       cmake --build /build/$device --target llama-server -j 4 && \
       mkdir -p /out/$device && cp -a /build/$device/bin/llama-server /build/$device/bin/*.so* /out/$device/; \
@@ -15,7 +16,7 @@ RUN set -e; for device in cpu vulkan; do \
 # consistency, but this is a SEPARATE image with its own dependency set --
 # `stt` is not a reuse of nora:latest, it's a different app that happens to
 # live in the same repo (docs/superpowers/specs/2026-08-21-nora-stt-infrastructure-design.md).
-FROM python:3.12-slim-trixie@sha256:cb33f7f771ecec2ef1225cf39b159591a040391bd73e4c01f00fdfc4c47611d2
+FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 # curl is needed for this Dockerfile's own HEALTHCHECK below; ffmpeg gives
 # soundfile a universal decoder for signal voice notes (opus/ogg works without

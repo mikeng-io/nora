@@ -1,0 +1,202 @@
+"""SQL owners for graph data reads and transaction inputs."""
+
+ENGINE_SQL_OWNERS = (
+    {
+        ("nora.memory.adapters.query_engine_rows", name)
+        for name in (
+            "_as_of",
+            "read_routes",
+            "read_versions",
+            "_row_revoked",
+            "_stay_place",
+            "_stay_label",
+            "_stay_kind",
+            "_live_rows",
+            "_entity_has_successor",
+            "_history_rows",
+            "_structure_at_route",
+            "read_live_structure",
+            "live_route_statement",
+            "read_known_live_rows",
+            "read_media_inputs",
+            "media_reading",
+            "_held_media",
+            "_social_content",
+            # The clock projection: a row's later touches at a replay clock.
+            "_changed_after",
+        )
+    }
+    | {
+        # The clock projection: a row's versions held at a replay clock.
+        ("nora.memory.adapters.query_engine_held", name)
+        for name in ("apply_time_bounds", "read_apply_time", "_held_version", "held_join")
+    }
+    | {
+        # The clock projection's search side: one set per statement, never per candidate.
+        ("nora.memory.adapters.query_engine_clock", name)
+        for name in ("_source_rows", "_changed_exchanges")
+    }
+    | {
+        ("nora.memory.adapters.query_engine_session", name)
+        for name in (
+            "SqlGraphRead.entity_keys",
+            "SqlGraphRead.message_keys",
+            "SqlGraphRead.anchor_keys",
+            "SqlGraphRead._anchor_rows",
+        )
+    }
+    | {("nora.memory.adapters.query_engine_edges", name)
+       for name in ("adjacent_ids", "adjacent_structure", "read_edges", "successor_keys")}
+    | {
+        ("nora.memory.adapters.query_engine_search", name)
+        for name in (
+            "lexical_candidates",
+            "lexical_ids",
+            "_lexical_key_count",
+            "_lexical_range",
+            "_newest_lexical_scope",
+            "_merge_room_keys",
+            "_window_candidates",
+            "vector_ids",
+            "_exact_vector_scope",
+            "_ordered_vector_keys",
+            "_approximate_vector_ids",
+            "rerank_vector_ids",
+            "_note_lexical_only",
+        )
+    }
+    | {
+        ("nora.memory.adapters.query_engine_ranges", name)
+        for name in (
+            "_about_items",
+            "about_items",
+            "enrichment_keys",
+            "occurrence_counts",
+            "room_item_ids",
+            "standing_candidates",
+            "settled_candidates",
+            "preceding_verdict_ids",
+            "preceding_gathering_ids",
+        )
+    }
+    | {
+        ("nora.memory.adapters.query_engine_matches", name)
+        for name in (
+            "_indexed", "_messages", "_exchange_citations", "_kind_statement",
+            "exact_matches", "ranked_matches", "claim_seeds", "exchange_rows",
+        )
+    }
+    | {("nora.memory.adapters.query_engine_places", name)
+       for name in ("member_place_ids", "home_work_place_ids")}
+    | {
+        ("nora.memory.adapters.query_engine_review", name)
+        for name in (
+            "due_guesses",
+            "_due_lessons",
+            "lesson_evidence_ids",
+            "audience_guess_ids",
+        )
+    }
+    | {
+        ("nora.memory.adapters.query_engine_replay", name)
+        for name in (
+            "ready_page",
+            "ready_page_statement",
+            "unavailable_inputs",
+        )
+    }
+)
+
+
+# These readers supply transaction inputs for observation, registry repair, or admission.
+# Their payloads do not go to a model. Graph reads enter the engine above.
+WRITE_SQL_OWNERS = {
+    # Transaction input for closing one named witness. No row goes to a model.
+    ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch.named_answer"),
+    ("nora.infra.sql.audit", "_latest_edit"),
+    ("nora.infra.sql.registry_routes", "_stage_page"),
+    ("nora.infra.sql.item_retention", "_lock_message_rooms"),
+    ("nora.subject.sandbox_trial", "_prune_exchange_edges"),
+    # Copies a source row's versions to its unit copies inside registration; returns nothing.
+    ("nora.infra.sql.history", "copy_versions"),
+    # Reads the parent ids a copied stay's or trip's source versions name, for registration.
+    ("nora.memory.adapters.stored_row_registration", "_unit_parents"),
+    # Returns only the keys of images a restore batch did not insert, to skip their versions.
+    ("nora.infra.sql.snapshot_at", "_unrestored"),
+    # Derives media items from their registered messages; returns only a row count.
+    ("nora.infra.sql.media_items", "derivation"),
+    ("nora.infra.sql.media_items", "derive_media_items"),
+    # Copies a message's stimulus keys and instant to its new media items.
+    ("nora.infra.sql.media_items", "_raise_stimuli"),
+    # Resolves the visible post placements for recording its first reading stimulus.
+    ("nora.infra.sql.social_item_writes", "SocialItemWrites._raise_reading"),
+    ("nora.infra.sql.social_item_writes", "social_item_hidden"),
+    # Whether a cited post was ever place-tagged; one boolean limits the citing row.
+    ("nora.infra.sql.social_item_writes", "held_place"),
+    # Replay readiness: whether a touch's sender is Nora's; one boolean leaves SQL.
+    ("nora.infra.sql.graph_replay_prepare", "_own_sender"),
+    ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),
+    ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
+    # A retire's confirming trait id under the claim write; a miss refuses as stale_base.
+    ("nora.memory.adapters.admission_store",
+     "SqlAdmissionStore.persist_admitted_proposal.before_write"),
+} | {
+    # Support recount under the claim-unit lock: cited times and scope feed one tally row.
+    ("nora.memory.adapters.claim_support", name)
+    for name in (
+        "SqlClaimSupport.rebuild", "_cited_evidence",
+    )
+} | {
+    # Finds claims citing revoked evidence under the claim-unit lock; returns claim keys only.
+    ("nora.memory.adapters.support_revocation", name)
+    for name in ("claims_citing_revoked", "derived_revoked")
+} | {
+    # The presence fold's own commit: appends each event once, proves source health from
+    # presence polls, and cites events from the visible episodes it wrote; never a read surface.
+    ("nora.infra.sql.presence_events", name)
+    for name in (
+        "_proof", "record_presence_events", "cite_episode_events", "cite_colocation_events",
+    )
+} | {
+    ("nora.infra.sql.graph_exchanges", name)
+    for name in (
+        "SqlExchanges.lock_message", "SqlExchanges.refresh_message",
+        "SqlExchanges.rebuild_exchanges",
+        "SqlExchanges._refresh_room", "SqlExchanges._refold", "SqlExchanges._retire",
+        "SqlExchanges._messages", "_write_edges",
+    )
+} | {
+    # Window stimulus marking reads stored source keys to raise GraphStimulus rows; no model read.
+    ("nora.subject.window_mark", name)
+    for name in (
+        "_reject_unknown_sources", "_mark_messages", "_mark_media_items", "_mark_edits",
+        "_mark_touches", "_mark_plain_source", "_mark_social_items", "_mark_disputes",
+        "_mark_watch_results", "_mark_failed_acts",
+    )
+} | {
+    ("nora.subject.window_presence", name)
+    for name in (
+        "_current_build", "_episode_floor_ms", "_observation_time", "_circle_collection_started",
+        "_load_unit_episodes", "_record_or_restimulate", "mark_presence_events",
+    )
+} | {
+    # Window poller scheduling reads wake/proactive/debrief operational states; no model read.
+    ("nora.memory.adapters.review_anchors", "SqlReviewTargets.upcoming_guesses"),
+    ("nora.memory.adapters.wake_claims", "SqlWakeClaims.next_window_step"),
+    ("nora.subject.window_run", "_opening_state"),
+    ("nora.subject.window_run", "_debrief_state"),
+    ("nora.subject.window_run", "_proactive_state"),
+    ("nora.subject.window_run", "_recorded_wakes"),
+    ("nora.subject.window_run", "owning_wake_passes"),
+}
+
+# Unit scope and capture binding changed sibling code; these reads are unchanged.
+UNCHANGED_SIBLING_SITES = frozenset({
+    # Clocking the visible place leaves the revoked-copy fallback guard intact.
+    ("nora.infra.sql.presence", "PresenceStore.places_for", "3a78c3742b543a3abe3d"),
+    ("evals.journey_graph", "JourneyGraph._capture_ids", "78cb9ac63674376e4874"),
+    ("evals.journey_graph", "JourneyGraph._read_owner", "0bb9a6a3709f5f167e74"),
+    ("evals.journey_graph", "JourneyGraph._read_owner", "a58a3ea4334196e360d5"),
+    ("evals.journey_graph", "JourneyGraph._read_owner", "c550e0083c1710603d26"),
+    ("nora.subject.effects", "effect_boundary", "b607eb1b4cd6eddfbf02"),
+})

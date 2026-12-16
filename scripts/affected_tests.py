@@ -11,7 +11,6 @@ import argparse
 import ast
 import fnmatch
 import importlib.util
-import json
 import keyword
 import os
 import re
@@ -77,14 +76,6 @@ _TRAVERSAL_CALLS = frozenset(
     {"glob", "rglob", "iglob", "iterdir", "walk", "listdir", "scandir"},
 )
 _MAX_LITERAL = 200
-
-# scripts/mutations/*.json entries name the source they mutate in a `file`
-# field; tests/architecture/test_mutation_tables_anchor_to_their_source.py
-# opens each of those paths by that data. A change to any of them selects it.
-_MUTATION_TABLES = "scripts/mutations"
-_MUTATION_ANCHOR_TEST = (
-    "tests/architecture/test_mutation_tables_anchor_to_their_source.py"
-)
 
 # Every test under here reads `tests/` itself or the tree around it (the
 # fitness functions); a change to any test selects the whole directory.
@@ -364,19 +355,6 @@ def _import_graph(repo: Path) -> dict[str, set[str]]:
     }
 
 
-def _mutation_files(repo: Path) -> set[str]:
-    """Every path named by a `file` field in `scripts/mutations/*.json`. A table
-    that cannot be read raises, and `main` turns that into ALL."""
-    files: set[str] = set()
-    for table in sorted((repo / _MUTATION_TABLES).glob("*.json")):
-        entries = json.loads(table.read_text(encoding="utf-8"))
-        files.update(
-            entry["file"] for entry in entries
-            if isinstance(entry, dict) and isinstance(entry.get("file"), str)
-        )
-    return files
-
-
 # --- classification ---------------------------------------------------------
 
 
@@ -644,7 +622,6 @@ def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> li
     targets: set[str] = set()
     paths: list[str] = []
     python_paths: list[str] = []
-    mutated = _mutation_files(repo)
     for path in changed:
         skill_document = _agent_skill_document(path, repo)
         if skill_document is not None:
@@ -654,8 +631,6 @@ def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> li
             return ALL
         if _stays_all(path) or (path.startswith("nora/") and not path.endswith(".py")):
             return ALL
-        if path in mutated:
-            targets.add(_MUTATION_ANCHOR_TEST)
         if needs_record(path):
             if testmon:
                 python_paths.append(path)

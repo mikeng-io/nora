@@ -50,9 +50,7 @@ class UnitEntry(BaseModel):
     def _check_workspace(cls, value: str) -> str:
         if not _WORKSPACE_NAME.match(value):
             raise ValueError(
-                f"workspace {value!r} must match ^[a-zA-Z0-9_-]+$ — a workspace "
-                "with no binding in identity.toml is used verbatim as its "
-                "Honcho workspace id, and Honcho refuses any other character"
+                f"workspace {value!r} must match ^[a-zA-Z0-9_-]+$"
             )
         return value
 

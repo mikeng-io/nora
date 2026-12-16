@@ -203,3 +203,64 @@ def test_only_files_in_compose_d_are_layered(tmp_path):
     (tmp_path / "compose.d/real.yaml").write_text("services: {}\n")
     arguments = prepare(tmp_path, {})
     assert [Path(a).name for a in arguments if a.endswith(".yaml")] == ["real.yaml"]
+
+
+def test_google_cloud_sa_key_file_and_multiline_json_round_trip(tmp_path):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from nora.infra.google.cloud_auth import CLOUD_PLATFORM_SCOPE, GoogleCloudCredentials
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("ascii")
+    sa_dict = {
+        "type": "service_account",
+        "project_id": "example-proj",
+        "client_email": "nora-cloud@example.org",
+        "private_key": pem,
+    }
+    sa_file = tmp_path / "host-sa.json"
+    sa_file.write_text(json.dumps(sa_dict, indent=2), encoding="utf-8")
+
+    # 1) Host .json key file path is canonicalized inline for the container.
+    rt_file = tmp_path / "rt-file"
+    rt_file.mkdir()
+    (rt_file / "config.toml").write_text('[image_gen]\nprovider = "vertex"\n')
+    (rt_file / "secret.toml").write_text(
+        f'[credentials]\nGOOGLE_CLOUD_SERVICE_ACCOUNT_JSON = {json.dumps(str(sa_file))}\n'
+    )
+    args = prepare(rt_file, {})
+    projected = json.loads(Path(args[-1]).read_text())["services"]["nora"]["environment"]
+    creds = GoogleCloudCredentials.from_env_value(projected["GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON"])
+    assert creds.project_id == "example-proj"
+    assert creds._sign_assertion(CLOUD_PLATFORM_SCOPE).count(".") == 2
+
+    # 2) Multiline pretty-printed JSON in secret.toml is canonicalized into single-line JSON.
+    rt_multi = tmp_path / "rt-multi"
+    rt_multi.mkdir()
+    (rt_multi / "config.toml").write_text('[google_cloud]\nproject_id = "example-proj"\n')
+    pretty = json.dumps(sa_dict, indent=2)
+    (rt_multi / "secret.toml").write_text(
+        f'[credentials]\nGOOGLE_CLOUD_SERVICE_ACCOUNT_JSON = {json.dumps(pretty)}\n'
+    )
+    args_m = prepare(rt_multi, {})
+    projected_m = json.loads(Path(args_m[-1]).read_text())["services"]["nora"]["environment"]
+    creds_m = GoogleCloudCredentials.from_env_value(
+        projected_m["GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON"],
+    )
+    assert creds_m._sign_assertion(CLOUD_PLATFORM_SCOPE).count(".") == 2
+
+    # 3) Container-visible path absent on host passes through unchanged.
+    rt_ctr = tmp_path / "rt-ctr"
+    rt_ctr.mkdir()
+    (rt_ctr / "config.toml").write_text('[google_cloud]\nproject_id = "example-proj"\n')
+    (rt_ctr / "secret.toml").write_text(
+        '[credentials]\nGOOGLE_CLOUD_SERVICE_ACCOUNT_JSON = "/app/state/service-account.json"\n'
+    )
+    args_c = prepare(rt_ctr, {})
+    projected_c = json.loads(Path(args_c[-1]).read_text())["services"]["nora"]["environment"]
+    assert projected_c["GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON"] == "/app/state/service-account.json"

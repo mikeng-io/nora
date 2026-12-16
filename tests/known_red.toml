@@ -35,15 +35,6 @@ added = 2026-12-05
 expires = 2026-12-19
 source_run = 47009610474
 
-[entries."tests/integration/subject/test_recorded_wake_runtime.py::test_real_recorded_wake_settles_and_both_judges_receive_terminal_evidence"]
-kind = "red"
-signatures = ["AssertionError tests/integration/subject/test_recorded_wake_runtime.py:139"]
-cause = "the recorded wake runtime still reports an unrecorded Signal response in the isolated runtime"
-owner = "https://linear.app/mikeng-io/issue/NOR-96"
-added = 2026-12-05
-expires = 2026-12-19
-source_run = 47009610474
-
 [entries."tests/integration/test_eval_official_entry_scoped.py::test_official_entry_composes_scoped_tool_and_records_evidence"]
 kind = "red"
 signatures = ["AssertionError tests/integration/test_eval_official_entry_scoped.py:300"]

@@ -29,7 +29,6 @@ from typing import Any
 
 from nora.access import IdentityAccess
 from nora.app.dispatch import Dispatcher
-from nora.app.participation import ParticipationTrigger
 from nora.app.runtime import BackgroundTasks
 from nora.config import Config
 from nora.doctrine.loader import DoctrineStore
@@ -42,11 +41,10 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.tag_traces import SqlTagTraceStore
-from nora.ingest.policy import RelevanceGatePolicy
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
-from nora.policy import load_policy, permissive_policy
-from nora.testing import FakeAgentRunner, FakeMemoryStore, ScriptedTurn
+from nora.policy import permissive_policy
+from nora.testing import FakeAgentRunner, ScriptedTurn
 from tests.builders import load_example_config, override_config
 from tests.fakes import SinkSender
 from tests.offline_pipeline import build_offline_pipeline
@@ -162,7 +160,6 @@ class _HandlerView:
 class Harness:
     handler: _HandlerView
     sink: SinkSender
-    honcho: FakeMemoryStore
     metrics: Metrics
     own_account: str
     doctrine_store: DoctrineStore
@@ -183,10 +180,6 @@ class Harness:
     _tmp_path: Path
     _identity_toml: str
     _register: Callable[[Harness], None] | None = None
-    # The participation occasion's quiescence trigger, None unless
-    # `participation_script` was given. Tests drive `close_due_windows()`
-    # directly against the injected clock — never a sleep.
-    participation_trigger: ParticipationTrigger | None = None
 
     async def aclose(self) -> None:
         try:
@@ -199,8 +192,12 @@ class Harness:
         return len(self._calls)
 
     @property
-    def last_prefill(self):
-        return self._calls[-1]["pre_fill"] if self._calls else None
+    def last_model_input(self):
+        if not self._calls:
+            return None
+        call = self._calls[-1]
+        return "".join(part["text"] for m in call["pre_fill"] if m["role"] == "user"
+                       for part in m["content"]) + call["tag_message"]
 
     @property
     def last_limits(self):
@@ -261,7 +258,7 @@ class Harness:
         """
         await self.store.aclose()
         return await build_handler(
-            self._tmp_path, script=script, honcho=self.honcho,
+            self._tmp_path, script=script,
             identity_toml=self._identity_toml, own_account=self.own_account,
             register=self._register, **kwargs,
         )
@@ -294,7 +291,6 @@ async def build_handler(
     tmp_path: Path,
     *,
     script=None,
-    honcho: FakeMemoryStore | None = None,
     sink: SinkSender | None = None,
     identity_toml: str | None = None,
     own_account: str = OWN_ACCOUNT,
@@ -306,46 +302,11 @@ async def build_handler(
     register: Callable[[Harness], None] | None = None,
     roster: RosterSource | None = None,
     tool_registry=None,
-    participation_script=None,
-    participation_rooms: tuple[str, ...] = ("g1",),
-    participation_clock: Callable[[], float] | None = None, room_commands=None,
+    room_commands=None,
 ) -> Harness:
-    """Assemble real pipelines wired to a tmp db + a tmp COPY of the real doctrine dir +
-    fakes.
-
-    `register`, if given, is called with the finished `Harness` before it's returned,
-    and is threaded onto the `Harness` itself so `simulate_restart` can call it again
-    for the replacement. The caller (a `harness`/`harness_factory` fixture) passes its
-    own bookkeeping list's `.append` here so every `Harness` reachable from a test —
-    including one built by a chain of restarts — gets torn down at fixture teardown.
-
-    `script` is either a `FakeAgentRunner` instance, a list of `ScriptedTurn`s
-    (wrapped into a `FakeAgentRunner` for you), or `None` (wrapped into an empty,
-    zero-turn `FakeAgentRunner`). `EngagementPipeline` always gets a non-`None`
-    `runner` from this factory, so `nora.app.agent_runner.LiveAgentRunner`'s real,
-    live-network branch is unreachable from this test suite by construction (a
-    dedicated `@pytest.mark.network` smoke test covers that branch).
-
-    `tool_registry` is threaded straight to `build_offline_pipeline`, which
-    otherwise builds a bare `ToolRegistry()` (every tool inert/`unavailable`).
-    A scenario that needs a tool to answer `ok` — the version tool needs a
-    `VersionManifest` pointed at a real stamp — passes one wired with the
-    collaborator it cares about, and everything else stays inert.
-
-    `fault` injects exactly one dependency failure (R-5's silent-failure
-    matrix) into an otherwise-normal build; `fault=None` (the default) leaves every
-    other caller's behavior unchanged.
-
-    `participation_script`, when given, wires the participation occasion the way
-    the composition root does: the rooms named in `participation_rooms` get
-    `relevance_gate = true` in policy.toml, a REAL `FirePath` is built with the
-    scripted model as its `participation_runner`, and a `ParticipationTrigger`
-    over the engagement pipeline's own slots is handed to the dispatcher — so an
-    untagged message in an opted-in room is NOTED, and nothing runs until the
-    test closes the window itself with
-    `harness.participation_trigger.close_due_windows()` (the clock is
-    `participation_clock`, injected for the same reason `Debounce`'s is).
-    """
+    """Build real pipelines with a temporary database, copied doctrine and a scripted runner.
+    Register replacements on restart so teardown closes every harness.
+    Tools remain inert unless the caller provides their dependencies."""
     identity_toml = identity_toml or _DEFAULT_IDENTITY_TOML
     persons_path = tmp_path / "identity.toml"
     persons_path.write_text(identity_toml)
@@ -369,13 +330,7 @@ async def build_handler(
         + "".join(
             f'[[conversations]]\nplatform = "signal"\nid = "{cid}"\n'
             f'label = "{cid}"\npersons = "*"\nunit = "room-{cid}"\n'
-            + (
-                # The participation occasion's room opt-in: only present
-                # when the scenario wired a participation runner at all.
-                "relevance_gate = true\n"
-                if participation_script is not None and cid in participation_rooms
-                else ""
-            )
+            + ("ambient = true\n" if cid == "g1" else "")
             for cid in ("g1", "g2", "a", "A", "b", "B")
         )
     )
@@ -406,7 +361,6 @@ async def build_handler(
         metrics=metrics,
     )
 
-    honcho_double = honcho if honcho is not None else FakeMemoryStore()
     adapter = sink if sink is not None else _HarnessAdapter(account=own_account)
     calls: list = []
 
@@ -439,11 +393,11 @@ async def build_handler(
         # bypass_guard=True: ReplyGuard's own R-4 pre-tool veto would otherwise catch a
         # whitespace-only text before Deliverer ever sees it. This exercises Deliverer's
         # own (defense-in-depth) empty-text refusal directly.
-        runner = FakeAgentRunner([ScriptedTurn(tool_calls=[("send_reply", {"text": "   "})],
+        runner = FakeAgentRunner([ScriptedTurn(tool_calls=[("message_send", {"text": "   "})],
             final_text="   ", bypass_guard=True)], on_call=calls.append)
     elif fault == "no_send_call":
         # `final_text=""` — a turn that produces NOTHING, which is what "no
-        # script" should mean. Prose without a `send_reply` call is recovered and
+        # script" should mean. Prose without a `reply_send` call is recovered and
         # delivered (DEC-93), so any placeholder text here would be sent to the group.
         runner = FakeAgentRunner([ScriptedTurn(final_text="")], on_call=calls.append)
     elif fault == "leak_guard_trips":
@@ -452,10 +406,8 @@ async def build_handler(
         # matching, so we do too, to be sure the span really lands inside its haystack.
         raw_body = (DOCTRINE_DIR / "core" / "constraints.md").read_text().split("---", 2)[-1]
         leak_span = re.sub(r"\s+", " ", raw_body).strip()[:60]
-        runner = FakeAgentRunner([ScriptedTurn(tool_calls=[("send_reply", {"text": leak_span})],
+        runner = FakeAgentRunner([ScriptedTurn(tool_calls=[("message_send", {"text": leak_span})],
             final_text=leak_span)], on_call=calls.append)
-    elif fault == "honcho_down":
-        honcho_double.fail = True
     elif fault == "send_fails":
         adapter._succeed = False   # SinkSender's existing succeed flag, flipped post-construction
     elif fault == "db_append_fails":
@@ -470,32 +422,14 @@ async def build_handler(
         doctrine_store.get(applies_to="tag")     # warm the last-good cache before corrupting
         (doctrine_copy_dir / "core" / "constraints.md").write_text("not valid doctrine content\n")
 
-    # The participation occasion's runner: built BEFORE the pipeline so it can
-    # be threaded into `build_offline_pipeline`, which then builds the real
-    # FirePath + quiescence trigger itself — the one definition of that wiring,
-    # shared with `evals/` (which may not import `nora.app.fire` to build its
-    # own).
-    participation_runner = None
-    if participation_script is not None:
-        participation_runner = (
-            participation_script
-            if isinstance(participation_script, FakeAgentRunner)
-            else FakeAgentRunner(participation_script, on_call=calls.append)
-        )
-    dispatcher, engagement, background, participation_trigger = build_offline_pipeline(
-        cfg, adapter=adapter, audit=store, memory=honcho_double,
+    dispatcher, engagement, background = build_offline_pipeline(
+        cfg, adapter=adapter, audit=store,
         access=IdentityAccess.for_files(persons, permissive_policy()),
         doctrine_store=doctrine_store, runner=runner, metrics=metrics,
         # Missing roster data is unavailable; generated membership is required for mentions.
         roster_source=roster,
         tool_registry=tool_registry,
         tag_trace_store=tag_trace_store,
-        extra_engage_policies=(
-            (RelevanceGatePolicy(load_policy(policy_path)),)
-            if participation_script is not None else ()
-        ),
-        participation_runner=participation_runner,
-        participation_clock=participation_clock,
         # The typed platform-observation Record — the SAME `SqlObservationStore`
         # `build_dependencies` always builds, over this harness's one engine, so
         # a scenario that appends typed source evidence sees it where production
@@ -508,7 +442,6 @@ async def build_handler(
     harness = Harness(
         handler=handler,
         sink=adapter,
-        honcho=honcho_double,
         metrics=metrics,
         own_account=getattr(adapter, "_account", own_account),
         doctrine_store=doctrine_store,
@@ -520,7 +453,6 @@ async def build_handler(
         _tmp_path=tmp_path,
         _identity_toml=identity_toml,
         _register=register,
-        participation_trigger=participation_trigger,
     )
     if register is not None:
         register(harness)

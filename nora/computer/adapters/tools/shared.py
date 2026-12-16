@@ -52,7 +52,7 @@ _COMPUTER_OFF: Mapping[str, object] = MappingProxyType(
 
 
 def _computer_status(status: SandboxStatus, *, found: bool) -> str:
-    """The port's status in the words the MODEL is told: `denied` is"""
+    """Map port statuses to the model vocabulary, including denial as refusal."""
     mapped = {
         SandboxStatus.OK: "ok",
         SandboxStatus.NOTHING_FOUND: "nothing_found" if found else "unavailable",

@@ -65,13 +65,13 @@ class _Google:
 
 
 @pytest.fixture
-async def google(monkeypatch):
+async def google():
     fake = _Google()
     app = web.Application()
     app.router.add_get("/maps/api/geocode/json", fake.geocode)
     server = TestServer(app)
     await server.start_server()
-    monkeypatch.setattr(geocode, "GEOCODE_URL", str(server.make_url("/maps/api/geocode/json")))
+    fake.url = str(server.make_url("/maps/api/geocode/json"))
     yield fake
     await server.close()
 
@@ -80,24 +80,27 @@ async def test_a_coordinate_resolves_to_both_languages_joined(google):
     """The group reads both, and Life360's label was bilingual, so `address_for`
     asks zh-HK AND en and joins «中文 / English» (Chinese first). Two HTTP calls for
     one coordinate."""
-    addr = await GoogleGeocoder(api_key="k").address_for(lat=22.4445, lng=114.0289)
+    addr = await GoogleGeocoder(api_key="k", url=google.url).address_for(lat=22.4445, lng=114.0289)
     assert addr == "元朗形點 / Yoho Mall, Yuen Long"
     assert google.requests == ["22.4445,114.0289", "22.4445,114.0289"]
 
 
 async def test_a_non_ok_status_is_no_address_not_a_partial(google):
     google.mode = "denied"
-    assert await GoogleGeocoder(api_key="k").address_for(lat=22.44, lng=114.02) is None
+    geo = GoogleGeocoder(api_key="k", url=google.url)
+    assert await geo.address_for(lat=22.44, lng=114.02) is None
 
 
 async def test_zero_results_is_none(google):
     google.mode = "zero"
-    assert await GoogleGeocoder(api_key="k").address_for(lat=22.44, lng=114.02) is None
+    geo = GoogleGeocoder(api_key="k", url=google.url)
+    assert await geo.address_for(lat=22.44, lng=114.02) is None
 
 
 async def test_a_non_json_body_is_none(google):
     google.mode = "notjson"
-    assert await GoogleGeocoder(api_key="k").address_for(lat=22.44, lng=114.02) is None
+    geo = GoogleGeocoder(api_key="k", url=google.url)
+    assert await geo.address_for(lat=22.44, lng=114.02) is None
 
 
 async def test_the_same_place_is_geocoded_once(google):
@@ -105,7 +108,7 @@ async def test_the_same_place_is_geocoded_once(google):
     memo-cache (rounded to ~11 m) must not re-bill Google for the same doorstep.
     Two lookups within the rounding window → ONE pair of HTTP calls (zh + en),
     not two — the second `address_for` is served from the cache."""
-    geo = GoogleGeocoder(api_key="k")
+    geo = GoogleGeocoder(api_key="k", url=google.url)
     a = await geo.address_for(lat=22.44451, lng=114.02890)
     b = await geo.address_for(lat=22.44453, lng=114.02889)   # same to 4 dp
     assert a == b == "元朗形點 / Yoho Mall, Yuen Long"
@@ -117,16 +120,15 @@ async def test_a_miss_is_not_cached(google):
     address" — the next cycle retries. A ZERO then an OK for the same spot makes
     two PAIRS of calls (zh+en each) and eventually resolves."""
     google.mode = "zero"
-    geo = GoogleGeocoder(api_key="k")
+    geo = GoogleGeocoder(api_key="k", url=google.url)
     assert await geo.address_for(lat=22.44, lng=114.02) is None
     google.mode = "ok"
     assert await geo.address_for(lat=22.44, lng=114.02) == "元朗形點 / Yoho Mall, Yuen Long"
     assert len(google.requests) == 4
 
 
-async def test_a_dead_host_is_none_never_raises(monkeypatch):
-    monkeypatch.setattr(geocode, "GEOCODE_URL", "http://127.0.0.1:1/dead")
-    geo = GoogleGeocoder(api_key="k", timeout_seconds=0.5)
+async def test_a_dead_host_is_none_never_raises():
+    geo = GoogleGeocoder(api_key="k", url="http://127.0.0.1:1/dead", timeout_seconds=0.5)
     assert await geo.address_for(lat=1.0, lng=2.0) is None
 
 
@@ -135,7 +137,7 @@ async def test_a_persisted_hit_is_served_without_calling_google(google):
     EARLIER process (a restart-recovered hit) must never re-bill Google."""
     store = FakeGeocodeCacheStore()
     await store.put(lat_rounded=22.4445, lng_rounded=114.0289, address="cached spot")
-    geo = GoogleGeocoder(api_key="k", cache_store=store)
+    geo = GoogleGeocoder(api_key="k", url=google.url, cache_store=store)
     addr = await geo.address_for(lat=22.44451, lng=114.02889)  # rounds to the same key
     assert addr == "cached spot"
     assert google.requests == []
@@ -143,7 +145,7 @@ async def test_a_persisted_hit_is_served_without_calling_google(google):
 
 async def test_a_fresh_resolve_is_persisted_to_the_store(google):
     store = FakeGeocodeCacheStore()
-    geo = GoogleGeocoder(api_key="k", cache_store=store)
+    geo = GoogleGeocoder(api_key="k", url=google.url, cache_store=store)
     addr = await geo.address_for(lat=22.4445, lng=114.0289)
     assert addr == "元朗形點 / Yoho Mall, Yuen Long"
     assert store.puts == [(22.4445, 114.0289, "元朗形點 / Yoho Mall, Yuen Long")]
@@ -152,7 +154,7 @@ async def test_a_fresh_resolve_is_persisted_to_the_store(google):
 async def test_a_geocode_miss_is_not_persisted(google):
     google.mode = "zero"
     store = FakeGeocodeCacheStore()
-    geo = GoogleGeocoder(api_key="k", cache_store=store)
+    geo = GoogleGeocoder(api_key="k", url=google.url, cache_store=store)
     assert await geo.address_for(lat=22.44, lng=114.02) is None
     assert store.puts == []
 
@@ -169,7 +171,7 @@ async def test_a_store_read_failure_still_resolves_live(google):
         async def put(self, **kw: object) -> None:
             raise RuntimeError("db unavailable")
 
-    geo = GoogleGeocoder(api_key="k", cache_store=_RaisingStore())
+    geo = GoogleGeocoder(api_key="k", url=google.url, cache_store=_RaisingStore())
     addr = await geo.address_for(lat=22.4445, lng=114.0289)
     assert addr == "元朗形點 / Yoho Mall, Yuen Long"
 
@@ -177,7 +179,7 @@ async def test_a_store_read_failure_still_resolves_live(google):
 async def test_no_store_behaves_exactly_as_before(google):
     """`cache_store` is optional — a caller that does not wire one gets in-memory-only
     behaviour."""
-    geo = GoogleGeocoder(api_key="k")
+    geo = GoogleGeocoder(api_key="k", url=google.url)
     assert await geo.address_for(lat=22.4445, lng=114.0289) == (
         "元朗形點 / Yoho Mall, Yuen Long"
     )
@@ -261,7 +263,7 @@ async def test_a_venue_place_id_answers_its_district_and_city_in_both_languages(
     """`area_of_place` asks the Geocoding API by Google's own place id (no
     coordinate goes out), once per language, and names the neighbourhood and
     what holds it from the components, never the street or the country."""
-    geo = GoogleGeocoder(api_key="k")
+    geo = GoogleGeocoder(api_key="k", url=google.url)
     assert await geo.area_of_place("ChIJ-venue") == PlaceArea(
         district="旺角 / Mong Kok", city="九龍 / Kowloon",
     )
@@ -275,4 +277,4 @@ async def test_an_area_one_language_did_not_name_is_no_area(google):
     """An area's joined name is its hub's identity, so a district only one
     language named would be a second hub for it: it is no area at all."""
     google.mode = "en_only"
-    assert await GoogleGeocoder(api_key="k").area_of_place("ChIJ-venue") is None
+    assert await GoogleGeocoder(api_key="k", url=google.url).area_of_place("ChIJ-venue") is None

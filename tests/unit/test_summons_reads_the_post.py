@@ -195,10 +195,8 @@ class World:
             vision=self.vision, blobs=self.blobs, video_readings=self.videos,
             descriptions=self.descriptions, media_store=self.media_objects,
             describe_models={"image": "test/image-model", "video": "test/video-model"},
-            notes=_Explode("note store"), reminders=_Explode("reminder store"),
-            events=_Explode("events store"), rooms=_Explode("room directory"),
+            rooms=_Explode("room directory"),
             relay=_Explode("relay"), mobility=_Explode("mobility store"),
-            tool_call_log_store=_Explode("tool-call log"),
         )
         self.client = InstagramSummonsClient(base_url=url, timeout_seconds=5)
         self.seen: dict[str, Any] = {}
@@ -218,7 +216,7 @@ class World:
                  turns: list[ScriptedTurn] | None = None) -> SummonsOccasion:
         self.runner = FakeAgentRunner(
             turns if turns is not None else [ScriptedTurn(
-                tool_calls=[("send_reply", {"text": REPLY})],
+                tool_calls=[("message_send", {"text": REPLY})],
             )],
             on_call=self.seen.update,
         )
@@ -556,7 +554,7 @@ async def test_a_summons_turn_may_search_eight_times_and_a_room_tag_keeps_the_re
 
     (budgets,) = built
     assert budgets["web_search"] == SUMMONS_WEB_SEARCHES == 8
-    assert budgets["send_reply"] == 1
+    assert budgets["message_send"] == 1
     assert budgets["x_search"] == registry_before["x_search"]
     # A room tag's: the registry's value, unchanged by the summons.
     assert world.registry.budgets()["web_search"] == registry_before["web_search"]

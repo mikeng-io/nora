@@ -27,7 +27,7 @@ _ORY_URLS = re.compile(r"http://127\.0\.0\.1:(?:4434|4466|4467)\b")
 
 
 def _point_ory_at(settings: str, url: str) -> str:
-    """One pass over the Ory endpoints; chained replaces can re-match a substituted port."""
+    """Replace Ory endpoints in one pass to avoid rewriting the assigned port."""
     return _ORY_URLS.sub(url, settings)
 
 ROOM = Scope(ScopeKind.ROOM, "discord/generated-guild/generated-channel")

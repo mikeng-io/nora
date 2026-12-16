@@ -208,7 +208,7 @@ def _reload_files(path, directory):
     identity.write_text('[persons.person-a]\nname = "Test Person"\n')
     return ReloadFiles(
         policy_path=path, identity_path=identity, ai_peer="nora",
-        default_workspace="default", metrics=Metrics(), policy_channels=directory,
+        metrics=Metrics(), policy_channels=directory,
     )
 
 
@@ -257,7 +257,7 @@ def test_removing_an_exclusion_during_an_outage_registers_nothing(shape, origina
 def test_a_reload_keeps_discovered_rooms(shape):
     path, channels, directory = shape
     files = _reload_files(path, directory)
-    assert files.policy.conversation("discord", CID).relevance_gate
+    assert files.policy.conversation("discord", CID).ambient
     old_policy = files.policy.current
 
     channels.clear()
@@ -266,8 +266,8 @@ def test_a_reload_keeps_discovered_rooms(shape):
 
     assert files.policy.current is not old_policy
     room = files.policy.conversation("discord", CID)
-    assert room is not None and room.discovered and not room.relevance_gate
-    assert old_policy.conversation("discord", CID).relevance_gate
+    assert room is not None and room.discovered and not room.ambient
+    assert old_policy.conversation("discord", CID).ambient
 
 
 async def test_settings_are_read_from_the_registry(shape):
@@ -278,7 +278,7 @@ async def test_settings_are_read_from_the_registry(shape):
     discovered = policy.registry.conversation("discord", CID)
     assert discovered is not None
     assert discovered.tools == {"demo"}
-    assert discovered.relevance_gate and discovered.location
+    assert discovered.ambient and discovered.location
     assert policy.conversation("discord", CID) == discovered
 
 

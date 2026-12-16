@@ -1,17 +1,6 @@
-"""`SubagentBackend`, the in-process `ComputeBackend` for the sub-agent worker.
-
-`launch` starts an asyncio task that runs `SubagentRunner` and returns an id at once; the task
-is the worker. `poll` answers from the job's in-memory state; `cancel` cancels the task and the
-job ends `cancelled`. The registry is in memory, so a restart loses a running job and
-`compute_poller.recover` fails its row at boot and the room is told. A job is not resumed: that
-would mean saving the worker's conversation.
-
-`launch` NEVER raises (the port's rule): a brief that is not a `SubagentBrief`, or a requester
-who is not on file, is a job that is already `FAILED`, reported by `poll`.
-
-Progress (rounds, last tool, the trace id) is held per running job in memory, for the
-model-facing read tool; reading Langfuse at runtime is not a dependency Nora takes.
-"""
+"""Run jobs as process-local tasks. A restart loses the worker, so boot recovery fails the row and
+the room is told. `launch` never raises: a bad brief or unknown requester is an already failed
+job."""
 
 from __future__ import annotations
 
@@ -28,6 +17,7 @@ from nora.app.subagent_runner import REASON_TEXT, SubagentOutcome, SubagentRunne
 from nora.domain.checkpoint import Checkpoint
 from nora.domain.compute import ComputeJobStore
 from nora.domain.ports import JobResult, JobStatus, LaunchRequest
+from nora.memory import Act, ActAuthority, ActEnvelope, ActInvocation, Outcome, declare_act
 from nora.obs.metrics import Metrics
 
 log = logging.getLogger("nora.app.subagent_backend")
@@ -51,6 +41,7 @@ class _Job:
     # The queue segment this job holds, when it was admitted through the
     # scoped computer's FIFO: `cancel` drains it there first.
     segment_id: uuid.UUID | None = None
+    act: Act | None = None
 
 
 @dataclass(frozen=True)
@@ -77,19 +68,20 @@ class SubagentBackend:
         admission: Any = None,
         scope_for: Callable[[str, str, str], str] | None = None,
         worker_seconds: float = 960.0,
+        acts: ActEnvelope | None = None,
+        room_unit: Callable[[str, str], str | None] | None = None,
     ) -> None:
         self._store = jobs
         self._runner = runner
         self._metrics = metrics
         self._clock = clock
         self._requester_name = requester_name
-        # The scoped computer's queue admission and scope resolver: when both
-        # are wired AND resolve a scope for the job's room, the job runs as a
-        # `worker` segment — its own durable row the queue's cancel/drain can
-        # reach, so a worker never executes outside the FIFO it calls into.
+        # Use a queued worker segment only when both collaborators resolve a scope for the room.
         self._admission = admission
         self._scope_for = scope_for
         self._worker_seconds = worker_seconds
+        self._acts = acts
+        self._room_unit = room_unit
         self._jobs: dict[str, _Job] = {}
 
     async def launch(self, *, request: LaunchRequest) -> str:
@@ -101,18 +93,36 @@ class SubagentBackend:
                 persist=lambda payload, at: self._persist(job_id, payload, at),
             ),
         )
-        self._jobs[job.id] = job
-        job.task = asyncio.create_task(self._work(job), name=f"subagent-{job.id}")
+        if self._acts is None:
+            self._start(job)
+        else:
+            unit = (
+                self._room_unit(request.platform, request.conversation_id)
+                if self._room_unit is not None else None
+            )
+            job.act = declare_act(
+                "subagent.launch", f"subagent:{job_id}", event=job_id,
+                authority=ActAuthority(unit, request.requester_person_id,
+                                        room=request.conversation_id),
+            )
+            if await self._acts.invoke(job.act, lambda _key: self._dispatch(job)) is None:
+                raise RuntimeError("the sub-agent launch was already invoked")
         return job.id
 
+    def _start(self, job: _Job) -> None:
+        self._jobs[job.id] = job
+        job.task = asyncio.create_task(self._work(job), name=f"subagent-{job.id}")
+
+    async def _dispatch(self, job: _Job) -> ActInvocation[None]:
+        self._start(job)
+        return ActInvocation(None, Outcome("uncertain"))
+
     async def _persist(self, backend_job_id: str, payload: Mapping[str, Any], at: datetime) -> None:
-        """Write a job's checkpoint to its row. The row is written after `launch` returns, so
-        an update that comes first finds none (False) and stays in memory until the next."""
+        """Keep early checkpoints in memory because the job row follows launch."""
         if self._store is not None and not await self._store.set_checkpoint(
             backend_job_id, payload, at,
         ):
-            # no pending row yet (the row is written after launch) or it has moved on: the
-            # checkpoint stays in memory and the terminal `mark` writes the final one
+            # A checkpoint can precede row creation. Retain it in memory for the terminal write.
             log.info("sub-agent %s: checkpoint not written, no pending row", backend_job_id)
             self._metrics.inc("nora_subagent_checkpoint_unwritten_total")
 
@@ -121,6 +131,7 @@ class SubagentBackend:
             job.outcome = await self._run_admitted(job)
         except asyncio.CancelledError:
             self._mark_cancelled(job)
+            await self._observe_job(job)
             raise
         except Exception:
             log.exception("sub-agent %s raised outside its run", job.id)
@@ -128,24 +139,28 @@ class SubagentBackend:
                 document_ids=job.progress.document_ids, failure_reason="error",
             )
         job.finished_at = self._clock()
+        await self._observe_job(job)
         self._metrics.inc(
             "nora_subagent_jobs_total", outcome=job.outcome.failure_reason or "done",
         )
 
-    async def _run_admitted(self, job: _Job) -> SubagentOutcome:
-        """Run the job — inside the scope's `worker` segment when the queue
-        is wired for its room.
+    async def _observe_job(self, job: _Job) -> None:
+        if self._acts is None or job.act is None:
+            return
+        out = job.outcome
+        if job.cancelled or (out is not None and out.failure_reason is not None):
+            outcome = Outcome("failed")
+        elif out is not None:
+            outcome = Outcome("done", {"report": out.report, "document_ids": out.document_ids})
+        else:
+            outcome = Outcome("uncertain")
+        try:
+            await self._acts.record_act_outcome(job.act, outcome)
+        except Exception:
+            log.exception("sub-agent act outcome could not be recorded (job=%s)", job.id)
 
-        The job's own row is the FIFO slot: it queues behind the scope's
-        segments like anything else, `wait_for_grant` claims it when it
-        reaches the head (the runner never executes `worker` rows — only the
-        submitter may), and `run_segment` registers the executor so a
-        cancel drains THIS task. Inside, `current_segment` is set, so the
-        worker's own `computer_run`/`computer_import` calls inherit the
-        slot rather than queueing behind themselves. The job's own
-        `compute_jobs` row remains the room's delivery channel
-        (`origin.deliver == "job"` keeps the queue from filing a second
-        one)."""
+    async def _run_admitted(self, job: _Job) -> SubagentOutcome:
+        """Use the job's own worker segment as its FIFO slot when scoped."""
         request = job.request
 
         async def run() -> SubagentOutcome:
@@ -222,8 +237,7 @@ class SubagentBackend:
             del self._jobs[job_id]
 
     def _mark_cancelled(self, job: _Job) -> None:
-        """Once per job, and also for a task cancelled before its first step, whose body never
-        ran to see the cancellation."""
+        """Record cancellation once even if the task never started."""
         if job.cancelled or job.outcome is not None:
             return
         job.cancelled = True
@@ -234,6 +248,10 @@ class SubagentBackend:
         self._prune()
         job = self._jobs.get(job_id)
         if job is None:
+            if self._acts is not None:
+                act = await self._acts.by_destination("subagent.launch", f"subagent:{job_id}")
+                if act is not None:
+                    await self._acts.record_act_outcome(act, Outcome("uncertain"))
             return JobResult(
                 status=JobStatus.FAILED, error="unknown job_id", failure_reason="lost",
             )
@@ -274,6 +292,7 @@ class SubagentBackend:
         job.task.cancel()
         await asyncio.gather(job.task, return_exceptions=True)
         self._mark_cancelled(job)
+        await self._observe_job(job)
 
     def status(self, job_id: str) -> SubagentStatus | None:
         job = self._jobs.get(job_id)

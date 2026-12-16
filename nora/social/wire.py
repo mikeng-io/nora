@@ -18,9 +18,8 @@ class ClientsWiring:
 
 
 def clients(allowlist, cfg, persons) -> ClientsWiring:
-    # `x_read`, `x_search` (DEC-201), `instagram_read` and `instagram_search` get ONE
-    # `SocialProvider` — `SocialRouter` — and the registry stays unaware that there are two
-    # backends under it. Each backend is wired independently and there is NO credential on…
+    # Share one router across social tools so the registry need not distinguish independently wired
+    # backends.
     social_client: SocialProvider | None = None
     opencli_client = None
     if cfg.social.enabled:
@@ -31,9 +30,8 @@ def clients(allowlist, cfg, persons) -> ClientsWiring:
             timeout_seconds=cfg.social.timeout_seconds,
             content_max_chars=cfg.social.content_max_chars,
         )
-    # The INSTAGRAM backend serves every Instagram read the bridge has a route for —
-    # `instagram/story` and `instagram/profile`, `instagram_read`'s two, `instagram/post`,
-    # its read of a pasted post or reel link, and `instagram/search`, `instagram_search`'s,…
+    # Route supported Instagram story, profile, pasted post or reel, and search reads through the
+    # Instagram backend.
     instagram_social = None
     social_subjects = None
     if cfg.social.instagram.enabled:

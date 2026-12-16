@@ -1,39 +1,6 @@
-"""The app side of bridge-mode Discord control (`mode = "bridge"`).
-
-Under `[platforms.discord] mode = "bridge"` the Gateway,
-`MusicPlayerManager`, slash commands and `VoiceControllerHub` live in the
-`discord-bridge` process (`deploy/discord-bridge`). This module is the app's
-half of that boundary: every Discord-dependent object the composition used
-to build over `DiscordAdapter.current_client()` is rebuilt here over
-`POST /v1/*` on the bridge's shared surface, behind the same ports, with the
-same fail-closed answers.
-
-The composition swap (the parent's one wiring change — this module is the
-whole integration API):
-
-- `music_bridge` — `DiscordMusicToolBridge` → `BridgeMusicTool`
-  (`POST /v1/music/{op}`; the bridge re-verifies the requester against its
-  own live voice cache and the projection-derived guild allow-list).
-- `voice_presence` — `DiscordVoicePresence` → `BridgeVoicePresence`
-  (`/v1/reads` op `voice_presence`).
-- `discord_presence` — `DiscordPresence` → `BridgeDiscordPresence`
-  (`/v1/reads` op `member_presence`).
-- `rosters["discord"]` — `DiscordRoster` → `BridgeDiscordRoster`
-  (`/v1/reads` op `roster`).
-- `policy_channels` — `ClientChannelDirectory` → `BridgeChannelDirectory`
-  (`/v1/reads` ops `channels`+`threads`, TTL'd snapshot: the policy port is
-  synchronous, so it reads a freshness-bounded snapshot and answers `None`
-  — the same "unavailable" a dead client gave — the moment it goes stale).
-- the adapter — `BridgeAdapter` → `BridgeDiscordAdapter`: same adapter, plus
-  the `target.voice` send path forwarded through `POST
-  /v1/voice/{guild}/speech` to the SAME controller generation the bridge
-  holds.
-
-`BridgeControlClient` deliberately wraps `BridgeEndpoint` rather than
-re-inventing auth: one bearer, one session, and every transport failure is
-`None`/`False` — never a fabricated answer — matching the port discipline
-of every implementation it replaces.
-"""
+"""Forward Discord control to the bridge that owns Gateway and music sessions. Return None on stale
+snapshots so synchronous readers cannot mistake them for current state. Every transport failure
+is None or False, never a fabricated answer."""
 
 from __future__ import annotations
 
@@ -42,6 +9,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from typing import Any
+from uuid import uuid4
 
 import aiohttp
 
@@ -65,6 +33,7 @@ from nora.domain.ports import (
     VoiceChannelRef,
     speakable,
 )
+from nora.memory import ActAuthority, EffectRecorder, Outcome
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 
 from .channels import StaticChannelDirectory
@@ -76,10 +45,14 @@ class BridgeControlClient:
     """The bridge's `/v1/*` control surface, as the app consumes it."""
 
     def __init__(self, endpoint: BridgeEndpoint, *,
-                 timeout_seconds: float = 30.0) -> None:
+                 timeout_seconds: float = 30.0, effects: EffectRecorder | None = None) -> None:
         self._endpoint = endpoint
+        self._effects = effects
         self._timeout = aiohttp.ClientTimeout(total=timeout_seconds)
         self._session: aiohttp.ClientSession | None = None
+
+    def attach_effects(self, effects: EffectRecorder) -> None:
+        self._effects = effects
 
     async def _client(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
@@ -94,6 +67,19 @@ class BridgeControlClient:
     async def music(self, op: str, body: dict[str, Any]) -> dict[str, Any] | None:
         """`POST /v1/music/{op}` → the `outcome` dict, or `None` on any
         transport failure — the `unavailable` half of the read."""
+        if self._effects is None or op == "status":
+            return await self._music(op, body)
+        room = body.get("conversation_id")
+        return await self._effects.invoke(
+            "bridge.music", f"discord-music:{room}", str(uuid4()),
+            ActAuthority(None, room=room), lambda: self._music(op, body),
+            judge=lambda result: Outcome(
+                "uncertain" if result is None or result.get("status") == "unavailable"
+                else "done" if result.get("status") == "ok" else "failed"
+            ),
+        )
+
+    async def _music(self, op: str, body: dict[str, Any]) -> dict[str, Any] | None:
         try:
             session = await self._client()
             async with session.post(
@@ -146,10 +132,19 @@ class BridgeControlClient:
 
     async def speech(self, guild_id: str, audio: bytes,
                      media_type: str) -> bool | None:
-        """`POST /v1/voice/{guild}/speech` — `True` streamed, `False` the
-        bridge refused (no session / oversized / controller failed), `None`
-        transport unknown. Callers treat `False` and `None` identically:
-        the reply falls back to text."""
+        """True confirms streaming, False is a bridge refusal and None leaves transport delivery
+        uncertain."""
+        if self._effects is None:
+            return await self._speech(guild_id, audio, media_type)
+        return await self._effects.invoke(
+            "bridge.speech", f"discord-voice:{guild_id}", str(uuid4()), ActAuthority(None),
+            lambda: self._speech(guild_id, audio, media_type),
+            judge=lambda value: Outcome(
+                "uncertain" if value is None else "done" if value else "failed"
+            ),
+        )
+
+    async def _speech(self, guild_id: str, audio: bytes, media_type: str) -> bool | None:
         try:
             session = await self._client()
             async with session.post(
@@ -167,10 +162,8 @@ class BridgeControlClient:
 
 
 class BridgeMusicTool:
-    """`MusicToolBridge` over `POST /v1/music/{op}` — the forwarded calls the
-    bridge executes against ITS manager and ITS live voice cache. Same port,
-    same `unavailable`-never-`nothing_found` discipline: a transport failure
-    or wiring gap is `unavailable`, never a claim about the queue."""
+    """Forward music operations to the manager with live voice state. A transport failure or
+    wiring gap is unavailable, never a claim about the queue."""
 
     def __init__(self, *, control: BridgeControlClient) -> None:
         self._control = control
@@ -274,8 +267,7 @@ class BridgeDiscordPresence:
 
 
 class BridgeDiscordRoster:
-    """`RosterSource` over `/v1/reads` op `roster` — the bridge runs the real
-    `DiscordRoster` (REST members list) and this mirrors its contract:
+    """`RosterSource` over `/v1/reads` op `roster`, the bridge's `held_roster`:
     `available=False` on any read failure, never an empty room."""
 
     platform = "discord"
@@ -288,26 +280,20 @@ class BridgeDiscordRoster:
             "roster", {"conversation_id": conversation_id})
         if data is None or not data.get("available"):
             return Roster(available=False)
-        members = (data.get("value") or {}).get("members") or []
+        value = data.get("value") or {}
         return Roster(
             available=True,
-            members=tuple(frozenset(str(i) for i in ids) for ids in members))
+            members=tuple(frozenset(str(i) for i in ids) for ids in value.get("members") or ()),
+            member_names={
+                key: tuple(names) for key, names in (value.get("member_names") or {}).items()
+            },
+        )
 
 
 class BridgeChannelDirectory:
-    """The policy's `ChannelDirectory` over `/v1/reads` — a TTL'd snapshot,
-    because the policy port is SYNCHRONOUS and the bridge is not. Reads
-    answer the last successfully refreshed map; the moment it goes stale
-    they answer `None` — the same "unavailable" a dead client gave, never a
-    stale half-answer re-presented as current (the same rule
-    `ClientChannelDirectory`'s docstring states for `current_client()`).
-
-    `refresh()` is the one async surface; the composition spawns `run()` and
-    everything else is the sync port.
-
-    `guild_ids` may be a callable — resolved fresh on every refresh, so a
-    policy reload that names a new guild entry starts enumerating it on the
-    next pass instead of waiting for a restart."""
+    """Cache bounded snapshots because synchronous policy checks cannot await bridge reads. Once
+    stale, return None. A callable `guild_ids` is re-read each refresh, so a policy reload's new
+    guild is enumerated without a restart."""
 
     def __init__(
         self, *, control: BridgeControlClient,
@@ -370,16 +356,8 @@ class BridgeChannelDirectory:
 
 
 class BridgeDiscordAdapter(DegradeLatch):
-    """`PlatformAdapter` for `mode = "bridge"`: the shared `BridgeAdapter`
-    for identity/listen/react/health/text-send, plus the ONE thing the
-    shared adapter cannot express — the `target.voice` send path, forwarded
-    to the bridge's controller-generation-scoped speech route.
-
-    `send` reproduces `DiscordAdapter._send_voice`'s decision order exactly:
-    refuse before paying (no speaker → no session → no synthesis), then
-    bounded bytes through the bridge to the same `VoiceControllerHub`
-    session, then text fallback on any failure — the app-side half of the
-    design's "same controller generation" rule."""
+    """Use shared bridge transport for text and add Discord-specific voice forwarding. Voice keeps
+    the direct path's order: refuse before paying, forward bounded bytes, fall back to text."""
 
     def __init__(
         self, *,
@@ -420,11 +398,7 @@ class BridgeDiscordAdapter(DegradeLatch):
         return await self._delegate.resolve_identity()
 
     async def own_handle(self) -> str | None:
-        """Her `@handle`, memoized from the bridge's `/v1/self` — the same
-        once-a-process read `DiscordAdapter.own_handle` made off
-        `/users/@me`. Display text for `<presence>` only; `None` when the
-        bridge cannot answer (a missing handle degrades a display, never a
-        reply decision)."""
+        """Memoize the bridge's self handle for display. None affects presentation only."""
         if not self._handle_fetched:
             self._handle_fetched = True
             data = await self._control.get("/v1/self")
@@ -483,10 +457,7 @@ class BridgeDiscordAdapter(DegradeLatch):
                 target.conversation_id,
             )
             return SendResult(ok=False)
-        # REFUSE BEFORE PAYING — `DiscordAdapter._send_voice`'s own rule:
-        # check the bridge has a live controller session for this guild
-        # before MiniMax is billed for a synthesis nobody can hear. A bridge
-        # that cannot answer is the same refusal (unavailable, not absent).
+        # Verify this guild has a live controller before paying for synthesis.
         guild_id, _, _ = target.conversation_id.partition("/")
         state = await self._control.voice_state(guild_id)
         if state is None or not state.get("session"):
@@ -504,11 +475,8 @@ class BridgeDiscordAdapter(DegradeLatch):
                 result.reason,
             )
             return SendResult(ok=False)
-        # The bounded forwarding: PCM to the bridge, which streams it to the
-        # SAME controller generation. `None` (transport unknown — the bytes
-        # may already have played) is `uncertain`, never a plain failure the
-        # caller could retry; `False` (bridge refused) is the ordinary
-        # fallback-eligible miss the direct path's hub failure was.
+        # Keep the same generation. None means playback may have happened and cannot be retried.
+        # Only a definite refusal permits ordinary fallback.
         ok = await self._control.speech(guild_id, result.audio, result.media_type)
         return SendResult(ok=bool(ok), uncertain=ok is None)
 
