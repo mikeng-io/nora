@@ -34,6 +34,9 @@ _ONLINE_DDL_RETRY_SECONDS = 120.0
 _ONLINE_DDL_ATTEMPTS = 120
 _ONLINE_DDL_PAUSE_SECONDS = 0.25
 _ONLINE_PREPARATION_BATCH_ROWS = 128
+#: PostgreSQL cancels an autovacuum blocking DDL, ANALYZE or an index build only after the waiter
+#: has waited deadlock_timeout (1s by default), longer than the 750ms lock waits used here.
+_UPGRADE_DEADLOCK_TIMEOUT = "100ms"
 
 #: Keep this key stable across processes because changing it mid-upgrade allows concurrent
 #: migrations.
@@ -182,10 +185,29 @@ def _migration_lock(url: str) -> Iterator[None]:
         engine.dispose()
 
 
+def _outwaiting_autovacuum(
+    url: str, session_settings: Mapping[str, str] | None,
+) -> Mapping[str, str] | None:
+    """Add the upgrade's deadlock_timeout when this role may set it; otherwise keep the server's."""
+    if session_settings and "deadlock_timeout" in session_settings:
+        return session_settings
+    engine = create_engine(sync_url_for(url, session_settings=session_settings))
+    try:
+        with engine.connect() as conn:
+            allowed = conn.scalar(text("SELECT has_parameter_privilege('deadlock_timeout', 'SET')"))
+    finally:
+        engine.dispose()
+    if not allowed:
+        log.warning("upgrade sessions keep the server's deadlock_timeout: this role may not set it")
+        return session_settings
+    return {**(session_settings or {}), "deadlock_timeout": _UPGRADE_DEADLOCK_TIMEOUT}
+
+
 def run_migrations(url: str, *, session_settings: Mapping[str, str] | None = None) -> None:
     """Serialize upgrades so a waiting process checks the head after the winner commits and can
     safely do nothing.
     """
+    session_settings = _outwaiting_autovacuum(url, session_settings)
     sync_url = sync_url_for(url, session_settings=session_settings)
     with _migration_lock(sync_url):
         command.upgrade(alembic_config(sync_url), "head")
@@ -339,6 +361,8 @@ def prepare_graph_query_schema(
     from nora.infra.sql.migrations.search_room_key import ROOM_KEY_MISSING, backfill_room_key
     from nora.infra.sql.registry_routes import backfill_routes, backfill_search_planes
     from nora.infra.sql.search_short_vector_prepare import backfill_search_short_vector
+
+    session_settings = _outwaiting_autovacuum(url, session_settings)
 
     async def repair(backfill: Callable[[AsyncEngine], Awaitable[_Repair]]) -> _Repair:
         engine = create_sql_engine(url, session_settings=session_settings)
@@ -498,6 +522,7 @@ def prepare_claim_revocations(
     from nora.infra.sql.claim_revocation_prepare import backfill_claim_revocations
     from nora.infra.sql.engine import create_sql_engine
 
+    session_settings = _outwaiting_autovacuum(url, session_settings)
     sync_url = sync_url_for(url, session_settings=session_settings)
     config = alembic_config(sync_url, serial_index_maintenance=True)
     _advance_online(sync_url, config, "0193_claim_revocations")
