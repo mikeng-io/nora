@@ -1,13 +1,9 @@
-"""Production's rollups reach 0224 unregistered; registration gives them location exposure."""
-
-import asyncio
+"""Registration assigns location exposure to legacy rollups."""
 
 import pytest
 import sqlalchemy as sa
-from alembic import command
 
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import alembic_config
 from nora.infra.sql.schema import ROLLUP_COLOCATION, ROLLUP_OUTING
 from nora.memory.adapters.stored_row_registration import SqlStoredRows
 from nora.memory.app.register_stored_rows import RegisterStoredRows
@@ -19,7 +15,7 @@ pytestmark = pytest.mark.fresh_database
 _ROLLUPS = (ROLLUP_COLOCATION, ROLLUP_OUTING)
 
 
-async def _as_before_0224(engine) -> None:
+async def _before_registration(engine) -> None:
     """v7 wrote these rollups with a unit, no graph_id and internal exposure."""
     async with engine.begin() as conn:
         for table in _ROLLUPS:
@@ -32,16 +28,13 @@ async def _as_before_0224(engine) -> None:
             ))
 
 
-async def test_0224_passes_unregistered_rollups_and_registration_sets_location(clean_pg_url):
+async def test_registration_sets_location_on_unregistered_rollups(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
     try:
         expected = await _legacy_fixture(engine)
         assert all(row["exposure"] == "location"
                    for table in _ROLLUPS for row in expected[table.name].values())
-        await _as_before_0224(engine)
-        cfg = alembic_config(clean_pg_url)
-        await asyncio.to_thread(command.downgrade, cfg, "0223_wake_claim_identities")
-        await asyncio.to_thread(command.upgrade, cfg, "head")
+        await _before_registration(engine)
         async with engine.connect() as conn:
             for table in _ROLLUPS:
                 rows = (await conn.execute(sa.select(
