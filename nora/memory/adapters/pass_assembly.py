@@ -57,7 +57,7 @@ class PassAssembler:
         bounds = declaration("called").bounds(as_of or now, clock=clock)
         facts = RoomFacts(room.platform, frozenset(), "", None)
         dm_rooms: frozenset[str] = frozenset()
-        anchors = {key: EntityAnchor("", key[1]) for key in subjects}
+        anchors = {key: EntityAnchor("", key[1], key[0]) for key in subjects}
         try:
             async with asyncio.timeout(timeout_seconds), self._anchors.request_snapshot():
                 facts, dm_rooms, anchors = await self._anchors.profile_subjects(

@@ -325,8 +325,8 @@ def _graph_spec(spec: dict[str, Any]) -> None:
     if kind in {"intentions", "no_open_intentions", "window_claim"}:
         allowed = {"cites_items"}
         if kind == "intentions":
-            allowed.update({"cites", "states", "due_by_ms", "due_at_ms", "done_when", "ending",
-                            "delivered"})
+            allowed.update({"cites", "states", "due_from_ms", "due_by_ms", "due_at_ms",
+                            "done_when", "ending", "delivered"})
         row = _mapping(value, kind, allowed=allowed)
         if "cites" in row:
             _name(row["cites"], "graph.cites")
@@ -340,8 +340,9 @@ def _graph_spec(spec: dict[str, Any]) -> None:
                 _positive_int(item, "graph.cites_items")
         if kind != "intentions":
             return
-        if "due_by_ms" in row:
-            _positive_int(row["due_by_ms"], "graph.due_by_ms")
+        for bound in ("due_from_ms", "due_by_ms"):
+            if bound in row:
+                _positive_int(row[bound], f"graph.{bound}")
         if "due_at_ms" in row:
             due_at = _rows(row["due_at_ms"], "graph.due_at_ms")
             if not due_at:

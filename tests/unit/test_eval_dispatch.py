@@ -12,7 +12,7 @@ import pytest
 from evals.case import Expectation, load_corpus
 from evals.checks import CheckResult
 from evals.dispatch import Measured, dispatch, is_read_only_tool, whole_trial
-from evals.judge import CanonicalJudge, JudgeResult
+from evals.judge import CanonicalJudge, JudgeResult, render_user_input
 from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
 from evals.projection import MAX_PROJECTION_BYTES, projection_budget
 from evals.projection_schema import EvidenceItem, Projection
@@ -349,6 +349,34 @@ async def test_loop_window_routes_evidence_and_propagates_a_negative_verdict(
     assert "sp:graph_commit" in {item.citation for item in shown.did}
     assert "db:deliv-1" in {item.citation for item in shown.happened}
     assert roll_up(projection, checked, judged, window=True) == FAIL
+
+
+async def test_mixed_interval_keeps_the_called_read_in_the_judge_input():
+    judge = RecordingJudge()
+    window = _window_projection_fixture()
+    # The retained facts still need the two-turn allowance after trimming.
+    fact = EvidenceItem("db:note-big", "x" * MAX_PROJECTION_BYTES, (("type", "note"),))
+    window = replace(window, facts=(*window.facts, fact))
+    result = json.dumps([{"text": "returned-revision"}])
+    read = replace(_tool("document_read", status="success"), text=json.dumps({
+        "events": [{"name": "gen_ai.choice", "attributes": {"message": result}}],
+    }))
+    request = EvidenceItem("sp:called:shown:0", '{"messages":[]}', (("type", "model_request"),))
+    called = replace(_projection("called", DELIVERED, did=(read,)), shown=(request,))
+    row = replace(_row("called", judge="generated-rubric"), window=("window", "called"))
+    await dispatch(
+        (row,), {"window": Measured(window, NOW, is_window=True), "called": Measured(called, NOW)},
+        judge, RUBRICS, url_world=UrlWorld(None),
+    )
+    shown, = judge.projections
+    rendered = render_user_input("Verify the read.", shown)
+    assert read.citation in rendered.citation_ids and "returned-revision" in rendered.message
+    assert request.citation in rendered.citation_ids
+    assert "sp:graph_read" not in rendered.citation_ids
+    assert "sp:m1:shown:0" not in rendered.citation_ids
+    assert "sp:send1" in rendered.citation_ids
+    budget, = judge.budgets
+    assert budget is not None and budget >= 2 * MAX_PROJECTION_BYTES
 
 
 async def test_a_judge_interval_adds_named_history_without_repeating_window_facts():

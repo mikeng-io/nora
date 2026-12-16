@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -111,10 +112,15 @@ async def render_tag_blocks(
                 ctx.transcript, sender_id=message.sender_id,
                 timestamp=message.timestamp),
         )
-        pre, tag_message, _shown = await subject.deps.engagement.called_pass_prompt(
-            ctx, floor=floor, display_name=display_name, now=now,
-            header=TAG_HEADER, row_id=row_id, room=room,
+        acts = getattr(subject.deps.audit, "delivery_acts", None)
+        scope = nullcontext() if acts is None else acts.pass_scope(
+            ctx, "called", "", subject.deps.doctrine_store.get(applies_to="tag").sha256,
         )
+        with scope:  # the live turn's scope, so graph handles stay unique across the prompt
+            pre, tag_message, _shown = await subject.deps.engagement.called_pass_prompt(
+                ctx, floor=floor, display_name=display_name, now=now,
+                header=TAG_HEADER, row_id=row_id, room=room,
+            )
     finally:
         await rosters.dispose()
     return blocks_of(pre[0]["content"][0]["text"] + "\n" + tag_message)

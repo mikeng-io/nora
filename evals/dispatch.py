@@ -155,8 +155,7 @@ def _original(
                 field for field in item.fields if field[0] not in {"text_ref", "text_encoding"}))
 
 
-def _window(rows: Sequence[Measured], facts: tuple[EvidenceItem, ...]) -> Projection:
-    frames = [row.projection for row in rows]
+def _window(frames: Sequence[Projection], facts: tuple[EvidenceItem, ...]) -> Projection:
     last = frames[-1]
 
     def collect(part: str) -> tuple[EvidenceItem, ...]:
@@ -165,14 +164,13 @@ def _window(rows: Sequence[Measured], facts: tuple[EvidenceItem, ...]) -> Projec
 
     earlier = tuple(item for frame in frames[:-1] for item in _original((frame.stimulus,), frame))
     history = tuple(item for frame in frames[:-1] for item in _original((frame.outcome,), frame))
-    projection = Projection(
+    return Projection(
         scope=collect("scope"), stimulus=next(iter(_original((last.stimulus,), last)), None),
         shown=collect("shown"), facts=collect("facts") + facts,
         did=collect("did"), happened=collect("happened") + history,
         outcome=next(iter(_original((last.outcome,), last)), None),
         final=next(iter(_original((last.final,), last))), earlier=earlier,
     )
-    return fit_projection(projection, {})
 
 
 async def dispatch(
@@ -227,11 +225,18 @@ async def dispatch(
         budget: int | None = None
         if row.window is not None:
             rows = [measured[name] for name in interval]
-            projection = _window(rows, tuple(
-                fact for name in interval for fact in graph_facts.get(name, ())))
+            facts = tuple(fact for name in interval for fact in graph_facts.get(name, ()))
+            frames = [item.projection for item in rows]
+            projection = fit_projection(_window(frames, facts), {})
             if any(item.is_window for item in rows):
+                # The untrimmed wake spans establish the turn budget. Only the
+                # window's own spans are internal to the replay.
                 budget = projection_budget(projection)
-                projection = window_judge_projection(projection)
+                frames = [
+                    window_judge_projection(item.projection) if item.is_window else item.projection
+                    for item in rows
+                ]
+                projection = fit_projection(_window(frames, facts), {}, max_input_bytes=budget)
         else:
             at = measured[row.at]
             projection = at.projection

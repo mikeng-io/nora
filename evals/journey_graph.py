@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import count, takewhile
+from math import inf, isfinite
 from typing import Any
 
 from sqlalchemy import text
@@ -618,9 +619,11 @@ class JourneyGraph:
         if no_open:
             return all(row["state"] != "open" for row in rows)
         rows = [occurrence for row in rows for occurrence in _occurrences(row)]
-        if (due_by_ms := spec.get("due_by_ms")) is not None:
-            # A bound keeps only time-triggered heads due by it: later follow-ups stay out.
-            rows = [row for row in rows if _due_ms(row["trigger"]) <= due_by_ms]
+        if "due_from_ms" in spec or "due_by_ms" in spec:
+            # Bounds select timed occurrences before the exact due set is checked.
+            start, end = spec.get("due_from_ms", -inf), spec.get("due_by_ms", inf)
+            rows = [row for row in rows
+                    if isfinite(due := _due_ms(row["trigger"])) and start <= due <= end]
         if not rows or any(row["state"] not in spec["states"] for row in rows):
             return False
         # Due instants match as a set: one reminder may serve both asks at the same time.
