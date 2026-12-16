@@ -885,13 +885,18 @@ migrations renamed and leaves the newer tables beside an `alembic_version` that
 names the old revision. The script has two modes, named on the command line:
 
 - **`rehearsal --container NAME`** restores into another Postgres container. Before
-  touching anything it refuses when NAME is the production server, or when the
-  production server cannot be identified. The production server is the one the
-  runtime Compose `db` serves, identified by its Postgres system identifier, not
-  by a name or a port.
-- **`production --confirm-production NAME`** is this rollback, into the runtime
-  Compose `db`. It refuses unless NAME is that container. Nothing else reaches
-  production, so the rehearsal steps cannot replace the live database.
+  touching anything it refuses when NAME is the production container, or serves
+  the same Postgres server (a physical copy included), or when production cannot
+  be identified.
+- **`production --confirm-production CONTAINER_ID`** is this rollback. It refuses
+  unless CONTAINER_ID is the production container's full Docker ID. Nothing else
+  reaches production, so the rehearsal steps cannot replace the live database.
+
+Production is the one running container labelled Compose project `nora`, service
+`db`. The script fixes those labels itself, so no Compose file, project setting or
+inherited environment can point it elsewhere. It refuses when no container, or
+more than one, carries them. It also refuses when any identity or count read
+fails.
 
 Every writer must be stopped first: a lingering connection makes the rename fail.
 The containers and volumes must already exist:
@@ -901,8 +906,8 @@ tar xzf "$BACKUP/config-state-data.tar.gz"
 docker compose cp "$BACKUP/rustfs/." rustfs:/data
 # If saved: docker compose cp "$BACKUP/audio-controller/." voice-sidecar:/var/lib/audio-controller
 docker compose start db
-~/workspace/nora/scripts/restore_database.sh production --confirm-production nora-db-1 \
-  --dump "$BACKUP/postgres.dump"
+~/workspace/nora/scripts/restore_database.sh production \
+  --confirm-production "$(docker inspect -f '{{.Id}}' nora-db-1)" --dump "$BACKUP/postgres.dump"
 ```
 
 Both modes stop at the first failure and exit non-zero, never restore into a
