@@ -44,7 +44,8 @@ class IntentionBatch(Protocol):
 
     async def end(
         self, intention: Mapping[str, object], ending: Ending, witness: Witness,
-    ) -> None: ...
+    ) -> bool:
+        """End the intention, or return False: a recurring series cannot achieve while owed."""
 
     async def publish_due(self, intention: Mapping[str, object], witness: Witness) -> None: ...
 
@@ -53,9 +54,14 @@ class ConditionMatcher:
     async def observe(self, *, batch: IntentionBatch) -> None:
         for intention in await batch.open():
             ending, witness = await self._ending(batch, intention)
-            if ending is not None and witness is not None:
-                await batch.end(intention, ending, witness)
-            elif intention["delivery_mode"] == "choose_moment":
+            ended = ending is not None and witness is not None and await batch.end(
+                intention, ending, witness)
+            if ending == "achieved" and not ended:
+                # A series that may not achieve yet can still drop or cease.
+                ending, witness = await self._ending(batch, intention, achievable=False)
+                ended = ending is not None and witness is not None and await batch.end(
+                    intention, ending, witness)
+            if not ended and intention["delivery_mode"] == "choose_moment":
                 trigger = decode_condition_trigger(intention["trigger"])
                 if trigger is not None:
                     result = await batch.evaluate(intention, trigger, trigger=True)
@@ -75,21 +81,21 @@ class ConditionMatcher:
             answer = decode_condition("identity_event", intention.get("done_when"))
             if isinstance(answer, IdentityEvent) and answer.text is None:
                 witness = await batch.named_answer(intention, answer, witness_id)
-                if witness is None:
+                if witness is None or not await batch.end(intention, "achieved", witness):
                     return Refusal("witness_not_met", "witness")
-                await batch.end(intention, "achieved", witness)
                 return None
         ending, witness = await self._ending(batch, intention)
         if (ending not in ("achieved", "ceased") or witness is None
-                or witness.graph_id != witness_id):
+                or witness.graph_id != witness_id
+                or not await batch.end(intention, ending, witness)):
             return Refusal("witness_not_met", "witness")
-        await batch.end(intention, ending, witness)
         return None
 
     async def _ending(
-        self, batch: IntentionBatch, intention: Mapping[str, object],
+        self, batch: IntentionBatch, intention: Mapping[str, object], *, achievable: bool = True,
     ) -> tuple[Ending | None, Witness | None]:
-        done = await self._evaluate(batch, intention, "done_when")
+        done = (await self._evaluate(batch, intention, "done_when") if achievable
+                else Evaluation("unknown"))
         holds = await self._evaluate(batch, intention, "holds_while")
         drop = await self._evaluate(batch, intention, "drop_when")
         ending = ending_for(done.truth, holds.truth, drop.truth)

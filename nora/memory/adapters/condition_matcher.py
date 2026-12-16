@@ -135,11 +135,6 @@ class SqlIntentionBatch:
     async def _act(
         self, intention: Mapping[str, Any], condition: ActEvent | OwnDelivery, *, trigger: bool,
     ) -> Evaluation:
-        if (
-            isinstance(condition, OwnDelivery) and not trigger
-            and await self._series_pending(intention)
-        ):
-            return Evaluation("unknown")
         unit = intention["unit"]
         stmt = (
             sa.select(NORA_ACT_OUTCOME, _ACT.executor, _ACT.destination)
@@ -168,16 +163,28 @@ class SqlIntentionBatch:
         )
 
     async def _series_pending(self, intention: Mapping[str, Any]) -> bool:
+        """A closed claim counts only if its pass delivered; silence also closes one."""
         schedule = decode_time_trigger(intention["trigger"])
         if schedule is None or schedule.recurrence is None:
             return False
         stimulus, claim = GRAPH_STIMULUS.c, GRAPH_STIMULUS_CLAIM.c
+        # The act read's own filters, then its latest outcome: done, not uncertain or failed.
+        latest = sa.select(_OUTCOME.verdict).where(
+            _OUTCOME.unit == _ACT.unit, _OUTCOME.act_id == _ACT.id,
+            _OUTCOME.graph_id.is_not(None), _OUTCOME.state == "live",
+            graph_visible(NORA_ACT_OUTCOME),
+        ).order_by(_OUTCOME.id.desc()).limit(1).scalar_subquery()
+        delivered = sa.exists().where(
+            _ACT.unit == claim.unit, _ACT["pass"] == claim.pass_id, _ACT.state == "live",
+            graph_visible(NORA_ACT), self._sources.act_match(intention, OwnDelivery()),
+            latest == "done",
+        )
         published, completed = (await self._conn.execute(sa.select(
             sa.func.count(stimulus.occurrence), sa.func.count(claim.occurrence),
         ).select_from(GRAPH_STIMULUS.outerjoin(GRAPH_STIMULUS_CLAIM, sa.and_(
             claim.unit == stimulus.unit, claim.graph_id == stimulus.graph_id,
             claim.kind == stimulus.kind, claim.occurrence == stimulus.occurrence,
-            claim.claimant == "proactive", claim.state == "closed",
+            claim.claimant == "proactive", claim.state == "closed", delivered,
         ))).where(
             stimulus.unit == intention["unit"], stimulus.graph_id == intention["id"],
             stimulus.kind == "intention_due",
@@ -328,12 +335,16 @@ class SqlIntentionBatch:
 
     async def end(
         self, intention: Mapping[str, Any], ending: Ending, witness: Witness,
-    ) -> None:
+    ) -> bool:
+        # Every achieved ending passes here: a recurring series with an owed occurrence stays open.
+        if ending == "achieved" and await self._series_pending(intention):
+            return False
         await self._graph.end_intention_in(
             self._conn, intention, ending,
             witness_id=witness.graph_id, witness_at=witness.recorded_at,
             witness_scope=witness.scope, witness_source=witness.source, pass_id=self._pass_id,
         )
+        return True
 
     async def publish_due(self, intention: Mapping[str, Any], witness: Witness) -> None:
         await SqlGraphStimuli.append_in(self._conn, GraphStimulus(

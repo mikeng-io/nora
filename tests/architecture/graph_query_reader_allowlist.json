@@ -222,22 +222,22 @@
   {
     "module": "evals.journey_graph",
     "symbol": "_rows",
-    "fingerprint": "1143bc197abec0ef88ed",
+    "fingerprint": "c1d3df40c35d43f58135",
+    "replaces": "1143bc197abec0ef88ed",
+    "replacement_reason": "The guarded intentions caller counts only registered, visible, fulfilling deliveries.",
     "count": 1,
     "sql": "resolved",
     "tables": "chain, claim, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, seed, trigger",
     "purpose": "SQL execution site found by the round-one scanner expansion",
     "guard": "guarded",
-    "proof": "Pass-through helper: each caller statement is its own pinned site, eight guarded and eight proven structural; the call-boundary proof fails on any new or escaping call.",
-    "replaces": "b6212987074d78b844b0",
-    "replacement_reason": "The settlement helper lost the retired obligation query. Every remaining caller stays pinned."
+    "proof": "Pass-through helper: each caller statement is its own pinned site, eight guarded and eight proven structural; the call-boundary proof fails on any new or escaping call."
   },
   {
     "module": "evals.journey_graph",
     "symbol": "JourneyGraph._intentions",
-    "fingerprint": "e2e86533ab4a661a827c",
-    "replaces": "377882283ed199643740",
-    "replacement_reason": "Retain the replacement and live, unrevoked closure witness IDs on the same selected heads.",
+    "fingerprint": "06d92d6cbaf44bcc2187",
+    "replaces": "e2e86533ab4a661a827c",
+    "replacement_reason": "Count only registered, visible, fulfilling deliveries, matched to each claim by its pass.",
     "count": 1,
     "tables": "intention, edge, graph_stimulus_claim, nora_act, nora_act_outcome (raw SQL)",
     "purpose": "Intention chain heads citing named window items, with witnessed and per-occurrence deliveries, for test B",
@@ -4459,21 +4459,32 @@
   {
     "module": "nora.memory.adapters.condition_matcher",
     "symbol": "SqlIntentionBatch._series_pending",
-    "fingerprint": "83a19a4e88485f9d3993",
+    "fingerprint": "6a97c1532fd88fbcc1db",
     "count": 1,
-    "tables": "graph_stimulus",
-    "purpose": "Scheduled/consumed occurrences by series",
-    "guard": "excused",
-    "proof": "The matcher counts published and closed occurrences keyed by the exact series, without returning a stimulus or claim timestamp.",
+    "owner": "79582676124b3f0f69c3",
+    "guard": "guarded",
     "reachable_from": null,
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "The matcher counts published and closed occurrences keyed by the exact series, without returning a stimulus or claim timestamp.",
-      "proof_kind": "structural-columns",
-      "owner": "5714fc4d9da89b963607"
-    },
-    "excuse": "operational-metadata"
+    "proof": "Counts a series' published occurrences and those whose closed proactive claim's pass holds a matching delivery with a done latest outcome, keyed by the exact series; returns two counts."
+  },
+  {
+    "module": "nora.memory.adapters.condition_matcher",
+    "symbol": "SqlIntentionBatch._series_pending",
+    "fingerprint": "bc88a09b6c82f18b4e2e",
+    "count": 1,
+    "owner": "79582676124b3f0f69c3",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Tests whether the claiming pass holds a live, visible act matching the intention's own delivery, found by unit and pass; returns one yes or no inside the series count."
+  },
+  {
+    "module": "nora.memory.adapters.condition_matcher",
+    "symbol": "SqlIntentionBatch._series_pending",
+    "fingerprint": "b11ab0ecf5fafc48c89a",
+    "count": 1,
+    "owner": "79582676124b3f0f69c3",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Reads that act's latest registered, visible outcome verdict; returns one verdict inside the series count."
   },
   {
     "module": "nora.memory.adapters.condition_matcher",
