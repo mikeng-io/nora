@@ -264,8 +264,10 @@ class SqlStoredRows:
         stmt = (
             sa.select(table).where(table.c.graph_id.is_(None))
             .order_by(*(table.c[name] for name in keys)).limit(batch_size)
-            .with_for_update(skip_locked=skip_locked)
+            .with_for_update()
         )
+        if skip_locked:  # parallel workers: a page another worker holds is left to the sweep
+            stmt = stmt.with_for_update(skip_locked=True)
         if "id" in table.c:
             stmt = stmt.where(visible_unregistered_row(table))
         if name in {"message_edit", "message_reaction", "message_delete"}:
