@@ -892,11 +892,12 @@ names the old revision. The script has two modes, named on the command line:
   unless CONTAINER_ID is the production container's full Docker ID. Nothing else
   reaches production, so the rehearsal steps cannot replace the live database.
 
-Production is the one running container labelled Compose project `nora`, service
-`db`. The script fixes those labels itself, so no Compose file, project setting or
-inherited environment can point it elsewhere. It refuses when no container, or
-more than one, carries them. It also refuses when any identity or count read
-fails.
+Production is the one container labelled Compose project `nora`, service `db`. The
+script fixes those labels itself, so no Compose file, project setting or inherited
+environment can point it elsewhere. It refuses unless exactly one container, in
+any state, carries them, and that one is running. It resolves production and the
+target again right before its first write and refuses if either changed. Any read
+that exits non-zero refuses the run, whatever it printed.
 
 Every writer must be stopped first: a lingering connection makes the rename fail.
 The containers and volumes must already exist:
