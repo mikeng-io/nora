@@ -66,7 +66,14 @@ prefix up to `message_offset` and lists the messages from that offset onward.
 An offset below the previous message count means the request replaced or
 dropped part of its history.
 `--full` retains each entire request. A text part marked `unparsed` has
-context whose block boundaries the digest could not establish.
+context whose block boundaries the digest could not establish. `none` marks
+parts without a block outline, including system doctrine.
+
+The compact digest groups repeated warning and error logs within a trial by
+logger, level and message after replacing timestamps and IDs in the grouping
+key. It shows the first message and its event ID, the count, and the last
+event ID. `--full` shows each warning or error separately. Every raw event ID
+remains eligible for citation within its trial.
 
 ## Receipt fields
 

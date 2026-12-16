@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Literal
@@ -23,6 +24,15 @@ _STAGES = {
     "execution", "settlement", "grader", "specification", "unknown",
 }
 _VERDICTS = {PASS: "P", FAIL: "F", ERROR: "E", UNKNOWN: "E"}
+_BLOCK_START = re.compile(r"<[A-Za-z_][\w.-]*(?=[\s/>]|$)")
+_LOG_VOLATILE = re.compile(
+    r"(?P<label>\b(?:id|(?:event|trace|span|request|attempt|case|run|message|user)[_-]id)"
+    r"\s*[:=]\s*)[\w-]+"
+    r"|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b"
+    r"|\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}"
+    r"(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?",
+    re.IGNORECASE,
+)
 
 _FIELDS = {
     "case_started": ("name", "input"),
@@ -57,8 +67,10 @@ _FIELDS = {
 }
 
 
-def _blocks(text: str) -> list[Row] | Literal["unparsed"]:
-    """Measure top-level tags in rendered segments without treating nested rows as blocks."""
+def _blocks(text: str) -> list[Row] | Literal["none", "unparsed"]:
+    """Inspect rendered block segments while leaving ordinary prose opaque."""
+    if not _BLOCK_START.search(text):
+        return "none"
     payload = f"<root>{text}</root>".encode()
     parser = expat.ParserCreate()
     depth = start = 0
@@ -113,14 +125,15 @@ def _model_request(event: Row, history: dict[str, list[Row]], *, full: bool) -> 
         content = message.get("content")
         parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
         entries = []
+        role = message.get("role")
         for part in parts:
             body = part.get("text")
             if isinstance(body, str):
                 entries.append({"type": "text", "bytes": len(body.encode()),
-                                "blocks": _blocks(body)})
+                                "blocks": _blocks(body) if role == "user" else "none"})
             else:
                 entries.append({"type": part.get("type"), "bytes": len(_json(part).encode())})
-        entry = {"role": message.get("role"), "parts": entries}
+        entry = {"role": role, "parts": entries}
         for key in ("tool_calls", "tool_call_id"):
             if key in message:
                 entry[key] = message[key]
@@ -150,11 +163,18 @@ def _tool(event: Row, *, full: bool) -> Row:
     return out
 
 
+def _log_key(row: Row) -> tuple[str, str, str]:
+    message = _LOG_VOLATILE.sub(lambda match: (match["label"] or "") + "<variable>",
+                                row["message"])
+    return row["logger"], row["level"], message
+
+
 def _timeline(events: list[Row], *, full: bool) -> list[Row]:
     chunks = Counter(row.get("transport_attempt_id") for row in events
                      if row["kind"] == "transport_response")
     result = []
     history: dict[str, list[Row]] = {}
+    log_samples: dict[tuple[str, str, str], Row] = {}
     for row in events:
         kind = row["kind"]
         if kind == "log" and row.get("level") not in {"WARNING", "ERROR", "CRITICAL"}:
@@ -178,12 +198,20 @@ def _timeline(events: list[Row], *, full: bool) -> list[Row]:
                 payload["receipt"] = row.get("receipt")
         else:
             continue
-        result.append({"event_id": row["event_id"], "ref": row["ref"], "kind": kind, **payload,
-                       **{key: row[key] for key in ("attempt_id", "transport_attempt_id")
-                          if row.get(key) is not None}})
+        entry = {"event_id": row["event_id"], "ref": row["ref"], "kind": kind, **payload,
+                 **{key: row[key] for key in ("attempt_id", "transport_attempt_id")
+                    if row.get(key) is not None}}
+        if kind == "log" and not full and {"logger", "level", "message"} <= row.keys():
+            sample = log_samples.setdefault(_log_key(row), entry)
+            if sample is not entry:
+                sample["count"] = sample.get("count", 1) + 1
+                sample["last_event_id"] = row["event_id"]
+                if row["ref"] != row["event_id"]:
+                    sample["last_ref"] = row["ref"]
+                continue
         if kind == "nora.model.request":
-            result[-1]["transport_attempt_id"] = row.get("attributes", {}).get(
-                "transport_attempt_id")
+            entry["transport_attempt_id"] = row.get("attributes", {}).get("transport_attempt_id")
+        result.append(entry)
     return result
 
 

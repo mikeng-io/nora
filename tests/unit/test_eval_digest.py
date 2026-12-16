@@ -207,13 +207,14 @@ def _references(events):
 
 def test_digest_marks_speech_format_with_unparsed_block_boundaries():
     events = _references([_request("one", [
-        {"role": "system", "content": "<agenda/> Keep <#x#> as written."},
-        {"role": "user", "content": "<profiles/>"},
-        {"role": "user", "content": "plain text"},
+        {"role": "system", "content": "Use <#x#> as written."},
+        {"role": "user", "content": "<agenda/> Keep <#x#> as written."},
+        {"role": "user", "content": "Context follows.\n<profiles/>"},
+        {"role": "user", "content": "Use <#x#> as written."},
     ])])
     request, = _timeline(events, full=False)
     assert [message["parts"][0]["blocks"] for message in request["messages"]] == [
-        "unparsed", [{"name": "profiles", "bytes": 11}], [],
+        "none", "unparsed", [{"name": "profiles", "bytes": 11}], "none",
     ]
 
 
@@ -274,7 +275,7 @@ def growing_run(tmp_path):
             case_id = f"growing-{n}"
             trials.append({"id": f"growing@1/{n}", "case_id": case_id,
                            "corpus": "fixture", "behavior": "FAIL"})
-            messages = [{"role": "system", "content": "<agenda>fixture</agenda><profiles/>"}]
+            messages = [{"role": "user", "content": "<agenda>fixture</agenda><profiles/>"}]
             for turn in range(30):
                 order += 1
                 row = _request(f"invocation-{n}", messages)
@@ -286,6 +287,14 @@ def growing_run(tmp_path):
                     }}]},
                     {"role": "tool", "tool_call_id": str(turn), "content": "x" * 46_000},
                 ))
+            for warning in range(239):
+                order += 1
+                file.write(json.dumps({
+                    "kind": "log", "logger": "generated.embed", "level": "WARNING",
+                    "message": f"Generated embed unavailable at 2026-12-17T00:00:00Z. id={warning}",
+                    "order": order, "event_id": f"e{order}", "case_id": case_id,
+                    "run_id": "run-growing",
+                }) + "\n")
     path.chmod(0o600)
     (tmp_path / "receipt.json").write_text(json.dumps({
         "subject_sha": "fixture-head", "trials": trials,
@@ -298,4 +307,53 @@ def test_growing_trial_history_stays_below_100_kb(growing_run, monkeypatch, caps
     assert main() == 0
     output = capsys.readouterr().out
     assert output.count('"name":"agenda"') == 3
+    assert output.count('"count":239') == 3
     assert len(output.encode()) < 100_000
+
+
+def test_digest_collapses_only_matching_trial_logs_and_keeps_raw_citations(
+    digest_run, monkeypatch, capsys,
+):
+    primary = "stream reader signal: timeout (request_id=abc at 2026-12-17T00:00:00Z)"
+    other = "stream reader discord: timeout (request_id=def at 2026-12-17T00:01:00Z)"
+    repeat = primary.replace("abc", "ghi").replace("00:00:00", "00:02:00")
+    path = digest_run / "run-generated" / "events.jsonl"
+    number = len(path.read_bytes().splitlines())
+    with path.open("a", encoding="utf-8") as file:
+        for order, (trial, level, logger, message) in enumerate([
+            (1, "WARNING", "bridge", primary),
+            (1, "WARNING", "bridge", other),
+            (1, "WARNING", "bridge", repeat),
+            (1, "ERROR", "bridge", primary),
+            (1, "WARNING", "another", primary),
+            (2, "WARNING", "bridge", primary),
+        ], number + 1):
+            file.write(json.dumps({
+                "kind": "log", "case_id": f"generated-{trial}", "logger": logger, "level": level,
+                "message": message, "run_id": "run-generated", "order": order,
+                "event_id": f"e{order}",
+            }) + "\n")
+
+    def logs(*args):
+        monkeypatch.setattr("sys.argv", ["digest", str(digest_run), "--json", *args])
+        assert main() == 0
+        trials = json.loads(capsys.readouterr().out)["trials"]
+        return [[row for row in trial["timeline"] if row["kind"] == "log"] for trial in trials]
+
+    compact, second, _ = logs()
+    assert [row["message"] for row in compact] == [primary, other, primary, primary]
+    assert compact[0]["count"] == 2
+    assert compact[0]["event_id"] == f"e{number + 1}"
+    assert compact[0]["last_event_id"] == f"e{number + 3}"
+    assert second[0]["event_id"] == f"e{number + 6}"
+    assert "count" not in second[0]
+    assert [row["message"] for row in logs("--full")[0]] == [
+        primary, other, repeat, primary, primary,
+    ]
+
+    data = _investigation()
+    data["trials"][0]["evidence"] = [f"e{number + 3}"]
+    investigation = digest_run / "investigation.json"
+    investigation.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["digest", str(digest_run), "--check", str(investigation)])
+    assert main() == 0
