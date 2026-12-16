@@ -1,6 +1,6 @@
 # Separate audio-controller image with its own dependency set, on the same
 # Node 24 / Debian trixie family as the other Node services.
-FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
+FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
 
 # curl runs the healthcheck; ffmpeg transcodes playback. Native audio
 # packages may lack a prebuild for the selected Node ABI, architecture or
