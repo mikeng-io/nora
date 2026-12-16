@@ -547,8 +547,11 @@ class Runner:
             seed_cursor = await _write_seed(case, subject, cut)
             with clock.held():
                 await self._index_restored(subject, custody)
-            # A case of window stimuli is scheduled by `run_window` alone, like a backfill.
-            driver = JourneyDriver(subject, driven=all(s.window is not None for s in case.stimuli))
+            # A called follow-up uses the bridge. It needs no competing background
+            # scheduler racing the window for the same room.
+            driven = any(s.window is not None for s in case.stimuli) and all(
+                s.window is not None or s.message is not None for s in case.stimuli)
+            driver = JourneyDriver(subject, driven=driven)
             bridge.wire_actions(driver.runtime, driver.semantic_now_ms, case.world.actions)
             facts = await _facts(case, subject, cut, policy)
             base_url, api_key, model = (

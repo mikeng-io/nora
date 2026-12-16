@@ -331,3 +331,39 @@ async def test_a_replayed_retry_leaves_a_debrief_from_its_own_future(scenario):
     await retry(None).poll(UNIT)
     assert (await journal(scenario))["state"] == "settled" and len(w.client.prompts) == 1
     assert await _rows(scenario.engine, INTENTION)  # live: the debrief opened its intention
+
+
+async def test_shutdown_during_proactive_debrief_stops_the_poller(scenario, monkeypatch):
+    from tests.infra.test_proactive_claims import seed_due
+    from tests.infra.test_proactive_pass import ScriptedRunner, setup
+
+    await seed_due(scenario)
+    poller, _, debrief = setup(scenario, ScriptedRunner(()), [])
+    entered = asyncio.Event()
+    take = debrief.store.take_oldest
+
+    async def pause_finished(unit, room, *, pass_id=None):
+        if pass_id is not None:
+            entered.set()
+            await asyncio.Event().wait()
+        return await take(unit, room, pass_id=pass_id)
+
+    monkeypatch.setattr(debrief.store, "take_oldest", pause_finished)
+    task = asyncio.create_task(poller.run())
+    try:
+        await asyncio.wait_for(entered.wait(), 10)
+        task.cancel()
+        done, _ = await asyncio.wait({task}, timeout=0.5)
+        assert task in done and task.cancelled()
+        assert debrief.metrics.get("nora_debrief_total", outcome="cancelled") == 1
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_a_cancelled_debrief_dependency_leaves_the_owner_running(scenario):
+    w, acts = wiring(scenario, asyncio.CancelledError())
+    await send(acts)
+    await run(w)
+    assert (await journal(scenario))["state"] == "pending"
+    assert w.metrics.get("nora_debrief_total", outcome="cancelled") == 1
