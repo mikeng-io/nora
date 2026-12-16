@@ -344,12 +344,12 @@ class FakeObservationStore:
                           author_id=r.observation.target_author_id)
 
     async def unresolved_targets(
-        self, *, scope: SourceScope, limit: int = 200, before_ms: int | None = None,
+        self, *, scope: SourceScope, limit: int = 200,
     ) -> list[StoredObservation]:
         out = [r for r in self._rows
                if r.observation.scope.key() == scope.key()
                and r.observation.target is not None
-               and r.target_message_id is None and _known(r, before_ms)]
+               and r.target_message_id is None]
         return out[: max(limit, 0)]
 
     async def aclose(self) -> None:

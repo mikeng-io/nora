@@ -635,13 +635,13 @@ class SqlObservationStore:
             return int(res.rowcount or 0)
 
     async def unresolved_targets(
-        self, *, scope: SourceScope, limit: int = 200, before_ms: int | None = None,
+        self, *, scope: SourceScope, limit: int = 200,
     ) -> list[StoredObservation]:
         async with self._engine.connect() as conn:
             rows = (await conn.execute(
                 sa.select(OBS).where(
                     self._observation_scope(scope), OBS.c.target_key.isnot(None),
-                    OBS.c.target_message_id.is_(None), *_known_by(before_ms))
+                    OBS.c.target_message_id.is_(None))
                 .order_by(OBS.c.id).limit(max(limit, 0)))).mappings().all()
         return [_row_to_stored(r) for r in rows]
 

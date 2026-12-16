@@ -541,8 +541,7 @@ class RecordedOutcome:
 
 @runtime_checkable
 class ObservationStore(Protocol):
-    """Scoped platform observation history and folded object heads. A read given `before_ms`
-    sees only rows that occurred and were received by then."""
+    """Scoped observation history and folded heads; `before_ms` keeps rows known by then."""
 
     async def append(
         self,
@@ -592,8 +591,7 @@ class ObservationStore(Protocol):
         self, *, scope: SourceScope, kind: str, object_ref: str,
         through_id: int | None, limit: int = 1000, before_ms: int | None = None,
     ) -> tuple[ObservationHead | None, bool]:
-        """Fold retained history through the requested observation, or all of it given None.
-        A head ending earlier is partial."""
+        """Fold history through `through_id` (None: all of it); a head ending earlier is partial."""
         ...
 
     async def recent(
@@ -620,7 +618,7 @@ class ObservationStore(Protocol):
         ...
 
     async def unresolved_targets(
-        self, *, scope: SourceScope, limit: int = 200, before_ms: int | None = None,
+        self, *, scope: SourceScope, limit: int = 200,
     ) -> list[StoredObservation]:
         """Observations whose target the Record still cannot point at —
         retained evidence, linkable, never dropped."""

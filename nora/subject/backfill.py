@@ -116,7 +116,7 @@ class Checkpoints:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
 
-    def write(self, event: str, **fields: Any) -> None:
+    def note(self, event: str, **fields: Any) -> None:
         line = json.dumps({"event": event, "at": datetime.now(UTC), **fields},
                           default=_iso, sort_keys=True)
         with self.path.open("a", encoding="utf-8") as out:
@@ -160,7 +160,7 @@ class _Spent:
 
 async def _partial_stop(engine: AsyncEngine, unit: str, log: Checkpoints, **fields: Any) -> int:
     open_ = await state.unresolved(engine, unit)
-    log.write("partial", unit=unit, partial=open_, **fields,
+    log.note("partial", unit=unit, partial=open_, **fields,
               next="pass --accept-partial <pass> or --rerun-partial <pass> to continue")
     return EXIT_PARTIAL
 
@@ -169,7 +169,7 @@ async def _stopped(engine: AsyncEngine, unit: str, log: Checkpoints, **fields: A
     """A signal stop: 0 unless a wake that wrote is waiting on a ruling, then 3."""
     if await state.unresolved(engine, unit):
         return await _partial_stop(engine, unit, log, reason="signal", **fields)
-    log.write("stopped", unit=unit, reason="signal", **fields)
+    log.note("stopped", unit=unit, reason="signal", **fields)
     return EXIT_DONE
 
 
@@ -195,13 +195,13 @@ async def walk(
     engine, unit = driver.engine, driver.subject.unit
     recovered = await state.recover(engine, unit, clock())
     ruled = await state.resolve(engine, unit, accept=plan.accept, rerun=plan.rerun, now=clock())
-    log.write("start", unit=unit, window=plan.grid[0] if plan.grid else None,
+    log.note("start", unit=unit, window=plan.grid[0] if plan.grid else None,
               recovered=asdict(recovered), ruled=ruled)
     if await state.unresolved(engine, unit):
         return await _partial_stop(engine, unit, log)
     for ran, (since, until) in enumerate(plan.grid):
         if plan.max_windows is not None and ran >= plan.max_windows:
-            log.write("paused", unit=unit, reason="max_windows", next=since)
+            log.note("paused", unit=unit, reason="max_windows", next=since)
             return EXIT_DONE
         final = (since, until) == plan.grid[-1]
         spent, attempt, carried = _Spent(usage, usage()), 0, None
@@ -228,23 +228,23 @@ async def walk(
                     carried, wakes = reason, await _window_passes(engine, unit, since, until)
                 elif reason in RETRYABLE and attempt < plan.retries and not stop():
                     attempt += 1
-                    log.write("retry", unit=unit, since=since, until=until, reason=reason,
+                    log.note("retry", unit=unit, since=since, until=until, reason=reason,
                               attempt=attempt)
                     await _pause(plan.backoff_seconds * 2 ** (attempt - 1), stop, sleep)
                     await state.recover(engine, unit, clock())
                     continue
                 else:
                     resumable = reason in RETRYABLE or reason in CARRIED
-                    log.write("stopped" if resumable else "failed", unit=unit, since=since,
+                    log.note("stopped" if resumable else "failed", unit=unit, since=since,
                               until=until, reason=reason, final=final, **spent())
                     return EXIT_RESUMABLE if resumable else EXIT_FAILED
             await state.close_window(engine, unit, plan.since, until)
-            log.write("closed", unit=unit, since=since, until=until, marked=dict(marked),
+            log.note("closed", unit=unit, since=since, until=until, marked=dict(marked),
                       wakes=len(wakes), pass_ids=wakes, carried=carried, **spent())
             break
         if stop():
             return await _stopped(engine, unit, log, until=until)
-    log.write("done", unit=unit, partial=await state.partials(engine, unit))
+    log.note("done", unit=unit, partial=await state.partials(engine, unit))
     return EXIT_DONE
 
 
