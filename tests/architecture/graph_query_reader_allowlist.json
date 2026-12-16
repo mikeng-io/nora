@@ -2589,16 +2589,18 @@
   {
     "module": "nora.infra.sql.observations",
     "symbol": "SqlObservationStore.as_of",
-    "fingerprint": "74b014b6e13ad4f72469",
+    "fingerprint": "271e96b81dcf7b7f0e94",
     "count": 1,
     "tables": "platform_observation, platform_object_state via helper statements",
     "purpose": "Source-fold proof at requested time and coverage scope",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "74b014b6e13ad4f72469",
+    "replacement_reason": "Adds the optional occurrence and receipt ceiling a replayed pass reads with; same table and guard."
   },
   {
     "module": "nora.infra.sql.observations",
     "symbol": "SqlObservationStore.as_of",
-    "fingerprint": "82e746d3f07c89a86513",
+    "fingerprint": "3136fd7125c340bae5dc",
     "count": 1,
     "tables": "platform_observation, platform_object_state via helper statements",
     "purpose": "Source-fold proof at requested time and coverage scope",
@@ -2610,16 +2612,20 @@
       "to": "guarded",
       "reason": "The fused reaction read guards its typed observations, legacy deltas and linked message sources before folding.",
       "proof_kind": "shared-visibility"
-    }
+    },
+    "replaces": "82e746d3f07c89a86513",
+    "replacement_reason": "Adds the optional occurrence and receipt ceiling a replayed pass reads with; same table and guard."
   },
   {
     "module": "nora.infra.sql.observations",
     "symbol": "SqlObservationStore.by_ids",
-    "fingerprint": "08a3d45a06cb195e8ca9",
+    "fingerprint": "e14cd2d724856e45a9dc",
     "count": 1,
     "tables": "platform_observation",
     "purpose": "Requested observation row labels within scope",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "08a3d45a06cb195e8ca9",
+    "replacement_reason": "Adds the optional occurrence and receipt ceiling a replayed pass reads with; same table and guard."
   },
   {
     "module": "nora.infra.sql.observations",
@@ -2654,11 +2660,13 @@
   {
     "module": "nora.infra.sql.observations",
     "symbol": "SqlObservationStore.history",
-    "fingerprint": "f0c6c6c26156231d4bcc",
+    "fingerprint": "f4d1fc14c781a93858bc",
     "count": 1,
     "tables": "platform_observation",
     "purpose": "Ordered history for one scope/target",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "f0c6c6c26156231d4bcc",
+    "replacement_reason": "Adds the optional occurrence and receipt ceiling a replayed pass reads with; same table and guard."
   },
   {
     "module": "nora.infra.sql.observations",
@@ -2683,11 +2691,13 @@
   {
     "module": "nora.infra.sql.observations",
     "symbol": "SqlObservationStore.unresolved_targets",
-    "fingerprint": "2beb9e8ad8d3a6ffd6cd",
+    "fingerprint": "d61c0cd9563d6c85f24c",
     "count": 1,
     "tables": "platform_observation",
     "purpose": "Selects full stored observations missing their target link without a pre-registration constraint.",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "2beb9e8ad8d3a6ffd6cd",
+    "replacement_reason": "Adds the optional occurrence and receipt ceiling a replayed pass reads with; same table and guard."
   },
   {
     "module": "nora.infra.sql.observations",
@@ -2770,7 +2780,7 @@
       "to": "excused",
       "reason": "The typed reaction union contributes only a count of matching exact recording anchors.",
       "proof_kind": "structural-statement",
-      "owner": "9b2ed70a360eb43e5b01"
+      "owner": "ce1c6b21adee608ac148"
     }
   },
   {
@@ -2798,7 +2808,7 @@
       "to": "excused",
       "reason": "The exact as-of recording clock constrains visible legacy reactions without returning the anchor row.",
       "proof_kind": "structural-statement",
-      "owner": "9b2ed70a360eb43e5b01"
+      "owner": "ce1c6b21adee608ac148"
     }
   },
   {
@@ -2881,7 +2891,7 @@
       "to": "excused",
       "reason": "The exact observation ID and scope supply only its as-of recording timestamp.",
       "proof_kind": "structural-columns",
-      "owner": "9b2ed70a360eb43e5b01"
+      "owner": "ce1c6b21adee608ac148"
     }
   },
   {
@@ -5063,26 +5073,28 @@
   {
     "module": "nora.memory.adapters.graph_clock",
     "symbol": "SqlDueSchedules._expiries",
-    "fingerprint": "3ea983eafb58f4c5612d",
+    "fingerprint": "5447fe93d01b886ce766",
     "count": 1,
     "tables": "claim, graph_stimulus",
     "purpose": "Due claim range and anti-join before publish. **Cross-unit workflow.** For each configured unit, check its own unpublished expiries and write their occurrences.",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
-    "replaces": "552818a8c7ab003b37dd"
+    "replaces": "3ea983eafb58f4c5612d",
+    "replacement_reason": "Adds the optional unit filter a backfill run passes; the live caller passes none. Same tables and guard."
   },
   {
     "module": "nora.memory.adapters.graph_clock",
     "symbol": "SqlDueSchedules._intentions",
-    "fingerprint": "649956a16be861f7fd5d",
+    "fingerprint": "6a822bee0d818509b0cb",
     "count": 1,
     "tables": "intention",
     "purpose": "Cross-unit schedule evidence and lock-before-publish. **Cross-unit workflow.** For each configured unit, page its schedules and publish only that unit\u2019s occurrences.",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
-    "replaces": "11fdfc40bf32c6755d77"
+    "replaces": "649956a16be861f7fd5d",
+    "replacement_reason": "Adds the optional unit filter a backfill run passes; the live caller passes none. Same tables and guard."
   },
   {
     "module": "nora.memory.adapters.graph_clock",
@@ -5285,11 +5297,13 @@
   {
     "module": "nora.memory.adapters.intention_verdicts",
     "symbol": "record_intention_verdicts",
-    "fingerprint": "0114277b31d9162e9de0",
+    "fingerprint": "8f47ebc9ad02387a0e91",
     "count": 1,
     "tables": "intention",
     "purpose": "Cross-unit closed-head discovery and ownership; separate discovery from write lock. **Cross-unit workflow.** Scan ended heads per configured unit; lock/recheck the selected same-unit targets before writing verdicts.",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "0114277b31d9162e9de0",
+    "replacement_reason": "Adds the optional unit filter a backfill run passes; the live caller passes none. Same tables and guard."
   },
   {
     "module": "nora.memory.adapters.intention_verdicts",
@@ -6176,14 +6190,15 @@
   {
     "module": "nora.memory.adapters.verify",
     "symbol": "_Batch.due_intention_heads",
-    "fingerprint": "793308460a570886dbce",
+    "fingerprint": "793592625cafb9418b61",
     "count": 1,
     "tables": "intention, entity, E",
     "purpose": "Cross-unit current due heads; owner and budget needed. **Cross-unit workflow.** Open a mechanical context per configured unit and traverse each unit\u2019s due heads only.",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
-    "replaces": "3930b098216e07653cca"
+    "replaces": "793308460a570886dbce",
+    "replacement_reason": "Adds the optional unit filter a backfill run passes; the live caller passes none. Same tables and guard."
   },
   {
     "module": "nora.memory.adapters.verify",
@@ -6371,12 +6386,14 @@
   {
     "module": "nora.memory.adapters.watch_results",
     "symbol": "SqlWatchResults.next",
-    "fingerprint": "33c342849ecc44567f9a",
+    "fingerprint": "f18beeeadd281a754159",
     "count": 1,
     "tables": "E, entity, intention",
     "purpose": "Fused candidate discovery and source-reference selection stays pinned. Watch-result recording targets a different row. **Cross-unit workflow.** Walk an ordered configured unit roster with (unit, edge ID) continuation, and seek candidates within the current unit before taking its exact locks.",
     "approved_rewrite": "observation-and-journey-revocations",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "33c342849ecc44567f9a",
+    "replacement_reason": "Adds the optional unit filter a backfill run passes; the live caller passes none. Same tables and guard."
   },
   {
     "module": "nora.memory.adapters.watch_results",
@@ -7416,5 +7433,114 @@
     "tables": "messages",
     "purpose": "The one saved unit of a reflection anchor room, read only on the trial clone",
     "guard": "guarded"
+  },
+  {
+    "module": "nora.infra.sql.observations",
+    "symbol": "SqlObservationStore._heads_as_of",
+    "fingerprint": "ca042e2abba0eb90736e",
+    "count": 1,
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.infra.sql.observations",
+    "symbol": "SqlObservationStore.head_for_handle",
+    "fingerprint": "e3bf6b1e2b9cb6b04451",
+    "count": 1,
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.subject.backfill",
+    "symbol": "_window_passes",
+    "fingerprint": "6483a2787a0a110173d0",
+    "count": 1,
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+  },
+  {
+    "module": "nora.subject.backfill",
+    "symbol": "census",
+    "fingerprint": "d5299fa71fd47dd944aa",
+    "count": 1,
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+  },
+  {
+    "module": "nora.subject.backfill",
+    "symbol": "first_message",
+    "fingerprint": "32e7a6f30137f57bd928",
+    "count": 1,
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "_claimable_past",
+    "fingerprint": "5309a3f12defa035cc9e",
+    "count": 1,
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "finalize",
+    "fingerprint": "5149f0d039a8ed1577c0",
+    "count": 2,
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "finalize",
+    "fingerprint": "5e4327920d29b13ee2fd",
+    "count": 1,
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "recover",
+    "fingerprint": "2fd2e73d10560316c88f",
+    "count": 1,
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "resume_at",
+    "fingerprint": "6791286f729ca52fec94",
+    "count": 1,
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "unsettled_units",
+    "fingerprint": "92aee758f7b45c29f2c2",
+    "count": 1,
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "wrote",
+    "fingerprint": "5004622d2346785a3b28",
+    "count": 1,
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "wrote",
+    "fingerprint": "71982baac022075dba40",
+    "count": 1,
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
   }
 ]
