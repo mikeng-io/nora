@@ -14,12 +14,11 @@ from pathlib import Path
 
 import pytest
 
-from nora.agent.catalog.entries import NATIVE_TOOLS
-from nora.agent.surface import ToolScope
-from nora.memory.adapters.tools.wake import WAKE_TOOLS
 from tests.architecture import graph_reader_backfill as backfill
 from tests.architecture.graph_preparation_reads import PREPARATION_SITES, prove_preparation_columns
 from tests.architecture.graph_reader_composed_guards import (
+    CHECKPOINT_COMMENT,
+    CHECKPOINT_COMMENT_PREDECESSOR,
     JOURNEY_ROWS,
     _symbols_at,
     apply_composed_guards,
@@ -30,6 +29,7 @@ from tests.architecture.graph_reader_off_e6 import (
     is_off_e6,
     off_path_trace,
     prove_spike_scope_discovery,
+    reachable_from_e6,
 )
 from tests.architecture.graph_reader_scan import (
     Site,
@@ -428,30 +428,7 @@ def test_no_e6_reader_is_open():
 
 def _open_entries(raw: str) -> list[dict]:
     return [entry for entry in json.loads(raw)
-            if entry["guard"] == "unguarded" and _reachable_from_e6(entry)]
-
-
-def _reachable_from_e6(entry: dict) -> bool:
-    reach = entry.get("reachable_from")
-    if reach is None:
-        return True
-    if not reach:
-        assert entry["proof"], entry
-        return False
-    for path in reach:
-        occasion, _, tool = path.partition(":")
-        if occasion == "tool":
-            assert tool in NATIVE_TOOLS, (path, entry)
-            if any(ToolScope(platform=platform).admits(tool) for platform in ("signal", "discord")):
-                return True
-        elif occasion == "wake-tool":
-            assert tool in NATIVE_TOOLS, (path, entry)
-            if tool in WAKE_TOOLS:
-                return True
-        else:
-            assert path in {"pass", "replay", "review", "eval-evidence"}, path
-            return True
-    return False
+            if entry["guard"] == "unguarded" and reachable_from_e6(entry)]
 
 
 def _require_equal(scanned: Counter[Site], pinned: Counter[Site]) -> None:
@@ -517,12 +494,12 @@ def _guarded_replacements(
         old_guard, new_guard = before[old]["guard"], after[new]["guard"]
         old_tables, _ = sources(old, True)
         new_tables, new_columns = sources(new, False)
-        if new == Site("evals.checkpoint", "save_checkpoint", "0f702bddc444ce6e51db"):
+        if new == CHECKPOINT_COMMENT:
             # The same database comment now targets the staged copy before publication.
-            assert fingerprint == "db157d71c27aa98eef55"
+            assert fingerprint == CHECKPOINT_COMMENT_PREDECESSOR
             assert count == 1 and old_guard == new_guard == "unguarded" and not guarded[new]
             assert not old_tables and not new_tables
-            assert not _reachable_from_e6(before[old]) and not _reachable_from_e6(after[new])
+            assert not reachable_from_e6(before[old]) and not reachable_from_e6(after[new])
             reason = after[new].get("replacement_reason")
             assert isinstance(reason, str) and reason.strip() and "\n" not in reason
             replaced[new] = count
@@ -555,7 +532,7 @@ def _guarded_replacements(
 def _disposition(entry: dict) -> str:
     if entry["guard"] != "unguarded":
         return entry["guard"]
-    return "open" if _reachable_from_e6(entry) else "off-e6"
+    return "open" if reachable_from_e6(entry) else "off-e6"
 
 
 def _history_identity_split(current: str, prior: str) -> Counter[Site]:
