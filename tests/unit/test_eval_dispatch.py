@@ -43,7 +43,8 @@ class RecordingJudge:
         self.projections.append(projection)
         self.budgets.append(max_input_bytes)
         verdict = "not_met" if "bad" in projection.stimulus.text else "met"
-        return JudgeResult(verdict, "generated", (projection.final.citation,))
+        return JudgeResult(verdict, "generated", (projection.final.citation,),
+                           served_model="generated-judge")
 
 
 def _projection(name: str, outcome: tuple[tuple[str, str], ...], *, did=(), happened=()):
@@ -393,3 +394,26 @@ async def test_a_judge_interval_adds_named_history_without_repeating_window_fact
     await dispatch((row,), measured, judge, RUBRICS, url_world=UrlWorld(None))
     shown, = judge.projections
     assert shown.facts == (seen, prior)
+
+
+async def test_dispatch_retains_each_judgment_under_its_trial(tmp_path):
+    from opentelemetry.sdk.trace import TracerProvider
+
+    from nora.subject.eval_evidence import RunEvidence, read_events
+
+    measured = {"a": Measured(_projection("bad", DELIVERED), NOW)}
+    expect = [_row("a", judge="generated-rubric"), _row("a", judge="generated-rubric")]
+    with (tmp_path / "lock").open("wb") as lock:
+        evidence = RunEvidence(run_id="run-generated", metadata={}, lock_fd=lock.fileno(),
+                               private_root=tmp_path / "private")
+        with evidence.capture(TracerProvider()), evidence.case("generated", input={}, metadata={}):
+            case_id = evidence.case_id
+            _, judged = await dispatch(expect, measured, RecordingJudge(), RUBRICS,
+                                       url_world=UrlWorld(None))
+    assert [item.verdict for item in judged] == ["not_met", "not_met"]
+    events = [row for row in read_events(evidence.path) if row["kind"] == "trial_judge_result"]
+    assert [(row["case_id"], row["index"], row["verdict"], row["reasoning"], row["citations"],
+             row["served_model"]) for row in events] == [
+        (case_id, index, "not_met", "generated", ["bnd:bad:final"], "generated-judge")
+        for index in (0, 1)
+    ]
