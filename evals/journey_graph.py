@@ -560,13 +560,17 @@ class JourneyGraph:
                    i.ending, EXISTS (
                        SELECT 1 FROM nora_act AS act
                        JOIN LATERAL (
-                           SELECT verdict, graph_id FROM nora_act_outcome
-                           WHERE unit = act.unit AND act_id = act.id AND state = 'live'
-                           ORDER BY id DESC LIMIT 1
+                           SELECT o.verdict, o.graph_id FROM nora_act_outcome AS o
+                           WHERE o.unit = act.unit AND o.act_id = act.id AND o.state = 'live'
+                             AND o.graph_id IS NOT NULL AND NOT nora_graph_revoked(
+                                 o.unit, o.graph_id, 'nora_act_outcome', o.id::text)
+                           ORDER BY o.id DESC LIMIT 1
                        ) AS outcome ON true
                        WHERE act.unit = :unit AND act.authority_intention = head.id
-                         AND act.act_kind = 'delivery' AND act.state = 'live'
-                         AND outcome.verdict = 'done'
+                         AND act.act_kind = 'delivery' AND act.fulfils IS TRUE
+                         AND act.state = 'live' AND outcome.verdict = 'done'
+                         AND NOT nora_graph_revoked(
+                             act.unit, act.graph_id, 'nora_act', act.id::text)
                          AND (NOT :require_witness OR EXISTS (
                              SELECT 1 FROM edge AS witness
                              WHERE witness.unit = act.unit AND witness.src_id = head.id
@@ -578,17 +582,21 @@ class JourneyGraph:
                    ) AS delivered, ARRAY(
                        SELECT claim.occurrence FROM graph_stimulus_claim AS claim
                        JOIN nora_act AS act ON act.unit = claim.unit
-                         AND act.trigger_id = claim.pass_id
+                         AND act.pass = claim.pass_id
                        JOIN LATERAL (
-                           SELECT verdict FROM nora_act_outcome
-                           WHERE unit = act.unit AND act_id = act.id AND state = 'live'
-                           ORDER BY id DESC LIMIT 1
+                           SELECT o.verdict FROM nora_act_outcome AS o
+                           WHERE o.unit = act.unit AND o.act_id = act.id AND o.state = 'live'
+                             AND o.graph_id IS NOT NULL AND NOT nora_graph_revoked(
+                                 o.unit, o.graph_id, 'nora_act_outcome', o.id::text)
+                           ORDER BY o.id DESC LIMIT 1
                        ) AS outcome ON true
                        WHERE claim.unit = :unit AND claim.graph_id = head.id
                          AND claim.claimant = 'proactive' AND claim.kind = 'intention_due'
                          AND claim.state = 'closed' AND act.authority_intention = head.id
-                         AND act.act_kind = 'delivery' AND act.state = 'live'
-                         AND outcome.verdict = 'done'
+                         AND act.act_kind = 'delivery' AND act.fulfils IS TRUE
+                         AND act.state = 'live' AND outcome.verdict = 'done'
+                         AND NOT nora_graph_revoked(
+                             act.unit, act.graph_id, 'nora_act', act.id::text)
                    ) AS delivered_occurrences
             FROM chain AS head JOIN intention AS i ON i.unit = :unit AND i.id = head.id
             WHERE NOT EXISTS (

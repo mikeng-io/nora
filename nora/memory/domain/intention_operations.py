@@ -302,6 +302,8 @@ def _intention(
         raise InvalidFieldError(field)
     if "rooms" in raw and (not rooms or mode != "choose_moment"):
         raise InvalidFieldError("rooms")
+    if form == "achieve" and _recurs(trigger) and not _each_occurrence(condition):
+        raise InvalidFieldError("condition")
     owner, owed_to = _string(raw, "owner"), _string(raw, "owed_to")
     graph_id = _id()
     people = tuple(dict.fromkeys(person for person in (owner, owed_to) if person != "nora"))
@@ -333,6 +335,20 @@ def _trigger_field(trigger: object) -> str | None:
     if trigger.get("kind") != "condition":
         return "trigger.kind"
     return condition_trigger_field(trigger)
+
+
+def _recurs(trigger: object) -> bool:
+    return isinstance(trigger, Mapping) and trigger.get("kind") == "time" and bool(
+        trigger.get("recurrence"))
+
+
+def _each_occurrence(condition: Condition) -> bool:
+    """A recurring series achieves only by each occurrence's own delivery; untyped never does."""
+    value = condition.value
+    return condition.form == "untyped" or (
+        condition.form == "act_event" and isinstance(value, Mapping)
+        and value.get("own_delivery") is True
+    )
 
 
 def _condition(raw: object, field: str, *, rooms: tuple[str, ...] = ()) -> Condition:

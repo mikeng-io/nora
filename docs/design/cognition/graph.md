@@ -200,6 +200,11 @@ neither, while every source that could have closed it was healthy) or
 **unknown** (its time passed and a source it depended on was not healthy).
 An outage is never a leak.
 
+- A recurring series ends achieved only when every occurrence has its own
+  fulfilling delivery whose outcome is done. Silence, an uncertain or failed
+  send, or a heads-up leaves that occurrence owed, and a series with an owed
+  occurrence ends leaked or unknown at its window, never achieved.
+
 A maintain intention ends **ceased** (its holds-while was observed false) or
 **dropped** (its drop-when was met); its watches stop when it ends. While its
 condition cannot be evaluated because a source is unhealthy, it stays open: its
