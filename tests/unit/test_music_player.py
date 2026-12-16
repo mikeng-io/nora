@@ -15,6 +15,7 @@ test here, not `TrackSource`'s fidelity to the real yt-dlp boundary
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -654,6 +655,25 @@ async def test_a_track_that_no_longer_resolves_by_play_time_is_skipped() -> None
     assert status.now_playing is not None
     assert status.now_playing.title == "Track B"
     assert status.queue == []
+
+
+async def test_stale_track_log_collapses_title_line_breaks(caplog) -> None:
+    evil = ResolvedTrack(
+        title="Gone\nTrack", stream_url="https://cdn.example/gone", duration_seconds=100,
+        source="youtube", source_id="gone", locator="locator-gone",
+    )
+    player, _voice, _session = _player({"track a": _TRACK_A, "gone": evil})
+    await player.play(query_or_url="track a", requested_by="miles", added_at=T0)
+    await player.play(query_or_url="gone", requested_by="miles", added_at=T0)
+    del player._source._tracks["locator-gone"]  # type: ignore[attr-defined]
+
+    with caplog.at_level(logging.WARNING, logger="nora.music"):
+        await player.skip()
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("queued track no longer resolves" in message for message in messages)
+    assert any("Gone Track" in message for message in messages)
+    assert all("\n" not in message for message in messages)
 
 
 async def test_play_persists_a_session_row_for_a_restart_to_read_back() -> None:
