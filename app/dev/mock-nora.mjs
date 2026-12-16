@@ -1,44 +1,18 @@
 #!/usr/bin/env node
-// mock-nora.mjs — a development-only stand-in for Nora's read-only web API
-// (nora/web/*.py, registered by nora/web/api.py onto GET /app/v1/*), so the
-// portal (this repo's Next.js app) can be built and screenshot-tested
-// without a live Nora + Life360 + Honcho stack behind it.
-//
-// Zero npm dependencies on purpose: only node:http, node:fs, node:path and
-// node:url. `identity.dev.toml` is read with a tiny hand-rolled parser
-// (below) rather than the real `smol-toml` package the portal itself uses
-// (src/server/allowlist.ts) — this file is not allowed to reach into
-// node_modules, so it re-derives just the subset of TOML this one file
-// needs: tables, array-of-tables, quoted strings, comments.
-//
-// Every value in here is INVENTED. Nothing was copied from a real
-// deployment, a real person, or real Life360 data — see each
-// section's own comment for how its numbers were chosen.
-//
-// -------------------------------------------------------------------------
-// Contract with the rest of this file, and with dev/mock-nora.test.ts:
-//
-//   export function handle(pathname, searchParams, now) -> { status, body }
-//
-// `handle` is pure and synchronous: it never touches the filesystem or the
-// network itself (everything it reads was loaded once, at module import
-// time, below), and every time-relative value it produces is computed from
-// the `now` (epoch ms) it is given rather than from `Date.now()` directly —
-// so a test can hand it a fixed instant and get a fully reproducible
-// response. The HTTP server at the bottom of this file is a thin wrapper:
-// it parses the request URL, calls `handle`, adds the artificial latency,
-// and writes the JSON response.
-//
-// Env knobs (all optional):
-//   MOCK_PORT      — TCP port to listen on (default 9199).
-//   MOCK_LATENCY_MS — mean artificial response latency in ms (default 250),
-//                     ±40% jitter so loading states are visible and vary.
-//   MOCK_FAIL      — comma list of route families to answer 503 on:
-//                     status, memory, doctrine, skills, tools, persons,
-//                     presence, events, documents.
-//   MOCK_EMPTY     — comma list of the same families to answer with
-//                     genuinely empty data (empty arrays, zero counts)
-//                     instead of their normal generated content.
+// Dev-only stand-in for Nora's read-only web API (nora/web/api.py, GET /app/v1/*),
+// so the portal can be built and screenshot-tested without a live Nora stack.
+// Every value is INVENTED; nothing is copied from a real deployment or person.
+
+// No npm dependencies: this file may not reach into node_modules, so a tiny
+// hand-rolled parser reads identity.dev.toml (tables, array-of-tables, quoted
+// strings, comments) instead of the portal's smol-toml.
+
+// `handle(pathname, searchParams, now)` is pure and synchronous: it reads only
+// what loaded at import, and time-relative values derive from `now` (epoch ms),
+// so a test with a fixed instant gets a reproducible response.
+
+// Env: MOCK_PORT (9199), MOCK_LATENCY_MS (250, ±40% jitter), MOCK_FAIL and
+// MOCK_EMPTY (route families to answer 503 / with empty data).
 
 import { createServer } from "node:http";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -148,10 +122,6 @@ function hkIso(ms) {
   const m = pad(shifted.getUTCMinutes());
   const s = pad(shifted.getUTCSeconds());
   return `${Y}-${Mo}-${D}T${h}:${m}:${s}+08:00`;
-}
-
-function hkDate(ms) {
-  return hkIso(ms).slice(0, 10);
 }
 
 /** The next occurrence of `hour` (HKT, 24h) that is at least `minDays` away
@@ -393,15 +363,7 @@ function loadSkills() {
 const SKILLS = loadSkills();
 
 // ==========================================================================
-// 7. Tools — 24 of Nora's real native tools (names, descriptions and
-//    declared registry fields lifted from nora/agent/tools.py's
-//    `NATIVE_TOOLS` table and each tool's own docstring, Args: stripped, as
-//    of the commit this mock was written against). Hand-picked for a
-//    budget in 1-6 (the full table also has a few 8s — route/where_is/
-//    where_been/calculate — left out here so every entry in this dev
-//    catalogue sits in the requested range) and for field diversity: only
-//    `send_reply` is terminal, every source_tier/read_only/cacheable/
-//    output_contract value in the real vocabulary appears at least once.
+// 7. Tools — sample of native tools (budgets 1-6), every registry field value at least once.
 // ==========================================================================
 
 const TOOLS = [
@@ -422,23 +384,23 @@ const TOOLS = [
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },
   {
-    name: "place_info",
+    name: "place_read",
     description:
-      "How good, how pricey, and whether-open a place is, from Google. Call this for anything Google Maps knows.\n\nFor a rating, use this: it returns Google's own number.\n\nReturns `status`: ok, ambiguous, not_found, unavailable or refused, with a `note` on how to report it.",
+      "Read Google Maps details by name or look up an address by coordinate.\n\nFor a rating, use this: it returns Google's own number.\n\nReturns `status`: ok, ambiguous, not_found, unavailable or refused, with a `note` on how to report it.",
     budget: 4, terminal: false, time_shiftable: null, source_tier: "confirmed",
     cacheable: true, read_only: true, side_effect_state: "none",
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },
   {
-    name: "saved_places",
+    name: "place_list",
     description:
-      "The names this household has saved for places, for THIS conversation. Call this the moment someone routes to, or asks WHERE, a place by a PERSONAL name.\n\nA personal name is one Google doesn't know: home, someone's home, work, school. Asked where someone works or lives, use this, not `about` or `search_memory`.\n\nReturns `status`: ok or unavailable, with a `note` on how to report it.",
+      "The names this household has saved for places, for THIS conversation. Call this the moment someone routes to, or asks WHERE, a place by a PERSONAL name.\n\nA personal name is one Google doesn't know: home, someone's home, work, school. Asked where someone works or lives, use this.\n\nReturns `status`: ok or unavailable, with a `note` on how to report it.",
     budget: 1, terminal: false, time_shiftable: null, source_tier: "remembered",
     cacheable: false, read_only: true, side_effect_state: "none",
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },
   {
-    name: "online_now",
+    name: "activity_read",
     description:
       "Live digital activity for the people in this room. Call this when a question or a decision turns on whether someone is actually present or playing right now.\n\n`what`: online (Steam and Discord presence), playing (which game) or voice (which Discord voice channel).\n\nReturns `status`: ok, nothing_found or unavailable, with a `note` on how to report it.",
     budget: 4, terminal: false, time_shiftable: false, source_tier: "confirmed",
@@ -446,17 +408,17 @@ const TOOLS = [
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },
   {
-    name: "who_said",
+    name: "transcript_search",
     description:
-      "Check who said something, in the messages you can see right now. Call this BEFORE you put words in somebody's mouth.\n\nIt searches only what you were already shown, where the line usually is. For older lines, `load_transcript` reads further back in this conversation and `search_memory` further still. Give it the words as written, not a paraphrase.\n\nReturns `status`: ok (`said_by`, oldest first), nothing_found or unavailable, with a `note` on how to report the last two.",
+      "Check who said something, in the messages you can see right now. Call this BEFORE you put words in somebody's mouth.\n\nIt searches only what you were already shown, where the line usually is. For older lines, `transcript_read` reads further back in this conversation. Give it the words as written, not a paraphrase.\n\nReturns `status`: ok (`said_by`, oldest first), nothing_found or unavailable, with a `note` on how to report the last two.",
     budget: 4, terminal: false, time_shiftable: null, source_tier: "remembered",
     cacheable: false, read_only: true, side_effect_state: "none",
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },
   {
-    name: "load_transcript",
+    name: "transcript_read",
     description:
-      "Read older messages from this conversation. Only call this if you need to look further back than what you were shown.\n\nYou already have the most recent messages. Returns `messages`, oldest first, each with `sender`, `body` and `when` it was sent.",
+      "Read older messages in this room or another room in the same group. Call this when you need earlier conversation context.\n\nYou already have the most recent messages. Returns `messages`, oldest first, each with `sender`, `body` and `when` it was sent.",
     budget: 4, terminal: false, time_shiftable: null, source_tier: "remembered",
     cacheable: false, read_only: true, side_effect_state: "none",
     idempotency: "idempotent", retry: "safe", output_contract: "messages",
@@ -464,31 +426,15 @@ const TOOLS = [
   {
     name: "room_list",
     description:
-      "List this group's rooms on each network, with each one's connection and activity. Call this when someone asks which groups you are in or whether a network is working.\n\nPass a room's `room` value to room_read. Other groups are never listed.",
+      "List this group's rooms on each network, with each one's connection and activity. Call this when someone asks which groups you are in or whether a network is working.\n\nPass a room's `room` value to transcript_read. Other groups are never listed.",
     budget: 2, terminal: false, time_shiftable: false, source_tier: "confirmed",
     cacheable: false, read_only: true, side_effect_state: "none",
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },
   {
-    name: "lookup_person",
+    name: "member_search",
     description:
       "Work out who a name or nickname in this conversation refers to. Call this when a message uses a name you do not recognise.\n\nCall it when knowing who it is changes your answer. It knows only people in THIS conversation, so do not call it for a name you were already given (the person who tagged you) or for someone plainly outside the chat, such as a singer or a company.\n\nReturns `status`: ok, not_found, ambiguous or unavailable, with a `note` on how to report it.",
-    budget: 4, terminal: false, time_shiftable: null, source_tier: "remembered",
-    cacheable: false, read_only: true, side_effect_state: "none",
-    idempotency: "idempotent", retry: "safe", output_contract: "three_state",
-  },
-  {
-    name: "ask_memory",
-    description:
-      "Work out an answer to a specific QUESTION about someone, not a profile dump. Reach for it when a profile lookup is not enough.\n\nIt reasons over everything you have gathered about the person, where `about` returns the stored conclusions: use it for a judgement that has to be pieced together. It is slow (several seconds or more), so call it only when `about` would not answer. It knows only people in THIS conversation.\n\nSHOULD: write `query` yourself, as the question you need answered, not the raw tag message.\n\nReturns `status`: ok (`answer`), nothing_known, unavailable, not_found or ambiguous, with a `note` on how to report it.",
-    budget: 4, terminal: false, time_shiftable: null, source_tier: "remembered",
-    cacheable: false, read_only: true, side_effect_state: "none",
-    idempotency: "idempotent", retry: "safe", output_contract: "three_state",
-  },
-  {
-    name: "search_memory",
-    description:
-      "Find where something was actually SAID in this group's history, in the exact words. Use it to recall a specific thing somebody said a long time ago.\n\nIt reaches past `load_transcript`, and returns words, not a profile (`about`) or a judgement (`ask_memory`).\n\nReturns `status`: ok, nothing_found, withheld or unavailable, with a `note`.",
     budget: 4, terminal: false, time_shiftable: null, source_tier: "remembered",
     cacheable: false, read_only: true, side_effect_state: "none",
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
@@ -502,7 +448,7 @@ const TOOLS = [
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },
   {
-    name: "generate_image",
+    name: "image_create",
     description:
       "Make an image from a prompt, optionally from photos in this conversation, and post it to this chat. Call this when somebody asks you to make, draw or edit a picture.\n\nMUST: load the image-generation skill before calling this tool. It holds the canonical reference and the appearance rules, which this tool does not repeat.\n\n`reference_images` takes the marker codes of photos, at most 5 in one call. With neither `size` nor `aspect` the shape is the provider's choice.\n\nMUST: the prompt goes to an outside service, so it never carries a name, phone number, address or other identifier.",
     budget: 2, terminal: false, time_shiftable: null, source_tier: null,
@@ -512,7 +458,7 @@ const TOOLS = [
   {
     name: "web_search",
     description:
-      "Look something up on the web. Call this when the answer is not in the conversation and no other tool covers it. Returns ranked links with a snippet each.\n\nOther tools come first: `transit`, `route`, `weather`, `about` for a person you know, `place_info` for a shop's hours or rating, and `parking_status` or `find_parking` for car park vacancy.\n\nNever search a post's ID (a tweet or video id, a status number): the engine cannot resolve one. Read the post with `x_read`, or ask for the link.\n\nReturns `status`: ok, nothing_found or unavailable, with a `note` on how to report it.",
+      "Look something up on the web. Call this when the answer is not in the conversation and no other tool covers it. Returns ranked links with a snippet each.\n\nOther tools come first: `transit_read`, `route_search`, `weather_read`, `place_read` for a shop's hours or rating, and `parking_read` or `parking_search` for car park vacancy.\n\nNever search a post's ID (a tweet or video id, a status number): the engine cannot resolve one. Read the post with `x_read`, or ask for the link.\n\nReturns `status`: ok, nothing_found or unavailable, with a `note` on how to report it.",
     budget: 4, terminal: false, time_shiftable: null, source_tier: "web",
     cacheable: true, read_only: true, side_effect_state: "none",
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
@@ -534,7 +480,7 @@ const TOOLS = [
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },
   {
-    name: "play_music",
+    name: "music_play",
     description:
       "Play a search term or a YouTube link in the asker's Discord voice channel. Call this when someone asks you to play music.\n\nThe asker must already be in a voice channel for a first track. `query` is a search term (the top YouTube match plays) or a URL. Only a real playlist URL queues several tracks.\n\nReturns `status`: ok, nothing_found or unavailable, with a `note` on how to report it.",
     budget: 2, terminal: false, time_shiftable: null, source_tier: null,
@@ -542,7 +488,7 @@ const TOOLS = [
     idempotency: "non_idempotent", retry: "never", output_contract: "three_state",
   },
   {
-    name: "music_status",
+    name: "music_read",
     description:
       "Read what is playing in this Discord voice channel. Call this when somebody asks what song is on.\n\nReturns `status`: ok (`title` is the track playing now), nothing_found or unavailable, with a `note` when it is not ok.",
     budget: 2, terminal: false, time_shiftable: null, source_tier: "confirmed",
@@ -584,15 +530,15 @@ const TOOLS = [
   {
     name: "remember",
     description:
-      "Record a settled fact about the person speaking. Call this when somebody tells you something about themselves that is now just TRUE.\n\nThe trigger word is «記低». It writes to your long-term memory of THAT person, which `about` and `ask_memory` read back; nothing else can write a person's settled fact.\n\nReturns `status`: ok, refused or unavailable, with a `note` on how to report it.",
+      "Record a settled fact about the person speaking. Call this when somebody tells you something about themselves that is now just TRUE.\n\nThe trigger word is «記低». It writes to your long-term memory of THAT person; nothing else can write a person's settled fact.\n\nReturns `status`: ok, refused or unavailable, with a `note` on how to report it.",
     budget: 1, terminal: false, time_shiftable: null, source_tier: null,
     cacheable: false, read_only: false, side_effect_state: "confirmed",
     idempotency: "non_idempotent", retry: "never", output_contract: "three_state",
   },
   {
-    name: "send_reply",
+    name: "message_send",
     description:
-      "Send your reply in words. Call this when your reply is text; a reaction GIF goes through `send_gif`.\n\nThis and `send_gif` are the ONLY way a reply reaches the room. You MUST call one of them whenever you reply. It always goes to the conversation you were tagged in; you do not choose where.\n\nReturns one of three words: `sent` (it reached the room), `held_for_review` (recorded, held by a review mode or cooldown), or `refused` (a guard stopped it and it will not go).",
+      "Send a message when you have an answer or someone asks you to tell another room. Leave room out to answer here and end your turn.",
     budget: 3, terminal: true, time_shiftable: null, source_tier: null,
     cacheable: false, read_only: false, side_effect_state: "unknown",
     idempotency: "non_idempotent", retry: "never", output_contract: null,
@@ -607,34 +553,20 @@ const START_TIME = Date.now();
 const UPTIME_BASELINE_SECONDS = 3.2 * 24 * 3600;
 
 function buildStatus(now) {
-  if (isEmptied("status")) {
-    return {
-      uptime_seconds: UPTIME_BASELINE_SECONDS + (now - START_TIME) / 1000,
-      store: { reachable: true },
-      honcho: { reachable: true },
-      reminders: { count: 0, next_due_at: null, upcoming: [] },
-    };
-  }
-  const offsets = [3 * HOUR_MS, DAY_MS, 2 * DAY_MS + 10 * HOUR_MS, 5 * DAY_MS];
-  const platforms = ["signal", "discord", "whatsapp", "signal"];
-  const upcoming = offsets.map((offsetMs, i) => ({
-    due_at: hkIso(now + offsetMs),
-    platform: platforms[i],
-    conversation_id: `grp_${fakeUuid(`status-conv-${i}`).slice(0, 12)}`,
-  }));
   return {
     uptime_seconds: UPTIME_BASELINE_SECONDS + (now - START_TIME) / 1000,
     store: { reachable: true },
-    honcho: { reachable: true },
-    reminders: { count: upcoming.length, next_due_at: upcoming[0].due_at, upcoming },
   };
 }
 
 // ==========================================================================
-// 9. /memory — at most one entry, for the requested personId only.
+// 9. /memory — the caller's own Profile accounts, for the requested personId only.
 // ==========================================================================
 
-const MEMORY_IDENTITY_TEMPLATES = {
+// Invented settled facts, one account of them per person: the Profile half of
+// the real payload (nora/web/memory.py). Each fact is also how a test tells one
+// person's account from another's.
+const PROFILE_FACTS = {
   miles: ["Name: Miles", "Goes by Miles", "Speaks Cantonese and English", "Likes hotpot more than anyone else in the room", "Plays Abiotic Factor and The Big Walk"],
   ken: ["Name: Ken", "Goes by Ken", "Speaks Cantonese and English", "Drives most days", "Plays Abiotic Factor"],
   mei: ["Name: Mei", "Goes by Mei", "Speaks Cantonese and English", "Lives near Sha Tin"],
@@ -643,58 +575,26 @@ const MEMORY_IDENTITY_TEMPLATES = {
   sam: ["Name: Sam", "Goes by Sam", "Speaks English"],
 };
 
-// Short, bland, invented episode fragments — mixed English/Cantonese, in
-// the style the task asked for. Picked per person from a shared pool by a
-// seeded shuffle, so the set is stable per person but not identical across
-// people.
-const EPISODE_POOL = [
-  "asked where to get hotpot in Yuen Long",
-  "問邊間茶記早餐好食",
-  "asked about bus times to Sha Tin",
-  "mentioned a new pair of headphones",
-  "asked how to get to Central after 11pm",
-  "話想去行山但唔知邊條路線",
-  "asked for a good ramen place open late",
-  "mentioned their phone battery draining fast",
-  "asked whether it will rain this weekend",
-  "問邊個牌子嘅風扇好",
-  "asked for help splitting a dinner bill",
-  "mentioned finishing a work project",
-  "asked what time the gym closes",
-  "話想換部新手機",
-  "asked about a parking space near Mong Kok",
-  "mentioned watching a movie over the weekend",
-  "asked for a recipe for claypot rice",
-  "問邊度有得買到二手單車",
-  "asked whether the MTR was delayed this morning",
-  "mentioned a birthday coming up soon",
-];
-
-function episodesFor(personId, now) {
-  const { pick } = rngStream(`memory-episodes-${personId}`);
-  const shuffled = [...EPISODE_POOL];
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(rngStream(`memory-shuffle-${personId}-${i}`).float() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-  }
-  const dayOffsets = [1, 2, 3, 5, 7, 9, 11, 14, 17, 20, 24, 28, 33, 40];
-  return dayOffsets.map((d, i) => `${hkDate(now - d * DAY_MS)} — ${shuffled[i % shuffled.length]}`);
-}
-
 function buildMemory(now, personId) {
   if (!personId) return [];
   const ref = ROSTER_BY_ID.get(personId);
   if (!ref) return [];
-  if (isEmptied("memory")) {
-    return [{ person_id: personId, display_name: ref.displayName, reachable: true, identity: [], episodes: [] }];
-  }
+  if (isEmptied("memory")) return [];
+  const facts = PROFILE_FACTS[personId] ?? [`Name: ${ref.displayName}`];
   return [
     {
-      person_id: personId,
-      display_name: ref.displayName,
-      reachable: true,
-      identity: MEMORY_IDENTITY_TEMPLATES[personId] ?? [`Name: ${ref.displayName}`],
-      episodes: episodesFor(personId, now),
+      unit: "mock-circle",
+      lines: facts.map((text, i) => ({
+        part: "facts",
+        kind: "attribute",
+        text,
+        mode: "told",
+        state: "current",
+        told_by: ref.displayName,
+        written_at: now - (i + 1) * DAY_MS,
+        evidence: [],
+      })),
+      disputes: [],
     },
   ];
 }
@@ -712,102 +612,6 @@ function buildPersonProfile(personId) {
   const ref = ROSTER_BY_ID.get(personId);
   if (!ref) return null;
   return { personId: ref.personId, displayName: ref.displayName };
-}
-
-// ==========================================================================
-// 11. /events, /events/{id} — participant-scoped gatherings.
-// ==========================================================================
-
-const EVENTS = [
-  {
-    id: fakeUuid("evt-hotpot"),
-    title: "Hotpot",
-    whenMs: (now) => nextHkWeekdayAt(now, 0, 19, 0), // next Sunday 19:00 HKT
-    venue: {
-      text: null, name: "Yuen Long Hotpot House", address: "Yuen Long, Hong Kong",
-      rating: 4.3, price_level: "$$",
-      maps_url: "https://www.google.com/maps/search/?api=1&query=Yuen+Long+Hotpot+House",
-    },
-    status: "confirmed", created_by: "miles", createdOffsetDays: 4,
-    participants: ["miles", "ken", "mei", "jo"],
-  },
-  {
-    id: fakeUuid("evt-hike"),
-    title: "Lion Rock hike",
-    whenMs: (now) => nextHkWeekdayAt(now, 6, 9, 0), // next Saturday 09:00 HKT
-    venue: { text: "Lion Rock Country Park trailhead", name: null, address: null, rating: null, price_level: "", maps_url: null },
-    status: "proposed", created_by: "ken", createdOffsetDays: 1,
-    participants: ["ken", "jo", "ada"],
-  },
-  {
-    id: fakeUuid("evt-birthday"),
-    title: "Mei's birthday dinner",
-    whenMs: (now) => now + 9 * DAY_MS,
-    venue: {
-      text: null, name: "Causeway Bay Grill", address: "Causeway Bay, Hong Kong",
-      rating: null, price_level: "$$$",
-      maps_url: "https://www.google.com/maps/search/?api=1&query=Causeway+Bay+Grill",
-    },
-    status: "confirmed", created_by: "mei", createdOffsetDays: 6,
-    participants: ["miles", "mei", "ada", "sam"],
-  },
-  {
-    id: fakeUuid("evt-bbq"),
-    title: "Beach BBQ",
-    whenMs: (now) => now - 2 * DAY_MS,
-    venue: {
-      text: null, name: "Fung Ha Wan BBQ site", address: "Sai Kung, Hong Kong",
-      rating: 3.9, price_level: "$$", maps_url: "https://www.google.com/maps/search/?api=1&query=Fung+Ha+Wan+BBQ+site",
-    },
-    status: "cancelled", created_by: "jo", createdOffsetDays: 10,
-    participants: ["miles", "ken", "jo"],
-  },
-  {
-    id: fakeUuid("evt-movie"),
-    title: "Movie night",
-    whenMs: (now) => now - 10 * DAY_MS,
-    venue: {
-      text: null, name: "MCL Cinema", address: "Telford Plaza, Kowloon Bay, Hong Kong",
-      rating: 4.0, price_level: "$$", maps_url: "https://www.google.com/maps/search/?api=1&query=MCL+Cinema+Telford+Plaza",
-    },
-    status: "confirmed", created_by: "ken", createdOffsetDays: 16,
-    participants: ["miles", "ken", "mei"],
-  },
-  {
-    id: fakeUuid("evt-boardgames"),
-    title: "Board game night",
-    whenMs: (now) => now - 20 * DAY_MS,
-    venue: { text: null, name: "Ada's place", address: "Kwun Tong, Hong Kong", rating: null, price_level: "", maps_url: null },
-    status: "confirmed", created_by: "ada", createdOffsetDays: 24,
-    participants: ["jo", "ada", "miles"],
-  },
-];
-
-function gatheringDict(event, now) {
-  return {
-    id: event.id,
-    title: event.title,
-    when: hkIso(event.whenMs(now)),
-    venue: event.venue,
-    status: event.status,
-    created_by: event.created_by,
-    created_at: hkIso(event.whenMs(now) - event.createdOffsetDays * DAY_MS),
-  };
-}
-
-function buildEventsList(now, personId) {
-  if (isEmptied("events")) return [];
-  return EVENTS.filter((e) => e.participants.includes(personId)).map((e) => gatheringDict(e, now));
-}
-
-function buildEventDetail(now, personId, id) {
-  const event = EVENTS.find((e) => e.id === id);
-  if (!event || !event.participants.includes(personId)) return null;
-  const rsvpResponses = ["yes", "yes", "maybe", "no"];
-  const rsvps = event.participants
-    .filter((p) => p !== event.created_by)
-    .map((p, i) => ({ person_id: p, response: rsvpResponses[i % rsvpResponses.length] }));
-  return { ...gatheringDict(event, now), rsvps };
 }
 
 // ==========================================================================
@@ -1133,32 +937,6 @@ get("/app/v1/persons", () => {
 get("/app/v1/persons/:personId", (params) => {
   if (isFailing("persons")) return { status: 503, body: ERR_UNAVAILABLE };
   const body = buildPersonProfile(params.personId);
-  if (body === null) return { status: 404, body: ERR_NOT_FOUND };
-  return { status: 200, body };
-});
-
-// -------------------------------------------------------------- events
-
-get("/app/v1/events", (params, sp, now) => {
-  if (isFailing("events")) return { status: 503, body: ERR_UNAVAILABLE };
-  const personId = sp.get("personId");
-  if (!personId || !ROSTER_BY_ID.has(personId)) {
-    return { status: 400, body: { error: "personId required" } };
-  }
-  return { status: 200, body: buildEventsList(now, personId) };
-});
-
-get("/app/v1/events/:id", (params, sp, now) => {
-  if (isFailing("events")) return { status: 503, body: ERR_UNAVAILABLE };
-  const personId = sp.get("personId");
-  if (!personId || !ROSTER_BY_ID.has(personId)) {
-    return { status: 400, body: { error: "personId required" } };
-  }
-  // Like nora/web/api.py events_detail: an id that is not a UUID is a 400.
-  if (!/^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})$/i.test(params.id)) {
-    return { status: 400, body: { status: "refused", note: "bad id" } };
-  }
-  const body = buildEventDetail(now, personId, params.id);
   if (body === null) return { status: 404, body: ERR_NOT_FOUND };
   return { status: 200, body };
 });

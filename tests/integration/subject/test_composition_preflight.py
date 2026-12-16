@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import os
+import shutil
 import socket
 from contextlib import nullcontext
 from dataclasses import replace
@@ -22,7 +23,6 @@ from nora.app.computer_queue import SegmentRegistry
 from nora.app.startup import StartupError
 from nora.infra.blobs import RustfsBlobStore
 from nora.subject.environment import IsolatedServices
-from nora.subject.journey_world import memory_service
 from nora.subject.obtain import SubjectSpec, build_config, default_policy, obtain
 
 
@@ -45,7 +45,6 @@ def boundary_apps(cfg, received, payloads):
     model.router.add_post("/v1/chat/completions", no_model)
     apps["llm.base_url"] = model
     apps.update({f"providers.{name}.base_url": model for name in cfg.providers})
-    apps["honcho.base_url"] = memory_service([])
     for name in ("signal", "discord", "whatsapp", "instagram"):
         app = web.Application()
 
@@ -63,8 +62,10 @@ def boundary_apps(cfg, received, payloads):
             received.append(f"discord:{body['op']}")
             return web.json_response({"available": True, "value": []})
 
-        for path in ("/v1/self", "/v1/health", "/v1/groups"):
+        for path in ("/v1/self", "/v1/health"):
             app.router.add_get(path, read)
+        if name == "discord":
+            app.router.add_get("/v1/groups", read)
         app.router.add_post("/v1/reads", reads)
         apps[f"platforms.{name}.base_url"] = app
     s3 = web.Application()
@@ -97,6 +98,11 @@ async def test_cold_composition_preserves_features_and_closes_owned_resources(
     spec = preflight_spec(source, evaluation_config, clean_pg_url, tmp_path, exit_mode)
     await asyncio.to_thread(Path(spec.overrides["computer.scoped.registry"]).mkdir)
     cfg = build_config(spec)
+    if exit_mode == "startup_error":
+        dreamer = tmp_path / "dreamer-missing-wake"
+        shutil.copytree(cfg.dreamer.dir, dreamer)
+        (dreamer / "objectives" / "wake.md").unlink()
+        spec = replace(spec, overrides={**spec.overrides, "dreamer.dir": str(dreamer)})
     # The process is the production credential seam; no deployed credential is read.
     for name in credential_names(cfg.model_dump()):
         monkeypatch.setenv(name, "generated-preflight-credential")
@@ -128,7 +134,7 @@ async def test_cold_composition_preserves_features_and_closes_owned_resources(
     before = asyncio.all_tasks()
     expected = (pytest.raises(StartupError, match="unset or empty")
                 if exit_mode == "missing_token" else
-                pytest.raises(StartupError, match="no unit can run")
+                pytest.raises(StartupError, match="Wake objective error")
                 if exit_mode == "startup_error" else
                 pytest.raises(RuntimeError, match="generated exit")
                 if exit_mode == "case_error" else nullcontext())
@@ -241,13 +247,14 @@ def preflight_spec(source, evaluation_config, clean_pg_url, tmp_path, exit_mode)
     overrides = {"computer.scoped.registry": str(tmp_path / "scopes"),
                  "computer.scoped.lifecycle_socket": str(tmp_path / "lifecycle.sock")}
     if source == evaluation_config:
-        overrides["cognition.enabled"] = True
         overrides.update({
             "computer.enabled": True, "computer.scoped.enabled": True,
             "media.enabled": True, "media.rustfs.enabled": True,
             "media.encryption_key_env": "MEDIA_ENCRYPTION_KEY",
             "obs.tracing.endpoint": "http://127.0.0.1:14318/v1/traces",
             "media.rustfs.endpoint": "http://rustfs.generated:9000",
+            # The world owns these issuers, so the lanes may keep their logins alive.
+            "image_gen.xai.keepalive": True, "image_gen.openai_codex.keepalive": True,
             **{f"platforms.{name}.enabled": True for name in
                ("signal", "discord", "whatsapp", "instagram")},
             **{f"platforms.{name}.mode": "bridge" for name in
@@ -256,4 +263,4 @@ def preflight_spec(source, evaluation_config, clean_pg_url, tmp_path, exit_mode)
     return SubjectSpec(database_url=clean_pg_url, workdir=tmp_path / "subject",
         config=source, overrides=overrides,
         policy=default_policy(("signal", "g1"), unit="generated-unit")
-        + ("home_room = true\n" if exit_mode != "startup_error" else ""))
+        + "home_room = true\n")

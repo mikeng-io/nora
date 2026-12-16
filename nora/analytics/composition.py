@@ -1,13 +1,5 @@
-"""The analytics rollup's composition root — mirrors
-`nora.presence.composition` exactly: a SECOND top-level composition root
-because `nora.analytics` is a second process, and the ONE place it reads
-`Config` (this module, plus `nora.analytics.__main__`, which passes `cfg`
-straight through).
-
-`build_rollup` returns `None` when disabled (DEC-115's inert-by-default
-posture) — a process an operator started before turning the feature on
-should stop cleanly, as in `nora.presence.composition`.
-"""
+"""The separate analytics process owns its own configuration and clients. Disabled analytics returns
+None so a daemon started before enablement can exit cleanly."""
 
 from __future__ import annotations
 
@@ -30,12 +22,17 @@ from nora.domain.live import LiveMapping, LiveSequence
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql import create_sql_engine, run_migrations
+from nora.infra.sql.aggregate_crossings import SqlAggregateCrossings
 from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
+from nora.infra.sql.item_registration import (
+    RegistrationScope,
+    RuntimeRevisions,
+    SqlItemRegistration,
+)
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.rollups import SqlRollupStore, UnitRooms
 from nora.infra.sql.social_stream import readable_social_store
-from nora.infra.sql.stimuli import SqlStimulusStore
 from nora.obs.metrics import Metrics
 from nora.persons import Persons, PersonsError
 from nora.policy import Policy, PolicyError, load_policy
@@ -44,8 +41,7 @@ log = logging.getLogger("nora.analytics.composition")
 
 
 class AnalyticsStartupError(Exception):
-    """A fatal analytics-rollup startup failure — refuse to start with a
-    readable message, the same shape `PresenceStartupError` uses."""
+    """Report a fatal rollup startup failure."""
 
 
 @dataclass(frozen=True)
@@ -66,37 +62,14 @@ class AnalyticsDependencies:
 
 
 def _subjects_from_identity(persons: Persons) -> tuple[Subject, ...]:
-    """Every subject this deployment should derive for, with every person id
-    its fixes were recorded under and every circle it is polled in — built
-    from identity.toml's life360 memberships (`CircleSpec`'s own source).
-
-    `former_ids_for` folds in every RETIRED
-    person_id that once resolved to this subject, so a renamed person's
-    fixes stored under BOTH their former and current person_id are read as
-    one subject. `subject_id_for` alone cannot do this: by `load_persons`'
-    own fail-closed construction (a `former_person_ids` entry colliding
-    with a live `[persons.<id>]` block raises `PersonsError`), a
-    `Life360Membership.person_id` can only ever be a LIVE id — so calling
-    `subject_id_for` on every membership here is always a no-op (it never
-    sees a former id to resolve), and `former_ids_for` is the only way to
-    recover the retired ids at all.
-
-    A person in two circles is polled in both; the fold reads the polls of
-    every one of them as its clock (`circle_ids`), and writes its rows under
-    the first.
-
-    Fail-closed (R-5), matching `nora.presence.composition
-    ._circles_from_identity`'s own precedent over the identical source
-    data: a life360 membership with no `circle_id` cannot be placed, and
-    silently writing `""` into a NOT NULL `circle_id` column would corrupt
-    every row derived for that subject — refuse to start instead of
-    guessing."""
+    """Read polls from all circles for the clock and write under the first circle."""
     by_current: dict[str, list[str]] = {}
     circles_for: dict[str, list[str]] = {}
     unplaced: list[str] = []
     for membership in persons.life360:
         subject = persons.subject_id_for(membership.person_id)
         by_current.setdefault(subject, []).append(membership.person_id)
+        # Reject missing circles because an empty string would silently corrupt derived rows.
         if membership.circle_id is None:
             unplaced.append(f"{membership.member_id} (person_id={membership.person_id!r})")
             continue
@@ -113,6 +86,8 @@ def _subjects_from_identity(persons: Persons) -> tuple[Subject, ...]:
     return tuple(
         Subject(
             subject_id=subject,
+            # Memberships can only contain live IDs. Recover retired IDs explicitly to include older
+            # fixes.
             person_ids=tuple(dict.fromkeys([*person_ids, *persons.former_ids_for(subject)])),
             circle_ids=tuple(circles_for[subject]),
         )
@@ -121,16 +96,11 @@ def _subjects_from_identity(persons: Persons) -> tuple[Subject, ...]:
 
 
 def _units_from_policy(policy: Policy, persons: Persons) -> tuple[UnitRooms, ...]:
-    """Each unit's rooms (every id form a room is matched under) and members
-    (the persons its rooms LIST, by subject; a room open to everyone lists
-    nobody, so it adds no member — a unit's membership is never guessed),
-    and how a platform account resolves to a member for mentions."""
+    """Resolve all room IDs and mention accounts. Open rooms add no implicit members."""
     rooms: dict[str, list[tuple[str, str]]] = {}
     members: dict[str, set[str]] = {}
-    # ponytail: this process runs no Discord client — the policy loads with
-    # `_NoChannels`, so `rooms()` could only ever return the static rooms and
-    # a guild entry's unit and `persons` would vanish; `conversations` is the
-    # source until a shared channel source exists.
+    # ponytail: Without a Discord client, rooms() omits guild units and members. Read conversations
+    # until a shared channel source exists.
     for convo in policy.conversations:
         rooms.setdefault(convo.unit, []).extend(
             (convo.platform, cid) for cid in sorted(convo.ids)
@@ -163,7 +133,7 @@ def _file_identity(cfg: Config, metrics: Metrics) -> tuple[Persons, Policy, Relo
     try:
         reload_files = ReloadFiles(
             policy_path=cfg.policy_file, identity_path=cfg.identity_file,
-            ai_peer=cfg.honcho.ai_peer, default_workspace=cfg.honcho.workspace_id,
+            ai_peer=cfg.agent.name,
             metrics=metrics, validate_persons=validate_persons,
         )
     except (PersonsError, PolicyError, ValueError) as exc:
@@ -216,12 +186,17 @@ def build_rollup(
         except Exception as exc:
             raise AnalyticsStartupError(f"migration error: {exc}") from exc
 
-    engine = engine or create_sql_engine(database_url)
-    mobility = SqlMobilityStore(engine, metrics=metrics)
-    # Google-cache-only labelling: this process READS `geocode_cache` only —
-    # it never calls a geocoder itself. REUSES `engine` for the same reason
-    # `nora.app.composition` reuses its own (a second `create_sql_engine`
-    # forks the pool).
+    if engine is None:
+        engine = create_sql_engine(database_url)
+    if policy is None:
+        raise AnalyticsStartupError("analytics policy is unavailable")
+    registration = SqlItemRegistration(
+        RegistrationScope(policy, persons, access=access),
+        RuntimeRevisions(cfg.model_dump(), policy, persons),
+    )
+    mobility = SqlMobilityStore(engine, metrics=metrics, registration=registration,
+                                presence_gap_ms=int(analytics.health_max_poll_gap_seconds * 1000))
+    # Labelling reads the shared geocode cache and uses the existing pool.
     geocode_cache = SqlGeocodeCacheStore(engine)
     rollup_config = RollupConfig(
         tick_seconds=analytics.tick_seconds, safety_lag=analytics.safety_lag,
@@ -254,13 +229,11 @@ def build_rollup(
         response_window_seconds=analytics.response_window_seconds,
         follow_window_seconds=analytics.follow_window_seconds,
         follow_names=tuple(analytics.follow_names),
-        stimulus_horizon_seconds=analytics.stimulus_horizon_seconds,
         deviation_silence_days=analytics.deviation_silence_days,
-        deviation_stimuli_per_person_per_day=analytics.deviation_stimuli_per_person_per_day,
         health_max_poll_gap_seconds=analytics.health_max_poll_gap_seconds,
         tz_name=analytics.tz_name,
     )
-    rollups = SqlRollupStore(engine, metrics=metrics)
+    rollups = SqlRollupStore(engine, metrics=metrics, registration=registration)
     people = (LiveMapping(lambda: inputs.current.people) if inputs is not None else
         LiveMapping(lambda: {
         s.subject_id: PersonScope(
@@ -272,14 +245,13 @@ def build_rollup(
     social = readable_social_store(engine, inputs if inputs is not None else persons)
     unit_rollups = UnitRollups(
         store=rollups, config=unit_config, units=units, people=people,
-        stimuli=SqlStimulusStore(engine), metrics=metrics,
         social=social, access=access,
         areas=geocode_cache,
     )
     runner = RollupRunner(
         mobility=mobility, rollups=rollups, config=rollup_config,
         unit_rollups=unit_rollups, subjects=subjects, unit_config=unit_config,
-        metrics=metrics, geocode_cache=geocode_cache,
+        metrics=metrics, geocode_cache=geocode_cache, crossings=SqlAggregateCrossings(engine),
     )
     log.info("analytics rollup wired: %s identity, tick %.0fs",
              cfg.identity.backend, analytics.tick_seconds)

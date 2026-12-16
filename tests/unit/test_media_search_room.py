@@ -46,13 +46,13 @@ def world():
     return {"store": FakeRecordStore(), "media": FakeMediaObjectStore()}
 
 
-def _tool(persons, world, room_id: str = ROOM_B, platform: str = "signal"):
+def _tool(persons, world, room_id: str = ROOM_B, platform: str = "signal", **extra):
     specs = build_tool_specs(
         store=world["store"], conversation_id=room_id, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+        persons=persons, deliverer=None, metrics=Metrics(),
         room=Room(platform=platform, conversation_id=room_id,
                   roster_source=FakeRosterSource(groups={}), persons=persons),
-        transit_source=None, media_store=world["media"], clock=lambda: NOW,
+        transit_source=None, media_store=world["media"], clock=lambda: NOW, **extra,
     )
     return next(s for s in specs if s.name == "media_search").call
 
@@ -253,7 +253,7 @@ def _fetch(persons, world, room_id: str = ROOM_B):
     blobs.blobs[PNG_SHA] = RED_PNG
     specs = build_tool_specs(
         store=world["store"], conversation_id=room_id, conversation_type="group",
-        persons=persons, honcho=None, deliverer=None, metrics=Metrics(),
+        persons=persons, deliverer=None, metrics=Metrics(),
         room=Room(platform="signal", conversation_id=room_id,
                   roster_source=FakeRosterSource(groups={}), persons=persons),
         transit_source=None, media_store=world["media"], clock=lambda: NOW,

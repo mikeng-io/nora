@@ -5,8 +5,8 @@ import logging
 import urllib.parse
 from types import SimpleNamespace
 
+from nora.agent.egress import scan_outside
 from nora.agent.security import looks_like_coordinate as _looks_like_coordinate
-from nora.agent.security import scan_identifiers
 from nora.agent.toolkit.files import (
     _FILE_LOOK_NOTES,
     _KEEPABLE_IMAGE_TYPES,
@@ -131,7 +131,7 @@ def _make_media_fetch(deps):
 async def _media_fetch__scan_question(c):
     c.question = c.question.strip()
     if c.question:
-        c.kind = scan_identifiers(c.question, content_checks=c.content_checks)
+        c.kind = scan_outside(c.question, content_checks=c.content_checks)
         if c.kind is not None:
             _record_media(c.metrics, "nothing_found", reason="identifier")
             c.metrics.inc("nora_egress_blocks_total", kind=c.kind)
@@ -185,6 +185,10 @@ async def _media_fetch__scan_question(c):
         _recognise_file_link(c.__dict__.__setitem__("pasted", c.url or c.code) or c.pasted)
         is not None
     ):
+        if scan_outside(urllib.parse.unquote(c.pasted), content_checks=c.content_checks):
+            return (True, None, {
+                "status": "nothing_found", "note": "I cannot open a link carrying private material."
+            })
         c.shared = (
             c.external_files.recognise(url=c.pasted)
             if c.external_files is not None
@@ -199,7 +203,7 @@ async def _media_fetch__scan_question(c):
 
 async def _media_fetch__scan_url(c):
     c.decoded_url = urllib.parse.unquote(c.url)
-    if scan_identifiers(c.decoded_url, content_checks=c.content_checks) is not None:
+    if scan_outside(c.decoded_url, content_checks=c.content_checks) is not None:
         _record_media(c.metrics, "nothing_found", reason="identifier")
         return (
             True,
@@ -274,7 +278,6 @@ async def _media_fetch__resolve_handle(c):
             None,
             {
                 "status": "nothing_found",
-                "code": c.hex_handle,
                 "note": (
                     "I don't see media with that code here. Say you can't find it rather than "
                     "guessing "
@@ -288,6 +291,7 @@ async def _media_fetch__resolve_handle(c):
             conversation_id=c.bound_conversation_id,
             now_ms=c._now_ms(),
             window=c._media_window,
+            media=c.media_store,
         )
         c.seen = c.reach.sightings
     except Exception:
@@ -298,7 +302,6 @@ async def _media_fetch__resolve_handle(c):
             None,
             {
                 "status": "unavailable",
-                "code": c.hex_handle,
                 "note": (
                     "I can't look at media right now. Say so, but do not say there is no media "
                     "and do not "
@@ -307,6 +310,9 @@ async def _media_fetch__resolve_handle(c):
             },
         )
     c.matches = code_matches(c.seen, c.hex_handle)
+    if not c.matches and any(sha.startswith(c.hex_handle) for sha in c.reach.revoked):
+        _record_media(c.metrics, "nothing_found", reason="revoked")
+        return True, None, {"status": "nothing_found", "note": "That attachment is unavailable."}
     if not c.matches and c.media_store is not None:
         try:
             c.kept = await resolve_room_media(
@@ -340,7 +346,6 @@ async def _media_fetch__resolve_handle(c):
             None,
             {
                 "status": "unavailable",
-                "code": c.hex_handle,
                 "note": (
                     "I can't look at media right now. Say so, but do not say there is no media "
                     "and do not "
@@ -383,7 +388,7 @@ async def _media_fetch__match_media(c):
             return (
                 True,
                 None,
-                {"status": "unavailable", "code": c.hex_handle, "note": _TRUNCATED_CODE_NOTE},
+                {"status": "unavailable", "note": _TRUNCATED_CODE_NOTE},
             )
         if not c.matches:
             _record_media(c.metrics, "nothing_found", candidates=0)
@@ -392,7 +397,6 @@ async def _media_fetch__match_media(c):
                 None,
                 {
                     "status": "nothing_found",
-                    "code": c.hex_handle,
                     "note": (
                         "I don't see media sent in this chat in the last 90 days with that code. "
                         "Say you "
@@ -444,6 +448,10 @@ async def _media_fetch__shared_bytes(c):
         c.sha256 = hashlib.sha256(c.data).hexdigest()
         c.serve_code = c.shared.handle
         c.is_cover = False
+    if (c.url or c.shared is not None) and c.media_store is not None:
+        lookup = await c.media_store.lookup(sha256s=(c.sha256,))
+        if not lookup.available or c.sha256 in lookup.revoked:
+            return True, None, {"status": "unavailable", "note": "That attachment is unavailable."}
     # Code and kept-note both derive from verified stored, sighted or shared custody;
     # bytes held only transiently provide neither.
     c.kept_note = (
@@ -594,7 +602,7 @@ async def _media_fetch__gather_data(c):
     c.prompt = f"{_QUERY_FRAME}\n\n{c.question}" if c.question else ""
 
     async def _ask(payload: bytes, windows: int):
-        """One describer call on this modality's model, provider and"""
+        """Call the describer configured for this modality."""
         try:
             return await c.vision_source.describe(
                 data=payload,
@@ -732,4 +740,3 @@ async def _media_fetch__answer(c):
             cover=c.is_cover,
         ),
     )
-    return (False, None, None)

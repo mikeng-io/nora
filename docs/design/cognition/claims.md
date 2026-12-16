@@ -22,7 +22,7 @@ A profile is the claims about one entity in one unit, read in three parts.
 |---|---|---|
 | **fact** | who or what the entity is: names, roles, relationships, stable attributes, a person's instructions about themselves | a direct statement or a resolved record; authored names and accounts render from identity, never from a claim |
 | **trait** | a recurring interest, habit, preference, disposition or aim | distinct occasions, counted by code; never message count or the writer's confidence |
-| **guess** | why a pattern occurs | carries a falsifiable prediction and window; an independent verdict confirms, refutes, expires or leaves it unknown |
+| **guess** | a pattern seen once, or why a pattern occurs | carries a falsifiable prediction and window; an independent verdict confirms, refutes, expires or leaves it unknown |
 
 A collective's profile describes observed collective practice, never an
 average of its members. Nora's profile describes how she has come across.
@@ -67,4 +67,5 @@ average of its members. Nora's profile describes how she has come across.
 - A trait loses authority when it is no longer re-evidenced. Counterexamples
   stay attached. Assent to Nora's own guess does not confirm it.
 - Correction is a revision, never a rewrite. A restore reads history as of its
-  moment with the authored inputs then in force.
+  moment with the authored inputs then in force, less what a person has asked
+  to forget since.

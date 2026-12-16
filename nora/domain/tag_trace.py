@@ -1,13 +1,5 @@
-"""`TagTrace` — one completed tag turn, captured whole for the debrief to
-fold and for retention to rebuild from.
-
-`messages` is `agent.messages[baseline:]`, sanitised and capped by
-`nora.agent.tag_trace_extract.extract_tag_trace` -- never semantically
-filtered here or there. `prior` (the previous `Standing`) is deliberately NOT
-a field: this type is built at the `nora/agent/` extraction boundary, which
-has no storage access, so `prior` is the fold's second argument.
-
-Framework-free, per `nora/domain/`'s rule: stdlib and dataclasses only.
+"""Preserve the complete turn for debrief without semantic filtering. Keep prior Standing
+separate from the trace.
 """
 
 from __future__ import annotations
@@ -19,8 +11,11 @@ from typing import Any
 
 from .models import TranscriptRow
 
+# This persisted SQL outcome identifies a delivery, including fallbacks.
+TOOL_DELIVERY_OUTCOME = "send_reply"
+
 VALID_OUTCOMES = frozenset({
-    "send_reply",
+    TOOL_DELIVERY_OUTCOME,
     "recovered",
     "silent",
     "vetoed",
@@ -80,10 +75,9 @@ class FactItem:
 
 @dataclass(frozen=True, slots=True)
 class TurnFacts:
-    """The store's CURRENT-fact projection: items still open (their newest
-    result is unresolved/refused/unavailable/unknown), capped AFTER the
-    latest-per-key reduction, plus a separately bounded display read of the
-    newest accepted conclusions, retaining competing Record observations."""
+    """Bound accepted conclusions separately so displaying them cannot displace unresolved items
+    or competing observations.
+    """
 
     open_items: tuple[FactItem, ...] = ()
     capped: bool = False
@@ -136,11 +130,9 @@ def fact_key(item: FactItem) -> tuple[str, str, str, str]:
 def reduce_turn_facts(
     items: Sequence[FactItem], *, open_cap: int,
 ) -> TurnFacts:
-    """Latest-result-per-key over structurally extracted pairs: the newest
-    item of each key decides — a later `ok` closes that key only, never a
-    different one; a same-trace later result wins by its block ordinal.
-    `open_cap` bounds CURRENT open identities (history already closed does
-    not count)."""
+    """Fold latest results per key, breaking same-trace ties by block order. Success closes only
+    the corresponding key.
+    """
     latest: dict[tuple[str, str, str, str], FactItem] = {}
     for item in items:
         key = fact_key(item)

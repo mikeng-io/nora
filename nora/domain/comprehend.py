@@ -111,7 +111,7 @@ async def build_preview(graph: MemoryGraph, item: ComprehendItem) -> Preview:
     window = item_window(item.text, work.as_of)
     scope = Walk(
         unit=work.unit,
-        persons=frozenset(p for s in item.sources for p in s.persons),
+        identities=frozenset(p for s in item.sources for p in s.identities),
         depth=2,
         nodes=100,
         fan_out=20,
@@ -127,16 +127,14 @@ async def build_preview(graph: MemoryGraph, item: ComprehendItem) -> Preview:
 
 async def named_candidates(
     graph: MemoryGraph, *, unit: str, kind: str, name: str,
-    persons: frozenset[str], near: Key | None = None,
+    identities: frozenset[str], near: Key | None = None,
     window: tuple[datetime, datetime] | None = None,
     as_of: datetime | None = None, historical: bool = False,
     limit: int = 5, drop: Callable[[Entity], bool] | None = None,
 ) -> tuple[Subgraph, ...]:
-    """One name/kind's resolution candidates (27 §7a): `graph.candidates`'
-    same-kind, same-unit exact-alias-then-trigram order, each walked to its
-    three strongest relations. `resolution_candidates` calls it per kind
-    over an item's names; `memory_propose` admission calls it for a
-    `{new: ...}` endpoint's one name and kind."""
+    """Resolve aliases before trigrams within the same unit and kind. Walk the three strongest
+    relations so comprehension and admission see the same candidates.
+    """
     resolved = []
     choices = await graph.candidates(
         unit=unit, kind=kind, name=name, near=near, window=window, limit=limit
@@ -148,7 +146,7 @@ async def named_candidates(
             (entity.key,),
             Walk(
                 unit=unit,
-                persons=persons,
+                identities=identities,
                 depth=1,
                 nodes=6,
                 fan_out=3,
@@ -182,7 +180,7 @@ async def resolution_candidates(
     work = item.work
     text = item.text.casefold()
     named = (*item.urls, *item.accounts, item.place)
-    persons = frozenset(p for s in item.sources for p in s.persons)
+    identities = frozenset(p for s in item.sources for p in s.identities)
     resolved: list[Subgraph] = []
     # ponytail: known aliases and explicit item labels seed resolution; novel names
     # remain the model's memory tools' job until the recall spike measures a gap.
@@ -191,7 +189,7 @@ async def resolution_candidates(
     ):
         for kind in PROPOSED_KINDS:
             resolved.extend(await named_candidates(
-                graph, unit=work.unit, kind=kind, name=name, persons=persons,
+                graph, unit=work.unit, kind=kind, name=name, identities=identities,
                 near=seeds[0], window=window, as_of=work.as_of,
                 historical=work.historical))
     return tuple(resolved)
@@ -226,12 +224,12 @@ def card_facts(graph: Subgraph, entity: Key, *, max_chars: int = 1600) -> str:
 
 ItemOutcome = Literal["settled", "failed"]
 Lane = Literal["live", "historical"]
-Part = Literal["write", "reading", "profile", "entity", "relation", "evidence", "correction"]
+Part = Literal["write", "reading", "entity", "relation", "evidence", "correction"]
 Lookup = Literal["web_search", "web_fetch"]
 EgressReason = Literal["private_person", "identifier", "coordinate", "lookup_cap", "bad_arguments"]
 ExtraRefusal = Literal[
     "schema", "identity_pointer", "private_web_evidence", "ungrounded",
-    "already_staged", "unshown", "endpoint_not_a_handle", "unparseable_time",
+    "unshown", "endpoint_not_a_handle", "unparseable_time",
     "invalid_relation", "unexpected_replacement", "possible_existing",
     "unavailable",
 ]
@@ -242,10 +240,8 @@ LOOKUPS = get_args(Lookup)
 EGRESS_REASONS = get_args(EgressReason)
 REFUSAL_REASONS = (*get_args(RefusalReason), *CLAIM_DROP_REASONS, *get_args(ExtraRefusal))
 
-# Each primary refusal reason's rejected field and the one repair that answers
-# it — what the proposal tool returns so a refused statement can be fixed
-# rather than re-guessed. Keyed on the same vocabulary the checks refuse
-# with: a reason outside this map must not reach the model without its repair.
+# Each refusal needs a field and a repair so the model can correct its proposal without
+# guessing.
 REFUSAL_REPAIR: dict[str, dict[str, str]] = {
     # A reading dropped by the provenance checks.
     "citation_outside_batch": {
@@ -382,11 +378,6 @@ REFUSAL_REPAIR: dict[str, dict[str, str]] = {
         "field": "statement",
         "repair": "The statement established nothing code could admit; "
                   "ground every field in the cited rows or withdraw it.",
-    },
-    "already_staged": {
-        "field": "statement",
-        "repair": "That statement is already staged in this session; do not "
-                  "resend it.",
     },
     "unshown": {
         "field": "subject/object",

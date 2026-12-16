@@ -1,53 +1,5 @@
-"""`MiniMaxVideoBackend` — `video_create`'s `ComputeBackend`, against MiniMax CN's video API.
-
-Provider vocabulary lives here and nowhere above it: the model name, `content[]`, `role:
-"reference_image"`, `task.error`, the 480P string. The tool and the poller speak
-`nora.domain.video` and the `ComputeBackend` port.
-
-Two calls, both on `api.minimaxi.com` with the CN plan key (`MINIMAX_CN_API_KEY` by NAME,
-DEC-8, the convention `nora.infra.tts` and `[speech.tts]` already use):
-
-- **create**, `POST /v2/video_generation` with `model`, `content[]` (the prompt as a text item,
-  then each reference in the order given: a photo as `{"type": "image_url", "role":
-  "reference_image"}`, a clip as `{"type": "video_url", "role": "reference_video"}`, a voice
-  note or other audio as `{"type": "audio_url", "role": "reference_audio"}`, each a `data:` URI
-  built from a blob Nora holds; a clip or audio is first fitted to the provider's limits by
-  `nora.infra.video_refs`, inside `reference_seconds` per kind), `resolution`, `duration` and
-  an explicit `ratio`. A first-frame request
-  sends its one photo as `role: "first_frame"` instead (never beside a reference, which the
-  provider refuses) and `ratio: "adaptive"` (`FIRST_FRAME_RATIO`), since the frame decides the
-  shape. `start` reads the answer:
-  a `task_id` is `started`; an HTTP or vendor (`base_resp`) refusal is `refused`, and nothing
-  was spent; a transport failure is `unavailable`.
-- **poll**, `GET /v2/query/video_generation/{task_id}`: `queued` / `running` are RUNNING,
-  `succeeded` with `task.content.url` is SUCCEEDED, `failed` (with `task.error {code,
-  message}`) and `cancelled` are FAILED. A refused parameter surfaces HERE, seconds after a
-  create that returned a task id (e.g. the `adaptive` ratio), so `task.error`
-  is logged on EVERY failed task.
-- **fetch**, `GET` on the succeeded task's `content.url` (a signed Aliyun OSS link that expires
-  about a day later): the clip's bytes, bounded by `MAX_CLIP_BYTES` and `FETCH_SECONDS` and
-  sniffed for MP4, ride on the SUCCEEDED `JobResult` that `fetch_result` returns (the poller
-  calls it only once it holds the room's slot, so a held room costs no download); the poller
-  keeps them in Nora's own storage and the room receives the clip itself. A fetch
-  that failed is tried again on later ticks until `KEEP_DEADLINE_SECONDS` after launch;
-  then, or at once for bytes that can never be a clip, the link is delivered instead
-  (`LINK_SUMMARY`).
-
-The backend is STATELESS. `backend_job_id` is `<task_id>@<launch epoch seconds>`: the task id
-is the provider's (queryable for 7 days), and the launch time is what lets `poll` stop a job
-that never finishes (`MAX_WAIT_SECONDS`) after a restart as well as before one. So a video
-row survives a restart and boot recovery leaves it pending (`recover(durable_kinds=...)`).
-
-NEVER raises (the port's rule): every failure is a `VideoStart` or a FAILED `JobResult`.
-
-`_task` reads the task object at the top level or under `task`, so either response nesting
-reads the same.
-
-Reference behaviour at 480P and 4 s: a reference clip as a `data:video/mp4` URI renders
-(`usage.input_seconds` counts the clip, billed beside the output seconds); a reference audio
-alone, as a `data:audio/mp3` URI, renders and is not billed (`input_seconds` 0,
-`input_audio_seconds` set); `data:audio/mpeg` and a 12 fps clip are accepted at create and fail
-at the poll with an empty `usage`.
+"""Launch MiniMax video jobs using either references or a first frame because the provider
+rejects both together. First-frame jobs inherit the frame's aspect ratio.
 """
 
 from __future__ import annotations
@@ -114,11 +66,8 @@ _ROLE: dict[ReferenceKind, tuple[str, str]] = {
 #: `adaptive`; passing another valid value does not error but is ignored".
 FIRST_FRAME_RATIO = "adaptive"
 
-#: How long after launch a clip whose bytes could not be fetched (the link answered an error or
-#: could not be reached) is fetched again on later ticks before its link is delivered instead.
-#: This leaves minutes of retries for a blip, and a route that stays dead (the host may be
-#: unable to reach mainland Aliyun OSS) costs the room a quarter of an hour, not the clip: the
-#: link's `Expires` is about a day after completion.
+#: Retry for 15 minutes after launch, then deliver the link if the bytes still cannot be
+#: fetched. The link lasts about a day after completion.
 KEEP_DEADLINE_SECONDS = 15 * 60.0
 
 #: The most a finished clip may weigh when fetched. A 15 s 480P clip is a few MB; anything this
@@ -276,10 +225,8 @@ class MiniMaxVideoBackend:
             # What the row records of the clips and sounds actually sent, in reference order.
             params = {**params, "reference_seconds_sent": sent_seconds}
         if request.first_frame is not None:
-            # Image-to-video takes its shape from the frame: the API reference says `ratio` is
-            # always `adaptive` there and another value is ignored, and its own image-to-video
-            # example sends `adaptive`. The configured ratio stays for text and reference tasks,
-            # where `adaptive` is refused.
+            # Use adaptive ratio only for first-frame jobs because text and reference requests
+            # reject it.
             params = {**params, "ratio": FIRST_FRAME_RATIO}
         body = {"content": content, **params}
         launched = self._clock()
@@ -331,6 +278,7 @@ class MiniMaxVideoBackend:
                  else f"references: {kinds.count('image')} image, {kinds.count('video')} "
                       f"video, {kinds.count('audio')} audio")
         self._count("started")
+        # The launch time lets poll stop a job that never finishes, after a restart as well.
         return VideoStart("started", job_id=f"{task_id}@{int(launched)}", params=params)
 
     async def launch(self, *, request: LaunchRequest) -> str:
@@ -413,12 +361,9 @@ class MiniMaxVideoBackend:
         )
 
     async def fetch_result(self, *, job_id: str, result: JobResult) -> JobResult:
-        """A succeeded clip `poll` reported, with its bytes when they could be fetched; the
-        poller calls this only while it holds the room's slot, just before it delivers. A
-        transient failure is RUNNING, so the row stays pending and a later tick fetches again,
-        until `KEEP_DEADLINE_SECONDS` after launch; then, or at once for bytes that can never be
-        a clip, the link is delivered instead. Never raises, never a silent loss: every path is
-        counted."""
+        """Fetch completed bytes under the room slot immediately before delivery. Keep transient
+        failures running so a later poll can recover.
+        """
         url = result.url or ""
         if result.status is not JobStatus.SUCCEEDED or not url:
             return result
@@ -446,9 +391,7 @@ class MiniMaxVideoBackend:
                          report=LINK_SUMMARY)
 
     async def _fetch_clip(self, task_id: str, url: str) -> tuple[str, bytes]:
-        """`("downloaded", bytes)`, `("retry", b"")` for a failure the next tick may not see,
-        or `("too_large" | "not_mp4", b"")` for one it always will. Streamed, so an oversized
-        answer is never buffered past `MAX_CLIP_BYTES`."""
+        """Stream within the byte cap and distinguish retryable failures from invalid clips."""
         chunks: list[bytes] = []
         size = 0
         try:

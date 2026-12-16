@@ -1,15 +1,6 @@
-"""The live-clock journey's declared initial state.
-
-A `snapshot:` on a live-clock case names the instant the journey's store
-starts from: the full SQL restore (`sandbox_as_of`) fills the case's
-sandbox exactly once, before the subject is composed, and the journey's
-own clock keeps running live — the restore is initial state, never the
-clock and never a replay of what the source's Nora wrote after the cut.
-A case with no `snapshot:` keeps the generated blank world
-(`sandbox_database`), and a restoration declaration with its anchor
-missing refuses before the App or any model runs rather than silently
-anchoring at now.
-"""
+"""Restore SQL once before composing a live journey. The cut supplies initial state only and the
+clock keeps running. Undeclared snapshots use a blank world. Refuse missing required anchors
+before the App or model runs."""
 
 from __future__ import annotations
 
@@ -48,14 +39,8 @@ class Anchor:
 
 @dataclass(frozen=True, slots=True)
 class JourneyState:
-    """The sandbox `journey_initial_state` opened, and what to prove about
-    it before the App runs.
-
-    `anchor` and `report` are `None` on the generated blank-world path —
-    an unanchored case restored nothing and has no receipt to carry.
-    `live_ms` is the journey's own start, carried beside the anchor
-    because the cut and the live clock are different facts.
-    """
+    """Keep the historical cut distinct from live start in milliseconds. A generated blank world has
+    no anchor or restoration receipt."""
 
     database_url: str
     anchor: Anchor | None
@@ -64,17 +49,9 @@ class JourneyState:
     live_ms: int
 
     async def verify(self, subject: Any) -> None:
-        """Refuse an initial state that is not the one declared, then record
-        the declared cut and the restore's own receipt in canonical evidence.
-
-        The refusals, each before the App or any model runs: the subject's
-        database is not the one this state was restored into; the world
-        composed a room that is not the anchor's; the subject's clock is
-        not after the cut (a frozen one would replay, not continue); the
-        source held no row for the room at the cut; or the restored room's
-        message ids are not the identity of the source's own as-of read —
-        the same check `restored_room` makes for a frozen draw.
-        """
+        """Before running, require the restored database, anchor room, live time after the cut and
+        exact nonempty source message identities at the cut. Record the anchor and receipt in
+        canonical evidence."""
         evidence = current()
         anchor = self.anchor
         if anchor is None:
@@ -140,23 +117,18 @@ class JourneyState:
                 copied=dict(report.copied) if report is not None else {},
                 orphaned=dict(report.orphaned) if report is not None else {},
                 history_rows=report.history_rows if report is not None else 0,
+                replay_readiness=report.replay_readiness if report is not None else None,
                 room_message_ids=sorted(restored))
 
 
 async def _held_ids(source_url: str, anchor: Anchor) -> set[int]:
     source = create_readonly_sql_engine(source_url)
     try:
-        held: set[int] = set()
         async with source.connect() as conn:
-            async for batch in history.as_of(conn, "messages", anchor.at):
-                held |= {
-                    int(image["id"]) for image in batch
-                    if image.get("platform") == anchor.platform
-                    and image.get("conversation_id") == anchor.conversation_id
-                }
+            return await history.message_ids_as_of(conn, anchor.platform, anchor.conversation_id,
+                                                   anchor.at)
     finally:
         await source.dispose()
-    return held
 
 
 def _anchor(snapshot: Any, case_name: str, *, live_ms: int) -> Anchor | None:
@@ -203,17 +175,10 @@ def _anchor(snapshot: Any, case_name: str, *, live_ms: int) -> Anchor | None:
 async def journey_initial_state(
     snapshot: Any, *, case_name: str, source_url: str,
     template: str | None, full_restore: bool, now: datetime,
+    revocation_authority_url: str | None = None,
 ) -> AsyncGenerator[JourneyState]:
-    """Open the case's store for a live-clock journey.
-
-    `snapshot` is the case's own `metadata.snapshot`: a declared anchor, a
-    missing anchor, or a declaration to refuse. An anchored case gets the
-    full restore at its instant ONCE — rows keep their own ids and
-    timestamps, and whatever the journey writes afterward stays in the
-    sandbox. An unanchored case keeps the generated blank world; a
-    `full_restore` spec without a `snapshot:` names no instant, a
-    restoration declaration with its anchor missing.
-    """
+    """Restore once with original IDs and timestamps so later writes stay in the sandbox. Use a
+    blank world only without restoration. A full restore requires an explicit anchor."""
     live_ms = int(now.timestamp() * 1000)
     anchor = _anchor(snapshot, case_name, live_ms=live_ms)
     if anchor is None:
@@ -228,5 +193,6 @@ async def journey_initial_state(
         return
     async with sandbox_as_of(
         source_url, anchor.at, template=template,
+        revocation_authority_url=revocation_authority_url,
     ) as (url, report):
         yield JourneyState(url, anchor, report, source_url, live_ms)

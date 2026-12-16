@@ -166,14 +166,10 @@ async def test_an_identifier_in_a_comprehension_costs_the_detail_not_the_row():
     assert metrics.get("nora_egress_blocks_total", kind="phone") == 1
 
 
-async def test_a_store_outage_leaves_the_rows_exactly_as_stored():
-    """Fail-soft: a thinner prompt beats no reply. The handles are what the row
-    actually says, so degrading to them claims nothing untrue.
-
-    It is a DISTINCT branch from an uncomprehended row: `lookup`'s availability
-    axis separates an unreachable index from an ordinary miss (`get` answers
-    `None` for both), and the counter below is what proves this one took the
-    unavailable branch."""
+async def test_a_store_outage_keeps_text_and_withholds_unproved_handles():
+    """Fail closed on custody while keeping the original message text. A DISTINCT branch from an
+    uncomprehended row: `lookup`'s availability axis separates an unreachable index from a miss
+    (`get` answers `None` for both); the counter below proves it took this branch."""
     metrics = Metrics()
     join = MediaJoin(
         store=FakeMediaObjectStore(fail=True), screen=_screen, metrics=metrics,
@@ -181,7 +177,7 @@ async def test_a_store_outage_leaves_the_rows_exactly_as_stored():
 
     got = await join.enrich([_row("睇下 [image a3f2c1]")], path="tag")
 
-    assert got[0].body == "睇下 [image a3f2c1]"
+    assert got[0].body == "睇下"
     assert metrics.get(
         "nora_media_join_total", path="tag", status="unavailable",
         reason="store") == 1
@@ -237,10 +233,8 @@ async def test_a_bracket_in_the_senders_own_text_is_not_a_placeholder():
 
 
 async def test_it_joins_an_unattributed_row_too():
-    """Lazy adoption's row type. These rows are FED TO HONCHO, so
-    `UnattributedRow` carries `media_json`: a back-filled row reaches memory
-    with a photo's description and a voice note's words, which are not in
-    `body`."""
+    """The unattributed row type carries `media_json`: a photo's description
+    and a voice note's words are behind that join, not in `body`."""
     row = UnattributedRow(
         id=1, platform="signal", sender_id="+852111", ts=1,
         body="睇下 [image a3f2c1]", conversation_id="g1",
@@ -274,16 +268,14 @@ async def test_the_cost_is_measured_only_when_the_join_actually_ran():
     await join.enrich([_row("[image a3f2c1]")], path="tag")
     assert 'nora_media_blobs_joined_count{path="tag"} 1.0' in metrics.render()
 
-    # BOTH series, and by the caller's OWN path — a hardcoded label would leave
-    # adoption's 1000-row backfill and a tag window in one series, where the
-    # batch paths (the exact ones where N is not 1) saturate `+Inf` and the tag
-    # path is the only thing anybody can read. Asserted on the LATENCY series
-    # as well as the count, because they are two separate observations.
-    await join.enrich([_row("[image a3f2c1]")], path="adoption")
+    # BOTH series, and by the caller's OWN path: a hardcoded label would put a 1000-row backfill and
+    # a tag window in one series, where the batch paths (N != 1) saturate `+Inf`. Asserted on the
+    # LATENCY series as well as the count, because they are two separate observations.
+    await join.enrich([_row("[image a3f2c1]")], path="judge_source")
     rendered = metrics.render()
-    assert 'nora_media_join_seconds_count{path="adoption"} 1.0' in rendered
+    assert 'nora_media_join_seconds_count{path="judge_source"} 1.0' in rendered
     assert 'nora_media_join_seconds_count{path="tag"} 1.0' in rendered
-    assert 'nora_media_blobs_joined_count{path="adoption"} 1.0' in rendered
+    assert 'nora_media_blobs_joined_count{path="judge_source"} 1.0' in rendered
 
 
 # ---- guards for behaviours a mutation sweep can break ---------------------
@@ -351,7 +343,7 @@ async def test_an_unreadable_index_is_unavailable_and_never_nothing_found():
 
     got = await join.enrich([_row("睇下 [image a3f2c1]")], path="tag")
 
-    assert got[0].body == "睇下 [image a3f2c1]"
+    assert got[0].body == "睇下"
     assert metrics.get(
         "nora_media_join_total", path="tag", status="unavailable",
         reason="store") == 1
@@ -380,7 +372,7 @@ async def test_an_unread_window_is_nothing_found_and_not_an_outage():
 async def test_one_lookup_serves_a_whole_window():
     """A BOUND to go with the measurement. An unbatched `get` per distinct blob
     is fine for a three-blob tag window but an unbounded number of round trips
-    for adoption's 1000-row backfill scan and for the Dreamer's batch."""
+    for a 1000-row backfill scan and for the Dreamer's batch."""
 
     class _Counting(FakeMediaObjectStore):
         calls = 0
@@ -401,18 +393,9 @@ async def test_one_lookup_serves_a_whole_window():
 
 
 async def test_every_blob_in_a_backfill_is_joined_in_bounded_batches():
-    """**A cap on distinct blobs is data loss on the one caller that is a backfill.**
-
-    A cap that kept the LAST N distinct blobs would drop the oldest:
-    `RecordStore.unattributed` returns rows OLDEST FIRST, adoption feeds each to
-    Honcho and then calls `set_person_id` — which is exactly what removes the
-    row from every future scan. So an operator adding a person after months of
-    chat would have the oldest blobs in the scan go into memory as bare handles
-    and be marked adopted, with no second pass ever.
-
-    Batching bounds the same thing without losing anything: each QUERY asks
-    about at most `query_blobs`, and the number of queries is bounded by the
-    caller's own row limit."""
+    """**A cap on distinct blobs is data loss on the one caller that is a backfill.** Keeping the
+    LAST N drops the oldest, and a backfill reads OLDEST FIRST once. Each query is capped at
+    `query_blobs`; the caller's row limit bounds how many queries run."""
 
     class _Counting(FakeMediaObjectStore):
         queries: ClassVar[list[int]] = []
@@ -429,11 +412,11 @@ async def test_every_blob_in_a_backfill_is_joined_in_bounded_batches():
     rows = [_row(f"[image {sha[:6]}]", sha=sha, ts=i + 1)
             for i, sha in enumerate(shas)]
 
-    got = await join.enrich(rows, path="adoption")
+    got = await join.enrich(rows, path="judge_source")
 
     assert all(": photo" in (r.body or "") for r in got), (
         "a blob past the query bound rendered bare and its row was then "
-        "marked adopted — lost for good"
+        "consumed — lost for good"
     )
     assert _Counting.queries == [2, 2, 1], "each query is bounded"
 
@@ -474,16 +457,16 @@ async def test_the_blob_count_is_the_true_count():
     await join.enrich(
         [_row(f"[image {sha[:6]}]", sha=sha, ts=i + 1)
          for i, sha in enumerate(shas)],
-        path="adoption",
+        path="judge_source",
     )
 
-    assert 'nora_media_blobs_joined_sum{path="adoption"} 5.0' in metrics.render()
+    assert 'nora_media_blobs_joined_sum{path="judge_source"} 5.0' in metrics.render()
 
 
 async def test_a_batch_that_cannot_be_read_refuses_the_whole_window():
     """A partial answer to «what does this window hold» is one a caller renders
     as complete. If any batch comes back unavailable the join degrades whole,
-    to the bare handles the rows already carry."""
+    to the message text."""
     metrics = Metrics()
 
     class _FailsSecond(FakeMediaObjectStore):
@@ -505,21 +488,19 @@ async def test_a_batch_that_cannot_be_read_refuses_the_whole_window():
     got = await join.enrich(
         [_row(f"[image {sha[:6]}]", sha=sha, ts=i + 1)
          for i, sha in enumerate(shas)],
-        path="adoption",
+        path="judge_source",
     )
 
     assert all(":" not in (r.body or "") for r in got)
     assert metrics.get(
-        "nora_media_join_total", path="adoption", status="unavailable",
+        "nora_media_join_total", path="judge_source", status="unavailable",
         reason="store") == 1
 
 
 async def test_a_hanging_store_costs_the_join_and_not_the_turn():
-    """`enrich` catches exceptions; it cannot catch a HANG.
-    `nora/infra/sql/engine.py` sets no `command_timeout`, so a Postgres that is
-    slow but alive would hold every tag reply until the agent loop's own budget
-    killed the whole turn as `invocation_timeout`, where it should degrade to
-    bare handles in milliseconds."""
+    """`enrich` catches exceptions, not a HANG: the SQL engine sets no `command_timeout`, so a slow
+    but alive Postgres would hold every tag reply until the loop's budget killed the turn as
+    `invocation_timeout`, where it should keep only the text."""
     import asyncio
 
     class _Hangs(FakeMediaObjectStore):
@@ -534,7 +515,7 @@ async def test_a_hanging_store_costs_the_join_and_not_the_turn():
     got = await asyncio.wait_for(
         join.enrich([_row("睇下 [image a3f2c1]")], path="tag"), timeout=5)
 
-    assert got[0].body == "睇下 [image a3f2c1]"
+    assert got[0].body == "睇下"
     assert metrics.get(
         "nora_media_join_total", path="tag", status="unavailable",
         reason="error") == 1
@@ -555,7 +536,7 @@ async def test_a_store_that_raises_is_counted_not_only_logged():
 
     got = await join.enrich([_row("[image a3f2c1]")], path="tag")
 
-    assert got[0].body == "[image a3f2c1]"
+    assert got[0].body == ""
     assert metrics.get(
         "nora_media_join_total", path="tag", status="unavailable",
         reason="error") == 1

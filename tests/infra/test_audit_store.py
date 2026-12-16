@@ -5,12 +5,17 @@ import dataclasses
 import json
 
 import pytest
-from sqlalchemy.exc import IntegrityError
+import sqlalchemy as sa
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from nora.domain.models import DeliveryStatus, NormalizedMessage
+from nora.domain.models import DeliveryStatus, EditTarget, NormalizedMessage
+from nora.domain.observations import Observation, ReactionPayload, SourceScope
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
+from nora.infra.sql.observations import SqlObservationStore
+from nora.infra.sql.schema import MESSAGE_EDIT, PLATFORM_OBSERVATION
+from tests.fixtures.receipt import received_when_sent
 
 
 def _msg(conv="g1", body="hello", ts=1) -> NormalizedMessage:
@@ -77,11 +82,6 @@ async def test_recent_is_scoped_to_one_conversation(store):
     await store.append(message=_msg(conv="g1", body="a"))
     await store.append(message=_msg(conv="g2", body="b"))
     assert [r.body for r in await store.recent(conversation_id="g1", limit=10)] == ["a"]
-
-
-async def test_is_nora_round_trips(store):
-    await store.append(message=_msg(body="reply"), is_nora=True)
-    assert (await store.recent(conversation_id="g1", limit=1))[0].is_nora is True
 
 
 async def test_delivery_status_round_trips(store):
@@ -182,23 +182,21 @@ async def test_stats_counts_and_reports_the_schema_revision(store):
     assert s["messages"] == 2
     assert s["conversations"] == 1
     assert s["nora_messages"] == 1
-    assert s["latest_ts"] == 1
     assert s["schema_revision"] == head_revision()
 
 
 async def test_stats_on_an_empty_store(store):
     s = await store.stats()
     assert s["messages"] == 0
-    assert s["latest_ts"] == 0
 
 
-async def test_stats_counts_distinct_conversations_and_the_max_ts(store):
+async def test_stats_keeps_physical_counts_after_hide(store):
     await store.append(message=_msg(conv="a", ts=5))
-    await store.append(message=_msg(conv="b", ts=99))
+    hidden = await store.append(message=_msg(conv="b", ts=99))
     await store.append(message=_msg(conv="b", ts=7))
+    assert await store.hide_message(message_id=hidden, now_ms=100)
     s = await store.stats()
     assert s["conversations"] == 2
-    assert s["latest_ts"] == 99
     assert s["messages"] == 3
 
 
@@ -213,6 +211,53 @@ async def test_prune_all_keeps_the_window_per_conversation(make_store):
     kept = await store.recent(conversation_id="A", limit=1000)
     assert [r.body for r in kept] == ["a7", "a8", "a9"]
     assert len(await store.recent(conversation_id="B", limit=1000)) == 2
+
+
+async def test_a_failed_target_relink_rolls_back_the_edit_and_the_link(store):
+    mid = await store.append(message=_msg(body="first", ts=1))
+    later = 1000
+    observations = SqlObservationStore(store._engine)
+    observation_id = await observations.append(
+        observation=Observation(
+            object_kind="reaction",
+            scope=SourceScope(platform="signal", account_key="", conversation_id="g1"),
+            object_ref="msg:generated-edit", operation="add",
+            payload=ReactionPayload(emoji="👍"), actor_id="generated-reactor",
+            actor_status="known", target=EditTarget(sent_ts=later),
+            target_author_id="+852111", received_ms=2,
+        ),
+        event_id="generated-event", source_digest="generated-digest",
+    )
+    assert observation_id is not None
+    async with store._engine.connect() as conn:
+        assert await conn.scalar(sa.select(PLATFORM_OBSERVATION.c.target_message_id).where(
+            PLATFORM_OBSERVATION.c.id == observation_id,
+        )) is None
+    async with store._engine.begin() as conn:
+        await conn.execute(sa.text("""
+            CREATE FUNCTION reject_generated_relink() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                RAISE EXCEPTION 'generated relink refusal';
+            END $$;
+        """))
+        await conn.execute(sa.text("""
+            CREATE TRIGGER reject_generated_relink BEFORE UPDATE ON platform_observation
+            FOR EACH ROW EXECUTE FUNCTION reject_generated_relink()
+        """))
+    try:
+        with pytest.raises(DBAPIError, match="generated relink refusal"):
+            await store.append_edit(message_id=mid, message=_msg(body="edited", ts=later))
+    finally:
+        async with store._engine.begin() as conn:
+            await conn.execute(sa.text(
+                "DROP TRIGGER reject_generated_relink ON platform_observation"
+            ))
+            await conn.execute(sa.text("DROP FUNCTION reject_generated_relink()"))
+    async with store._engine.connect() as conn:
+        assert await conn.scalar(sa.select(sa.func.count()).select_from(MESSAGE_EDIT)) == 0
+        assert await conn.scalar(sa.select(PLATFORM_OBSERVATION.c.target_message_id).where(
+            PLATFORM_OBSERVATION.c.id == observation_id,
+        )) is None
 
 
 async def test_prune_all_takes_a_pruned_messages_edits_with_it(make_store):
@@ -365,3 +410,72 @@ async def test_the_over_fetched_row_never_reaches_the_caller(make_store):
     for limit in (1, 2, 7, 19):
         rows = await store.recent(conversation_id="g1", limit=limit)
         assert len(rows) == limit, f"limit={limit} returned {len(rows)}"
+
+
+async def _seed_window(store):
+    ids = [await store.append(message=_msg(body=b, ts=t)) for b, t in
+           (("first", 10), ("second", 20), ("third", 30))]
+    async with store._engine.begin() as conn:
+        await conn.execute(sa.text(
+            "INSERT INTO message_edit (message_id, ts, body) VALUES (:id, 25, 'first, edited')"
+        ), {"id": ids[0]})
+        await conn.execute(sa.text(
+            "INSERT INTO message_reaction (message_id, sender_id, emoji, removed, ts) "
+            "VALUES (:id, 's1', '👍', 0, 25)"
+        ), {"id": ids[1]})
+        await received_when_sent(conn)
+    return ids
+
+
+async def test_a_window_read_as_of_an_instant_leaves_out_rows_received_after_it(store):
+    """A message and a reaction sent 5 s before the instant but recorded 5 s after it."""
+    at = 1_800_000_000_000
+    early = await store.append(message=_msg(body="on time", ts=at - 5_000))
+    late = await store.append(message=_msg(body="late", ts=at - 5_000))
+    async with store._engine.begin() as conn:
+        await conn.execute(sa.text(
+            "INSERT INTO message_reaction (message_id, sender_id, emoji, removed, ts) "
+            "VALUES (:id, 's1', '👍', 0, :ts)"), {"id": early, "ts": at - 5_000})
+        await received_when_sent(conn)
+        for table, row in (("messages", late), ("message_reaction", early)):
+            column = "id" if table == "messages" else "message_id"
+            await conn.execute(sa.text(
+                f"UPDATE {table} SET created_at = to_timestamp(:ms / 1000.0)::text "  # noqa: S608
+                f"WHERE {column} = :id"), {"ms": at + 5_000, "id": row})
+    rows = await store.recent_before(
+        conversation_id="g1", before_ts=at + 60_000, limit=10, as_of_ms=at)
+    assert [r.body for r in rows] == ["on time"]
+    assert not (rows[0].reactions and rows[0].reactions.label)
+    found, _gone = await store.by_ids(
+        platform="signal", conversation_id="g1", ids=[early, late], as_of_ms=at)
+    assert list(found) == [early]
+
+
+async def test_a_window_read_as_of_an_instant_ends_at_it(store):
+    await _seed_window(store)
+    rows = await store.recent_before(
+        conversation_id="g1", before_ts=1_000, limit=10, as_of_ms=20,
+    )
+    assert [r.body for r in rows] == ["first", "second"]
+    live = await store.recent_before(conversation_id="g1", before_ts=1_000, limit=10)
+    assert [r.body for r in live][-1] == "third"
+
+
+async def test_an_edit_made_after_the_instant_is_not_shown_in_a_window_read_as_of_it(store):
+    await _seed_window(store)
+    as_of = await store.recent_before(
+        conversation_id="g1", before_ts=1_000, limit=10, as_of_ms=20,
+    )
+    assert as_of[0].body == "first"
+    live = await store.recent_before(conversation_id="g1", before_ts=1_000, limit=10)
+    assert live[0].body == "first, edited"
+
+
+async def test_a_reaction_made_after_the_instant_is_not_shown_in_a_window_read_as_of_it(store):
+    await _seed_window(store)
+    as_of = await store.recent_before(
+        conversation_id="g1", before_ts=1_000, limit=10, as_of_ms=20,
+    )
+    assert not (as_of[1].reactions and as_of[1].reactions.label)
+    live = await store.recent_before(conversation_id="g1", before_ts=1_000, limit=10)
+    assert live[1].reactions and live[1].reactions.label

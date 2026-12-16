@@ -1,42 +1,7 @@
-"""`InstagramSocialSource` — Instagram's `SocialSource`, on the
-instagram-bridge's read routes.
-
-Four reads, every one a GET (nothing here can mark a story seen):
-
-* `probe` → `GET /accounts/{igid}`: the top-level `latest_reel_media` and the
-  `social` half's `media_count` and `total_clips_count`. When the bridge's
-  second upstream call failed (`social_available: false`) the counts are absent
-  and `counts_available` is False; a `social_error` starting `429` sets
-  `rate_limited`. Two upstream calls, so `probe_cost` is 2.
-* `story` → `GET /accounts/{igid}/story`: `found` and the frames, each with its
-  own `taken_at` and `expiring_at`.
-* `list_items` → `GET /accounts/{igid}/items?after=&username=`: posts and
-  reels, newest first, `collab` marking a post another account owns. Each item
-  carries its own media (`items`, the shape `/posts/{shortcode}` answers) and
-  alt text, so a listed item is recorded as listed, and its `counts` (likes,
-  comments, reposts, `likes_hidden`): each one the bridge did not send, or
-  sent as anything but a non-negative integer, is unknown, and a bridge too
-  old to send `counts` lists every item's as unknown.
-* `read_item` → `GET /posts/{shortcode}`: the media of one post by its
-  shortcode; the poller does not use it for listed items.
-
-`healthy` → `GET /health`: True only for a 200 whose `session` is
-`authenticated`. The bridge answers it from its own state, with no upstream
-call; a checkpointed session still answers 200, so the status alone says
-nothing.
-
-**Failures are typed, not raised** (`Failed`, by the bridge's error envelope,
-`deploy/instagram-bridge/internal/transport/http/errors.go`): 409 `needs_human`
-halts the login; 502 `upstream_rejected` and 429 back it off; 501 `stale_query`
-(a rotated query document) halts that read only; any other 501 is unsupported;
-the handler's own 404 is not found; 503, a body that is not the documented
-shape, and every status nobody mapped are unavailable. The envelope's
-`message` is never read.
-
-**What is checked before it is believed.** The igid and the shortcode go into a
-URL path, so each is shape-checked first and an odd one is never sent. A media
-URL must be on a known Instagram CDN host (parsed, not substring-matched); a
-frame or media row on any other host is dropped.
+"""Probe costs two upstream calls. Story availability can succeed while counts are missing, so
+preserve counts_available and rate_limited separately. Validate ids before building paths and
+drop media outside the known Instagram CDNs. Every read is a GET, so nothing here can mark a
+story seen.
 """
 
 from __future__ import annotations
@@ -83,10 +48,7 @@ _T = TypeVar("_T")
 
 
 class InstagramSocialSource:
-    """The bridge's account, story, items and post routes as a `SocialSource`.
-    NEVER raises. Collaborators through `__init__` only; `base_url` reaches the
-    bridge as a co-networked container, and every request carries W3C trace
-    context."""
+    """Convert bridge reads into typed collection outcomes without raising into the poller."""
 
     network = "instagram"
     capabilities = frozenset({Cap.PROBE, Cap.STORY, Cap.LIST_ITEMS, Cap.READ_ITEM})
@@ -112,8 +74,7 @@ class InstagramSocialSource:
         return await self._guarded("health", self._healthy()) is True
 
     async def _guarded(self, what: str, call: Awaitable[_T]) -> _T | Failed:
-        """The never-raises backstop: a transport error or a contract violation
-        degrades to `unavailable`."""
+        """Map unexpected transport or response errors to unavailable."""
         try:
             return await call
         except Exception:
@@ -171,10 +132,8 @@ class InstagramSocialSource:
             if (frame := _frame(row)) is not None
         )
         if not frames:
-            # `found: true` with nothing usable (the bridge drops a frame with
-            # no URL, and this drops one off the CDN) is still a completed
-            # read: it advances the marker, so the same probe value never
-            # sends the story read again.
+            # A found story with no usable frames still advances the marker so the same probe
+            # value cannot trigger another read.
             log.warning("instagram bridge found a story with no usable frames")
         return StorySnapshot(found=True, frames=frames)
 
@@ -228,9 +187,7 @@ class InstagramSocialSource:
         )
 
     def _listed(self, row: Any, account: str) -> SocialItem | None:
-        """One timeline item → the item it is recorded as, or None when it is
-        not the documented shape. An item whose media is all off the CDN (or
-        that carries none) is still an item, recorded without media."""
+        """Retain valid timeline items even when no media URL is usable."""
         if not isinstance(row, dict):
             return None
         code, pk, kind = row.get("code"), row.get("pk"), row.get("kind")
@@ -253,9 +210,7 @@ class InstagramSocialSource:
         )
 
     async def _get(self, path: str) -> tuple[int, Any]:
-        """One GET on the bridge → `(status, parsed JSON or None)`. The body is
-        parsed whatever the status: the error envelope's `code` tells the
-        handler's answer from the mux's. A non-JSON body is `None`."""
+        """Parse errors too because only their codes distinguish handler and routing failures."""
         timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)
         async with (
             aiohttp.ClientSession(timeout=timeout) as session,
@@ -274,8 +229,7 @@ class InstagramSocialSource:
 
 
 def _bad_target() -> Failed:
-    """An id that is not the shape its URL path takes: a wiring gap, never
-    sent."""
+    """Reject malformed path ids locally because they indicate broken wiring."""
     log.warning("instagram social source given a target that is not an id")
     return Failed(FailureKind.UNAVAILABLE, "bad_target")
 
@@ -321,18 +275,14 @@ def _text(value: Any) -> str | None:
 
 
 def _place(row: dict[str, Any]) -> dict[str, Any]:
-    """A listed item's tagged place: `location` (None: no tag) when the
-    bridge says it read it (`location_known: true`), else unknown. A bridge
-    that does not say is unknown too, never "no tag"."""
+    """Treat None as no tag only when the bridge confirms it read location."""
     if row.get("location_known") is not True:
         return {"location": None, "location_known": False}
     return {"location": published_location(row.get("location")), "location_known": True}
 
 
 def _counts(raw: Any) -> ItemCounts:
-    """A listed item's `counts` → its counts, each one unknown unless the
-    bridge sent it as a non-negative integer (`likes_hidden` as a boolean).
-    Hidden likes are None whatever was sent (`ItemCounts`)."""
+    """Keep missing counts unknown and suppress hidden likes even if supplied."""
     if not isinstance(raw, dict):
         return ItemCounts()
     hidden = raw.get("likes_hidden")
@@ -344,11 +294,7 @@ def _counts(raw: Any) -> ItemCounts:
 
 
 def _frame(row: Any) -> StoryFrame | None:
-    """One story item → a frame, or None when it is not usable: no id, no time,
-    a kind that is neither image nor video, or a media URL off the CDN. A frame
-    without an expiry of its own takes the platform's 24 hours from its own
-    `taken_at`, never the reel's: the bridge fills that with the newest
-    frame's expiry, which would date an older frame too late."""
+    """Fall back to 24 h from the frame's own timestamp because reel expiry can be later."""
     if not isinstance(row, dict):
         return None
     item_id = _text(row.get("id"))
@@ -377,9 +323,7 @@ def _seconds(value: Any) -> float | None:
 
 
 def _media(raw: Any) -> tuple[MediaItem, ...]:
-    """A bridge `items` list (a post's, or one listed item's) → its image and
-    video rows whose URL is on a known CDN host, with a video's length when
-    the bridge sent one; every other row is dropped."""
+    """Accept only supported media types from known CDN hosts."""
     return tuple(
         MediaItem(kind=row["kind"], url=row["url"],
                   duration_seconds=_seconds(row.get("duration_seconds")))

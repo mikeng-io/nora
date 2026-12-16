@@ -30,7 +30,11 @@ A reading is a perception claim, inferred and cited to its item
 |---|---|---|
 | **title** | what the thing is, a few words, as a person would name it | transcripts, search |
 | **description** | what it shows, a sentence or two | transcripts, the read tool |
-| **content** | everything legible or audible in it, in full: the writing on a whiteboard, the words in a voice note | the read tool |
+| **content** | everything legible or audible in it, in full: the writing on a whiteboard, the words in a voice note | the read tool in full, the shared reading summary as a bounded fallback for an empty description |
+
+Graph rows, the graph search index and recorded social reads use the same
+summary of a held reading. It gives the title and description, marks shortened
+content, and appends the full coverage caveat last.
 
 Reading the bytes is the cost; asking the same call for all three is nearly
 free, so the stored reading is unbounded and the bound lives at render. The
@@ -62,7 +66,7 @@ remain without a title.
 A presentation shows an item as its handle and its reading, for example
 `[image a3f2c1: a plate of noodles - …]`. Every presentation that shows items
 does it through one shared join: the engagement prompt, the fire path, the
-debrief, the reflection loop's windows and the transcript read tool. A
+reflection loop's windows and the transcript read tool. A
 presentation that renders its own copy drifts, and a bare handle beside a
 joined one does not read as a formatting difference but as «nobody has looked»,
 a claim about the record.

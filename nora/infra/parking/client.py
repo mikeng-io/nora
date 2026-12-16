@@ -1,22 +1,5 @@
-"""`ParkingClient` — real-time HK car-park vacancy behind the `parking_status`
-tool, from the Transport Department's open-data feed (data.gov.hk, hk-td-tis_5).
-
-The feed is a small index plus one tiny JSON per car park:
-- `car_park_list.csv` (~105KB, hundreds of carparks): Parking ID, name EN/TC/SC,
-  basic-info URL, vacancy URL.
-- Per-parking vacancy JSON (~179 bytes): `{"car_park":[{"park_id":"...",
-  "vehicle_type":[{"type":"P","service_category":[{"category":"HOURLY",
-  "vacancy_type":"A","vacancy":30,"lastupdate":"..."}]}]}]}`.
-- Per-parking basic-info JSON (~500 bytes): displayAddress, latitude/longitude,
-  district, opening_status, height, remark (rate table).
-
-The MODEL never sees the 105KB index: the client caches it in-process and
-matches a venue name to ONE parking id, then fetches that one small JSON.
-Same posture as `TransitClient` — nothing here raises; a failure is
-`None` (the tool reports `unavailable`), never a fabricated number.
-
-URLs and timeout are constants here (published government endpoints) but
-constructor parameters so tests can point at stand-ins.
+"""Cache the Hong Kong car park index locally and resolve a single venue so model input stays
+bounded. Nothing here raises: a failure is None, never a fabricated number.
 """
 
 from __future__ import annotations
@@ -35,11 +18,7 @@ RESOURCE_URL = "https://resource.data.one.gov.hk/td/carpark/"
 
 TIMEOUT_SECONDS = 5.0
 
-# How many normalised characters a fallback match needs before it may bind:
-# a 1-char query like 's' would substring-match a dozen
-# parking names and attach the wrong vacancy. A real venue name is at least
-# ~4 ASCII chars («park», «central») or 2 CJK chars («大埔»), which this
-# scale expresses: each CJK char counts double.
+# Require a distinctive normalized substring because one character can match many venues.
 _MIN_MATCH_LEN = 4
 
 
@@ -64,17 +43,8 @@ class ParkingClient:
         self._index: dict[str, tuple[str, str, str, str, str]] | None = None
 
     async def vacancy(self, *, name: str, strict: bool = False) -> dict[str, Any] | None:
-        """Vacancy for one named venue, or None (unavailable / not found).
-
-        `strict=True` (find_parking's cross-ref) requires an EXACT index
-        match — a Google-named lot must never attach another car park's
-        vacancy through the substring fallback. `parking_status` (a user
-        naming a spot) keeps the fallback, where a distinctive substring is
-        the user experience.
-
-        The caller distinguishes `nothing_found` from
-        `unavailable`; this returns `None` for both, matching the
-        `ParkingProvider` port's "failure is a missing reading" shape.
+        """Return None when unresolved. Require exact matches for provider-named lots because
+        substring fallback can attach another lot's vacancy.
         """
         cleaned = str(name or "").strip()
         if not cleaned:
@@ -135,12 +105,8 @@ class ParkingClient:
             "lastupdate": _lastupdate_of(body),
         }
         if opening_status:
-            # `opening_status`, NOT `status`: the R-27 axis owns the `status`
-            # key, and `parking_status` spreads this dict under its own
-            # `{"status": "ok", **data}` — a feed value written into `status`
-            # would overwrite the contract's `ok` and fail the output-contract
-            # validator. The opening status
-            # rides its own key; the model reads it as a bonus field.
+            # Use opening_status because status carries the tool outcome and overwriting it
+            # invalidates the response.
             out["opening_status"] = opening_status
         if address:
             out["address"] = address
@@ -193,13 +159,8 @@ class ParkingClient:
         # Stanley Plaza). CJK chars count double, so «大埔» passes while 's' does not.
         if _weighted_len(key) < _MIN_MATCH_LEN:
             return None
-        # Distinctive-substring fallback: a venue name usually CONTAINS the
-        # car park's name («太古廣場» → «Pacific Place»/「太古廣場」) or vice
-        # versa. Two guardrails: a MINIMUM matched length
-        # so a 1-char query ('s') cannot bind Stanley Plaza, and a
-        # DETERMINISTIC win — the SHORTEST containing name wins equal-length
-        # scores, since dict order would pick an arbitrary sibling ('Central'
-        # → Park Central over Central Government Offices).
+        # Require a distinctive match. On equal scores choose the shortest containing name
+        # because dictionary order would pick an arbitrary sibling.
         best: tuple[int, int, tuple[str, str, str, str, str]] | None = None
         for k, rec in index.items():
             if not k or len(k) < _MIN_MATCH_LEN:
@@ -222,8 +183,7 @@ def _normalise(text: str) -> str:
 
 
 def _weighted_len(text: str) -> int:
-    """CJK chars count double — «大埔» weighs 4 (a real place) while 's'
-    weighs 1 (noise)."""
+    """Weight CJK characters twice so short place names can still qualify."""
     return sum(2 if "\u4e00" <= ch <= "\u9fff" else 1 for ch in text)
 
 
@@ -258,8 +218,7 @@ def _lastupdate_of(body: Any) -> str | None:
     return None
 
 def _basic_text(basic: Any, key: str) -> str | None:
-    """A string field from the basic-info JSON, or None when missing/not a
-    string — the bonus fields must never be invented from a wrong shape."""
+    """Return None for missing or malformed optional text rather than inventing details."""
     if not isinstance(basic, dict):
         return None
     value = basic.get(key)

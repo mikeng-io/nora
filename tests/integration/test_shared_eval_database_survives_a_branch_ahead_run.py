@@ -38,12 +38,9 @@ from nora.infra.sql.migrations_runner import (
 from nora.subject import sandbox
 from tests.conftest import _async_url
 
-#: The very first migration (`nora/infra/sql/migrations/versions/
-#: 0001_pg_baseline.py`) — a real, stable revision id nowhere near this
-#: checkout's actual head, which is what makes bringing a throwaway
-#: database here (rather than to `head`) a faithful stand-in for "a shared
-#: template another, older session already established".
-_OLD_REVISION = "0001_pg_baseline"
+#: The baseline: a real revision far below head, so a throwaway database
+#: brought here stands in for a shared template an older session established.
+_OLD_REVISION = "0163_managed_history"
 
 
 def _create_database(pg_admin: Any, name: str) -> None:
@@ -114,7 +111,7 @@ async def test_a_branch_ahead_run_never_migrates_the_shared_template(
     local_head = head_revision()
     assert before != local_head, (
         "the scenario needs a real gap between the shared template and this "
-        "checkout's head — if this fires, 0001_pg_baseline IS head and the "
+        "checkout's head — if this fires, the baseline IS head and the "
         "test is not exercising divergence at all"
     )
 

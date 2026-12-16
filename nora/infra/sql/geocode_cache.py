@@ -1,10 +1,5 @@
-"""`GeocodeCacheStore` over SQLAlchemy Core — the durable half of
-`CachingBilingualGeocoder`'s cache (`nora.domain.ports.GeocodeCacheStore`'s
-own docstring has the ownership/boundary rationale).
-
-**Never raises.** A cache read/write failure costs a re-geocode next time,
-never the caller's answer — same discipline `SqlMediaDescriptionStore` follows
-for the same reason.
+"""Persist geocodes as a best-effort cache because a storage failure should cost only another
+lookup.
 """
 
 from __future__ import annotations
@@ -15,7 +10,7 @@ from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.ports import PlaceArea
 from nora.domain.presence import haversine_distance_m
@@ -23,18 +18,17 @@ from nora.infra.sql.schema import GEOCODE_CACHE
 
 log = logging.getLogger("nora.infra.sql.geocode_cache")
 
-# Degrees-per-metre at HK's latitude (~22.3°N), for the bounding-box prefilter
-# `nearest_within` uses before the precise haversine pass — cheap because a
-# derived place's `radius_m` (cluster_eps_m, default 100 m) makes the box
-# tiny, and this table is expected to stay small (lazy, on-demand fills only).
+# Use a latitude-adjusted box before exact distance checks because small clusters need few
+# candidates.
 _M_PER_DEG_LAT = 111_320.0
 
 
 class SqlGeocodeCacheStore:
     """Satisfies `nora.domain.ports.GeocodeCacheStore`."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, *, connection: AsyncConnection | None = None) -> None:
         self._engine = engine
+        self._connection = connection
 
     async def get(self, *, lat_rounded: float, lng_rounded: float) -> str | None:
         stmt = sa.select(GEOCODE_CACHE.c.address).where(
@@ -89,10 +83,9 @@ class SqlGeocodeCacheStore:
         return [(float(r.lat_rounded), float(r.lng_rounded)) for r in rows]
 
     async def set_area(self, *, lat_rounded: float, lng_rounded: float, area: PlaceArea) -> bool:
-        """Write `area` onto a row that names none; the address and its
-        `resolved_at` are left as they are. False when the row is gone or
-        already names an area (a concurrent `put`), so a re-run writes
-        nothing twice. Raises on a write failure."""
+        """Fill only missing areas. Return False for disappeared or concurrently filled rows so
+        retries cannot overwrite updates. Propagate write failures.
+        """
         async with self._engine.begin() as conn:
             result = await conn.execute(
                 sa.update(GEOCODE_CACHE).where(
@@ -106,10 +99,9 @@ class SqlGeocodeCacheStore:
     async def nearest_within(
         self, *, lat: float, lng: float, radius_m: float
     ) -> str | None:
-        """The nearest cached address within `radius_m` of `(lat, lng)`, or
-        None — `nora.analytics`' READ-ONLY label lookup (a derived place's
-        centroid rarely lands on the exact rounded key a `where_is` question
-        resolved, so this is a radius search, not `get`'s exact-key lookup)."""
+        """Find the nearest address within the radius because a cluster centroid rarely matches
+        an exact rounded cache key.
+        """
         rows = await self._near(lat=lat, lng=lng, radius_m=radius_m)
         return None if not rows else str(rows[0].address)
 
@@ -137,10 +129,16 @@ class SqlGeocodeCacheStore:
             GEOCODE_CACHE.c.lng_rounded.between(lng - dlng, lng + dlng),
         )
         try:
-            async with self._engine.connect() as conn:
-                rows = (await conn.execute(stmt)).all()
-        except Exception:
-            log.exception("geocode_cache radius read failed; treating as a miss")
+            if self._connection is not None:
+                rows = (await self._connection.execute(stmt)).all()
+            else:
+                async with self._engine.connect() as conn:
+                    rows = (await conn.execute(stmt)).all()
+        except Exception as exc:
+            if self._connection is None:
+                log.exception("geocode_cache radius read failed; treating as a miss")
+            else:
+                log.warning("held geocode_cache radius read failed (%s)", type(exc).__name__)
             return []
         near = [
             (haversine_distance_m(lat, lng, r.lat_rounded, r.lng_rounded), i, r)

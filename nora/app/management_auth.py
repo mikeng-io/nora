@@ -1,6 +1,5 @@
 """Compose authentication issuers without sharing service-provisioning credentials."""
 
-from collections.abc import Callable
 from typing import Any
 
 from aiohttp import web
@@ -13,8 +12,7 @@ from nora.web.management_sessions import register_session_routes
 
 
 def mount_authentication(
-    app: web.Application, *, cfg: Config, services: Any,
-    signal_live: Callable[[], bool] | None = None,
+    app: web.Application, *, cfg: Config, services: Any, link_delivery: Any = None,
 ) -> AuthenticationVerifier | None:
     if not cfg.identity.authentication:
         return None
@@ -44,15 +42,10 @@ def mount_authentication(
 
     from nora.web.holder_links import register_holder_routes
 
-    signal = cfg.platforms.signal
-    delivery = None
-    if signal.enabled and getattr(signal, "mode", "direct") == "direct":
-        from nora.platform.signal.consent import SignalLinkDelivery
-        delivery = SignalLinkDelivery(signal.base_url, live=signal_live)
     register_holder_routes(
         app,
         holder=importlib.import_module("nora.people").wire.holder_links(
-            services, signal_delivery=delivery),
+            services, signal_delivery=link_delivery),
         verifier=verifier)
     # The holder's own global display-name update — the same verified
     # session, the same retained-binding revalidation.

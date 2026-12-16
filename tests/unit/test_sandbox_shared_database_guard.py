@@ -26,6 +26,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from nora.infra.sql.migrations_runner import revision_is_known
 from nora.subject import sandbox
@@ -88,6 +89,9 @@ class _FakeEngine:
     `close_private_blank_templates` makes — mirroring the real functions,
     which open and dispose a fresh admin engine per statement group rather
     than holding one open."""
+
+    # The real admin engine's dialect: the functions quote names with it.
+    dialect = postgresql.dialect()
 
     def __init__(self, calls: list[tuple[str, dict]], existing: set[str]) -> None:
         self.calls = calls
@@ -389,7 +393,7 @@ def test_refuse_if_source_diverges_from_head_refuses_when_source_has_no_revision
 def test_revision_is_known_is_true_for_a_real_ancestor_revision():
     # The very first migration — always an ancestor of head, whatever head
     # currently is.
-    assert revision_is_known("0001_pg_baseline") is True
+    assert revision_is_known("0163_managed_history") is True
 
 
 def test_revision_is_known_is_false_for_an_unknown_revision():
@@ -443,6 +447,8 @@ class _SweepConn:
 
 
 class _SweepEngine:
+    dialect = postgresql.dialect()
+
     def __init__(self, candidates: list[str], active: set[str]) -> None:
         self.candidates = candidates
         self.active = active

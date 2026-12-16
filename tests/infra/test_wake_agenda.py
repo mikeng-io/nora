@@ -1,0 +1,226 @@
+"""Verify wake agenda resolution of superseded dependency stimuli and full-batch bounds."""
+
+from dataclasses import replace
+from datetime import timedelta
+
+import pytest
+
+from nora.domain.graph_stimuli import GraphStimulus
+from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.memory import WakeClaim, WakeClosed, WakeInput
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
+from nora.memory.app.act_scope import pass_shown
+from nora.memory.domain.admission_proposals import Retire, Revise, Scope
+from nora.memory.domain.pass_declarations import declaration
+from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
+from tests.infra.test_cognitive_graph_admission import CLAIM_PROPOSAL
+from tests.infra.test_graph_debrief import CONTEXT
+from tests.infra.test_item_registration import _registration
+from tests.infra.test_pass_anchors import SCOPE, pointers, reader
+from tests.infra.test_pass_assembly import _assembler
+from tests.infra.test_retrieval_scope import AT, PERSON, READ, ROOM, UNIT, write_edge
+from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_room_busy import service, slots
+from tests.infra.test_situation_staleness import intention
+from tests.infra.test_wake_claims import GROUP
+from tests.infra.test_wake_runner import WakeModel, _stored_message, observation, runner
+
+_WAKE_PASS = replace(CONTEXT, unit=UNIT, occasion="wake", writer="reflection")
+
+
+def _claim_proposal(graph_id: str, content: str):
+    return replace(
+        CLAIM_PROPOSAL,
+        id=graph_id,
+        content=content,
+        scope=Scope(UNIT, exposure=None),
+        citations=("observed-source",),
+    )
+
+
+def _block(prompt: str, name: str) -> str:
+    return prompt.split(f"<{name}", 1)[1].split(f"</{name}>", 1)[0]
+
+
+@pytest.mark.parametrize("case", ["revise", "retire", "double_revise", "dispute_revised"])
+async def test_wake_resolves_superseded_dependency_stimulus_to_its_head(scenario, case):
+    await pointers(scenario)
+    await _stored_message(scenario, "observed-source", "I prefer copper lanterns.", at=AT)
+    admission = service(scenario, slots(scenario))
+    base_id = "claim:dependency-base"
+    admitted = await admission.admit(
+        (_claim_proposal(base_id, "Original lantern preference."),),
+        _WAKE_PASS,
+        ("observed-source",),
+    )
+    assert admitted.outcomes[0].id == base_id
+    await intention(scenario, "dependent-intention", content="Check copper lantern availability.")
+    await write_edge(scenario, "dependent-intention", base_id, "rests_on")
+
+    stimuli_store = SqlGraphStimuli(scenario.engine)
+    if case == "dispute_revised":
+        intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+        await intake.dispute(
+            unit=UNIT, author=PERSON, claim_id=base_id, at=AT + timedelta(seconds=1),
+        )
+        head_id = "claim:dependency-dispute-head"
+        revised = await admission.admit(
+            (Revise(base=base_id, replacement=_claim_proposal(head_id, "Revised after dispute.")),),
+            _WAKE_PASS,
+            ("observed-source", base_id),
+        )
+        assert revised.revisions[0].id == head_id
+        claimed_stimuli = tuple(
+            s for s in await stimuli_store.read(UNIT)
+            if s.source == "dispute" and s.kind == "dependency"
+        )
+    elif case == "retire":
+        head_id = "claim:dependency-retired"
+        retired = await admission.admit(
+            (Retire(
+                id=head_id, base=base_id, basis="inferred",
+                scope=Scope(UNIT, exposure=None), reasoning="deduced", confidence="high",
+            ),),
+            _WAKE_PASS,
+            ("observed-source", base_id),
+        )
+        assert retired.retirements[0].id == head_id
+        claimed_stimuli = tuple(
+            s for s in await stimuli_store.read(UNIT) if s.source == "admission"
+        )
+    else:
+        first_rev = "claim:dependency-rev-1"
+        revised = await admission.admit(
+            (Revise(base=base_id, replacement=_claim_proposal(first_rev, "First revision.")),),
+            _WAKE_PASS,
+            ("observed-source", base_id),
+        )
+        assert revised.revisions[0].id == first_rev
+        head_id = first_rev
+        if case == "double_revise":
+            head_id = "claim:dependency-rev-2"
+            second = await admission.admit(
+                (Revise(base=first_rev, replacement=_claim_proposal(head_id, "Second revision.")),),
+                _WAKE_PASS,
+                ("observed-source", first_rev),
+            )
+            assert second.revisions[0].id == head_id
+        claimed_stimuli = tuple(
+            s for s in await stimuli_store.read(UNIT)
+            if s.source == "admission" and s.graph_id == base_id
+        )
+
+    assert len(claimed_stimuli) == 1
+    assert claimed_stimuli[0].graph_id == base_id
+
+    seen_shown: set[str] = set()
+    model = WakeModel([], observe=lambda: seen_shown.update(pass_shown() or ()))
+    wake = WakeClaim(GROUP, claimed_stimuli, await scenario.now(), f"wake-dep-{case}")
+    outcome = await runner(scenario, model).run(wake)
+    assert isinstance(outcome, WakeClosed)
+
+    agenda = _block(model.prompt(), "agenda")
+    expected_text = {
+        "revise": "First revision.",
+        "retire": "state=retired",
+        "double_revise": "Second revision.",
+        "dispute_revised": "Revised after dispute.",
+    }[case]
+    assert expected_text in agenda
+    assert "Check copper lantern availability." in agenda
+    assert head_id in seen_shown
+    assert base_id not in seen_shown
+
+    assembled = await _assembler(scenario).assemble(
+        "wake", WakeInput(claimed_stimuli), (), SCOPE, await scenario.now(),
+    )
+    assert assembled.agenda_stimuli == (base_id,)
+
+    if case == "retire":
+        # Non-wake resolve_rows must keep its general inactive-anchor rule unchanged.
+        from nora.access import IdentityAccess
+        from nora.agent.lineage import LineagePolicy
+        from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+
+        access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+        lineage = LineagePolicy.from_policy(scenario.policy, access=access)
+        engine = SqlGraphQueryEngine(scenario.engine, access, lineage)
+        budget = GraphReadBudget(16, 16, 8, 32, 16, 12)
+        async with engine.open_audience(
+            READ, frozenset(), GraphReadTime(await scenario.now()), budget,
+        ) as read:
+            resolved = await read.resolve_rows((base_id,))
+        assert resolved.status == "ok"
+        assert resolved.values == ()
+
+
+async def test_full_80_stimulus_wake_keeps_all_stimuli_and_standing_intentions(scenario):
+    await pointers(scenario)
+    base_time = await scenario.now() - timedelta(minutes=10)
+    await _stored_message(scenario, "observed-source", "Initial observation.", at=base_time)
+    admission = service(scenario, slots(scenario))
+    base_id = "claim:batch-base"
+    rev_id = "claim:batch-rev"
+    await admission.admit(
+        (_claim_proposal(base_id, "Base claim for batch."),), _WAKE_PASS, ("observed-source",),
+    )
+    await intention(scenario, "dependent-intention", content="Dependent commitment in batch.")
+    await write_edge(scenario, "dependent-intention", base_id, "rests_on")
+    await intention(scenario, "standing-intention", content="Unrelated standing commitment.")
+    await admission.admit(
+        (Revise(base=base_id, replacement=_claim_proposal(rev_id, "Revised claim in batch.")),),
+        _WAKE_PASS,
+        ("observed-source", base_id),
+    )
+    [dep_stimulus] = [
+        s for s in await SqlGraphStimuli(scenario.engine).read(UNIT)
+        if s.source == "admission" and s.graph_id == base_id
+    ]
+    item_stimuli = []
+    for index in range(1, 80):
+        graph_id = f"msg-{index:02d}"
+        at = base_time + timedelta(seconds=index)
+        await _stored_message(scenario, graph_id, f"Batch message {index}.", at=at)
+        item_stimuli.append(replace(observation(graph_id), eligible_at=at))
+    now = await scenario.now()
+    claimed_stimuli = (dep_stimulus, *item_stimuli)
+    assert len(claimed_stimuli) == 80
+
+    model = WakeModel([])
+    wake = WakeClaim(GROUP, claimed_stimuli, now, "wake-full-batch-80")
+    outcome = await runner(scenario, model).run(wake)
+    assert isinstance(outcome, WakeClosed)
+
+    standing = _block(model.prompt(), "standing")
+    assert "Dependent commitment in batch." in standing
+    assert "Unrelated standing commitment." in standing
+
+    assembled = await _assembler(scenario).assemble(
+        "wake", WakeInput(claimed_stimuli), (), SCOPE, now,
+    )
+    assert assembled.agenda_stimuli == tuple(s.graph_id for s in claimed_stimuli)
+
+
+async def test_wake_opens_claimed_stimuli_when_secondary_refs_exceed_anchor_cap(scenario):
+    await pointers(scenario)
+    now = await scenario.now()
+    claimed_stimuli = []
+    for index in range(10):
+        graph_id = f"claimed-msg-{index:02d}"
+        at = now - timedelta(minutes=5) + timedelta(seconds=index)
+        await _stored_message(scenario, graph_id, f"Claimed message {index}.", at=at)
+        dependents = tuple(f"extra-dep-{index}-{n}" for n in range(26))
+        claimed_stimuli.append(GraphStimulus(
+            UNIT, "new_item", graph_id, at, "messages", f"signal:{ROOM}", PERSON,
+            dependents=dependents,
+        ))
+    data = WakeInput(tuple(claimed_stimuli))
+
+    seeds = await reader(scenario).build(declaration("wake"), data, SCOPE, now)
+    assert seeds.cause is None
+    assert seeds.partial is not None
+    assert tuple(s.graph_id for s in claimed_stimuli) == seeds.anchors.graph_ids[:10]
+
+    assembled = await _assembler(scenario).assemble("wake", data, (), SCOPE, now)
+    assert assembled.status == "partial"
+    assert assembled.agenda_stimuli == tuple(s.graph_id for s in claimed_stimuli)

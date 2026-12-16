@@ -1,12 +1,4 @@
-"""The media and map grounding pipeline a published document runs through.
-
-`resolve_media` rewrites every Image's room-scoped media code to its full
-sha256 — a stored document holds content addresses, never the short code a
-model typed. `ground_maps` fills every Map place's coordinates from its NAME,
-through the same outbound and return-path screens `place_info` runs. Both
-answer `(document, findings, down)`: `down` marks a store or locator failure,
-which the caller answers `unavailable`, never a pass.
-"""
+"""Ground media references and map locations for publication."""
 
 from __future__ import annotations
 
@@ -76,20 +68,18 @@ async def sightings(
     conversation_id: str,
     code: str,
 ) -> set[str] | None:
-    """The distinct full sha256 of every picture in this room whose sha256
-    starts with `code`, or `None` when the room could not be read, or when the
-    scan was cut short and found nothing (`could not check that far` is never
-    `no such picture`)."""
+    """Return distinct matching hashes in this room. None signals a failed read or a truncated scan
+    without matches."""
     found: set[str] = set()
     truncated = False
     try:
         ids = room_ids(platform, conversation_id) | {conversation_id}
         now = now_ms()
         for cid in sorted(ids):
-            # The one resolver the sandbox session shares (DEC-251): the recent window
-            # plus the room's last 90 days of message rows, keyed by the message row.
+            # Share the sandbox resolver's recent window and 90-day room history keyed by message
+            # row.
             seen = await room_sightings(
-                records, conversation_id=cid, now_ms=now, window=window
+                records, conversation_id=cid, now_ms=now, window=window, media=media,
             )
             truncated = truncated or seen.truncated
             for sha, sighting in code_matches(seen.sightings, code).items():
@@ -125,9 +115,15 @@ async def resolve_media(
     platform: str,
     conversation_id: str,
     document: dict[str, Any],
+    room_unit: Callable[[str, str], str | None] | None = None,
 ) -> tuple[dict[str, Any], tuple[str, ...], list[Finding], bool]:
     """Rewrite every Image's code to its full sha256. Returns the rewritten
     document, the shas it names, the findings, and whether a store was down."""
+    scope_media = getattr(media, "for_audience", None)
+    if scope_media is not None and room_unit is not None:
+        unit = room_unit(platform, conversation_id)
+        if unit is not None:
+            media = scope_media(unit)
     rewritten = copy.deepcopy(document)
     findings: list[Finding] = []
     named: list[str] = []
@@ -154,7 +150,7 @@ async def resolve_media(
                 cache[code] = None
                 shown = ", ".join(sorted(s[:8] for s in seen)[:_HANDLES_SHOWN])
                 if not seen:
-                    message = f"no picture with code {code} in this room's recent messages"
+                    message = "no matching picture in this room's recent messages"
                     findings.append(Finding(path, "media_unknown", message))
                 else:
                     message = (
@@ -182,14 +178,8 @@ async def ground_maps(
     person_names: frozenset[str] | None,
     live_addresses: frozenset[str] | None = None,
 ) -> tuple[dict[str, Any], list[Finding], bool]:
-    """Fill every Map place's coordinate from its NAME.
-
-    The model writes names and never a coordinate (DEC-24), so whatever `lat`, `lng` or
-    `route` a spec carries is DISCARDED and the pair is looked up here, through the same
-    outbound and return-path screens `place_info` runs: a person's name, an identifier or a
-    coordinate in the name is refused before any call. A place that does not resolve to
-    exactly one is a finding that names it, never a guess. Returns the document, the
-    findings, and whether the locator was down."""
+    """Resolve coordinates by name independently of model-supplied geometry. A place that does not
+    resolve to exactly one is a finding, never a guess; the last value marks the locator down."""
     rewritten = copy.deepcopy(document)
     maps = document_maps(rewritten)
     if not maps:
@@ -205,8 +195,8 @@ async def ground_maps(
     async def look(name: str) -> None:
         folded = key(name)
         if any(a in folded or folded in a for a in live):
-            # R-57: an address `reverse_geocode` gave out THIS turn is a live position, the
-            # one `route` already refuses; naming it on a Map would pin it in a document.
+            # Reject addresses revealed by place_read this turn because mapping would publish a live
+            # position.
             resolved[key(name)] = {"status": "refused", "reason": "live_position"}
             return
         async with gate:
@@ -249,7 +239,7 @@ async def ground_maps(
                     c
                     for c in (str(c) for c in got.get("could_be", [])[:3])
                     if scan_identifiers(c, content_checks=content_checks)
-                    is None  # as `place_info` screens its candidates
+                    is None  # as `place_read` screens its candidates
                 )
                 findings.append(Finding(
                     path, "place_ambiguous",

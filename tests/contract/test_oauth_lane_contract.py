@@ -106,7 +106,7 @@ def _lane(kind: str, tmp_path: Path, base: str, clock: Clock, bootstrap: str = "
 
 
 def _call(lane: RotatingOAuthLane) -> Callable[[], Awaitable[object]]:
-    """What `generate_image` does first: ask its lane for an access token."""
+    """What `image_create` does first: ask its lane for an access token."""
     return lane.access_token  # type: ignore[attr-defined]
 
 
@@ -181,7 +181,7 @@ async def test_a_restarted_keeper_plans_from_the_state_file(kind, tmp_path, issu
 
 @pytest.mark.parametrize("kind", LANES)
 async def test_the_keeper_and_live_calls_spend_the_token_once(kind, tmp_path, issuer):
-    """The keeper's refresh and two `generate_image` calls at the same moment,
+    """The keeper's refresh and two `image_create` calls at the same moment,
     on the lane object they share: ONE refresh reaches the issuer. A second
     spend of the rotated token would be a 400 here."""
     base, srv = issuer

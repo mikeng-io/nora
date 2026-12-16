@@ -1,12 +1,5 @@
-"""One probe run: measure Chrome and the bridge, decide, act, record.
-
-All IO is injected (`Probe.__init__`), so the tests drive it with fakes: no
-Chrome DB, no docker, no opencli, no network, no sleeping.
-
-The record is the point. Every run appends ONE JSON line to the state file
-saying what was measured (hash prefixes, times, never a value), what was
-decided, what was done, and which side holds the newer sessionid. Session
-lifetime becomes a number you read off that file instead of an anecdote.
+"""Observe Chrome and bridge state before deciding on recovery. Record the action and outcome
+even when a measurement fails, as hash prefixes and times, never a cookie value.
 """
 
 from __future__ import annotations
@@ -146,14 +139,7 @@ class Probe:
     # ---- measurements -----------------------------------------------------
     def _bridge_health(self) -> tuple[BridgeSession, bool | None]:
         """(raw session, `connected` when /health carries a boolean)."""
-        # The bridge protects /health with the bearer token its own environment
-        # already holds (compose sets NORA_BRIDGE_TOKEN). The token reaches curl
-        # on STDIN (`-H @-`), never in argv: a process listing inside the bridge
-        # container is readable by anything running there, and an expanded
-        # Authorization header in curl's argv would hand it over. The `printf`
-        # format is a constant, so the value is not an argument either. A
-        # missing token is a 401, which is `unreachable` — the correct
-        # fail-closed reading of a misconfigured bridge.
+        # Keep authorization out of command arguments because process listings can expose them.
         res = self._run(
             ["docker", "exec", self._cfg.container, "sh", "-c",
              'printf "Authorization: Bearer %s\\n" "$NORA_BRIDGE_TOKEN" | '
@@ -174,8 +160,7 @@ class Probe:
         return session, connected if isinstance(connected, bool) else None
 
     def _bridge_jar(self) -> dict[str, str]:
-        """The bridge's cookies.json, or {} when missing/corrupt (which reads
-        as «differs» — the sync then rewrites it whole)."""
+        """Missing or corrupt jars return an empty mapping so sync replaces them."""
         try:
             data = json.loads(self._cfg.cookies_json.read_text())
         except (OSError, ValueError):
@@ -217,13 +202,7 @@ class Probe:
 
     # ---- actions ----------------------------------------------------------
     def _sync(self, jar: dict[str, str]) -> str:
-        """Stop the bridge, back up, merge Chrome's Instagram cookies over the
-        bridge's, write atomically at 0600, start the bridge. Returns «ok» or an
-        error tag.
-
-        The order is load-bearing: the bridge's SIGTERM handler flushes its
-        in-memory (old, rejected) jar back over cookies.json, so the write must
-        land AFTER the process is gone and BEFORE it starts again."""
+        """Write after shutdown and before restart because shutdown flushes stale cookies."""
         target = self._cfg.cookies_json
         # The marker goes down BEFORE the stop: a crash, a timeout or a failed
         # start from here on leaves it behind, and the next run restarts what
@@ -283,9 +262,7 @@ class Probe:
         self._cfg.marker.unlink(missing_ok=True)
 
     def _recover(self, record: dict[str, Any]) -> ErrorAction | None:
-        """A marker means a previous run stopped the bridge and never confirmed
-        the start. Start it (idempotent); clear the marker only on rc 0.
-        Nothing here touches a bridge a human stopped: no marker, no start."""
+        """Start only marked stops and clear the marker only after confirmed success."""
         if not self._cfg.marker.exists():
             return None
         res = self._run(["docker", "start", self._cfg.container], 60.0, None)
@@ -328,10 +305,9 @@ class Probe:
 
     # ---- one run ----------------------------------------------------------
     def run_once(self) -> tuple[str, dict[str, Any]]:
-        """One run, exclusive: a second run (a hand-started one beside the
-        timer) would see the first's stop marker, «recover» a bridge that is
-        about to be stopped, clear the marker, and strand it. So a run that
-        cannot take the lock does nothing and reports ERROR."""
+        """Serialize runs because a concurrent recovery can clear another run's stop marker and
+        leave the bridge stranded.
+        """
         lock_path = self._cfg.state_file.parent / "probe.lock"
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         with open(lock_path, "a") as lock:

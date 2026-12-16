@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.ports import HealthTransition
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.testing.stimuli import InMemorySourceHealthLog
@@ -71,10 +72,28 @@ async def test_transitions_read_back_one_source_from_a_time_oldest_first(log_and
     await log.record(source="social.instagram", scope="story", event="transition",
                      outcome="stale_query", at_ms=NOW + 3, detail="stale_query")
     got = await log.transitions(source="social.instagram", since_ms=NOW + 1)
-    assert [(r.scope, r.outcome, r.at_ms, r.detail) for r in got] == [
-        ("story", "stale_query", NOW + 3, "stale_query"),
-    ]
+    assert got == (HealthTransition("story", "stale_query", NOW + 3),)
     assert len(await log.transitions(source="social.instagram", since_ms=NOW)) == 2
+
+
+async def test_transitions_project_only_login_state(log_and_rows):
+    log, _ = log_and_rows
+    for offset, (outcome, detail) in enumerate((
+        ("halted", "session"), ("up", "clean_probe"),
+        ("backed_off", "Private provider detail 1234s"),
+        ("backed_off", "Private provider detail invalid"), ("backed_off", ""),
+        ("backed_off", "123s\n"),
+    )):
+        assert await log.record(source="social.instagram", scope="", event="transition",
+                                outcome=outcome, at_ms=NOW + offset, detail=detail)
+    assert await log.transitions(source="social.instagram", since_ms=NOW) == (
+        HealthTransition("", "halted", NOW, marker="session"),
+        HealthTransition("", "up", NOW + 1, marker="clean_probe"),
+        HealthTransition("", "backed_off", NOW + 2, backoff_seconds=1234),
+        HealthTransition("", "backed_off", NOW + 3),
+        HealthTransition("", "backed_off", NOW + 4),
+        HealthTransition("", "backed_off", NOW + 5),
+    )
 
 
 async def test_a_failed_write_answers_false_and_never_raises(clean_pg_url):

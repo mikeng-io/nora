@@ -1,30 +1,6 @@
-"""`PresenceReader` — where she is, read from the systems that know it.
-
-ONE implementation, two callers: the tag path's assembler
-(`TranscriptInjection`) and the fire path (`FirePath.build_context`, which
-serves participation, reminders and the proactive act turn). None of them
-builds its own idea of which rooms exist.
-A further reader reads it through `rooms()`: the room tools `room_list` and
-`room_read`, which need the same rooms plus a member count and each room's
-store key.
-
-Two sources, both already in the process:
-
-- **The room table**, `policy.toml` as loaded at startup. It changes only on a
-  restart, so within a process it is stable.
-- **Adapter health**, `PlatformAdapter.health()`. It changes at any moment, so
-  it is read on EVERY call and this class keeps nothing between calls. A
-  cached "up" is how she promises a send that then fails.
-
-And her own handles: declared in `[agent.handles]` (composition passes the
-mapping; this layer never reads config), overlaid with a LIVE read wherever an
-adapter can report one — today Instagram, from the bridge's `/health`. A handle
-neither source has is omitted, never guessed.
-
-**Never raises.** A failure anywhere is less text, not a lost turn: a health
-read that raises is `unknown` (R-27's «I could not check», never «up»), and a
-live handle read that fails falls back to the declared value or to nothing.
-"""
+"""Share room presence across tagged and scheduled turns. Policy stays fixed until restart, but
+health can change at any time, so read it on every call. Treat unreadable health as unknown and omit
+failed context rather than losing the turn."""
 
 from __future__ import annotations
 
@@ -33,7 +9,8 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping, Set
 from typing import Protocol
 
-from nora.domain.ports import AdapterHealth, RosterSource
+from nora.domain.lineage import room_key
+from nora.domain.ports import AdapterHealth, Roster, RosterSource
 from nora.domain.self_presence import (
     KnownRoom,
     Presence,
@@ -95,11 +72,9 @@ class PresenceReader:
 
     def _resolve(
         self, platform: str, conversation_id: str, direct: bool,
+        allowed_rooms: frozenset[str] | None,
     ) -> tuple[Conversation | None, tuple[Conversation, ...] | None, bool]:
-        """This room in policy, its unit's OTHER rooms, and whether any room
-        lies outside the unit. The one resolution `read()` and `rooms()`
-        share, so `<presence>` and `room_list` cannot disagree about which
-        rooms exist."""
+        """Resolve the same unit boundary for presence and room enumeration."""
         convo = None if direct else self._policy.conversation(platform, conversation_id)
         unit_convos: tuple[Conversation, ...] | None = None
         other_groups = bool(self._policy.rooms()) if direct else False
@@ -107,6 +82,7 @@ class PresenceReader:
             unit_convos = tuple(
                 c for c in self._policy.rooms()
                 if c.unit == convo.unit and c != convo
+                and (allowed_rooms is None or room_key(c.platform, c.primary_id) in allowed_rooms)
             )
             # D1 = B: THAT other groups exist, never which. Nothing about them
             # leaves this line — not a label, not a count.
@@ -115,44 +91,47 @@ class PresenceReader:
 
     async def read(
         self, *, platform: str, conversation_id: str, direct: bool = False,
+        allowed_rooms: frozenset[str] | None = None,
     ) -> Presence:
         """Where she is, standing in `(platform, conversation_id)`, now."""
         convo, unit_convos, other_groups = self._resolve(
-            platform, conversation_id, direct,
+            platform, conversation_id, direct, allowed_rooms,
         )
 
         networks = {platform, *(c.platform for c in unit_convos or ())}
         states, handles = await asyncio.gather(
             self._states(networks), self._handles(),
         )
-        return Presence(
-            platform=platform,
-            # The operator's label, or nothing — never `primary_id`, which is
-            # an identifier (R-18).
-            label=convo.label if convo is not None else "",
-            direct=direct,
-            here_state=states[platform],
-            unit_rooms=None if unit_convos is None else tuple(
-                PresenceRoom(platform=c.platform, label=c.label, state=states[c.platform])
-                for c in unit_convos
-            ),
-            other_groups=other_groups,
-            handles=handles,
+        return _presence(platform, direct, convo, unit_convos, other_groups, states, handles)
+
+    async def unit(
+        self, *, platform: str, conversation_id: str, allowed_rooms: frozenset[str],
+        known: Mapping[str, Roster],
+    ) -> tuple[Presence, UnitRooms]:
+        """`read` and `rooms` from one health read per platform; a room in `known`
+        (by room key) is counted from that roster, not read again."""
+        convo, unit_convos, other_groups = self._resolve(
+            platform, conversation_id, False, allowed_rooms,
         )
+        convos = () if convo is None or unit_convos is None else (convo, *unit_convos)
+        networks = {platform, *(c.platform for c in convos)}
+        states, handles, counts = await asyncio.gather(
+            self._states(networks), self._handles(),
+            asyncio.gather(*(self._members(c, known) for c in convos)),
+        )
+        presence = _presence(platform, False, convo, unit_convos, other_groups, states, handles)
+        if not convos:
+            return presence, UnitRooms(rooms=None, direct=False, other_groups=other_groups)
+        return presence, _unit_rooms(convos, states, counts, False, other_groups)
 
     async def rooms(
         self, *, platform: str, conversation_id: str, direct: bool = False,
+        allowed_rooms: frozenset[str] | None = None,
     ) -> UnitRooms:
-        """Every room of this turn's unit, this one included, for the room
-        tools.
-
-        Health and rosters are read on EVERY call, gathered, each under the
-        same bound as `read()`. A roster that cannot be read is `members=None`
-        («could not check»), never 0. Other units are never read at all: only
-        whether one exists, the same D1 = B line `<presence>` renders.
-        """
+        """Bound each room read to this unit. Return members=None on a failed roster read because
+        zero would assert an empty room."""
         convo, unit_convos, other_groups = self._resolve(
-            platform, conversation_id, direct,
+            platform, conversation_id, direct, allowed_rooms,
         )
         if convo is None or unit_convos is None:
             return UnitRooms(rooms=None, direct=direct, other_groups=other_groups)
@@ -161,37 +140,21 @@ class PresenceReader:
         convos = (convo, *unit_convos)
         states, counts = await asyncio.gather(
             self._states({c.platform for c in convos}),
-            asyncio.gather(*(self._members(c) for c in convos)),
+            asyncio.gather(*(self._members(c, {}) for c in convos)),
         )
-        return UnitRooms(
-            rooms=tuple(
-                KnownRoom(
-                    platform=c.platform,
-                    # The operator's label or nothing, never `primary_id`.
-                    label=c.label,
-                    conversation_id=c.primary_id,
-                    here=c is convo,
-                    state=states[c.platform],
-                    members=count,
-                    description=c.description,
-                )
-                for c, count in zip(convos, counts, strict=True)
-            ),
-            direct=direct,
-            other_groups=other_groups,
-        )
+        return _unit_rooms(convos, states, counts, direct, other_groups)
 
-    async def _members(self, convo: Conversation) -> int | None:
-        """How many accounts the platform lists in `convo`, Nora excluded, or
-        `None` when it could not say. A count and never a list: the room tools
-        do not name anyone."""
+    async def _members(self, convo: Conversation, known: Mapping[str, Roster]) -> int | None:
+        """Exclude Nora and return only a count. None means membership was unreadable."""
         source = self._rosters.get(convo.platform)
         if source is None:
             return None
+        roster = known.get(room_key(convo.platform, convo.primary_id))
         try:
-            roster = await asyncio.wait_for(
-                source.roster(conversation_id=convo.primary_id), self._timeout,
-            )
+            if roster is None:
+                roster = await asyncio.wait_for(
+                    source.roster(conversation_id=convo.primary_id), self._timeout,
+                )
         except Exception:
             log.warning("roster read failed for a %s room; its member count is "
                         "unchecked", convo.platform, exc_info=True)
@@ -206,15 +169,7 @@ class PresenceReader:
         return dict(zip(ordered, results, strict=True))
 
     async def state(self, network: str) -> TransportState:
-        """One network's transport, read now, bounded, never raising.
-
-        Public because `send_to` asks the same question at call time
-        (`nora.agent.relay`): whether a relay may be
-        attempted is decided by the SAME mapping and the same bound that
-        rendered «Discord is down» into `<presence>`, so the block and the
-        tool cannot disagree about a network. Nothing is cached, here or
-        there: a health read is always of this moment.
-        """
+        """Read current network health within a deadline for both presence and send admission."""
         adapter = self._adapters.get(network)
         if adapter is None:
             return "not_running"
@@ -244,3 +199,46 @@ class PresenceReader:
         if not value or not value.strip().lstrip("@"):
             return None
         return _as_handle(value)
+
+
+def _presence(
+    platform: str, direct: bool, convo: Conversation | None,
+    unit_convos: tuple[Conversation, ...] | None, other_groups: bool,
+    states: Mapping[str, TransportState], handles: tuple[tuple[str, str], ...],
+) -> Presence:
+    return Presence(
+        platform=platform,
+        # Omit an absent label because the primary ID is private.
+        label=convo.label if convo is not None else "",
+        direct=direct,
+        here_state=states[platform],
+        unit_rooms=None if unit_convos is None else tuple(
+            PresenceRoom(platform=c.platform, label=c.label, state=states[c.platform])
+            for c in unit_convos
+        ),
+        other_groups=other_groups,
+        handles=handles,
+    )
+
+
+def _unit_rooms(
+    convos: tuple[Conversation, ...], states: Mapping[str, TransportState],
+    counts: list[int | None], direct: bool, other_groups: bool,
+) -> UnitRooms:
+    return UnitRooms(
+        rooms=tuple(
+            KnownRoom(
+                platform=c.platform,
+                # The operator's label or nothing, never `primary_id`.
+                label=c.label,
+                conversation_id=c.primary_id,
+                here=c is convos[0],
+                state=states[c.platform],
+                members=count,
+                description=c.description,
+            )
+            for c, count in zip(convos, counts, strict=True)
+        ),
+        direct=direct,
+        other_groups=other_groups,
+    )

@@ -1,21 +1,5 @@
-"""Parse a Life360 `/circles/{id}/members` body into typed members, and classify
-each into the `WireState` enum.
-
-Kept apart from `client.py` because it is pure — dict in, typed value out, no
-I/O — so classification is unit-testable against captured wire shapes without a
-server, and the client stays about auth and transport.
-
-**The classification is the point.** Life360 reports a member's condition in
-several places, and collapsing them loses what presence must
-keep: a member who turned sharing OFF is a known state, not a gap. Order matters
-— sharing-off and disconnected are checked BEFORE freshness, because a member
-with sharing off may still carry a stale last-known location that would
-otherwise read as `stale`.
-
-Wire shapes (Life360 is loosely typed and ships numbers as
-strings): `location.timestamp` is epoch SECONDS as a string; `isDriving`,
-`charge`, `features.shareLocation`, `issues.disconnected` are `"1"`/`"0"`
-strings; `battery` is a percentage string.
+"""Check sharing-off and disconnection before freshness because Life360 may still supply an old
+position. Treating it as stale would hide the member's reported state.
 """
 
 from __future__ import annotations
@@ -28,11 +12,8 @@ from nora.domain.presence import WireState
 
 log = logging.getLogger("nora.presence.life360")
 
-# A location older than this (relative to the read) is `stale` rather than
-# `live`: the phone is sharing but backgrounded or still, so its last report has
-# aged. Fifteen minutes is generous (a stationary phone can hold one fix for
-# many minutes) and it is the threshold `whereis` degrades
-# around too.
+# Allow fifteen minutes before marking a report stale because a stationary phone can hold one
+# fix for several minutes.
 STALE_AFTER_SECONDS = 15 * 60
 
 # Life360's own `location.speed` is metres/second; converted to km/h here, once,
@@ -47,12 +28,8 @@ _MAX_PLAUSIBLE_KMH = 400.0
 
 @dataclass(frozen=True)
 class Member:
-    """One circle member as Life360 reports them, typed and classified.
-
-    `life360_id` is the member id the collector maps to a `person_id` through
-    the config circle mapping. The location fields are present only when
-    `wire_state` is `live` or `stale`; for every other state they are None, and
-    NO fix row is written (its state rides the metric, never a null-island row).
+    """Only live and stale states supply fix fields. None prevents a missing location from
+    becoming a recorded fix.
     """
 
     life360_id: str
@@ -74,13 +51,8 @@ class Member:
 
 
 def parse_members(body: object, *, now_ms: int) -> list[Member]:
-    """Every member in a `/members` body, typed and classified.
-
-    Tolerant by construction: a body that is not the expected shape yields `[]`
-    (the collector's canary reads an *unexpectedly empty* circle as an alarm, so
-    a malformed body degrades to the same signal as an empty one rather than
-    raising). A single member that will not parse is skipped, not fatal to the
-    others.
+    """Preserve readable members despite malformed entries. A wholly unreadable response follows
+    the collector's empty-circle alarm path.
     """
     if not isinstance(body, dict):
         return []
@@ -134,8 +106,7 @@ def _parse_one(raw: dict[str, object], *, now_ms: int) -> Member:
 
 
 def _location_ts_ms(location: dict[str, object]) -> int | None:
-    """Life360's `location.timestamp` is epoch SECONDS as a string — convert to
-    the milliseconds the store and `messages` both use."""
+    """Convert wire seconds to milliseconds so fixes and messages share a clock."""
     raw = location.get("timestamp")
     try:
         return int(float(str(raw)) * 1000)
@@ -163,11 +134,7 @@ def _to_float(value: object) -> float | None:
 
 
 def _speed_kmh(location: dict[str, object]) -> float | None:
-    """`-1` is Life360's own "cannot derive a GPS speed" sentinel — unknown,
-    not stationary — so it (and any other negative, non-finite, unparseable,
-    or implausibly large value) must not collapse to `0` or pass through as a
-    fabricated number. Rejected outright, never clamped — a clamped value is
-    still a manufactured one (R-5)."""
+    """Treat -1 as unknown speed because the provider could not establish motion."""
     raw = _to_float(location.get("speed"))
     if raw is None or not math.isfinite(raw) or raw < 0:
         return None

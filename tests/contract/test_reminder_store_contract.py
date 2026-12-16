@@ -1020,53 +1020,6 @@ async def test_concurrent_two_process_creates_cannot_split_the_act(
     assert len(list(rows)) == 1
 
 
-@pytest.mark.fresh_database
-async def test_0145_index_downgrade_and_upgrade_preserve_populated_rows(clean_pg_url):
-    """A POPULATED table, not an index-only assertion: synthetic proactive
-    rows with subject payloads survive `downgrade` (index dropped, data
-    untouched) and `upgrade` (the unique index builds over populated data
-    and still arbitrates)."""
-    import sqlalchemy as sa
-    from alembic import command
-
-    from nora.infra.sql.migrations_runner import _migration_lock, alembic_config
-
-    run_migrations(clean_pg_url)
-    engine = create_sql_engine(clean_pg_url)
-    store = SqlReminderStore(engine)
-    row = _subject(subject_id="dec-9", action="ask-time",
-                   conversation_id="conv-mig")
-    await store.create(row)
-
-    with _migration_lock(clean_pg_url):
-        command.downgrade(alembic_config(clean_pg_url), "0144_platform_observation")
-    async with engine.connect() as conn:
-        rows = (await conn.execute(
-            sa.text("SELECT id FROM reminders WHERE id = :i"), {"i": row.id}
-        )).all()
-        idx = (await conn.execute(sa.text(
-            "SELECT to_regclass('uq_reminders_proactive_open_subject')"))
-        ).scalar()
-    assert len(rows) == 1 and idx is None
-
-    with _migration_lock(clean_pg_url):
-        command.upgrade(alembic_config(clean_pg_url), "head")
-    async with engine.connect() as conn:
-        idx = (await conn.execute(sa.text(
-            "SELECT to_regclass('uq_reminders_proactive_open_subject')"))
-        ).scalar()
-        kept = (await conn.execute(
-            sa.text("SELECT payload FROM reminders WHERE id = :i"),
-            {"i": row.id})).scalar_one()
-    assert idx == "uq_reminders_proactive_open_subject"
-    assert kept["subject_id"] == "dec-9" and kept["action"] == "ask-time"
-    with pytest.raises(DuplicateProactiveSubjectError):
-        await store.create(
-            _subject(subject_id="dec-9", action="ask-time",
-                     conversation_id="conv-mig"))
-    await engine.dispose()
-
-
 async def test_delivered_subject_finds_the_closed_sent_act(store):
     """The keyed delivered read finds a DONE+sent row for the exact
     (subject,action) — older-created rows, other rooms of the same scope —

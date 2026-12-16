@@ -23,6 +23,7 @@ from scripts import affected_tests, ci_ledger, testmon_record
 JOBS = (
     "python",
     "contracts",
+    "graph-reader-pins",
     "ory",
     "ory-journey",
     "portal",
@@ -66,7 +67,6 @@ def classify(
             "tests/integration/test_managed_community_cost.py",
             "tests/integration/test_managed_analytics.py",
             "tests/integration/test_managed_circle_cost.py",
-            "tests/integration/test_managed_collective_identity.py",
             "tests/integration/test_managed_ingest_authority.py",
             "tests/integration/test_managed_lineage.py",
             "tests/integration/test_managed_presence.py",
@@ -94,7 +94,8 @@ def classify(
         if (
             path.startswith(".github/") and not affected_tests._is_doc_or_data(path, repo)
         ) or path in {"Makefile", "scripts/ci_plan.py"}:
-            return dict.fromkeys(JOBS, True)
+            plan = dict.fromkeys(JOBS, True)
+            break
         dependency = name in {
             "pyproject.toml",
             "uv.lock",
@@ -131,7 +132,9 @@ def classify(
             if suffix in {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mdx"}:
                 plan["codeql-javascript"] = True
         else:
-            return dict.fromkeys(JOBS, True)
+            plan = dict.fromkeys(JOBS, True)
+            break
+    plan["graph-reader-pins"] = pull_request
     if pull_request:
         # NOR-1 acceptance: the managed-identity Ory gate runs on every PR
         # head, so the join never sees the named item-1 job skipped. Item 5
@@ -147,10 +150,7 @@ def classify(
 RELEASE_HEAD_REF = "release-please--branches--master--components--nora"
 _RELEASE_WAIT_SECONDS = 25 * 60
 
-# The release bypass applies only to a diff release-please could have written
-# (checked against the 7.16.0 merge, commit 2cb15623a): these paths only,
-# modifications only, and inside each strict file only its release FIELD,
-# compared semantically — a branch name alone never earns the bypass.
+# Only release metadata changes qualify for the release bypass.
 _RELEASE_FILES = frozenset({
     ".release-please-manifest.json", "CHANGELOG.md",
     "nora/__init__.py", "pyproject.toml", "uv.lock",
@@ -211,10 +211,7 @@ def _manifest_version_only(old: str, new: str) -> bool:
     return all(k == "." or o[k] == n[k] for k in o)
 
 
-# The bounded rule for the strict release files: the whole diff is ONE
-# removed line and ONE added line, ASCII, matching the file's version
-# pattern — then the parsed-structure compare confirms the line is the
-# field it spells (a docstring line or another TOML section cannot qualify).
+# A strict release file changes one ASCII version line and its parsed field.
 _STRICT_LINE = {
     "nora/__init__.py": rb'^__version__ = "\d+\.\d+\.\d+"$',
     "pyproject.toml": rb'^version = "\d+\.\d+\.\d+"$',
@@ -763,8 +760,8 @@ def main() -> int:
     paths: list[str] = []
     docs: list[str] = []
     eligible = False
+    is_pr = "pull_request" in event
     try:
-        is_pr = "pull_request" in event
         paths = changed_paths(event, repo) if (
             is_pr or ("before" in event and "after" in event)) else []
         plan = classify(paths, repo, pull_request=True) if is_pr else dict.fromkeys(JOBS, True)
@@ -779,6 +776,8 @@ def main() -> int:
         error = ""
     except Exception as exc:  # noqa: BLE001 -- every selector failure broadens and fails CI
         plan, targets, testmon, error = dict.fromkeys(JOBS, True), "ALL", True, str(exc)
+    if not is_pr:
+        plan["graph-reader-pins"] = False
     event_name = os.environ.get("GITHUB_EVENT_NAME")
     docs_only = bool(paths) and len(docs) == len(paths)
     # Python CodeQL stays on demand within the automatic workflow.

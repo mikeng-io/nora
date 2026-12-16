@@ -1,22 +1,4 @@
-"""`ComputerToolDispatch` — the queue's way to run a durable segment again.
-
-A `computer_tasks` row stores a TYPED request (`payload.tool` +
-`payload.args`) and the room facts it came from (`origin`) — never a
-callable. When the runner grants a queued row, this dispatcher rebuilds
-the turn's bindings for the ORIGIN room (a fresh `Room`, the same registry
-surface construction the tag path uses, `deliverer=None` like the
-worker's) and calls the named tool with the stored arguments — the same
-`spec.call` the model's own call would have taken, so the deferred run
-re-enters the tool's REAL admission path: the audit rows, the session, the
-policy checks and the lease all happen then, under `current_segment`, so
-its nested computer calls inherit the segment instead of queueing behind
-it. Nothing is replayed as a captured closure and nothing runs under a
-stale surface: a tool no longer offered answers `unavailable`.
-
-Kinds the runner executes (`native`, `browse`, `capture`) all land here;
-`worker` rows never do — they are claimed and executed by their own
-submitter.
-"""
+"""Rebuild durable computer requests from typed payloads and recheck admission before execution."""
 
 from __future__ import annotations
 
@@ -58,9 +40,7 @@ def _stored_authority(task: ComputerTask) -> tuple[str, frozenset[str] | None]:
 
 
 def _refused(reason: str, note: str) -> dict[str, Any]:
-    """A pre-admission refusal: the row never reached the guest, which the
-    queue records (`no_guest_effect`) so it terminalizes without a
-    guest-quiet wait — nothing ran, so nothing must be confirmed stopped."""
+    """Mark pre-admission refusals effect-free so they need no guest wait."""
     return {"status": "unavailable", "reason": reason, "note": note,
             "no_guest_effect": True}
 
@@ -72,7 +52,7 @@ class ComputerToolDispatch:
     holds; `__call__` is per row."""
 
     def __init__(
-        self, *, registry: Any, store: Any, persons: Any, honcho: Any,
+        self, *, registry: Any, store: Any, persons: Any,
         metrics: Any, rosters: Mapping[str, Any] | None = None,
         self_ids: Set[str] = frozenset(),
         policy: Any, scope_for: Any, access: Any = None,
@@ -81,7 +61,6 @@ class ComputerToolDispatch:
         self._store = store
         self._persons = persons
         self._access = access
-        self._honcho = honcho
         self._metrics = metrics
         self._rosters = dict(rosters or {})
         self._self_ids = self_ids  # the live view, never a copy
@@ -98,11 +77,6 @@ class ComputerToolDispatch:
             self._file_access = IdentityAccess.for_files(
                 self._persons, self._policy)
         return self._file_access
-
-    def _allow_file(self, platform: str, conversation_id: str, requester: str) -> Any:
-        return self._access_or_files().permitted(
-            platform=platform, conversation_id=conversation_id,
-            person_id=requester or None)
 
     async def _room(self, origin: Mapping[str, Any]) -> Room:
         platform = str(origin.get("platform") or "")
@@ -148,10 +122,8 @@ class ComputerToolDispatch:
         if dream_adaptor:
             current_grant = self._registry.read_only_tools()
             grant = current_grant if grant is None else grant & current_grant
-        # Re-admission against CURRENT state, before any tool is rebuilt:
-        # a revoked requester, a removed room, a moved unit/DM anchor and a
-        # grant or occasion that no longer offers the tool all refuse the
-        # segment — never a guest effect on stale authority.
+        # Recheck before rebuilding tools because grants, membership and scope anchors can change
+        # while queued.
         admitted = (
             await self._access_or_files().scope_admitted(platform, conversation_id)
             if platform and conversation_id else False
@@ -182,8 +154,7 @@ class ComputerToolDispatch:
         scope = ToolScope(
             platform=platform or None,
             dreamer=bool(dream_adaptor), grant=grant,
-            tag_turn=(actor == "tag"), worker=bool(worker),
-            relay=bool(origin.get("relay")))
+            tag_turn=(actor == "tag"), worker=bool(worker))
         if not scope.admits(tool):
             return _refused(
                 f"{tool} is not admitted for this task now",
@@ -194,15 +165,12 @@ class ComputerToolDispatch:
                 "store": self._store,
                 "conversation_id": conversation_id,
                 "conversation_type": conversation_type,
-                "persons": self._persons, "honcho": self._honcho,
+                "persons": self._persons,
                 # No deliverer, ever: a deferred segment speaks through its
                 # terminal row and the delivery path, never live.
                 "deliverer": None, "metrics": self._metrics,
                 "room": await self._room(origin),
-                # The deferred call keeps the origin's own provenance: a
-                # Dreamer-launched segment audits as the Dreamer again,
-                # and the origin's grant ceiling rides into the rebuilt
-                # surface — never a wider one.
+                # Retain the original audit identity and grant ceiling across deferred execution.
                 "dream_adaptor": dream_adaptor,
                 "subagent_job": worker,
                 "grant": grant,

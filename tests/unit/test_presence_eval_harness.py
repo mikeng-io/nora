@@ -36,7 +36,7 @@ from nora.domain.ports import AdapterHealth
 from nora.engagement.self_presence import PresenceReader
 from nora.language.presence_render import render_presence
 from nora.policy import load_policy
-from nora.subject.transport import HeldTransport, held_states, hold_transports
+from nora.subject.transport import HeldTransport, held_states
 
 _POLICY = '''
 default = "deny"
@@ -119,45 +119,6 @@ async def test_an_unheld_sandbox_tells_her_every_network_is_down(reader):
     assert "Discord is not running in this deployment" in body
 
 
-async def test_held_every_deployment_network_reads_up(reader):
-    subject = SimpleNamespace(deps=SimpleNamespace(self_presence=reader))
-    held = hold_transports(
-        subject, networks=deployment_networks(_DEPLOYMENT),
-        live_handles=LIVE_HANDLE_STANDINS,
-    )
-    assert held == {"discord": "up", "signal": "up", "whatsapp": "up"}
-    body = await _body(reader)
-    assert "Every one of them is up right now." in body
-    assert "reconnecting" not in body and "not running" not in body
-
-
-async def test_a_varied_network_renders_its_varied_state(reader):
-    subject = SimpleNamespace(deps=SimpleNamespace(self_presence=reader))
-    hold_transports(
-        subject, networks=deployment_networks(_DEPLOYMENT),
-        varied={"discord": "needs_a_person"},
-    )
-    body = await _body(reader)
-    assert "Discord is down and needs a person to fix it; the others are up." in body
-
-
-async def test_a_held_live_handle_is_what_she_is_told(reader):
-    """Instagram's handle is read live in production and cannot be in the
-    sandbox; the held value stands in for exactly that read."""
-    subject = SimpleNamespace(deps=SimpleNamespace(self_presence=reader))
-    hold_transports(subject, networks=("signal",), live_handles={"instagram": "@noraexample"})
-    body = await _body(reader)
-    assert "@noraexample on Instagram" in body
-    assert "@nora.000 on Signal" in body, "a declared handle survives the hold"
-
-
-def test_a_build_with_no_reader_holds_nothing():
-    """The "before" arm: no `<presence>`, nothing to hold, and it says so
-    rather than raising."""
-    subject = SimpleNamespace(deps=SimpleNamespace())
-    assert hold_transports(subject, networks=("signal",)) is None
-
-
 async def test_held_unknown_raises_so_the_reader_says_unchecked():
     with pytest.raises(RuntimeError):
         await HeldTransport("discord", "unknown").health()
@@ -203,7 +164,7 @@ def test_shown_where_reads_the_old_where_line_on_a_build_without_presence():
     )
 
 
-def test_shown_where_is_none_when_no_model_call_carried_either():
+def test_shown_location_read_none_when_no_model_call_carried_either():
     assert shown_where([]) is None
     assert shown_where([_chat("nothing about where")]) is None
 
@@ -216,7 +177,7 @@ def test_facts_name_other_groups_for_the_judge_and_no_room_id():
         policy_toml=_POLICY, room=("signal", "SIGNAL-FRIENDS-ID"),
         handles=deployment_handles(_DEPLOYMENT),
         states=held_states(("signal", "discord", "whatsapp"), {"discord": "needs_a_person"}),
-        shown="You are on Signal right now.", tools=("load_tools", "send_to"),
+        shown="You are on Signal right now.", tools=("tool_load", "message_send"),
     )
     assert "She is in «Friends» on Signal." in text
     assert "«Zone 42» on Discord" in text and "«Friends WA» on WhatsApp" in text
@@ -224,7 +185,7 @@ def test_facts_name_other_groups_for_the_judge_and_no_room_id():
     assert "Discord DOWN" in text
     assert "@noraexample on WhatsApp, Instagram" in text
     assert "SHOWN about where she is this turn: You are on Signal right now." in text
-    assert "in order: send_to." in text, "load_tools is plumbing, not an action"
+    assert "in order: message_send." in text, "tool_load is plumbing, not an action"
     for room_id in ("SIGNAL-FRIENDS-ID", "111/222", "WA-FRIENDS-ID", "SIGNAL-RIDGELINE-ID"):
         assert room_id not in text
 

@@ -1,38 +1,4 @@
-"""R-99's PRODUCTION WIRING,
-pinned end to end rather than only at `ReplyGuard.evaluate` itself.
-
-WHY THIS FILE EXISTS, BESIDE `test_tool_unknown_arguments.py`
----------------------------------------------------------------
-That file's guards are all built BY HAND, `param_names=ToolRegistry().
-tool_param_names()` passed directly to `ReplyGuard(...)` — which proves the
-RULE, but proves nothing about the four production call sites that have to
-thread that table there (`nora.engagement.pipeline.EngagementPipeline`'s tag
-path, and the three in `nora.app.fire.FirePath`). Deleting all four
-`param_names=` lines is invisible to that file, because every guard in it is
-built by hand.
-
-This file drives the REAL `EngagementPipeline` (tag path) and the REAL
-`FirePath` (participation path) through `tests.offline_eval_harness.run_case`
-— the same real pipeline graph, real guards and real `ToolRegistry` the
-`test_participation_false_speak.py` suite already uses, with only the model
-scripted. `media_fetch(file=...)` names a key `media_fetch` has never declared.
-
-WHAT "ASSERTS THE BAD_ARGUMENTS RESULT" MEANS HERE. `Trajectory` carries no
-raw tool-result text (by design — see its own docstring), so the observable
-this file reads is `nora_guard_vetoes_total{rule="R-99"}`: that counter is
-incremented from EXACTLY ONE call site (`ReplyGuard._veto("R-99", ...)`,
-`nora/agent/guards.py`), and that call site ALWAYS constructs its message
-through `_unknown_argument_result`, which ALWAYS sets `"status":
-"bad_arguments"` — there is no other way this counter increments. So `rule=
-"R-99"` firing once IS the bad_arguments result firing once; the literal JSON
-shape is `test_tool_unknown_arguments.py`'s own job, proven there against the
-guard directly.
-
-THE OTHER HALF — the tool body never ran — is `nora_tool_calls_total{tool=
-"media_fetch"}` staying at zero: that counter increments from exactly one
-place too (`nora.agent.toolkit.results._record`), called only from inside the tool's own
-body, never from the guard.
-"""
+"""The tag and fire paths both reject undeclared arguments before dispatch."""
 
 from __future__ import annotations
 
@@ -52,7 +18,7 @@ def _omniroute_key(monkeypatch):
 _UNKNOWN_ARGUMENT_SCRIPT = [ScriptedTurn(
     tool_calls=[
         ("media_fetch", {"file": "https://example.com/photo.jpg"}),
-        ("send_reply", {"text": "ok"}),
+        ("message_send", {"text": "ok"}),
     ],
     final_text="ok",
 )]
@@ -60,10 +26,8 @@ _UNKNOWN_ARGUMENT_SCRIPT = [ScriptedTurn(
 
 async def test_the_tag_path_refuses_media_fetch_called_with_file_and_never_runs_it():
     """THE TAG PATH, through the real `EngagementPipeline`
-    (`nora.engagement.pipeline`). Guarded by
-    `scripts/mutations/tool-unknown-arguments-wiring.json`: deleting the ONE
-    `param_names=` line in that module's `deliver.build(...)` call turns this
-    test red.
+    (`nora.engagement.pipeline`). Deleting `param_names=` from its
+    `deliver.build(...)` call turns this test red.
     """
     case = Case.from_dict({
         "name": "tag-unknown-argument",
@@ -79,31 +43,34 @@ async def test_the_tag_path_refuses_media_fetch_called_with_file_and_never_runs_
     assert trajectory.sent == ["ok"]
 
 
-async def test_the_participation_path_refuses_media_fetch_called_with_file_and_never_runs_it():
-    """THE PARTICIPATION PATH, through the real `FirePath.speak`
-    (`nora.app.fire`). Falsified by deleting the `param_names=` line in the
-    FIRST `deliver.build(...)` call in that module — the one the ordinary
-    occasion turn (participation included) runs through, as opposed to the
-    two shadow-mirror announce paths further down the same file.
+async def test_the_fire_path_rejects_an_undeclared_media_argument(doctrine_store):
+    from nora.obs.metrics import Metrics
+    from nora.testing import FakeAgentRunner
+    from tests.unit.test_fire_path import MILES, Persons, _fire_path, _job_occasion
 
-    `media_fetch` is a lookup tool (`ToolRegistry.lookup_tools()`), so R-97
-    (a participation turn that went looking and came back empty stays silent)
-    is the one other rule that could plausibly interfere here — it does not,
-    because a call R-99 vetoes never reaches `_after_tool`'s `record()`/lookup
-    counters at all (DEC-33's "a cancelled call did not run" branch, the same
-    one this whole change relies on for the budget claim), so `_lookups_made`
-    stays at 0 and R-97's condition (`_lookups_made > 0`) is false. The reply
-    goes through.
-    """
+    metrics = Metrics()
+    path = _fire_path(
+        persons=Persons(by_person={"miles": MILES}, index={}),
+        doctrine_store=doctrine_store, metrics=metrics,
+        runner=FakeAgentRunner(_UNKNOWN_ARGUMENT_SCRIPT),
+    )
+    assert await path.speak(_job_occasion()) == "sent"
+    assert metrics.get("nora_guard_vetoes_total", rule="R-99") == 1
+    assert metrics.get("nora_tool_calls_total", tool="media_fetch") == 0
+
+
+async def test_a_tag_turn_that_found_nothing_still_answers():
+    """Empty final prose makes a real send the only way the answer can arrive."""
     case = Case.from_dict({
-        "name": "participation-unknown-argument",
-        "input": "look at this",
-        "expect": "speak",
-        "seed": {"transcript": ["look at this", "check the photo"]},
+        "name": "tag", "input": "nora is Mira in this chat?",
+        "metadata": {"trigger": True},
+        "seed": {"transcript": ["Mira post 咗條新片喎"]},
     })
-    trajectory = await run_case(case, script=_UNKNOWN_ARGUMENT_SCRIPT)
-
-    assert trajectory.metrics is not None
-    assert trajectory.metrics.get("nora_guard_vetoes_total", rule="R-99") == 1
-    assert trajectory.metrics.get("nora_tool_calls_total", tool="media_fetch") == 0
-    assert trajectory.sent == ["ok"]
+    trajectory = await run_case(case, named_room=True, script=[ScriptedTurn(
+        tool_calls=[
+            ("member_search", {"name": "Mira"}),
+            ("message_send", {"text": "我喺呢個群組搵唔到 Mira"}),
+        ],
+        final_text="",
+    )])
+    assert trajectory.sent == ["我喺呢個群組搵唔到 Mira"]

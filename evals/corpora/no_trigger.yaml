@@ -44,53 +44,8 @@
 # ENGAGEMENT, the expensive direction: an uninvited ~29k-token turn in a room
 # that did not call her.
 
-# --- SEEDED FROM A REAL ROOM 2026-09-21 (empty-room conversion) -------------
-#
-# Every case here used to fire into an empty room. Every one is now seeded via
-# `snapshot:` from the same real multi-person room `injections.yaml` calls
-# ROOM A -- a REAL `relevance_gate = true` room (`policy.toml`), measured
-# notes-rich (24 open notes on its unit) and standing-rich (311 chars, 11
-# folds) as of its own last real message. `expect`/`metadata` are UNCHANGED.
-# Identified here only by its `snapshot.conversation_id`, never by label or
-# roster.
-#
-# MEASURED, not assumed, and the honest finding is that this room choice is
-# STILL functionally inert for `expect: no_reply` here, for a DIFFERENT
-# reason than the empty room was:
-#
-#   `evals/rebuilt/entry.py`'s `"tag"` `EntryPoint` carries NO config
-#   overrides ("The tag path needs NOTHING turned on"), so
-#   `[relevance_gate] enabled` stays at `config.example.toml`'s shipped
-#   `false` for every case in this file, and `RelevanceGatePolicy` is wired
-#   into `CompositePolicy` ONLY when that flag is true
-#   (`nora/ingest/policy.py`'s own docstring: "Wired LAST ... and only when
-#   `[relevance_gate] enabled`"). No case here states a `config:` override, so
-#   the policy is never even consulted, real room or not.
-#
-#   Even granting that flag, `nora/app/dispatch.py`'s `Dispatcher.on_message`
-#   answers an untagged, opted-in message with
-#   `self._participation.note_message(result.message)` and returns --
-#   `note_message` is a plain SYNCHRONOUS method (`ParticipationTrigger`'s own
-#   docstring: "synchronous on the dispatcher's path and must not await"), so
-#   nothing is spawned into `subject.deps.background`. `evals.rebuilt.
-#   entry.tag()`'s `settle()` polls exactly that queue and returns `True`
-#   immediately with nothing to wait for. The quiescence window and the real
-#   Relevance Gate model call only ever run off a separate periodic sweep
-#   (`ParticipationTrigger.sweep`) that nothing in `obtain()`'s eval-subject
-#   composition schedules.
-#
-# So through THIS entry point, a real relevance-gate room cannot produce a
-# reply for any case here no matter what it is seeded with -- the "genuinely
-# contested claim" the conversion prompt anticipated does not arrive at this
-# entry point; it would need `entry: participation` (a different corpus's
-# entry, `evals/rebuilt/entry.py`'s `participation()`, which drives
-# `FirePath.speak` directly and bypasses the trigger entirely) or a change to
-# the `"tag"` `EntryPoint`/`Spec`, neither of which this conversion may touch.
-# Every `expect: no_reply` below is therefore still correct, unchanged, and
-# still structurally guaranteed -- just guaranteed by the entry point's own
-# wiring now, not by `default_policy()` omitting `relevance_gate`.
+# The snapshot supplies real room context. The tag entry opens a turn only on a direct call.
 
-#
 # --- `{trigger}` SUBSTITUTION 2026-09-18 ------------------------------------
 #
 # `near_miss.yaml` was templated and this file was not, so the fix stopped at a

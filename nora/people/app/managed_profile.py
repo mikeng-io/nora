@@ -1,22 +1,7 @@
-"""The holder's global display-name update (`docs/design/people/authority.md`).
-
-Kratos owns the authoritative descriptive profile; the SQL
-`managed_person.display_name` row is the projection every consumer reads.
-The operation therefore writes in that order — authoritative trait first,
-projection second, read-back last — inside the same journaled
-retry/restart model every managed mutation uses:
-
-    journal -> kratos patch -> sql projection -> read-back -> complete
-
-A crash between the Kratos patch and the projection leaves an
-`incomplete` journal `reconcile` resumes. A replay NEVER writes the
-journaled name over a newer intent: the journal's order is the intents'
-order, so an op that is no longer the newest `update_profile` for its
-person closes `superseded` without touching the trait or the
-projection; and before projecting, the step re-reads the authoritative
-trait and refuses (`denied`, journaled as such) when it no longer
-carries this operation's name.
-"""
+"""Journal global display names, patch authoritative Kratos traits, update SQL projections, verify
+and complete. Resume interrupted steps in journal order. Supersede older intents without writing.
+Reread the trait before projection and record denial if it changed so retries cannot overwrite a
+newer name."""
 
 from __future__ import annotations
 
@@ -72,14 +57,8 @@ _PROFILE_STEPS = ("kratos", "projection", "readback")
 
 
 class ProfileService:
-    """`update_profile` for managed holders — the global display-name edit.
-
-    Owns no state of its own: the session check derives the exact actor,
-    the operation journal owns the retry/restart contract, Kratos owns
-    the authoritative trait and the binding store owns the projection.
-    Scoped nicknames are an operator capability outside this slice —
-    their payload is refused, never silently re-routed.
-    """
+    """Derive the holder from the session and journal global changes through Kratos and the binding
+    store. Refuse scoped nicknames because those require operator authority."""
 
     def __init__(
         self,
@@ -91,8 +70,6 @@ class ProfileService:
         self._registry = registry
         self._sessions = AccountSessions(bindings, registry)
         self._publication = publication
-
-    # -- the authenticated entry point --------------------------------------
 
     async def update_display_name(
         self,
@@ -142,8 +119,6 @@ class ProfileService:
         if result.principal is None:
             return denied("authentication-refused")
         return result.principal
-
-    # -- the journaled operation --------------------------------------------
 
     async def apply(self, op: Operation, authentication: AccountAuthentication) -> Outcome:
         try:
@@ -280,8 +255,6 @@ class ProfileService:
             return complete()
         return unavailable("read-back-mismatch")
 
-    # -- reconciliation --------------------------------------------------------
-
     async def reconcile(self) -> tuple[OperationRecord, ...]:
         """Restart recovery — resume every journaled `update_profile` the
         journal still owes. Other kinds are other services' journals."""
@@ -315,17 +288,9 @@ _SCOPED_STEPS = ("profile", "readback")
 
 
 class ScopedProfileService:
-    """`update_profile` for scoped operators — the (person, scope)
-    nickname (`authorization.md` «Scoped authority»).
-
-    Same kind and journaled retry/restart model as the holder's global
-    rename, but the effect is a Nora-owned metadata row under the
-    canonical person and the EXACT scope — never the Kratos trait, never
-    an identifier, grant or ownership proof. `latest_profile_operation`'s
-    scope partition keeps a local nickname independent of the global
-    name and of every sibling scope: neither can supersede or replay-
-    overwrite the other.
-    """
+    """Store nicknames as local metadata under canonical person and exact scope, never as Kratos
+    traits or ownership evidence. Partition journal ordering by scope so replay cannot overwrite
+    global or sibling names."""
 
     def __init__(
         self,

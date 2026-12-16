@@ -32,7 +32,7 @@ TERMINAL = ToolRegistry().terminal_tools()
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
 
 
-async def _now() -> str:
+async def _clock_read() -> str:
     """The current time.
 
     Returns: a fixed string.
@@ -42,33 +42,15 @@ async def _now() -> str:
 
 def _tool():
     """A real Strands tool object, built the way production builds one."""
-    return adapt(ToolSpec(name="now", description="", schema={}, call=_now,
+    return adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
                           budget=99))
 
 
 class _StubModel(Model):
-    """A model that answers like the real one, including its usage accounting.
+    """A model that answers like the real one, usage included, so `_reached_own_limit` decides.
 
-    Not a stub that returns a fixed `stop_reason`: it emits a `toolUse` and a
-    per-call `totalTokens` in a `metadata` event, exactly as the OpenAI
-    provider does under `tool_choice="required"`, and lets Strands' own
-    `_reached_own_limit` decide whether a cap was crossed. That is the whole point
-    — the value under test is one the SDK computes, and a double that handed
-    it over directly would assert nothing about the SDK at all.
-
-    **It has to call a tool for a cap to bind at all**, and that is a real
-    property of the SDK worth writing down: the limit check
-    (`_reached_own_limit`) runs at the TOP of an event-loop cycle, and the loop
-    only reaches a second cycle when the
-    previous one ended in `tool_use`. A turn that answers in one shot can
-    never trip a limit. Nora's turns always use tools — `send_reply` IS a tool
-    and `tool_choice="required"` forces one (DEC-21) — so every real turn has
-    the shape reproduced here.
-
-    `tool_use_calls` bounds how many cycles it asks for before settling on
-    `end_turn`, so the control case below can finish naturally rather than
-    looping forever.
-    """
+    Caps are checked at the TOP of the next cycle, which only a `tool_use` reaches; the fake's
+    tool calls are bounded so the control can finish."""
 
     def __init__(self, *, tokens_per_call: int, tool_use_calls: int = 1) -> None:
         self._tokens = tokens_per_call
@@ -90,7 +72,7 @@ class _StubModel(Model):
         yield {"messageStart": {"role": "assistant"}}
         if use_tool:
             yield {"contentBlockStart": {"start": {"toolUse": {
-                "name": "now", "toolUseId": f"t{self.calls}"}}}}
+                "name": "clock_read", "toolUseId": f"t{self.calls}"}}}}
             yield {"contentBlockDelta": {"delta": {"toolUse": {"input": "{}"}}}}
         else:
             yield {"contentBlockStart": {"start": {}}}
@@ -122,7 +104,7 @@ def _ctx() -> TagContext:
         sender_id="+852111", sender_name="Miles", timestamp=1, body="nora.000 hi", raw={},
     )
     return TagContext(
-        tag_id="tag-1", message=msg, tagger=None, transcript=(), peer_card=(), started_at=0.0,
+        tag_id="tag-1", message=msg, tagger=None, transcript=(), started_at=0.0,
     )
 
 
@@ -212,7 +194,7 @@ def test_final_text_reads_only_authored_text_blocks():
     `toolUse` is a call, not speech."""
     result = SimpleNamespace(message={"role": "assistant", "content": [
         {"reasoningContent": {"reasoningText": {"text": "let me think…"}}},
-        {"toolUse": {"name": "weather", "input": {}}},
+        {"toolUse": {"name": "weather_read", "input": {}}},
         {"text": "37 度，酷熱警告生效"},
     ]})
 
@@ -278,7 +260,7 @@ def test_a_guard_cancelled_model_call_is_not_treated_as_her_words():
     veto = "Reply already sent — the turn is finished."
     assert scan_reply(veto) is None            # R-18 cannot see it
     guard = ReplyGuard(
-        conversation_id="g1", budgets={"send_reply": 1}, terminal={"send_reply"},
+        conversation_id="g1", budgets={"message_send": 1}, terminal={"message_send"},
         metrics=Metrics(),
     )
     assert guard.cancelled_model_call is False
@@ -368,15 +350,10 @@ async def test_an_exhausted_loop_drafts_an_answer_from_what_it_already_had():
 
 
 async def test_the_draft_runs_with_tools_off_and_puts_the_pin_back():
-    """`tool_choice="required"` (DEC-21) is what makes her reach for
-    `send_reply` instead of answering in prose. During the draft prose is
-    exactly what is wanted, and leaving the pin on would force another tool
-    call — the one thing there is no budget for.
+    """The draft runs with tools OFF and the `tool_choice="required"` pin comes back.
 
-    Both directions asserted: OFF for the drafting stream, RESTORED after. The
-    second matters less (the agent is discarded) but a flip that never
-    reverses is the kind of thing that becomes load-bearing elsewhere later.
-    """
+    The pin makes her reach for `message_send`; a draft wants prose and a pinned call has no
+    budget. A flip that never reverses would become load-bearing elsewhere."""
     _stop, _text, model = await _run_recording(tokens_per_call=5_000, limits=_CUT_OFF)
     assert model.params_at_call[0]["tool_choice"] == "required"   # the loop
     assert model.params_at_call[1]["tool_choice"] == "none"       # the draft

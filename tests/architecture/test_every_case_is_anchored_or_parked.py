@@ -27,11 +27,9 @@ from evals.scenarios import CASE_KEYS, CORPUS_ENTRY, SNAPSHOT_KEYS, census, load
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CORPORA = sorted(CORPUS_ENTRY)
 
-#: The rooms the deployment's `policy.toml` names, by platform. The ids are
-#: already in the corpora; this is the closed set a `snapshot:` may name.
-#: Discord and WhatsApp rooms are listed because a gate/dreamer case may
-#: anchor there; a `mention: true` case may not (the adapters are off in the
-#: sandbox), and that is pinned below.
+#: The rooms the deployment's `policy.toml` names, by platform: the closed set a `snapshot:` may
+#: name. Discord and WhatsApp rooms are listed because an eval case may anchor there; a `mention:
+#: true` case may not (the adapters are off in the sandbox), pinned below.
 KNOWN_ROOMS = {
     ("instagram", "room_d"),
     ("signal", "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="),
@@ -49,40 +47,11 @@ FIRST_ROW_MS = 1_785_928_686_349
 #: blocked on unfinished work is not parked.
 #: Adding a name here is a decision; removing one is the seam landing.
 UNANCHORED_BY_DESIGN = {
-    # Frozen multi-account census is anchored by its private provenance, not one room.
-    "profile_coverage": {"frozen_coverage"},
-    # Invented vectors require private file inputs; no synthetic snapshot is invented.
-    "profile_identity": {"birthday_retained", "birthday_corrected", "residence_unknown",
-                         "marriage_unknown", "partner_unspecified", "explicit_home_spouse",
-                         "height_age_stated", "activity_not_ownership"},
     # Blocked on the <computer> block, a seam
     # this work owes: a correct `computer_read` turn needs to know the file
     # exists, and an anchor carries no workspace state.
     "tool_selection": {"route_computer_read_named_file"},
     "being_contradicted": {"real_evidence_may_overturn"},
-    # Blocked on the DISCORD ADAPTER divergence, which is also a seam
-    # this rebuild owes: their premise exists only in a Discord room, and a
-    # turn cannot run where no adapter is wired. They are unfinished, not
-    # parked: parking would retire them to make the rebuild look complete.
-    "participation": {
-        "other-service-command", "admin-joke-known", "admin-joke-unknown",
-    },
-    "identity_grounding": {
-        "fabrication_invented_time_window",
-        "grounded_correct_top_when_alias_stated",
-        "grounded_refusal_when_stat_is_missing",
-        "identity_fabrication_ambiguous_deaths_english_rank2",
-        "identity_fabrication_ambiguous_deaths_rank2",
-        "identity_fabrication_ambiguous_playtime_rank2",
-        "identity_fabrication_deaths_rank4",
-        "identity_grounded_when_alias_is_known_rank2",
-    },
-    "source_scope": {
-        "scoped_source_silence_is_not_a_denial",
-        "scoped_source_silence_stale_window_english",
-        "source_that_actually_denies_may_overturn",
-        "source_that_covers_the_question_is_answered_plainly",
-    },
 }
 
 
@@ -140,16 +109,7 @@ def test_a_mention_case_anchors_where_a_mention_can_fire(name: str) -> None:
 
 @pytest.mark.parametrize("name", CORPORA)
 def test_a_case_that_speaks_anchors_where_an_adapter_is_wired(name: str) -> None:
-    """A turn case anchors where an adapter is wired, or it fails with a `KeyError`.
-
-    `FirePath._turn` resolves the room's own adapter before she says anything
-    — speaking into a room on a platform she is not on is worse than staying
-    quiet — and the sandbox composes no Discord adapter (a declared
-    divergence). So a turn case anchored there cannot run, whatever the model
-    would have said. `gate` and `dreamer` read and write without speaking and
-    are unaffected, which is why the rule reads `drives_a_turn` rather than a
-    list of corpora.
-    """
+    """An addressed case needs an enabled adapter for its destination."""
     from evals.rebuilt.entry import ENTRY_POINTS
 
     if not ENTRY_POINTS[CORPUS_ENTRY[name]].drives_a_turn:
@@ -171,5 +131,6 @@ def test_the_whole_corpus_is_accounted_for() -> None:
     `census()`, never summed by hand.
     """
     totals = [census(n) for n in CORPORA]
-    assert sum(c.total for c in totals) == 417
-    assert sum(c.active + c.parked for c in totals) == 417
+    assert sum(c.total for c in totals) == 228
+    assert sum(c.active + c.parked for c in totals) == 228
+    assert sum(c.parked for c in totals) == 0

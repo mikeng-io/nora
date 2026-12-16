@@ -1,15 +1,5 @@
-"""`<presence>` — the ONE renderer for where she is.
-
-Called by the tag and fire paths (`nora.agent.prefill`); it lives in
-`nora.language`, the layer every occasion can import. No occasion builds its
-own copy, because two sources for «which network am I on» is the drift the
-context-assembly registry exists to prevent.
-
-**Situation, never ability.** Every line says where she is or what is around
-her; none says what she can do. Telling a model what it is READING cut the
-Relevance Gate's errors, and telling it what it CAN DO made them measurably
-worse. Abilities are the tool catalogue's.
-"""
+"""Share network and room context across tag and fire to prevent drift. The catalogue describes
+abilities."""
 
 from __future__ import annotations
 
@@ -41,7 +31,7 @@ _STATE_PHRASE: dict[TransportState, str] = {
 def state_phrase(network: str, state: TransportState) -> str:
     """What a non-`up` `state` says about `network`, in `<presence>`'s words.
 
-    Public so `send_to`'s refusal (`nora.agent.relay`) names a down network in
+    Public so `room_send`'s refusal (`nora.agent.relay`) names a down network in
     the same sentence the block showed her, rather than a second wording of it.
     """
     return _STATE_PHRASE[state].format(net=platform_name(network))
@@ -68,11 +58,10 @@ def _here_line(presence: Presence) -> str:
 
 
 def _handles_line(presence: Presence) -> str:
-    """`You are @a on X and Y, and @b on Z.` — grouped by handle, so a name
-    she uses on four networks is said once."""
+    """Group networks by handle so shared names appear once."""
     ordered = sorted(
         presence.handles,
-        key=lambda pair: (_NETWORK_ORDER.get(pair[0], len(_NETWORK_ORDER)), pair[0]),
+        key=lambda pair: (_NETWORK_ORDER.get(pair[0], len(_NETWORK_ORDER)), pair[0], pair[1]),
     )
     groups: dict[str, list[str]] = {}
     for network, handle in ordered:
@@ -90,13 +79,13 @@ def _rooms_line(presence: Presence) -> str:
         return ""
     if not presence.unit_rooms:
         return "This group has no rooms anywhere else."
-    named = [_named(room.platform, room.label) for room in presence.unit_rooms]
+    rooms = sorted(presence.unit_rooms, key=lambda room: (room.platform, room.label))
+    named = [_named(room.platform, room.label) for room in rooms]
     return f"This group also has rooms on {_listing(named)}."
 
 
 def _transport_line(presence: Presence) -> str:
-    """Which of this group's networks are up. One state per network: two rooms
-    on one network share one adapter, so they cannot differ."""
+    """Show one state per network because its rooms share an adapter."""
     states: dict[str, TransportState] = {}
     if presence.here_state is not None:
         states[presence.platform] = presence.here_state
@@ -106,7 +95,7 @@ def _transport_line(presence: Presence) -> str:
         return ""
     down = [
         _STATE_PHRASE[state].format(net=platform_name(net))
-        for net, state in states.items() if state != "up"
+        for net, state in sorted(states.items()) if state != "up"
     ]
     if not down:
         return "Every one of them is up right now." if len(states) > 1 else (
@@ -126,14 +115,18 @@ def _others_line(presence: Presence) -> str:
     return "You are also in other groups, which you do not discuss here."
 
 
-def render_presence(presence: Presence, *, room_is: str | None = None) -> ContextBlock:
-    """`<presence>` for one turn. Always a block: the here line cannot be
-    empty, and a turn with no situational model is the bug this replaces.
+def render_unit_presence(presence: Presence) -> ContextBlock:
+    """`<presence>` for a pass over the whole group: it stands in no one room."""
+    lines = (
+        "You are looking back over this whole group, not standing in one of its rooms.",
+        _handles_line(presence), _transport_line(presence), _others_line(presence),
+    )
+    return ContextBlock("presence", compose_body("\n".join(line for line in lines if line)))
 
-    `room_is` is the operator's own description of the room she is in
-    (`policy.Conversation.description`), carried as the `this_room_is`
-    attribute. Absent renders no attribute.
-    """
+
+def render_presence(presence: Presence, *, room_is: str | None = None) -> ContextBlock:
+    """Always render the nonempty location line so every turn has context. Omit the room attribute
+    when the operator supplies no description."""
     lines = [
         _here_line(presence),
         _handles_line(presence),

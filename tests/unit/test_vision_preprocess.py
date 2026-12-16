@@ -15,9 +15,11 @@ import base64
 import pytest
 
 from nora.infra.vision.preprocess import (
+    FrameExtractionError,
     VideoCut,
     cut_video,
     download_media,
+    extract_frame,
     preprocess_media,
     probe_duration,
 )
@@ -490,3 +492,32 @@ async def test_default_reel_windows_are_thirty_seconds_without_reducing_the_hori
     long = await cut_video(b'video', runner=_runner(duration='1000.0'))
     assert long.covered_seconds == 900
     assert long.capped
+
+
+@pytest.mark.parametrize(("returncode", "err", "input_fault"), [
+    (None, b"", False),
+    (-9, b"", False),
+    (0, b"", False),
+    (1, b"", False),
+    (1, b"pipe:0: Invalid data found when processing input", True),
+    (1, b"[mov,mp4] moov atom not found", True),
+    (1, b"Unknown decoder 'generated'", False),
+    (1, b"[mov,mp4] moov atom not found\nDecoder (codec generated) not found", False),
+], ids=["not-started", "killed", "no-output", "silent-exit", "invalid-data", "no-moov",
+        "unknown-decoder", "fault-and-host-gap"])
+async def test_only_ffmpeg_diagnostics_naming_the_input_make_a_frame_failure_the_inputs(
+    returncode, err, input_fault,
+):
+    async def run(args, t_seconds, data):
+        return returncode, b"", err
+
+    with pytest.raises(FrameExtractionError) as raised:
+        await extract_frame(b"video", 0.0, runner=run)
+    assert raised.value.input_fault is input_fault
+
+
+async def test_a_decoded_frame_is_returned():
+    async def run(args, t_seconds, data):
+        return 0, b"generated-png", b""
+
+    assert await extract_frame(b"video", 0.0, runner=run) == b"generated-png"

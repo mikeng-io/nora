@@ -1,5 +1,56 @@
 # Changelog
 
+## [7.21.54](https://github.com/mikeng-io/nora/compare/v7.21.53...v7.21.54) (2026-12-15)
+
+
+### Bug Fixes
+
+* **ci:** GitHub's merge of a stacked PR is not held to the authored commit rule ([6938839](https://github.com/mikeng-io/nora/commit/693883914a16d2ebf65b04382381afade0759849))
+* **ci:** GitHub's merge of a stacked PR is not held to the authored commit rule (#1282) ([30d78ef](https://github.com/mikeng-io/nora/commit/30d78ef9bbe7cb46c7d6ba093f958cad54dbcbac))
+* **stt:** build llama-server without the prebuilt web UI download ([1e115b0](https://github.com/mikeng-io/nora/commit/1e115b067c8969c2a618b394e0e1b23a1d319c9f))
+
+## [7.21.53](https://github.com/mikeng-io/nora/compare/v7.21.52...v7.21.53) (2026-12-14)
+
+
+### Bug Fixes
+
+* **discord:** read guild members from the gateway connection, not REST per read ([f2fa790](https://github.com/mikeng-io/nora/commit/f2fa790d58d341d69b33f229f04d5f629a4170a3))
+
+## [7.21.52](https://github.com/mikeng-io/nora/compare/v7.21.51...v7.21.52) (2026-12-11)
+
+
+### Maintenance
+
+* bring master into the review-certainty branch ([7f51206](https://github.com/mikeng-io/nora/commit/7f51206e99870385bd921652508d1663d5453f2f))
+
+## [7.21.51](https://github.com/mikeng-io/nora/compare/v7.21.50...v7.21.51) (2026-12-11)
+
+
+### Bug Fixes
+
+* **media:** guard wrapped WAV boundary cap and valid EXIF orientation set ([0fec3a2](https://github.com/mikeng-io/nora/commit/0fec3a26ef435fb6b2a90de619732b57e97822ba))
+* **media:** harden Vertex reference processing, size tiers, TTS budget, and secret delivery ([fbda8aa](https://github.com/mikeng-io/nora/commit/fbda8aa5df7be44164f494bd1623dd9313ea3ddf))
+
+
+### Security
+
+* **deps:** Bump filelock ([4a4c5d2](https://github.com/mikeng-io/nora/commit/4a4c5d2a4e26fe4da3fc933ca9584e13ce5fa23a))
+* **deps:** Bump github.com/klauspost/compress ([b96d787](https://github.com/mikeng-io/nora/commit/b96d7875735834379140bc2dfd6703c89a93df9f))
+* **deps:** Bump the base-images group across 15 directories with 7 updates ([0d774be](https://github.com/mikeng-io/nora/commit/0d774be93f5154391abc5d510a6903169143b0d8))
+
+## [7.21.50](https://github.com/mikeng-io/nora/compare/v7.21.49...v7.21.50) (2026-12-10)
+
+
+### Features
+
+* **media:** add Vertex AI image generation, Gemini TTS, and adaptive image skill ([e7674b6](https://github.com/mikeng-io/nora/commit/e7674b61d8ff19cf4197d98c01b1a0573bafc950))
+
+
+### Bug Fixes
+
+* **config:** register config_google_cloud in import contracts and code map ([bdd5bdd](https://github.com/mikeng-io/nora/commit/bdd5bdd2d65f5cb1624864e0474c0ca540097887))
+* **media:** address Vertex review blockers, disclosure guards, and CI baselines ([e74610f](https://github.com/mikeng-io/nora/commit/e74610f15f89d9ac4347777db1fa77125cc3a01b))
+
 ## [7.21.49](https://github.com/mikeng-io/nora/compare/v7.21.48...v7.21.49) (2026-12-08)
 
 

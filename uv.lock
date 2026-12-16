@@ -2019,7 +2019,7 @@ wheels = [
 
 [[package]]
 name = "nora"
-version = "7.21.49"
+version = "7.21.54"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
@@ -2047,6 +2047,7 @@ dependencies = [
     { name = "strands-agents" },
     { name = "structlog" },
     { name = "tomlkit" },
+    { name = "typing-extensions" },
     { name = "yt-dlp" },
 ]
 
@@ -2110,6 +2111,7 @@ requires-dist = [
     { name = "strands-agents-evals", marker = "extra == 'evals'", specifier = "==1.9.0" },
     { name = "structlog", specifier = ">=26.1.0" },
     { name = "tomlkit", specifier = ">=0.13" },
+    { name = "typing-extensions", specifier = ">=4.16.0" },
     { name = "yt-dlp", specifier = ">=2026.10.26" },
 ]
 provides-extras = ["evals", "sentry"]

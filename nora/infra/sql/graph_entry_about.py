@@ -1,24 +1,6 @@
-"""Entries are reachable from their subjects: profile lines, Characters and
-events project notebook-layer `about` relations from the same index edges the
-search pointers use (`profile_line.profile_key`/relationship `fact_value`,
-`culture.key`, `events.people`/`event_rsvps`/`venue_place_id`), admitted like
-any relation — evidence is the entry's citations resolved to the Record/Rollup
-nodes beneath them, never the entry itself, so an entry whose citations
-resolve to nothing projects nothing. Persons are the union the entry and its
-evidence both permit; an `authored_by`/`mentions` edge carries a message's
-person scope because its node names none.
-
-`project_about` runs inside `project_source`, after the owner's previous
-relations are retired, so every caller of the one projection path — a live
-write, a rebuild, a queued retry, the backfill — retires and recreates in the
-same savepoint; nothing can bypass the pair.
-
-Evidence eligibility is resolved the way the graph resolves a node's scope:
-a Record node by its unit or origin room, a person-scoped Rollup (a stay, a
-trip) into the member units of the persons it names. A citation that
-establishes no eligibility — its node is gone, excluded, or scoped nowhere —
-refuses the whole relation fail-closed; the evidence is never dropped to
-keep it.
+"""Project subject relations after retiring old ones in the same savepoint so retries cannot
+leave stale links. Require underlying Record or Rollup evidence because entries cannot cite
+themselves. Respect both entry and evidence scope, including people identified by message edges.
 """
 
 from __future__ import annotations
@@ -47,10 +29,10 @@ from nora.infra.sql.graph_projection import (
 )
 from nora.infra.sql.memory_graph import relation_values
 from nora.infra.sql.schema import (
+    LEGACY_RELATION,
+    LEGACY_RELATION_EVIDENCE,
     MEMORY_EDGE,
     MEMORY_NODE,
-    RELATION,
-    RELATION_EVIDENCE,
 )
 
 _ENTRY_ABOUT = ("event", "character", "profile_line")
@@ -60,10 +42,9 @@ async def project_about(
     conn: AsyncConnection, kind: str, sid: str, *, owner: str, state: str,
     scopes: Mapping[str, tuple[str, ...]], at: datetime, cfg: ProjectionContext,
 ) -> None:
-    """The entry's code-owned `about` relations, one per unit its evidence is
-    eligible for. Called by `project_source` with the owner's scopes already
-    resolved; a hidden or retired entry keeps nothing (its relations were
-    retired upstream)."""
+    """Project only eligible units from resolved evidence. Hidden and retired owners regain no
+    relations.
+    """
     if kind not in _ENTRY_ABOUT or state != "live" or not scopes:
         return
     about = (
@@ -139,7 +120,7 @@ async def project_about(
             # Every citation must be eligible here; dropping one would lose its restriction.
             continue
         restricted = tuple(sorted(
-            set(persons) | {p for s in unit_sources.values() for p in s.persons}
+            set(persons) | {p for s in unit_sources.values() for p in s.identities}
         ))
         for dst in {(r.dst_kind, r.dst_id) for r in about}:
             await _about_relation(
@@ -164,10 +145,10 @@ async def _about_relation(
     evidence = tuple(Evidence(key, relation_id=r.id) for key in sources)
     if validate_relation(r, evidence, sources) is not None:
         return None
-    stmt = insert(RELATION).values(**relation_values(r))
+    stmt = insert(LEGACY_RELATION).values(**relation_values(r))
     await conn.execute(
         stmt.on_conflict_do_update(
-            index_elements=[RELATION.c.id],
+            index_elements=[LEGACY_RELATION.c.id],
             set_={
                 "status": "current",
                 "persons": stmt.excluded.persons,
@@ -176,10 +157,10 @@ async def _about_relation(
         )
     )
     await conn.execute(
-        sa.delete(RELATION_EVIDENCE).where(RELATION_EVIDENCE.c.relation_id == r.id)
+        sa.delete(LEGACY_RELATION_EVIDENCE).where(LEGACY_RELATION_EVIDENCE.c.relation_id == r.id)
     )
     await conn.execute(
-        insert(RELATION_EVIDENCE).values([
+        insert(LEGACY_RELATION_EVIDENCE).values([
             {
                 "relation_id": r.id,
                 "source_kind": s.key[0],

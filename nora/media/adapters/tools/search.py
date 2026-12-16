@@ -13,6 +13,7 @@ from nora.agent.toolkit.media import (
     _stored_reading,
 )
 from nora.agent.toolkit.results import HELD, _send_status
+from nora.agent.toolkit.transcript import _strip_media_markers
 from nora.domain.media import (
     HANDLE_CHARS,
     MediaObject,
@@ -71,8 +72,7 @@ def _make_media_search(deps):
                 span or _MEDIA_SEARCH_MAX_DAYS,
             )
         try:
-            # Custody-scoped (DEC-138): Nora's OWN media only — generated or fetched.
-            # Photos people sent are the other scope, and only ever this room's.
+            # Search only media Nora generated or fetched. Member uploads stay scoped to their room.
             found = await media_store.lookup_search(
                 query=query,
                 limit=40,
@@ -101,8 +101,7 @@ def _make_media_search(deps):
             }
             for obj in [o for o in found.objects.values() if _in_library(o)][:10]
         ]
-        # ADR 0015 §3: the reporting rule rides with the answer, split on
-        # whether anything matched.
+        # Adapt reporting guidance to whether anything matched.
         return {
             "status": "ok",
             "results": results,
@@ -130,7 +129,7 @@ def _make__media_search_room(deps):
         query: str,
         span: int,
     ) -> dict:
-        """`media_search`'s `room` scope: pictures and clips PEOPLE SENT in"""
+        """Search member uploads scoped to this room."""
         unreadable = {
             "status": "unavailable",
             "note": "I can't look through the photos sent here right now. Say "
@@ -165,11 +164,12 @@ def _make__media_search_room(deps):
         unread = 0
         asked = bool(query.strip())
         for photo in photos:
+            if photo.sha256 in look.revoked:
+                continue
             obj = look.objects.get(photo.sha256)
             read = obj is not None and obj.comprehended
-            # The SAME screen `media_fetch` serves through, over the whole reading
-            # (title, description, content, caveat) at once. A screened reading is
-            # never matched on either: matching it would let a model confirm
+            # Screen the whole reading as in media_fetch. Exclude screened readings from matching so
+            # a hit cannot confirm withheld content.
             hidden = (
                 obj is not None
                 and read
@@ -194,7 +194,7 @@ def _make__media_search_room(deps):
             "who sent one."
             if shown
             else "No stored photo description matched. If you need a photo someone posted, "
-            "read this chat's image messages with load_transcript."
+            "read this chat's image messages with transcript_read."
         )
         if unread:
             note += (
@@ -234,7 +234,7 @@ def _make__room_result(deps):
         *,
         hidden: bool,
     ) -> dict[str, object]:
-        """One room photo for the model: its marker code, kind, when it was"""
+        """Describe a room photo by marker, kind and time."""
         entry: dict[str, object] = {
             "handle": photo.handle,
             "kind": label_from_media_type(photo.media_type),
@@ -257,24 +257,22 @@ def _make__room_result(deps):
     return _room_result
 
 
-def _make_media_send(deps):
+def _make_send_media(deps):
     blob_store = deps.blob_store
     deliverer = deps.deliverer
     media_store = deps.media_store
     _in_library = deps._in_library
 
-    async def media_send(handle: str) -> dict:
-        """Send a previously stored media object (from `media_search`) to this
-        chat. Call this when the room wants the media itself, not just its
-        description.
+    gif_candidates = deps.gif_candidates
+    giphy_source = deps.giphy_source
+    gif_query = deps.gif_query
 
-        Returns `status`: ok, held_for_review, nothing_found, ambiguous or
-        unavailable, with a `note` on how to report it.
-
-        Args:
-            handle: the handle of your own stored media from `media_search`
-                (library scope). A photo somebody sent cannot be sent.
-        """
+    async def send_media(handle: str, caption: str, quote) -> dict:
+        if giphy_source is not None and handle in gif_candidates:
+            return await _deliver_gif(
+                giphy_source, gif_candidates[handle], gif_query[0], caption, deliverer, quote=quote,
+            )
+        caption = _strip_media_markers(caption)
         if media_store is None or blob_store is None:
             return {
                 "status": "unavailable",
@@ -301,7 +299,7 @@ def _make_media_send(deps):
                     "note": "More than one media object has that code. Ask which one they mean.",
                 }
         except Exception:
-            log.exception("media_send: store by_prefix failed")
+            log.exception("message_send: store by_prefix failed")
             return {
                 "status": "unavailable",
                 "note": "I can't look up my media right now. Say so plainly.",
@@ -315,7 +313,7 @@ def _make_media_send(deps):
         try:
             raw = await blob_store.get(key=meta.sha256)
         except Exception:
-            log.exception("media_send: blob get failed")
+            log.exception("message_send: blob get failed")
             raw = None
         if raw is None:
             return {
@@ -326,15 +324,14 @@ def _make_media_send(deps):
         # The extension follows the bytes: a stored clip sent as `.png` is shown by Discord as a
         # broken picture rather than a video.
         filename = f"nora-media-{meta.handle}{mimetypes.guess_extension(media_type) or '.bin'}"
-        # The transcript label follows the modality of the bytes (DEC-138: media is
-        # ONE index — a fetched video must record `[video ...]`, not `[image ...]`).
-        # Derived the same way `_BY_TOP_LEVEL` derives `label_for`, so a future media
+        # Match label_for so a shared index never presents a fetched video as an image.
         top, _, _ = media_type.partition("/")
         modality = top if top in ("image", "video", "audio") else "file"
         held_before = deliverer.held_count
         sent = await deliverer.deliver(
-            "",
+            caption,
             source="tool",
+            quote=quote,
             attachments=(
                 OutboundAttachment(
                     content=raw,
@@ -342,15 +339,14 @@ def _make_media_send(deps):
                     filename=filename,
                 ),
             ),
-            record_text=f"[{modality} {meta.handle}] (resent)",
+            record_text=f"{caption.strip()} [{modality} {meta.handle}] (resent)".strip(),
             record_metadata={"media": {"type": modality, "sha256": meta.sha256, "resent": True}},
         )
         status = _send_status(deliverer, sent=sent, held_before=held_before)
         if status == HELD:
             return {
                 "status": "held_for_review",
-                "note": "I found it and my part is DONE. A review mode or "
-                "this room's cooldown held the send. Do not resend.",
+                "note": "I found it. Delivery is on hold. Do not resend.",
             }
         if not sent:
             return {
@@ -359,4 +355,42 @@ def _make_media_send(deps):
             }
         return {"status": "ok", "handle": meta.handle}
 
-    return media_send
+    return send_media
+
+
+async def _deliver_gif(
+    giphy_source, candidate, query: str, caption: str, deliverer, *, quote=None,
+) -> dict:
+    attachment = await giphy_source.fetch(candidate=candidate)
+    if attachment is None:
+        raise RuntimeError("GIF unavailable; reply in words instead.")
+    # A caption is visible reply text exactly as `reply_send`'s is, so it
+    # gets the same hard strip: a media marker the model quoted
+    # (`[image a3f2c1]`, `[cover image …]`) never reaches the room.
+    caption = _strip_media_markers(caption)
+    record_text = f"{caption.strip()} [GIF: {query or candidate.title}]".strip()
+    held_before = deliverer.held_count
+    sent = await deliverer.deliver(
+        caption,
+        source="tool",
+        quote=quote,
+        attachments=(attachment,),
+        record_text=record_text,
+        record_metadata={
+            "media": {"provider": candidate.provider, "id": candidate.id, "type": "gif"}
+        },
+    )
+    # A HOLD must not raise. The raise below tells the model the GIF failed and to
+    # "reply in words instead" — but a hold holds the words too, so the fallback
+    # would be a second held send and another model call: a loop.
+    status = _send_status(deliverer, sent=sent, held_before=held_before)
+    if status == "unavailable":
+        return {"status": "unavailable", "note": "This pass cannot deliver a reply."}
+    if status == HELD:
+        return {
+            "status": "held_for_review",
+            "note": "The GIF is chosen. Delivery is on hold. Do not replace it with text.",
+        }
+    if not sent:
+        raise RuntimeError("GIF delivery failed; reply in words instead.")
+    return {"status": "ok"}

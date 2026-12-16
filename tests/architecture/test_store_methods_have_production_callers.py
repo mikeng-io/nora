@@ -1,122 +1,6 @@
-"""A store method with no production caller is pinned here, with a reason.
-
-WHAT THIS IS FOR
-----------------
-Some store methods are called by nothing under `nora/`, and a green contract
-suite does not notice: it measures that the verb WORKS, and nothing measures
-that the verb is USED. A method whose only caller is its own contract test, or
-a test asserting that it raises, is certified by the doer's own gate — the
-no-self-attestation rule landing on a store method. Wiring a pinned method into
-production forces its row OUT (see `test_pinned_methods_still_have_no_caller`),
-which is the graduation this mechanism exists to require.
-
-This file is not a to-do list and emphatically not an instruction to wire these
-up. Several of them SHOULD NOT be wired; there is nothing on the other end. It
-exists so that the inventory is a checked artifact, and so that the NEXT method
-to arrive unwired has to be classified deliberately rather than by default.
-
-THE FOUR SHAPES, because lumping them together makes the list look like a pile
-of bugs:
-
-  `read_back_affordance` — a by-id read shipped on the store's own surface for
-      the contract suite and for an operator, with no consumer designed. Its
-      own docstring usually says so. Wiring it up would be inventing a caller.
-  `deferred_consumer`    — the write half is live and the read half is named
-      in a spec but deliberately not built yet.
-  `defect`               — a live write path creates state that no production
-      code can act on or leave. These are the ones that want fixing.
-  `operator_script`      — a real caller exists and runs it deliberately, but
-      it lives under `scripts/`, which this file does not scan (`_call_sites`
-      walks `nora/` only, by design — a script is not the daemon). Wiring
-      THIS one up would mean moving the caller into `nora/`, which is the
-      wrong direction: the whole point is that a manual, human-invoked path
-      stays outside the code the tag/participation loop runs.
-
-Methods in `_AMBIGUOUS` (below) may also have no production caller and cannot
-be proven so here; `SqlTagTraceStore.recent` is one, because its name is shared
-with other stores. A count in prose that nothing recomputes is a claim, so this
-docstring states none.
-
-HOW A CALLER IS RESOLVED, AND WHAT THAT STILL CANNOT SEE
---------------------------------------------------------
-A caller of a METHOD is a PARSED `ast.Call` whose function is an attribute
-access on a NAME-BOUND receiver — `self._facts.propose(...)`,
-`store.pending(...)`. A caller of a PROPERTY is a bare Load of the same shape,
-because a property is read rather than called. Every part of that is
-load-bearing:
-
-  - Parsing, not text, because a DOCSTRING that mentions a method would vouch
-    for it: `nora/domain/compute.py` contains the prose «Unlike
-    `ReminderStore.due()`», which must not certify `SqlReminderStore.due`.
-  - A name-bound receiver, because `(await conn.execute(stmt)).all()` — which
-    appears in many store modules — would certify `SqlMusicSessionStore.all`.
-    A store is always reached through a name, never off the result of a call.
-  - CALLS for methods, not every attribute, because collecting bare Loads for
-    everything lets a dataclass field, a SQLAlchemy column accessor, a
-    decorator, an annotation and even an assignment TARGET vouch for a method.
-    None of those names is a method, so `_namesakes` never sees them and the
-    result would read `ok` instead of `unavailable`.
-
-What remains unresolvable is a NAMESAKE: a method of the same name on some
-other class. Two kinds are excluded from checking entirely and listed in
-`_AMBIGUOUS`:
-
-  - names defined on more than one store class (`read`, `recent`, `save`,
-    `resolve`, `supersede`, `get`, `create`, …), and
-  - names also defined on a non-Protocol class elsewhere under `nora/`
-    (`record` is `CallLedger.record` and `ReplyGuard.record` as well as
-    `SqlRenderedClaimStore.record`).
-
-Protocol and ABC declarations are deliberately NOT treated as namesakes: a port
-in `nora/domain/ports.py` declaring `propose` IS this store's own interface, and
-calls land on it legitimately. Excluding those too would make almost every
-method unresolvable and the gate would check nothing while looking thorough.
-
-A name in `_AMBIGUOUS` is UNCHECKED, never clean — the same R-27 rule the rest
-of these gates keep. Both pins are checked in both directions, and `_AMBIGUOUS`
-is DERIVED from the code every run rather than hand-maintained, so a name that
-stops being ambiguous cannot keep its exemption.
-
-STILL NOT SEEN, and stated rather than left to be discovered:
-  - A THIRD-PARTY namesake, the real remaining hole. `_namesakes` only sees
-    classes defined under `nora/`, so a store method whose name matches a
-    method on a stdlib or library object is wrongly cleared:
-      `count`  — `sa.func.count()` (`nora/infra/sql/audit.py`,
-                 `reminders.py`) and `str.count` in the compute package;
-      `close`  — `await client.close()` (`nora/platform/discord/adapter.py`),
-                 `h.close()` (`nora/obs/logging.py`).
-    Neither name is defined on any class under `nora/`, so nothing pushes them
-    into `_AMBIGUOUS`: a store method landing on either name reads `ok` rather
-    than `unavailable`, on those call sites alone. (`all` shows the mechanism
-    working — every `.all()` in this tree is SQLAlchemy's `Result.all`, and it
-    stays checked only because `MusicSessionStore` also declares it and pushes
-    it into `_AMBIGUOUS`.) Closing this properly needs receiver type inference,
-    which is more machinery than this gate is worth. The cheap partial
-    mitigation: add the name to `_AMBIGUOUS` by hand, which turns the silent
-    clear into a loud "unchecked".
-  - Dynamic dispatch — `getattr(store, name)`, a string-keyed registry. Nothing
-    here would catch it.
-  - REACHABILITY. A caller that is itself dead — an unimported module, a branch
-    behind a never-true flag — reads as a live caller.
-  - Whether the call actually lands on THIS store. A call on a port whose bound
-    implementation is a different class counts here.
-
-WHAT FALSIFIES EACH GUARD (production code only; a mutation must apply AND still
-parse, or it can redden for the wrong reason):
-  - A new uncalled public store method:
-    `test_every_uncalled_store_method_is_pinned` RED, naming it.
-  - A call to a PINNED method added to a live module:
-    `test_pinned_methods_still_have_no_caller` RED — wiring one up forces its
-    row OUT rather than leaving a stale excuse.
-  - A store method renamed: BOTH halves RED.
-  - A second `forget` defined on another store: the derived-ambiguity test RED,
-    and the pin independently RED as missing.
-  - One row deleted from the pin table: RED, so the table is content and not
-    decoration.
-  - Deleting the only real caller of `SqlReminderStore.due` or
-    `SqlMusicSessionStore.all`: RED, since neither a docstring nor `Result.all()`
-    vouches for them.
-"""
+"""Require a reason for each store method without a production caller.
+The census distinguishes manual recovery, deferred removal and ambiguous names.
+Calls through aliases can require a separate check against the owning adapter."""
 
 from __future__ import annotations
 
@@ -129,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SQL = ROOT / "nora" / "infra" / "sql"
 
 Shape = Literal[
-    "read_back_affordance", "deferred_consumer", "defect", "operator_script"
+    "read_back_affordance", "deferred_consumer", "defect", "operator_script",
+    "scheduled_removal", "operator_recovery",
 ]
 SHAPES: frozenset[str] = frozenset(get_args(Shape))
 
@@ -139,30 +24,106 @@ class _Pin(NamedTuple):
     why: str
 
 
+_PROFILE_SESSION_READ = (
+    "The Profile sessions were its only callers and left in 6c-2b-ii. The method leaves "
+    "with `SqlProfileStore` in 6c-2c."
+)
 # Public store methods with NO production caller, by (module, method).
 #
 # Every row carries the shape and the reason, because a bare list is exactly
 # the artifact that gets re-derived from scratch by the next session that
 # notices one of them.
 _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
+    **{
+        (module, name): _Pin(
+            "scheduled_removal",
+            "The removed legacy session was its only production caller. Remove it with the store.",
+        )
+        for module, name in (
+            ("notes.py", "merged_successor_by_title"),
+            ("notes.py", "standing"),
+            ("transcript_history.py", "by_refs"), ("transcript_history.py", "query"),
+            ("tag_traces.py", "by_tag"),
+            ("reminders.py", "count_pending"),
+            ("reminders.py", "create_many"),
+            ("stimuli.py", "existing_id"),
+            ("notes.py", "merge_into"),
+            ("stimuli.py", "open_wakes"),
+            ("stimuli.py", "record_outcome"),
+            ("stimuli.py", "record_wake"),
+            ("stimuli.py", "retract"),
+            ("stimuli.py", "retract_self"),
+            ("social_stream.py", "settled_reads"),
+            ("notes.py", "supersede"),
+            ("stimuli.py", "view"),
+        )
+    },
+    ("memory_graph.py", "topic_activity"): _Pin(
+        "scheduled_removal",
+        "The Cognition Profile shadow response was its only production caller. "
+        "Remove the unused read and its contract with the Profile cleanup in 6c-2c-ii.",
+    ),
+    ("item_registration.py", "write_about_in"): _Pin(
+        "read_back_affordance",
+        "Same-module helper on RegistrationScope called from item_registration.py:507 "
+        "(same-module calls are excluded by _caller_of).",
+    ),
+    **{
+        ("graph_read.py", name): _Pin(
+            "scheduled_removal",
+            "The retired agent retrieval is the last production caller. Preserve the SQL "
+            "read surface with the legacy tables until the Legacy-Table-Drop Migration Wave.",
+        )
+        for name in ("about", "dense", "exact", "index_state", "media", "neighbours")
+    },
+    **{
+        ("memory_graph.py", name): _Pin(
+            "scheduled_removal",
+            "The retired graph projector and subject fake were the last production callers. "
+            "Keep these SQL methods until the Legacy-Table-Drop Migration Wave.",
+        )
+        for name in ("stage_and_admit", "upsert_entity")
+    },
+    ("profile.py", "record_dispute"): _Pin(
+        "scheduled_removal",
+        "`graph_dispute` writes the graph's dispute verb instead. The method leaves "
+        "with `SqlProfileStore` in 6c-2c, together with the store tests that still call it.",
+    ),
+    ("profile.py", "open_disputes"): _Pin(
+        "scheduled_removal", "The portal reads graph disputes. Remove with the legacy store.",
+    ),
+    **{
+        ("profile.py", name): _Pin(
+            "operator_recovery",
+            "The operator retains direct Profile recovery until graph re-derivation is measured.",
+        )
+        for name in ("account_heads", "account_state", "profile_write")
+    },
+    **{
+        ("profile.py", name): _Pin("scheduled_removal", _PROFILE_SESSION_READ)
+        for name in ("room_context", "pending_told", "pending_disputes",
+                     "due_guesses", "record_verdict")
+    },
+    ("cognitive_graph_store.py", "revise"): _Pin(
+        "deferred_consumer",
+        "Revises a graph kind row through the phase one store. Admission owns "
+        "the future producer of graph revisions.",
+    ),
+    ("cognitive_graph_store.py", "tombstone"): _Pin(
+        "deferred_consumer",
+        "The standalone graph tombstone entry point. Aggregate builders call "
+        "tombstone_in to retire rows in their existing build transaction.",
+    ),
+    ("observations.py", "rebuild_heads"): _Pin(
+        "read_back_affordance",
+        "Replays one scope's retained observations for the head equivalence "
+        "check. Production ingestion updates the heads in the write transaction.",
+    ),
     ("memory_graph.py", "requeue_failed"): _Pin(
         "deferred_consumer",
         "Phase 1 implements the fixed graph port; Phase 2 owns the Cognition consumer. "
         "Code projection uses connection-scoped helpers in the source transaction. "
         "No prompt reads the graph in this PR.",
-    ),
-    ("culture.py", "chain"): _Pin(
-        "deferred_consumer",
-        "The revision chain, newest first, walked through parent links. The "
-        "tier's ONE genuine contribution is that the chain exists — a single "
-        "account is a snapshot, because the model that wrote it had no memory "
-        "of the one before — so this verb is the point of the store rather "
-        "than an extra. It has no caller because `02-measurement §5` sequences "
-        "the culture tier as WRITING-ONLY (step 4): the chain must accumulate "
-        "real revisions before any prompt reads it, since a tier judged on its "
-        "first snapshot is judged on the one thing it does not contribute. "
-        "Step 5 is the consumer, and it is gated on a measured improvement "
-        "rather than assumed.",
     ),
     # `assess.py`'s `recent` needs no pin: `recent` is already ambiguous
     # (audit.py/decision_log.py/tag_traces.py/tool_call_log.py all define one),
@@ -178,6 +139,10 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "read_back_affordance",
         "Revision-by-id read-back; no consumer designed.",
     ),
+    ("audit.py", "since_including_nora"): _Pin(
+        "read_back_affordance",
+        "Contract-tested room history read including Nora rows; legacy debrief caller retired.",
+    ),
     ("bridge_store.py", "nonterminal_work"): _Pin(
         "read_back_affordance",
         "Non-terminal work listing for the operator and the contract suite. "
@@ -190,29 +155,18 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "production fences carry the generation inline in their UPDATE "
         "predicates, so no production caller needs the row first.",
     ),
-    ("gatherings.py", "revisions_for"): _Pin(
-        "read_back_affordance",
-        "An event's full revision chain (docs/design/cognition/loop.md; migration "
-        "0074_event_revision). No prompt block or tool reads the chain today "
-        "— `event_propose`/`event_revise`/`event_set_status` only ever read "
-        "the head through `head_revision_id` for `base_revision_id`'s "
-        "compare-and-swap. Its consumer is a `History` section on an event "
-        "(docs/design/cognition/loop.md's `Changes`, 'every revision: field, from, to, "
-        "mode, why, when'), not built at step 2b.",
-    ),
     ("social_stream.py", "item_state"): _Pin(
         "deferred_consumer",
         "An item's current state, the join every read of social items makes "
         "(docs/design/cognition/loop.md). The poller writes "
         "states; nothing reads social items yet.",
     ),
-    ("standing.py", "write_if_unchanged"): _Pin(
+    ("standing.py", "read_head"): _Pin(
         "operator_script",
-        "The compare-and-set write for a manual Standing edit (docs/design/"
-        "cognition-loop/data.md §9, 2026-09-25). Its one caller is "
-        "`scripts/standing_edit.py`, deliberately outside `nora/` — this is "
-        "the operator's own entry point, not a verb the tag/participation "
-        "loop should ever reach, and `_call_sites` scans `nora/` only.",
+        "The offline cognitive-loop state census reads the retained legacy head.",
+    ),
+    ("graph_revocations.py", "revokes_native"): _Pin(
+        "operator_script", "Eval replay checks the message and quote against current forgets.",
     ),
     ("observations.py", "resolve_targets"): _Pin(
         "deferred_consumer",
@@ -230,12 +184,39 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "lane reads it this stage: the context and grounding reads take "
         "recent/heads/by_ids/head_for_handle only.",
     ),
+    **{
+        (module, name): _Pin(
+            "scheduled_removal",
+            "The legacy agenda runtime reader is retired. The SQL methods remain with "
+            "the legacy tables until their removal.",
+        )
+        for module, name in (
+            ("reminders.py", "all_pending"),
+            ("reminders.py", "delivered_subject"),
+            ("reminders.py", "due"),
+            ("reminders.py", "pending_for"),
+            ("reminders.py", "pending_of"),
+            ("reminders.py", "recent_in"),
+        )
+    },
+    **{
+        ("notes.py", name): _Pin(
+            "scheduled_removal",
+            "The retired reminder screen was the last caller. Keep the methods with the store.",
+        )
+        for name in ("append_revision", "revision_chain", "successor")
+    },
+    ("lessons.py", "lessons"): _Pin(
+        "operator_script",
+        "The unit state dump `scripts/cognition_loop/state.py` reads the "
+        "lesson ledger; the operator script is outside `_call_sites`' scan.",
+    ),
     ("reminders.py", "in_rooms"): _Pin(
         "operator_script",
         "Every reminder row in the unit's rooms, every state — the ledger "
         "half of the unit state dump `scripts/cognition_loop/state.py` "
         "builds, which is the operator's tool outside `nora/` and outside "
-        "`_call_sites`' scan. `all_pending` serves the pending work queue.",
+        "`_call_sites`' scan.",
     ),
 }
 
@@ -278,15 +259,14 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "aclose", "append", "claim", "create", "delete", "fail",
         # Message targets and observation grounding have distinct by-id stores.
         "by_ids",
-        # The historical observation facade withholds the SQL store's current heads.
-        "heads", "head_for_handle",
         "describe", "enqueue", "get", "history", "lookup", "mark", "put", "read",
         "finish",  # RawSpanRecorder and the store both declare this verb.
-        "recent", "record", "resolve", "rsvps_for", "save", "search",
-        "sweep_firing", "apply",
+        "recent", "record", "resolve", "save", "search",
+        "sweep_firing", "apply", "places",  # `places`: also `_AnchorQueries.places`.
         # Computer session selection and audit reads both use the bound unit scope.
         # Their independent contract suites drive the two production stores.
         "for_scope",
+        "for_audience",  # The mobility and media stores have separate scoped callers.
         # `SqlComputerTaskStore` and `SqlBrowserTabStore` each read a scope's
         # open rows; their contract suites drive the two stores.
         "open_for_scope",
@@ -300,19 +280,8 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `SubagentBackend.cancel` is a `ComputeBackend` method, not a store's, and
         # shares its name with a store's.
         "cancel",
-        # `SqlMemoStore.revisions` (DEC-306) shares the name with `SqlLessonStore`'s.
         "revisions",
-        # `SqlEntryStore.held` (the topic-account index) shares the name with
-        # the lesson store's held read; both are driven by contract suites.
-        "held",
-        # `SqlRecordStore.drain_index_queue` (memory index S4) shares the name
-        # with `SqlRollupStore`'s: both drain the one queue, from the nora and
-        # the analytics process. Callers: `nora.app.runtime.memory_drain_loop`
-        # and `nora.analytics.runner`.
-        "drain_index_queue",
-        # `MemoryEmbedWorker.run_once` shares the
-        # name with other workers' ticks. Caller: `nora.app.runtime.
-        # memory_drain_loop`, pinned by `tests/unit/test_runtime.py`.
+        # The graph embedding tick shares its name with other workers.
         "run_once",
         # `SqlObservationStore.current` shares the name with
         # `VersionManifest.current`, `WeatherSource.current` and the two
@@ -320,6 +289,11 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `nora/instructions/reload.py`) — a `.current(...)` call cannot be
         # attributed.
         "current",
+        # Registration protocols share resolver names with the implementations.
+        "conversation", "person_id", "platform", "rooms", "subject_id_for",
+        # The registration protocol's `unit` shares the name with
+        # `SqlGraphRead.unit` (nora/memory/adapters/query_engine_session.py).
+        "unit",
         # `SqlBrowserTabStore.bind` shares the name with the playback's
         # `Playback.bind` (nora/subject/recorded_services.py).
         "bind",
@@ -330,9 +304,6 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `PresenceStore.latest_fix` and `.window` share their names with
         # `SelectedPresenceStore` (nora/location/adapters/selected_presence.py).
         "latest_fix", "window",
-        # `SqlComprehendRecords.load` shares the name with
-        # `RecordedServices.load` (nora/subject/recorded_services.py).
-        "load",
         # `SqlRollupStore.rows` shares the name with `JourneyDriver.rows`
         # (nora/subject/journey.py); `self.rows(...)` calls cannot be
         # attributed, which is why its pin row was retired.
@@ -340,48 +311,40 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `SqlRecordStore.since` shares the name with `RunEvidence.since`
         # (nora/subject/eval_evidence.py).
         "since",
-        # The registry store's flush and hydrate have namesakes on
-        # ReasoningStripWatch, GraphFetched and Debounce. Both are called
-        # by the runtime wiring in nora/app/composition_runtime.py.
-        "flush", "hydrate",
-        # ComputePoller calls SqlComputeJobStore.pending through its port.
-        # DiscoveredRooms.pending also supplies the registry store's batch.
-        "pending",
+        # Runtime wiring calls the registry store. The graph adapters and
+        # compute poller call their methods through ports.
+        "heads", "flush", "hydrate", "pending", "restore",
     }
 )
 
-# THE POSITIVE CONTROL, and it must be a LITERAL: every store module that
-# defines at least one public method, written out rather than globbed.
-#
-# A bare name COUNT has enough slack that several modules could vanish from the
-# walk with every assertion still green, and a module SET computed from the
-# same glob the walk uses narrows both sides equally. A control derived from the
-# thing it controls is not a control.
-#
-# `engine.py`, `migrations_runner.py` and `schema.py` are the package's only
-# other files and define no public methods, so they are simply not here.
+# THE POSITIVE CONTROL is a LITERAL: every store module with a public method, written out, not
+# globbed. A count has slack to let modules vanish from the walk, and a set computed from the walk's
+# own glob narrows both sides equally: a derived control is no control.
 _STORE_MODULES: frozenset[str] = frozenset(
     {
         "account_links.py", "managed_identity.py",
-        "assess.py", "audit.py", "bridge_store.py", "cognition_store.py",
-        "comprehend.py", "lessons.py", "tension.py", "entries.py",
+        "aggregate_crossings.py", "aggregate_writes.py", "cognitive_graph_store.py",
+        "graph_revocations.py", "graph_stimuli.py", "item_registration.py",
+        "mobility_writes.py", "observation_heads.py", "social_item_writes.py",
+        "assess.py", "audit.py", "bridge_store.py",
+        "lessons.py", "tension.py",
         "compute_jobs.py", "computer_events.py", "computer_exports.py",
         "computer_sessions.py", "computer_tasks.py", "browser_tabs.py",
-        "character.py", "culture.py", "decision_log.py", "documents.py", "dream_schedule.py",
+        "decision_log.py", "documents.py",
         "fetched_pages.py",
-        "gatherings.py", "geocode_cache.py", "language.py",
-        "media_descriptions.py", "media_objects.py", "memo.py", "memory_embed.py",
-        "memory_read.py", "mobility.py",
+        "geocode_cache.py",
+        "media_descriptions.py", "media_objects.py", "memory_embed.py",
+        "graph_read.py", "graph_search_embed.py", "mobility.py",
         "memory_graph.py",
         "music_queue.py", "music_session.py", "notes.py", "observations.py",
         "otp.py",
-        "participation_state.py", "profile.py", "profile_inputs.py", "presence.py",
-        "reasoning_strip.py", "record_query.py",
-        "reminders.py", "resource_registry.py", "revisions.py", "rollup_read.py", "rollups.py",
+        "profile.py", "presence.py",
+        "graph_exchanges.py", "reasoning_strip.py", "transcript_history.py",
+        "reminders.py", "resource_registry.py", "revisions.py", "rollups.py", "room_roster.py",
         "snapshot_at.py", "social_stream.py",
         "stimuli.py",
         "source_health.py", "tag_debounce.py",
-        "standing_ledger.py", "standing.py", "summons.py", "tag_traces.py", "tool_call_log.py",
+        "standing.py", "summons.py", "tag_traces.py", "tool_call_log.py",
         "video_readings.py",
     }
 )
@@ -584,7 +547,7 @@ def test_every_uncalled_store_method_is_pinned() -> None:
         "_NO_PRODUCTION_CALLER:\n  " + "\n  ".join(unpinned) + "\n\n"
         "This is not necessarily a bug — most such methods are deliberate "
         "read-back affordances. It IS a decision, and it has to be made rather "
-        "than defaulted into: add a row saying which of the four shapes it is "
+        "than defaulted into: add a row saying which of the shapes it is "
         "and why. A green contract suite proves the verb WORKS and says nothing "
         "about whether it is USED, which is how every row already here arrived."
     )
@@ -654,13 +617,9 @@ def test_every_pin_declares_a_known_shape() -> None:
 
 
 def _scripts_call_sites() -> dict[str, list[_Site]]:
-    """Call sites under `scripts/`, in the same shape as `_call_sites`'s
-    `calls` half. `_call_sites` deliberately never looks here (`scripts/` is
-    not the daemon), which is exactly why this scan exists: it verifies an
-    `operator_script` pin's claim — "a real caller exists, just not where this
-    file scans" — rather than leaving it unfalsifiable by the other tests."""
+    """Find real callers in the offline `scripts/` and `evals/` entry points."""
     calls: dict[str, list[_Site]] = defaultdict(list)
-    for path in sorted((ROOT / "scripts").rglob("*.py")):
+    for path in sorted(p for folder in ("scripts", "evals") for p in (ROOT / folder).rglob("*.py")):
         for node in ast.walk(_parse(path)):
             if (
                 isinstance(node, ast.Call)
@@ -671,11 +630,24 @@ def _scripts_call_sites() -> dict[str, list[_Site]]:
     return calls
 
 
-def test_every_operator_script_pin_has_a_caller_under_scripts() -> None:
-    """`operator_script` is not a rebadged `read_back_affordance` — it claims
-    a REAL caller exists, just outside `_call_sites`' `nora/`-only scan. A pin
-    with no `scripts/` caller at all would be a plain defect wearing this
-    shape's label instead of being fixed or reclassified."""
+def test_the_operator_recovery_pin_shape_cannot_grow_in_silence() -> None:
+    """`operator_recovery` is the retained direct Profile recovery path, not a
+    general reason to keep dead store methods. Its population is exact, so a
+    new unpinned callerless method cannot borrow the shape unnoticed."""
+    expected = {
+        ("profile.py", "account_heads"),
+        ("profile.py", "account_state"),
+        ("profile.py", "profile_write"),
+    }
+    actual = {
+        (mod, name) for (mod, name), pin in _NO_PRODUCTION_CALLER.items()
+        if pin.shape == "operator_recovery"
+    }
+    assert actual == expected
+
+
+def test_every_operator_script_pin_has_an_offline_caller() -> None:
+    """An operator-script pin requires an executable caller outside the daemon."""
     calls = _scripts_call_sites()
     missing = [
         f"{mod}::{name}"
@@ -683,7 +655,7 @@ def test_every_operator_script_pin_has_a_caller_under_scripts() -> None:
         if pin.shape == "operator_script" and name not in calls
     ]
     assert not missing, (
-        "operator_script pins with no call site anywhere under scripts/: "
+        "operator_script pins with no call site under scripts/ or evals/: "
         f"{missing} — either the caller moved, was renamed, or this pin is "
         "not actually this shape"
     )

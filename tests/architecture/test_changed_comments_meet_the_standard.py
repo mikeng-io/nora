@@ -103,6 +103,25 @@ def test_only_the_catalog_registered_callable_has_no_length_limit(repo, capsys):
     assert "work item" in capsys.readouterr().err
 
 
+def test_pass_owned_tool_requires_a_matching_native_declaration(repo, capsys):
+    doc = '"""First.\n        Second.\n        Third.\n        Fourth."""\n'
+    source = (
+        "from nora.agent.toolkit.spec import _spec\n"
+        "from nora.agent.catalog.model import NativeTool\n"
+        'PASS_TOOLS = {"render_view": NativeTool(4)}\n'
+        "def build(review):\n"
+        f"    def render():\n        {doc}"
+        f"    def grade():\n        {doc}"
+        '    return _spec("render_view", grade if review else render,\n'
+        '                 declared=PASS_TOOLS["render_view"])\n'
+    )
+    _stage(repo, REGISTRAR, source)
+    assert main(["--staged"], root=repo) == 0
+    _stage(repo, REGISTRAR, source.replace("NativeTool(4)", "4"))
+    assert main(["--staged"], root=repo) == 1
+    assert capsys.readouterr().err.count("public function has 4 lines") == 2
+
+
 def test_rename_carries_a_violation_but_editing_the_block_does_not(repo, capsys):
     _stage(repo, "old.py", LONG_BLOCK + "# It used to be open.\n")
     _git(repo, "commit", "-qm", "legacy")

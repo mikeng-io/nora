@@ -71,7 +71,7 @@ def _make_computer_export(deps):
         - nothing_found: there is no such file.
         - refused: too large, a web page, an SVG as a link, an artifact_id
           this room did not make, or nobody here asked for it.
-        - held_for_review: made, and held by review or this room's cooldown.
+        - held_for_review: made and held before delivery.
         - unavailable: the computer, or where it was going, could not be reached.
 
         Args:
@@ -137,7 +137,7 @@ def _make__new_artifact_id(deps):
     computer_exports = deps.computer_exports
 
     async def _new_artifact_id() -> str | None:
-        """A fresh `artifact_id` no row holds yet, or None when three draws"""
+        """Return an unused artifact ID or None after three unsuccessful draws."""
         exports = cast(ComputerExportStore, computer_exports)  # checked wired by the caller
         for _ in range(3):
             candidate = mint_artifact_id()
@@ -166,7 +166,7 @@ def _make__kept_image_code(deps):
         title: str,
         path: str,
     ) -> str | None:
-        """Index a kept image in the media store, born in this room, and"""
+        """Index a kept image as originating in this room."""
         if media_store is None:
             return None
         obj = MediaObject(
@@ -174,7 +174,7 @@ def _make__kept_image_code(deps):
             media_type=media_type,
             size=size,
             source=COMPUTER_MEDIA_SOURCE,
-            # Seeded like `generate_image`'s: Nora made it, so what it is needs
+            # Seeded like `image_create`'s: Nora made it, so what it is needs
             # no vision call. `describe_model` stays empty.
             description=title,
             title=title,
@@ -213,7 +213,7 @@ def _make__export_record(deps):
     metrics = deps.metrics
 
     async def _export_record(tool: str, export: ComputerExport) -> bool:
-        """Record one export that reached its destination. A failure is logged"""
+        """Record a completed export and log failures."""
         if computer_exports is None:
             return False
         try:
@@ -633,11 +633,7 @@ async def _computer_export__deliver_chat(c):
             None,
             {
                 "status": "held_for_review",
-                "note": (
-                    "The file is ready and my part "
-                    "is DONE. A review mode or this room's cooldown held the send. Do not send it "
-                    "again."
-                ),
+                "note": "The file is ready. Delivery is on hold. Do not send it again.",
             },
         )
     return (False, None, None)
@@ -675,14 +671,12 @@ async def _computer_export__check_delivery(c):
             "own words; don't send it again.",
         },
     )
-    return (False, None, None)
 
 
 async def _computer_export__fail(c):
     if not isinstance(c.exc, asyncio.CancelledError):
         c.outcome, c.row = ("unavailable", {**c.row, "reason": type(c.exc).__name__})
     raise
-    return (False, None, None)
 
 
 async def _computer_export__finish(c):

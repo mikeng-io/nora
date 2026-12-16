@@ -1,25 +1,6 @@
-"""One run of the whole Rollup to a watermark, and the build lifecycle around
-it.
-
-- `run(build_id, through_ms)` folds every person's presence to the watermark
-  (`MobilityRollup.run_once`), then computes every unit's rollups over the
-  same build and the Record at the same watermark (`UnitRollups`), then
-  records the watermark on the build. The daemon calls it every tick on the
-  current build; a rebuild calls the SAME method on a fresh build — which is
-  why the two agree: they are one function of the Record.
-- Each run then drains the memory index's projection queue once
-  (`SqlRollupStore.drain_index_queue`): what any store's projection queued is
-  re-projected here, on the one loop that runs on a clock.
-- `ensure_build` keeps the pointer on a build of THIS code and these
-  parameters: when the current build was made by other code (a deploy) or
-  other parameters (a config change), or there is none, it rebuilds from the
-  Record into a new build and switches the pointer atomically. The build it
-  replaces is superseded and kept.
-
-`CODE_VERSION` names what the rows are a function of; bump it with any
-change to what a run computes, so the next start rebuilds instead of
-extending a build made by other code.
-"""
+"""Fold people before units at one watermark, then record it on the build. Rebuilds run the same
+computation and switch atomically, retaining the superseded build. Bump CODE_VERSION whenever
+computed rows change so incompatible builds are rebuilt instead of extended."""
 
 from __future__ import annotations
 
@@ -35,6 +16,7 @@ from nora.analytics.rollup import FoldRun, MobilityRollup, RollupConfig
 from nora.analytics.units import UnitConfig, UnitRollups, UnitRun
 from nora.domain.mobility import Stay
 from nora.domain.ports import GeocodeCacheStore
+from nora.infra.sql.aggregate_crossings import SqlAggregateCrossings
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.rollups import SqlRollupStore
 
@@ -42,7 +24,7 @@ log = logging.getLogger("nora.analytics.runner")
 
 #: The version of what a run computes. Build 1 is `legacy` (the rows the
 #: wall-clock rollup wrote).
-CODE_VERSION = "rollup-2a.4"
+CODE_VERSION = "rollup-2e.3"
 
 #: RollupConfig fields that pace or bound the work and cannot change a row.
 _PACING = frozenset({
@@ -86,6 +68,7 @@ class RollupRunner:
         config: RollupConfig, unit_rollups: UnitRollups,
         subjects: Sequence[Subject], unit_config: UnitConfig,
         metrics: Any = None, geocode_cache: GeocodeCacheStore | None = None,
+        crossings: SqlAggregateCrossings | None = None,
     ) -> None:
         self._mobility = mobility.unbound()
         self._rollups = rollups
@@ -95,16 +78,24 @@ class RollupRunner:
         self._params = params_sha256(config, unit_config)
         self._metrics = metrics
         self._geocode_cache = geocode_cache
+        self._crossings = crossings
 
     @property
     def params(self) -> str:
         return self._params
 
+    async def projection_time(self) -> int | None:
+        through = await self._units.projection_time()
+        current = await self._rollups.current_build()
+        if current is not None and current.needs_rebuild:
+            return max(current.through_ms, through or 0)
+        return through
+
     async def run(
         self, *, build_id: int, through_ms: int, raise_stimuli: bool = True,
     ) -> RunReport:
         rollup = MobilityRollup(
-            store=self._mobility.scoped(build_id), config=self._cfg,
+            store=self._mobility.scoped(build_id, raise_stimuli=raise_stimuli), config=self._cfg,
             metrics=self._metrics, geocode_cache=self._geocode_cache,
         )
         folds: dict[str, FoldRun] = {}
@@ -128,16 +119,14 @@ class RollupRunner:
         units = await self._units.run(
             build_id=build_id, mark=mark,
             logical_now={s: run.logical_now_ms for s, run in folds.items()},
-            anomalous=anomalous, raise_stimuli=raise_stimuli,
+            raise_stimuli=raise_stimuli,
         )
+        if raise_stimuli and self._crossings is not None:
+            await self._crossings.publish_crossings(
+                build_id, (stay for stays in anomalous.values() for stay in stays),
+            )
         if not failed:
             await self._rollups.advance_build(build_id=build_id, through_ms=through_ms)
-        try:
-            # Whatever a projection queued since the last run, from any process:
-            # this is the one loop that runs on a clock.
-            await self._rollups.drain_index_queue()
-        except Exception:
-            log.exception("memory index queue drain failed — retried next run")
         return RunReport(
             build_id=build_id, through_ms=through_ms, folds=folds,
             failed=tuple(failed), units=tuple(units),
@@ -174,6 +163,8 @@ class RollupRunner:
         if (
             current is not None and current.code_version == CODE_VERSION
             and current.params_sha256 == self._params
+            and current.through_ms <= through_ms
+            and not current.needs_rebuild
         ):
             return current.id
         log.info(

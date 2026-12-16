@@ -1,0 +1,170 @@
+"""graph_commit publishes only what admission accepts, and a refusal names the leaf to repair."""
+
+from dataclasses import replace
+from functools import cache
+from types import SimpleNamespace
+from typing import get_args
+
+import pytest
+
+from nora.agent.ports import adapt
+from nora.agent.toolkit.spec import _spec
+from nora.domain.reminders import Recurrence
+from nora.memory.adapters.tools.intentions import _make_graph_commit, _parse_commit
+from nora.memory.adapters.tools.wake import _parse_wake_commit
+from nora.memory.domain.admission import Admitted, Refusal
+from nora.memory.domain.intention_operations import RepeatUnit
+from nora.obs.metrics import Metrics
+from tests.tool_view import _wake_specs
+from tests.unit.test_cognitive_graph_admission import INTENTION, PASS, _one
+
+_WHEN = "2099-01-01T00:00:00+00:00"
+_MAINTAIN = replace(INTENTION, id="old-maintain", form="maintain")
+#: The text a published string field takes, by field name; an unnamed field takes plain text.
+_TEXT = {
+    "at": _WHEN, "deadline": _WHEN, "review_time": _WHEN, "until": _WHEN, "value": _WHEN,
+    "zone": "UTC", "room": "group", "platform": "signal", "rooms": "signal:group",
+    "identity_id": "person-a", "owner": "nora", "owed_to": "author", "citations": "item",
+    "rests_on": "old-claim", "serves": INTENTION.id, "base": INTENTION.id,
+    "target": "old-entity", "path": "state",
+}
+_SCALARS = {"integer": 1, "number": 1.5, "boolean": True, "null": None}
+
+
+@cache
+def _surfaces():
+    engagement = adapt(_spec("graph_commit", _make_graph_commit(SimpleNamespace(
+        intention_admission=None, metrics=Metrics(),
+    ))))
+    return {
+        "wake": (_wake_specs()["graph_commit"]["inputSchema"]["json"], _parse_wake_commit,
+                 PASS),
+        "engagement": (engagement.tool_spec["inputSchema"]["json"], _parse_commit,
+                       replace(PASS, occasion="called")),
+    }
+
+
+def _variants(node: dict, defs: dict, name: str = "") -> list:
+    """Every published choice, varied one at a time from the first of each."""
+    if "$ref" in node:
+        node = defs[node["$ref"].rsplit("/", 1)[1]]
+    if "anyOf" in node:
+        return [value for branch in node["anyOf"] for value in _variants(branch, defs, name)]
+    if "const" in node:
+        return [node["const"]]
+    if "enum" in node:
+        return list(node["enum"])
+    kind = node.get("type")
+    if kind == "array":
+        return [[value] for value in _variants(node["items"], defs, name)]
+    if kind != "object":
+        return [_TEXT.get(name, "Ask again if the venue does not answer.")
+                if kind == "string" else _SCALARS[kind]]
+    choices = {key: _variants(sub, defs, key) for key, sub in node["properties"].items()}
+    first = {key: values[0] for key, values in choices.items()}
+    return [first, *({**first, key: value} for key, values in choices.items()
+                     for value in values[1:])]
+
+
+def _admit(surface: str, raw: dict) -> Admitted | Refusal:
+    _, parse, context = _surfaces()[surface]
+    [parsed] = parse([raw], context)
+    if isinstance(parsed, Refusal):
+        return parsed
+    return _one(replace(parsed, rooms=()) if hasattr(parsed, "rooms") else parsed,
+                extra=(_MAINTAIN,), context=context)
+
+
+def _published(surface: str) -> list[dict]:
+    schema, _, _ = _surfaces()[surface]
+    defs = schema["$defs"]
+    operations = []
+    for branch in schema["properties"]["operations"]["items"]["anyOf"]:
+        title = branch["$ref"].rsplit("/", 1)[1]
+        if title.startswith(("Drop", "Close", "Entity")):
+            continue
+        assert defs[title]["additionalProperties"] is False, title
+        for raw in _variants(branch, defs):
+            if raw["delivery"] == "when_it_comes_up":  # the tool text: no trigger, no rooms
+                raw = {key: value for key, value in raw.items() if key not in ("trigger", "rooms")}
+            if raw["op"] == "revise" and raw["form"] == "maintain":
+                raw = {**raw, "base": _MAINTAIN.id}
+            operations.append(raw)
+    return operations
+
+
+@pytest.mark.parametrize("surface", ("wake", "engagement"))
+def test_every_published_open_and_revise_is_admitted(surface: str) -> None:
+    refused = [(raw, decision) for raw in _published(surface)
+               if not isinstance(decision := _admit(surface, raw), Admitted)]
+    assert not refused, refused[:3]
+
+
+def test_a_published_repeat_unit_is_every_unit_but_none() -> None:
+    assert set(get_args(RepeatUnit)) == {unit.value for unit in Recurrence} - {"none"}
+
+
+_ANSWER = {"identity_id": "person-a", "platform": "signal", "room": "group"}
+_SAYS = {"kind": "condition", "form": "identity_event", "value": {**_ANSWER, "text": "ready"}}
+_AT = {"kind": "time", "at": _WHEN, "zone": "UTC"}
+
+
+def _operation(op: str = "open", *, drop: tuple[str, ...] = (), **changes: object) -> dict:
+    raw = {
+        "op": op, "content": "Ask again if the venue does not answer.", "form": "achieve",
+        "condition": {"form": "identity_event", "value": _ANSWER}, "deadline": _WHEN,
+        "delivery": "choose_moment", "trigger": _SAYS, "owner": "nora", "owed_to": "author",
+        "citations": ["item"], **({"rooms": ["signal:group"]} if op == "open" else
+                                  {"base": INTENTION.id}),
+    }
+    return {key: value for key, value in {**raw, **changes}.items() if key not in drop}
+
+
+def _every(unit: object = "daily", **changes: object) -> dict:
+    return {**_AT, "recurrence": {"every": unit, "count": 1, **changes}}
+
+
+@pytest.mark.parametrize("surface", ("wake", "engagement"))
+@pytest.mark.parametrize(("raw", "field"), (
+    pytest.param(_operation(rooms=["signal:elsewhere"]), "condition.value.room",
+                 id="condition-room-is-not-the-delivery-room"),
+    pytest.param(_operation(condition={"form": "identity_event",
+                                       "value": {**_ANSWER, "identity_id": " "}}),
+                 "condition.value.identity_id", id="blank-awaited-identity"),
+    pytest.param(_operation(condition={"form": "predicate", "value": {
+        "graph_id": "aggregate", "path": [], "equals": "ready"}}),
+                 "condition.value.path", id="empty-predicate-path"),
+    pytest.param(_operation(form="maintain", drop_when={"form": "deadline", "value": _WHEN}),
+                 "condition.form", id="awaiting-on-a-maintain"),
+    pytest.param(_operation(drop_when={"form": "identity_event", "value": _ANSWER}),
+                 "drop_when.form", id="awaiting-as-drop-when"),
+    pytest.param(_operation(drop_when={"form": "deadline", "value": {"at": "soon"}}),
+                 "drop_when.value.at", id="drop-when-without-an-instant"),
+    pytest.param(_operation(trigger={**_SAYS, "value": _ANSWER}), "trigger.value.text",
+                 id="said-trigger-without-text"),
+    pytest.param(_operation(trigger={**_SAYS, "value": {**_ANSWER, "text": "  "}}),
+                 "trigger.value.text", id="said-trigger-with-blank-text"),
+    pytest.param(_operation(trigger={k: v for k, v in _SAYS.items() if k != "kind"}),
+                 "trigger.kind", id="trigger-without-kind"),
+    pytest.param(_operation(trigger={"kind": "condition", "form": "deadline",
+                                     "value": {"at": _WHEN}}),
+                 "trigger.form", id="trigger-with-a-closing-form"),
+    pytest.param(_operation(trigger={"kind": "condition", "form": "predicate",
+                                     "value": {"graph_id": "aggregate"}}),
+                 "trigger.value.path", id="predicate-trigger-without-path"),
+    pytest.param(_operation(trigger={**_AT, "at": "soon"}), "trigger.at",
+                 id="time-trigger-without-an-instant"),
+    pytest.param(_operation(trigger={**_AT, "zone": "Mars/Base"}), "trigger.zone",
+                 id="time-trigger-in-an-unknown-zone"),
+    pytest.param(_operation(trigger=_every(count=0)), "trigger.recurrence.count",
+                 id="recurrence-count-zero"),
+    pytest.param(_operation(trigger=_every("none")), "trigger.recurrence.every",
+                 id="recurrence-of-none"),
+    pytest.param(_operation(trigger=_every(interval=0)), "trigger.recurrence.interval",
+                 id="recurrence-interval-zero"),
+    pytest.param(_operation("revise", drop=("content",)), "content",
+                 id="revise-without-content"),
+    pytest.param(_operation("revise", rooms=["signal:group"]), "rooms", id="revise-with-rooms"),
+))
+def test_a_refusal_names_the_leaf_to_repair(surface: str, raw: dict, field: str) -> None:
+    assert _admit(surface, raw) == Refusal("invalid_field", field)

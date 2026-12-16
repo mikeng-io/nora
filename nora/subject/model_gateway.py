@@ -1,15 +1,6 @@
-"""The one authorized live-model boundary for an evaluation case.
-
-A `ModelGateway` declares the configured model API's upstream and the
-subject/judge identities a dispatch may name. `IsolatedServices` resolves it
-at open and then admits requests to it one at a time: destination, method,
-the configured API route and the body's declared model are checked at the
-HTTP layer, and the dispatch must run through the installed `RunBudget`'s
-bounded transport so it is counted exactly once. The upstream's pinned
-addresses are reachable only while that admitted dispatch is in flight;
-every other external effect stays refused. Missing declaration,
-authorization or resolution is refused — there is no live default.
-"""
+"""Require a resolved, authorized gateway with declared model identities. Check destination, method,
+route and model per request through the installed bounded transport for exactly one charge. Allow
+pinned addresses only during admitted dispatch and refuse all other external effects."""
 
 from __future__ import annotations
 
@@ -21,19 +12,55 @@ from urllib.parse import urlsplit
 
 _PORTS = {"http": 80, "https": 443}
 
+
+def subject_model_names(cfg: Any, *extra: tuple[str, str]) -> tuple[str, list[str]]:
+    """The single upstream and request names from the compose-time call-site census.
+
+    `extra` adds a caller's own `(purpose, model)` routes, such as an eval judge.
+    """
+    from nora.app.composition_media import _describe_models
+
+    for modality in ("image", "audio", "video"):
+        describer = cfg.media.describer_for(modality)
+        if describer is not None and describer.enabled and describer.provider != "omniroute":
+            raise ValueError("live plan cannot use a direct-provider media lane")
+
+    tier = cfg.llm.model
+    dream = cfg.dreamer_model()
+    tag = cfg.endpoint("tag", tier)
+    routes = [
+        ("proactive", tier),
+        ("summons", tier),
+        ("summons", tag[2]),  # public_summons uses the composed tag model
+        ("browse", cfg.computer.browse.model),
+        ("vision", cfg.media.vision_model),
+        ("speech_format", cfg.speech.tts.format.model or tier),
+        ("reaction", cfg.reaction.model or tier),
+        ("standing", cfg.standing.model or tier),
+        ("lesson_check", cfg.judge.model),
+        ("dreamer", dream),
+        ("subagent", tier),
+        ("subagent", dream),
+        *extra,
+    ]
+    if cfg.media.comprehension_text_model:
+        routes.append(("vision", cfg.media.comprehension_text_model))
+    endpoints = [tag, *(cfg.endpoint(purpose, model) for purpose, model in routes)]
+    upstreams = {url for url, _, _ in endpoints}
+    if len(upstreams) != 1:
+        raise ValueError("live plan requires one model gateway upstream")
+    # ponytail: a dispatch naming an unlisted model is refused and the trial is ERROR.
+    models = {model for _, _, model in endpoints} | set(_describe_models(cfg).values())
+    return upstreams.pop(), sorted(models)
+
 #: httpx copies this admission stamp into redirects, which must refuse replay.
 _ADMITTED_DISPATCH = "nora_admitted_dispatch"
 
 
 @dataclass(frozen=True, slots=True)
 class ModelGateway:
-    """A declared live-model boundary: one upstream and its named identities.
-
-    `upstream` is the configured model API base URL (origin plus base path,
-    e.g. "https://gateway.internal/v1"); `models` holds the subject/judge
-    identities a dispatch may name — a body whose `model` names anything
-    else is refused before external dispatch. Aliases are never rewritten.
-    """
+    """Bind the configured API base path and named subject and judge identities. Refuse undeclared
+    models before dispatch and preserve aliases."""
 
     upstream: str
     models: frozenset[str]
@@ -78,13 +105,8 @@ class ResolvedGateway:
     addresses: frozenset[tuple[str, int]]
 
     def refusal(self, client: Any, request: Any, raw: bytes | None) -> str | None:
-        """A refusal cause for this dispatch, or None when it may proceed.
-
-        `raw` is the request's already-serialized body; `client` is the
-        httpx-level client, whose transport selected for this URL must be
-        the installed budget's `_BoundedTransport` — the construction that
-        counts this dispatch exactly once through `RunBudget`.
-        """
+        """Return None only for admitted serialized requests. Check the transport selected for this
+        URL so the installed budget counts the dispatch exactly once."""
         url = urlsplit(str(request.url))
         port = url.port or _PORTS.get(url.scheme, 0)
         if (url.scheme, (url.hostname or "").lower(), port) != (

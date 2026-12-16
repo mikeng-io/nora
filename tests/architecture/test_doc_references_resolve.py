@@ -75,6 +75,7 @@ _PRE_MOVE = (
 
 ROOT = Path(__file__).resolve().parents[2]
 
+
 # Only these anchor a backticked token as a repo-root-relative path CLAIM.
 # `doctrine/` is deliberately absent — see the module docstring.
 _CHECKED_PREFIXES = (
@@ -130,7 +131,10 @@ _DEPRECATED_BANNER = re.compile(r">\s*\*\*DEPRECATED")
 
 _LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
 
-_PATH_TOKEN = re.compile(r"`([A-Za-z0-9_./-]+/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+)`")
+_PATH_TOKEN = re.compile(
+    r"`([A-Za-z0-9_./-]+/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+)"
+    r"(?:::[\w.]+(?:::[\w.]+)*|:\d+(?:[-,:]\d+)*)?`"
+)
 
 
 def _is_checked_path(path: str) -> bool:
@@ -249,6 +253,18 @@ def _tracked_markdown_files() -> list[str]:
 # for a NEW reference (fix the doc, or the code, instead).
 _KNOWN_DANGLING: dict[tuple[str, str], str] = {
     (
+        "docs/adr/0002-honcho-session-binding-deferred.md",
+        "nora/ingest/stages/memory_feed.py",
+    ): (
+        "The historical ADR names the Honcho feed the Cognitive Graph replaced; "
+        "resolves in git history."
+    ),
+
+    (
+        "docs/adr/0002-honcho-session-binding-deferred.md",
+        "nora/infra/honcho/client.py",
+    ): "The accepted ADR records the Honcho client at the revision it describes.",
+    (
         'docs/adr/0028-pull-requests-are-labelled-and-assigned-by-a-workflow-and-a-visible-commit-has-a-body.md',
         '.github/workflows/pr-triage.yml',
     ): (
@@ -292,10 +308,6 @@ _KNOWN_DANGLING: dict[tuple[str, str], str] = {
     # name `python -m evals`, because those tell somebody to run a command.
     # The eval-layer modules live in `tests/`; these references name where the
     # code was before.
-    ("docs/operations/trace-redaction.md", "evals/judge.py"): (
-        "re-homed into `tests/` 2026-09-18; the reference records where "
-        "it lived (docs/engineering/evaluation Step 5)"
-    ),
     (
         "docs/adr/0011-the-relevance-gate-stays-off-the-sdk-transport.md",
         "nora/app/eval_support.py",
@@ -305,6 +317,14 @@ _KNOWN_DANGLING: dict[tuple[str, str], str] = {
         "the "
         "reference records where it lived"
     ),
+    (
+        "docs/adr/0011-the-relevance-gate-stays-off-the-sdk-transport.md",
+        "nora/ingest/relevance_gate.py",
+    ): "The accepted ADR records the model gate that was retired in phase 6.",
+    (
+        "docs/adr/0011-the-relevance-gate-stays-off-the-sdk-transport.md",
+        "tests/architecture/test_the_gate_does_not_form_its_verdict_through_the_sdk.py",
+    ): "The accepted ADR names the transport assertion used before the gate retired.",
     # The ROUTING tier, which has no counterpart — DEC-76 is NOT ENFORCED.
     # These two lines NAME that absence, so the reference is the point.
     ("voice-lab/docs/audit-brief-kimi-integration.md", "nora/platform/discord/voice_session.py"): (
@@ -378,6 +398,20 @@ def test_an_unresolved_reference_is_flagged(tmp_path: Path) -> None:
     (tmp_path / "nora").mkdir()
     (tmp_path / "nora" / "totally_made_up_module_for_this_test.py").write_text("")
     assert unresolved(tmp_path, candidates, frozenset()) == []
+
+
+def test_a_symbol_or_line_suffix_cannot_hide_a_dangling_path(tmp_path: Path) -> None:
+    markdown = (
+        "See `nora/missing_symbol.py::Class::method` and `nora/missing_line.py:24-26`.\n"
+        "See `nora/existing.py::function`.\n"
+    )
+    (tmp_path / "nora").mkdir()
+    (tmp_path / "nora" / "existing.py").touch()
+
+    assert unresolved(tmp_path, candidate_references(markdown), frozenset()) == [
+        (1, "nora/missing_symbol.py"),
+        (1, "nora/missing_line.py"),
+    ]
 
 
 def test_a_superpowers_target_is_never_flagged_even_though_it_cannot_resolve() -> None:
@@ -457,3 +491,15 @@ def test_a_literal_gitignore_entry_is_not_a_dangling_reference() -> None:
     ignored = gitignore_literals(ROOT / ".gitignore")
     assert "nora/version.json" in ignored
     assert not any(entry.endswith("*") or "*" in entry for entry in ignored)
+
+def test_agenda_docs_refer_to_the_graph_delivery_path() -> None:
+    runbook = (ROOT / "docs/operations/runbook.md").read_text()
+    assert "graph_stimulus_claim" in runbook
+    assert "nora_proactive_stimulus_parked_total" in runbook
+    assert "nora reminders list" not in runbook
+    assert "nora_heartbeat_deferrals_total" not in runbook
+    references = subprocess.run(
+        ["git", "grep", "-nE", r"HeartbeatLoop|nora\.app\.heartbeat", "--", "nora"],
+        cwd=ROOT, check=False, capture_output=True, text=True,
+    )
+    assert references.returncode == 1, references.stdout or references.stderr

@@ -1,32 +1,21 @@
-"""Registers GET /app/v1/status, GET /app/v1/memory, GET /app/v1/doctrine, the
-GET /app/v1/presence*, the read-only
-GET /app/v1/events(/{id}) pair, the documents routes and the Artifacts routes
-(`nora.web.artifacts`) onto an existing aiohttp Application — same
-process/container as Nora.
-
-Deliberately a `register_*` function taking an existing `web.Application`,
-not a `build_*_app` returning a new one: these routes join the health app
-nora/obs/health.py::build_health_app already builds and nora/__main__.py
-already serves on :9100 — a second app would mean a second port.
-"""
+"""Mount portal routes on Nora's existing health application to avoid opening another port."""
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 from aiohttp import web
 
+from nora.agent.egress import scan_reply
 from nora.agent.whereis import Circle, PresenceReader
-from nora.app.gatherings import GatheringService
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DOCUMENT_QUERY_MAX, DocumentStore, RoomKey, is_handle
-from nora.domain.ports import BlobStore, MemoryStore, RecordStore
-from nora.domain.reminders import ReminderStore
+from nora.domain.ports import BlobStore, RecordStore
 from nora.domain.rollup import NoRollupBuildError
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.persons import Persons
@@ -41,8 +30,7 @@ from nora.web.documents import (
     build_documents_payload,
     change_document_state,
 )
-from nora.web.gatherings import build_gathering_payload, build_gatherings_payload
-from nora.web.memory import CitedMessages, ProfilePortal, build_memory_payload
+from nora.web.memory import SubjectClaims, build_memory_payload
 from nora.web.persons import build_person_profile_payload, build_persons_roster_payload
 from nora.web.presence import (
     build_presence_history_payload,
@@ -66,11 +54,7 @@ _DAY_MS = 24 * 60 * 60 * 1000
 def _needs_a_build(
     handler: Callable[[web.Request], Awaitable[web.Response]],
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
-    """The derived-presence endpoints read the CURRENT Rollup build. With none
-    yet (a fresh database, before the analytics process's first rebuild
-    switches one in) the answer is 503 «no build yet» — R-27's
-    `unavailable` — never an empty 200, which would say the person has no
-    places, no rhythm and no routes."""
+    """Return 503 without a current Rollup build because empty success implies no activity."""
 
     async def wrapped(request: web.Request) -> web.Response:
         try:
@@ -98,27 +82,6 @@ def _int_query(request: web.Request, name: str, default: int) -> int:
         raise _BadQueryError(name) from None
 
 
-def _optional_int_query(request: web.Request, name: str) -> int | None:
-    raw = request.query.get(name)
-    if raw is None:
-        return None
-    try:
-        return int(raw)
-    except ValueError:
-        raise _BadQueryError(name) from None
-
-
-def _optional_bool_query(request: web.Request, name: str) -> bool | None:
-    raw = request.query.get(name)
-    if raw is None:
-        return None
-    if raw == "true":
-        return True
-    if raw == "false":
-        return False
-    raise _BadQueryError(name)
-
-
 def _analytics_subject_ids(circles: tuple[Circle, ...]) -> list[str]:
     """Return known circle subjects once, preserving roster order."""
     seen: set[str] = set()
@@ -132,9 +95,7 @@ def _analytics_subject_ids(circles: tuple[Circle, ...]) -> list[str]:
 
 
 def _viewer_circles(request: web.Request) -> tuple[Circle, ...] | None:
-    """The circles the viewer (`personId`, set from the portal session) belongs
-    to: presence is visible only between people who share a circle, so a known
-    person in no circle sees nothing. `None` is a missing or unknown viewer."""
+    """Limit visibility to shared circles. None marks an absent or unknown viewer."""
     person_id = request.query.get("personId")
     if not person_id or _ctx(request)["web_persons"].by_person.get(person_id) is None:
         return None
@@ -144,6 +105,19 @@ def _viewer_circles(request: web.Request) -> tuple[Circle, ...] | None:
 
 
 _VIEWER_REQUIRED = {"status": "refused", "note": "a valid personId is required"}
+
+
+async def _presence_places(request: web.Request) -> web.Response:
+    circles = _viewer_circles(request)
+    if circles is None:
+        return web.json_response(_VIEWER_REQUIRED, status=400)
+    context = _ctx(request)
+    scopes = context["web_profile_scopes_of"]
+    units = tuple(unit for unit, _ in scopes(request.query["personId"])) if scopes else ()
+    body = await build_presence_places_payload(
+        presence=context["web_presence"], circles=circles, units=units,
+    )
+    return web.json_response(body)
 
 
 def _place_payload(place: dict[str, Any]) -> dict[str, Any]:
@@ -181,58 +155,50 @@ def _corridor_payload(corridor: dict[str, Any]) -> dict[str, Any]:
         "sampleCount": corridor["sample_count"],
         "firstSeenTs": corridor["first_seen_ts"],
         "lastSeenTs": corridor["last_seen_ts"],
-        # The address-sequence ends are the corridor's provisional NAME ("A →
-        # B") on the portal's person profile until the stay-adjacency place
-        # join lands — corridors are directional (a reversed sequence clusters
-        # apart), so from/to is honest, not decorative.
+        # Use address endpoints as provisional names because reverse sequences form distinct
+        # corridors.
         "sequence": corridor["sequence"],
     }
 
 
 def register_web_routes(
-    app: web.Application, *, store: RecordStore, honcho: MemoryStore,
-    reminders: ReminderStore, persons: Persons, ai_peer: str, started_at: float,
+    app: web.Application, *, store: RecordStore,
+    persons: Persons, started_at: float,
     presence: PresenceReader | None, presence_circles: tuple[Circle, ...],
-    skills_dir: Path, events: GatheringService, doctrine_store: DoctrineStore,
+    skills_dir: Path, doctrine_store: DoctrineStore,
     mobility: SqlMobilityStore | None = None,
     workspaces_of: Callable[[str], tuple[str, ...]] | None = None,
     documents: DocumentStore | None = None,
     rooms_of: Callable[[str], frozenset[RoomKey]] | None = None,
-    room_event_shown: Callable[[Any, str, str, str], bool] | None = None,
     blobs: BlobStore | None = None,
     room_label: Callable[[str, str], str] | None = None,
     artifacts: ComputerExportStore | None = None,
-    profile: ProfilePortal | None = None,
+    profile: SubjectClaims | None = None,
+    profile_screen: Callable[[str], str | None] = scan_reply,
     profile_scopes_of: Callable[[str], tuple[tuple[str, str], ...]] | None = None,
-    profile_cited: CitedMessages | None = None,
+    skill_variants: Mapping[str, str] | None = None,
 ) -> None:
-    app["web_store"] = store
-    app["web_artifacts"] = artifacts
+    app["web_store"], app["web_artifacts"] = store, artifacts
     app["web_workspaces_of"] = workspaces_of
     app["web_profile"] = profile
+    app["web_profile_screen"] = profile_screen
     app["web_profile_scopes_of"] = profile_scopes_of
-    app["web_profile_cited"] = profile_cited
     app["web_documents"] = documents
     app["web_rooms_of"] = rooms_of
-    app["web_room_event_shown"] = room_event_shown
     app["web_room_label"] = room_label
     app["web_blobs"] = blobs
-    app["web_honcho"] = honcho
-    app["web_reminders"] = reminders
     app["web_persons"] = persons
-    app["web_ai_peer"] = ai_peer
     app["web_started_at"] = started_at
     app["web_presence"] = presence
     app["web_presence_circles"] = presence_circles
     app["web_mobility"] = mobility
-    app["web_skills_dir"] = skills_dir
-    app["web_events"] = events
+    app["web_skills_dir"], app["web_skill_variants"] = skills_dir, skill_variants
     app["web_doctrine_store"] = doctrine_store
 
     async def status(request: web.Request) -> web.Response:
         a = _ctx(request)
         body = await build_status_payload(
-            store=a["web_store"], honcho=a["web_honcho"], reminders=a["web_reminders"],
+            store=a["web_store"],
             started_at=a["web_started_at"],
         )
         return web.json_response(body)
@@ -240,11 +206,10 @@ def register_web_routes(
     async def memory(request: web.Request) -> web.Response:
         a = _ctx(request)
         body = await build_memory_payload(
-            honcho=a["web_honcho"], persons=a["web_persons"], ai_peer=a["web_ai_peer"],
-            person_id=request.query.get("personId"),
+            persons=a["web_persons"], person_id=request.query.get("personId"),
             workspaces_of=a["web_workspaces_of"],
             profile=a["web_profile"], profile_scopes_of=a["web_profile_scopes_of"],
-            cited=a["web_profile_cited"], rooms_of=a["web_rooms_of"],
+            rooms_of=a["web_rooms_of"], screen=a["web_profile_screen"],
         )
         return web.json_response(body)
 
@@ -253,11 +218,8 @@ def register_web_routes(
         return web.json_response(body)
 
     async def tools(request: web.Request) -> web.Response:
-        # The tool catalog is a pure function over the registry — no per-request
-        # state, no app-stored collaborators, no I/O until a tool would be
-        # CALLED (which this endpoint never does). Same posture as `skills`:
-        # a malformed tool must not sink the endpoint, handled inside
-        # `build_tools_payload` (R-27).
+        # Read registry metadata without invoking tools. A malformed entry must not take down the
+        # catalogue.
         return web.json_response(build_tools_payload())
 
     async def person_profile(request: web.Request) -> web.Response:
@@ -279,24 +241,13 @@ def register_web_routes(
         )
         return web.json_response(body)
 
-    async def presence_places(request: web.Request) -> web.Response:
-        circles = _viewer_circles(request)
-        if circles is None:
-            return web.json_response(_VIEWER_REQUIRED, status=400)
-        body = await build_presence_places_payload(
-            presence=_ctx(request)["web_presence"], circles=circles,
-        )
-        return web.json_response(body)
-
     async def presence_analytics_places(request: web.Request) -> web.Response:
         circles = _viewer_circles(request)
         if circles is None:
             return web.json_response(_VIEWER_REQUIRED, status=400)
         a = _ctx(request)
-        # Bind through a local NAME, not `a["web_mobility"].method(...)` — the
-        # store-caller architecture walk only credits attribute calls on a
-        # Name/Attribute receiver, so a subscript receiver reads as "no
-        # production caller" (fail-closed by design).
+        # Use a local name because the architecture check cannot identify callers through subscript
+        # receivers.
         mobility = a["web_mobility"]
         if a["web_presence"] is None or mobility is None:
             return web.json_response({"subjects": []})
@@ -412,56 +363,13 @@ def register_web_routes(
         return web.json_response(body)
 
     async def skills(request: web.Request) -> web.Response:
-        body = await build_skills_payload(skills_dir=_ctx(request)["web_skills_dir"])
+        a = _ctx(request)
+        body = await build_skills_payload(
+            skills_dir=a["web_skills_dir"], variants=a.get("web_skill_variants"))
         return web.json_response(body)
 
     async def doctrine(request: web.Request) -> web.Response:
         body = build_doctrine_payload(doctrine_store=_ctx(request)["web_doctrine_store"])
-        return web.json_response(body)
-
-    async def events_list(request: web.Request) -> web.Response:
-        # `personId` is required — the SAME convention `/app/v1/memory`
-        # already enforces (its own `person_id` param, resolved server-side by
-        # the Next.js proxy from the session, never client-supplied) — and it
-        # must resolve to a person this deployment actually knows, mirroring
-        # `build_memory_payload`'s `persons.by_person.get(person_id)` check.
-        # No `conversation_id` query param: the scope is the viewer's own,
-        # events they created or RSVP'd to plus every event in a room that
-        # names them (`web_rooms_of`), so there is nothing left for a param to
-        # filter or leak.
-        person_id = request.query.get("personId")
-        if not person_id or _ctx(request)["web_persons"].by_person.get(person_id) is None:
-            return web.json_response(
-                {"status": "refused", "note": "a valid personId is required"},
-                status=400,
-            )
-        body = await build_gatherings_payload(
-            events=_ctx(request)["web_events"], person_id=person_id,
-            rooms_of=_ctx(request)["web_rooms_of"], shown=_ctx(request)["web_room_event_shown"],
-        )
-        return web.json_response(body)
-
-    async def events_detail(request: web.Request) -> web.Response:
-        # Same personId-required minimum and scope as `events_list` above:
-        # `build_gathering_payload` returns `None` (→ 404, never a distinct
-        # "forbidden") unless `person_id` created this event, has an RSVP on
-        # it, or is in the room it is held in.
-        person_id = request.query.get("personId")
-        if not person_id or _ctx(request)["web_persons"].by_person.get(person_id) is None:
-            return web.json_response(
-                {"status": "refused", "note": "a valid personId is required"},
-                status=400,
-            )
-        try:
-            event_id = UUID(request.match_info["id"])
-        except ValueError:
-            return web.json_response({"status": "refused", "note": "bad id"}, status=400)
-        body = await build_gathering_payload(
-            events=_ctx(request)["web_events"], event_id=event_id, person_id=person_id,
-            rooms_of=_ctx(request)["web_rooms_of"], shown=_ctx(request)["web_room_event_shown"],
-        )
-        if body is None:
-            return web.json_response({"status": "not_found"}, status=404)
         return web.json_response(body)
 
     def _documents_unavailable() -> web.Response:
@@ -541,10 +449,8 @@ def register_web_routes(
         return web.json_response(body)
 
     async def documents_media(request: web.Request) -> web.Response:
-        # One picture of one document. The same viewer rule as the detail route, plus: the
-        # picture must be one the document names, and its bytes must BE a raster picture
-        # (read off the bytes). Every refusal is the same 404; `Content-Security-Policy:
-        # sandbox` and `nosniff` keep a mislabelled file from ever running on this origin.
+        # Require viewer access, a document reference and verified raster bytes. Return the same 404
+        # for all refusals. Sandbox and nosniff prevent mislabeled content executing on this origin.
         a = _ctx(request)
         if a["web_documents"] is None or a["web_rooms_of"] is None:
             return _documents_unavailable()
@@ -577,10 +483,8 @@ def register_web_routes(
         )
 
     async def documents_state(request: web.Request) -> web.Response:
-        # Archive, delete or restore (the portal's one write). The viewer comes from the
-        # session through the portal's proxy, exactly as on the reads, and the gate is the
-        # read gate: a document the viewer may not open, or a deleted one, is the same 404
-        # as no such document. Body: {"state": "active" | "archived" | "deleted"}.
+        # Gate state changes like reads using the proxy session. Deleted, inaccessible and missing
+        # documents share a 404.
         a = _ctx(request)
         if a["web_documents"] is None or a["web_rooms_of"] is None:
             return _documents_unavailable()
@@ -622,7 +526,7 @@ def register_web_routes(
     app.router.add_get("/app/v1/persons", persons_roster)
     app.router.add_get("/app/v1/persons/{personId}", person_profile)
     app.router.add_get("/app/v1/presence", presence_positions)
-    app.router.add_get("/app/v1/presence/places", presence_places)
+    app.router.add_get("/app/v1/presence/places", _presence_places)
     app.router.add_get(
         "/app/v1/presence/analytics/places", _needs_a_build(presence_analytics_places),
     )
@@ -633,8 +537,6 @@ def register_web_routes(
         "/app/v1/presence/analytics/routes", _needs_a_build(presence_analytics_routes),
     )
     app.router.add_get("/app/v1/presence/{person_id}/history", presence_history)
-    app.router.add_get("/app/v1/events", events_list)
-    app.router.add_get("/app/v1/events/{id}", events_detail)
     app.router.add_get("/app/v1/documents", documents_list)
     app.router.add_get("/app/v1/documents/{id}", documents_detail)
     app.router.add_get("/app/v1/documents/{id}/media/{sha}", documents_media)

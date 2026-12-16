@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from nora.domain.models import NormalizedMessage, TagContext
 from nora.domain.notes import Note
-from nora.domain.tag_trace import TagTrace
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.engagement.stages import invoke
 from nora.obs.metrics import Metrics
 
@@ -37,8 +37,7 @@ def _ctx(
         sender_id="+852111", sender_name="Miles", timestamp=1, body="nora.000 hi", raw={},
     )
     return TagContext(
-        tag_id=tag_id, message=msg, tagger=None, transcript=(), peer_card=(), started_at=0.0,
-        notes=notes,
+        tag_id=tag_id, message=msg, tagger=None, transcript=(), started_at=0.0,
     )
 
 
@@ -71,10 +70,10 @@ class _FakeRunner:
         trace = TagTrace(
             tag_id=ctx.tag_id, conversation_id=ctx.message.conversation_id,
             messages=({"role": "assistant", "content": []},), transcript=(),
-            outcome="send_reply", created_at=0,
+            outcome=TOOL_DELIVERY_OUTCOME, created_at=0,
         )
         # `(stop_reason, final_text, trace)` — the prose
-        # the model wrote WITHOUT calling send_reply (empty on every healthy
+        # the model wrote WITHOUT calling reply_send (empty on every healthy
         # turn) and the TagTrace this invocation produced.
         return self.stop_reason, self.final_text, trace
 
@@ -112,7 +111,7 @@ async def test_invoke_run_returns_a_tag_trace_on_success():
     assert ok is True
     assert trace.tag_id == "tag-99"
     assert trace.conversation_id == "g5"
-    assert trace.outcome == "send_reply"
+    assert trace.outcome == TOOL_DELIVERY_OUTCOME
     assert trace.messages != ()
 
 
@@ -182,20 +181,6 @@ async def test_trace_attributes_are_computed_from_ctx_and_doctrine():
         "tag_id": "tag-42", "conversation_id": "g9", "doctrine_sha256": "cafef00d",
         "note_index_entries": 0,
     }
-
-
-async def test_the_trace_reports_how_many_notes_the_turn_was_shown():
-    """The cold start is invisible in a trace without this. A turn that saw an
-    empty notebook and a turn where the tier was never wired produce the same
-    spans, the same tools and the same prompt shape."""
-    runner = _FakeRunner()
-    notes = tuple(
-        _note(f"n{i}") for i in range(3)
-    )
-
-    await _run(runner, ctx=_ctx(notes=notes))
-
-    assert runner.calls[0]["trace_attributes"]["note_index_entries"] == 3
 
 
 async def test_a_timeout_returns_not_ok_and_counts_invocation_timeout():

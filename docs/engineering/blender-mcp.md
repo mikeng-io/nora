@@ -45,24 +45,14 @@ do not expose it beyond localhost.
 
 ## Compatibility and measured limit
 
-On 2026-10-26, package metadata confirmed `mcp-for-blender` **2.2.4**. One
-stdio smoke session passed initialize, listed nine tools, and called
-`get_addon_status` and `get_scene_info` against the live GUI. Status reported
-DSH addon **1.10**, protocol **11**, Blender **5.2.2 LTS**; scene readback
-returned the default cube, camera and light. The package's MCP initialize
-response reports SDK version **1.30.0**, independently of the package pin.
-
-The parent subsequently verified the same pinned server end to end:
-`execute_blender_code` imported the original GLB as `MiniNora_Source` and saved
-`mini-nora-work.blend` outside Git. Import reported **888,105 vertices**,
-**1,646,720 triangles** and no armatures. A separate `get_scene_info` confirmed
-the imported mesh selected and the preserved default Cube hidden.
-`look(mode="viewport", target=["MiniNora_Source"], shading="material", max_size=1000)`
-returned a valid image, which the parent opened and confirmed as Mini Nora.
-The original GLB's SHA256 still matched the trial receipt. This covered scene
-import/save and viewport readback, with no geometry edits or paid tasks.
-Receipts remain outside Git in the local artifact directory's `blender-mcp/`:
-`import-response.json`, `scene-after.json`, `look-response.json`, `viewport.png`.
+The pinned `mcp-for-blender` **2.2.4** works with DSH addon **1.10**
+(protocol **11**) on Blender **5.2.2 LTS**. Read back after any change: a stdio
+session initializes and lists its tools; `get_addon_status` and
+`get_scene_info` answer against the live GUI; `execute_blender_code` can import
+a model and save a `.blend` outside Git; and
+`look(mode="viewport", target=[...], shading="material")` returns an image of
+it. Keep receipts outside Git. The package's MCP initialize response reports its
+own SDK version, independently of the package pin.
 
 The server expects upstream protocol **15**, so status says `up_to_date=false`
 and recommends an addon replacement. Leave that recommendation unapplied.

@@ -5,11 +5,11 @@ description: Records Nora decisions, ADRs, GitHub reports/roadmap and Linear exe
 
 # Recording a decision
 
-Git and GitHub are the log. The ADR is the one decision record kept as history;
-the decision index lists the decisions that hold now; the design bundle states
-the design (`nora-design`). Conventions: `docs/engineering/conventions.md`
-(«Issues», «Issue → ADR → decision row»), `docs/adr/README.md`. Run from the
-branch's worktree.
+For a changed ruling, follow the [workflow](../../../docs/engineering/orchestration.md#escalation).
+What each artifact records is owned by `AGENTS.md` and
+[the conventions](../../../docs/engineering/conventions.md#issue--adr--decision-row);
+ADR form and status by `docs/adr/README.md`. This skill picks the artifact,
+allocates numbers and reads back. Run from the branch's worktree.
 
 ## 0. Pick the artifact
 
@@ -17,7 +17,7 @@ branch's worktree.
 |---|---|
 | a defect you can fix in this session | nothing new: fix it; the PR is the record |
 | a change to the system's design | the bundle, rewritten in place (`nora-design`) |
-| executable work or a bounded investigation | a Linear work brief, reusing its existing home (`nora-dispatch`) |
+| executable work or a bounded investigation | a Linear issue, reusing its existing home |
 | capability direction or roadmap outcome | a GitHub Project roadmap item linking execution |
 | a repository defect/problem report | a GitHub issue; link any implementation work in Linear |
 | a decision that will look wrong to someone who does not know what it replaced | an ADR |
@@ -33,15 +33,17 @@ branch's worktree.
    GitHub Issue to make a Linear task eligible for execution.
 3. **Select the destination.** GitHub reports use `.github/ISSUE_TEMPLATE/`
    and the form conventions. Linear execution follows the [execution convention](../../../docs/engineering/conventions.md#linear-execution).
-   Use the work brief in `nora-dispatch` and native properties; no second spec/plan.
 4. **Scrub before writing.** No private conversations, identities, credentials
    or production rows in either service. Link permitted source/evidence rather
    than copying logs. Read the actual draft for private values.
 5. **Write and read back.** Confirm the intended workspace/team, work/report
    identity, description and native relations. A missing connector is blocked;
-   do not silently fall back to a new GitHub execution issue. For GitHub reports:
+   do not silently fall back to a new GitHub execution issue. For a GitHub report
+   from the CLI, pass the form's own shape label (`bug`, `enhancement`,
+   `design-anchored` or `freeform`, from its `labels:`), and check the read-back
+   carries it:
    ```bash
-   gh issue create --title "<form title>" --body-file <draft file>
+   gh issue create --title "<form title>" --body-file <draft file> --label <form label>
    gh issue view <N> --json title,body,labels
    ```
 
@@ -53,15 +55,12 @@ back; preserve history and use a cross-link instead of bulk-copying comments.
 
 ## Roadmap planning
 
-Follow [roadmap conventions](../../../docs/engineering/conventions.md#roadmap).
-Read the design and current implementation before changing an outcome. Reuse
-its GitHub Project item; keep only capability intent, success signal, horizon
-and Linear execution links. New outcomes can use Project draft items without
-creating repository issues. Verify product/view routing before adding drafts.
-Update outcome progress only on evidence; Linear Done or merged children alone
-cannot mark it Achieved. Do not migrate the roadmap into Linear or create a
-parallel initiative. Read back changed fields and links. Planning grants no
-execution, spending or deployment authority.
+[Roadmap conventions](../../../docs/engineering/conventions.md#roadmap) own the
+item's fields, states and drafts. Read the design and current implementation
+before changing an outcome, reuse its GitHub Project item, and verify
+product/view routing before adding drafts. Update outcome progress only on
+evidence. Read back changed fields and links. Planning grants no execution,
+spending or deployment authority.
 
 ## 2. Writing an ADR
 
@@ -69,20 +68,23 @@ execution, spending or deployment authority.
    the spec, papers), including sources that argue against you.
 2. **Next number:**
    ```bash
-   git fetch origin master
-   git ls-tree --name-only origin/master docs/adr/ | grep -oE '/[0-9]{4}-' | tr -d '/-' | sort -n | uniq -c
-   gh pr list --state open --limit 100 --json number,files \
-     --jq '.[] | select(any(.files[]; .path | startswith("docs/adr/"))) | .number'
+   T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+   git fetch origin master || echo FETCH_FAILED
+   git ls-tree --name-only origin/master docs/adr/ > "$T/adrs.txt" || echo LS_FAILED
+   grep -oE '/[0-9]{4}-' "$T/adrs.txt" | tr -d '/-' | sort -n | uniq -c
+   gh pr list --state open --limit 1000 --json number,files > "$T/prs.json" || echo LIST_FAILED
+   jq 'length' "$T/prs.json"
+   jq -r '.[] | select(any(.files[]; .path | startswith("docs/adr/"))) | .number' "$T/prs.json"
    ```
-   One above the highest. Check: a count above 1 is a collision. Re-run at
-   merge time (§4).
+   One above the highest. Check: a count above 1 is a collision. `LS_FAILED`
+   stops: there is no highest number. `FETCH_FAILED`, `LIST_FAILED` or a length of 1000 (the list may be cut) is an incomplete check,
+   never "no collision". Re-run at merge time (§4).
 3. **Shape.** `NNNN-kebab-title.md` in `docs/adr/`, header as in 0015: **Status**
    (`proposed`), **Date**, optional **Supersedes**, **Index** (the row, or
    `none` with a reason). Sections: Context, Decision, Consequences with a
-   **Worse** list, Rejected.
-4. **Status moves, text does not.** `proposed` → `accepted` (the operator's
-   call) → `superseded by NNNN`. Check: `git diff origin/master -- docs/adr/`
-   touches no accepted ADR beyond its Status line.
+   **Worse** list, Rejected ([form](../../../docs/adr/README.md)).
+4. **Status moves, text does not.** Acceptance is the operator's call. Check:
+   `git diff origin/master -- docs/adr/` touches no accepted ADR beyond its Status line.
 
 ## 3. Writing a decision-index row
 
@@ -111,24 +113,32 @@ execution, spending or deployment authority.
 ## 4. Taking the number, at merge time
 
 Two branches can take the same number and git merges both rows without a
-conflict, so the number is chosen immediately before merge (`nora-land` §8).
+conflict, so the number is chosen immediately before merge ([`nora-land` Finish](../nora-land/SKILL.md#finish)).
 
 1. **Bring master in** with an authored `merge:` subject.
 2. **Highest number ever used**, including deleted rows:
    ```bash
+   T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+   git log -p origin/master -- design docs > "$T/history.patch" || echo HISTORY_FAILED
    for ns in DEC R; do
-     n=$(git log -p origin/master -- design docs | grep -ohE "(^|[^A-Za-z])$ns-[0-9]+" | grep -oE '[0-9]+' | sort -n | tail -n 1)
+     n=$(grep -ohE "(^|[^A-Za-z])$ns-[0-9]+" "$T/history.patch" | grep -oE '[0-9]+' | sort -n | tail -n 1)
      echo "$ns highest=${n:-EMPTY}"
    done
    ```
-   Check: both print a number; `EMPTY` is an ERROR (fetch or path). Yours is
-   one above.
+   Check: no `HISTORY_FAILED` and both print a number; either failure is an
+   ERROR (fetch or path). Yours is one above.
 3. **Rows open PRs are adding:**
    ```bash
-   for n in $(gh pr list --state open --limit 100 --json number --jq '.[].number'); do
-     gh pr diff "$n" | grep -oE '^\+\| (DEC|R)-[0-9]+[a-z]? \|' | sed "s/^/#$n /"
+   T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+   gh pr list --state open --limit 1000 --json number --jq '.[].number' > "$T/open.txt" || echo LIST_FAILED
+   wc -l < "$T/open.txt"
+   for n in $(cat "$T/open.txt"); do
+     gh pr diff "$n" > "$T/$n.diff" || { echo "DIFF_FAILED #$n"; continue; }
+     grep -oE '^\+\| (DEC|R)-[0-9]+[a-z]? \|' "$T/$n.diff" | sed "s/^/#$n /"
    done
    ```
+   Check: no `LIST_FAILED` or `DIFF_FAILED` and fewer than 1000 PRs; otherwise
+   the check is incomplete, never "no collision".
 4. **Duplicates.** `tests/architecture/test_decision_index_ids_are_unique.py`
    passes on the merged tree, and `make decision-numbers` prints nothing under
    either heading.
@@ -142,10 +152,12 @@ conflict, so the number is chosen immediately before merge (`nora-land` §8).
    No row means the decision no longer holds; `git log -S 'DEC-<n>'` finds why.
 2. **Reverse only on new evidence** (a measurement, a read-back, a probe).
    State it in one line and write the new reopen condition.
-3. **Rewrite every place that states the old answer**: the row (§3.5), the
+3. **Rewrite every live place that states the old answer**: the row (§3.5), the
    bundle (`nora-design`), the root guides. Grep the withdrawn answer's own
    words: `git grep -n -i '<old vocabulary>' -- docs nora *.md .agents`.
-   Check: every hit is rewritten or deleted; none is marked.
+   Classify each hit first. An accepted ADR and the changelog are history: a new
+   ADR supersedes the old one, which changes only its Status line (§2.4).
+   Check: every live hit is rewritten or deleted; none is marked.
 
 ## Tool notes
 

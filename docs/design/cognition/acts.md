@@ -33,7 +33,9 @@ recorded, and able to close an intention the same way.
 - An uncertain outcome — the call timed out after it may have taken effect — is
   never replayed blindly. It is read back by its identity first; until then it
   is unknown.
-- Deliveries also pass the delivery arbitration; effects and delegations pass
+- A delivery declares whether it carries the answer owed. Only a confirmed
+  answer fulfils a delivery intention and counts as delivered in arbitration.
+  A heads-up or reaction leaves the answer owed. Effects and delegations pass
   their area's admission.
 - An act's outcome closes only an intention whose condition is that act being
   done; an intention waiting on a person or a state closes on that witness
@@ -60,7 +62,7 @@ No executor claims an exactly-once effect its destination cannot provide.
 
 | delivery | route |
 |---|---|
-| composed by the model | an engagement pass's `send_reply` and delivery tools, through the tag pipeline or the fire path and the room's guards |
+| composed by the model | an engagement pass's `message_send`, through the tag pipeline or the fire path and the room's guards |
 | deterministic notification — a song advancing, a job finishing | a code executor and no model, through the same delivery guards, to its resolved room or output channel; an output channel is not a room and gains no ingest or trust meaning |
 | public publication on a surface without a unit | its own public ledger, not graph items ([boundaries](boundaries.md)) |
 

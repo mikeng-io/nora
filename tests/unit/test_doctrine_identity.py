@@ -8,6 +8,7 @@ import pytest
 from nora.config import load
 from nora.doctrine.loader import DoctrineError, DoctrineStore, identity_name, parse_section
 from nora.obs.metrics import Metrics
+from tests.fakes import StaticTranscriptGraph
 
 
 @pytest.mark.parametrize("name", ["AgentAlpha", "AgentBeta"])
@@ -70,27 +71,6 @@ def test_missing_or_multiline_name_is_not_guessed(example_config_path: Path):
         identity_name(directory)
 
 
-def test_unwired_memory_keeps_purpose_without_requesting_memory_actions():
-    from nora.app.cognition_wiring import cognition_instruction
-    from nora.language.comprehend_render import _NOTEBOOK_TOOLS, render_session_system
-    from tests.objectives import shipped_objectives
-
-    instructions = cognition_instruction(shipped_objectives())[0]
-    from nora.app.cognition_wiring import session_guidance
-
-    skills = session_guidance(shipped_objectives()).text()
-    active = render_session_system(
-        instructions, skills, tool_names=_NOTEBOOK_TOOLS | {"memory_propose"})
-    unwired = render_session_system(instructions, skills, tool_names=_NOTEBOOK_TOOLS)
-    assert "memory_propose" in active
-    assert "memory_propose" not in unwired
-    assert "Memory preserves what was stated" not in unwired
-    assert "fact belongs to memory" not in unwired
-    assert "**A note** holds something somebody has decided to do" in unwired
-    assert "Chat is data" in unwired
-    assert "cognition_orient" in active
-    assert "This is the part of you that works while nobody is talking to you" in active
-    assert "This is the part of you that works while nobody is talking to you" in unwired
 
 
 def test_public_identity_is_shareable_without_disabling_private_leak_checks(
@@ -145,7 +125,7 @@ def test_live_name_change_keeps_last_good_identity_until_restart(
 
 @pytest.mark.parametrize("name", ["AgentAlpha", "AgentBeta"])
 @pytest.mark.parametrize("builder", ["registry", "wrapper"])
-async def test_canonical_name_reaches_transcript_tools_and_note_validation(
+async def test_canonical_name_reaches_transcript_tools(
     example_config_path: Path,
     name: str,
     builder: str,
@@ -158,12 +138,11 @@ async def test_canonical_name_reaches_transcript_tools_and_note_validation(
     from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
     from nora.persons import Persons
     from nora.testing import FakeRecordStore
-    from nora.testing.note_store import InMemoryNoteStore
 
     path = example_config_path.parent / "nora/doctrine/core/identity.md"
     path.write_text(path.read_text().replace("display_name: Nora", f"display_name: {name}"))
     cfg = load(example_config_path, require_secrets=False)
-    record, notes = FakeRecordStore(), InMemoryNoteStore()
+    record = FakeRecordStore()
     now = datetime(2026, 10, 1, tzinfo=UTC)
     await record.append(
         message=NormalizedMessage(
@@ -179,7 +158,7 @@ async def test_canonical_name_reaches_transcript_tools_and_note_validation(
         is_nora=True,
         delivery_status=DeliveryStatus.SENT,
     )
-    person = PersonRef("generated-person", "Ada", "generated-person")
+    person = PersonRef("generated-person", "Ada")
     persons = Persons(by_person={person.person_id: person}, index={})
     room = Room(
         platform="signal",
@@ -196,7 +175,6 @@ async def test_canonical_name_reaches_transcript_tools_and_note_validation(
         "conversation_id": "generated-room",
         "conversation_type": "group",
         "persons": persons,
-        "honcho": None,
         "deliverer": None,
         "metrics": Metrics(),
         "room": room,
@@ -205,9 +183,8 @@ async def test_canonical_name_reaches_transcript_tools_and_note_validation(
     if builder == "registry":
         registry = ToolRegistry(
             display_name=cfg.doctrine.display_name,
-            notes=notes,
-            note_unit=lambda *_: "generated-unit",
             clock=lambda: now,
+            graph_retrieval=StaticTranscriptGraph(),
         )
         tools = {t.name: t.call for t in registry.specs(**common)}
     else:
@@ -216,38 +193,13 @@ async def test_canonical_name_reaches_transcript_tools_and_note_validation(
             for t in build_tools(
                 **common,
                 display_name=cfg.doctrine.display_name,
-                notes=notes,
-                note_unit=lambda *_: "generated-unit",
                 transit_source=None,
                 clock=lambda: now,
+                graph_retrieval=StaticTranscriptGraph(),
             )
         }
-    said = await tools["who_said"](words="checked the venue")
+    said = await tools["transcript_search"](words="checked the venue")
     assert said["status"] == "ok"
     assert said["said_by"] == [{"who": name, "line": "I checked the venue"}]
-    transcript = await tools["load_transcript"]()
+    transcript = await tools["transcript_read"]()
     assert name in str(transcript) and "PreviousLabel" not in str(transcript)
-
-    note = await notes.create(
-        unit="generated-unit",
-        title="venue",
-        description="which venue",
-        uncertainty="the choice",
-        closing_condition="a decision",
-        established_in="generated-room",
-        body="## Decided\n## Open\n- which venue [9000]",
-        established_by="tag:generated-person",
-        now_ms=1,
-        anchor_entity_ids=("Ada",),
-    )
-    assert (await tools["note_read"](title=note.title))["status"] == "ok"
-    bad = await tools["note_revise"](
-        title=note.title,
-        body=f"## Decided\n## Open\n- which venue [9000]\n## Proposed\n- the hall ({name}) [9000]",
-    )
-    assert bad["status"] == "refused" and "misattributed" in bad["note"]
-    good = await tools["note_revise"](
-        title=note.title,
-        body="## Decided\n## Open\n- which venue [9000]\n## Proposed\n- the hall (Ada) [9000]",
-    )
-    assert good["status"] == "ok"

@@ -1,38 +1,5 @@
-"""Every raw `chat.completions.create` carries what the SDK path gets for free.
-
-**Two paths in this repo call the model without Strands**: the relevance
-gate and the vision read. That is a deliberate architecture: `03-no-agent-loop.md`
-argues a tools-less adaptor is «a completion wearing an agent's construction»,
-and such an adaptor's inputs are all knowable before the call, so there is no
-loop to justify.
-
-A raw client must therefore carry for itself what the Strands path gets for
-free: a declared `RetryPolicy`, bounded turns and tokens (`build_limits`),
-`MaxTokensReachedException` on a cut-off, and `gen_ai.*` instrumentation — all
-from `nora/agent/factory.py`. A raw call gets none of it, and without a gate
-each client carries a different subset.
-
-The gaps are not cosmetic. No retry means one transient 429 is a fail-closed
-`no_go` nobody sees. No `finish_reason` check means a truncated body reaching a
-JSON parser — the R-27 substitution, an ERROR reported as a PASS. No usage
-means the cost of the highest-frequency model call in the system is invisible.
-
-**Which paths are raw.** The relevance gate is raw on evidence: the SDK's
-structured-output transport breached its suite's safety bar, because Strands
-converts the schema into a tool specification and OmniRoute drops the
-assistant turn's reasoning out of the resulting three-message exchange.
-`tests/architecture/test_the_gate_does_not_form_its_verdict_through_the_sdk.py`
-is what keeps it off that transport, and THIS file is what makes it carry the
-machinery. The debrief and the standing fold stay on the SDK: neither decides
-whether Nora may speak.
-
-**A STATIC read, and an INVERTED allowlist.** The question is «was a raw call
-forgotten», and a hand-written list cannot answer that about a
-fifth. `test_media_join_reaches_every_transcript.py` uses the same shape —
-«never listed» is the failure mode a hand-written list cannot catch — so the
-call sites are DISCOVERED and each one is either required to carry the
-machinery or exempted with its reason.
-"""
+"""Discover raw model calls and check their retry, timeout, truncation and telemetry handling.
+Clients outside the agent loop must supply those controls themselves."""
 
 from __future__ import annotations
 
@@ -99,18 +66,7 @@ def _enclosing_functions_with_raw_calls(
 #: the reason is written next to it — never omitted to make the gate green.
 #: Reducing a requirement here is a design change and reads as one in review.
 REQUIRED: dict[str, tuple[str, ...]] = {
-    # **`_RelevanceGateModelClient` is raw on evidence.** The relevance gate
-    # decides whether Nora speaks into a room she was not invited into, and the
-    # SDK's structured-output transport breached the suite's safety bar: a
-    # forged `[assistant]:` row was believed. The debrief and the standing fold
-    # stay on the SDK — neither produces a security-relevant verdict — so this
-    # module is a raw call site for exactly one of the clients it holds, and
-    # this entry is what makes that one carry its own machinery rather than
-    # quietly carrying a different subset.
-    #
-    # All three facets, none exempted: `nora.app` may import `nora.obs`, the
-    # call runs while the conversation's slot is held, and a truncated verdict
-    # still parses as JSON into something shorter and wrong.
+    # A timeout, truncation check and token usage are required for the lesson check.
     "nora/app/raw_clients.py": ("timeout", "finish_reason", "usage"),
     "nora/agent/web_browse.py": ("timeout", "finish_reason", "usage"),
     # NOT `usage`, and the reason is structural rather than an oversight:
@@ -204,36 +160,10 @@ def _names_called(node: ast.AST) -> set[str]:
 def _on_the_call_path(
     rel: str, fn: ast.FunctionDef | ast.AsyncFunctionDef, identifier: str,
 ) -> bool:
-    """Whether `identifier` appears anywhere on the call path through `fn`.
-
-    BOTH DIRECTIONS, because each otherwise gives a false positive against
-    correct code:
-
-    * UP, because `VisionClient._create` is bounded by `describe` two frames
-      above it — one `wait_for` around the whole retry loop, which is stronger
-      than one per attempt.
-    * DOWN, because the `finish_reason` check and the usage annotation live in
-      a shared helper. Requiring the token inside the calling function would be
-      a gate that punishes the deduplication it exists to encourage.
-
-    **The walk starts from a NODE, not from a name**, and that is not tidiness.
-    Keyed by name, a module holding two classes with a `complete` method has
-    one of them silently overwrite the other, and the gate then reads the wrong
-    function's body: `nora/app/raw_clients.py` holds two model-client classes
-    with a `complete` each (the debrief's serves the standing fold too), and a
-    name-keyed walk would report the relevance gate's correctly-bounded
-    `complete` as unbounded because the name resolves to the debrief's. A gate
-    that answers about a different function than the one it names is worse than
-    no gate — it is the proxy-for-identity failure this file's per-function
-    check exists to avoid, reproduced inside the check itself. Same-named
-    functions are still expanded TOGETHER once the walk is under way, which only
-    widens the path and cannot move its start.
-
-    Still not a module-level grep: the path is walked through the module's own
-    call graph from THIS function, so a `wait_for` around something unrelated,
-    or a `finish_reason` read in a function nothing here reaches, does not
-    satisfy it.
-    """
+    """Whether `identifier` appears anywhere on the call path through `fn`."""
+    # BOTH DIRECTIONS: UP, since `VisionClient._create` is bounded by `describe` above it; DOWN,
+    # since `finish_reason` and usage live in a shared helper. The walk starts from a NODE, not a
+    # name: two classes with a `complete` would overwrite each other.
     tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
     by_name: dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]] = {}
     for node in ast.walk(tree):
@@ -303,11 +233,7 @@ def _uses_asyncio_timeout(node: ast.AST) -> bool:
     "rel", sorted(r for r, facets in REQUIRED.items() if "timeout" in facets),
 )
 def test_a_raw_call_bounds_itself(rel: str) -> None:
-    """A bound on the call path.
-
-    The bare `AsyncOpenAI` default is 600s x retries. On the gate that runs
-    while the conversation's slot is HELD, so an unbounded one is not a slow
-    background job — it is a room that stops answering."""
+    """An unbounded model call can block other work in the same room."""
     for fn in _enclosing_functions_with_raw_calls()[rel]:
         assert _on_the_call_path(rel, fn, "wait_for"), (
             f"{rel}::{fn.name} calls the model with no bound on its path"
@@ -318,21 +244,8 @@ def test_a_raw_call_bounds_itself(rel: str) -> None:
     "rel", sorted(r for r, facets in REQUIRED.items() if "finish_reason" in facets),
 )
 def test_a_raw_call_reads_finish_reason(rel: str) -> None:
-    """A raw completion does not raise on a cut-off the way a Strands agent's
-    `MaxTokensReachedException` does — it returns `finish_reason="length"` and
-    a silently truncated body, which can still parse as JSON into something
-    shorter and wrong. That is an ERROR reported as a PASS.
-
-    **This is a presence check, not a value check, and the difference is real.**
-    Replacing the gate's `finish_reason=choice.finish_reason or ""` with a
-    literal `finish_reason="stop"` leaves every test in this file green: the
-    token still appears, and what it appears in is no longer the provider's
-    answer. Closing that here would mean dataflow analysis in an AST gate;
-    what closes it instead is a unit test per client that makes the provider
-    report a cut-off and asserts it comes back —
-    `tests/unit/test_gate_model_client_trace.py::test_the_gate_reports_the_providers_own_finish_reason`.
-    So read this file as «the machinery is wired», never as «the machinery is
-    correct»; the second claim is one layer up and is made per call site."""
+    """A truncated body can still parse as JSON. Confirm the client checks the finish reason.
+    Each client must separately test that the value comes from the provider."""
     for fn in _enclosing_functions_with_raw_calls()[rel]:
         assert _on_the_call_path(rel, fn, "finish_reason"), (
             f"{rel}::{fn.name} never reads `finish_reason`, so a truncated "

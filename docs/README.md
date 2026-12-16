@@ -27,8 +27,9 @@
 | design | [design/cognition/execution.md](design/cognition/execution.md) | executors, tool calls and their wait window, waking, replay, time and settlement |
 | design | [design/cognition/graph.md](design/cognition/graph.md) | basis and scope, the planes, the five kinds, intentions, edges and presentations |
 | design | [design/cognition/learning.md](design/cognition/learning.md) | verdicts, track records, and lessons graded by consequences |
-| design | [design/cognition/loop.md](design/cognition/loop.md) | the OODAS stages, the engagement and reflection loops, passes and the debrief |
+| design | [design/cognition/loop.md](design/cognition/loop.md) | the OODAS stages, the engagement and reflection loops, passes and what a pass leaves |
 | design | [design/cognition/observation.md](design/cognition/observation.md) | sources, aggregates and stimuli |
+| design | [design/cognition/query-engine.md](design/cognition/query-engine.md) | the query engine every graph read goes through, and what every read may cost |
 | design | [design/cognition/retrieval.md](design/cognition/retrieval.md) | one read semantics for prefetch and read tools |
 | design | [design/cognition/storage.md](design/cognition/storage.md) | per-kind tables with shared planes and one edge table, as the truth |
 | design | [design/cognition/surface.md](design/cognition/surface.md) | the instruction, the tools per pass, and admission |
@@ -119,9 +120,12 @@
 | adr | [adr/0038-bound-automatic-validation-and-run-full-tests-on-demand.md](adr/0038-bound-automatic-validation-and-run-full-tests-on-demand.md) | Bound automatic validation and run full tests on demand |
 | adr | [adr/0039-nora-assets-and-nora-site-leave-this-repo.md](adr/0039-nora-assets-and-nora-site-leave-this-repo.md) | Her art and the public site leave this repository |
 | adr | [adr/0040-every-release-is-a-patch-and-the-deploy-checks-the-host.md](adr/0040-every-release-is-a-patch-and-the-deploy-checks-the-host.md) | Every release is a patch; minor and major are owner milestones; the deploy checks the host |
+| adr | [adr/0042-every-tool-name-is-canonical.md](adr/0042-every-tool-name-is-canonical.md) | Every tool name is canonical; the whole catalog cuts over at once, with no exemptions or aliases |
+| adr | [adr/0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md](adr/0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md) | Trace content stays on the owner's host and the SDK redaction lever stays off; field-level redaction is a collector's job |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
 | operations | [operations/computer-backup.md](operations/computer-backup.md) | backup and restore of the computer's scoped workspaces |
+| operations | [operations/computer-unit-migration.md](operations/computer-unit-migration.md) | the offline cutover that moves room workspaces to unit workspaces, and how it is checked |
 | operations | [operations/configuration.md](operations/configuration.md) | how Nora is configured, the files, keys and settings the deployment owns |
 | operations | [operations/eval-sop.md](operations/eval-sop.md) | how an evaluation run is prepared, run and read |
 | operations | [operations/exposure.md](operations/exposure.md) | how Nora is exposed, the entry points and who can reach each |
@@ -131,28 +135,23 @@
 | operations | [operations/ory.md](operations/ory.md) | the pinned Ory Kratos and Keto surfaces the managed identity backend runs against |
 | operations | [operations/outbound-fetches.md](operations/outbound-fetches.md) | the public destination boundary for previews, media and portal downloads |
 | operations | [operations/runbook.md](operations/runbook.md) | how Nora is operated day to day and recovered when something breaks |
-| operations | [operations/trace-redaction.md](operations/trace-redaction.md) | what a trace carries, the SDK's redaction lever and the options for changing it |
 | engineering | [engineering/blender-mcp.md](engineering/blender-mcp.md) | how the Blender MCP server is launched for Mini Nora postproduction |
-| engineering | [engineering/bridge-acceptance.md](engineering/bridge-acceptance.md) | the build order and executable acceptance for the platform bridges' durable handoff |
 | engineering | [engineering/code-map.md](engineering/code-map.md) | how the code is grouped by area and layer, and where each package lives |
 | engineering | [engineering/code-standards.md](engineering/code-standards.md) | the code standards every change follows |
 | engineering | [engineering/comments.md](engineering/comments.md) | what changed source comments and docstrings may contain |
-| engineering | [engineering/computer-unit-migration.md](engineering/computer-unit-migration.md) | the offline cutover that moves room workspaces to unit workspaces, and how it is checked |
 | engineering | [engineering/conventions-rationale.md](engineering/conventions-rationale.md) | why the repository conventions are shaped the way they are |
 | engineering | [engineering/conventions.md](engineering/conventions.md) | the repository conventions for branches, commits, PRs and merges |
 | engineering | [engineering/documents.md](engineering/documents.md) | how every document in the repository is classified, placed, linked, named and checked |
-| engineering | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) | how cognition is measured across wakes and turns as causal journeys |
+| engineering | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) | how the reflection and engagement loops are measured, by two suites and two modes |
 | engineering | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) | what the evaluation suite covers and what it does not |
 | engineering | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) | what a measurement is and how a verdict is reached |
 | engineering | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) | the isolated subject an evaluation runs against |
 | engineering | [engineering/evaluation.md](engineering/evaluation.md) | how Nora is measured through her production entry points |
-| engineering | [engineering/lessons.md](engineering/lessons.md) | the lessons from merged work that become code standards when seen three times |
+| engineering | [engineering/lessons.md](engineering/lessons.md) | examples of failures found after merge |
 | engineering | [engineering/managed-identity-export.md](engineering/managed-identity-export.md) | how managed identity is exported between installations |
 | engineering | [engineering/managed-identity-handoff.md](engineering/managed-identity-handoff.md) | how managed identity is handed over to a new operator |
 | engineering | [engineering/orchestration.md](engineering/orchestration.md) | how the agents that build Nora split, do and check work |
-| engineering | [engineering/releases.md](engineering/releases.md) | how a release is cut and published, and the records of the manual scheme |
 | engineering | [engineering/review.md](engineering/review.md) | how a change is reviewed against its scope and acceptance |
 | engineering | [engineering/room-addressing-verification.md](engineering/room-addressing-verification.md) | how room addressing is measured: the routing corpus, tool selection and the unit tests |
 | engineering | [engineering/security-triage.md](engineering/security-triage.md) | security scan scope, the code behind each trust boundary and how findings are tagged |
 | engineering | [engineering/test-selection.md](engineering/test-selection.md) | which tests run automatically on a change and which run on demand |
-| engineering | [engineering/worker-verification.md](engineering/worker-verification.md) | how the worker is measured against the native computer tools, and the order it ships in |

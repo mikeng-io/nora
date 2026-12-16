@@ -1,13 +1,5 @@
-"""`StimulusStore` over SQLAlchemy Core: the `stimulus` table, the
-`cognition_wake` log and a tracked wake's outcome and carries
-(`nora.domain.stimuli`'s state machine, DEC-242).
-
-Every table is append-only. A unit's watermark is its newest `cognition_wake`
-row in a mode that did not fail or expire (`nora.domain.stimuli.Watermark`),
-so the pending read is range reads against the stimulus indexes with the
-watermark folded in, and nothing is ever updated. The two writes that decide a
-wake's fate (`record_wake` with a guard, `record_outcome`) serialize on one
-transaction-scoped advisory lock per unit (`_lock_unit`).
+"""Store stimuli, wake claims and outcomes per unit and mode. Keep pending work separate from
+consumed history so reads scale with backlog.
 """
 
 from __future__ import annotations
@@ -51,9 +43,7 @@ from nora.infra.sql.schema import (
 
 
 def _at(ms: int) -> datetime:
-    """`recorded_at` is timestamptz; the wake
-    arithmetic is in epoch milliseconds. Millisecond values round-trip
-    exactly through timestamptz's microseconds."""
+    """Convert recording times to epoch milliseconds to match wake arithmetic."""
     return datetime.fromtimestamp(ms / 1000, tz=UTC)
 
 
@@ -65,22 +55,9 @@ def pending_query(
     *, unit: str, mode: str, now_ms: int,
     stale_before_ms: int | None, limit: int,
 ) -> sa.Select[Any]:
-    """The unit's stimuli pending by `now_ms`, ascending id, read through
-    `stimulus_pending`: the materialized «not permanently consumed» set for
-    `(unit, mode)` — appended rows minus `closed` claims and retractions.
-    The read walks ONLY the set, so its row visits are the genuine backlog
-    and consumed history is never scanned; three probes per row:
-
-    - ELIGIBILITY splits on whether the row carries a deadline (node 18:
-      tick arithmetic applies to timed deadlines; an undated stimulus keeps
-      exact commit-order provenance — a message recorded at 90000 is not
-      pending to a read at 88000, though both floor to the same tick).
-    - `live_stimulus`: not retracted.
-    - NOT claimed by a wake of this `(unit, mode)` that did not fail —
-      consumption is a per-row `stimulus_claim` fact (a wake claims a SET,
-      `decide`), never a range the next wake must enumerate to honour. An
-      OPEN claim suppresses while it stands; a failed or expired one
-      releases, since both keep their `stimulus_pending` row."""
+    """Read pending ids in ascending order from the materialized set because scanning consumed
+    history would grow with every wake.
+    """
     now_tick = tick_of_ms(now_ms)
     eligible = sa.or_(
         sa.and_(
@@ -112,10 +89,7 @@ def pending_query(
 
 
 def _consumed_claim(stimulus_id: Any, *, unit: str, mode: str) -> Any:
-    """`stimulus_id` was claimed by a wake of `(unit, mode)` whose claim can
-    never release: a `closed` outcome, or an UNTRACKED wake — it is already
-    the watermark, it can never fail or expire. A failed outcome on either
-    releases. Seeding a pending set skips exactly these."""
+    """Skip permanent claims during seeding because only releasable work can return."""
     failed = sa.exists().where(
         COGNITION_WAKE_OUTCOME.c.wake_id == COGNITION_WAKE.c.id,
         COGNITION_WAKE_OUTCOME.c.outcome != "closed",
@@ -135,19 +109,13 @@ def _consumed_claim(stimulus_id: Any, *, unit: str, mode: str) -> Any:
     )
 
 
-#: The `stimulus_pending.stimulus_id` value whose row marks «this
-#: `(unit, mode)`'s pending set was seeded» — stimulus ids start at 1, so 0
-#: can never collide. Without it a mode whose set drains to empty would be
-#: indistinguishable from a mode never seeded, and `view` would re-seed on
-#: every read.
+#: Zero marks a seeded mode because a drained set would otherwise trigger a full reseed on every
+#: read.
 _SEED_SENTINEL = 0
 
 
 async def _ensure_seeded(conn: Any, unit: str, mode: str) -> None:
-    """First read of a `(unit, mode)`: materialize its pending set — every
-    live stimulus not closed-claimed in the mode — marked by the sentinel so
-    it happens once. `append` writes rows only into modes already seeded, so
-    nothing before this point is missed: the seed covers all of it."""
+    """Seed from all live work once because appends update only initialized modes."""
     marked = (await conn.execute(
         pg_insert(STIMULUS_PENDING).values(
             unit=unit, mode=mode, stimulus_id=_SEED_SENTINEL,
@@ -237,10 +205,8 @@ def jsonb_object(raw: Any) -> dict[str, object]:
     return dict(raw)
 
 
-#: The `cognition_wake.detail` key that holds `NewWake.unclaimed_ids`: the
-#: stimuli inside the wake's range it did not claim (DEC-245) — the early-door
-#: list a reader re-offers, not what keeps them pending. In the existing
-#: jsonb, so no migration; `WakeRow.detail` never carries it.
+#: Keep unclaimed ids for early re-offer only. Missing claims independently preserve pending
+#: work.
 _UNCLAIMED_KEY = "unclaimed"
 
 #: The `detail` key that holds `NewWake.claimed_ids` — the same set
@@ -254,12 +220,7 @@ _PENDING_FLOOR_KEY = "pending_floor"
 
 
 def live_stimulus(stimulus_id: Any) -> Any:
-    """THE retraction predicate: the stimulus `stimulus_id` names has not been
-    taken back. Every read that can surface a stimulus applies it, from this
-    one function: the pending read's three branches, the carry side door, and
-    the ledger's pending self-wakes (`nora.infra.sql.cognition_store`). One
-    probe of `uq_stimulus_retraction_stimulus`. The in-memory double's twin is
-    `nora.testing.stimuli.live_stimulus`."""
+    """Check retraction by stimulus id so withdrawn work cannot reenter the agenda."""
     return ~sa.exists().where(STIMULUS_RETRACTION.c.stimulus_id == stimulus_id)
 
 
@@ -272,10 +233,7 @@ def activity_query(*, unit: str) -> sa.Select[Any]:
 
 
 def _failed_wake(wake: Any, stale_before_ms: int | None) -> Any:
-    """SQL for `nora.domain.stimuli.wake_state(...).state == "failed"` on the
-    wake row `wake`: an outcome row that is not `closed` (FAILED), or a
-    TRACKED wake with no outcome row recorded before `stale_before_ms`
-    (EXPIRED). The contract suite holds the two spellings together."""
+    """Count stale outcome-free wakes as expired to match the domain failure rule."""
     outcome = COGNITION_WAKE_OUTCOME
     ended_badly = sa.exists().where(
         outcome.c.wake_id == wake.c.id, outcome.c.outcome != "closed",
@@ -309,8 +267,7 @@ def _mark_query(*, unit: str, mode: str, stale_before_ms: int | None) -> sa.Sele
 FAILURE_LOOKBACK = 64
 
 def _recent_wakes_query(unit: str, mode: str) -> sa.Select[Any]:
-    """The unit's newest wakes in the mode WITH their outcome (or NULL), newest
-    first: what `nora.domain.stimuli.failure_run` reads."""
+    """Read wakes newest first with null outcomes retained for streak classification."""
     outcome = COGNITION_WAKE_OUTCOME
     return (
         sa.select(
@@ -325,10 +282,7 @@ def _recent_wakes_query(unit: str, mode: str) -> sa.Select[Any]:
 
 
 def _counted_carry(carry: Any) -> Any:
-    """A carry row counts only when its wake's outcome is `closed`. The write
-    already guarantees it (`record_outcome` writes carries only with a
-    `closed` outcome, in one transaction); this read holds it regardless of
-    how a row got there."""
+    """Require a closed wake even when a carry row bypassed the normal write path."""
     return sa.exists().where(
         COGNITION_WAKE_OUTCOME.c.wake_id == carry.c.wake_id,
         COGNITION_WAKE_OUTCOME.c.outcome == "closed",
@@ -336,9 +290,7 @@ def _counted_carry(carry: Any) -> Any:
 
 
 def _carry_query(unit: str) -> sa.Select[Any]:
-    """The CURRENT carry rows for a unit that are still `carried`: the newest
-    counted row per stimulus, when its state is `carried` and its stimulus is
-    live (a retracted self-wake never returns through carry)."""
+    """Keep only latest active carries so retracted work cannot reappear."""
     newer = COGNITION_CARRY.alias("newer")
     superseded = sa.exists().where(
         newer.c.unit == COGNITION_CARRY.c.unit,
@@ -354,11 +306,7 @@ def _carry_query(unit: str) -> sa.Select[Any]:
 
 
 async def _lock_unit(conn: Any, unit: str) -> None:
-    """The per-unit critical section `record_wake` (guarded) and
-    `record_outcome` share: a transaction-scoped advisory lock, released at
-    COMMIT or ROLLBACK. Without it the two can write-skew under READ
-    COMMITTED: a guard sees «no outcome» while a close sees «no later wake»,
-    and both commit."""
+    """Lock the unit before guard and close checks because both could otherwise miss each other."""
     await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(
         sa.literal(_LOCK_CLASS), sa.func.hashtext(sa.literal(unit)),
     )))
@@ -402,17 +350,8 @@ class SqlStimulusStore:
         }
         stmt: Any = pg_insert(STIMULUS).values(**values)
         if stimulus.kind in _KIND_PREDICATE:
-            # The partial unique indexes `uq_stimulus_time_ref`,
-            # `uq_stimulus_rollup_ref` (0071) and `uq_stimulus_social_ref`
-            # (0108): a floor raised on every tick, a Rollup stimulus raised
-            # again by a later run or a rebuild, or a read announced again, is
-            # written once. The conflict target must restate the index's
-            # predicate for Postgres to infer it.
-            #
-            # The predicate is a LITERAL per kind, never `kind == <value>`:
-            # a bound parameter (`kind = $1`) does not imply the index's
-            # `kind = 'rollup'`, and Postgres answers «no unique or exclusion
-            # constraint matching the ON CONFLICT specification».
+            # Restate each partial index predicate literally because PostgreSQL cannot infer a
+            # conflict target from a parameterized kind.
             stmt = stmt.on_conflict_do_nothing(
                 index_elements=[STIMULUS.c.unit, STIMULUS.c.ref],
                 index_where=_KIND_PREDICATE[stimulus.kind],
@@ -422,10 +361,8 @@ class SqlStimulusStore:
             await _lock_unit(conn, stimulus.unit)
             row = (await conn.execute(stmt)).first()
             if row is not None:
-                # A row per mode the unit has SEEDED (the `stimulus_id = 0`
-                # sentinel rows); modes nobody has read yet are covered when
-                # `view` seeds them — the seed scans all live stimuli, this
-                # one included.
+                # Insert for seeded modes only because uninitialized modes scan all live stimuli
+                # on first read.
                 await conn.execute(
                     pg_insert(STIMULUS_PENDING).from_select(
                         ["unit", "mode", "stimulus_id"],
@@ -462,10 +399,9 @@ class SqlStimulusStore:
         self, *, unit: str, mode: str, now_ms: int, limit: int,
         stale_before_ms: int | None = None,
     ) -> UnitView:
-        """One connection: the newest wake (for the brakes), the newest wake
-        whose session did not fail (the WATERMARK), the pending stimuli
-        against it, the stimuli a closed session carried forward, and the
-        newest person-authored item."""
+        """Gather wake state, watermark, pending and carried work and recent human activity
+        through one connection.
+        """
         last_q = (
             sa.select(COGNITION_WAKE)
             .where(COGNITION_WAKE.c.unit == unit, COGNITION_WAKE.c.mode == mode)
@@ -511,14 +447,8 @@ class SqlStimulusStore:
             carry = {int(r.stimulus_id): int(r.strike) for r in carry_rows}
             waiting = {int(r.stimulus_id) for r in carry_rows if r.waits}
             have = {s.id for s in raw}
-            # Two side doors past the range read: what a closed session carried,
-            # and what the watermark's wake left UNCLAIMED — named so a reader
-            # can re-offer them before they are due (they stay pending on their
-            # own; no claim was ever written for them). Both sit under the
-            # watermark by construction, so the fetch is bounded by `limit`
-            # like the raw read: at most `limit` of them can be shown anyway
-            # (the merge is oldest-first), and the rest simply wait in their
-            # claim-free state.
+            # Re-offer carries and visible unclaimed items early because the ordinary due range
+            # can exclude them.
             missing = sorted(({*carry, *mark.unclaimed}) - have)
             pending = list(raw)
             if missing:
@@ -535,20 +465,15 @@ class SqlStimulusStore:
                     pending.append(
                         replace(row, waits=True) if row.id in waiting else row,
                     )
-            # ONE bound for the whole read, oldest first, the same in both stores
-            # (`InMemoryStimulusStore.view`, bound by the contract suite): the
-            # side doors are not exempt from `limit`. Nothing else is
-            # enumerated: a stimulus the bound hides stays in `stimulus_pending`
-            # and is found by the set's own walk, never a list of it.
+            # Apply one oldest-first bound across sources because omitted work remains
+            # discoverable in the pending set.
             pending.sort(key=lambda x: x.id)
             del pending[limit:]
             activity_q = activity_query(unit=unit)
             activity = (await conn.execute(activity_q)).scalar_one_or_none()
             recent = (await conn.execute(_recent_wakes_query(unit, mode))).all()
-            # `claimed` on every wake the view returns carries the TABLE's
-            # rows, not just `detail.claimed`: marks written before the column
-            # family existed got theirs reconstructed by 0151's backfill, so a
-            # strike (`failure_run`) sees the same set the pending read does.
+            # Use persisted claims for strike calculation so failed-wake accounting matches
+            # pending reads.
             wake_ids = {
                 w.id for w in (last, mark_wake) if w is not None
             } | {int(r.id) for r in recent}
@@ -642,11 +567,8 @@ class SqlStimulusStore:
                 recorded_at=_at(recorded_at_ms),
             ))
             if value == "closed":
-                # A closed wake's claims are permanent: drop them from the
-                # pending set. Open and failed claims keep their rows — the
-                # read's claim probe releases them, and only `closed` may
-                # consume. `> 0`: the seed sentinel is bookkeeping, never a
-                # claim, and must survive every delete.
+                # Remove pending ids only on closure because failures release work. Keep zero to
+                # avoid reseeding.
                 await conn.execute(sa.delete(STIMULUS_PENDING).where(
                     STIMULUS_PENDING.c.unit == wake_row.unit,
                     STIMULUS_PENDING.c.mode == wake_row.mode,
@@ -709,18 +631,6 @@ class SqlStimulusStore:
             ))
         return len(rows)
 
-    async def count_rollup(
-        self, *, unit: str, person_id: str, item_prefix: str, from_ms: int, to_ms: int,
-    ) -> int:
-        stmt = sa.select(sa.func.count()).select_from(STIMULUS).where(
-            STIMULUS.c.unit == unit, STIMULUS.c.kind == "rollup",
-            STIMULUS.c.person_id == person_id,
-            STIMULUS.c.item.startswith(item_prefix, autoescape=True),
-            STIMULUS.c.at_ms >= from_ms, STIMULUS.c.at_ms < to_ms,
-        )
-        async with self._engine.connect() as conn:
-            return int((await conn.execute(stmt)).scalar_one())
-
     async def retract(
         self, *, unit: str, stimulus_id: int, reason: str, recorded_at_ms: int,
     ) -> bool:
@@ -766,10 +676,8 @@ class SqlStimulusStore:
                 stimulus_count=wake.stimulus_count, eligible_count=wake.eligible_count,
                 oldest_pending_ms=wake.oldest_pending_ms,
                 cut_cooldown=int(wake.cut_cooldown),
-                # The mapping AS ITSELF: the JSONB type serializes what it is
-                # handed. `sa.cast(json.dumps(...), JSONB)` would store a jsonb STRING
-                # holding the JSON (`jsonb_typeof = 'string'`, so `detail->'unclaimed'`
-                # reads NULL); `jsonb_object` reads either form.
+                # Pass the mapping directly because JSONB encodes it. Pre-encoding stores a
+                # string and makes key lookups miss.
                 detail=_with_detail(wake),
                 at_ms=wake.at_ms, recorded_at=_at(recorded_at_ms), tracked=int(wake.tracked),
             ).returning(COGNITION_WAKE.c.id)
@@ -781,13 +689,8 @@ class SqlStimulusStore:
                     for sid in sorted(wake.claimed_ids)
                 ])
             if wake.claimed_ids and not wake.tracked:
-                # An untracked wake is already the watermark — it can never
-                # fail or expire — so its claims are permanent at write.
-                # A tracked wake's claims release on a failed outcome, so
-                # only `closed` deletes them (in `record_outcome`). The
-                # `> 0` keeps the seed sentinel out of any delete: it is
-                # bookkeeping, never a stimulus, and losing it re-seeds the
-                # whole mode on the next read.
+                # Untracked claims permanently retire pending ids. Tracked claims can fail, so
+                # wait for closure. Keep zero to avoid reseeding the whole mode.
                 await conn.execute(sa.delete(STIMULUS_PENDING).where(
                     STIMULUS_PENDING.c.unit == wake.unit,
                     STIMULUS_PENDING.c.mode == wake.mode,
@@ -810,8 +713,7 @@ def _with_detail(wake: NewWake) -> dict[str, object]:
 
 
 def _check_outcome(outcome: NewWakeOutcome, carries: Sequence[NewCarry]) -> None:
-    """The arguments `record_outcome` refuses before any write, in both
-    implementations (`nora.testing.stimuli` calls this too)."""
+    """Validate outcome arguments before writes so both stores reject the same requests."""
     if outcome.outcome not in WAKE_OUTCOMES:
         raise ValueError(f"unknown wake outcome {outcome.outcome!r}")
     if outcome.cause not in OUTCOME_CAUSES:
@@ -826,10 +728,7 @@ def _check_outcome(outcome: NewWakeOutcome, carries: Sequence[NewCarry]) -> None
 
 
 def _check_outcome_wake(outcome: NewWakeOutcome, wake_unit: str | None) -> None:
-    """An outcome names a wake that exists and is THIS unit's, in both
-    implementations (`nora.testing.stimuli` calls this too): an outcome keyed
-    by a wake nobody wrote, or by another unit's, would be a row no reader
-    ever finds and a `closed` that advances nothing."""
+    """Verify wake ownership because closing another unit's wake advances nothing here."""
     if wake_unit is None:
         raise ValueError(f"no cognition wake {outcome.wake_id} to record an outcome for")
     if wake_unit != outcome.unit:

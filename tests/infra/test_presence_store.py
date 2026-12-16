@@ -8,12 +8,16 @@ collector being a change-recorder rather than a sampler.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 
 from nora.domain.presence import PresenceFix, WireState
-from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.engine import bind_sql_clock, create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.presence import PresenceStore
+from tests.fixtures.presence_places import PLACE_UNIT, registered_place_store
+from tests.test_whereis import persons  # noqa: F401 - pytest fixture
 
 _DAY_MS = 86_400_000
 
@@ -54,6 +58,40 @@ async def test_record_fix_writes_a_row_when_ts_is_new(store):
     assert latest is not None
     assert latest.ts == 1000
     assert latest.wire_state is WireState.LIVE
+
+
+async def test_replay_only_sees_fixes_and_places_observed_by_its_clock(
+    clean_pg_url, persons,  # noqa: F811 - pytest fixture
+):
+    from nora.domain.presence import SavedPlace
+
+    engine = create_sql_engine(clean_pg_url)
+    store = registered_place_store(
+        engine, persons, room="place-room", person="miles_novak", circles=("c1",),
+    )
+    try:
+        initial = _fix(ts=1000)
+        await store.record_fix(fix=initial)
+        await store.record_fix(fix=_fix(ts=2000, recorded_at=4000))
+        await store.record_fix(fix=_fix(ts=5000))
+        await store.replace_places(circle_id="c1", places=[
+            SavedPlace(circle_id="c1", place_id="p1", name="Home", lat=initial.lat,
+                       lng=initial.lng, radius_m=80.0, updated_ms=4000),
+        ])
+        now = datetime.fromtimestamp(3, UTC)
+        bind_sql_clock(engine, lambda: now)
+        for bound in (None, 6000):
+            fix = await store.latest_fix(circle_id="c1", person_id="p1", as_of_ms=bound)
+            assert fix and fix.ts == 1000
+        rows = await store.window(circle_id="c1", person_id="p1", since_ts=0, until_ts=6000)
+        assert [row.ts for row in rows] == [1000]
+        assert not await store.places_for(circle_id="c1", unit=PLACE_UNIT)
+        now = datetime.fromtimestamp(4, UTC)
+        fix = await store.latest_fix(circle_id="c1", person_id="p1")
+        assert fix and fix.ts == 2000
+        assert len(await store.places_for(circle_id="c1", unit=PLACE_UNIT)) == 1
+    finally:
+        await store.aclose()
 
 
 async def test_an_unmoved_member_is_recorded_once(store):
@@ -142,7 +180,9 @@ async def test_prune_is_a_no_op_when_all_fixes_are_fresh(store):
 
 # ── saved places ─────────────────────────────────────────────────────────────
 
-async def test_replace_places_round_trips_and_removes_what_the_wire_dropped(store):
+async def test_replace_places_round_trips_and_removes_what_the_wire_dropped(
+    clean_pg_url, persons,  # noqa: F811 - pytest fixture
+):
     """Wholesale replacement: a place gone from the wire is gone from the table
     — the delete-then-insert transaction, not an upsert that leaves ghosts."""
     from nora.domain.presence import SavedPlace
@@ -151,19 +191,27 @@ async def test_replace_places_round_trips_and_removes_what_the_wire_dropped(stor
         return SavedPlace(circle_id="c1", place_id=pid, name=name,
                           lat=22.44, lng=114.02, radius_m=80.0, updated_ms=1000)
 
-    await store.replace_places(circle_id="c1", places=[place("p1", "Home"),
-                                                       place("p2", "School")])
-    assert [p.name for p in await store.places_for(circle_id="c1")] == [
-        "Home", "School",
-    ]
-    await store.replace_places(circle_id="c1", places=[place("p1", "Home")])
-    assert [p.name for p in await store.places_for(circle_id="c1")] == ["Home"]
-    # Another circle's places are untouched by c1's replacement.
-    await store.replace_places(
-        circle_id="c2",
-        places=[SavedPlace(circle_id="c2", place_id="px", name="Office",
-                           lat=22.28, lng=114.17, radius_m=None, updated_ms=1000)],
+    store = registered_place_store(
+        create_sql_engine(clean_pg_url), persons, room="place-room",
+        person="miles_novak", circles=("c1", "c2"),
     )
-    await store.replace_places(circle_id="c1", places=[])
-    assert await store.places_for(circle_id="c1") == []
-    assert [p.name for p in await store.places_for(circle_id="c2")] == ["Office"]
+    try:
+        await store.replace_places(circle_id="c1", places=[place("p1", "Home"),
+                                                           place("p2", "School")])
+        assert [p.name for p in await store.places_for(circle_id="c1", unit=PLACE_UNIT)] == [
+            "Home", "School",
+        ]
+        await store.replace_places(circle_id="c1", places=[place("p1", "Home")])
+        assert [p.name for p in await store.places_for(circle_id="c1", unit=PLACE_UNIT)] == ["Home"]
+        # Another circle's places are untouched by c1's replacement.
+        await store.replace_places(
+            circle_id="c2",
+            places=[SavedPlace(circle_id="c2", place_id="px", name="Office",
+                               lat=22.28, lng=114.17, radius_m=None, updated_ms=1000)],
+        )
+        await store.replace_places(circle_id="c1", places=[])
+        assert await store.places_for(circle_id="c1", unit=PLACE_UNIT) == []
+        elsewhere = await store.places_for(circle_id="c2", unit=PLACE_UNIT)
+        assert [p.name for p in elsewhere] == ["Office"]
+    finally:
+        await store.aclose()

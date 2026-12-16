@@ -83,9 +83,9 @@ def _origin(routing):
 async def test_plain_saved_name_uses_private_coordinate_without_public_name_lookup(
     case, location, routing,
 ):
-    listed = await routing.tools["saved_places"]()
+    listed = await routing.tools["place_list"]()
     assert listed["status"] == "ok" and HOME in listed["names"]
-    result = await routing.tools["route"]("  " + HOME.upper() + "  ", DEST)
+    result = await routing.tools["route_search"]("  " + HOME.upper() + "  ", DEST)
     assert result["status"] == "ok", result
     assert routing.queries == [DEST]
     assert _origin(routing) == _waypoint(0)
@@ -96,7 +96,7 @@ async def test_plain_saved_name_uses_private_coordinate_without_public_name_look
 async def test_later_route_never_reuses_private_coordinate_after_current_authority_changes(
     case, location, routing, change,
 ):
-    assert (await routing.tools["route"](HOME, DEST))["status"] == "ok"
+    assert (await routing.tools["route_search"](HOME, DEST))["status"] == "ok"
     assert _origin(routing) == _waypoint(0)
     if change == "revoked":
         await case.bindings.revoke_binding(account=case.ident)
@@ -108,7 +108,7 @@ async def test_later_route_never_reuses_private_coordinate_after_current_authori
         case.status = 503
         await case.collector.collect_once(case.circle, now_ms=int(time.time() * 1000))
     routing.queries.clear()
-    result = await routing.tools["route"](HOME, DEST)
+    result = await routing.tools["route_search"](HOME, DEST)
     assert result["status"] == "ok", result
     assert set(routing.queries) == {HOME, DEST}
     assert _origin(routing) == _waypoint(21)
@@ -116,27 +116,27 @@ async def test_later_route_never_reuses_private_coordinate_after_current_authori
 
 async def test_route_withholds_private_result_after_a_late_hold(case, location, routing):
     routing.hold = True
-    result = await routing.tools["route"](HOME, DEST)
+    result = await routing.tools["route_search"](HOME, DEST)
     assert routing.requests and _origin(routing) == _waypoint(0)
     assert result["status"] == "unavailable" and "duration_seconds" not in result
     await case.bindings.release_identity_hold(person_id=PERSON, operation_id="generated-route-hold")
     routing.hold = False
-    assert (await routing.tools["route"](HOME, DEST))["status"] == "ok"
+    assert (await routing.tools["route_search"](HOME, DEST))["status"] == "ok"
 
 
 async def test_public_route_does_not_retain_an_unrelated_private_circle_dependency(
     case, location, routing,
 ):
     routing.lose_directory = True
-    result = await routing.tools["route"]("Generated Public Park", DEST)
+    result = await routing.tools["route_search"]("Generated Public Park", DEST)
     assert result["status"] == "ok", result
     assert _origin(routing) == _waypoint(12)
     assert set(routing.queries) == {"Generated Public Park", DEST}
-    assert (await routing.tools["saved_places"]())["status"] == "unavailable"
+    assert (await routing.tools["place_list"]())["status"] == "unavailable"
     case.status = 200
     await case.collector.collect_once(case.circle, now_ms=int(time.time() * 1000))
     routing.lose_directory = False
-    assert (await routing.tools["route"](HOME, DEST))["status"] == "ok"
+    assert (await routing.tools["route_search"](HOME, DEST))["status"] == "ok"
     assert _origin(routing) == _waypoint(0)
 
 
@@ -152,8 +152,8 @@ async def test_untrusted_room_with_outsider_never_receives_saved_coordinates(
             frozenset({"+85290000140"}), frozenset({"generated-unmapped-sender"}))}))
     tools = {tool.name: tool.call for tool in build(
         replace(routing.deps, room=room, location_trusted=False))}
-    result = await tools["route"](HOME, DEST)
+    result = await tools["route_search"](HOME, DEST)
     assert result["status"] == "ok", result
     assert _origin(routing) == _waypoint(21)
-    assert (await routing.tools["route"](HOME, DEST))["status"] == "ok"
+    assert (await routing.tools["route_search"](HOME, DEST))["status"] == "ok"
     assert _origin(routing) == _waypoint(0)

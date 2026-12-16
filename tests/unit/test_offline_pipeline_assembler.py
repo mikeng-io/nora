@@ -1,19 +1,8 @@
-"""Proves `build_offline_pipeline`'s remaining tier collaborators
-(`notes`/`standing`, threaded through `nora.app.assembler.build_assembler` — see
-`tests/architecture/test_assembler_parity.py` for the structural half of this
-guarantee) actually reach the model-visible prompt, not just that they are
-accepted as parameters and silently dropped somewhere on the way to
-`nora.agent.prefill.build_prefill` (via the `pre_fill` `invoke.run` already
-hands the runner).
+"""`build_offline_pipeline`'s called pass renders the graph floor: `<standing>` unavailable and no
+legacy notes, as the model-visible prompt.
 
-Drives one real message through a real `Dispatcher` built by
-`build_offline_pipeline`, exactly as `evals/harness.py::run_case` does, with
-`nora.testing`'s in-memory doubles seeded ahead of time. The `TagContext` the
-pipeline actually assembled is recovered off `FakeAgentRunner`'s `on_call`
-log — the same `ctx=` keyword `nora.engagement.stages.invoke.run` passes to
-every `AgentRunner.invoke` in production — so this checks the SAME object a
-live turn would render from, not a hand-built stand-in.
-"""
+Drives one real message through a real `Dispatcher` with in-memory doubles and reads the
+`tag_message` that `FakeAgentRunner`'s `on_call` log recorded."""
 
 from __future__ import annotations
 
@@ -24,18 +13,13 @@ import pytest
 
 from nora.access import IdentityAccess
 from nora.doctrine.loader import DoctrineStore
-from nora.domain.notes import Note, NoteRevision
-from nora.domain.standing import Standing
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import permissive_policy
 from nora.testing import (
     FakeAdapter,
     FakeAgentRunner,
-    FakeMemoryStore,
     FakeRecordStore,
-    InMemoryNoteStore,
-    InMemoryStandingStore,
     ScriptedTurn,
     group_event,
 )
@@ -72,7 +56,7 @@ def _omniroute_key(monkeypatch):
     """
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
 
-async def test_seeded_notes_and_standing_render_in_the_assembled_prompt(
+async def test_offline_called_pass_uses_the_graph_floor(
     tmp_path, example_config,
 ):
     cfg = example_config
@@ -87,30 +71,8 @@ async def test_seeded_notes_and_standing_render_in_the_assembled_prompt(
         tool_names=TOOL_NAMES, metrics=metrics,
     )
 
-    notes_store = InMemoryNoteStore()
-    notes_store.notes["11111111-0000-4000-8000-000000000001"] = Note(
-        id="11111111-0000-4000-8000-000000000001", unit="nora",
-        title="a tracked uncertainty", description="whether the venue is booked",
-        uncertainty="not confirmed", closing_condition="someone confirms the booking",
-        established_in="g1", created_at=1,
-        head_revision_id="22222222-0000-4000-8000-000000000002",
-        anchor_date=20260101,
-    )
-    notes_store.revisions["22222222-0000-4000-8000-000000000002"] = NoteRevision(
-        id="22222222-0000-4000-8000-000000000002",
-        note_id="11111111-0000-4000-8000-000000000001",
-        body="the venue booking is still unconfirmed", parent_revision_id=None,
-        written_at=1, established_by="tag-seed",
-    )
-
-    standing_store = InMemoryStandingStore()
-    await standing_store.write(standing=Standing(
-        platform="signal", conversation_id="g1",
-        body="the group is planning a weekend trip", fold_count=1, updated_at=1,
-    ))
 
     audit = FakeRecordStore()
-    memory = FakeMemoryStore()
     adapter = FakeAdapter()
     calls: list[dict] = []
     runner = FakeAgentRunner(
@@ -118,11 +80,10 @@ async def test_seeded_notes_and_standing_render_in_the_assembled_prompt(
     )
 
     try:
-        dispatcher, _, background, _trigger = build_offline_pipeline(
-            cfg, adapter=adapter, audit=audit, memory=memory,
+        dispatcher, _, background = build_offline_pipeline(
+            cfg, adapter=adapter, audit=audit,
             access=IdentityAccess.for_files(persons, permissive_policy()),
             doctrine_store=doctrine_store, runner=runner, metrics=metrics,
-            notes=notes_store, standing=standing_store,
         )
         message = await adapter.parse(group_event(body="nora.000 hi"))
         assert message is not None
@@ -136,22 +97,12 @@ async def test_seeded_notes_and_standing_render_in_the_assembled_prompt(
     finally:
         await audit.aclose()
 
-    assert calls, "the scripted runner was never invoked — no turn ran"
-    # The pipeline passes the assembled `pre_fill` to `runner.invoke`
-    # (`nora/engagement/stages/invoke.py`), so `on_call` captured exactly what
-    # the model sees — asserting on that instead of re-deriving through
-    # `build_prefill` here rules out drift between the two call sites.
-    assert "pre_fill" in calls[0], "invoke.run did not hand the runner its pre_fill"
-    rendered = _flatten(calls[0]["pre_fill"])
-
-    # Each tag carries `untrusted="true" note="..."` attributes (every
-    # injected block's convention), so the check is for the OPEN TAG's
-    # prefix, not a bare `<standing>`.
-    assert "<standing " in rendered
-    assert "the group is planning a weekend trip" in rendered
-    assert "<notes " in rendered
-    # The notes block is the INDEX — title + description, never the revision
-    # body (`nora.language.note_render.render_notes`'s own docstring: "title
-    # and description only", by design).
-    assert "a tracked uncertainty" in rendered
-    assert "whether the venue is booked" in rendered
+    assert calls, "the scripted runner was never invoked"
+    rendered = calls[0]["pre_fill"][0]["content"][0]["text"] + calls[0]["tag_message"]
+    assert rendered.count("<standing ") == 1
+    assert 'status="unavailable"' in rendered.split("<standing ", 1)[1].split(">", 1)[0]
+    assert "<transcript " in rendered and "<tag_message " in rendered
+    assert "nora.000 hi" in rendered
+    assert "<notes " not in rendered
+    assert "the group is planning a weekend trip" not in rendered
+    assert "a tracked uncertainty" not in rendered

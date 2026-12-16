@@ -37,10 +37,10 @@ without resolving private Compose inputs. Host exec uses the
 [credential helper](../docs/operations/configuration.md#host-migration-and-installed-files).
 
 The operator/agent procedure is [nora-deploy](../.agents/skills/nora-deploy/SKILL.md);
-recovery is in the [runbook](../docs/operations/runbook.md). Before a host change, identify
-the installed deployment mode, preserve outstanding attempts and private state,
+recovery is in the [runbook](../docs/operations/runbook.md). Before a host change, confirm
+Komodo owns the installation, preserve outstanding attempts and private state,
 and use the shared lock. Unreadable deployment receipts are unavailable evidence,
-not permission to fall back to checkout deployment.
+not permission to deploy any other way.
 
 ## Retirement boundaries
 
@@ -85,8 +85,8 @@ Rollback selects a previous bundle by reverting the selecting commit on
 Doctrine and Dreamer are baked into these images; host pulls do not change them.
 `~/workspace/nora` is still the live runtime root for private config, `.env`,
 `data/`, `state/`, infrastructure Compose services and the computer unit's
-`ExecStart`. **Do not delete or reset it.** Checkout rebuild/pull deployment is
-legacy; it must not run concurrently with or replace the installed release path.
+`ExecStart`. **Do not delete or reset it,** and never rebuild or pull Nora from it:
+the installed release path is the only deployment.
 
 ## Container runtime maintenance
 
@@ -114,25 +114,23 @@ The old Signal-only bootstrap commands named the retired standalone service
 and are removed rather than presented as a working installation path.
 
 Prepare private `config.toml`, `identity.toml`, `policy.toml` and credential
-sources from their examples. Provision an OpenAI-compatible model endpoint,
-external Honcho and the selected platform accounts; the `honcho_memory` network
-must exist. Configure bridge endpoints for bridge mode, not the old
-`signal-cli:18080` direct endpoint. Preserve platform session directories and
+sources from their examples. Provision an OpenAI-compatible model endpoint
+and the selected platform accounts. Configure endpoints for bridge mode. Preserve platform session directories and
 use generated credentials, never example identities or production data in Git.
 Disabling an integration in config does not remove its Compose interpolation
 requirements or dependencies. A selected-platform bootstrap must account for
 those requirements before it can be called supported.
 
-The root file remains available for deliberate source builds and isolated
-checkout deployments. `make build` builds the local Nora image; it does not
-publish or deploy a release. Bare Compose requires an environment sufficient
-for interpolation and does not read `secret.toml`. Follow the selected deployment
-mode's procedure rather than running the root project without service selection.
+The root file remains available for deliberate local source builds. `make build`
+builds the local Nora image; it does not publish or deploy a release. Bare Compose
+requires an environment sufficient for interpolation and does not read
+`secret.toml`. Follow the [deploy procedure](../.agents/skills/nora-deploy/SKILL.md)
+rather than running the root project without service selection.
 
 ## Upgrades, recovery and fetching
 
 Back up configuration, PostgreSQL and persistent storage before an upgrade.
-Follow the installed deployment mode in the [operator procedure](../.agents/skills/nora-deploy/SKILL.md)
+Follow the [operator procedure](../.agents/skills/nora-deploy/SKILL.md)
 and the [runbook's rollback constraints](../docs/operations/runbook.md#3-rollback).
 An older image must remain compatible with both schema and config; never clear
 Alembic's version table to force a rollback.

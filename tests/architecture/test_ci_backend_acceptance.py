@@ -204,6 +204,28 @@ def test_automatic_backend_is_bounded_and_full_acceptance_is_manual():
     assert not any(s.get('continue-on-error', False) for s in steps)
 
 
+def test_graph_reader_comparison_has_its_own_pull_request_budget():
+    root = Path(__file__).resolve().parents[2]
+    jobs = yaml.safe_load((root / '.github/workflows/ci.yml').read_text())['jobs']
+    contracts = jobs['contracts']
+    comparison = jobs['graph-reader-pins']
+    assert comparison['needs'] == contracts['needs'] == 'classify'
+    assert comparison['permissions'] == contracts['permissions']
+    assert comparison['env'] == contracts['env']
+    assert comparison['timeout-minutes'] == 5
+    assert comparison['if'] == (
+        "${{ always() && inputs.level != 'named' && github.event_name == 'pull_request' && "
+        "(needs.classify.result != 'success' || "
+        "fromJSON(needs.classify.outputs.plan)['graph-reader-pins']) }}"
+    )
+    step_name = 'Compare graph reader pins with the PR base'
+    assert comparison['steps'][-1]['name'] == step_name
+    assert comparison['steps'][-1]['env'] == {
+        'BASE_SHA': '${{ github.event.pull_request.base.sha }}',
+    }
+    assert not any(step.get('name') == step_name for step in contracts['steps'])
+
+
 def _workflow_jobs(workflow="ci.yml"):
     root = Path(__file__).resolve().parents[2]
     return yaml.safe_load((root / ".github/workflows" / workflow).read_text())["jobs"]
@@ -374,8 +396,9 @@ def test_named_dispatch_is_a_single_ten_minute_job():
     for name, job in jobs.items():
         if name != "named":
             assert "inputs.level != 'named'" in job["if"], name
-    checkout, validate = named["steps"][:2]
+    checkout, baseline, validate = named["steps"][:3]
     assert checkout["with"]["persist-credentials"] is False
+    assert baseline["run"].strip() == "bash scripts/ci-apt-baseline.sh"
     assert validate["run"] == "python3 -m scripts.ci_plan named plan named-plan.json named-results"
 
 
@@ -387,7 +410,7 @@ def test_named_workflow_passes_both_stress_modes_to_validation(stress):
     assert stress in inputs["stress"]["options"]
     assert inputs["stress"]["default"] == "off"
     steps = workflow["jobs"]["named"]["steps"]
-    validate = steps[1]
+    validate = steps[2]
     assert validate["env"]["NAMED_STRESS"] == "${{ inputs.stress }}"
     run = next(step for step in steps if step.get("name") == "Run named tests")
     assert run["run"].endswith(

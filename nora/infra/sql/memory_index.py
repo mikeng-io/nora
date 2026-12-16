@@ -1,146 +1,7 @@
-"""The memory index's one writer: `project`, `reproject_media`, `drop`.
-
-Each store method that writes an indexed table calls one of these INSIDE its
-own `engine.begin()` block, on the same connection, beside the write it
-projects: Nora has no shared unit of work, so the store's transaction is the
-one place the source row and its node can change together.
-`tests/architecture/test_every_indexed_kind_is_projected.py` holds every
-write to an `INDEXED_WRITES` table to that, and holds the `memory_*` tables to this module.
-
-`project(conn, kind, source_id)` re-reads the source row on the caller's
-connection and upserts its node and its column edges, or drops them when the
-row is hidden or gone, so one call serves an insert, an edit, a hide and an
-attribution alike. Every call runs in a SAVEPOINT: a projection that fails
-rolls back only itself, puts the source on `memory_projection_queue` and is
-counted `nora_memory_projection_total{outcome="queued"}`. It never undoes the
-store's own write: a message the index missed is a search miss until
-the next pass; a message lost because its index row failed is a lost message.
-
-It projects messages and their attachments, the Notebook (notes, memos,
-lessons, events, culture and Character accounts), the social stream's items
-and their media, and the entity hubs they point at.
-`nora.infra.sql.memory_read` reads the index.
-
-**What a node's text holds** (R-18, R-28): a message's body, and an
-attachment's reading. Never a sender id, a sender name, a raw envelope or a
-coordinate; the person and room are edges to hub nodes, keyed by the
-roster's `person_id` and `nora.domain.rollup.room_key`. Hub nodes carry no
-text, except a place node: a venue's carries the venue's name (never its
-address or coordinates), a district's or a city's its name. A failure's
-`last_error` is the exception's CLASS only: a driver error's message carries
-the statement's parameters, which here are message bodies.
-
-**Place containment** (docs/design/cognition/graph.md «Named places»,
-build step 3a). A place lies in a district and a district in a city:
-`located_in` edges, from the areas a geocoder's structured address
-components name (`nora.domain.ports.PlaceArea`, stored beside the place: an
-event's `venue_district`/`venue_city`, an outing's `district`/`city`). An
-event's venue hub is `located_in` its district (else its city), the district
-in its city; an outing is `located_in` its district the same way. The area
-hubs are keyed by level and name (`district:旺角 / Mong Kok`, both languages
-or no area), so a venue and an outing in the same district share one. A
-saved place is never one: an outing at a saved place carries no area (R-35,
-`nora.analytics.units`). The chain is DERIVED from the stores, never from
-the order writes land in: a venue lies in every district some event naming
-it was resolved in, a district in every city an event or a current-build
-outing pairs it with (`_venue_chains`, `_district_cities`), recomputed for
-every venue and district a write touches. A place's own `located_in` edge
-does not keep it: a venue no event names, a district nothing lies in any
-more, goes, and its edges with it (`_drop_orphan_hubs`). So a live index
-equals a rebuilt one. `nora memory backfill-places` gives the places
-resolved before `0118_place_area` their areas (`nora.app.place_backfill`).
-
-**What a Notebook node is.** One node per entry, keyed by the entry's own id
-(a culture key for a culture or Character account), holding its CURRENT
-head: re-projected on every revision, so a search never matches a body the
-entry no longer says. Retired and superseded entries keep their node, marked. An
-entry's scope is the scope its own store reads it by: a note,
-memo, lesson or event its unit; a room's culture its room; a person's
-account its unit AND that person, so it is readable only where a room lists
-them. A pre-C2b ROOM-keyed person account is never indexed:
-it was written from one room's messages, and a unit scope would
-show it in every room of the unit.
-
-**`cites` comes only from a stored citations column**: notes, memos,
-lessons, Character revisions and an event's revision fold. A message id
-becomes an edge to its message node; a `rollup(outing|stay|trip|...)` key
-an edge to that episode's key, as cited. A key of a kind with no node (a
-co-location, daybook, tie or response) and a `response:<n>` episode are
-skipped.
-
-**What a Rollup episode is.** An outing, a stay or a trip of the
-CURRENT build, keyed by its citation `(subject, interval)`
-(`nora.domain.rollup.episode_key`), never by its row id: a rebuild that
-recomputes the same happening keeps the key, so a memo's `cites` edge reaches
-it again. A build still `building` has no nodes; `switch_build` drops the old
-build's and projects the new one's in its own transaction. An episode's
-`cites` edges INTO it belong to the entry that cites it and outlive the node
-(a dangling edge drops itself at the hop's join, 0105); its `during` edges
-belong to the episode, and are rewritten with it.
-
-Its text is the kind and the interval only. Never a place: a label can be a
-saved place's name, whose existence is itself secret (R-35), or a geocoder's
-street, which is an address; never a coordinate (R-28); never a person, who
-is an `about` edge. Its scope is the narrowest its rows support: an outing is
-its unit AND every person in it (readable only in a room of the unit that
-lists them all); a stay or trip, which carries no unit and no room, is
-its person alone. Both copy the row's presence lineage, which a reader must
-pass as `rollup_read.visible_rows` does (R-31, DEC-222): the scope
-alone never discloses a place.
-
-**What a social item is** (docs/design/cognition/loop.md, the operator's
-rulings). One `social` node per `social_item`, keyed `network:item_id`, and
-one `social_media` node per medium of it, `(item, sha256)` in `media_ref`'s
-order, `attached_to` the item: a carousel is several. Both are their
-author's: `persons` is the item's person, no unit and no room, so they are
-readable only in a room that lists that person (`PERSON_SCOPED_KINDS`). The
-item's text is what it is (`social_label`: «Instagram story»), its caption
-verbatim (the author's own text, as a message body is) and the reading of
-each medium (`media_objects`, keyed by the bytes, whichever pass wrote it); a
-medium's text is its reading, and an image is embedded from its bytes like
-an attachment. The item's `location`, the place it is tagged with, is a
-`social_location` node of its own, keyed like the item and `attached_to` it,
-its text the item's CURRENT place (`current_place`: the latest `place` state
-row's, else the place it was recorded with), so a changed tag re-projects the
-node's text and a removed one drops the node: never in the item's text, because it is a
-person's whereabouts, and a read gates it as it gates a stay
-(`PRESENCE_KINDS`), which it could not do to part of a node. An item with no
-location has no such node. Never its `alt_text` (the network's generated alt
-text is phrased with the place and the tagged handles, so it would carry the
-place past that gate), and never its `tagged` or `mentioned` handles, which
-get no edge either: only the author is a person here (`authored_by`,
-`shared_by`). An item with
-a `gone` or `hidden` state row has no node, like a hidden message; a `place`
-row hides nothing. A person's `social = false` is not read here: the projector is pure,
-and the read leaves their items out (`MemoryScope.social_off`), so switching
-it back needs no rebuild.
-
-A snapshot restore copies none of the four tables (`NOT_RESTORED`): the
-restored index is empty and reads `never` until a rebuild.
-
-**The vector.** The node
-is its own embedding queue: an upsert that changes what a node is embedded
-from clears its vector and the worker's bookkeeping with it, and one that
-does not keeps them, so a re-projection of an unchanged row costs no model
-call and a rebuild equals live. The worker records what it embedded from
-(`embed_input`): the text, or for an image attachment whose bytes it held,
-those bytes, which the node's `sha256` names. So a reading landing on an
-image later does not clear its vector, and one landing on an image that was
-embedded from its reading does. The worker's reads and writes are `embed_pick`,
-`embed_store` and `embed_failed` here, the only module that writes the
-index; `nora.infra.sql.memory_embed` drives them.
-
-**What a delete removes**: a node and the edges its own projection
-writes, never an edge another node's projection owns. The edges into a
-hidden message from the memos that cite it stay, dangling, exactly as a
-rebuild writes them, so a live delete and a rebuild agree; a hop joins
-`memory_node`, so a dangling edge drops itself at the read.
-
-**`rebuild`** walks every source through `project` and
-`reproject_episodes`, the functions live writes call, so a rebuild equals
-live projection by construction; `index_status` is what a reader needs
-to tell `ok` from `partial`.
-"""
+"""Project retained sources for explicit replay, recovery and offline rebuilds.
+Savepoints isolate projection failures from source writes. Queue failures by
+exception class because driver messages can expose bodies. Keep identities on
+edges and raw coordinates out of searchable text."""
 
 from __future__ import annotations
 
@@ -164,14 +25,15 @@ from nora.domain.media import blobs_from_media_json
 from nora.domain.media_join import shas_in
 from nora.domain.memory_index import (
     ATTACHMENT_KINDS,
-    EMBEDDED_KINDS,
     HUB_KINDS,
     ProjectionOutcome,
     social_label,
 )
 from nora.domain.models import parse_mentions_json
 from nora.domain.rollup import days_touched, episode_key, iso, local_date, room_key
-from nora.domain.social_stream import HIDING_STATES, PLACE_STATE
+from nora.domain.social_stream import HIDING_STATES
+from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS as EMBED_MAX_ATTEMPTS
+from nora.infra.sql.embed_schedule import embed_due, failed_attempts
 from nora.infra.sql.schema import (
     CULTURE,
     CULTURE_REVISION,
@@ -187,6 +49,7 @@ from nora.infra.sql.schema import (
     MEMORY_EDGE,
     MEMORY_INDEX_STATE,
     MEMORY_NODE,
+    MEMORY_NODE_EMBEDDABLE,
     MEMORY_PROJECTION_QUEUE,
     MESSAGE_EDIT,
     MESSAGES,
@@ -201,6 +64,7 @@ from nora.infra.sql.schema import (
     SOCIAL_ITEM,
     SOCIAL_ITEM_STATE,
 )
+from nora.infra.sql.social_item_writes import current_place
 from nora.infra.sql.tag_traces import body_turn_lineage
 
 __all__ = [
@@ -238,11 +102,8 @@ __all__ = [
 
 log = logging.getLogger("nora.infra.sql.memory_index")
 
-#: Every table whose writes change what the index holds, and the node kind
-#: they change. `message_edit` is a message's text; `media_objects` is the
-#: reading every attachment of those bytes copies in; a revision table is its
-#: entry's head; `event_rsvps` adds an `about` edge to its event. The
-#: architecture test reads this to find the write paths that must project.
+# Map mutations to the affected node kind because edits and media readings can change
+# another table's projection.
 INDEXED_WRITES: dict[str, str] = {
     "messages": "message",
     "message_edit": "message",
@@ -269,9 +130,7 @@ INDEXED_WRITES: dict[str, str] = {
     "social_item": "social",
     "social_item_state": "social",
     "social_perception": "social",
-    # A Profile line (45 §1) — projected by the store's write paths only while
-    # `[memory.profile] read` is on; the shadow's lines join at the switch through
-    # the flip's rebuild (45 §8), never the queue, whose drain runs either way.
+    # A Profile line (45 §1), projected by the store's write paths.
     "profile_line": "profile_line",
 }
 
@@ -279,13 +138,14 @@ _METRIC = "nora_memory_projection_total"
 
 
 async def project(
-    conn: AsyncConnection, kind: str, source_id: str | int, *, metrics: Any = None,
+    conn: AsyncConnection, kind: str, source_id: str | int, *,
+    metrics: Any = None, strict: bool = False,
 ) -> None:
     """Upsert `kind`'s node for `source_id` and its column edges, or drop
     them when the source is hidden or gone. A message brings its attachments
     with it, so an attachment is never projected on its own."""
     sid = str(source_id)
-    await _guarded(conn, kind, [sid], lambda: _PROJECTORS[kind](conn, sid), metrics)
+    await _guarded(conn, kind, [sid], lambda: _PROJECTORS[kind](conn, sid), metrics, strict=strict)
 
 
 async def reproject_media(
@@ -298,25 +158,24 @@ async def reproject_media(
 
 
 async def drop(
-    conn: AsyncConnection, kind: str, ids: Iterable[str | int], *, metrics: Any = None,
+    conn: AsyncConnection, kind: str, ids: Iterable[str | int], *,
+    metrics: Any = None, strict: bool = False,
 ) -> None:
     """Remove `kind`'s nodes for `ids` and the edges they own (`_delete`); a
     message takes its attachments with it."""
+    # ponytail: deletion custody follows the rows while the legacy tables hold
+    # them; the tables layer removes this last deliberate legacy consumer.
     sids = [str(i) for i in ids]
     if not sids:
         return
-    await _guarded(conn, kind, sids, lambda: _drop(conn, kind, sids), metrics)
+    await _guarded(conn, kind, sids, lambda: _drop(conn, kind, sids), metrics, strict=strict)
 
 
 async def _guarded(
     conn: AsyncConnection, kind: str, source_ids: list[str],
-    work: Callable[[], Awaitable[None]], metrics: Any,
+    work: Callable[[], Awaitable[None]], metrics: Any, *, strict: bool = False,
 ) -> None:
-    """The savepoint every projection runs in. `begin_nested` rolls
-    back the projection alone; the caller's transaction, and the store write
-    in it, carry on. A projection that lands clears any queue row its source
-    left behind, in the same savepoint, so the queue holds only what is still
-    unprojected (its length is the index's health)."""
+    """Apply a projection in a savepoint, clearing its queue entry on success."""
     from nora.infra.sql.graph_projection import context
     graph_context = context(conn)
     if metrics is None and graph_context is not None:
@@ -334,7 +193,9 @@ async def _guarded(
                 MEMORY_PROJECTION_QUEUE.c.kind == kind,
                 _among(MEMORY_PROJECTION_QUEUE.c.source_id, source_ids),
             ))
-    except Exception as exc:  # noqa: BLE001 — any failure queues; the store write stands
+    except Exception as exc:
+        if strict:
+            raise
         log.warning(
             "memory projection failed (%s, %s); queued for the next pass",
             kind, type(exc).__name__,
@@ -347,16 +208,9 @@ async def _guarded(
 async def _queue(
     conn: AsyncConnection, kind: str, source_ids: list[str], error: str,
 ) -> ProjectionOutcome:
-    """A queue row per source, or `lost` if even that cannot be written. A
-    media row is keyed by its `sha256`, which re-projects every attachment of
-    those bytes; every other row by its source's own id.
-
-    ONE statement over `unnest` of one array parameter, never a VALUES row per
-    id: a failed `drop` inside a large retention prune queues every pruned id,
-    and three parameters per id passes asyncpg's 32,767 at ~10,900 ids, which
-    would leave pruned text searchable with nothing queued to remove it.
-    Deduplicated, because one upsert cannot touch the same row twice."""
+    """Queue by source, using a digest to retry all attachments sharing the bytes."""
     ids = list(dict.fromkeys(source_ids))
+    # One array over unnest: a VALUES row per id passes asyncpg's 32,767 at ~10,900 ids.
     stmt = pg_insert(MEMORY_PROJECTION_QUEUE).from_select(
         ["kind", "source_id", "last_error"],
         sa.select(
@@ -388,14 +242,12 @@ async def _queue(
 
 
 def _attachment_id(message_id: str, sha256: str) -> str:
-    """An attachment is one sha256 in one message (15 «Every store»): the same
-    bytes shared twice are two attachments with two scopes."""
+    """Scope each digest to its message because identical bytes can have different audiences."""
     return f"{message_id}:{sha256}"
 
 
 def _reading(title: str, description: str, content: str) -> str:
-    """The text an attachment is found by: the three comprehension fields
-    `media_objects` holds, in the order a reader would want them."""
+    """Combine the three media reading fields in display order for search."""
     return "\n".join(part for part in (title, description, content) if part)
 
 
@@ -447,11 +299,7 @@ async def _project_message(conn: AsyncConnection, source_id: str) -> None:
         await _hub(conn, author[0], author[1])
         edges.append(("message", source_id, "authored_by", author[0], author[1], author[2]))
 
-    # `mentions` edges, from the person ids ingest resolved the @-mentions to
-    # (25 §2: resolved handles only, never a name read out of the text). An
-    # edit's resolved list replaces the row's; an edit that could not carry
-    # mentions (NULL, «unknown») keeps the row's. Mentioning yourself is not
-    # evidence about yourself.
+    # Derive mention edges only from IDs resolved at ingest. Prose names cannot prove identity.
     edit_mentions = row.edit_mention_persons_json if row.edit_id is not None else None
     mentions_raw = edit_mentions if edit_mentions is not None else row.mention_persons_json
     mentioned = parse_mentions_json(mentions_raw) or frozenset()
@@ -538,12 +386,8 @@ async def media_types(
     conn: AsyncConnection, attachments: Iterable[tuple[str, str]],
     social: Iterable[tuple[str, str]] = (),
 ) -> dict[str, str]:
-    """The type each medium's bytes are recorded as, keyed by its node's
-    `source_id`; `""` for one whose message or entry is gone. An attachment's
-    is what its own message records (`messages.media_json`); a social item's
-    medium has no message, so its is what custody recorded for those bytes
-    (`media_objects.media_type`). The one reading of whether a medium is an
-    image, for the projector and the embedding worker alike."""
+    """Return recorded media types by source ID, using an empty string when the
+    owning entry has gone."""
     wanted = dict(attachments)
     out: dict[str, str] = {}
     ids = sorted({int(sid.partition(":")[0]) for sid in wanted})
@@ -577,9 +421,7 @@ def social_source_id(network: str, item_id: str) -> str:
 
 
 def _social_media_ids(item: str, shas: Iterable[str]) -> dict[str, str]:
-    """A social item's media nodes, `(item, sha256)` in its order: the
-    attachment's shape (`_attachment_id`), the sha256 last so the item is
-    everything before the final `:`."""
+    """Preserve item order and suffix each media ID with its digest."""
     return {_attachment_id(item, sha): sha for sha in dict.fromkeys(shas)}
 
 
@@ -588,25 +430,8 @@ def _hidden(i: Any) -> Any:
     st = SOCIAL_ITEM_STATE
     return sa.exists().where(
         st.c.network == i.c.network, st.c.item_id == i.c.item_id,
-        st.c.state.in_(HIDING_STATES),
+        st.c.source_state.in_(HIDING_STATES),
     )
-
-
-def current_place(i: Any) -> Any:
-    """The `social_item` row `i`'s current tagged place, in SQL: the latest
-    `place` state row's (NULL when that change removed the tag), else the
-    place it was recorded with."""
-    st = SOCIAL_ITEM_STATE
-    placed = sa.and_(
-        st.c.network == i.c.network, st.c.item_id == i.c.item_id,
-        st.c.state == PLACE_STATE,
-    )
-    latest = (
-        sa.select(st.c.place).where(placed)
-        .order_by(st.c.recorded_at.desc(), st.c.id.desc()).limit(1)
-        .scalar_subquery()
-    )
-    return sa.case((sa.exists().where(placed), latest), else_=i.c.location)
 
 
 async def _project_social(conn: AsyncConnection, source_id: str) -> None:
@@ -614,7 +439,7 @@ async def _project_social(conn: AsyncConnection, source_id: str) -> None:
     i = SOCIAL_ITEM
     row = (await conn.execute(
         sa.select(
-            i.c.person, i.c.kind, i.c.taken_at, i.c.caption, i.c.media_ref,
+            i.c.person, i.c.source_kind, i.c.taken_at, i.c.caption, i.c.media_ref,
             i.c.collab, current_place(i).label("location"), _hidden(i).label("stated"),
         ).where(i.c.network == network, i.c.item_id == item_id)
     )).first()
@@ -638,12 +463,12 @@ async def _project_social(conn: AsyncConnection, source_id: str) -> None:
         }
     at_ms = int(row.taken_at.timestamp() * 1000)
     persons = [row.person]
-    # Never `alt_text`, `location`, `tagged` or `mentioned` in the item's
-    # text; the location is its own node, below (the module docstring).
+    # Keep location on a separately gated node. Generated alt text can leak
+    # places or handles, so exclude it along with tags and mentions.
     await _upsert_node(
         conn, kind="social", source_id=source_id, persons=persons, at_ms=at_ms,
         text=_text(
-            social_label(network, row.kind, collab=row.collab), row.caption,
+            social_label(network, row.source_kind, collab=row.collab), row.caption,
             *(readings.get(sha, "") for sha in wanted.values()),
         ),
     )
@@ -695,14 +520,8 @@ async def _project_social(conn: AsyncConnection, source_id: str) -> None:
 async def story_frame_embedded(
     conn: AsyncConnection, frames: Iterable[tuple[str, str]], *, model: str,
 ) -> set[tuple[str, str]]:
-    """Of `frames` (`(network, item_id)`), those whose embedding is done, for
-    `StoryMediaExpiry` (docs/design/cognition/loop.md): the frame has at least
-    one medium node, and every one of them holds a vector of `model` or is
-    terminal, given up (`EMBED_MAX_ATTEMPTS`) or failed `empty`, which no
-    later tick will change. A frame with no medium node (never projected,
-    gone or hidden, or projected under a failure still queued) is not
-    embedded, so its bytes wait for the hard limit: keeping bytes longer is
-    the safe side of the bound."""
+    """Require at least one projected medium and a current vector or terminal outcome for each.
+    Without nodes, retain story bytes until the hard expiry limit."""
     by_id = {social_source_id(n, i): (n, i) for n, i in frames}
     if not by_id:
         return set()
@@ -753,9 +572,7 @@ def _text(*parts: str | None) -> str:
 
 
 async def _room_of(conn: AsyncConnection, conversation_id: str) -> str | None:
-    """The room key of a bare `conversation_id`, from the Record (the stores
-    that keep only the id, `nora.infra.sql.event_evidence._room_key_of`'s
-    rule); `None` when the Record holds no message of it."""
+    """Recover the platform from the Record when a store retains only the conversation ID."""
     platform = (await conn.execute(
         sa.select(MESSAGES.c.platform)
         .where(MESSAGES.c.conversation_id == conversation_id)
@@ -766,11 +583,7 @@ async def _room_of(conn: AsyncConnection, conversation_id: str) -> str | None:
 
 
 def _cites(kind: str, source_id: str, citations: Iterable[str], prov: str) -> list[Edge]:
-    """`cites` edges to the nodes a citations column names: a message id to
-    its message, a `rollup(kind|subject|from/to)` key of an episode kind to
-    that episode's key, which is the cited text itself (`episode_key`), so it
-    needs no lookup and reaches the node of whichever build is current. Any
-    other key has no node and is skipped."""
+    """Resolve message and episode citations to their corresponding node keys."""
     out: list[Edge] = []
     for c in dict.fromkeys(c.strip() for c in citations):
         if c.isdigit():
@@ -785,10 +598,7 @@ def _cites(kind: str, source_id: str, citations: Iterable[str], prov: str) -> li
 async def _entry_edges(
     conn: AsyncConnection, kind: str, source_id: str, edges: list[Edge],
 ) -> None:
-    """Replace an entry's edges with `edges`, upserting their hubs.
-
-    `supersedes` edges are re-derived from the entry they point AT, so they
-    survive the rewrite."""
+    """Replace owned edges only. The target owns supersession links."""
     for _, _, _, dk, di, _ in edges:
         if dk in ("person", "room", "unit", "nora"):
             await _hub(conn, dk, di, origin_room=di if dk == "room" else None)
@@ -930,16 +740,11 @@ async def _project_event(conn: AsyncConnection, source_id: str) -> None:
         await _venue_chains(conn, before, was_in)
         return
     room = await _room_of(conn, row.conversation_id)
-    # An event is read unit-wide (`SqlGatheringStore.search`). One written
-    # before `0074` carries no unit (`unit_id = ''`) and is found only in its
-    # own room, so it is scoped to that room; a room the Record cannot name
-    # keeps the bare id, which matches no room key and so no read.
+    # Events without a unit remain discoverable only in their originating room.
     unit = row.unit_id or None
     origin_room = None if unit else (room or row.conversation_id)
-    # The venue by name: the resolved `venue_name`, else the group's own
-    # free-text `venue_text`, which is what was said in the room and takes the
-    # event's scope like that message. Never the resolved address, map link or
-    # coordinates (R-28); the unscoped place hub takes `venue_name` only.
+    # Prefer a resolved venue name, retaining the room's wording when resolution fails. Never
+    # the resolved address, map link or coordinates.
     venue = row.venue_name or row.venue_text
     await _upsert_node(
         conn, kind="event", source_id=source_id, unit=unit, origin_room=origin_room,
@@ -978,12 +783,7 @@ async def _project_event(conn: AsyncConnection, source_id: str) -> None:
 async def _venue_chains(
     conn: AsyncConnection, venues: Iterable[str], districts: Iterable[str] = (),
 ) -> None:
-    """Each venue's `located_in`, derived from the store, never from the
-    order writes landed in: the venue lies in every district (else city)
-    some event naming it was resolved in, and each of those districts in
-    every city the stores pair it with (`_district_cities`). So a live index
-    equals a rebuilt one whichever event wrote last; a venue nothing names
-    any more has already gone with its chain (`_drop_orphan_hubs`)."""
+    """Use all venue records so write order cannot determine the district."""
     wanted = sorted(venues)
     present = list((await conn.execute(
         sa.select(MEMORY_NODE.c.source_id).where(
@@ -1025,10 +825,7 @@ def _districts(ends: Iterable[tuple[str, str]]) -> set[str]:
 
 
 async def _district_cities(conn: AsyncConnection, districts: Iterable[str]) -> None:
-    """Each district's `located_in`, derived from the stores: every city an
-    event's venue or a current-build outing pairs it with. Usually one; two
-    where the geocoder named two (a district on a boundary), and then both,
-    so no write order decides between them."""
+    """Retain every city paired with the district by events or current outings."""
     names = sorted(set(districts))
     if not names:
         return
@@ -1071,9 +868,7 @@ async def _district_cities(conn: AsyncConnection, districts: Iterable[str]) -> N
 
 
 def _area_id(level: str, name: str) -> str:
-    """A district's or a city's place hub id: its level and its joined name
-    (`nora.domain.ports.PlaceArea`), so a venue's district and an outing's,
-    named by the same geocoder, are one node."""
+    """Include area level so districts and cities with identical names remain distinct."""
     return f"{level}:{name}"
 
 
@@ -1081,12 +876,7 @@ async def _place_in(
     conn: AsyncConnection, kind: str, source_id: str, district: str | None,
     city: str | None, prov: str,
 ) -> list[Edge]:
-    """The first `located_in` from `(kind, source_id)` (a venue, an outing):
-    upserts the hub of its district (else its city), by the name the
-    geocoder gave (a public name, the only text a hub carries besides a
-    venue's), and returns the edge to it for the caller, which owns it. The
-    district's own edge to its city is `_district_cities`'. No area, no edge
-    (docs/design/cognition/graph.md)."""
+    """Link to the most specific available area, preferring district over city."""
     if district:
         target = _area_id("district", district)
         await _area_hub(conn, target, district)
@@ -1099,26 +889,13 @@ async def _place_in(
 
 
 async def _area_hub(conn: AsyncConnection, area_id: str, name: str) -> None:
-    """A district's or city's hub, written once: its id holds its name, so
-    there is nothing to update (`_named_hub` is for a venue, whose name can
-    change under one place id)."""
-    await _held_hub(conn, "place", area_id, (
-        pg_insert(MEMORY_NODE)
-        .values(kind="place", source_id=area_id, text=name, state="live")
-        .on_conflict_do_nothing(constraint="uq_memory_node_kind_source")
-    ))
+    """The area name is part of its ID, so the hub needs no rename update."""
+    await _held_hub(conn, "place", area_id, text=name)
 
 
 async def _is_a_unit(conn: AsyncConnection, owner: str) -> bool:
-    """Whether the database PROVES `owner` is a unit, without `policy.toml`:
-    the unit's own account or Nora's in it exists, or a
-    unit-keyed Notebook row names it. The proof is positive because the
-    negative one cannot be had: a pre-C2b account's room may have no message
-    left (retention) and no culture of its own, and "not seen as a room" then
-    read as "a unit". A unit's person account written before any of these
-    exists is left out until its next revision or a rebuild re-projects it;
-    an account missing from search is a miss, one shown across a unit is a
-    disclosure."""
+    """Require stored evidence of unit ownership without consulting live policy."""
+    # Positive proof only: an account missing from search is a miss, one shown unit-wide a leak.
     found = await conn.execute(sa.select(sa.or_(
         sa.exists().where(CULTURE.c.key.in_([f"{owner}#unit", f"{owner}#nora"])),
         sa.exists().where(NOTE.c.unit == owner),
@@ -1132,9 +909,8 @@ async def _is_a_unit(conn: AsyncConnection, owner: str) -> bool:
 async def _project_character(conn: AsyncConnection, source_id: str) -> None:
     form, owner, person = split_culture_key(source_id)
     if form == "character" and not (owner and await _is_a_unit(conn, owner)):
-        # Indexed only when its owner is provably a unit: a pre-C2b account
-        # keyed by a ROOM (`character_key`) is never indexed, and
-        # dropped if it ever was.
+        # Indexed only when its owner is provably a unit: a pre-C2b account keyed by a ROOM
+        # (`character_key`) is never indexed, and dropped if it ever was.
         await _drop(conn, "character", [source_id])
         return
     row = (await conn.execute(
@@ -1183,11 +959,7 @@ _PROFILE_SOCIAL_CITATION = re.compile(r"social:([a-z]+):(\S+)")
 
 
 def _profile_cites(source_id: str, citations: Iterable[str]) -> list[Edge]:
-    """A profile line's citations as `cites` edges: a Record row id and a
-    `response:<send id>` both name a message; `social:<network>:<item id>`
-    names the item. A `rollup:<kind>:<subject>` citation (45 §1) is the
-    Profile spelling — the index's episode keys are its own
-    `rollup(kind|key)` form (`_cites`) — and names no node here."""
+    """Resolve response citations to the original send and social citations to the network item."""
     out = _cites("profile_line", source_id, citations, "profile_line.citations")
     for c in dict.fromkeys(c.strip() for c in citations):
         episode = _PROFILE_EPISODE_CITATION.fullmatch(c)
@@ -1205,17 +977,7 @@ def _profile_cites(source_id: str, citations: Iterable[str]) -> list[Edge]:
 
 
 async def _project_profile_line(conn: AsyncConnection, source_id: str) -> None:
-    """One Profile line: its text the node's, in its account's scope (the
-    account key is a culture key, `split_culture_key`), and its citations,
-    `about`, `supersedes` and `draws_on` the edges (45 §1).
-
-    Append-only means `superseded` reads off the row that names this one in
-    ITS `supersedes`, and the `supersedes` edge is written from both ends'
-    projections (the successor's own column, and this row's reverse read of
-    it), the way `_entry_edges` keeps incoming `supersedes` edges. A hidden
-    line — the subject's own dispute or «forget that» (45 §2) — has no node,
-    and neither has the line a hidden row supersedes: a forget leaves the
-    index, not only the account."""
+    """Scope the line to its profile account and preserve its citations as edges."""
     row = (await conn.execute(
         sa.select(
             PROFILE_LINE,
@@ -1307,8 +1069,7 @@ class _Episode(NamedTuple):
     start_ms: int
     end_ms: int
     lineage: Any
-    #: An outing's areas (`rollup_outing.district`/`city`); a stay or trip
-    #: has none.
+    #: An outing's areas (`rollup_outing.district`/`city`); a stay or trip has none.
     district: str | None = None
     city: str | None = None
 
@@ -1317,14 +1078,8 @@ async def project_episodes(
     conn: AsyncConnection, build_id: int, kind: str, keys: Iterable[str], *,
     metrics: Any = None,
 ) -> None:
-    """`apply` and `commit_fold`: project the episodes of `kind` at `keys`
-    (`episode_key`) when `build_id` is the current build, and drop a key the
-    build no longer holds (the delete half of a diff, or an open outing that
-    grew a new end). A build still `building` gets no nodes.
-
-    The build's row is read FOR SHARE: `switch_build` updates it, so a
-    projection of the build being switched out lands before the switch drops
-    its nodes, never after."""
+    """Project only current-build keys and drop missing ones. Hold the build row for
+    share so a concurrent switch cannot leave displaced nodes behind."""
     wanted = list(dict.fromkeys(keys))
     if not wanted:
         from nora.infra.sql.graph_projection import project_rollups
@@ -1346,11 +1101,8 @@ async def project_episodes(
 
 
 async def reproject_episodes(conn: AsyncConnection, *, metrics: Any = None) -> None:
-    """`switch_build`, after the pointer moved in the same transaction: every
-    episode node of the build switched out is dropped, unless the new build
-    holds the same happening under the same key, and every episode of the new
-    build is projected. A failure queues every key involved, so the next
-    drain finishes the switch one key at a time."""
+    """Reconcile episode nodes after a build switch, preserving only keys present in
+    the new build."""
     for kind in _EPISODES:
         try:
             async with conn.begin_nested():
@@ -1385,20 +1137,14 @@ class _NoCurrentBuildError(RuntimeError):
 
 
 async def _current_build(conn: AsyncConnection) -> int:
-    """The current build, its row held FOR SHARE (`project_episodes`).
-    `nora.infra.sql.mobility.current_build_id` is the same pointer; it is
-    not imported because `mobility` imports this module.
-
-    Read twice when the first read finds none: a read that waited on the row
-    a committing `switch_build` held re-checks only that row, now superseded,
-    and never sees the build switched in (READ COMMITTED). The second
-    statement reads after the switch. Still none raises, never «nothing»: a
-    caller that took it for «this build holds no such episode» would drop a
-    node the switch had just written."""
+    """Hold the current build for share until projection commits."""
     stmt = (
         sa.select(ROLLUP_BUILD.c.id).where(ROLLUP_BUILD.c.status == "current")
         .with_for_update(read=True)
     )
+    # Twice: under READ COMMITTED a read that waited on a committing switch re-checks only the
+    # superseded row; the second read sees the build switched in. Still none raises, never
+    # «nothing», which would drop a node the switch had just written.
     for _ in range(2):
         build = (await conn.execute(stmt)).scalar_one_or_none()
         if build is not None:
@@ -1416,8 +1162,7 @@ def _instant(text: str) -> int | None:
 
 
 def _episode_projector(kind: str) -> Callable[[AsyncConnection, str], Awaitable[None]]:
-    """`project(conn, kind, key)` for one episode (a drained queue row):
-    whatever the current build holds at that key, or nothing."""
+    """Resolve a queued key against the current build at retry time."""
     async def run(conn: AsyncConnection, key: str) -> None:
         build = await _current_build(conn)
         found = await _episodes(conn, kind, build, [key])
@@ -1431,13 +1176,10 @@ def _episode_projector(kind: str) -> Callable[[AsyncConnection, str], Awaitable[
 async def _episodes(
     conn: AsyncConnection, kind: str, build: int, keys: list[str] | None,
 ) -> list[_Episode]:
-    """`build`'s rows of `kind` whose key is one of `keys`, or all of them.
-    The read narrows on the keys' subjects and start range, then keeps the
-    rows whose own key is asked: a key is printed to the second, so equality
-    of keys is `rollup_read`'s matching of a citation within its second."""
+    """Narrow by subject and time range before matching exact episode keys."""
     table = ROLLUP_OUTING if kind == "outing" else _PRESENCE[kind]
     start = table.c.valid_from_ms if kind == "outing" else table.c.started_ts
-    where: list[Any] = [table.c.build_id == build]
+    where: list[Any] = [table.c.build_id == build, table.c.state == 'live']
     asked = None if keys is None else set(keys)
     if keys is not None:
         parsed = [p for k in keys if (p := _split_key(k)) is not None]
@@ -1454,13 +1196,13 @@ async def _episodes(
     if kind == "outing":
         stmt = sa.select(
             table.c.unit, table.c.persons, table.c.valid_from_ms.label("start"),
-            table.c.valid_to_ms.label("end"), table.c.lineage, table.c.district,
+            table.c.valid_to_ms.label("end"), table.c.build_lineage, table.c.district,
             table.c.city,
         )
     else:
         stmt = sa.select(
             table.c.subject_id, table.c.started_ts.label("start"),
-            table.c.ended_ts.label("end"), table.c.lineage,
+            table.c.ended_ts.label("end"), table.c.build_lineage,
         )
     out: dict[str, _Episode] = {}
     for r in await conn.execute(stmt.where(*where).order_by(start, table.c.id)):
@@ -1472,7 +1214,7 @@ async def _episodes(
         key = episode_key(subject, r.start, r.end)
         if asked is None or key in asked:
             out.setdefault(key, _Episode(
-                kind, key, unit, persons, r.start, r.end, r.lineage,
+                kind, key, unit, persons, r.start, r.end, r.build_lineage,
                 *((r.district, r.city) if kind == "outing" else ()),
             ))
     return list(out.values())
@@ -1488,8 +1230,7 @@ def _split_key(key: str) -> tuple[str, int, int] | None:
 
 
 async def _write_episodes(conn: AsyncConnection, build: int, found: list[_Episode]) -> None:
-    """Upsert each episode's node and rewrite the edges it owns: `about` its
-    persons, and the `during` edges into it."""
+    """Rewrite episode-owned person and interval links alongside the node."""
     if not found:
         return
     ends: list[tuple[str, str]] = []
@@ -1506,8 +1247,8 @@ async def _write_episodes(conn: AsyncConnection, build: int, found: list[_Episod
         _node_values(
             kind=e.kind, source_id=e.key, unit=e.unit, persons=e.persons,
             lineage=e.lineage, at_ms=e.start_ms,
-            # The kind and when, nothing else (module docstring): no place,
-            # no coordinate, no person.
+            # Even a saved place name can disclose whereabouts. Keep locations
+            # out of searchable text and represent people through scoped edges.
             text=f"{e.kind} {iso(e.start_ms)} to {iso(e.end_ms)}",
         )
         for e in found
@@ -1532,18 +1273,9 @@ async def _write_episodes(conn: AsyncConnection, build: int, found: list[_Episod
 
 
 async def _during(conn: AsyncConnection, build: int, e: _Episode) -> list[Edge]:
-    """`during` edges from the messages the outing's people wrote in the
-    unit's rooms inside its interval. The unit's rooms are the policy's
-    (`nora.infra` cannot read it); the build's daybooks name every room of the
-    unit each person wrote in on a day, so the rooms are read from those.
-
-    A stay or trip carries no unit, so it has no unit rooms and no `during`
-    edge: every room the person wrote in would reach their whereabouts.
-    """
-    # ponytail: messages are matched by the person id the roster resolved, so
-    # a renamed person's messages under a former id get no edge (a miss, never
-    # a leak); the daybooks' days are padded a day each side for the same
-    # reason, a deployment whose `tz_name` is not Hong Kong's.
+    """Link participants' messages within the outing interval and unit rooms only."""
+    # ponytail: matched by the roster's person id, so messages under an earlier id get no edge
+    # (a miss, never a leak); days are padded each side for a tz_name not Hong Kong's.
     days = [local_date(e.start_ms - 86_400_000), *days_touched(e.start_ms, e.end_ms),
             local_date(e.end_ms + 86_400_000)]
     rooms: set[str] = set()
@@ -1572,9 +1304,7 @@ async def _during(conn: AsyncConnection, build: int, e: _Episode) -> list[Edge]:
 
 
 async def _drop_episodes(conn: AsyncConnection, kind: str, keys: list[str]) -> None:
-    """An episode's node and the edges it owns. The `cites` edges into it
-    stay: they are the citing entry's, and reach the node again if a later
-    build holds the same happening under the same key."""
+    """Keep incoming citations because their authors own them and the episode may return."""
     if not keys:
         return
     ends = await _delete_edges(conn, sa.or_(
@@ -1593,11 +1323,9 @@ async def _drop_episodes(conn: AsyncConnection, kind: str, keys: list[str]) -> N
 
 _PRESENCE: dict[str, sa.Table] = {"stay": PRESENCE_STAYS, "trip": PRESENCE_TRIPS}
 
-#: A kind whose media go with it, and their kind: a message's attachments, a
-#: social item's media.
+#: A kind whose media go with it, and their kind: a message's attachments, a social item's media.
 _CARRIES: dict[str, str] = {"message": "media", "social": "social_media"}
-#: A kind whose node of another kind shares its key and goes with it: a
-#: social item's tagged place.
+#: A kind whose node of another kind shares its key and goes with it: a social item's tagged place.
 _KEYED_WITH: dict[str, str] = {"social": "social_location"}
 
 
@@ -1605,22 +1333,13 @@ _KEYED_WITH: dict[str, str] = {"social": "social_location"}
 
 
 async def drain_queue(conn: AsyncConnection, *, limit: int = 500, metrics: Any = None) -> int:
-    """Re-project up to `limit` queued sources, the least-tried first, then
-    the oldest. A projection that lands clears its row and one that fails
-    again counts an attempt (`_guarded`), so a drain is idempotent and a
-    source that keeps failing stays queued, visible in the queue's length,
-    and sinks behind every newer row instead of starving it. Nothing is
-    abandoned: a row given up on would be a silent miss.
-
-    The current build's row is locked FIRST, before any projection writes a
-    node: `switch_build` takes that row and then writes nodes, so a drain
-    that wrote a hub node and then waited on the build row could deadlock
-    with it. With no build yet, there is nothing to lock."""
+    """Retry least-attempted sources first, oldest within each group. Clear
+    successful rows so repeated failures cannot monopolize the queue."""
+    # Lock the build row first: switch_build takes it before writing nodes, so the reverse
+    # order could deadlock.
     with contextlib.suppress(_NoCurrentBuildError):
         await _current_build(conn)
-    # SKIP LOCKED: two processes drain (the analytics tick and the nora
-    # process's `memory_drain_loop`, S4), and each takes only rows the other
-    # is not already re-projecting, so they never wait on or repeat each other.
+    # Concurrent explicit drains take disjoint unlocked rows.
     rows = (await conn.execute(
         sa.select(MEMORY_PROJECTION_QUEUE.c.kind, MEMORY_PROJECTION_QUEUE.c.source_id)
         .order_by(
@@ -1685,12 +1404,7 @@ _EMBED_COLUMNS = (
 
 
 def _input_changed(text: Any, sha256: Any) -> Any:
-    """Whether the input the node's vector (or its last failed attempt) was
-    made from differs from `text` / `sha256`, its new values: the bytes for
-    a vector made from them (`embed_input = 'bytes'`), the text for any
-    other. So an image embedded from its reading, because its bytes were not
-    held, is cleared by a new reading, and one embedded from its bytes is
-    not. Never NULL."""
+    """Compare digests for byte embeddings and text for readings, including failed attempts."""
     node = MEMORY_NODE.c
     return sa.case(
         (node.embed_input == "bytes", node.sha256.is_distinct_from(sha256)),
@@ -1699,10 +1413,7 @@ def _input_changed(text: Any, sha256: Any) -> Any:
 
 
 def _cleared_when(changed: sa.ColumnElement[bool]) -> dict[str, Any]:
-    """SET values that clear the vector and the worker's bookkeeping where
-    `changed` holds and keep them where it does not: a node whose
-    embedded input changed is unembedded again, and the worker finds it
-    through `idx_memory_node_unembedded`. `owed_since` restarts with it."""
+    """Clear vectors and retry state together only when their actual input changes."""
     node = MEMORY_NODE.c
     return {
         **{
@@ -1763,21 +1474,25 @@ async def _insert_edges(conn: AsyncConnection, edges: list[Edge]) -> None:
 async def _hub(
     conn: AsyncConnection, kind: str, source_id: str, *, origin_room: str | None = None,
 ) -> None:
-    """An entity node, written the first time an edge needs it: a bare
-    endpoint with no text, so it names nobody (a person's name is identity's,
-    which a pure projector cannot read)."""
-    await _held_hub(conn, kind, source_id, (
-        pg_insert(MEMORY_NODE)
-        .values(kind=kind, source_id=source_id, origin_room=origin_room, state="live")
-        .on_conflict_do_nothing(constraint="uq_memory_node_kind_source")
-    ))
+    """Use bare identity hubs to keep names out of searchable text."""
+    await _held_hub(conn, kind, source_id, origin_room=origin_room)
 
 
-async def _held_hub(conn: AsyncConnection, kind: str, source_id: str, write: Any) -> None:
-    """Write a hub, then hold it FOR KEY SHARE until the transaction ends, so
-    a concurrent `_drop_orphan_hubs` skips it while the caller attaches its
-    edge. A hub that orphan drop deleted between the write and the lock is
-    written again."""
+async def _held_hub(
+    conn: AsyncConnection, kind: str, source_id: str, *,
+    text: str | None = None, origin_room: str | None = None, rename: bool = False,
+) -> None:
+    """Hold the hub for key share until its edge commits so orphan cleanup skips it."""
+    stmt = pg_insert(MEMORY_NODE).values(
+        kind=kind, source_id=source_id, text=text or "", origin_room=origin_room, state="live",
+    )
+    if rename and text:
+        write = stmt.on_conflict_do_update(
+            constraint="uq_memory_node_kind_source",
+            set_={"text": stmt.excluded.text, "projected_at": sa.func.clock_timestamp()},
+        )
+    else:
+        write = stmt.on_conflict_do_nothing(constraint="uq_memory_node_kind_source")
     for _ in range(3):
         await conn.execute(write)
         held = (await conn.execute(
@@ -1793,20 +1508,8 @@ async def _held_hub(conn: AsyncConnection, kind: str, source_id: str, write: Any
 async def _named_hub(
     conn: AsyncConnection, kind: str, source_id: str, *, text: str | None,
 ) -> None:
-    """A hub whose name its source states (a venue's place node, by the name
-    the place lookup resolved, never the group's own words for it: the hub
-    has no scope). The latest name wins; no name keeps the one it has."""
-    stmt = pg_insert(MEMORY_NODE).values(
-        kind=kind, source_id=source_id, text=text or "", state="live",
-    )
-    if not text:
-        write = stmt.on_conflict_do_nothing(constraint="uq_memory_node_kind_source")
-    else:
-        write = stmt.on_conflict_do_update(
-            constraint="uq_memory_node_kind_source",
-            set_={"text": stmt.excluded.text, "projected_at": sa.func.clock_timestamp()},
-        )
-    await _held_hub(conn, kind, source_id, write)
+    """Name venues only from resolved place data to avoid indexing private room wording."""
+    await _held_hub(conn, kind, source_id, text=text, rename=True)
 
 
 async def _drop(conn: AsyncConnection, kind: str, ids: list[str]) -> None:
@@ -1827,21 +1530,12 @@ async def _drop(conn: AsyncConnection, kind: str, ids: list[str]) -> None:
 
 
 def _among(column: sa.ColumnElement[Any], ids: list[str]) -> sa.ColumnElement[bool]:
-    """`column = ANY(:ids)` with ONE array parameter: a retention prune drops
-    every message past the window in one call, and `IN` would bind one
-    parameter per id, past asyncpg's 32,767 on a large first prune."""
+    """Bind one array because a retention sweep can exceed PostgreSQL's parameter limit."""
     return column == sa.any_(sa.bindparam(None, ids, type_=pg.ARRAY(sa.Text)))
 
 
 async def _delete(conn: AsyncConnection, kind: str, ids: list[str]) -> None:
-    """Nodes and the edges their own projection writes: every edge out of
-    them except `supersedes`, and the `supersedes` edges into them (that edge
-    is its target's, `_entry_edges`). Every other edge INTO a deleted node is
-    its source's (a memo's `cites` of a hidden message, a note's `tracks` of
-    a gone event), outlives it and drops itself at a read's join to
-    `memory_node` (0105). A rebuild writes exactly these dangling edges, so a
-    live delete and a rebuild agree (S4); removing them here was the one
-    place the two disagreed."""
+    """Remove owned edges, including incoming rather than outgoing supersession links."""
     if not ids:
         return
     ends = await _delete_edges(conn, sa.or_(
@@ -1861,8 +1555,7 @@ async def _delete(conn: AsyncConnection, kind: str, ids: list[str]) -> None:
 
 
 async def _delete_edges(conn: AsyncConnection, where: Any) -> list[tuple[str, str]]:
-    """Delete the edges `where` selects; return the hub ends they reached,
-    for `_drop_orphans` once the caller has written its new edges."""
+    """Retain former endpoints for orphan checks after replacement edges are installed."""
     rows = (await conn.execute(
         sa.delete(MEMORY_EDGE).where(where)
         .returning(MEMORY_EDGE.c.dst_kind, MEMORY_EDGE.c.dst_id)
@@ -1871,9 +1564,7 @@ async def _delete_edges(conn: AsyncConnection, where: Any) -> list[tuple[str, st
 
 
 async def _drop_orphans(conn: AsyncConnection, ends: Iterable[tuple[str, str]]) -> None:
-    """A hub the removed edges were the last to reach goes too: a rebuild
-    writes a hub only when an edge needs it, so a live index that kept one
-    would differ from an index rebuilt from empty."""
+    """Remove disconnected hubs so incremental projection agrees with a rebuild."""
     by_kind: dict[str, set[str]] = {}
     for kind, sid in ends:
         by_kind.setdefault(kind, set()).add(sid)
@@ -1882,11 +1573,7 @@ async def _drop_orphans(conn: AsyncConnection, ends: Iterable[tuple[str, str]]) 
 
 
 def _touched() -> Any:
-    """Some edge ends at the `memory_node` row in hand, or starts at it with
-    any relation but `located_in`. A place's own `located_in` edge (a venue
-    in its district, a district in its city) does not keep it: a place
-    nothing else reaches is not written by a rebuild from empty, and goes,
-    taking that edge with it (`_drop_orphan_hubs`)."""
+    """A place's own geographic link cannot keep an otherwise orphaned place alive."""
     node = MEMORY_NODE
     return sa.exists().where(sa.or_(
         sa.and_(
@@ -1900,17 +1587,7 @@ def _touched() -> Any:
 async def _drop_orphan_hubs(
     conn: AsyncConnection, kind: str, ids: list[str] | None = None,
 ) -> int:
-    """Hub nodes of `kind` (among `ids`, or all) with no edge in either
-    direction. Returns how many were removed.
-
-    Two statements, on purpose. The first locks the candidates FOR UPDATE
-    SKIP LOCKED: a hub another transaction holds is being attached to
-    (`_hub` holds it FOR KEY SHARE until that transaction ends, and writes
-    an edge to it), so it is skipped, never waited on, and this can never
-    be one side of a deadlock over hubs. The second re-checks under a fresh
-    READ COMMITTED snapshot, which sees every edge an attacher committed
-    before the lock was granted; an attacher arriving after it waits on the
-    row, finds it gone, and writes it again."""
+    """Skip locked hubs, then recheck a fresh snapshot for edges committed before locking."""
     where: list[Any] = [MEMORY_NODE.c.kind == kind, ~_touched()]
     if ids is not None:
         where.append(_among(MEMORY_NODE.c.source_id, ids))
@@ -1926,9 +1603,8 @@ async def _drop_orphan_hubs(
         ).returning(MEMORY_NODE.c.source_id)
     )).scalars())
     if kind == "place" and gone:
-        # Its `located_in` edges go with it, and the place they reached may
-        # now be reached by nothing: a district whose last venue went, then
-        # its city.
+        # Its `located_in` edges go with it, and the place they reached may now be reached by
+        # nothing: a district whose last venue went, then its city.
         ends = await _delete_edges(conn, sa.and_(
             MEMORY_EDGE.c.src_kind == "place", _among(MEMORY_EDGE.c.src_id, gone),
         ))
@@ -1938,11 +1614,8 @@ async def _drop_orphan_hubs(
 
 # --- rebuild (S4) ------------------------------------------------------------
 
-#: The session-level advisory lock a `rebuild` holds from start to finish, so
-#: two never run at once. Not a row lock on `memory_index_state`: a rebuild is
-#: many transactions, one per batch, and a row lock ends with the first of
-#: them. Spells "NORAMIDX" in ASCII (`MIGRATION_LOCK_KEY`'s convention), so it
-#: is recognisable in `pg_locks`; the top byte keeps it a positive `bigint`.
+# Use a session advisory lock because a rebuild spans many batch transactions. The key
+# spells NORAMIDX in pg_locks.
 REBUILD_LOCK_KEY = 0x4E4F52414D494458
 
 #: Sources per transaction. A message is a few statements, so a batch is a
@@ -1968,10 +1641,8 @@ class IndexStatus(NamedTuple):
 
 
 async def index_status(conn: AsyncConnection) -> IndexStatus:
-    """The index's state row and its queue's length. A database with no
-    state row reads `never`: a snapshot restore copies none of the four
-    tables (`NOT_RESTORED`), and a sandbox built without the migration's
-    seed has no row at all, so an empty index is never read as complete."""
+    """Return index state and backlog. A restored database without a state row
+    starts at never."""
     row = (await conn.execute(
         sa.select(MEMORY_INDEX_STATE.c.status, MEMORY_INDEX_STATE.c.unprojected)
     )).first()
@@ -1991,9 +1662,8 @@ class RebuildReport:
     #: declines, such as a room-keyed person account, is counted here and has
     #: no node). An episode kind counts the current build's episodes.
     projected: dict[str, int]
-    #: Nodes the final pass removed because their source is hidden or gone,
-    #: or, for an episode, not in the current build; for a hub kind, hubs no
-    #: edge reaches.
+    #: Nodes the final pass removed because their source is hidden or gone, or, for an episode, not
+    #: in the current build; for a hub kind, hubs no edge reaches.
     dropped: dict[str, int]
     #: The queue's length at the end: what could not be projected.
     unprojected: int
@@ -2022,9 +1692,7 @@ def _social_key() -> Any:
 
 
 def _source_of(kind: str) -> Any:
-    """An existence test, against `memory_node`'s current row, for the
-    source a node of `kind` was projected from. The casts are safe because
-    only this module writes `source_id`, from these columns."""
+    """Check whether the node's typed key still identifies a source."""
     node = MEMORY_NODE.c.source_id
     if kind == "message":
         return sa.exists().where(
@@ -2054,11 +1722,7 @@ async def _stale(conn: AsyncConnection, kind: str) -> list[str]:
 async def _episode_keys(
     conn: AsyncConnection, kind: str, *, lock: bool = True,
 ) -> tuple[set[str], set[str]]:
-    """(the current build's keys of `kind`, the keys the index holds). No
-    current build holds none. `lock` holds the build row FOR SHARE, so a
-    switch cannot move the pointer between this read and the drop that
-    follows it; a dry run reads without it (its connection may be
-    read-only)."""
+    """Compare current and indexed episode keys, optionally locking against a build switch."""
     build: int | None
     if lock:
         try:
@@ -2083,8 +1747,7 @@ async def _queue_length(conn: AsyncConnection) -> int:
 
 
 async def _set_state(conn: AsyncConnection, **values: Any) -> None:
-    """The one state row, written whether or not it exists (a restored
-    database has none)."""
+    """Upsert the state row because restores can omit it."""
     stmt = pg_insert(MEMORY_INDEX_STATE).values(id=True, **values)
     await conn.execute(stmt.on_conflict_do_update(
         index_elements=[MEMORY_INDEX_STATE.c.id], set_=values,
@@ -2095,28 +1758,9 @@ async def rebuild(
     engine: AsyncEngine, *, dry_run: bool = False, batch: int = REBUILD_BATCH,
     metrics: Any = None,
 ) -> RebuildReport:
-    """`nora memory rebuild`, and the first deployment's backfill: every source through the SAME
-    projector a live write calls, so a rebuild equals live projection by construction.
-
-    1. `building`, under `REBUILD_LOCK_KEY` (refused if another holds it).
-    2. Every row of every kind, `batch` per transaction, in key order.
-    3. The current build's episodes through `reproject_episodes`, the
-       function a build switch calls, which also drops every episode node
-       the current build does not hold.
-    4. A final pass re-projecting every node whose source is now hidden or
-       gone. A live hide that commits while a batch holds that message would
-       otherwise be overwritten by the batch's upsert; the projector drops
-       the node when it re-reads the hidden row.
-    5. One drain of the queue, then `complete` with what stayed queued.
-
-    Idempotent: a second run rewrites the same nodes and edges. A run that
-    dies part-way leaves `building` (a reader answers `partial`, which is
-    true), and running it again finishes the job. Draining concurrently
-    (the analytics tick, the nora process) is harmless: a drain calls the
-    same projector, which converges on the source's current row, and
-    whichever lands last writes what the other would have.
-
-    `dry_run` counts what it would project and drop and writes nothing."""
+    """Rebuild in locked batches and recheck hidden or deleted sources to catch
+    concurrent withdrawals. Interrupted builds remain partial and can restart.
+    Dry runs count without writing."""
     if dry_run:
         return await _count(engine)
     lock = await engine.connect()
@@ -2137,8 +1781,7 @@ async def rebuild(
             await lock.execute(sa.select(sa.func.pg_advisory_unlock(REBUILD_LOCK_KEY)))
             await lock.commit()
     except BaseException:
-        # A pooled connection keeps a session lock: never hand one back that
-        # might still hold it.
+        # A pooled connection keeps a session lock: never hand one back that might still hold it.
         await lock.invalidate()
         raise
     finally:
@@ -2239,35 +1882,11 @@ async def _count(engine: AsyncEngine) -> RebuildReport:
 
 # --- the vectors ----------------------------------------------------------
 
-#: A failed node waits `BASE * 2^(attempts - 1)`, at most `CAP`, before the
-#: worker tries it again: a node the embedder keeps refusing costs one call
-#: every few hours, never one per tick.
-EMBED_BACKOFF_BASE_MS = 60_000
-EMBED_BACKOFF_CAP_MS = 6 * 3_600_000
-#: After this many failed attempts a node is never picked again until its
-#: input changes or the operator clears vectors: an input that crashes the
-#: shared server must not crash it every 6 hours forever. `embed_counts`
-#: reports these as `given_up`.
-EMBED_MAX_ATTEMPTS = 8
-
-
-def _literal_in(column: str, values: tuple[str, ...]) -> Any:
-    """`column IN (...)` with the values as SQL literals, never parameters:
-    `idx_memory_node_unembedded` is a partial index, and the planner can use
-    one only when the query's own predicate implies the index's, which a bind
-    parameter under a generic plan never does. The values are module
-    constants."""
-    listed = ", ".join(f"'{v}'" for v in values)
-    return sa.text(f"memory_node.{column} IN ({listed})")
-
-
 def _embeddable() -> list[Any]:
-    """Live nodes of an embedded kind with something to embed: a text, or
-    an attachment, which may be embedded from its bytes."""
+    """Include attachments with bytes even if they have no searchable text."""
     node = MEMORY_NODE.c
     return [
-        sa.text("memory_node.state = 'live'"),
-        _literal_in("kind", EMBEDDED_KINDS),
+        MEMORY_NODE_EMBEDDABLE,
         sa.or_(node.text != "", node.kind.in_(ATTACHMENT_KINDS)),
     ]
 
@@ -2286,13 +1905,8 @@ class Embeddable:
 async def embed_pick(
     conn: AsyncConnection, *, limit: int, now_ms: int, media: bool = True,
 ) -> list[Embeddable]:
-    """Up to `limit` embeddable nodes with no vector, the fewest failures
-    first and then the newest, so a new message is embedded on the next tick
-    while a backfill works backwards. A failed node waits out its backoff; one
-    that failed `EMBED_MAX_ATTEMPTS` times is not picked. `media=False` leaves
-    attachments out, while the image throttle is spent. A vector of another
-    model is not picked here: the worker clears those once per process
-    (`clear_embeddings`), and they come back through this pick."""
+    """Prefer the fewest failures and then newest eligible nodes so repeated
+    failures cannot starve new work."""
     rows = await conn.execute(_pick_statement(limit=limit, now_ms=now_ms, media=media))
     return [Embeddable(r.id, r.kind, r.source_id, r.text, r.sha256) for r in rows]
 
@@ -2300,14 +1914,9 @@ async def embed_pick(
 def _pick_statement(*, limit: int, now_ms: int, media: bool) -> sa.Select[Any]:
     """`embed_pick`'s query, apart so a test can ask the planner about it."""
     node = MEMORY_NODE.c
-    wait = sa.cast(sa.func.least(
-        EMBED_BACKOFF_BASE_MS * sa.func.power(2, sa.func.least(node.embed_attempts - 1, 30)),
-        EMBED_BACKOFF_CAP_MS,
-    ), sa.BigInteger)
     where = [
         node.embedding.is_(None), *_embeddable(),
-        node.embed_attempts < EMBED_MAX_ATTEMPTS,
-        sa.or_(node.embed_attempts == 0, node.embedded_at <= now_ms - wait),
+        embed_due(node, now_ms),
     ]
     if not media:
         where.append(node.kind.not_in(ATTACHMENT_KINDS))
@@ -2320,8 +1929,7 @@ def _pick_statement(*, limit: int, now_ms: int, media: bool) -> sa.Select[Any]:
 
 
 def _same_input(item: Embeddable, by_bytes: bool) -> Any:
-    """The node still holds the input `item` was embedded from: a write
-    landing after an edit would pin the old text's vector on the new text."""
+    """Reject worker results after edits to avoid attaching stale vectors to new content."""
     node = MEMORY_NODE.c
     same = node.sha256 == item.sha256 if by_bytes else node.text == item.text
     return sa.and_(node.id == item.id, same)
@@ -2347,21 +1955,10 @@ async def embed_failed(
     conn: AsyncConnection, item: Embeddable, *, error: str, now_ms: int, by_bytes: bool,
     counts: bool = True,
 ) -> int:
-    """Record a failed attempt, back the node off, and return its attempts
-    now (0 if the node changed meanwhile). `error` is a short class
-    (`nora.infra.sql.memory_embed`), never content. `embed_input` records
-    what was tried, so a new reading frees a node whose reading failed and
-    not one whose bytes did.
-
-    `counts=False` for a failure that says nothing about the input (the
-    embedder or the blob store unavailable): the attempt still backs the
-    node off, but never to `EMBED_MAX_ATTEMPTS`, so an outage gives up on
-    nothing. Only a failure of the input itself (rejected,
-    empty, error) can reach the cap."""
-    bumped = MEMORY_NODE.c.embed_attempts + 1
-    attempts = bumped if counts else sa.func.greatest(
-        MEMORY_NODE.c.embed_attempts, sa.func.least(bumped, EMBED_MAX_ATTEMPTS - 1),
-    )
+    """Back off unchanged input and return its attempt count, or zero after an edit.
+    Record only the error class. An outage backs a node off but never to the attempt cap;
+    only a failure of the input itself can reach it."""
+    attempts = failed_attempts(MEMORY_NODE.c.embed_attempts, counts=counts)
     result = (await conn.execute(
         sa.update(MEMORY_NODE).where(_same_input(item, by_bytes)).values(
             embedding=None, embedding_model=None, embedded_at=now_ms,
@@ -2384,10 +1981,8 @@ def _clearable(keep_model: str | None) -> Any:
 async def clear_embeddings(
     conn: AsyncConnection, *, keep_model: str | None = None, dry_run: bool = False,
 ) -> int:
-    """Clear every vector and the worker's bookkeeping (given-up nodes
-    included), or, with `keep_model`, only the vectors of any other model.
-    The worker backfills what this clears. Returns the nodes cleared, or
-    with `dry_run` counts them and writes nothing."""
+    """Reset vectors and retry state, including exhausted attempts. Optionally
+    preserve the selected model's vectors."""
     if dry_run:
         return int((await conn.execute(
             sa.select(sa.func.count()).select_from(MEMORY_NODE).where(_clearable(keep_model))
@@ -2402,17 +1997,8 @@ async def clear_embeddings(
 
 
 class EmbedCounts(NamedTuple):
-    """The live, embeddable nodes with something to embed: holding a vector
-    of `model`; waiting for one; of those waiting, how many have failed at
-    least once; how many the worker has given up on (`EMBED_MAX_ATTEMPTS`),
-    which only a changed input or a clear frees; and how many, not given up,
-    last failed as `empty` (an attachment with no reading, whose bytes are
-    not an image's or not held): those wait for their input, not the
-    worker. `fresh`, of those waiting and neither given up nor `empty`, how
-    many hold a text (so the lexical seed can read them) and have owed their
-    vector (`owed_since`) for less than `embed_counts`' `fresh_seconds` (0
-    unless asked). An attachment with no reading, embeddable from its bytes,
-    is never fresh: nothing reads it until its vector lands."""
+    """Count current vectors, pending work and failed attempts across eligible live
+    nodes."""
 
     embedded: int
     pending: int
@@ -2426,10 +2012,8 @@ async def embed_counts(
     conn: AsyncConnection, model: str, *where: sa.ColumnElement[bool],
     fresh_seconds: float = 0.0,
 ) -> EmbedCounts:
-    """`EmbedCounts` over every node, or over those `where` also holds (the
-    search passes its scope, `nora.infra.sql.memory_read`). `fresh_seconds`
-    is measured on the database's clock, the one `owed_since` is written
-    with."""
+    """Count coverage within the requested scope. Use the database clock for
+    freshness because it also sets owed_since."""
     node = MEMORY_NODE.c
     # IS NOT DISTINCT FROM, so a NULL model is «not current», never NULL.
     current = sa.and_(
@@ -2466,17 +2050,12 @@ class _Source(NamedTuple):
 
 
 def _input_key(kind: str, text: str, sha256: str | None) -> str:
-    """What a worker result is made from, as far as one key says: an
-    attachment's file, any other node's text. Equal keys are the identity
-    `adopt_worker_state` copies on."""
+    """Match attachments by file identity and other nodes by text."""
     return (sha256 or "") if kind in ATTACHMENT_KINDS else text
 
 
 def _adoptable(node: Any, source: _Source) -> bool:
-    """Of a source row with `node`'s key: whether its result was made from
-    `node`'s input. An attachment's vector made from its bytes, or from a
-    reading equal to `node`'s (the projector's keep rule, `_input_changed`);
-    any other node's from its text, never an attachment's."""
+    """Permit reuse of a text-derived attachment vector only when its reading also matches."""
     if node.kind in ATTACHMENT_KINDS:
         return source.kind in ATTACHMENT_KINDS and (
             source.embed_input == "bytes" or node.text == source.text
@@ -2487,30 +2066,8 @@ def _adoptable(node: Any, source: _Source) -> bool:
 async def adopt_worker_state(
     source: AsyncConnection, target: AsyncConnection, *, model: str, batch: int = 500,
 ) -> None:
-    """Give `target`'s unembedded nodes the embedding worker's result from
-    `source` wherever the input it was made from is IDENTICAL: a vector of
-    `model`, or a failure the worker will not retry (given up, or `empty`).
-
-    For an eval sandbox (`nora.subject.sandbox_index`): `target` is a sandbox
-    whose index `rebuild` has just projected from rows as of an instant,
-    `source` the deployment's clone, read only. The worker never runs there.
-
-    **Why this is as-of safe.** A vector is a pure function of the model and
-    the input it was embedded from (`nora.infra.sql.memory_embed`: the text
-    as a document, or an image's bytes), whatever node, kind or instant it
-    belongs to. Copying one onto a node whose input is identical is therefore
-    the vector re-embedding that node would produce, never a later state of
-    it. The identity is the projector's own keep rule (`_input_changed`): the
-    bytes the `sha256` names for a vector made from them, the text for any
-    other. A node whose text changed after the instant (an edit, a later
-    reading on an image embedded from its reading) differs from the source's
-    and gets nothing: it stays unembedded and is counted so. An attachment
-    adopts only from the source's node for the same bytes, so a reading's
-    vector, or an `empty` failure, never moves to another file that shares
-    its text. Matched on the input alone, never on `(kind, source_id)`: the
-    snapshot path renumbers every row it writes, and an id says nothing about
-    what was embedded. A node still owing its vector afterwards takes the
-    source's wait for it (`_adopt_owed_since`)."""
+    """Reuse worker results only for identical inputs on unembedded target nodes.
+    Preserve failure state as well as successful vectors."""
     node = MEMORY_NODE.c
     held = sa.and_(node.embedding.isnot(None), node.embedding_model == model)
     terminal = sa.and_(
@@ -2561,13 +2118,7 @@ async def adopt_worker_state(
 async def _adopt_owed_since(
     source: AsyncConnection, target: AsyncConnection, *, model: str,
 ) -> None:
-    """Give `target`'s nodes still owing a vector the wait they have in
-    `source`, so a sandbox is never kinder than the deployment it copies: a
-    `rebuild` writes every node now, which would read a whole backlog as
-    fresh (`EmbedCounts.fresh`). A node whose input the source also owes a
-    vector for takes the earliest `owed_since` of those; any other, the
-    earlier of its own and its instant (`at_ms`), migration 0111's bound. A
-    source older than 0111 gives that same bound from its own rows."""
+    """Preserve outstanding wait times so a sandbox cannot make overdue work look recent."""
     node = MEMORY_NODE.c
     bound = sa.func.least(node.projected_at, sa.func.to_timestamp(node.at_ms / 1000.0))
     has = bool((await source.execute(sa.text(
@@ -2608,10 +2159,8 @@ async def _adopt_owed_since(
 
 # --- an eval sandbox's index, built once and applied again ------------------
 
-#: What a build decides, per node: every column but the two wall-clock ones
-#: (`projected_at`, `owed_since`), which `apply_index_image` re-derives the
-#: way a build would. The vector and the row id ride after them: the id
-#: because a read breaks ties on it (`memory_read`).
+# Exclude wall-clock values when comparing builds because applying the image supplies
+# those separately.
 _IMAGE_NODE_COLUMNS = (
     "kind", "source_id", "unit", "origin_room", "persons", "exclude_persons", "lineage",
     "sha256", "text", "at_ms", "state", "embedding_model", "embedded_at", "embed_attempts",
@@ -2623,11 +2172,7 @@ _IMAGE_QUEUE_COLUMNS = ("kind", "source_id", "attempts", "last_error")
 
 @dataclass(frozen=True, slots=True)
 class IndexImage:
-    """The four `memory_*` tables of one database as a build left them, minus
-    wall-clock columns, each table in a fixed order, and where the node id
-    sequence stands. Two databases whose index a build made identically have
-    equal images, so `image_digest` is the content hash an eval reuse is
-    proven against."""
+    """Deterministic snapshot of the four index tables without wall-clock columns."""
 
     #: `_IMAGE_NODE_COLUMNS`, the vector as text (None when absent), then the
     #: row id; in id order, the order a build wrote them.
@@ -2691,21 +2236,8 @@ async def index_image(conn: AsyncConnection) -> IndexImage:
 async def apply_index_image(
     source: AsyncConnection, target: AsyncConnection, image: IndexImage, *, model: str,
 ) -> None:
-    """Make `target`'s index what `image` holds, as if `rebuild` and then
-    `adopt_worker_state` from `source` had run on it.
-
-    For an eval sandbox (`nora.subject.sandbox_index`) whose rows are those a
-    sandbox `image` was built on already held, row ids included: the caller
-    proves that, before (the digest of the index live projection wrote while
-    seeding, ids and sequence included) and after (`rebuild(dry_run=True)`
-    counts the same sources per kind and drops nothing). The rows a build
-    decides are copied, a new node under the id the build gave it, in id
-    order, and the id sequence is left where the build left it; the
-    wall-clock columns are written as the build writes them. A node live
-    projection already wrote keeps its `owed_since` unless its input differs
-    from the image's (the upsert's own `_cleared_when` rule); a new node is
-    written now; then `source`'s wait is adopted for every node still owed
-    (`_adopt_owed_since`), exactly as `adopt_worker_state` ends."""
+    """Populate a sandbox with the rebuilt index image and adopt matching worker
+    state from the source."""
     node, edge = MEMORY_NODE.c, MEMORY_EDGE.c
     wanted = {(r[0], r[1]) for r in image.nodes}
     extra = [

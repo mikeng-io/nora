@@ -1,16 +1,7 @@
-"""`!!!member` room commands through `EngagementPipeline` — the model-free
-occasion's slot contract (docs/design/people/authority.md
-«In-room management», the F1 finding of the first room review).
+"""Admitted `!!!member` commands release their engagement slot on every exit.
 
-The slot contract is the tag path's own: admission's RUN_NOW acquires the
-conversation slot and EVERY admitted exit — complete, refused, malformed,
-faulted or cancelled — releases it exactly once, or whatever queued
-behind the command is stranded on a held slot. `RoomManagement` below is
-the REAL invocation over the in-memory managed fakes — the same object
-`composition.build_dependencies` hands `room_commands=`, driven the way
-`tests/unit/test_room_management.py` drives the effect itself. The
-pipeline-building helpers come from `test_engagement_pipeline`, the
-module that owns the slot guarantee.
+The real RoomManagement invocation uses the managed fakes and shares the
+tag pipeline's slot contract.
 """
 
 from __future__ import annotations
@@ -29,7 +20,7 @@ from nora.domain.managed import (
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import EngageDecision, EngagementRequest, SendResult
-from nora.domain.tag_trace import TagTrace
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.people import RoomManagement
 from nora.people.app.managed import ManagedServices
 from nora.testing.managed import (
@@ -134,7 +125,7 @@ class _ExplodingAdapter(_FakeAdapter):
 
 
 class _BodyEcho:
-    """Replies `reply-to-<body>` through the real `send_reply` tool — one
+    """Replies `reply-to-<body>` through the real `reply_send` tool — one
     reply per model invoke, derived from the tag's own message so two
     queued tags stay distinguishable in delivery order."""
     def __init__(self) -> None:
@@ -144,11 +135,11 @@ class _BodyEcho:
         self.calls += 1
         body = kwargs["ctx"].message.body
         tools = {t.tool_name: t for t in kwargs["tools"]}
-        await _invoke_tool(tools["send_reply"], text=f"reply-to-{body}")
+        await _invoke_tool(tools["message_send"], text=f"reply-to-{body}")
         return "end_turn", "", TagTrace(
             tag_id=kwargs["ctx"].tag_id,
             conversation_id=kwargs["ctx"].message.conversation_id,
-            messages=(), transcript=(), outcome="send_reply", created_at=0)
+            messages=(), transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=0)
 
 
 async def test_an_admitted_room_command_releases_its_slot_and_runs_what_queued_behind_it():
@@ -158,7 +149,7 @@ async def test_an_admitted_room_command_releases_its_slot_and_runs_what_queued_b
     await _room_operator(bindings, backend, registry)
     adapter = _GatedAdapter()
     runner = ScriptedRunner(_reply_turns("queued answer"))
-    pipeline, _, _, _, background = _build_pipeline(
+    pipeline, _, _, background = _build_pipeline(
         adapter=adapter, runner=runner, room_commands=management)
 
     command = asyncio.create_task(pipeline.run(_command()))
@@ -186,7 +177,7 @@ async def test_a_malformed_room_command_replies_its_usage_and_releases_the_slot(
     management, _b, _be, _r = _room_management()
     adapter = _FakeAdapter()
     runner = ScriptedRunner(_reply_turns())
-    pipeline, _, _, _, background = _build_pipeline(
+    pipeline, _, _, background = _build_pipeline(
         adapter=adapter, runner=runner, room_commands=management)
     await pipeline.run(_command("!!!member", mentions=frozenset()))
     await _drain(background)
@@ -202,7 +193,7 @@ async def test_a_refused_room_command_delivers_its_refusal_and_releases_the_slot
     management, _b, _be, _r = _room_management()
     adapter = _FakeAdapter()
     runner = ScriptedRunner(_reply_turns())
-    pipeline, _, _, _, background = _build_pipeline(
+    pipeline, _, _, background = _build_pipeline(
         adapter=adapter, runner=runner, room_commands=management)
     await pipeline.run(_command("!!!member add", sender="+852999"))
     await _drain(background)
@@ -217,7 +208,7 @@ async def test_a_faulting_room_command_is_silent_and_still_releases_the_slot():
     await _room_operator(bindings, backend, registry)
     adapter = _ExplodingAdapter()
     runner = ScriptedRunner(_reply_turns("after the fault"))
-    pipeline, _, _, _, background = _build_pipeline(
+    pipeline, _, _, background = _build_pipeline(
         adapter=adapter, runner=runner, room_commands=management)
     await pipeline.run(_command())
     # The fault stayed silent AND freed the slot — the next tag ran its
@@ -242,7 +233,7 @@ async def test_a_durable_room_command_leaves_the_release_to_its_worker():
     await _room_operator(bindings, backend, registry)
     adapter = _FakeAdapter()
     runner = _BodyEcho()
-    pipeline, _, _, _, background = _build_pipeline(
+    pipeline, _, _, background = _build_pipeline(
         adapter=adapter, runner=runner, room_commands=management)
     key = ("signal", "g1")
 
@@ -254,7 +245,7 @@ async def test_a_durable_room_command_leaves_the_release_to_its_worker():
     assert _depth(pipeline) == 2
 
     disposition = await pipeline.run_durable(_command())
-    assert disposition == "send_reply"
+    assert disposition == "message_send"
     assert adapter.texts == ["registered — they're a member of this room now"]
     # The stage did NOT release: the slot is still held and BOTH queued
     # tags still wait — nothing dispatched mid-run.
@@ -275,7 +266,7 @@ async def test_a_cancelled_room_command_still_releases_its_slot():
     await _room_operator(bindings, backend, registry)
     adapter = _GatedAdapter()
     runner = ScriptedRunner(_reply_turns("after the cancel"))
-    pipeline, _, _, _, background = _build_pipeline(
+    pipeline, _, _, background = _build_pipeline(
         adapter=adapter, runner=runner, room_commands=management)
     command = asyncio.create_task(pipeline.run(_command()))
     await asyncio.wait_for(adapter.send_entered.wait(), timeout=5)
@@ -298,7 +289,7 @@ async def test_a_durable_tag_leaves_the_slot_release_to_its_worker():
     queued tag — two follow-ups overlapped."""
     adapter = _FakeAdapter()
     runner = ScriptedRunner(_reply_turns("the answer"))
-    pipeline, _, _, _, background = _build_pipeline(
+    pipeline, _, _, background = _build_pipeline(
         adapter=adapter, runner=runner)
 
     pipeline._slots.acquire(G1)   # the worker's try_acquire
@@ -307,7 +298,7 @@ async def test_a_durable_tag_leaves_the_slot_release_to_its_worker():
 
     disposition = await pipeline.run_durable(
         _req(body="durable tag", tag_id="durable"))
-    assert disposition == "send_reply"
+    assert disposition == "message_send"
     # Exactly one model invoke and one reply — the queued tag still waits
     # and the slot is still held: the stage did not release the worker's
     # acquisition. A second release here is the double-release reviewed.

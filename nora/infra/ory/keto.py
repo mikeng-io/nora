@@ -1,16 +1,6 @@
-"""The pinned Keto v26.2.0 surface Nora uses (`authorization.md`).
-
-Read API on the private read listener (`/relation-tuples/check`,
-`/relation-tuples`, `/namespaces`); writes on the private write listener
-(`PUT`/`DELETE /admin/relation-tuples`).
-
-The check mirror maps the verdict into the status — `allowed: true` is 200,
-`allowed: false` is 403 — and this client validates that status and body
-AGREE: a 200 whose body does not allow, a body that is not an object, or a
-`subject_set` the check does not know is `unavailable`, never an inferred
-verdict. Unknown objects and empty tuple sets are ordinary denies, not
-errors — the service's scope validation, not Keto, is what notices a scope
-that does not exist.
+"""Keto v26.2.0 mirrors allowed in HTTP status. Require agreement between status and body
+because disagreement cannot establish authority. Empty relations deny access while topology
+validation determines whether the scope exists.
 """
 
 from __future__ import annotations
@@ -37,11 +27,9 @@ from nora.infra.ory.http import HttpResult, HttpStatus, request
 
 @dataclass(frozen=True)
 class RelationTuple:
-    """One asserted Keto relationship — `(relation, subject)` on an object.
-
-    `subject_set` carries containment links (`Unit.workspace`,
-    `Room.unit`): the relation is empty and the subject names another
-    namespace's object whole."""
+    """Preserve typed relationship subjects. An empty relation on a subject set denotes the
+    entire parent object.
+    """
 
     namespace: str
     object: str
@@ -81,11 +69,8 @@ class RelationTuple:
 
 @dataclass(frozen=True)
 class KetoClient:
-    """Thin, typed calls over the two private listeners.
-
-    Answers are `CheckResult`/`Outcome` VALUES — a transport failure, a
-    redirect or a malformed body is `unavailable` and is never raised, so a
-    caller cannot forget to catch its way into an allow.
+    """Keep listener failures and malformed answers unavailable so an exception cannot
+    accidentally confer access.
     """
 
     session: aiohttp.ClientSession
@@ -210,11 +195,9 @@ class KetoClient:
     async def tuples_on(
         self, *, namespace: str, object_id: str
     ) -> CheckResult | frozenset[RelationTuple]:
-        """`GET /relation-tuples?namespace&object` — the read-back list a
-        mutation verifies itself against, FOLLOWED ACROSS PAGES: v26.2.0
-        pages the answer behind `next_page_token`, so a first-page read is
-        incomplete evidence. `unavailable` when the read cannot answer or
-        a row falls outside the requested object."""
+        """Follow all pages before verifying a mutation because the first page can omit
+        conflicting tuples.
+        """
         out: set[RelationTuple] = set()
         page_token: str | None = None
         for _ in range(64):  # a page cap that bounds a looping server

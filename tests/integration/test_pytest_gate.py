@@ -84,7 +84,6 @@ def test_workers_retain_admission_after_controller_exit_and_reject_stale_generat
             assert _held(worker) == generation
             with pytest.raises(RuntimeError, match="host busy"), gate.host_lease(lock):
                 pytest.fail("second controller entered")
-        # The controller is gone; the independently held worker lease still blocks a new job.
         with pytest.raises(RuntimeError, match="host busy"), gate.host_lease(lock):
             pytest.fail("worker's live lease was lost")
     finally:
@@ -245,6 +244,47 @@ def test_collection_can_read_the_catalogue_during_a_job_without_running_tests(
         assert not list(root.glob("ran-*"))
 
 
+def test_cutover_budget_collects_only_with_an_explicit_selector():
+    path = "tests/infra/test_graph_query_cutover.py"
+    selector = f"{path}::test_graph_query_cutover_budget"
+    _, serial = gate.partition((str(ROOT / "tests"),))
+    assert str(ROOT / path) not in serial
+    default = _pytest(ROOT, "--collect-only", "tests/infra")
+    assert default.returncode == 0, default.stderr
+    assert selector not in default.stdout
+    explicit = _pytest(ROOT, "--collect-only", selector)
+    assert explicit.returncode == 0, explicit.stderr
+    assert selector in explicit.stdout
+
+
+def test_graph_query_wall_time_collects_only_with_an_explicit_selector():
+    selectors = {
+        "tests/infra/test_graph_query_wall_time.py": (
+            "test_common_term_search_p95",
+            "test_called_reply_route_cache_collection_diagnostic",
+            "test_vector_seed_growth_on_independent_indexes[small]",
+            "test_distinguishable_dense_recall_at_retrieval_budget",
+        ),
+        "tests/infra/test_graph_query_acceptance.py": (
+            "test_graph_current_request_path_p95[small-ordinary]",
+            "test_graph_seed_window_request_rows[small-above_budget]",
+            "test_graph_in_window_real_shape_ceilings[7655]",
+            "test_graph_real_lexical_scope_budget_p95[13000]",
+            "test_graph_legacy_request_p95[small-10]",
+            "test_graph_legacy_vector_p95[small-10]",
+        ),
+    }
+    _, serial = gate.partition((str(ROOT / "tests"),))
+    assert not set(serial).intersection(str(ROOT / path) for path in selectors)
+    default = _pytest(ROOT, "--collect-only", "tests/infra")
+    assert default.returncode == 0, default.stderr
+    assert all(f"{path}::" not in default.stdout for path in selectors)
+    explicit = [f"{path}::{name}" for path, names in selectors.items() for name in names]
+    picked = _pytest(ROOT, "--collect-only", *explicit)
+    assert picked.returncode == 0, picked.stderr
+    assert all(selector in picked.stdout for selector in explicit)
+
+
 def test_interrupt_stops_the_actual_child_and_releases_admission(tmp_path):
     lock = tmp_path / "host.lock"
     child = "import os, signal; print(os.getpid(), flush=True); signal.pause()"
@@ -375,12 +415,8 @@ def test_phases_preserve_selected_targets_and_keep_timing_out_of_parallel(
     expected_serial = {
         (): [str(tmp_path / name) for name in gate.TIMING_TESTS],
         ("tests",): [str(tmp_path / name) for name in gate.TIMING_TESTS],
-        ("tests/integration",): [str(tmp_path / name) for name in (
-            "tests/integration/test_latency.py",
-            "tests/integration/test_bridge_queue_telemetry.py",
-            "tests/integration/subject/test_autonomous_journey_sdk.py",
-            "tests/integration/test_managed_circle_cost.py",
-        )],
+        ("tests/integration",): [str(tmp_path / name) for name in gate.TIMING_TESTS
+                                  if name.startswith("tests/integration/")],
         ("tests/integration/test_latency.py::test_specific",): [
             "tests/integration/test_latency.py::test_specific"],
         ("tests/integration/subject/test_autonomous_journey_sdk.py",
@@ -398,7 +434,8 @@ def test_phases_preserve_selected_targets_and_keep_timing_out_of_parallel(
 
 
 @pytest.mark.parametrize(("results", "expected", "calls"), [
-    ([0, 0], 0, 2), ([1, 0], 1, 2), ([0, 1], 1, 2), ([1, 2], 2, 2),
+    ([0, 0], 0, 2), ([1, 0], 1, 2), ([1, 1], 1, 2),
+    ([0, 1], 1, 2), ([1, 2], 2, 2), ([1, 5], 1, 2),
     ([2], 2, 1), ([5, 0], 0, 2), ([0, 5], 5, 2), ([-9], 137, 1),
 ])
 def test_phase_failures_propagate_and_the_lease_spans_both_phases(
@@ -488,13 +525,11 @@ def test_setup_plan_leaves_the_unstarted_pg_container_unmeasured(tmp_path):
     """))
 
     normal = _pytest(root, "test_generated.py::test_pg_url")
-
     assert normal.returncode == 0, normal.stdout + normal.stderr
     normal_receipt, = (root / ".git").glob("nora-test-cost-*.json")
     normal_phase, = json.loads(normal_receipt.read_text())["phases"]
     assert normal_phase["selected_count"] == 1
     assert normal_phase["fixture_setups"] == {"pg_url": 1}
-
     result = _pytest(root, "--setup-plan", "test_generated.py::test_it")
 
     assert result.returncode == 0, result.stdout + result.stderr

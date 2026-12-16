@@ -51,7 +51,7 @@ class SqlResourceRegistryStore:
                 # A complete listing can retire rows even when startup could not load them.
                 for guild_id, channel_ids in listings.items():
                     await conn.execute(
-                        table.update().where(
+                        sa.update(RESOURCE_CHANNEL_OBSERVATION).where(
                             table.c.guild_id == guild_id,
                             table.c.channel_id.not_in(channel_ids),
                             table.c.retired.is_(False),

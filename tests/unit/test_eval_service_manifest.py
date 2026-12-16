@@ -56,7 +56,7 @@ def test_a_journey_world_plan_constructs_the_declared_finite_world(tmp_path):
         "policy": "[rooms]\nallow = []",
         "room": ["signal", "grp"],
         "identity": "[self]\nhandle = 'nora'",
-        "overrides": {"memory.index.read": False},
+        "overrides": {"heartbeat.enabled": False},
         "judges": ["alpha", "beta"]}}}}
     path = tmp_path / "services.json"
     path.write_text(json.dumps(data))
@@ -64,7 +64,7 @@ def test_a_journey_world_plan_constructs_the_declared_finite_world(tmp_path):
     assert plan.policy == "[rooms]\nallow = []"
     assert plan.room == ("signal", "grp")
     assert plan.identity == "[self]\nhandle = 'nora'"
-    assert plan.overrides()["memory.index.read"] is False
+    assert plan.overrides()["heartbeat.enabled"] is False
     assert plan.judge_models == ("alpha", "beta")
     # No declaration means NO live endpoint — the generated world, never
     # a default upstream.
@@ -94,13 +94,11 @@ def test_a_journey_world_plan_carries_its_declared_external_recording(tmp_path):
     """`external` is the plan's embedded version-1 recording, carried into
     the `JourneyServices` the live-clock drive opens."""
     recording = {"version": 1,
-                 "bindings": {"honcho.base_url": "memory",
+                 "bindings": {"platforms.discord.base_url": "discord",
                               "platforms.signal.base_url": "bridge"},
                  "services": {
-                     "memory": [{"method": "GET",
-                                 "path": "/v3/workspaces/w/peers/p/card",
-                                 "response": {"status": 200,
-                                              "json": {"peer_card": []}}}],
+                     "discord": [{"method": "GET", "path": "/v1/groups",
+                                  "response": {"status": 200, "json": []}}],
                      "bridge": [{"method": "GET", "path": "/v1/self",
                                  "response": {"status": 200,
                                               "json": {"primary": "+8521"}}}]}}
@@ -115,7 +113,7 @@ def test_a_journey_world_plan_carries_its_declared_external_recording(tmp_path):
     from nora.subject.recorded_services import RecordedServices
 
     assert isinstance(plan.external, RecordedServices)
-    assert plan.external.bindings == {"honcho.base_url": "memory",
+    assert plan.external.bindings == {"platforms.discord.base_url": "discord",
                                     "platforms.signal.base_url": "bridge"}
 
 
@@ -165,7 +163,7 @@ def test_an_explicit_recorded_kind_stays_the_positional_recording(tmp_path):
     {"kind": "journey_world", "policy": "p", "judges": ["a", "b"],
      "external": "not-a-recording"},                                   # not an object
     {"kind": "journey_world", "policy": "p", "judges": ["a", "b"],
-     "external": {"version": 2, "bindings": {"honcho.base_url": "m"},
+     "external": {"version": 2, "bindings": {"platforms.discord.base_url": "m"},
                   "services": {"m": []}}},                             # not version 1
     {"kind": "journey_world", "policy": "p", "judges": ["a", "b"],
      "external": {"version": 1, "bindings": {"llm.base_url": "model"},
@@ -182,3 +180,71 @@ def test_malformed_and_unknown_service_plans_are_refused(tmp_path, plan):
         {"version": 1, "corpora": {"autonomous_journey": {"the_outing": plan}}}))
     with pytest.raises(ValueError):
         load_services(path)
+
+
+def _world_entry(endpoints=None, bindings=None):
+    return {
+        "kind": "world",
+        "bindings": bindings or {"platforms.signal.base_url": "bridge"},
+        "endpoints": endpoints or {"bridge": [
+            {"method": "GET", "path": "/v1/self",
+             "response": {"status": 200, "json": {"primary": "+85290000001"}}},
+        ]},
+    }
+
+
+def test_a_world_plan_validates(tmp_path):
+    valid = _world_entry()
+    malformed = [
+        {**valid, "bindings": {}},
+        {**valid, "endpoints": {}},
+        {**valid, "bindings": {"llm.base_url": "bridge"}},
+        {**valid, "bindings": {"providers.judge.base_url": "bridge"}},
+        {**valid, "bindings": {"platforms.signal.base_url": "missing"}},
+        _world_entry(endpoints={"bridge": [], "extra": []}),
+        _world_entry(endpoints={"bridge": [{"method": "get", "path": "/v1/self",
+                                            "response": {"status": 200}}]}),
+        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "v1/self",
+                                            "response": {"status": 200}}]}),
+        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/self",
+                                            "response": {"status": 199}}]}),
+        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/self",
+                                            "response": {"status": 200, "json": {},
+                                                         "chunks": []}}]}),
+        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/self",
+                                            "response": {"status": 200},
+                                            "unavailable": "both"}]}),
+        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/self"}]}),
+        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/self",
+                                            "unavailable": ""}]}),
+        _world_entry(endpoints={"bridge": [{"method": "GET", "path": "/v1/self",
+                                            "match": "op", "response": {"status": 200}}]}),
+    ]
+    for number, plan in enumerate([valid, *malformed]):
+        path = tmp_path / f"services-{number}.json"
+        path.write_text(json.dumps(
+            {"version": 1, "corpora": {"autonomous_journey": {"the_outing": plan}}}))
+        if number:
+            with pytest.raises(ValueError):
+                load_services(path)
+        else:
+            from nora.subject.case_world import CaseWorld
+
+            loaded = load_services(path).corpora["autonomous_journey"]["the_outing"]
+            assert isinstance(loaded, CaseWorld)
+            assert loaded.bindings == {"platforms.signal.base_url": "bridge"}
+
+
+def test_a_journey_world_plan_carries_its_declared_world(tmp_path):
+    external = {k: v for k, v in _world_entry().items() if k != "kind"}
+    external["kind"] = "world"
+    data = {"version": 1, "corpora": {"autonomous_journey": {"the_outing": {
+        "kind": "journey_world", "policy": "[rooms]\nallow = []",
+        "judges": ["alpha", "beta"], "external": external}}}}
+    path = tmp_path / "services.json"
+    path.write_text(json.dumps(data))
+    plan = load_services(path).corpora["autonomous_journey"]["the_outing"]
+    from nora.subject.case_world import CaseWorld
+
+    assert isinstance(plan.external, CaseWorld)
+    assert plan.external.bindings == {"platforms.signal.base_url": "bridge"}

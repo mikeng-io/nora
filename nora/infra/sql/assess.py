@@ -1,19 +1,8 @@
-"""`SqlAssessReportStore` — the Assess adaptor's one write, and the operator's
-one read (migration `0077_assess_report`).
-
-Two methods only: `record` (append one run's report) and `recent` (the
-operator's own read, newest first). Nothing here is on a turn's path — no
-prompt block, no read tool reaches this store (reports and metrics only;
-`tests/unit/test_assess_reports_are_operator_only.py` pins it).
-
-`__init__(self, engine: AsyncEngine)`, as `SqlCultureStore`: no config, no
-clock, no metrics threaded through the constructor.
-"""
+"""Store nightly assessment reports for operator readback without modifying assessed records."""
 
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
 from typing import Any
 
 import sqlalchemy as sa
@@ -70,8 +59,3 @@ class SqlAssessReportStore:
                 .limit(limit)
             )
             return [_row_to_report(r) for r in rows]
-
-
-# A plain report -> dict view, for the CLI's printer.
-def report_as_dict(report: AssessReport) -> dict[str, Any]:
-    return asdict(report)

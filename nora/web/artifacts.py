@@ -1,30 +1,8 @@
-"""The portal's Artifacts section (ADR 0023): the files Nora sent out of her computer in
-the rooms that name the viewer, and their bytes.
-
-WHAT IS LISTED. Every `chat` export and, per link, the newest `link` export, of the
-rooms `rooms_of(person_id)` names at the moment of the read: leaving a room revokes
-every file of it on the next request. A `keep` export is Nora's private record and is
-never listed, opened or downloaded. The store applies the rule in the statement that
-reads the row (`ComputerExportStore.list_shared`, `shared_link`, `shared_attachment`).
-
-HOW ONE IS ADDRESSED. A link by its `artifact_id` (12 hex, what its URL carries), so a
-revision keeps its address and the portal shows the newest file behind it. An
-attachment has no `artifact_id`, so by its row `id` (a UUID): unique, unguessable, and
-one address per file sent. The sha256 is not an address: the same bytes sent in two
-rooms are two files with two rooms, and a content address would make one of them
-answer for the other.
-
-NOT VISIBLE IS NOT FOUND. A file the viewer may not see, one that does not exist, a
-`keep` row and a ref that is neither shape are the one `None` / 404: a ref never
-confirms that a file exists.
-
-THE DOWNLOAD IS STRICT (decision 3), because it is served from the origin that holds
-the session cookie. The type is read off the BYTES again (`sniff_export_type`), never
-taken from the row; a web page is never served. Only a raster picture, audio or video
-may display inline; everything else, SVG and PDF included, is an attachment with a
-plain ASCII file name. Every response carries `nosniff`, `Content-Security-Policy:
-sandbox` and `no-store` (`download_headers`).
-"""
+"""Check current rooms on every request so removal revokes access. Share one 404 for private keeps,
+misses, malformed refs and denials. Use stable link IDs for latest revisions and per-send UUIDs
+because identical bytes can cross rooms. On the session origin sniff bytes again, never serve
+pages and allow inline raster, audio and video only. Force ASCII attachment names and set
+nosniff, sandbox and no-store."""
 
 from __future__ import annotations
 
@@ -95,10 +73,8 @@ def download_name(export: ComputerExport) -> str:
 def ranged_response(
     request: web.Request, data: bytes, headers: dict[str, str],
 ) -> web.Response:
-    """`data`, whole or the one byte range the request asks for. Safari plays a video
-    only after a 206 answers its `Range: bytes=0-1`, and seeking needs ranges
-    everywhere. One range only; a multi-range or unreadable header is served whole
-    (RFC 9110 §14.2 lets a server ignore Range), and a range past the end is a 416."""
+    """Serve one range for seeking and Safari's initial bytes=0-1 probe requiring 206. RFC 9110
+    section 14.2 permits ignoring malformed or multiple ranges. A start past the end returns 416."""
     size = len(data)
     headers = {**headers, "Accept-Ranges": "bytes"}
     raw = request.headers.get("Range", "")
@@ -257,8 +233,6 @@ async def build_artifact_download(
         return ArtifactFile("not_found")
     return ArtifactFile("ok", data, download_headers(media_type, download_name(found)))
 
-
-# ----------------------------------------------------------------------------- routes
 
 
 def register_artifact_routes(app: web.Application) -> None:

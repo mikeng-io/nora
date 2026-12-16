@@ -1,21 +1,8 @@
-"""`transit` — live bus arrivals from two operators (DEC-40, R-27).
+"""`transit_read`: live bus arrivals from two operators, tested against a local `aiohttp` server.
 
-Every scenario here is offline, against a local `aiohttp` server that behaves like
-the two real endpoints — including the shapes they return for the WRONG call.
-That is not decoration. This is a TWO-OPERATOR tool, and a fake answering both
-the same way proves nothing: KMB answers `200 {"data": []}` for a route MTR
-runs, which is byte-identical to "no buses". So the fake below serves KMB only
-over `GET /v1/transport/kmb/route-eta/...` and MTR only over `POST
-.../mtr/bus/getSchedule`, and answers the other verb the way the real hosts do
-— `405`/`404` — so a client that asked the wrong operator would fail rather
-than quietly agree.
-
-The payload fixtures are trimmed copies of live responses captured
-(K73 at 23:15 HKT, 68X at 23:16 HKT), field names and value TYPES verbatim from
-the wire: `service_type` is a string in the KMB route list and an int in a KMB
-ETA row; every MTR number is a string; `status` is `"0"` on both a real route
-and a nonexistent one.
-"""
+KMB answers `200 {"data": []}` for a route MTR runs (byte-identical to "no buses"), so the fake
+serves each operator only over its own verb, answering the other `405`/`404`. Fixtures are
+trimmed live responses with field names and TYPES verbatim."""
 
 from __future__ import annotations
 
@@ -670,13 +657,13 @@ def _tool_wiring(client: TransitClient) -> dict:
     metrics = Metrics()
     tools = build_tools(
         store=None, conversation_id="g1", conversation_type="group",
-        persons=Persons(by_person={}, index={}), honcho=None, deliverer=None,
+        persons=Persons(by_person={}, index={}), deliverer=None,
         metrics=metrics,
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=Persons(by_person={}, index={})),
         transit_source=client, question="K73 幾時到", context_window=40,
     )
-    return {"transit": {t.tool_name: t for t in tools}["transit"], "metrics": metrics}
+    return {"transit_read": {t.tool_name: t for t in tools}["transit_read"], "metrics": metrics}
 
 
 async def _call(tool, **kwargs):
@@ -686,16 +673,16 @@ async def _call(tool, **kwargs):
 
 async def test_the_tool_returns_the_three_states_and_counts_each_apart(operators):
     wiring = _tool_wiring(operators.client)
-    assert (await _call(wiring["transit"], route="K73"))["status"] == "ok"
-    assert (await _call(wiring["transit"], route="ZZZ999"))["status"] == "nothing_found"
+    assert (await _call(wiring["transit_read"], route="K73"))["status"] == "ok"
+    assert (await _call(wiring["transit_read"], route="ZZZ999"))["status"] == "nothing_found"
     operators.mtr_status = 503
-    assert (await _call(wiring["transit"], route="K73"))["status"] == "unavailable"
+    assert (await _call(wiring["transit_read"], route="K73"))["status"] == "unavailable"
 
-    # `{tool, status}`. A single `nora_tool_calls_total{tool="transit"}` would
+    # `{tool, status}`. A single `nora_tool_calls_total{tool="transit_read"}` would
     # make "the API is down" and "no such bus" one number.
     for status in ("ok", "nothing_found", "unavailable"):
         assert wiring["metrics"].get(
-            "nora_tool_calls_total", tool="transit", status=status,
+            "nora_tool_calls_total", tool="transit_read", status=status,
         ) == 1, status
 
 
@@ -706,53 +693,44 @@ async def test_the_tool_never_raises_into_the_agent_loop(operators):
             raise RuntimeError("transit is on fire")
 
     wiring = _tool_wiring(_Exploding())          # type: ignore[arg-type]
-    out = await _call(wiring["transit"], route="K73")
+    out = await _call(wiring["transit_read"], route="K73")
     assert out["status"] == "unavailable"
     assert wiring["metrics"].get(
-        "nora_tool_calls_total", tool="transit", status="unavailable",
+        "nora_tool_calls_total", tool="transit_read", status="unavailable",
     ) == 1
 
 
 async def test_the_tool_does_not_echo_an_identifier_back_at_the_model(operators):
-    """The `_asked_about`/`calculate` hole, in the third place a MODEL-SUPPLIED
-    string is handed straight back. An identifier inside a tool result costs
-    the whole reply at R-18, which fails closed on the message rather than on
-    the field."""
+    """The `_asked_about`/`math_run` hole, third place a MODEL-SUPPLIED string is handed back: an
+    identifier in a tool result costs the whole reply, as egress fails closed on the message."""
     class _Parroting:
         async def arrivals(self, route: str, near: str = "") -> dict:
             return {"status": "nothing_found", "route": route, "known_route": False,
                     "note": "no such route"}
 
     wiring = _tool_wiring(_Parroting())          # type: ignore[arg-type]
-    assert "route" not in await _call(wiring["transit"], route="+85290000101")
-    assert (await _call(wiring["transit"], route="68X"))["route"] == "68X"
+    assert "route" not in await _call(wiring["transit_read"], route="+85290000101")
+    assert (await _call(wiring["transit_read"], route="68X"))["route"] == "68X"
 
 
 async def test_the_tool_passes_near_through_to_the_resolver(operators):
     """`near` is a real model decision — the user named a place — so it is in
     the schema (DEC-24) and reaches the resolver as said."""
     wiring = _tool_wiring(operators.client)
-    out = await _call(wiring["transit"], route="K73", near="天恆")
+    out = await _call(wiring["transit_read"], route="K73", near="天恆")
     assert out["status"] == "ok"
     assert out["near"]["status"] == "ok"
     assert out["near"]["asked"] == "天恆"
 
 
 async def test_the_tool_never_echoes_an_identifier_from_the_near_argument(operators):
-    """`near` is the fourth MODEL-SUPPLIED string handed back inside a tool
-    result (after `lookup_person`'s name, `calculate`'s expression and
-    `route`). Same hole, same fix: an identifier is dropped from the echo, and
-    the resolution outcome survives without it."""
-    class _Parroting:
-        async def arrivals(self, route: str, near: str = "") -> dict:
-            return {"status": "ok", "route": route, "known_route": True,
-                    "near": {"status": "not_found", "asked": near},
-                    "directions": [], "note": "n"}
-
-    wiring = _tool_wiring(_Parroting())          # type: ignore[arg-type]
-    out = await _call(wiring["transit"], route="68X", near="+85290000101")
-    assert "asked" not in out["near"]
-    assert out["near"]["status"] == "not_found"
+    """Refuse a private stop argument without echoing it in the tool result."""
+    phone = f"+1{202}{555}{101:04d}"
+    wiring = _tool_wiring(operators.client)
+    out = await _call(wiring["transit_read"], route="68X", near=phone)
+    assert out["status"] == "unavailable"
+    assert out["note"] == "Give a public bus route and stop name."
+    assert phone not in json.dumps(out)
 
 
 # ---- ADR 0015 §3: how to report a status rides in the result ----------------
@@ -788,7 +766,7 @@ async def test_every_non_ok_answer_carries_a_dash_free_note(operators):
         async def arrivals(self, route: str, near: str = "") -> dict:
             raise RuntimeError("transit is on fire")
 
-    exploded = await _call(_tool_wiring(_Exploding())["transit"], route="K73")  # type: ignore[arg-type]
+    exploded = await _call(_tool_wiring(_Exploding())["transit_read"], route="K73")  # type: ignore[arg-type]
 
     cases = {
         "nothing_found/no_such_route": no_such,

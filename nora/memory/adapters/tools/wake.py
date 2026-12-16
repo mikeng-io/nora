@@ -1,0 +1,254 @@
+"""Pass-owned Cognitive Graph tools with a fixed reading room."""
+
+from collections.abc import Callable, Collection, Mapping
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Annotated, Any
+
+from pydantic import PlainSerializer, WrapValidator
+
+from nora.agent.catalog.entries.agenda import TOOLS as AGENDA_TOOLS
+from nora.agent.catalog.model import NativeTool
+from nora.agent.ports import adapt
+from nora.agent.room import Room
+from nora.agent.toolkit.results import _record
+from nora.agent.toolkit.spec import _spec
+from nora.memory.adapters.tools.intentions import resolve_operation_handles, submit_operations
+from nora.memory.adapters.tools.search import GraphReadTools, _make_graph_read, _make_graph_search
+from nora.memory.app.act_scope import active_act_authority, pass_shown, resolve_graph_handle
+from nora.memory.app.admission import AdmissionService
+from nora.memory.domain.admission import Refusal
+from nora.memory.domain.admission_proposals import PassContext, Proposal
+from nora.memory.domain.graph_operations import (
+    WAKE_PARTS,
+    EntityInput,
+    GradeInput,
+    GraphOperation,
+    GraphOperationName,
+    operation_refs,
+    parse_graph_operation,
+)
+from nora.memory.domain.intention_operations import (
+    WakeIntentionOperation,
+    parse_intention_operation,
+)
+from nora.memory.domain.pass_inputs import PassScope
+from nora.memory.domain.retrieval import RetrievalAnchors
+from nora.obs.metrics import Metrics
+
+WAKE_VERB_NAMES = {
+    "graph_propose": NativeTool(
+        4, side_effect_state="confirmed", idempotency="non_idempotent",
+        retry="never", output_contract="three_state", level=3,
+    ),
+    "graph_commit": AGENDA_TOOLS["graph_commit"],
+}
+WAKE_READ_TOOLS = frozenset({"graph_search", "graph_read"})
+WAKE_HISTORY_TOOLS = WAKE_READ_TOOLS | {"graph_propose"}
+WAKE_TOOLS = WAKE_HISTORY_TOOLS | {"graph_commit"}
+
+_ProposalInput = Annotated[
+    GraphOperation, WrapValidator(lambda raw, _validate: raw),
+    PlainSerializer(lambda operation: operation, return_type=Any),
+]
+_GradeInput = Annotated[
+    GradeInput, WrapValidator(lambda raw, _validate: raw),
+    PlainSerializer(lambda operation: operation, return_type=Any),
+]
+_TOPIC_OPERATION: tuple[GraphOperationName, ...] = ("create_entity",)
+_CommitInput = Annotated[
+    WakeIntentionOperation | EntityInput, WrapValidator(lambda raw, _validate: raw),
+    PlainSerializer(lambda operation: operation, return_type=Any),
+]
+
+
+_INSTANT = "A time as shown in your context, such as 2026-10-02 17:45, Hong Kong time."
+_INSTANT_FIELDS = frozenset(
+    {"at", "until", "deadline", "review_time", "window_end", "valid_from", "valid_to"},
+)
+
+
+def _describe_inputs(name: str, schema: dict) -> None:
+    """Describe time formats and the graph rows each commitment field accepts."""
+    definitions = schema.get("$defs", {})
+    for owner in (schema, *definitions.values()):
+        for field_name, field in owner.get("properties", {}).items():
+            if field_name in _INSTANT_FIELDS:
+                field.setdefault("description", _INSTANT)
+            if name == "graph_commit" and field_name == "rests_on":
+                field["description"] = (
+                    "Only shown claims or aggregates whose revision would change this decision. "
+                    "Omit for a message alone. Put message items in citations."
+                )
+            if name == "graph_commit" and field_name == "serves":
+                field["description"] = "Parent intentions only. Put the person in owed_to."
+    if name == "graph_commit" and "Recurrence" in definitions:
+        definitions["Recurrence"]["description"] = "How often the delivery repeats."
+
+
+class WakeToolSurface:
+    def __init__(
+        self, admission: AdmissionService, graph: GraphReadTools,
+        room_for: Callable[[str, str], Room], metrics: Metrics, *,
+        content_checks: bool, offered: Collection[str],
+        allowed_operations: Collection[GraphOperationName],
+        allowed_parts: Collection[str] = WAKE_PARTS,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        if not set(offered).issubset(WAKE_TOOLS):
+            raise ValueError("Unknown tool on reflection surface")
+        self._admission = admission
+        self._graph = graph
+        self._room_for = room_for
+        self._metrics = metrics
+        self._content_checks = content_checks
+        self._offered = frozenset(offered)
+        self._clock = clock
+        self._allowed_operations = frozenset(allowed_operations)
+        self._allowed_parts = tuple(allowed_parts)
+
+    def bind(
+        self, scope: PassScope, now: datetime, room_busy: Callable[[], None], *,
+        stage: Callable[[list[Proposal | Refusal], set[str]], bool] | None = None,
+    ) -> list[Any]:
+        reading = scope.room
+        room = (None if reading.whole_unit
+                else self._room_for(reading.platform, reading.conversation_id))
+        def read_now() -> datetime:
+            authority = active_act_authority()
+            context = authority.pass_context if authority is not None else None
+            if context is not None and context.ceiling is not None:
+                return context.ceiling
+            return max(now, self._clock())
+        deps = SimpleNamespace(
+            graph_retrieval=self._graph, metrics=self._metrics, room=room, pass_scope=scope,
+            bound_conversation_id=reading.conversation_id, now_fn=read_now,
+            content_checks=self._content_checks,
+        )
+
+        async def rediscover(id_: str) -> dict:
+            return await self._graph.read(
+                room, reading.conversation_id, scope, read_now(),
+                anchors=RetrievalAnchors(graph_ids=(id_,)), depth=1,
+                content_checks=self._content_checks,
+            )
+
+        async def graph_propose(operations: list[_ProposalInput]) -> dict:
+            """Propose graph changes and read their neighbours. Call this when
+            evidence supports a new entity, claim or connection, or changes a claim.
+
+            Use a batch-local entity ref as an about target on an evidenced sibling.
+            To promote a guess, create the trait with a ref and retire the guess with
+            confirmed_by naming that ref.
+            Guess claims carry a prediction and window end. On a wake, a lesson
+            about Nora's practice needs an inferred about link to Nora and three
+            verdicts or a person's correction. A separate law check can refuse it.
+            Returns `status`: ok, refused or unavailable, with a `note`.
+
+            Args:
+                operations: Evidence-backed graph operations. Use shown graph IDs for
+                    references and cite observed or computed evidence.
+            """
+            return await submit_operations(
+                operations, self._admission, self._metrics, "graph_propose", self._parse_graph,
+                rediscover=rediscover, room_busy=room_busy,
+            )
+
+        async def graph_commit(operations: list[_CommitInput]) -> dict:
+            """Commit intentions and read their neighbours. Call this when an
+            intention needs to be opened, revised, dropped or closed.
+
+            Content says what you intend and why. A revise restates every field
+            with base and takes no rooms.
+            The condition says when it ends. An untyped achieve needs a deadline;
+            an untyped maintain needs a drop_when of form deadline.
+            Condition, awaiting a person's answer (achieve, with a deadline):
+            {form: identity_event, value: {identity_id, platform, room}}. Their
+            answer is the close witness.
+            To speak at a moment, use delivery choose_moment, rooms naming one
+            shown room (a condition's room is that room), and a trigger.
+            Trigger, at a time: {kind: time, at, zone}, optional recurrence
+            {every, count}. Trigger, when a person says something:
+            {kind: condition, form: identity_event, value: {identity_id, platform,
+            room, text}}, text being their exact message.
+            A reminder is done when sent: act_event {own_delivery: true}.
+            For when_it_comes_up, omit trigger and rooms. To look again yourself,
+            set review_time.
+            Use about to link an inferred subject, or a sibling entity by its ref.
+            Cite evidence when you move a trigger. Close and drop name the base.
+            Put message items in citations. Use rests_on only for shown claims or aggregates
+            and serves only for parent intentions.
+            Returns `status`: ok, refused or unavailable, with a `note`.
+
+            Args:
+                operations: Intention operations in order. For owner and owed_to use nora,
+                    a member ID or a person profile's exact handle or full entity ID.
+                    Use exact shown handles or full graph IDs for references.
+            """
+            return await submit_operations(
+                operations, self._admission, self._metrics, "graph_commit", _parse_wake_commit,
+                rediscover=rediscover, room_busy=room_busy,
+            )
+
+        async def propose_grade(operations: list[_GradeInput]) -> dict:
+            """Propose grades for the review docket. Call this when later
+            evidence supports a guess or lesson grade.
+
+            Use the target's shown ID and cite the later evidence. Returns
+            `status`: ok, refused or unavailable, with a `note`.
+
+            Args:
+                operations: Grade proposals with evidence rows shown in this pass.
+            """
+            authority = active_act_authority()
+            context = authority.pass_context if authority is not None else None
+            shown = pass_shown()
+            if stage is None or context is None or shown is None:
+                _record(self._metrics, "graph_propose", "unavailable")
+                return {"status": "unavailable", "note": "The review pass is unavailable."}
+            resolved = [resolve_operation_handles(raw) for raw in operations]
+            if not stage(self._parse_graph(resolved, context), shown):
+                _record(self._metrics, "graph_propose", "refused")
+                return {"status": "refused",
+                        "note": "Use due targets and evidence shown in this pass."}
+            _record(self._metrics, "graph_propose", "ok")
+            return {"status": "ok", "note": "Proposals staged for admission after the review ends."}
+
+        specs = {
+            "graph_read": _spec("graph_read", _make_graph_read(deps)),
+            "graph_search": _spec("graph_search", _make_graph_search(deps)),
+            "graph_propose": _spec(
+                "graph_propose", propose_grade if stage is not None else graph_propose,
+                declared=WAKE_VERB_NAMES["graph_propose"],
+            ),
+            "graph_commit": _spec("graph_commit", graph_commit),
+        }
+        tools = {name: adapt(specs[name]) for name in sorted(self._offered)}
+        for name in tools.keys() & {"graph_propose", "graph_commit"}:
+            _describe_inputs(name, tools[name].tool_spec["inputSchema"]["json"])
+        return list(tools.values())
+
+    def _parse_graph(self, operations: list, context: PassContext) -> list[Proposal | Refusal]:
+        refs = operation_refs(operations, self._allowed_operations)
+        parsed: list[Proposal | Refusal] = []
+        for raw in operations:
+            if (
+                isinstance(raw, Mapping) and isinstance(target := raw.get("confirmed_by"), str)
+                and target not in refs
+            ):
+                raw = {**raw, "confirmed_by": resolve_graph_handle(target)}
+            parsed.append(parse_graph_operation(
+                raw, context, self._allowed_operations, refs, parts=self._allowed_parts,
+            ))
+        return parsed
+
+
+def _parse_wake_commit(operations: list, context: PassContext) -> list[Proposal | Refusal]:
+    topics = operation_refs(operations, _TOPIC_OPERATION)
+    return [
+        parse_graph_operation(raw, context, _TOPIC_OPERATION, topics)
+        if (context.occasion == "wake" and isinstance(raw, Mapping)
+            and raw.get("op") == "create_entity")
+        else parse_intention_operation(raw, context, topics=topics)
+        for raw in operations
+    ]

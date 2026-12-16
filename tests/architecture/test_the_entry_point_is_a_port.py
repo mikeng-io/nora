@@ -1,14 +1,4 @@
-"""The entry point is a port: one runner drives both a component and a whole turn.
-
-> If driving `RelevanceGate.decide` and `FirePath.speak` through one runner
-> needs different lifecycles, different setup order, or different outcome
-> shapes, then the boundary is drawn wrong.
-
-Two entry points chosen for being maximally unalike: one drives a component and no turn,
-the other a whole turn and no gate. These are the mechanical halves of that reading;
-`tests/integration/test_two_entry_points_one_runner.py` is the half that actually drives
-both.
-"""
+"""Eval entry points share one runner and use composed dependencies."""
 from __future__ import annotations
 
 import ast
@@ -22,7 +12,6 @@ RUNNER = ROOT / "evals" / "backbone.py"
 #: Stated so it can be checked: the eval layer never composes a subject. These are the
 #: call names an eval-side assembly would use.
 FORBIDDEN_CALLS = {
-    "RelevanceGate",
     "FirePath",
     "DreamerRuntime",
     "RegistryToolSource",
@@ -41,17 +30,7 @@ def _sources() -> list[tuple[Path, ast.Module]]:
 
 
 def test_the_eval_layer_composes_nothing() -> None:
-    """The property, and ALIASES RESOLVE BACK TO IT.
-
-    Matching the call's own name against a denylist is defeated by two lines:
-
-        from nora.app.composition import RelevanceGate as _RG
-        _PROBE = _RG(model=None)
-
-    — because `_RG` is not on the list and `nora.app.composition` is on the IMPORT
-    allowlist. So every local name bound to a forbidden symbol is resolved back through
-    `import ... as` and `from ... import ... as`, so the alias is the thing that reddens.
-    """
+    """Resolve aliases so renaming a constructor cannot hide an extra subject assembly."""
     offenders = []
     for path, tree in _sources():
         # Local name -> the forbidden symbol it was bound to.
@@ -119,13 +98,8 @@ def test_adding_a_suite_adds_no_code() -> None:
     )
 
 
-def test_both_entry_points_have_the_same_signature() -> None:
-    """One lifecycle for both.
-
-    Same parameters and the same return type is the mechanical half of "they share a
-    runner": a port whose implementations take different arguments is two ports wearing
-    one name.
-    """
+def test_entry_points_have_the_same_signature() -> None:
+    """All entries must implement the same drive signature."""
     import inspect
 
     from evals.rebuilt.entry import ENTRY_POINTS

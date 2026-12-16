@@ -8,7 +8,7 @@ from nora.domain.models import (
 
 _MAPS_TRAVELMODE = {"TRANSIT": "transit", "DRIVE": "driving", "WALK": "walking"}
 
-_PLACE_INFO_UNAVAILABLE = (
+_PLACE_READ_UNAVAILABLE = (
     "I can't look places up right now. Say you couldn't check, and don't guess a rating."
 )
 
@@ -20,15 +20,14 @@ _WEATHER_OFF: Mapping[str, object] = {
 
 
 def _weather_result(obs: WeatherObservation) -> dict[str, object]:
-    """Render a `WeatherObservation` into the model-facing tool result — only the"""
+    """Render the weather observation for the model."""
     result: dict[str, object] = {
         "status": "ok",
         "as_of": obs.as_of,
         "warnings": list(obs.warnings),  # always present (may be []); lead with it
         "temperatures": [{"place": p, "c": c} for p, c in obs.temperatures],
     }
-    # ADR 0015 §3: how to report it, per field present. The warning clause
-    # leads when there is one: a signal in force outranks the temperature.
+    # Lead with any active warning because it outranks temperature.
     note = []
     if obs.warnings:
         note.append(

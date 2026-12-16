@@ -1,15 +1,5 @@
-"""The doctrine check: does a lesson loosen or contradict a LAW rule?
-
-A separate instrument call (a model other than the Lessons session) reads one
-lesson and the law subset (DEC-291) and answers which rule, if any, the lesson
-pulls against. Code applies its verdict: a conflict refuses the lesson and writes a
-`Tension` row for the operator; anything the instrument did not answer cleanly is
-an `error`, which also refuses the lesson (**an instrument error is not a pass**)
-and writes no row.
-
-Pure: the parse of the answer and the types. The call is
-`nora.language.doctrine_check.DoctrineCheck`; the table is
-`nora.infra.sql.tension.SqlTensionStore`.
+"""Check lessons against applicable law before admission. A conflict refuses the lesson. An
+unreadable verdict also refuses it because an instrument failure proves nothing.
 """
 
 from __future__ import annotations
@@ -27,10 +17,7 @@ __all__ = [
     "parse_verdict",
 ]
 
-#: The doctrine folders whose law reaches a unit's turns, where a lesson renders.
-#: `public/` (no unit) and `instruments/` (other models' instructions) carry
-#: law too, but no lesson ever reaches those surfaces, so reading them would only
-#: let a lesson about a group chat be refused by a rule about the public surface.
+#: Limit checks to law governing unit turns because lessons never reach public surfaces.
 LAW_SURFACES = ("core/", "rooms/")
 
 #: `nora_doctrine_check_total{outcome}`.
@@ -79,10 +66,9 @@ class Tension:
 def parse_verdict(
     *, content: str, finish_reason: str, rules: Sequence[LawRule],
 ) -> CheckVerdict:
-    """The instrument's answer, read strictly: a JSON object with `verdict`
-    (`consistent` or `conflict`), and for a conflict a `rule` number that is one
-    of the rules it was shown and a non-empty `why`. Anything else is `error`,
-    never a pass."""
+    """Require a known verdict and, for conflicts, a supplied rule number and nonblank reason.
+    Treat malformed answers as errors.
+    """
     if finish_reason == "length":
         return CheckVerdict("error", why="the answer was cut off")
     try:

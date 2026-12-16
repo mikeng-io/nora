@@ -17,16 +17,17 @@ from nora.location.app.circles import record_result as _record
 log = logging.getLogger("nora.tools")
 
 
-def _make_where_is(deps):
+def _make_location_read(deps):
     content_checks = deps.content_checks
     geocoder = deps.geocoder
     location_trusted = deps.location_trusted
     metrics = deps.metrics
     presence_source = deps.presence_source
-    refresher = deps.refresher
+    # A replayed pass never asks the collector for a fresh reading: it reads the record.
+    refresher = None if deps.historical else deps.refresher
     room = deps.room
 
-    async def where_is(person: str) -> dict:
+    async def location_read(person: str) -> dict:
         """Where somebody in this conversation is RIGHT NOW: a live reading, not a pattern.
         Call this when somebody asks where a person is.
 
@@ -41,47 +42,45 @@ def _make_where_is(deps):
         """
         circles = await reader_for(deps).read()
         if presence_source is None or not circles:
-            # Presence not wired (offline/eval compositions, or `[presence]`
-            # disabled / identity.toml carrying no circle). `unavailable`, never a
-            # silent empty — a wiring gap must look like «I could not check», not
-            _record(metrics, "where_is", "unavailable")
+            # Missing presence wiring cannot establish an empty result.
+            _record(metrics, "location_read", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't check where people are right now. Say you have no "
                 "way to see that, and do not guess.",
             }
-        # One `Whereis` per circle, first `ok` wins. With one circle this is exactly
-        # the seam's own behaviour. With several, a non-`refused` answer from a circle
-        # the room IS a subset of outranks a `refused` from one it is not (the refusal
+        # First success wins. Otherwise prefer a non-refusal from an eligible circle to a refusal
+        # from a circle that excludes the room.
         results: list[dict] = []
+        unit = deps.read_unit()
         for circle in circles:
             out = await Whereis(
                 room=room,
                 circle=circle,
                 presence=presence_source,
+                unit=unit,
                 refresher=refresher,
                 geocoder=geocoder,
                 location_trusted=location_trusted,
                 metrics=metrics,
                 content_checks=content_checks,
+                as_of=deps.historical,
             ).locate(
-                person,
+                person, now_ms=deps._now_ms(),
             )
             if str(out.get("status", "")) == "ok":
-                _record(metrics, "where_is", "ok", age_seconds=out.get("age_seconds"))
-                # `where_is` carries NO address (position + saved place +
-                # lat/lng only), so the disclosed-live-address set (R-57) is
-                # filled by `reverse_geocode`: the tool that resolves a
+                _record(metrics, "location_read", "ok", age_seconds=out.get("age_seconds"))
+                # Only place_read resolves street addresses, so it tracks live address disclosures.
                 return out
             results.append(out)
         answer = next(
             (r for r in results if r.get("status") != "refused"),
             results[0],
         )
-        _record(metrics, "where_is", str(answer.get("status", "unavailable")))
+        _record(metrics, "location_read", str(answer.get("status", "unavailable")))
         return answer
 
-    return where_is
+    return location_read
 
 
 def _make__been_clock(deps):
@@ -98,7 +97,7 @@ def _make__been_iso(deps):
     _been_tz_name = deps._been_tz_name
 
     def _been_iso(ts_ms: int) -> str:
-        """RFC 3339 with the substrate's timezone — the model-readable form of"""
+        """Render RFC 3339 in the substrate's timezone."""
         return datetime.fromtimestamp(ts_ms / 1000, tz=ZoneInfo(_been_tz_name)).isoformat(
             timespec="seconds"
         )
@@ -113,7 +112,7 @@ def _make__resolve_bound_place(deps):
     _presence_audience = _make__presence_audience(deps)
 
     async def _resolve_bound_place(place_id: int) -> tuple[Any, str | None]:
-        """A derived place for `route`, or `None` when this room may not be"""
+        """Resolve a derived route place only for an eligible room."""
         circles = await reader_for(deps).read()
         if mobility is None or not circles:
             return None, None
@@ -136,7 +135,7 @@ def _make__resolve_bound_place(deps):
             _, refusal = await _presence_audience(
                 circle,
                 None,
-                tool="route",
+                tool="route_search",
                 anyone="where anyone's places are",
                 people_phrase="people's places",
             )
@@ -171,7 +170,7 @@ def _make__presence_audience(deps):
         anyone: str,
         people_phrase: str,
     ) -> tuple[tuple[Any, ...], dict | None]:
-        """Who a DERIVED-presence answer may be about, or why not: `(refs,"""
+        """Resolve the audience for derived presence or explain the refusal."""
         view = await room.scope()
         if not view.available:
             return (), {
@@ -227,8 +226,7 @@ def _make__presence_audience(deps):
                 "or I can't confirm who is here. Say so in one clause "
                 "and do not hint at the pattern.",
             }
-        # A WAIVED guard is counted, not silent — the same DEC-79 rule
-        # `Whereis.locate` runs one branch below its own guard.
+        # Count waived guards here as in Whereis.locate.
         if content_checks and view.unnamed > 0 and location_trusted:
             if metrics is not None:
                 metrics.inc(
