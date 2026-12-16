@@ -20,9 +20,16 @@ A profile is the claims about one entity in one unit, read in three parts.
 
 | part | is | support |
 |---|---|---|
-| **fact** | who or what the entity is: names, roles, relationships, stable attributes, a person's instructions about themselves | a direct statement or a resolved record; authored names and accounts render from identity, never from a claim |
+| **fact** | an attribute that still holds about the entity, such as its name, role, home, relationships or ownership | a direct statement or a resolved record; authored names and accounts render from identity, never from a claim |
 | **trait** | a recurring interest, habit, preference, disposition or aim | distinct occasions, counted by code; never message count or the writer's confidence |
 | **guess** | a pattern seen once, or why a pattern occurs | carries a falsifiable prediction and window; an independent verdict confirms, refutes, expires or leaves it unknown |
+
+A fact describes the subject now and makes sense without saying when something
+happened. A date of birth is a fact because the date is the value of the
+attribute. If a claim only makes sense with the time it happened or is due,
+it is a situation. A trip, meal, booking, decision or agreed split belongs
+there and is closed once it is over. A recurring pattern, such as travelling
+most years, is a trait.
 
 A collective's profile describes observed collective practice, never an
 average of its members. Nora's profile describes how she has come across.
