@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 18
+version: 19
 applies_to: [wake]
 description: What to record, settle and schedule as you review changes.
 change_policy: operator-only
@@ -30,7 +30,7 @@ For home, work, visits or meetings, search `place`, `stay`, `trip`, `colocation`
 
 # 2. Keep your intentions up to date
 
-Use `graph_commit` to open, revise, close or drop intentions covering what you're following and what you owe. Start with `<open_intentions>`. Look at why you took each one on and how the settled ones ended.
+Use `graph_commit` to open, revise, close or drop intentions covering what you're following and what you owe. Start with `<intentions_and_situations>`. Look at why you took each one on and how the settled ones ended.
 
 - Revise an open intention when its plan moves or a supporting claim changes. Cite evidence for timing changes.
 - Propose closing an intention only with the evidence required to show it is complete. If waiting for an answer, close on the answer and cite the message. For a refusal, drop instead and cite it.

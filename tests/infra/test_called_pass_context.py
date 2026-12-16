@@ -112,7 +112,8 @@ async def test_called_presents_the_floor_and_scoped_profiles_in_assembled_order(
 
     blocks = elements(rendered)
     assert [b.tag for b in blocks] == [
-        "tool_catalogue", "members", "lessons", "profiles", "open_intentions", "connected_records",
+        "tool_catalogue", "members", "lessons", "profiles",
+        "intentions_and_situations", "connected_records",
         "presence", "transcript", "quoted_message", "clock",
         "why_you_are_here", "message_to_consider",
     ]
@@ -171,7 +172,7 @@ async def test_a_room_without_a_unit_does_not_read_message_graph_ids(scenario, c
     )
 
     blocks = elements(rendered)
-    assert blocks.find("open_intentions").get("cause") == "reading_room_unavailable"
+    assert blocks.find("intentions_and_situations").get("cause") == "reading_room_unavailable"
     assert blocks.find("message_to_consider").text.strip() == "An addressing message"
     assert not shown and not reads and not retrieval.reads
 
@@ -205,7 +206,7 @@ async def test_called_uses_standing_and_keeps_room_situations(scenario, called):
     )
 
     blocks = elements(rendered)
-    standing = blocks.findall("open_intentions")
+    standing = blocks.findall("intentions_and_situations")
     assert len(standing) == 1
     assert "unit-standing" in standing[0].text
     assert "room-situation" in standing[0].text
@@ -228,7 +229,7 @@ async def test_called_standing_omits_unreadable_unit_intentions(scenario, called
         ctx, row, now,
     )
 
-    assert "visible-standing" in elements(rendered).find("open_intentions").text
+    assert "visible-standing" in elements(rendered).find("intentions_and_situations").text
     assert "unreadable-standing" not in rendered
     assert "unreadable-standing" not in shown
 

@@ -1511,7 +1511,7 @@ async def test_proactive_event_offers_graph_reads_and_excludes_legacy_tools(
     assert {"graph_read", "graph_search", "message_send"} <= tools
     assert not {"note_read", "note_search", "memo_read", "standing_read"} & tools
     assert ("graph_commit" in tools) == (kind in {"compute", "relay"})
-    assert "<open_intentions" in call["pre_fill"][0]["content"][0]["text"]
+    assert "<intentions_and_situations" in call["pre_fill"][0]["content"][0]["text"]
     assert "<message_to_consider" in call["tag_message"]
 
 

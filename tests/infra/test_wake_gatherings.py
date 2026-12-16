@@ -247,7 +247,7 @@ async def test_a_post_brings_the_gathering_it_belongs_to(scenario):
     assert {item.text.split(" |", 1)[0].strip() for item in packed.findall("changes/item")} == {
         f"item: {stimulus.graph_id}" for stimulus in posts
     }
-    assert "generated-standing" in (packed.findtext("open_intentions") or "")
+    assert "generated-standing" in (packed.findtext("intentions_and_situations") or "")
     assert "rows" in packed.find("connected_records").get("limit", "")
 
 

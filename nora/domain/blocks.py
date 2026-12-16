@@ -80,7 +80,7 @@ class ContextBlock:
     # Sort ascending so the prompt's reading order is independent of collection order.
     order: int = 0
     #: The block's OWN attributes, in order. `<peer_card person="…">`,
-    #: `<open_intentions written="…">`. Values are escaped and collapsed here, so a
+    #: `<intentions_and_situations written="…">`. Values are escaped and collapsed here, so a
     #: caller passes raw text.
     attrs: tuple[tuple[str, str], ...] = ()
     # Default to turn, the safe end: a wrong turn costs a cache line, a wrong global silently
@@ -187,7 +187,9 @@ def assemble(blocks: Sequence[ContextBlock], *, sep: str | None = None) -> str:
     joining."""
     chosen = sorted((b for b in blocks if b.body or b.when_empty != "drop"), key=lambda b: b.order)
     legend = any(b.name == "lessons" for b in chosen)
-    shared_types = {"profiles", "open_intentions", "connected_records", "intention_due_now"}
+    shared_types = {
+        "profiles", "intentions_and_situations", "connected_records", "intention_due_now",
+    }
     rendered = (b.render(shared=legend and b.name in shared_types) for b in chosen)
     if sep is None:
         return "".join(text + "\n" for text in rendered)
@@ -197,7 +199,8 @@ def assemble(blocks: Sequence[ContextBlock], *, sep: str | None = None) -> str:
 def engagement_order(blocks: Sequence[ContextBlock]) -> tuple[ContextBlock, ...]:
     """Place graph evidence before the volatile floor, including when reads fail."""
     prefix = (
-        "tool_catalogue", "members", "lessons", "profiles", "open_intentions", "connected_records",
+        "tool_catalogue", "members", "lessons", "profiles",
+        "intentions_and_situations", "connected_records",
     )
     return tuple(sorted(blocks, key=lambda b: (
         prefix.index(b.name) if b.name in prefix else len(prefix)

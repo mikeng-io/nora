@@ -11,7 +11,7 @@ from nora.memory.domain.pass_declarations import PassName, declaration
 from nora.memory.domain.retrieval import RetrievalBounds
 
 NOW = datetime(2026, 11, 2, tzinfo=UTC)
-ALL = ("profile", "open_intentions", "lessons", "connected_records")
+ALL = ("profile", "intentions_and_situations", "lessons", "connected_records")
 
 
 def test_the_passes_declare_their_presentations_bounds_and_pull() -> None:

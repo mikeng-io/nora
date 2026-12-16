@@ -191,7 +191,7 @@ async def test_full_80_stimulus_wake_keeps_all_stimuli_and_standing_intentions(s
     outcome = await runner(scenario, model).run(wake)
     assert isinstance(outcome, WakeClosed)
 
-    standing = _block(model.prompt(), "open_intentions")
+    standing = _block(model.prompt(), "intentions_and_situations")
     assert "Dependent commitment in batch." in standing
     assert "Unrelated standing commitment." in standing
 

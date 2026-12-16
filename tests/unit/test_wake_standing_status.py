@@ -20,10 +20,11 @@ def _standing(*, cut: bool) -> dict[str, str]:
         frozenset(), frozenset(), (), (), {}, whole_unit=True, standing_cut=cut,
     )
     blocks, _ = _presentation_order(
-        replace(declaration("wake"), presentations=("open_intentions",)), seeds, WALK_CUT, (), NOW,
+        replace(declaration("wake"), presentations=("intentions_and_situations",)),
+        seeds, WALK_CUT, (), NOW,
         claims=RetrievalResult("ok", BOUNDS),
     )
-    [block] = [block for block in blocks if block.name == "open_intentions"]
+    [block] = [block for block in blocks if block.name == "intentions_and_situations"]
     return dict(block.attrs)
 
 

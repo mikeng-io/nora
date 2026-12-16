@@ -40,7 +40,7 @@ UNIT_ENTITY = "nora:unit:nora"
 #: on an empty comparison: the Standing and profile presentations that replace `notes`, `standing`,
 #: `culture` and `unit_culture` (docs/design/cognition/context.md).
 MUST_COMPARE = {
-    "transcript", "open_intentions", "profiles",
+    "transcript", "intentions_and_situations", "profiles",
 }
 
 
@@ -267,9 +267,9 @@ async def test_a_restore_renders_the_blocks_the_turn_was_handed(
         # The open intention and the folded position are Standing now; the
         # room and unit accounts are profile presentations
         # (design/cognition/context.md's «Today's blocks» table).
-        assert "Friday ride" in recorded["open_intentions"]
+        assert "Friday ride" in recorded["intentions_and_situations"]
         assert "they are deciding whether friday still works" in recorded[
-            "open_intentions"]
+            "intentions_and_situations"]
         assert ("they confirm plans late and nobody minds"
                 in recorded["profiles"])
         at = await _clock(engine)
@@ -346,11 +346,11 @@ def test_an_unavailable_presentation_is_not_an_empty_one() -> None:
     successful empty read differ, so the gate cannot call them equal."""
     recorded = blocks_of(
         "<transcript>\nx\n</transcript>\n"
-        '<open_intentions status="unavailable" cause="graph_read_timeout" />')
-    restored = blocks_of("<transcript>\nx\n</transcript>\n<open_intentions />")
+        '<intentions_and_situations status="unavailable" cause="graph_read_timeout" />')
+    restored = blocks_of("<transcript>\nx\n</transcript>\n<intentions_and_situations />")
     diff = compare_blocks(recorded, restored)
-    assert "open_intentions" in diff.differs
-    assert diff.unavailable == ("open_intentions(recorded: graph_read_timeout)",)
+    assert "intentions_and_situations" in diff.differs
+    assert diff.unavailable == ("intentions_and_situations(recorded: graph_read_timeout)",)
     assert not diff.equal
 
 
@@ -358,10 +358,10 @@ def test_unavailable_on_both_sides_is_still_unavailable() -> None:
     """Identical `status="unavailable"` text is still an unavailable read:
     the gate reports it, never EQUAL, never absent."""
     text = ("<transcript>\nx\n</transcript>\n"
-            '<open_intentions status="unavailable" cause="graph_read_timeout" />')
+            '<intentions_and_situations status="unavailable" cause="graph_read_timeout" />')
     diff = compare_blocks(blocks_of(text), blocks_of(text))
     assert diff.unavailable == (
-        "open_intentions(recorded: graph_read_timeout, restore: graph_read_timeout)",)
+        "intentions_and_situations(recorded: graph_read_timeout, restore: graph_read_timeout)",)
     assert not diff.equal
 
 

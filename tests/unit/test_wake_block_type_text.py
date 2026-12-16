@@ -18,7 +18,7 @@ from tests.unit.test_graph_row_render import GROUP, ITEM, NOW
 PHRASES = [
     ("notes", "its handle in this list; real note id when id_kind is real"),
     ("what_you_can_read", "graph reads exclude private conversations."),
-    ("open_intentions", "recently settled intentions and claims about current situations"),
+    ("intentions_and_situations", "claims about current situations"),
 ]
 
 

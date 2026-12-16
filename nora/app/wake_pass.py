@@ -49,7 +49,7 @@ _BLOCKS: tuple[BlockDeclaration, ...] = (
 )
 # The assembler's own blocks take the places left free above.
 _ORDER = {block.name: block.order for block in _BLOCKS} | {
-    "profiles": 4, "open_intentions": 5, "lessons": 6, "connected_records": 10,
+    "profiles": 4, "intentions_and_situations": 5, "lessons": 6, "connected_records": 10,
 }
 
 
