@@ -20,7 +20,6 @@ from nora.agent.telemetry import (
 )
 from nora.agent.telemetry import timed as telemetry_timed
 from nora.domain.speech_markup import normalise as normalise_for_speech
-from nora.engagement.debrief_types import Completion as DebriefCompletion
 
 """Raw chat-completions model clients used by ports above the agent."""
 
@@ -102,7 +101,7 @@ class _StructuredCompletionClient:
         return _StructuredCompletion(content=content, finish_reason=finish_reason)
 
 
-class _DebriefModelClient:
+class _AgentCompletionClient:
     """Require JSON on the wire and preserve finish_reason because truncated JSON can still parse.
     Set an explicit timeout because provider retries hold the conversation slot."""
 
@@ -116,12 +115,10 @@ class _DebriefModelClient:
         reasoning_effort: ReasoningEffort,
         max_tokens: int,
         temperature: float,
-        agent_name: str = "debrief",
+        agent_name: str,
     ) -> None:
         self._model_id = model
         self._timeout_seconds = timeout_seconds
-        # Name agents explicitly because the default SDK label cannot distinguish debrief and
-        # Standing folds.
         self._agent_name = agent_name
         self._provider = build_structured_model(
             base_url=base_url,
@@ -142,7 +139,7 @@ class _DebriefModelClient:
         system: str,
         prompt: str,
         trace_attributes: Mapping[str, AttributeValue] | None = None,
-    ) -> DebriefCompletion:
+    ) -> _StructuredCompletion:
         got = await ask_text(
             model=self._provider,
             prompt=prompt,
@@ -154,7 +151,7 @@ class _DebriefModelClient:
         # No usage annotation here: this is a real Strands `Agent`
         # invocation (`ask_text`), and Strands emits `gen_ai.usage.*` on its
         # own model-invoke span itself.
-        return DebriefCompletion(
+        return _StructuredCompletion(
             content=got.content,
             finish_reason=got.finish_reason,
         )

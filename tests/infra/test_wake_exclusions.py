@@ -17,7 +17,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.memory import WakeClosed, wire
 from nora.testing.scripted_agent import ScriptedTurn
-from tests.infra.test_graph_debrief import opening, wiring
+from tests.infra.test_pass_leftovers import opening, wiring
 from tests.infra.test_retrieval_scope import AT, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_situation_staleness import intention
@@ -58,8 +58,8 @@ async def _folded_exclusion(scenario, read, excluded):
     "revise", "close",
 ])
 async def test_a_unit_wake_never_writes_past_an_exclusion_it_read(scenario, read):
-    from tests.infra.test_graph_debrief import AUTHORITY, WALL, send
     from tests.infra.test_graph_propose import claim_payload
+    from tests.infra.test_pass_leftovers import AUTHORITY, WALL, send
 
     excluded = "fixture-excluded"
     await _stored_message(scenario, "source-message", "The fixture report arrived.")
@@ -79,7 +79,7 @@ async def test_a_unit_wake_never_writes_past_an_exclusion_it_read(scenario, read
         calls.append(("graph_read", {"id": "fixture-base"}))
         operation = opening(op="revise", base="fixture-base", citations=["source-message"])
     if read == "close":
-        _, acts = wiring(scenario, [])
+        _, acts = wiring(scenario)
         witness = await send(acts, replace(AUTHORITY, intention="fixture-base"), fulfils=True)
         calls.append(("graph_read", {"id": witness}))
         operation = {"op": "close", "base": "fixture-base", "witness": witness}

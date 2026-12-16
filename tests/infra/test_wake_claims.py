@@ -29,10 +29,11 @@ POLICY = WakePolicy(
 )
 
 
-def claim_store(scenario):
+def claim_store(scenario, *, running_called=frozenset()):
     access = IdentityAccess.for_files(scenario.persons, scenario.policy)
     return wire.wake_claims(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+        running_called=running_called,
     )
 
 

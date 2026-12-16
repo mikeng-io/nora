@@ -338,7 +338,7 @@ async def test_graph_query_cutover_order(empty_pg_url, monkeypatch):
                 VALUES ('cutover-1', 'original', now(), '{"prior":"messages"}')
             """))
         await asyncio.to_thread(prepare_graph_query_schema, pg_url)
-        assert await asyncio.to_thread(current_revision, pg_url) == head_revision()
+        assert await asyncio.to_thread(current_revision, pg_url) == "0165_cognitive_graph_cutover"
         async with engine.begin() as conn:
             await conn.execute(sa.text(
                 "INSERT INTO registry (id, unit, kind) VALUES ('late', 'cutover-1', 'entity')"
@@ -363,6 +363,7 @@ async def test_graph_query_cutover_order(empty_pg_url, monkeypatch):
             assert memberships.all() == ["new", "prior"]
         await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
         await asyncio.to_thread(run_migrations, pg_url)
+        assert await asyncio.to_thread(current_revision, pg_url) == head_revision()
     finally:
         await engine.dispose()
 

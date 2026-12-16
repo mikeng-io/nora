@@ -1,4 +1,4 @@
-"""The proactive occasion through the real graph, tool surface and debrief."""
+"""The proactive occasion through the real graph, tool surface and settlement."""
 
 import contextlib
 import json
@@ -27,11 +27,9 @@ from nora.domain.models import ConversationTarget
 from nora.domain.ports import SendResult
 from nora.domain.quote_window import QuoteWindow
 from nora.domain.tag_trace import TagTrace
-from nora.engagement.stages import graph_debrief
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
-    DEBRIEF_OBLIGATION,
     EDGE,
     INTENTION,
     NORA_ACT,
@@ -41,7 +39,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.item_registration import RegistrationScope
 from nora.infra.sql.schema import FETCHED_PAGES
-from nora.memory import ActAuthority, ActEnvelope, DebriefObligation, act_pass, wire
+from nora.memory import ActAuthority, ActEnvelope, act_pass, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.adapters.tools.intentions import _make_graph_commit
@@ -56,8 +54,8 @@ from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_condition_matcher import _health
 from tests.infra.test_condition_triggers import _TEXT
 from tests.infra.test_condition_triggers import _schedule as _schedule_condition_trigger
-from tests.infra.test_graph_debrief import CONTEXT, opening, wiring
 from tests.infra.test_item_registration import _registration
+from tests.infra.test_pass_leftovers import CONTEXT, opening, stimuli, wiring
 from tests.infra.test_proactive_claims import DUE, claim_rows, publish_due, seed_due, slots
 from tests.infra.test_retrieval_scope import (
     AT,
@@ -96,7 +94,7 @@ class ScriptedRunner:
 
 
 def setup(
-    scenario, runner, *answers, proactive=True, sender=None, now=NOW, room_slots=None,
+    scenario, runner, *, proactive=True, sender=None, now=NOW, room_slots=None,
     roster=None, circles=(), defer_tools=False,
 ):
     def unbounded_timeout(_seconds: float):
@@ -111,20 +109,21 @@ def setup(
     policy = Policy(rooms, _by_id={(room.platform, address): room
                                   for room in rooms for address in room.ids})
     scenario = replace(scenario, policy=policy)
-    debrief, act_store = wiring(scenario, *answers, clock=lambda: now)
+    services, act_store = wiring(scenario, clock=lambda: now)
     acts = ActEnvelope(act_store)
     scope = RegistrationScope(scenario.policy, scenario.persons)
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     audit = SqlRecordStore(
-        scenario.engine, delivery_acts=DeliveryActs(acts, scope, debrief.revisions),
+        scenario.engine, delivery_acts=DeliveryActs(acts, scope, services.revisions),
     )
     claims = SqlProactiveClaims(scenario.engine)
     sender = sender or SinkSender()
-    metrics = debrief.metrics
+    metrics = services.metrics
     lineage = LineagePolicy.from_policy(scenario.policy, access=access, circles=circles)
     graph = wire.graph_read_tools(scenario.engine, access, lineage, None, None)
     registry = ToolRegistry(display_name="Nora", content_checks=False, unit_for=scope.room_unit,
-                            engagement_graph_retrieval=graph, intention_admission=debrief.admission)
+                            engagement_graph_retrieval=graph,
+                            intention_admission=services.admission)
     room = FireRoom(
         access, audit, scenario.persons, QuoteWindow(audit=audit, metrics=metrics),
         None, scenario.policy, {sender.platform: sender},
@@ -132,17 +131,17 @@ def setup(
     )
     agent = FireAgent(
         runner, registry, DoctrineStore(Path("nora/doctrine"), metrics=metrics),
-        "fixture-canary", "Nora", 16, {}, defer_tools, 4, metrics, debrief.revisions, None, None,
+        "fixture-canary", "Nora", 16, {}, defer_tools, 4, metrics, services.revisions, None, None,
         timeout=unbounded_timeout, wait_for=immediate_wait_for,
     )
     assembler = wire.pass_assembler(scenario.engine, access, lineage, FakeQueryEmbedder(), None)
-    turn = ProactiveFire(room, agent, assembler, claims, acts, debrief,
+    turn = ProactiveFire(room, agent, assembler, claims, acts,
                          wire.delivery_arbitration(scenario.engine, policy), lambda: now)
     landing = ProactiveLanding(scenario.policy, access, {sender.platform})
     shared_slots = slots() if room_slots is None else room_slots
     poller = ProactivePoller(claims, shared_slots, landing, turn, lambda: now,
                              tick_seconds=1, timeout_seconds=4)
-    return poller, sender, debrief
+    return poller, sender, services
 
 
 async def test_retrying_the_same_due_intention_renders_identical_bytes(scenario):
@@ -150,13 +149,13 @@ async def test_retrying_the_same_due_intention_renders_identical_bytes(scenario)
         async def invoke(self, **call):
             if not self.calls:
                 self.calls.append(call)
-                raise TimeoutError("release the claim before any act")
+                raise RuntimeError("release the claim before any act")
             return await super().invoke(**call)
 
     await seed_due(scenario)
     await scenario.item("stable-basis", body="Generated room text")
     runner = RetryOnce(())
-    poller, _, _ = setup(scenario, runner, [], defer_tools=True)
+    poller, _, _ = setup(scenario, runner, defer_tools=True)
     await poller.poll()
     await poller.poll()
 
@@ -183,7 +182,7 @@ async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_me
     await write_edge(scenario, "scheduled", "basis-claim", "rests_on")
     await write_edge(scenario, "basis-claim", "basis-item", "cites")
     runner = ScriptedRunner(())
-    poller, _, _ = setup(scenario, runner, [])
+    poller, _, _ = setup(scenario, runner)
 
     await poller.poll()
 
@@ -218,7 +217,7 @@ async def test_a_proactive_reply_cannot_quote_its_internal_due_basis(scenario):
     await write_edge(scenario, "internal-basis", "internal-witness", "cites")
     await write_edge(scenario, "scheduled", "internal-basis", "rests_on")
     runner = ScriptedRunner((("message_send", {"text": internal}),))
-    worker, sender, debrief = setup(scenario, runner, [])
+    worker, sender, _ = setup(scenario, runner)
 
     await worker.poll()
 
@@ -228,24 +227,23 @@ async def test_a_proactive_reply_cannot_quote_its_internal_due_basis(scenario):
     [claim] = await claim_rows(scenario)
     [output] = (await _rows(scenario.engine, NORA_PASS_OUTPUT)).values()
     assert (output["silence_reason"], claim["state"]) == ("egress_block", "closed")
-    assert len(debrief.client.prompts) == 1
+    assert [row.cues for row in await stimuli(scenario)] == [["unresolved"]]
 
 
 async def test_a_unit_scope_intention_lands_in_the_owed_to_persons_dm(scenario):
     await seed_due(scenario, origin_room=None, owed_to=OTHER)
     runner = ScriptedRunner(())
-    poller, _, debrief = setup(scenario, runner, [])
+    poller, _, _ = setup(scenario, runner)
     await poller.poll()
     [request] = runner.calls
     assert request["ctx"].message.target().conversation_id == DM
     assert request["ctx"].message.target().conversation_type == "dm"
-    assert len(debrief.client.prompts) == 1
 
 
 async def test_no_dm_records_authorized_unit_silence_without_a_model_call(scenario):
     await seed_due(scenario, origin_room=None)
     runner = ScriptedRunner()
-    poller, sender, debrief = setup(scenario, runner)
+    poller, sender, _ = setup(scenario, runner)
     await poller.poll()
     [row] = await claim_rows(scenario)
     [output] = (await _rows(scenario.engine, NORA_PASS_OUTPUT)).values()
@@ -254,8 +252,7 @@ async def test_no_dm_records_authorized_unit_silence_without_a_model_call(scenar
         UNIT, "scheduled", None, "silence", "no_destination", row["pass_id"],
     )
     assert row["state"] == "closed"
-    assert runner.calls == debrief.client.prompts == sender.sent == []
-    assert not await _rows(scenario.engine, DEBRIEF_OBLIGATION)
+    assert runner.calls == sender.sent == []
     await poller.poll()
     assert await claim_rows(scenario) == [row]
 
@@ -263,10 +260,11 @@ async def test_no_dm_records_authorized_unit_silence_without_a_model_call(scenar
 async def test_the_proactive_surface_cannot_open_another_intention(scenario):
     await seed_due(scenario)
     runner = ScriptedRunner((("graph_commit", {"operations": [opening()]}),))
-    poller, _, _ = setup(scenario, runner, [])
+    poller, _, _ = setup(scenario, runner)
     await poller.poll()
     [outcome] = runner.results
     assert outcome["operations"][0]["reason"] == "not_this_delivery"
+    assert [row.cues for row in await stimuli(scenario)] == [["unresolved"]]
     assert set(await _rows(scenario.engine, INTENTION)) == {"scheduled"}
 
 
@@ -280,7 +278,7 @@ async def test_the_proactive_surface_moves_its_trigger_with_a_shown_item(scenari
     move = opening(op="revise", base="scheduled", delivery="choose_moment",
                    trigger=trigger, citations=["move-evidence"])
     runner = ScriptedRunner((("graph_commit", {"operations": [move]}),))
-    poller, _, _ = setup(scenario, runner, [])
+    poller, _, _ = setup(scenario, runner)
     await poller.poll()
     assert runner.fire_timeouts == 1
     assert runner.settlement_waits == 1
@@ -292,27 +290,21 @@ async def test_the_proactive_surface_moves_its_trigger_with_a_shown_item(scenari
 
 
 @pytest.mark.parametrize("sends", [True, False], ids=["send", "silence"])
-async def test_a_routed_proactive_pass_debriefs_once_and_refuses_its_open(scenario, sends):
+async def test_a_routed_proactive_pass_only_addresses_its_own_intention(scenario, sends):
     await seed_due(scenario)
     script = (("message_send", {"text": "Generated reminder"}),) if sends else ()
     runner = ScriptedRunner(script)
-    poller, sender, debrief = setup(scenario, runner, [opening()])
+    poller, sender, _ = setup(scenario, runner)
     await poller.poll()
     await poller.poll()
-    [prompt] = debrief.client.prompts
-    assert f'"kind": "{"send_outcome" if sends else "silence"}"' in prompt
-    assert 'delivered_intention="scheduled"' in prompt
     assert sender.texts == (["Generated reminder"] if sends else [])
     assert set(await _rows(scenario.engine, INTENTION)) == {"scheduled"}
-    async with scenario.engine.connect() as conn:
-        [row] = (await conn.execute(sa.select(DEBRIEF_OBLIGATION))).mappings().all()
-        assert (row["state"], row["intention"], row["attempts"]) == ("settled", "scheduled", 1)
 
 
 async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
     await seed_due(scenario)
     runner = ScriptedRunner(())
-    poller, _, _ = setup(scenario, runner, [])
+    poller, _, _ = setup(scenario, runner)
     await poller.poll()
     [request] = runner.calls
     assert {tool.tool_name for tool in request["tools"]} == {
@@ -355,56 +347,6 @@ async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
         "x_search",
     }
 
-
-async def test_the_rooms_pending_debrief_runs_before_the_proactive_pass(scenario):
-    await seed_due(scenario)
-    seen_at_start = []
-
-    class ReadPending(ScriptedRunner):
-        async def invoke(self, **call):
-            seen_at_start.extend(debrief.client.prompts)
-            return await super().invoke(**call)
-
-    runner = ReadPending(())
-    poller, _, debrief = setup(scenario, runner, [], [])
-    pending = DebriefObligation(UNIT, f"signal:{ROOM}", "earlier-pass", "called", None,
-                                DUE, None, None)
-    assert await debrief.store.begin(pending)
-    await poller.poll()
-    first, second = debrief.client.prompts
-    assert seen_at_start == [first]
-    assert 'occasion="called"' in first
-    assert 'occasion="proactive"' in second
-    assert await debrief.store.take_oldest(UNIT, f"signal:{ROOM}") is None
-
-
-@pytest.mark.parametrize("recorded", [True, False], ids=["silence-recorded", "failed-pass"])
-async def test_restart_makes_only_completed_claims_ready_for_debrief(scenario, recorded):
-    await seed_due(scenario)
-    debrief, act_store = wiring(scenario, [], clock=lambda: NOW)
-    claims = SqlProactiveClaims(scenario.engine)
-    [due] = await claims.due_intentions(DUE)
-    claim = await claims.claim(due, DUE)
-    assert claim is not None
-    room = f"signal:{ROOM}"
-    obligation = DebriefObligation(UNIT, room, claim.pass_id, "proactive", due.intention,
-                                   DUE, None, None)
-    assert await claims.stage_debrief(claim, obligation)
-    assert await debrief.store.take_oldest(UNIT, room) is None
-    assert not await debrief.store.pending_retries(UNIT)
-
-    if recorded:
-        ctx = replace(CONTEXT, pass_id=claim.pass_id, occasion="proactive")
-        await ActEnvelope(act_store).record_silence(ActAuthority(
-            UNIT, intention=due.intention, room=ROOM, pass_context=ctx,
-        ))
-    await claims.recover(NOW, timedelta(seconds=30))
-    await graph_debrief.retry(debrief, UNIT, "signal", ROOM)
-
-    async with scenario.engine.connect() as conn:
-        states = list(await conn.scalars(sa.select(DEBRIEF_OBLIGATION.c.state)))
-    assert states == (["settled"] if recorded else [])
-    assert len(debrief.client.prompts) == (1 if recorded else 0)
 
 _SEND = ("message_send", {"text": "Generated reminder"})
 
@@ -451,7 +393,7 @@ async def test_a_delivery_is_withheld_from_an_excluded_person_in_the_room(
                            aliases=frozenset({"generated-nora-alias"}))
 
     runner = ScriptedRunner((_SEND,))
-    worker, sender, _ = setup(scenario, runner, [], roster=roster, sender=AliasedSender())
+    worker, sender, _ = setup(scenario, runner, roster=roster, sender=AliasedSender())
     await _assert_delivery(scenario, worker, sender, runner,
                            ConversationTarget("signal", ROOM, "group"), delivers=delivers)
 
@@ -468,7 +410,7 @@ async def test_a_delivery_follows_the_live_room(scenario, basis, delivers):
     await seed_due(scenario, lineage=Lineage.of({ROW: (basis,)}).to_json())
     runner = ScriptedRunner((_SEND,))
     circle = Circle("fixture-circle", frozenset({OTHER}))
-    worker, sender, _ = setup(scenario, runner, [], roster=roster, circles=(circle,))
+    worker, sender, _ = setup(scenario, runner, roster=roster, circles=(circle,))
     await _assert_delivery(scenario, worker, sender, runner,
                            ConversationTarget("signal", ROOM, "group"), delivers=delivers)
 
@@ -504,7 +446,7 @@ async def test_a_delivery_to_a_dm_knows_who_is_there(
     roster = FakeRosterSource()
     runner = ScriptedRunner((_SEND,))
     adapter = _WhatsAppSender() if platform == "whatsapp" else SinkSender()
-    worker, sender, _ = setup(scenario, runner, [], roster=roster, sender=adapter)
+    worker, sender, _ = setup(scenario, runner, roster=roster, sender=adapter)
     await _assert_delivery(scenario, worker, sender, runner,
                            ConversationTarget(platform, destination, "dm"),
                            delivers=case == "excludes-other")
@@ -524,7 +466,7 @@ async def test_proactive_poll_never_picks_up_a_forgotten_intention(
 
     async def poll(target):
         runner = ScriptedRunner((_SEND,), (_SEND,))
-        worker, sender, _ = setup(target, runner, [], [])
+        worker, sender, _ = setup(target, runner)
         await worker.poll()
         claims = await claim_rows(target)
         assert {row["graph_id"] for row in claims} == {"retained-schedule"}
@@ -559,7 +501,7 @@ async def test_send_recheck_withholds_an_intention_forgotten_after_it_was_claime
             return await super().invoke(**call)
 
     runner = ForgetBeforeSending((_SEND,))
-    worker, sender, _ = setup(scenario, runner, [])
+    worker, sender, _ = setup(scenario, runner)
     await worker.poll()
     assert len(runner.calls) == 1 and not sender.sent
     assert not await _rows(scenario.engine, NORA_ACT)
@@ -574,7 +516,7 @@ async def test_observe_and_the_proactive_poller_deliver_a_condition_trigger_once
     await scenario.item("witness", _TEXT, at=AT)
     runner = ScriptedRunner((_SEND,))
     scenario, roster = _group_with_roster(scenario, members)
-    poller, sender, _ = setup(scenario, runner, [], roster=roster)
+    poller, sender, _ = setup(scenario, runner, roster=roster)
     observe = graph_observe(scenario.engine, lambda: AT, Metrics(), room_slots=FakeRoomSlots({}))
 
     await observe.tick()
@@ -594,7 +536,7 @@ async def test_observe_and_the_proactive_poller_deliver_a_condition_trigger_once
 async def test_a_due_reminder_closes_by_its_recorded_delivery_and_cannot_be_claimed_again(scenario):
     scheduled = await seed_due(scenario, done_when={"own_delivery": True})
     runner = ScriptedRunner((_SEND,))
-    worker, sender, _ = setup(scenario, runner, [])
+    worker, sender, _ = setup(scenario, runner)
 
     await worker.poll()
     [claim] = await claim_rows(scenario)
@@ -621,7 +563,7 @@ async def test_a_due_reminder_closes_by_its_recorded_delivery_and_cannot_be_clai
 async def test_a_withhold_recheck_records_silence_and_closes_the_claim(scenario):
     await seed_due(scenario)
     runner = ScriptedRunner((_SEND,))
-    worker, sender, debrief = setup(scenario, runner, [], proactive=False)
+    worker, sender, _ = setup(scenario, runner, proactive=False)
     await worker.poll()
 
     [claim] = await claim_rows(scenario)
@@ -631,7 +573,6 @@ async def test_a_withhold_recheck_records_silence_and_closes_the_claim(scenario)
     [output] = (await _rows(scenario.engine, NORA_PASS_OUTPUT)).values()
     assert (output["output_kind"], output["silence_reason"], output["recheck_reason"],
             output["pass"]) == ("silence", "room_not_allowed", None, claim["pass_id"])
-    assert len(debrief.client.prompts) == 1
 
 
 async def _unavailable_poll(scenario, worker):
@@ -642,7 +583,7 @@ async def _unavailable_poll(scenario, worker):
 async def test_an_unavailable_recheck_releases_without_sending_and_records_why(scenario):
     await seed_due(scenario)
     runner = ScriptedRunner((_SEND,))
-    worker, sender, debrief = setup(scenario, runner)
+    worker, sender, _ = setup(scenario, runner)
 
     await _unavailable_poll(scenario, worker)
 
@@ -653,13 +594,12 @@ async def test_an_unavailable_recheck_releases_without_sending_and_records_why(s
     [output] = (await _rows(scenario.engine, NORA_PASS_OUTPUT)).values()
     assert (output["output_kind"], output["silence_reason"], output["recheck_reason"],
             output["pass"]) == ("silence", "recheck_unavailable", "read_failed", claim["pass_id"])
-    assert debrief.client.prompts == []
 
 
 async def test_a_released_recheck_can_deliver_once_on_a_later_poll(scenario):
     await seed_due(scenario)
     runner = ScriptedRunner((_SEND,), (_SEND,))
-    worker, sender, _ = setup(scenario, runner, [])
+    worker, sender, _ = setup(scenario, runner)
     await _unavailable_poll(scenario, worker)
     [first] = await claim_rows(scenario)
     assert sender.sent == []
@@ -673,10 +613,10 @@ async def test_a_released_recheck_can_deliver_once_on_a_later_poll(scenario):
     assert await claim_rows(scenario) == [closed]
 
 
-async def test_three_unavailable_rechecks_park_and_discard_the_staged_debrief(scenario):
+async def test_three_unavailable_rechecks_park_the_claim(scenario):
     await seed_due(scenario)
     runner = ScriptedRunner((_SEND,), (_SEND,), (_SEND,))
-    worker, sender, debrief = setup(scenario, runner)
+    worker, sender, services = setup(scenario, runner)
     for attempt, state in enumerate(("released", "released", "parked"), 1):
         await _unavailable_poll(scenario, worker)
         [claim] = await claim_rows(scenario)
@@ -685,11 +625,7 @@ async def test_three_unavailable_rechecks_park_and_discard_the_staged_debrief(sc
 
     assert len(runner.calls) == 3 and sender.sent == []
     assert await claim_rows(scenario) == [claim]
-    async with scenario.engine.connect() as conn:
-        obligations = await conn.scalars(sa.select(DEBRIEF_OBLIGATION.c.pass_id))
-        assert obligations.all() == []
-    assert debrief.client.prompts == []
-    assert debrief.metrics.get("nora_proactive_stimulus_parked_total") == 1
+    assert services.metrics.get("nora_proactive_stimulus_parked_total") == 1
 
 
 async def test_restart_recovery_releases_an_incomplete_recheck_without_counting_it(scenario):
@@ -724,7 +660,7 @@ class UncertainSender(SinkSender):
 async def test_an_uncertain_proactive_send_cannot_be_repeated(scenario):
     scheduled = await seed_due(scenario, done_when={"own_delivery": True})
     calls = ScriptedRunner((_SEND,), (_SEND,))
-    worker, sender, _ = setup(scenario, calls, [], sender=UncertainSender())
+    worker, sender, _ = setup(scenario, calls, sender=UncertainSender())
     await worker.poll()
     [claim] = await claim_rows(scenario)
     assert claim["state"] == "closed"
@@ -753,9 +689,9 @@ async def test_a_multi_room_open_still_delivers_to_the_second_room_after_the_fir
     room_slots.acquire(second_key)
     runner = ScriptedRunner((_SEND,), (_SEND,))
     now = await scenario.now() + timedelta(minutes=1)
-    worker, sender, debrief = setup(scenario, runner, [], [], now=now, room_slots=room_slots)
+    worker, sender, services = setup(scenario, runner, now=now, room_slots=room_slots)
     tool = _make_graph_commit(SimpleNamespace(
-        intention_admission=debrief.admission, metrics=debrief.metrics,
+        intention_admission=services.admission, metrics=services.metrics,
     ))
     context = replace(CONTEXT, room=f"signal:{ROOM}", occasion="called")
     with act_pass(ActAuthority(UNIT, pass_context=context),
@@ -795,3 +731,14 @@ async def test_the_graph_clock_does_not_publish_a_future_delivery(scenario):
     await wire.graph_clock(scenario.engine, lambda: DUE).run_once()
     [due] = await claims.due_intentions(DUE)
     assert (due.intention, due.eligible_at) == ("future-reminder", DUE)
+
+
+async def test_a_proactive_timeout_leaves_one_urgent_stimulus(scenario):
+    class Timeout(ScriptedRunner):
+        async def invoke(self, **call):
+            raise TimeoutError
+
+    await seed_due(scenario)
+    worker, _, _ = setup(scenario, Timeout())
+    await worker.poll()
+    assert [row.cues for row in await stimuli(scenario)] == [["unresolved"]]

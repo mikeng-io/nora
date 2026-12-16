@@ -28,7 +28,6 @@ from nora.memory.domain.graph import PointerKind
 from nora.memory.domain.pass_declarations import PassDeclaration
 from nora.memory.domain.pass_inputs import (
     CalledInput,
-    DebriefInput,
     PassInput,
     PassScope,
     ProactiveInput,
@@ -187,8 +186,6 @@ class SqlPassAnchors:
                 standing_limit = 0
                 if isinstance(data, (CalledInput, ProactiveInput, WakeInput)):
                     standing_limit = declaration.window[2] + 1
-                elif isinstance(data, DebriefInput):
-                    standing_limit = _ANCHOR_BUDGET.rows
                 pointers, room_ids, standing = await queries.pass_keys(
                     (*rooms, *readable), (*people, *companions), standing_limit,
                 )
@@ -317,8 +314,6 @@ class _AnchorQueries:
                 return await self.proactive(data)
             case WakeInput():
                 return await self.wake(data)
-            case DebriefInput():
-                return _Seeds(data.items, (self._scope.room,))
             case ReviewInput():
                 return await self.review(data, now)
 
@@ -360,7 +355,9 @@ class _AnchorQueries:
 
     async def wake(self, data: WakeInput) -> _Seeds:
         stimuli = tuple(row for row in data.stimuli if row.unit == self._scope.unit)
-        claimed_order = tuple(dict.fromkeys(row.graph_id for row in stimuli))
+        claimed_order = tuple(dict.fromkeys(
+            key for row in stimuli for key in (row.graph_id, *row.item_refs)
+        ))
         claimed = frozenset(claimed_order)
         secondary = tuple(dict.fromkeys(
             ref

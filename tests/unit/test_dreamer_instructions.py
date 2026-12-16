@@ -359,7 +359,6 @@ def test_no_shipped_description_reaches_the_model():
 # difference alone cannot tell an accidental file apart from an honest new one;
 # naming each objective here makes adding one a deliberate act.
 NATIVELY_AUTHORED = {
-    "debrief",
     "review",
     "wake",
     "wake-history",

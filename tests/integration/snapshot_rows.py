@@ -68,9 +68,8 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
         "occurrence": "", "claimant": "proactive", "pass_id": f"proactive-pass-{n}",
         "state": "parked", "claimed": T0, "settled": T0, "attempts": 3,
     },
-    "debrief_obligation": lambda n: {
-        "unit": "u", "room": "signal:generated-room", "pass_id": f"generated-pass-{n}",
-        "occasion": "called", "created": T0, "state": "parked", "attempts": 6,
+    "pending_pass_stimulus": lambda n: {
+        "unit": "u", "pass_id": f"generated-pass-{n}", "proactive": False, "eligible_at": T0,
     },
     "watch_result": lambda n: {
         "id": 93000 + n, "unit": "u", "graph_id": f"generated-watch-item-{n}",
@@ -420,7 +419,7 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
 
 #: The column each revision moves, and to what.
 REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
-    "debrief_obligation": ("attempts", lambda n: n + 7),
+    "pending_pass_stimulus": ("eligible_at", lambda n: T0 + timedelta(seconds=n)),
     "graph_stimulus_claim": ("settled", lambda n: T0 + timedelta(seconds=n)),
     "tool_call_log": ("tool_result", lambda i: {"revised": i}),
     "watch_result": ("content_hash", lambda i: f"generated-watch-hash-revised-{i}"),

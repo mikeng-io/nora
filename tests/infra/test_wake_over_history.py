@@ -49,8 +49,8 @@ from nora.policy import Policy
 from nora.testing.fakes import FakeRosterSource
 from tests.infra.test_cognitive_graph_admission import CLAIM_PROPOSAL, PASS, PERSON, _rows, _service
 from tests.infra.test_cognitive_graph_admission import engine as engine
-from tests.infra.test_graph_debrief import opening
 from tests.infra.test_pass_anchors import NOW, pointers
+from tests.infra.test_pass_leftovers import opening
 from tests.infra.test_retrieval_scope import AT, DM, OTHER, OTHER_ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import PERSON as AUTHOR
 from tests.infra.test_retrieval_scope import scenario as scenario

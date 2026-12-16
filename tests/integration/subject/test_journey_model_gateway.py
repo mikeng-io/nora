@@ -90,13 +90,6 @@ def _foreground_declarations(cfg, request, tool_spec):
                 "",
             ),
         ],
-        "nora/engagement/stages/graph_debrief.py": [
-            (
-                request("standing", cfg.standing.model, '<debrief_items occasion="called"/>'),
-                "debrief",
-                {"operations": []},
-            ),
-        ],
     }
 
 

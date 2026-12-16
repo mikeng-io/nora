@@ -76,7 +76,7 @@ _TEXT_CLOCKS = {
 # Clocks that establish existence when there is no trusted birth image.
 # Other observed clocks may change in place, so they can only force a revert.
 _CREATION_CLOCKS = {
-    "debrief_obligation": {"created"},
+    "pending_pass_stimulus": {"eligible_at"},
     "extraction_attempt": {"started_at"},
     "extraction_claim": {"built_at"},
     "extraction_queue": {"queued_at"},

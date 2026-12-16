@@ -122,10 +122,6 @@ _UNJOINED_BY_OWN_SQL = {
     "nora/infra/sql/graph_exchanges.py": (
         "indexes aggregate text with bare media handles and scoped member citations"
     ),
-    "nora/memory/adapters/debrief_store.py": (
-        "returns room message text and visible attachment handles. Cached image or video "
-        "descriptions are absent unless the pass recorded them in a tool result."
-    ),
     "nora/infra/sql/snapshot.py": (
         "the point-in-time reconstruction reads `messages` directly and returns "
         "`body` as stored, so a row that had media shows the bare "

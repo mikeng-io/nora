@@ -305,8 +305,6 @@ class CausalProtocol:
                 and re.search(r'<due\b[^>]* at="[^"]+"[^>]*>.+?</due>\s*$', user, re.S)
             ):
                 return "proactive", completion(model, "", stream=True)["response"]
-            if model == self.standing_model and not tools and re.search(r"<debrief_items\b", user):
-                return "debrief", completion(model, '{"operations":[]}', stream=True)["response"]
             if (
                 model == self.standing_model
                 and not tools
@@ -368,8 +366,7 @@ class CausalProtocol:
         if other := self._other_occasion(body):
             occasion, response = other
             scenario = (
-                (occasion in {"fold_unit", "fold_room"} and self.phase in {3, 7})
-                or (occasion == "debrief" and self.phase == 9)
+                occasion in {"fold_unit", "fold_room"} and self.phase in {3, 7}
             )
             return scenario, occasion, response
         if model in self.turn_models | {self.dream_model, self.standing_model}:

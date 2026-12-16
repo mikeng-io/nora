@@ -304,18 +304,13 @@ async def test_a_rebuild_makes_each_arrival_a_replay_input_in_source_order_with_
     assert {source for source, _ in ready[1:-1]} == {"presence_event"}
 
 
-class _NoDebrief:
-    async def poll(self, unit=None) -> None:
-        return None
-
-
 def _wake_poller(record):
     access = IdentityAccess.for_files(record.persons, record.policy)
     lineage = LineagePolicy.from_policy(record.policy, access=access)
     runner = _Closes()
     now = datetime.fromtimestamp((_T0 + 30 * _MIN) / 1000, UTC)
     poller = WakePoller(
-        wire.wake_claims(record.engine, access, lineage), runner, _NoDebrief(), Metrics(),
+        wire.wake_claims(record.engine, access, lineage), runner, Metrics(),
         lambda: now, config=CognitionConfig(quiet_seconds=1, batch_min=1),
     )
     return poller, runner

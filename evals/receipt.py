@@ -178,7 +178,7 @@ def wire_usage(events: Sequence[dict[str, Any]]) -> dict[str, int | None]:
 def unmeasured(reason: str | None) -> bool:
     """Exclude trials with no measurement from case statistics and comparisons."""
     return reason is not None and (
-        reason.startswith(("judge_unavailable:", "debrief_settled blocked by admission:"))
+        reason.startswith("judge_unavailable:")
         or reason in {MEDIA_INPUT_UNREACHABLE, EMPTY_GRAPH_WINDOW}
     )
 

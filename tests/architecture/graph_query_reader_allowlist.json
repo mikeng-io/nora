@@ -99,7 +99,7 @@
       "to": "excused",
       "reason": "Exact unit and intention lifecycle, ending time and closed-by edge for the journey receipt.",
       "proof_kind": "structural-statement",
-      "owner": "977a73a87caca9f59dc5"
+      "owner": "1dccfa0e5a893b978703"
     }
   },
   {
@@ -118,26 +118,7 @@
       "to": "excused",
       "reason": "Named unit and intention IDs resolve pass ownership, state and attempt coordinates.",
       "proof_kind": "structural-statement",
-      "owner": "977a73a87caca9f59dc5"
-    }
-  },
-  {
-    "module": "evals.journey_graph",
-    "symbol": "JourneyGraph._read_owner",
-    "fingerprint": "c550e0083c1710603d26",
-    "count": 1,
-    "tables": "E, intention (raw SQL)",
-    "purpose": "Owner route and serves relation scoped at exact intention",
-    "guard": "excused",
-    "reachable_from": null,
-    "proof": "Unit, pass and room resolve the debrief ownership lifecycle and attempt clocks.",
-    "excuse": "operational-metadata",
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "Unit, pass and room resolve the debrief ownership lifecycle and attempt clocks.",
-      "proof_kind": "structural-statement",
-      "owner": "977a73a87caca9f59dc5"
+      "owner": "1dccfa0e5a893b978703"
     }
   },
   {
@@ -241,15 +222,15 @@
   {
     "module": "evals.journey_graph",
     "symbol": "_rows",
-    "fingerprint": "b6212987074d78b844b0",
-    "replaces": "ca6d540d90dcd546d5ca",
-    "replacement_reason": "The guarded callers now return replacement and witness IDs and the two lesson link predicates.",
+    "fingerprint": "1143bc197abec0ef88ed",
     "count": 1,
     "sql": "resolved",
-    "tables": "chain, claim, debrief_obligation, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, seed, trigger",
+    "tables": "chain, claim, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, seed, trigger",
     "purpose": "SQL execution site found by the round-one scanner expansion",
     "guard": "guarded",
-    "proof": "Pass-through helper: each caller statement is its own pinned site, eight guarded and nine proven structural; the call-boundary proof fails on any new or escaping call."
+    "proof": "Pass-through helper: each caller statement is its own pinned site, eight guarded and eight proven structural; the call-boundary proof fails on any new or escaping call.",
+    "replaces": "b6212987074d78b844b0",
+    "replacement_reason": "The settlement helper lost the retired obligation query. Every remaining caller stays pinned."
   },
   {
     "module": "evals.journey_graph",
@@ -4203,11 +4184,13 @@
   {
     "module": "nora.memory.adapters.act_store",
     "symbol": "SqlActStore.read_pass_items",
-    "fingerprint": "3e0afb69189892b8220a",
+    "fingerprint": "f18e8b65a80afbd5e21a",
     "count": 1,
     "tables": "nora_pass_output, nora_act, nora_act_outcome",
     "purpose": "Pass floor via three source legs plus order; no global scope",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "3e0afb69189892b8220a",
+    "replacement_reason": "Read the pass item type and room under the same unit, pass and revocation guards."
   },
   {
     "module": "nora.memory.adapters.act_store",
@@ -4221,20 +4204,24 @@
   {
     "module": "nora.memory.adapters.act_store",
     "symbol": "SqlActStore.read_pass_items",
-    "fingerprint": "6940f29f624ad2cc7758",
+    "fingerprint": "1e0aceda5afb60015443",
     "count": 1,
     "tables": "nora_pass_output, nora_act, nora_act_outcome",
     "purpose": "Pass floor via three source legs plus order; no global scope",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "6940f29f624ad2cc7758",
+    "replacement_reason": "Read the pass item type and room under the same unit, pass and revocation guards."
   },
   {
     "module": "nora.memory.adapters.act_store",
     "symbol": "SqlActStore.read_pass_items",
-    "fingerprint": "aa974748d1ed81c21ae7",
+    "fingerprint": "7ddb1acb4c44452eaf46",
     "count": 1,
     "tables": "nora_pass_output, nora_act, nora_act_outcome",
     "purpose": "Pass floor via three source legs plus order; no global scope",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "aa974748d1ed81c21ae7",
+    "replacement_reason": "Read the pass item type and room under the same unit, pass and revocation guards."
   },
   {
     "module": "nora.memory.adapters.act_store",
@@ -4551,195 +4538,6 @@
     "purpose": "One referenced outcome and actuator source; cover typed route",
     "approved_rewrite": "condition-witness-revocations",
     "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.debrief_store",
-    "symbol": "SqlDebriefStore.confirmed",
-    "fingerprint": "49864989271c132ab08d",
-    "count": 1,
-    "tables": "intention, E",
-    "purpose": "Confirms recorded proposal IDs and closure evidence",
-    "guard": "excused",
-    "proof": "Commit confirmation checks caller-supplied intention IDs for the exact unit and owning debrief pass.",
-    "reachable_from": null,
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "Commit confirmation checks caller-supplied intention IDs for the exact unit and owning debrief pass.",
-      "proof_kind": "structural-columns",
-      "owner": "07075fa8a56038a60b8d"
-    },
-    "excuse": "operational-metadata"
-  },
-  {
-    "module": "nora.memory.adapters.debrief_store",
-    "symbol": "SqlDebriefStore.confirmed",
-    "fingerprint": "7292fd7faef1dcf53645",
-    "count": 1,
-    "tables": "intention, E",
-    "purpose": "Confirms recorded proposal IDs and closure evidence",
-    "guard": "excused",
-    "proof": "Commit confirmation reads only exact closed-by edge endpoints for the expected pairs.",
-    "reachable_from": null,
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "Commit confirmation reads only exact closed-by edge endpoints for the expected pairs.",
-      "proof_kind": "structural-columns",
-      "owner": "07075fa8a56038a60b8d"
-    },
-    "excuse": "operational-metadata"
-  },
-  {
-    "module": "nora.memory.adapters.debrief_store",
-    "symbol": "SqlDebriefStore.pending_retries",
-    "fingerprint": "ebda4280a7b67d009c86",
-    "replaces": "a5f3b153602f8bfd0555",
-    "replacement_reason": "Retry after one failed attempt using the same scoped obligation fields.",
-    "count": 1,
-    "census_omission": true,
-    "guard": "excused",
-    "proof": "The matched pending debrief projects the fixed obligation fields: scope, retry lifecycle and previously recorded graph references.",
-    "reachable_from": null,
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "The matched pending debrief projects the fixed obligation fields: scope, retry lifecycle and previously recorded graph references.",
-      "proof_kind": "structural-statement",
-      "owner": "ae87e84c7a25487f7906"
-    },
-    "excuse": "operational-metadata"
-  },
-  {
-    "module": "nora.memory.adapters.debrief_store",
-    "symbol": "SqlDebriefStore.pending_retry",
-    "fingerprint": "43837c45f8495c849585",
-    "replaces": "c3b2862696a9cd3fd427",
-    "replacement_reason": "Retry after one failed attempt using the same scoped obligation fields.",
-    "count": 1,
-    "census_omission": true,
-    "guard": "excused",
-    "proof": "The exact unit and pass resolve only fixed obligation fields for the allowed retry state.",
-    "reachable_from": null,
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "The exact unit and pass resolve only fixed obligation fields for the allowed retry state.",
-      "proof_kind": "structural-statement",
-      "owner": "a5aada38af1ee268cdad"
-    },
-    "excuse": "operational-metadata"
-  },
-  {
-    "module": "nora.memory.adapters.debrief_store",
-    "symbol": "SqlDebriefStore.room_messages",
-    "fingerprint": "8db0df5405291a54d4e1",
-    "count": 1,
-    "tables": "messages, message_edit via transcript_select",
-    "purpose": "E6 consumes this guarded room floor at restore; the engine migration of the floor stays after E6.",
-    "approved_rewrite": "debrief-transcript-fusion",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.debrief_store",
-    "symbol": "SqlDebriefStore.take_oldest",
-    "fingerprint": "797c7384d4a412f9ed9f",
-    "count": 1,
-    "census_omission": true,
-    "guard": "excused",
-    "proof": "Debrief readiness tests the exact owning wake's closed lifecycle flag.",
-    "reachable_from": null,
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "Debrief readiness tests the exact owning wake's closed lifecycle flag.",
-      "proof_kind": "structural-columns",
-      "owner": "21d3ce1227e634a5e1b8"
-    },
-    "excuse": "operational-metadata"
-  },
-  {
-    "module": "nora.memory.adapters.debrief_store",
-    "symbol": "SqlDebriefStore.take_oldest",
-    "fingerprint": "81144e7b6b12b1e33b57",
-    "count": 1,
-    "census_omission": true,
-    "guard": "excused",
-    "proof": "The readiness witness returns a constant for the exact closed owning wake.",
-    "reachable_from": null,
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "The readiness witness returns a constant for the exact closed owning wake.",
-      "proof_kind": "structural-columns",
-      "owner": "21d3ce1227e634a5e1b8"
-    },
-    "excuse": "operational-metadata"
-  },
-  {
-    "module": "nora.memory.adapters.debrief_store",
-    "symbol": "SqlDebriefStore.take_oldest",
-    "fingerprint": "9541a869d0dc601ca623",
-    "count": 1,
-    "census_omission": true,
-    "guard": "excused",
-    "proof": "A scoped retry write finds the oldest eligible opaque pass identity and locks that obligation.",
-    "reachable_from": null,
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "A scoped retry write finds the oldest eligible opaque pass identity and locks that obligation.",
-      "proof_kind": "structural-columns",
-      "owner": "21d3ce1227e634a5e1b8"
-    },
-    "excuse": "operational-metadata"
-  },
-  {
-    "module": "nora.memory.adapters.debrief_store",
-    "symbol": "_room_transcript",
-    "fingerprint": "079511f76b746022b3eb",
-    "count": 1,
-    "approved_rewrite": "debrief-transcript-fusion",
-    "guard": "excused",
-    "proof": "Exact scoped endpoint keys and times are used only inside the range predicate. All projected message fields come from the guarded lateral reader.",
-    "reachable_from": null,
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "Exact scoped endpoint keys and times are used only inside the range predicate. All projected message fields come from the guarded lateral reader.",
-      "proof_kind": "structural-statement",
-      "owner": "6a1281d18d310b845686"
-    },
-    "excuse": "operational-metadata"
-  },
-  {
-    "module": "nora.memory.adapters.debrief_store",
-    "symbol": "_room_transcript",
-    "fingerprint": "184e4f82d27a4555e4d5",
-    "count": 1,
-    "approved_rewrite": "debrief-transcript-fusion",
-    "guard": "guarded",
-    "replaces": "7166dcfc7f89a6774f88",
-    "replacement_reason": "The fused transcript includes scoped digest revocations in the existing floor statement.",
-    "proof": "The fused transcript includes scoped digest revocations in the existing floor statement."
-  },
-  {
-    "module": "nora.memory.adapters.debrief_store",
-    "symbol": "_room_transcript",
-    "fingerprint": "74d46275f8f8320ee807",
-    "count": 1,
-    "approved_rewrite": "debrief-transcript-fusion",
-    "guard": "excused",
-    "proof": "The previous settlement clock of the exact unit and room bounds the subsequent visible transcript read.",
-    "reachable_from": null,
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "The previous settlement clock of the exact unit and room bounds the subsequent visible transcript read.",
-      "proof_kind": "structural-columns",
-      "owner": "6a1281d18d310b845686"
-    },
-    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -5582,17 +5380,6 @@
     "guard": "excused",
     "excuse": "write-lock",
     "proof": "Locks the expired proactive claim keys the recovery transaction can settle or release."
-  },
-  {
-    "module": "nora.memory.adapters.proactive_claims",
-    "symbol": "SqlProactiveClaims.stage_debrief",
-    "fingerprint": "bdb8ff397b51c5903cf9",
-    "count": 1,
-    "tables": "graph_stimulus_claim",
-    "purpose": "Checks a currently held claim before inserting a different debrief obligation.",
-    "guard": "excused",
-    "excuse": "write-lock",
-    "proof": "Locks the known proactive claim before writing its staged debrief obligation."
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
@@ -7534,7 +7321,7 @@
     "symbol": "recover",
     "fingerprint": "2fd2e73d10560316c88f",
     "count": 1,
-    "owner": "f893a88d40b6b95e9822",
+    "owner": "1f809a427fb07920e811",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
@@ -7561,38 +7348,5 @@
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
     "proof": "Lists other units with a wake claim in flight or an unruled partial, so a unit switch waits for settled state; returns unit names only."
-  },
-  {
-    "module": "nora.subject.backfill_state",
-    "symbol": "wrote",
-    "fingerprint": "5004622d2346785a3b28",
-    "count": 1,
-    "owner": "89ae36ef9196beeb254a",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Tests whether a pass left any row of its own in the unit; returns one yes or no."
-  },
-  {
-    "module": "nora.subject.backfill_state",
-    "symbol": "wrote",
-    "fingerprint": "71982baac022075dba40",
-    "count": 1,
-    "owner": "89ae36ef9196beeb254a",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Tests whether a pass left any row of its own in the unit; returns one yes or no."
-  },
-  {
-    "module": "nora.subject.backfill_state",
-    "symbol": "require_no_future_debriefs",
-    "fingerprint": "1ed27169d216f7278373",
-    "count": 1,
-    "owner": "d2e7c34c8655a740062f",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Counts the unit's unsettled debrief obligations created after the replay start, to refuse the run; returns one count."
   }
 ]

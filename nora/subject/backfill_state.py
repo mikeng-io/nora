@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.ticks import due_tick_of_at, tick_start_ms
 from nora.infra.sql.cognitive_graph_schema import (
-    DEBRIEF_OBLIGATION,
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
     INTENTION,
@@ -45,7 +44,7 @@ PARTIAL = sa.Table(
 )
 #: Logs of what a pass read, not what it wrote.
 _PASS_LOGS = frozenset({"tool_call_log", "computer_events"})
-_C, _D = GRAPH_STIMULUS_CLAIM.c, DEBRIEF_OBLIGATION.c
+_C = GRAPH_STIMULUS_CLAIM.c
 
 
 async def ensure_state(engine: AsyncEngine) -> None:
@@ -90,17 +89,6 @@ async def resume_at(
     return boundary, boundary if claimed is None else max(boundary, claimed)
 
 
-async def require_no_future_debriefs(engine: AsyncEngine, unit: str, start: datetime) -> None:
-    """Refuse a replay from `start` while `unit` holds an unsettled debrief created after it."""
-    async with engine.connect() as conn:
-        found = int(await conn.scalar(sa.select(sa.func.count()).where(
-            _D.unit == unit, _D.state != "settled", _D.created > start)) or 0)
-    if found:
-        raise SystemExit(
-            f"refusing: unit {unit!r} has {found} unsettled debrief obligation(s) created after "
-            f"{start.isoformat()}; replaying from there would settle them with later evidence")
-
-
 async def close_window(engine: AsyncEngine, unit: str, since: datetime, until: datetime) -> None:
     async with engine.begin() as conn:
         await conn.execute(pg_insert(CURSOR).values(
@@ -119,7 +107,6 @@ async def wrote(conn: Any, unit: str, pass_id: str) -> bool:
     """Whether `pass_id` left any row of its own."""
     return bool(await conn.scalar(sa.select(sa.or_(
         *(sa.exists().where(t.c.unit == unit, t.c["pass"] == pass_id) for t in pass_writes()),
-        sa.exists().where(_D.unit == unit, _D.pass_id == pass_id),
     ))))
 
 
@@ -144,8 +131,8 @@ class Recovered:
 
 async def recover(engine: AsyncEngine, unit: str, now: datetime) -> Recovered:
     """Settle what a dead process left: a claimed wake that wrote becomes a partial (parked
-    and recorded), one that wrote nothing is released to run again. Other parked wakes and
-    debriefs are released for another attempt; the caller bounds how often.
+    and recorded), one that wrote nothing is released to run again. The caller bounds retries of
+    other parked wakes.
     """
     partial = released = 0
     async with engine.begin() as conn:
@@ -166,9 +153,6 @@ async def recover(engine: AsyncEngine, unit: str, now: datetime) -> Recovered:
             _C.unit == unit, _C.claimant == "wake", _C.state == "parked",
             _C.pass_id.not_in(recorded),
         ).values(state="released", attempts=0, settled=now))).rowcount
-        unparked += (await conn.execute(sa.update(DEBRIEF_OBLIGATION).where(
-            _D.unit == unit, _D.state == "parked",
-        ).values(state="pending", attempts=0))).rowcount
     return Recovered(partial, released, unparked)
 
 

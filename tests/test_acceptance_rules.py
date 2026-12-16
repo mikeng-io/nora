@@ -65,7 +65,7 @@ RULE_TESTS = {
     "R-118": "test_source_ceiling_hides_future_items_without_marking_a_limit",
     "R-119": "test_a_closed_replay_records_the_exact_inputs_and_a_failed_replay_records_none",
     "R-109": "test_a_due_intention_delivers_once_and_closes_only_on_a_reply_outcome",
-    "R-108": "test_debrief_writes_only_commit_operations_citing_its_pass_items",
+    "R-108": "test_leftovers_emit_one_stimulus_with_every_pass_item",
     "R-130": "test_room_list_reads_each_rooms_profile_in_the_turn_audience",
     "DEC-247": "test_a_cognition_block_that_sets_a_call_ceiling_refuses_to_load",
     "DEC-231": "test_other_unit_is_excluded",
@@ -234,15 +234,7 @@ RULE_TESTS = {
     # boot-time resume that finds nothing playing re-seeds the autoplay
     # chain from it instead of sitting silent in a live voice channel.
     "R-88": "test_advance_seeds_autoplay_from_last_played_when_nothing_playing",
-    # R-69 names the FIRST of four tests (the naming convention this dict
-    # follows), and it is the one whose failure is unrecoverable: an exception
-    # raised inside a `finally` skips the rest of that `finally`, and the
-    # statement immediately after the debrief call is the one that releases
-    # R-10's per-conversation lock and dispatches R-30's queue. The other
-    # three — the partial-reply false alarm, the latency-series separation,
-    # and the stage's own `BaseException` catch — are named in the decision
-    # index row.
-    "R-69": "test_a_debrief_that_blows_up_still_releases_the_lock",
+    "R-69": "test_the_slot_is_released_at_reply_without_another_model_call",
     # Retired rule numbers stay reserved. This row points at `transcript_search`'s enforcement of
     # the principle; the decision index cites that test, owner-local eval export excepted.
     "R-73": "test_neither_the_words_nor_a_line_reaches_the_collector",
@@ -300,7 +292,7 @@ RULE_TESTS = {
     "R-101": "test_a_dm_to_an_address_not_in_identity_toml_is_refused",
     "R-102": "test_an_identity_failure_degrades_that_platform_and_the_rest_start_live",
     "R-113": "test_a_closed_wake_closes_its_whole_set",
-    "R-114": "test_engagement_alias_acquisition_blocks_a_wake_write_and_defers_debrief",
+    "R-114": "test_engagement_alias_acquisition_blocks_a_wake_write",
     "R-116": "test_only_engagement_can_compose_a_delivery",
     "R-120": "test_wake_open_links_a_new_topic_and_rediscover_returns_it",
     "R-115": "test_the_third_counted_failure_parks_the_set",

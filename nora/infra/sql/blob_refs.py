@@ -58,7 +58,6 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("graph_replay_ready_state", "unavailable_inputs"): "counts of unprovable inputs by source",
     ("graph_stimulus_claim", "graph_id"): "stimulus graph reference",
     ("nora_pass_output", "authority_intention"): "graph reference authorizing the output",
-    ("debrief_obligation", "proposal_ids"): "graph identifiers of attempted operations",
     ("nora_act_outcome", "result"): "copies of executor evidence; the source retains bytes",
     ("nora_pass_output", "content"): "authored text values, without media custody",
     ("managed_link_request", "snapshot"): "typed account/consent state and nonce digests, no media",

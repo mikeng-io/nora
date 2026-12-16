@@ -19,7 +19,6 @@ from nora.app.wake_poller import WakePoller
 from nora.config import CognitionConfig
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import (
-    DEBRIEF_OBLIGATION,
     GRAPH_RESTORE_REVOCATION,
     GRAPH_STIMULUS,
     INTENTION,
@@ -57,20 +56,15 @@ class _ScriptedWakePass:
         return self._outcomes.pop(0) if self._outcomes else WakeClosed()
 
 
-class _NoopDebrief:
-    async def poll(self, unit: str | None = None) -> None:
-        return None
-
-
 def _driver(
     scenario: Any, clock: Any, runner: _ScriptedWakePass, *, config: CognitionConfig,
-    review: Any = None, debrief: Any = None, unit: str = UNIT,
+    review: Any = None, unit: str = UNIT,
 ) -> Any:
     access = IdentityAccess.for_files(scenario.persons, scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy)
     claims = wire.wake_claims(scenario.engine, access, lineage)
     poller = WakePoller(
-        claims, runner, debrief or _NoopDebrief(), Metrics(), clock, config=config, review=review,
+        claims, runner, Metrics(), clock, config=config, review=review,
     )
     observe = graph_observe(scenario.engine, clock, Metrics(), room_slots=FakeRoomSlots({}))
     deps = SimpleNamespace(
@@ -88,31 +82,6 @@ def _driver(
         engine=scenario.engine,
         _require_running=lambda: None,
     )
-
-
-class _ScriptedDebrief:
-    def __init__(self, engine: Any, clock: Any, obligation_id: str, settle_on: int) -> None:
-        self._engine, self._clock = engine, clock
-        self._obligation_id, self._settle_on = obligation_id, settle_on
-        self.polled_at: list[datetime] = []
-
-    async def poll(self, unit: str | None = None) -> None:
-        now = self._clock()
-        self.polled_at.append(now)
-        if len(self.polled_at) == self._settle_on:
-            async with self._engine.begin() as conn:
-                await conn.execute(sa.update(DEBRIEF_OBLIGATION).where(
-                    DEBRIEF_OBLIGATION.c.unit == UNIT,
-                    DEBRIEF_OBLIGATION.c.pass_id == self._obligation_id,
-                ).values(state="settled", settled=now))
-
-
-async def _add_debrief(engine: Any, obligation_id: str, created: datetime) -> None:
-    async with engine.begin() as conn:
-        await conn.execute(sa.insert(DEBRIEF_OBLIGATION).values({
-            "unit": UNIT, "pass_id": obligation_id, "room": ROOM, "occasion": "reflect",
-            "state": "pending", "attempts": 0, "created": created,
-        }))
 
 
 async def _create_intention(
@@ -677,57 +646,6 @@ async def test_clock_publication_on_grid_tick_polls_immediately_including_at_win
     assert len(result2.wakes) == 1
     assert review_at2 <= result2.wakes[0].claimed_at < review_at2 + timedelta(seconds=1)
     assert result2.unclaimed_context == 0
-
-
-async def test_coincident_on_grid_clock_publication_does_not_delay_debrief_retry(scenario):
-    # tick=60s: pending debrief fails at +60s and retries at +120s where review_time also publishes.
-    # Polling on the on-grid publication runs the debrief retry at +120s rather than +180s.
-    since = AT
-    coincident = since + timedelta(seconds=120)
-    await _add_debrief(scenario.engine, "debrief-coincident", since)
-    await _create_intention(scenario, "coincident-review-intent", since, review_time=coincident)
-    clock = moving_semantic_clock(since)
-    debrief = _ScriptedDebrief(scenario.engine, clock, "debrief-coincident", settle_on=2)
-    driver = _driver(
-        scenario, clock, _ScriptedWakePass([WakeClosed()]),
-        config=_config(tick_seconds=60), debrief=debrief,
-    )
-    result = await run_window(
-        driver, clock, since=since, until=since + timedelta(seconds=300),
-        advance=lambda at, _r: clock.advance_to(at),
-    )
-    assert len(debrief.polled_at) >= 2
-    assert coincident <= debrief.polled_at[1] < coincident + timedelta(seconds=1)
-    assert len(result.wakes) == 1
-    assert coincident <= result.wakes[0].claimed_at < coincident + timedelta(seconds=1)
-
-
-async def test_debrief_retries_follow_poller_tick_grid_and_fail_closed_if_stranded(scenario):
-    since = AT
-    await _add_debrief(scenario.engine, "debrief-1", since)
-    cfg = _config(tick_seconds=60)
-    clock = moving_semantic_clock(since)
-    debrief = _ScriptedDebrief(scenario.engine, clock, "debrief-1", settle_on=2)
-    advances: list[tuple[datetime, str]] = []
-    driver = _driver(scenario, clock, _ScriptedWakePass([]), config=cfg, debrief=debrief)
-    await run_window(
-        driver, clock, since=since, until=since + timedelta(seconds=300),
-        advance=lambda at, rule: (clock.advance_to(at), advances.append((at, rule))),
-    )
-    debrief_advances = [at for at, rule in advances if rule == "debrief_retry"]
-    assert debrief_advances == [since + timedelta(seconds=60), since + timedelta(seconds=120)]
-    assert len(debrief.polled_at) >= 2
-    assert debrief.polled_at[1] - debrief.polled_at[0] >= timedelta(seconds=59)
-
-    # A debrief obligation still pending past last_tick fails closed.
-    await _add_debrief(scenario.engine, "debrief-stranded", since)
-    clock2 = moving_semantic_clock(since)
-    driver2 = _driver(scenario, clock2, _ScriptedWakePass([]), config=cfg, debrief=_NoopDebrief())
-    with pytest.raises(EvidenceError, match="pending debrief obligation"):
-        await run_window(
-            driver2, clock2, since=since, until=since + timedelta(seconds=90),
-            advance=lambda at, _r: clock2.advance_to(at),
-        )
 
 
 async def test_unclaimed_context_reuses_wake_availability_and_excludes_revoked_and_intention_due(

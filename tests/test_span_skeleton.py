@@ -119,11 +119,6 @@ def test_children_nest_under_the_turn(spans):
 
 def test_a_span_that_cannot_start_still_runs_the_body(monkeypatch):
     """Acquisition is guarded, not just recording.
-
-    The debrief stage runs inside a `finally` AFTER the tag pipeline's outer
-    `except BaseException` has already run, so anything raised there escapes
-    `run()` and takes out the whole TAG rather than just the trace. A span must
-    never be able to do that. (Constraint from the session that owns that path.)
     """
     import nora.obs.tracing as t
 
@@ -132,7 +127,7 @@ def test_a_span_that_cannot_start_still_runs_the_body(monkeypatch):
 
     monkeypatch.setattr(t.trace, "get_tracer", boom)
     ran = False
-    with t.span("engagement.debrief"):
+    with t.span("engagement.turn"):
         ran = True
     assert ran, "a broken tracer must not stop the body from running"
 

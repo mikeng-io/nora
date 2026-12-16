@@ -180,21 +180,12 @@ def _drive(protocol):
         )
     )
     assert (name, args["text"]) == ("message_send", ANSWER)
-    fold = _serve(
-        protocol,
-        _body(protocol.cfg.llm.model, '<debrief_items occasion="called"/>'),
-    )
-    assert json.loads(_content(fold)) == {"operations": []}
-
 
 def test_every_scenario_phase_gets_its_own_production_contract(protocol):
-    """The 10-call plan answers tool calls against the offered schemas,
-    text on the close calls, `items` on the unit folds and `operations` on
-    the tag debrief."""
     _drive(protocol)
-    assert protocol.phase == 10 and not protocol.errors
-    assert len(protocol.requests) == 10
-    assert protocol.occasions == {"cognition": 5, "turn": 2, "fold_unit": 2, "debrief": 1}
+    assert protocol.phase == 9 and not protocol.errors
+    assert len(protocol.requests) == 9
+    assert protocol.occasions == {"cognition": 5, "turn": 2, "fold_unit": 2}
 
 
 def test_an_interleaved_background_pass_cannot_consume_scenario_progress(protocol):
@@ -268,7 +259,7 @@ def test_wrong_schema_unknown_and_exhausted_requests_are_named_errors(protocol):
     _drive(protocol)
     # Exhausted: the plan is spent; an extra call names its phase.
     refused(_body(protocol.cfg.dreamer.model, "x"), "exhausted")
-    assert len(protocol.requests) == 15
+    assert len(protocol.requests) == 14
 
 
 def _judge_body(payload, model="generated-a"):

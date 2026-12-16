@@ -1368,8 +1368,7 @@ class ImageGenerator(Protocol):
 
 @runtime_checkable
 class StandingStore(Protocol):
-    """Read the current conversation standing before revising it so the debrief
-    preserves existing context."""
+    """Read the current conversation standing before revising it to preserve context."""
 
     async def read(
         self, *, platform: str, conversation_id: str

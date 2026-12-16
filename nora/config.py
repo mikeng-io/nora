@@ -37,7 +37,6 @@ from nora.domain.ports import (
 )
 from nora.domain.standing import (
     DEFAULT_STANDING_STORE_TIMEOUT_SECONDS,
-    GRAPH_DEBRIEF_STORE_CALLS,
 )
 
 # Share standing limits with the database so startup validation and storage cannot disagree.
@@ -1151,7 +1150,7 @@ class OtpConfig(BaseModel):
 
 
 class StandingConfig(BaseModel):
-    """Model and store budget for the graph debrief."""
+    """Standing store budget. Older model settings remain valid for existing installations."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -2087,23 +2086,6 @@ class Config(BaseModel):
             self._dream_unit_hold_known_minimum()
             + _DREAM_UNIT_HOLD_MARGIN_SECONDS
         )
-
-    @model_validator(mode="after")
-    def _the_standing_slot_hold_fits_its_budget(self) -> Config:
-        """Reject a slot budget that cannot fit a retry plus the pass's own debrief."""
-        one_debrief = (
-            self.standing.timeout_seconds
-            + GRAPH_DEBRIEF_STORE_CALLS * self.standing.store_timeout_seconds
-        )
-        hold = 2 * one_debrief
-        if hold > self.standing.max_slot_hold_seconds:
-            raise ValueError(
-                f"[standing] would hold a conversation's slot for up to {hold:g}s "
-                f"(two debriefs at {one_debrief:g}s each), over [standing] "
-                f"max_slot_hold_seconds ({self.standing.max_slot_hold_seconds:g}). "
-                "Lower a timeout or raise the budget deliberately."
-            )
-        return self
 
     @model_validator(mode="after")
     def _the_lesson_judge_is_not_the_writer(self) -> Config:

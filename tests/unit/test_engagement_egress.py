@@ -63,7 +63,7 @@ def test_act_construction_has_one_declaration_and_one_store_reader():
     ]
 
 
-@pytest.mark.parametrize("occasion", ["debrief", "wake", "wake_history", "review"])
+@pytest.mark.parametrize("occasion", ["wake", "wake_history", "review"])
 def test_non_engagement_refuses_every_executor_a_person_could_notice(occasion):
     own_computer = {name for name in EXECUTORS if name.split(".")[0] in ("computer", "browser")}
     assert own_computer
@@ -107,7 +107,7 @@ def _delivery(*, delivery_acts=None):
     return delivery, sink, metrics
 
 
-@pytest.mark.parametrize("reflection", ["debrief", "wake", "wake_history", "review"])
+@pytest.mark.parametrize("reflection", ["wake", "wake_history", "review"])
 async def test_only_engagement_can_compose_a_delivery(reflection):
     store = create_autospec(ActStore, instance=True, spec_set=True)
     store.reserve.side_effect = lambda act: act.identity.executor == "platform.reply"

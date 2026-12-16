@@ -20,6 +20,7 @@ from nora.memory.adapters.tools.wake import WAKE_HISTORY_TOOLS, WAKE_TOOLS
 from tests.architecture import graph_reader_backfill as backfill
 from tests.architecture.graph_preparation_reads import PREPARATION_SITES, prove_preparation_columns
 from tests.architecture.graph_reader_composed_guards import (
+    JOURNEY_ROWS,
     _symbols_at,
     apply_composed_guards,
     node_fingerprint,
@@ -62,7 +63,6 @@ from tests.architecture.test_graph_reader_physical_metrics import require_physic
 from tests.architecture.test_graph_reader_structural_proofs import (
     DELIVERY_PROJECTIONS,
     HELD_BUILD_IMAGE,
-    JOURNAL_READS,
     MOBILITY_COVERAGE,
     PORTAL_DELETE_SITES,
     computed_registration_writes,
@@ -449,7 +449,7 @@ def _reachable_from_e6(entry: dict) -> bool:
             if tool in WAKE_TOOLS | WAKE_HISTORY_TOOLS:
                 return True
         else:
-            assert path in {"pass", "debrief", "replay", "review", "eval-evidence"}, path
+            assert path in {"pass", "replay", "review", "eval-evidence"}, path
             return True
     return False
 
@@ -494,9 +494,6 @@ def _checked_narrowed_projection(old: Site, new: Site, columns: frozenset[str]) 
     if old == _HEALTH_TRANSITION:
         require_typed_health_projection(new, _current_module)
         return True
-    if new in JOURNAL_READS and old.fingerprint == JOURNAL_READS[new]:
-        require_bound_structural_statement(new, _current_module)
-        return True
     if old == HELD_BUILD_IMAGE:
         require_held_build_key(new, _current_module)
         return True
@@ -523,7 +520,11 @@ def _guarded_replacements(
         assert old_tables and "__dynamic_graph_table__" not in old_tables | new_tables, (old, new)
         if reason := after[new].get("replacement_reason"):
             assert isinstance(reason, str) and reason.strip() and "\n" not in reason, (new, reason)
-            assert old_tables == new_tables, (old, new, old_tables, new_tables)
+            if new == JOURNEY_ROWS and old.fingerprint == "b6212987074d78b844b0":
+                assert old_guard == new_guard == "guarded"
+                assert old_tables == new_tables | {"debrief_obligation"}
+            else:
+                assert old_tables == new_tables, (old, new, old_tables, new_tables)
             if new_guard == "excused":
                 assert old_guard in {"unguarded", "excused"} and not guarded[new], (old, new)
                 assert _checked_narrowed_projection(old, new, new_columns), (new, new_columns)

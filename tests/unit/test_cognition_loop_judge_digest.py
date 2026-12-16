@@ -214,8 +214,7 @@ def _request(invocation_id: str, tools: list[str]) -> dict[str, Any]:
 
 
 def test_downstream_work_in_the_turns_trace_keeps_its_own_terminal_response():
-    """A turn's bound window also holds the work's own downstream generation (the debrief fold
-    under the same stamped trace), so the terminal response binds to the invocation whose
+    """A shared trace may include other generations. The terminal response binds to the one whose
     requests were offered `message_send`, never to whichever root happened to settle."""
     primary = _responses()
     fold = [{**e, "invocation_id": "fold", "attempt_id": "fold:0:1"}

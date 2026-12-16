@@ -11,10 +11,12 @@ from nora.memory.app.act_scope import internal_corpus as internal_corpus
 from nora.memory.app.act_scope import pass_shown as pass_shown
 from nora.memory.app.act_scope import record_interrupted_pass_tools as record_interrupted_pass_tools
 from nora.memory.app.act_scope import record_pass_expression as record_pass_expression
+from nora.memory.app.act_scope import record_pass_failure as record_pass_failure
 from nora.memory.app.act_scope import record_pass_silence as record_pass_silence
 from nora.memory.app.act_scope import record_pass_tool as record_pass_tool
 from nora.memory.app.act_scope import remember_internal as remember_internal
 from nora.memory.app.act_scope import seed_pass_shown as seed_pass_shown
+from nora.memory.app.act_scope import settle_pass as settle_pass
 from nora.memory.app.acts import ActEnvelope as ActEnvelope
 from nora.memory.app.acts import ActInvocation as ActInvocation
 from nora.memory.app.acts import PassItem as PassItem
@@ -41,10 +43,6 @@ from nora.memory.domain.authored_output import without_reasoning as without_reas
 from nora.memory.domain.clock_projection import (
     recording_clock_projection as recording_clock_projection,
 )
-from nora.memory.domain.debrief import MAX_DEBRIEF_ATTEMPTS as MAX_DEBRIEF_ATTEMPTS
-from nora.memory.domain.debrief import MAX_SLOT_ATTEMPTS as MAX_SLOT_ATTEMPTS
-from nora.memory.domain.debrief import DebriefObligation as DebriefObligation
-from nora.memory.domain.debrief import ProposalId as ProposalId
 from nora.memory.domain.exchanges import MAX_EXCHANGE_MESSAGES as MAX_EXCHANGE_MESSAGES
 from nora.memory.domain.exchanges import MAX_EXCHANGE_TEXT_BYTES as MAX_EXCHANGE_TEXT_BYTES
 from nora.memory.domain.exchanges import clip_exchange_text as clip_exchange_text
@@ -63,9 +61,6 @@ from nora.memory.domain.pass_inputs import (
 from nora.memory.domain.pass_inputs import AssembledPass as AssembledPass
 from nora.memory.domain.pass_inputs import (
     CalledInput as CalledInput,
-)
-from nora.memory.domain.pass_inputs import (
-    DebriefInput as DebriefInput,
 )
 from nora.memory.domain.pass_inputs import PassInput as PassInput
 from nora.memory.domain.pass_inputs import (

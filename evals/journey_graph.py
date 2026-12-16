@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from evals.frontdoor import Admitted, Settled
 from evals.graph_observation import GraphObservation, intentions, observed
-from nora.app.wake_debrief import debrief_wait_bound
 from nora.domain.rollup import room_key
 from nora.domain.ticks import TICK_SECONDS, due_tick_of_at, tick_start_ms
 from nora.subject.eval_evidence import EvidenceError
@@ -22,11 +21,9 @@ from nora.subject.obtain import SemanticClock, Subject
 from nora.subject.window_run import DEFAULT_MAX_WAKES, connection_clock
 
 _PROACTIVE_TERMINAL = {"closed", "parked"}
-_DEBRIEF_TERMINAL = {"settled", "parked"}
 _INTENTION_TERMINAL = {"ended"}
 _OWNER_TABLE = {
     "proactive_settled": "graph_stimulus_claim",
-    "debrief_settled": "debrief_obligation",
     "intention_ended": "intention",
 }
 
@@ -40,12 +37,12 @@ def wait_bound(subject: Subject, wait: str) -> float:
         return DEFAULT_MAX_WAKES * wait_bound(subject, "wake_closed")
     if wait == "proactive_settled":
         # Observe publishes the occurrence, then heartbeat runs and settles it.
-        return (TICK_SECONDS + cfg.heartbeat.tick_seconds + 2 * cfg.heartbeat.timeout_seconds
-                + cfg.standing.max_slot_hold_seconds)
+        return TICK_SECONDS + cfg.heartbeat.tick_seconds + 2 * cfg.heartbeat.timeout_seconds
     if wait == "turn_settled":
         return cfg.llm.timeout_seconds
-    debrief = debrief_wait_bound(cfg.cognition, cfg.standing)
-    return debrief + TICK_SECONDS if wait == "intention_ended" else debrief
+    if wait == "intention_ended":
+        return TICK_SECONDS + wait_bound(subject, "wake_closed")
+    raise EvidenceError("unknown wait")
 
 
 @dataclass(frozen=True, slots=True)
@@ -381,20 +378,6 @@ class JourneyGraph:
                 LIMIT 2
                 """, **params)
             return _unique(rows, "proactive occurrence"), _PROACTIVE_TERMINAL
-        if wait == "debrief_settled":
-            matched: list[Mapping[str, Any]] = []
-            for key in self.room_keys:
-                params = {"unit": self.unit, "ids": list(ids), "room": key}
-                rows = await _rows(conn, """
-                SELECT pass_id AS pass, state, attempts,
-                       jsonb_build_object('attempts', attempts, 'created', created,
-                                          'settled', settled) AS owner_detail
-                FROM debrief_obligation
-                WHERE unit = :unit AND pass_id = ANY(:ids) AND room = :room
-                LIMIT 2
-                """, **params)
-                matched.extend(rows)
-            return _unique(matched, "debrief obligation"), _DEBRIEF_TERMINAL
         rows = await _rows(conn, """
             SELECT intention.state, intention.ending, intention.ended_at, edge.dst_id AS witness,
                    jsonb_build_object('ending', intention.ending,
@@ -408,18 +391,9 @@ class JourneyGraph:
         return _unique(rows, "intention ending"), _INTENTION_TERMINAL
 
     async def wait(self, driver: JourneyDriver, kind: str, name: str, seconds: float) -> Settled:
-        if kind == "debrief_settled":
-            ref = self._refs.get(name)
-            if ref is not None and ref.kind not in {"pass", "message", "stimulus"}:
-                raise EvidenceError("debrief wait requires a pass or stimulus")
-            cause = self.cause(ref.origin if ref else name)
-            if cause.admitted and (reason := cause.admitted.rejection):
-                return Settled("declined_at_admission", {"of": name, "wait": kind}, reason)
-            ids = (ref.id,) if ref and ref.kind == "pass" else cause.passes
-        else:
-            ids = (self.ref(name, "intention").id,)
-        if not ids:
-            raise EvidenceError("wait has no owning pass")
+        if kind not in _OWNER_TABLE:
+            raise EvidenceError("unknown settlement owner")
+        ids = (self.ref(name, "intention").id,)
         row = None
         observed = False
         try:

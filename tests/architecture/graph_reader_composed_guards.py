@@ -13,9 +13,7 @@ from tests.architecture.graph_preparation_reads import CUTOVER_SQL
 from tests.architecture.graph_reader_scan import (
     Site,
     _fingerprint,
-    _guarded_builders,
     _scoped_nodes,
-    _summaries,
     _symbols,
     owner_fingerprint,
 )
@@ -36,7 +34,6 @@ _REACTIONS = "nora.infra.sql.observations"
 _SEARCH = "nora.memory.adapters.graph_search"
 _EFFECTS = "nora.subject.effects"
 _INDEX = "nora.subject.sandbox_index"
-_DEBRIEF = "nora.memory.adapters.debrief_store"
 _WAKE = "nora.subject.wake_census"
 _AUDIT = "nora.infra.sql.audit"
 _SOURCE_CUT = "nora.subject.source_cut"
@@ -44,7 +41,7 @@ SOURCE_WATERMARK = Site(_SOURCE_CUT, "source_snapshot", "7b37c2a1b745035135a9")
 WAKE_CENSUS = Site(_WAKE, "wake_census_read", "14e3124c0d575b4ee154")
 _JOURNEY = "evals.journey_graph"
 _WINDOW = "evals.window_stimulus"
-JOURNEY_ROWS = Site(_JOURNEY, "_rows", "b6212987074d78b844b0")
+JOURNEY_ROWS = Site(_JOURNEY, "_rows", "1143bc197abec0ef88ed")
 _PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")
 
 # Each section pins the projection, its shared guard and the intervening
@@ -126,42 +123,6 @@ _COMPOSITIONS = (
                  visible_message_parent="2d963ded769efa9dac03"),
     ),
 )
-
-
-def debrief_media_is_guarded(load: Callable[[str], str | None]) -> bool:
-    # The guard on the lateral payload is independent of the two bounds.
-    floor = _symbols_at(_DEBRIEF, load).get("_room_transcript")
-    if floor is None or not any(
-        isinstance(node, ast.Assign) and _fingerprint(node.value) == "a735f6a5b8c1342d4962"
-        for node in _scoped_nodes(floor)
-    ):
-        return False
-    audit = "nora.infra.sql.audit"
-    source = ast.parse(load(audit) or "")
-    readers = _summaries(audit, source, set())
-    if not {f"{audit}.transcript_select", f"{audit}._latest_edit"} <= _guarded_builders(
-        audit, source, readers,
-    ):
-        return False
-    return all(node_fingerprint(module, name, load) == digest for module, name, digest in (
-        (_DEBRIEF, "SqlDebriefStore.room_messages", "2e17e4a31d68b0de1990"),
-        (_REVOCATIONS, "revoked_media_in", "f635232f4579f3f3597b"),
-        (_REVOCATIONS, "_media_revoked", "f00ed5f8e4eff35cbe28"),
-        ("nora.domain.media", "without_media_markers", "cc64f3d2ffa7cb7c9222"),
-    ))
-
-
-def debrief_bounds_stay_internal(load: Callable[[str], str | None]) -> bool:
-    floor = _symbols_at(_DEBRIEF, load).get("_room_transcript")
-    if floor is None or not debrief_media_is_guarded(load):
-        return False
-    returned = [node.value for node in _scoped_nodes(floor) if isinstance(node, ast.Return)]
-    if len(returned) != 1 or returned[0] is None:
-        return False
-    projections = [node for node in ast.walk(returned[0]) if isinstance(node, ast.Call)
-                   and isinstance(node.func, ast.Attribute) and node.func.attr == "select"]
-    expected = ast.parse("sa.select(missing, *floor.c, revoked)", mode="eval").body
-    return len(projections) == 1 and _fingerprint(projections[0]) == _fingerprint(expected)
 
 
 @cache
@@ -264,10 +225,6 @@ def apply_composed_guards(
     for site in composed_guard_sites(load):
         assert direct[site] == 1, site
         guarded[site] = 1
-    if debrief_media_is_guarded(load):
-        for site in _sites(_DEBRIEF, ("SqlDebriefStore.room_messages", "8db0df5405291a54d4e1"),
-                           ("_room_transcript", "184e4f82d27a4555e4d5")):
-            guarded[site] = direct[site]
     if pass_through_is_closed(direct, guarded, load, production_modules(("_rows",)),
                               _structural_pins()):
         guarded[JOURNEY_ROWS] = 1

@@ -64,7 +64,15 @@ def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -
         }
     if source == "social_item":
         return _social_content(image, target)
-    if source in ("claim", "intention", "nora_pass_output"):
+    if source == "nora_pass_output":
+        return {key: image[key] for key in (
+            "output_kind", "content", "silence_reason", "recheck_reason", "authority_intention",
+        ) if image.get(key) is not None}
+    if source == "nora_act":
+        return {key: image.get(key) for key in ("act_kind", "executor", "fulfils")}
+    if source == "nora_act_outcome":
+        return {key: image.get(key) for key in ("verdict", "result")}
+    if source in ("claim", "intention"):
         return image.get("content")
     if source == "edge":
         return {field: image[field] for field in ("type", "src_id", "dst_id")}

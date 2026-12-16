@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Generic, Protocol, TypeVar
 
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.memory.domain.acts import Act, ActAuthority, Outcome
 from nora.memory.domain.authored_output import authored_text, without_reasoning
 
@@ -33,6 +34,8 @@ class ActStore(Protocol):
         recheck_reason: str | None = None,
     ) -> None: ...
 
+    async def settle_pass(self, authority: ActAuthority) -> None: ...
+
     async def read_pass(self, unit: str, pass_id: str) -> dict[str, list[str] | None]: ...
 
 
@@ -43,7 +46,43 @@ class PassItem:
     at: datetime
     who: str
     content: object
-    delivery: str | None = None
+    room: str | None = None
+
+
+def leftovers(
+    unit: str, pass_id: str, proactive: bool, at: datetime, items: tuple[PassItem, ...],
+) -> GraphStimulus | None:
+    """Ignore the reply itself, including its tool receipt and delivery envelope."""
+    extra = urgent = False
+    for item in items:
+        if item.kind == "delivery":
+            continue
+        if item.kind == "outcome" and isinstance(item.content, dict):
+            extra |= item.content["outcome"] != "done"
+        elif item.kind == "silence":
+            extra |= item.content is not None
+            urgent |= isinstance(item.content, dict) and item.content["reason"] in {
+                "cap_spent", "empty_reply", "doctrine_leak", "egress_block", "held",
+            }
+        elif item.kind == "tool_call" and isinstance(item.content, list):
+            call = json.loads(item.content[0])
+            arguments = call["arguments"]
+            reply = (call["tool"] == "message_send" and call["status"] in ("ok", "success")
+                     and not arguments.get("room") and not arguments.get("heads_up"))
+            extra |= not reply
+        else:
+            extra = True
+            urgent |= item.kind == "failure" and item.content in (
+                ["timeout"], ["veto"], ["refused_commit"],
+            )
+    if not extra:
+        return None
+    first, *others = items
+    return GraphStimulus(
+        unit, "leftovers", first.id, at, "engagement", room=first.room,
+        cues=("unresolved",) if proactive and urgent else (),
+        dependents=tuple(item.id for item in others), occurrence=pass_id,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +131,12 @@ class ActEnvelope:
         except ValueError:
             return text
         return json.dumps(without_reasoning(value), ensure_ascii=False)
+
+    async def settle_pass(self, authority: ActAuthority) -> None:
+        await self._store.settle_pass(authority)
+
+    async def record_failure(self, authority: ActAuthority, reason: str) -> None:
+        await self._store.append_pass(authority, "failure", [reason])
 
     async def record_silence(
         self, authority: ActAuthority, *, reason: str | None = None,

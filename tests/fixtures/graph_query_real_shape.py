@@ -88,7 +88,7 @@ async def measure_real_shape(
         (_, _, _, now), requests = await request_cases_from_template(
             world, template.foreground, check_called_profiles=not in_window,
         )
-        cases = {name: requests[name] for name in ("called", "debrief", "wake", "review")}
+        cases = {name: requests[name] for name in ("called", "wake", "review")}
         access = IdentityAccess(file_persons=world.persons, file_policy=world.policy)
         lineage = LineagePolicy.from_policy(world.policy, access=access)
         sql = SqlRetrieval(db, access, lineage, _MODEL)
@@ -197,4 +197,3 @@ async def measure_real_shape(
                    for row in receipt.values()), receipt
         assert receipt["vector_seed"]["path"] == expected_path
         assert receipt["called"]["statements"] <= 20
-        assert receipt["debrief"]["statements"] <= 10

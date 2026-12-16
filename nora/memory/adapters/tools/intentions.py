@@ -13,6 +13,7 @@ from nora.memory.app.act_scope import (
     pass_created_intentions,
     pass_shown,
     pass_wake_writes,
+    record_commit_status,
     resolve_graph_handle,
 )
 from nora.memory.app.admission import AdmissionService, Unavailable
@@ -157,9 +158,11 @@ def _make_graph_commit(deps):
                 an identity ID or a shown person's entity handle or full ID.
                 Use exact shown handles or full graph IDs for references.
         """
-        return await submit_operations(
+        result = await submit_operations(
             operations, admission, metrics, "graph_commit", _parse_commit,
         )
+        record_commit_status(result["status"])
+        return result
 
     return graph_commit
 

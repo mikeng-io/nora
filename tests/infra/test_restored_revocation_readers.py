@@ -152,15 +152,17 @@ async def test_restored_pass_items_deny_revoked_output_act_and_outcome(engine):
                 unit=unit, id=row["graph_id"], kind="item", table_name=name,
             ))
             await _insert(conn, name, row)
-    store = SqlActStore(engine, _registration())
-    assert len(await store.read_pass_items(unit, pass_id)) == 3
+    async def items():
+        async with engine.connect() as conn:
+            return await SqlActStore.read_pass_items(conn, unit, pass_id)
+    assert len(await items()) == 3
     async with engine.begin() as conn:
         await _deny(conn, "nora_act_outcome", 0, unit)
         await _deny(conn, "nora_pass_output", APPEND["nora_pass_output"](0)["id"], unit)
-    assert len(await store.read_pass_items(unit, pass_id)) == 1
+    assert len(await items()) == 1
     async with engine.begin() as conn:
         await _deny(conn, "nora_act", APPEND["nora_act"](0)["id"], unit)
-    assert await store.read_pass_items(unit, pass_id) == ()
+    assert await items() == ()
 
 
 @pytest.mark.parametrize("table", ["message_reaction", "platform_observation", "message_delete"])

@@ -43,7 +43,7 @@ from nora.subject.write_clock import BACKFILL_DATABASE
 
 EXIT_DONE, EXIT_FAILED, EXIT_PARTIAL, EXIT_RESUMABLE = 0, 1, 3, 75
 #: Window stops a model or gateway outage produces; each is retried after a backoff.
-RETRYABLE = frozenset({"window wake claim parked", "window debrief obligation parked"})
+RETRYABLE = frozenset({"window wake claim parked"})
 #: A retry due after the window's last tick: the next window runs it; the final one cannot.
 CARRIED = frozenset({
     "window ended with stranded released wake claim", "window ended with failed scheduled review",
@@ -387,7 +387,6 @@ async def _compose_and_walk(
 
     since = await run_start(engine, unit, args.since)
     boundary, begin = await state.resume_at(engine, unit, since)
-    await state.require_no_future_debriefs(engine, unit, begin)
     grid = windows(boundary, args.until, timedelta(hours=args.window_hours))
 
     model = tomllib.loads(args.config.read_text(encoding="utf-8"))["llm"]["model"]

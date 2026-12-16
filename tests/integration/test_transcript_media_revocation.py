@@ -29,10 +29,7 @@ from nora.infra.sql.migrations_runner import (
     prepare_graph_query_schema,
 )
 from nora.infra.sql.schema import MESSAGES
-from nora.memory.adapters.act_store import SqlActStore
-from nora.memory.adapters.debrief_store import SqlDebriefStore
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
-from nora.memory.domain.debrief import DebriefObligation
 from nora.obs.metrics import Metrics
 from nora.policy import Conversation, Policy
 from nora.subject import sandbox_as_of
@@ -105,7 +102,7 @@ async def test_transcript_erases_only_revoked_custody_markers(
         source = await _append(audit, 0, "Original attachment", (_REVOKED,), room="source-room")
         first_message = await _append(audit, 1, "Some parent text", (_REVOKED, _VISIBLE))
         await _append(audit, 2, "Keep this caption", (_REVOKED,))
-        last_message = await _append(audit, 3, "Missing ordinary media", (_MISSING,))
+        await _append(audit, 3, "Missing ordinary media", (_MISSING,))
         await _append(audit, 4, "Control unit", (_REVOKED,), room="g2")
         primary = _tools(persons, audit, media, blobs, vision, "g1")
         before = await primary["transcript_read"](kind="all")
@@ -161,27 +158,6 @@ async def test_transcript_erases_only_revoked_custody_markers(
         with pytest.raises(EvidenceUnavailableError) as denied:
             await evidence_at(evidence_subject, at=cut, media=(_REVOKED.sha256,))
         assert _REVOKED.sha256 not in str(denied.value)
-
-        debrief = SqlDebriefStore(target, SqlActStore(target, registration))
-        floor = DebriefObligation(
-            "friends", "signal:g1", "synthetic-debrief", "called", None, cut,
-            first_message, last_message,
-        )
-        statements = []
-
-        def count_statement(*args):
-            statements.append(args[2])
-
-        sa.event.listen(target.sync_engine, "before_cursor_execute", count_statement)
-        try:
-            messages = await debrief.room_messages(floor)
-        finally:
-            sa.event.remove(target.sync_engine, "before_cursor_execute", count_statement)
-        assert len(statements) == 1
-        assert [message.content for message in messages] == [
-            f"Some parent text [image {_VISIBLE.handle}]", "Keep this caption",
-            f"Missing ordinary media [image {_MISSING.handle}]",
-        ]
 
         control = _tools(persons, audit, media, blobs, vision, "g2")
         intact = await control["transcript_read"](kind="all")

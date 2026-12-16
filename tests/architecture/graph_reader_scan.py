@@ -60,7 +60,6 @@ _TABLES = (
         "row_history",
         "graph_stimulus",
         "graph_stimulus_claim",
-        "debrief_obligation",
         "expired_coverage",
         "graph_replay_ready_input",
         "graph_replay_unknown_input",

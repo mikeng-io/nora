@@ -7,7 +7,7 @@ from typing import Literal, get_args
 StimulusKind = Literal[
     "new_item", "strong_cue", "failed_act", "dependency", "aggregate_crossing",
     "intention_due", "review_time", "valid_to", "deadline",
-    "watched_source_changed", "absence", "verdict", "presence_change",
+    "watched_source_changed", "absence", "verdict", "presence_change", "leftovers",
 ]
 STIMULUS_KINDS: tuple[str, ...] = get_args(StimulusKind)
 REPLAY_ITEM_STIMULI = (
@@ -35,6 +35,17 @@ class GraphStimulus:
     revision_id: str | None = None
     dependents: tuple[str, ...] = ()
     occurrence: str = ""
+
+    @property
+    def item_refs(self) -> tuple[str, ...]:
+        """The pass's other items, carried alongside its primary graph reference."""
+        return self.dependents if self.kind == "leftovers" else ()
+
+    @property
+    def urgent(self) -> bool:
+        return self.kind == "strong_cue" or (
+            self.kind == "leftovers" and "unresolved" in self.cues
+        )
 
     def __post_init__(self) -> None:
         if not self.unit or not self.graph_id or not self.source:

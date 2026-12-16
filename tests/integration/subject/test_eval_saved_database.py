@@ -11,9 +11,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from evals.case import Stimulus, Window
-from evals.journey_graph import JourneyGraph
-from evals.outcome import ERROR, PASS, UNKNOWN
-from evals.receipt import trial_axes, unmeasured
+from evals.outcome import ERROR, FAIL, PASS
 from evals.runner import Runner
 from evals.runner_cli import OfflineRun
 from nora.domain.lineage import ROW, Lineage, message
@@ -134,13 +132,6 @@ async def test_first_saved_turn_obeys_only_debounce_at_cut(
             runner = _saved_runner(clean_pg_url, saved_name, model, tmp_path,
                                    overrides={"engagement.trigger.min_interval_seconds": 60})
             stimuli = (say("ask"),)
-            if offset_ms < 0:
-                stimuli += (Stimulus("debrief", wait="debrief_settled", of="ask"),)
-
-                def unexpected_poll(*args):
-                    pytest.fail("a rejected turn can never acquire a debrief obligation")
-
-                monkeypatch.setattr(JourneyGraph, "_read_owner", unexpected_poll)
             item = case(stimuli, (check("ask", "outcome", **{"is": "delivered"}),))
             with evidence_run(tmp_path):
                 trial = await runner.run(item)
@@ -148,9 +139,7 @@ async def test_first_saved_turn_obeys_only_debounce_at_cut(
                 assert trial.verdict == PASS, (trial.error, trial.checks)
                 assert model.requests
             else:
-                assert trial.verdict == UNKNOWN and trial.error is None
-                assert trial.unmeasured == "debrief_settled blocked by admission: rejected"
-                assert trial_axes(trial) == (PASS, UNKNOWN) and unmeasured(trial.unmeasured)
+                assert trial.verdict == FAIL and trial.error is None
                 assert trial.projections and not model.requests
             async with engine.connect() as conn:
                 assert await conn.scalar(sa.select(TAG_DEBOUNCE_STATE.c.last_allowed_at)) == stamp

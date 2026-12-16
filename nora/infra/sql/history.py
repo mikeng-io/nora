@@ -37,7 +37,7 @@ CAPTURE_SETTING = "nora.row_history"
 #: trigger's arguments). Includes `sticker_index` (an in-place cache) and
 #: `message_edit` (deleted by cascade when a message is pruned).
 HISTORY_TABLES: dict[str, tuple[str, ...]] = {
-    "debrief_obligation": ("unit", "pass_id"),
+    "pending_pass_stimulus": ("unit", "pass_id"),
     "graph_stimulus_claim": ("unit", "kind", "graph_id", "occurrence", "claimant"),
     "resource_channel_observation": ("guild_id", "channel_id"),
     "managed_person": ("person_id",),

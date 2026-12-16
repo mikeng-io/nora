@@ -30,7 +30,7 @@ log = logging.getLogger("nora.infra.sql.bridge_store")
 
 WORK_KINDS = frozenset({
     "ingest", "stimulus", "turn",
-    "receipt", "trace_debrief",
+    "receipt",
 })
 
 #: Share the speaking lock key with expiry probes because a mismatch could reclaim a live turn.

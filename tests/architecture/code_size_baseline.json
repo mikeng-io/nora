@@ -678,9 +678,6 @@
  "tests/integration/snapshot_rows.py": {
   "comment_blocks": 2
  },
- "tests/integration/subject/test_eval_index_restore.py": {
-  "file_lines": 803
- },
  "tests/integration/test_bridge_deferred.py": {
   "internal_docstrings": 1
  },
@@ -704,9 +701,6 @@
  },
  "tests/integration/test_composition_bridge.py": {
   "internal_docstrings": 1
- },
- "tests/integration/test_composition_runtime.py": {
-  "comment_blocks": 1
  },
  "tests/integration/test_discord_bridge_control.py": {
   "comment_blocks": 3,

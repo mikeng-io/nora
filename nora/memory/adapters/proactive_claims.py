@@ -7,7 +7,6 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.infra.sql.cognitive_graph_schema import (
-    DEBRIEF_OBLIGATION,
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
     INTENTION,
@@ -16,8 +15,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.memory.adapters.debrief_store import insert_pending
-from nora.memory.domain.debrief import DebriefObligation
+from nora.memory.adapters.act_store import publish_pass
 from nora.memory.domain.proactive import RECHECK_UNAVAILABLE, DueIntention, ProactiveClaim
 
 S = GRAPH_STIMULUS.c
@@ -103,15 +101,6 @@ class SqlProactiveClaims:
             ).returning(C.pass_id)
             return claim if await conn.scalar(stmt) is not None else None
 
-    async def stage_debrief(self, claim: ProactiveClaim, row: DebriefObligation) -> bool:
-        async with self._engine.begin() as conn:
-            active = await conn.scalar(sa.select(C.pass_id).where(
-                *_claim_key(claim),
-            ).with_for_update())
-            if active is None:
-                return False
-            return await insert_pending(conn, row, attempts=0)
-
     async def settle(self, claim: ProactiveClaim, now: datetime) -> str | None:
         async with self._engine.begin() as conn:
             results = await _settle_claims(conn, now, *_claim_key(claim), count_recheck=True)
@@ -142,10 +131,6 @@ async def _settle_claims(
         settled=now,
     ).returning(C.unit, C.pass_id, C.state))
     results = [(unit, pass_id, state) for unit, pass_id, state in updated]
-    unfinished = [(unit, pass_id) for unit, pass_id, state in results if state != "closed"]
-    if unfinished:
-        pending = DEBRIEF_OBLIGATION.c
-        await conn.execute(sa.delete(DEBRIEF_OBLIGATION).where(
-            sa.tuple_(pending.unit, pending.pass_id).in_(unfinished), pending.attempts == 0,
-        ))
+    for unit, pass_id, _ in results:
+        await publish_pass(conn, unit, pass_id, True, now)
     return results

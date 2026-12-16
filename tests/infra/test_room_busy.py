@@ -24,8 +24,7 @@ from nora.memory.wire import admission
 from nora.obs.metrics import Metrics
 from nora.tag import Debounce
 from tests.infra.test_cognitive_graph_admission import _rows
-from tests.infra.test_debrief_obligation import journal, pending
-from tests.infra.test_graph_debrief import CONTEXT, MESSAGE, opening, wiring
+from tests.infra.test_pass_leftovers import CONTEXT, MESSAGE, opening
 from tests.infra.test_proactive_claims import claim_rows
 from tests.infra.test_retrieval_scope import AT, PERSON, ROOM
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -69,13 +68,14 @@ async def revise(admitter, context=WAKE):
     return outcome
 
 
-async def test_a_held_room_refuses_wake_revisions_but_admits_debrief(scenario):
+async def test_a_held_room_refuses_wake_revisions_until_release(scenario):
     await intention(scenario, SUBJECT, origin_room=ORIGIN)
     room_slots = slots(scenario)
     room_slots.acquire(KEY)
     admitter = service(scenario, room_slots)
     assert await revise(admitter) == Refusal("room_busy", "origin_room")
-    assert isinstance(await revise(admitter, replace(WAKE, occasion="debrief")), Stored)
+    room_slots.release_and_dispatch(KEY)
+    assert isinstance(await revise(admitter), Stored)
 
 
 async def test_a_unit_scope_intention_is_never_busy(scenario):
@@ -183,14 +183,11 @@ async def test_verify_defers_a_drop_when_the_room_becomes_busy_at_the_row_lock(s
     assert (row["state"], row["ending"], row["ended_at"]) == ("ended", "dropped", deadline)
 
 
-async def test_engagement_alias_acquisition_blocks_a_wake_write_and_defers_debrief(scenario):
+async def test_engagement_alias_acquisition_blocks_a_wake_write(scenario):
     with_alias(scenario)
     await intention(scenario, SUBJECT, origin_room=ORIGIN)
-    await pending(scenario)
     room_slots = slots(scenario)
     admitter = service(scenario, room_slots)
-    w, _ = wiring(scenario, [], service=admitter)
-    poller, _ = worker(scenario, {}, room_slots=room_slots, debrief_wiring=w)
 
     result = engagement.run(
         message=replace(MESSAGE, conversation_id=ALIAS),
@@ -199,14 +196,9 @@ async def test_engagement_alias_acquisition_blocks_a_wake_write_and_defers_debri
     )
     assert result is engagement.Admission.RUN_NOW
     assert await revise(admitter) == Refusal("room_busy", "origin_room")
-    await tick(poller)
-    assert (await journal(scenario))["state"] == "pending"
-    assert not w.client.prompts
 
     room_slots.release_and_dispatch(KEY)
     assert isinstance(await revise(admitter), Stored)
-    await tick(poller)
-    assert (await journal(scenario))["state"] == "settled"
 
 
 @pytest.mark.parametrize("operation", ["drop", "close", "edge"])

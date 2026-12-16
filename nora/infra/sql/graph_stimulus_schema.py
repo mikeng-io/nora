@@ -32,6 +32,8 @@ def graph_stimulus_table(metadata: sa.MetaData) -> sa.Table:
             ("revision_id", "unit"), ("registry.id", "registry.unit"),
             name="fk_graph_stimulus_revision",
         ),
+        sa.Index("uq_leftovers_pass", "unit", "occurrence", unique=True,
+                 postgresql_where=sa.text("kind = 'leftovers'")),
         sa.Index("idx_graph_stimulus_eligible", "unit", "eligible_at"),
     )
 
@@ -54,4 +56,15 @@ def graph_stimulus_claim_table(metadata: sa.MetaData) -> sa.Table:
                            name="ck_graph_stimulus_claim_state"),
         sa.CheckConstraint("(state = 'claimed') = (settled IS NULL)",
                            name="ck_graph_stimulus_claim_settled"),
+    )
+
+
+def pending_pass_stimulus_table(metadata: sa.MetaData) -> sa.Table:
+    """Unsettled calls and failed queue writes retain a key to their original items."""
+    return sa.Table(
+        "pending_pass_stimulus", metadata,
+        sa.Column("unit", sa.Text, primary_key=True),
+        sa.Column("pass_id", sa.Text, primary_key=True),
+        sa.Column("proactive", sa.Boolean, nullable=False),
+        sa.Column("eligible_at", sa.DateTime(timezone=True), nullable=False),
     )

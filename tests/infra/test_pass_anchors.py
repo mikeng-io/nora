@@ -12,7 +12,6 @@ from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import (
     AnchorItem,
     CalledInput,
-    DebriefInput,
     PassScope,
     ProactiveInput,
     ReviewInput,
@@ -98,17 +97,6 @@ async def test_wake_anchors_claimed_stimuli_items_rooms_people_and_intentions(sc
         "stimulus-item", "dependent", "touched", "room-here", "room-other",
         "person-other", "person-here",
     ))
-
-
-async def test_debrief_anchors_own_items_room_and_open_local_or_unit_intentions(scenario) -> None:
-    await pointers(scenario)
-    await intention(scenario, "local")
-    await intention(scenario, "unit-wide", origin_room=None)
-    await intention(scenario, "other-room", origin_room=OTHER_ROOM)
-    await intention(scenario, "closed", state="ended", ending="achieved", ended_at=AT)
-    data = DebriefInput(("act", "emitted"))
-    result = await reader(scenario).build(declaration("debrief"), data, SCOPE, NOW)
-    assert result.anchors == RetrievalAnchors(("act", "emitted", "local", "unit-wide", "room-here"))
 
 
 @pytest.mark.parametrize("lessons", [(), ("named-lesson",)])
