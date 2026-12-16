@@ -404,7 +404,8 @@ async def test_search_forget_eviction_is_active_after_cutover(pg_url):
         await engine.dispose()
 
 
-async def test_online_preparation_builds_indexes_with_serial_maintenance(empty_pg_url):
+@pytest.mark.parametrize("prepare", [False, True], ids=["startup", "preparation"])
+async def test_graph_cutover_builds_indexes_with_serial_maintenance(empty_pg_url, prepare):
     pg_url = empty_pg_url
     await asyncio.to_thread(command.upgrade, alembic_config(pg_url), _BASE)
     engine = create_sql_engine(pg_url)
@@ -428,7 +429,13 @@ async def test_online_preparation_builds_indexes_with_serial_maintenance(empty_p
                 CREATE EVENT TRIGGER fixture_online_index_maintenance ON ddl_command_end
                 EXECUTE FUNCTION fixture_record_index_maintenance()
             """)
-        await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
+        settings = {"max_parallel_maintenance_workers": "2"}
+        if prepare:
+            await asyncio.to_thread(
+                prepare_graph_query_schema, pg_url, reader_indexes=True, session_settings=settings,
+            )
+        else:
+            await asyncio.to_thread(run_migrations, pg_url, session_settings=settings)
         async with engine.begin() as conn:
             actual = dict((await conn.execute(sa.text(
                 "SELECT name, workers FROM fixture_index_maintenance"

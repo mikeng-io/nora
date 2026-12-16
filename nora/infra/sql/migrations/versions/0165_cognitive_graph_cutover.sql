@@ -2,6 +2,7 @@
 -- No intermediate schema is visible. Build indexes transactionally so a failure
 -- rolls the entire cutover back, including history capture and name changes.
 SET LOCAL lock_timeout = '750ms';
+SET LOCAL max_parallel_maintenance_workers = 0;
 
 -- The Cognitive Graph's tables; the generic memory-graph stores go legacy_*.
 ALTER TABLE "entity" RENAME TO "legacy_entity";
