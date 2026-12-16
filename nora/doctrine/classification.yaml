@@ -73,10 +73,6 @@ files:
       sha: 7b5575e6f1c6
     Other people stay private:
       parts:
-      - starts: What one identity tells you
-        bucket: law
-        reason: Disclosure, identity, record export and location limits.
-        sha: 4169482ab99e
       - starts: Only location tools may authorise
         bucket: law
         reason: Disclosure, identity, record export and location limits.

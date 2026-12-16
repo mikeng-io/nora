@@ -56,7 +56,7 @@ async def place(
     scenario, build_id: int, key: str, *, subject: str = PERSON, kind: str = "home",
     label: str | None = "Generated place label", at: tuple[float, float] = (1.0, 2.0),
     radius: float = 50.0, confidence: float = 0.9, first: datetime = AT, last: datetime = AT,
-    located: bool = False, excluded: tuple[str, ...] = (),
+    located: bool = False,
 ) -> int:
     """A derived place of `subject`; `located` carries its subject's presence lineage."""
     async with scenario.engine.begin() as conn:
@@ -68,7 +68,7 @@ async def place(
             radius_m=radius, source_kind=kind, label=label, place_confidence=confidence,
             first_seen_ts=_ms(first), last_seen_ts=_ms(last), build_id=build_id,
             build_lineage={}, lineage=presence(subject) if located else {}, graph_id=key,
-            unit=UNIT, identities=[subject], excluded_identities=list(excluded),
+            unit=UNIT, identities=[subject],
             exposure="location", occurred_at=first, asserted_at=last, valid_from=first,
             valid_to=last,
         ).returning(PRESENCE_DERIVED_PLACES.c.id))
@@ -161,7 +161,7 @@ async def test_a_stay_says_whose_home_or_workplace_it_stands_at(scenario) -> Non
     plain = await place(scenario, built, "generated-plain-place", kind="unlabeled",
                         at=(1.2, 2.2))
     await place(scenario, built, "generated-other-work", subject=OTHER, kind="work",
-                at=(1.1, 2.1), excluded=("fixture-excluded-member",))
+                at=(1.1, 2.1))
     # 100 m north of the other member's workplace: inside its 50 m radius and 150 m more.
     await stay(scenario, built, "generated-stay-home", place_id=own)
     await stay(scenario, built, "generated-stay-work", at=(1.1009, 2.1))
@@ -177,7 +177,6 @@ async def test_a_stay_says_whose_home_or_workplace_it_stands_at(scenario) -> Non
     assert "home_of" not in rows["generated-stay-home"].content
     assert rows["generated-stay-work"].content["work_of"] == ["Fixture other reader"]
     assert "place_kind" not in rows["generated-stay-work"].content
-    assert "fixture-excluded-member" in rows["generated-stay-work"].excluded_identities
     plain_row = rows["generated-stay-plain"].content
     assert not {"place_kind", "home_of", "work_of"} & plain_row.keys(), plain_row
     shown = lines(result.rows)
@@ -330,8 +329,7 @@ async def test_a_place_at_a_past_clock_reads_only_its_version_held_then(scenario
 async def test_a_stay_at_a_past_clock_names_its_place_only_where_the_place_may_show(scenario):
     built = await build(scenario)
     shown = await place(scenario, built, "generated-shown-home")
-    hidden = await place(scenario, built, "generated-hidden-home", at=(1.3, 2.3),
-                         excluded=("fixture-excluded-member",))
+    hidden = await place(scenario, built, "generated-hidden-home", at=(1.3, 2.3), located=True)
     at_shown = await stay(scenario, built, "generated-stay-shown", place_id=shown)
     at_hidden = await stay(scenario, built, "generated-stay-hidden", place_id=hidden,
                            at=(1.3, 2.3))

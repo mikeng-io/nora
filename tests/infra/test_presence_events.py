@@ -38,7 +38,7 @@ _T0 = 1_767_312_000_000
 _MIN = 60_000
 _HERE = (22.40, 114.10)
 _THERE = (22.30, 114.20)
-_SCOPE = ("unit", "identities", "excluded_identities", "exposure", "lineage")
+_SCOPE = ("unit", "identities", "exposure", "lineage")
 _WAKE = WakePolicy(
     quiet_seconds=1, cue_quiet_seconds=1, batch_max=16, max_age_seconds=120,
     cooldown_seconds=0, max_concurrent_sessions=3, backoff_max_seconds=0,

@@ -35,6 +35,16 @@ DELIVERY_PROJECTIONS = {
         "executor", "destination", "authority_identity", "authority_intention", "trigger_id",
         "origin_room", "guarantee", "unit", "act_kind", "ordinal", "idempotency_key", "fulfils",
     },
+    # The about-link reads only pointer keys and the planes it inherits.
+    Site("nora.memory.adapters.admission_store", "_computed_about", "98356b8fe82e6d0b1735"): {
+        "id", "unit", "state", "exposure", "lineage", "pointer_kind", "pointer_ref",
+    },
+    # The head read keeps its join on the fixed observation keys and drops one plane.
+    Site("nora.memory.adapters.stored_aggregate_inputs", "AggregateInputs.heads",
+         "d7980f7c9d92dff36443"): {
+        "<dynamic column>", "<raw projection>", "exposure", "high", "id", "identities",
+        "lineage", "slot", "state", "unit",
+    },
 }
 
 HELD_BUILD_IMAGE = Site("nora.subject.evidence", "_current_build", "7ada7aea428178ac338f")
@@ -227,11 +237,11 @@ _REGISTRATION_WRITES = {
     Site("nora.infra.sql.cognitive_graph_store", "_insert_computed_query_in",
          "fe7c4ac1940b19ef351b"): "write-base",
     Site("nora.memory.adapters.stored_aggregate_inputs", "AggregateInputs._load",
-         "0eb8970dcf33c88b990a"): None,
+         "e20f888886d28e25b07a"): None,
     Site("nora.memory.adapters.stored_aggregate_inputs", "AggregateInputs.heads",
-         "d7980f7c9d92dff36443"): "write-base",
+         "c2cc70477426d8ec1de0"): "write-base",
     Site("nora.memory.adapters.stored_aggregate_inputs", "AggregateInputs.rollups",
-         "cfb1e14345cd7d7fed57"): None,
+         "1744af153d80f04c58a8"): None,
     Site("nora.memory.adapters.stored_aggregate_inputs", "AggregateInputs.spans",
          "8415e896b7be1758442d"): None,
     Site("nora.memory.adapters.stored_item_planes", "item_page",

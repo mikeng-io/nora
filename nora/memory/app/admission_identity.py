@@ -4,7 +4,7 @@ from collections.abc import Collection, Iterable
 from dataclasses import replace
 
 from nora.access import IdentityAccess
-from nora.agent.lineage import LineagePolicy, excluded, section_permits
+from nora.agent.lineage import LineagePolicy, section_permits
 from nora.agent.whereis import circles_from_persons
 from nora.domain.lineage import LiveRoom, room_key, social_subjects, split_room
 from nora.domain.live import LiveSequence
@@ -91,8 +91,7 @@ class AdmissionIdentity:
                 target = replace(target, room=replace(target.room, persons=people))
             # Admission checks the configured audience. Delivery checks the live room again.
             target = target.with_live(LiveRoom(people) if people is not None else None)
-            exclusions = (self._access.subject_id_for(person) for person in row.excluded_identities)
-            if excluded(exclusions, target) or not all(
+            if not all(
                 entries and section_permits(entries, target, origin=row.origin_room)
                 for _, entries in row.lineage.sections
             ):

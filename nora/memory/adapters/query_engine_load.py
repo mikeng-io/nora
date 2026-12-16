@@ -25,7 +25,6 @@ from nora.memory.adapters.retrieval_load import (
     _instant,
     _staleness_cause,
 )
-from nora.memory.adapters.retrieval_scope import exclusions
 from nora.memory.domain.clock_projection import clock_projection
 from nora.memory.domain.graph import ClaimPart, PointerKind
 from nora.memory.domain.query_engine import GraphEdge, GraphRow
@@ -104,25 +103,15 @@ async def _load_rows(
             # Shown open because no version held at the clock records its end.
             withheld.note("open_unproven", (graph_id,))
         unavailable = "tombstoned_since" if row.deleted_source else None
-        relations, evidence, edge_exclusions = _row_relations(row, base, all_edges, citation_state)
+        relations, evidence = _row_relations(row, base, all_edges, citation_state)
         support_row = support.get(("claim_support", graph_id))
         tally_row = support.get(("lesson_tally", graph_id))
         claim_support, lesson_tally = _claim_support(support_row), _lesson_tally(tally_row)
-        grade, grade_exclusions = current_grades.get(
-            graph_id, (cast(str | None, image.get("grade")), ()),
-        )
+        grade = current_grades.get(graph_id, cast(str | None, image.get("grade")))
         refs = tuple(ref for label, key in references.get(graph_id, ())
                      if (ref := _reference(label, key, reference_rows)) is not None)
         if any(ref.label == "confirmed by" and ref.graph_id for ref in refs):
             grade = "confirmed"
-        excluded = tuple(dict.fromkeys((
-            *exclusions(image), *edge_exclusions, *grade_exclusions,
-            *(identity for ref in refs if ref.graph_id
-              for identity in exclusions(reference_rows[ref.graph_id].image or {})),
-            *(exclusions(support_row.image or {}) if claim_support and support_row else ()),
-            *(exclusions(tally_row.image or {}) if lesson_tally and tally_row else ()),
-            *marks.get(graph_id, PlaceMark({})).excluded,
-        )))
         keys = {"claim": _VALIDITY_FIELDS, "intention": _CONDITION_FIELDS}.get(row.kind, ())
         close_when = {} if unavailable else {key: image.get(key) for key in keys}
         if graph_id in scheduled:
@@ -169,7 +158,6 @@ async def _load_rows(
                 ),
                 grade=grade,
                 prediction=cast(str | None, image.get("prediction")),
-                excluded_identities=excluded,
                 references=refs,
                 edge_cause=linked.stop.cause if linked.stop else None,
             )
@@ -250,26 +238,23 @@ def _reference(
 
 async def _current_grades(
     read: SqlGraphRead, links: tuple[GraphEdge, ...],
-) -> dict[str, tuple[str | None, tuple[str, ...]]]:
+) -> dict[str, str]:
     edges = tuple(edge for edge in links if edge.type == "grades")
     grades = await _linked_rows(read, tuple(dict.fromkeys(edge.source for edge in edges)))
     grade_by_id = {row.graph_id: row.image for row in grades if row.state == "live"}
     current = {}
     for edge in edges:
         if (image := grade_by_id.get(edge.source)) and image.get("grade") is not None:
-            current[edge.target] = (
-                str(image["grade"]), (*exclusions(image), *edge.excluded_identities),
-            )
+            current[edge.target] = str(image["grade"])
     return current
 
 
 def _row_relations(
     row: GraphRow, selected: Mapping[str, GraphRow], links: tuple[GraphEdge, ...],
     tombstones: Mapping[str, bool],
-) -> tuple[tuple[RetrievedEdge, ...], tuple[EvidenceHandle, ...], tuple[str, ...]]:
+) -> tuple[tuple[RetrievedEdge, ...], tuple[EvidenceHandle, ...]]:
     relations = []
     handles = []
-    exclusions = []
     for edge in links:
         if edge.source == row.graph_id:
             target_selected = edge.target in selected
@@ -278,18 +263,13 @@ def _row_relations(
             )
             if target_selected or outgoing:
                 relations.append(RetrievedEdge(edge.type, edge.source, edge.target))
-                exclusions.extend(edge.excluded_identities)
-            elif row.kind == "intention" and row.state == "ended" and edge.type == "rests_on":
-                exclusions.extend(edge.excluded_identities)
             if edge.type == "cites" and edge.target in tombstones:
                 handles.append(EvidenceHandle(edge.target, tombstones[edge.target]))
-                exclusions.extend(edge.excluded_identities)
         elif edge.target == row.graph_id and edge.source in selected:
             relations.append(RetrievedEdge(edge.type, edge.source, edge.target))
-            exclusions.extend(edge.excluded_identities)
     relations.sort(key=lambda relation: (relation.source, relation.target, relation.type))
     handles.sort(key=lambda handle: handle.graph_id)
-    return tuple(relations), tuple(handles), tuple(exclusions)
+    return tuple(relations), tuple(handles)
 
 
 def _claim_support(row: GraphRow | None) -> RetrievedSupport | None:

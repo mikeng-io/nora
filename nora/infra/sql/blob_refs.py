@@ -182,7 +182,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("tag_trace", "messages"): _TRACE,
     ("tag_trace", "transcript"): _TRACE,
     ("tag_trace", "bound_rooms"): "room origins, never blob custody",
-    ("tag_trace", "requirements"): "lineage, exclusions and location subjects, never blob custody",
+    ("tag_trace", "requirements"): "lineage and location subjects, never blob custody",
     ("tag_trace", "sent_message_ids"): "Record row ids, never blob custody",
     ("cognition_session", "situation"): _TRACE,
     ("cognition_session", "agenda"): _TRACE,

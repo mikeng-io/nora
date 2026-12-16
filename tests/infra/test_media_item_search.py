@@ -124,8 +124,7 @@ async def test_each_visual_sighting_inherits_the_carrying_messages_scope(engine)
         assert row["message_id"] == message["id"]
         assert row["sha256"] == sha256
         for plane in (
-            "unit", "origin_room", "identities", "excluded_identities",
-            "exposure", "occurred_at", "asserted_at",
+            "unit", "origin_room", "identities", "exposure", "occurred_at", "asserted_at",
         ):
             assert row[plane] == message[plane]
         # The message keeps its own lineage; the item names the room it was seen in.

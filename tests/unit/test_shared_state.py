@@ -306,20 +306,8 @@ async def test_closed_history_does_not_poison_the_fact_read():
     assert view.status == "ok"
     assert view.unresolved and "note:gone" in view.unresolved[0]
     assert ("turns", "ok") in view.sources
-async def test_an_expired_finding_and_an_excluded_position_stay_out():
-    """R2-1: the 48h TTL and the section gate run on the shared read too —
-    a 72h finding and an excluded position/finding are not presented."""
-    from nora.agent.lineage import visible_sections
-    from nora.domain.lineage import (
-        BODY,
-        HOLD_OPEN,
-        I_OWE,
-        WORKING_SET,
-        LiveRoom,
-        RenderRoom,
-        RoomFacts,
-        own_room_lineage,
-    )
+async def test_an_expired_finding_stays_out():
+    """R2-1: the 48h TTL runs on the shared read too: a 72h finding is not presented."""
     from nora.domain.standing import Standing, WorkingSetItem
     from nora.testing import InMemoryStandingStore
 
@@ -328,14 +316,6 @@ async def test_an_expired_finding_and_an_excluded_position_stay_out():
                            found_at=T0_MS - 72 * 3_600_000, bears_on="topic")
     live = WorkingSetItem(what="current option", source="live-source",
                           found_at=T0_MS - 1000)
-    excluded_pos = Standing(
-        platform="signal", conversation_id="room-a",
-        body="EXCLUDED POSITION", fold_count=1, updated_at=T0_MS,
-        lineage=own_room_lineage("signal:room-a", (BODY, WORKING_SET)),
-        exclude_persons=("listener-x",),
-        working_set=(WorkingSetItem(what="EXCLUDED FINDING",
-                                    source="s", found_at=T0_MS),),
-    )
     await store.write(standing=Standing(
         platform="signal", conversation_id="room-a",
         body="the position", fold_count=1, updated_at=T0_MS,
@@ -346,26 +326,6 @@ async def test_an_expired_finding_and_an_excluded_position_stay_out():
     assert "current option" in whats and "expired option" not in whats
     src = next(e for e in view.entries if e.subject == "current option")
     assert "live-source" in src.detail and src.at_ms == live.found_at
-
-    # Excluded position + finding: the real section gate over a real
-    # RenderRoom with the listener present.
-    store2 = InMemoryStandingStore()
-    await store2.write(standing=excluded_pos)
-    target = RenderRoom(
-        room=RoomFacts("signal", frozenset({"room-a"}), "u1",
-                       frozenset({"listener-x"}), primary_id="room-a"),
-        live=LiveRoom(frozenset({"listener-x"})), mode="on",
-        content_checks=True)
-    def permits(pos):
-        return visible_sections(
-            pos.lineage, (BODY, HOLD_OPEN, I_OWE, WORKING_SET), target,
-            origin="signal:room-a", exclude_persons=pos.exclude_persons)
-    view2 = await read_shared(
-        unit="u1", rooms=ROOMS, room=ROOMS[0], ai_peer="nora", now_ms=T0_MS,
-        standing=store2, standing_permits=permits)
-    bodies = [e.subject for e in view2.entries]
-    assert "EXCLUDED POSITION" not in bodies
-    assert "EXCLUDED FINDING" not in bodies
 
 
 async def test_the_reader_keeps_an_unresolved_only_view():

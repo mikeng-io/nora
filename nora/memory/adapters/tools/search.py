@@ -170,10 +170,7 @@ class GraphReadTools:
             if scan_identifiers(payload["rows"], content_checks=content_checks) is not None:
                 return {"status": "unavailable", "note": "The graph read contains protected data."}
             row_handles(selected)
-            seed_pass_shown(
-                (key for row in selected for key in row.shown_ids()),
-                (identity for row in selected for identity in row.excluded_identities),
-            )
+            seed_pass_shown(key for row in selected for key in row.shown_ids())
         except (RetrievalUnavailableError, sa.exc.SQLAlchemyError, OSError) as exc:
             cause = (str(exc) if isinstance(exc, RetrievalUnavailableError)
                      else statement_failure("graph_tool", exc, started))

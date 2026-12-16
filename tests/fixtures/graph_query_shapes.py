@@ -1,5 +1,6 @@
 """Synthetic cutover cohort. No fixture rows are captured from a deployment."""
 
+import json
 from datetime import UTC, date, datetime, timedelta
 from itertools import batched
 from math import sqrt
@@ -72,20 +73,27 @@ async def seed_review_probe(conn: AsyncConnection, unit: str, first: int, last: 
     await conn.execute(sa.text("ANALYZE graph_search"))
 
 
+#: Indexed, but bound to a room no audience may search: the probe's nearer
+#: neighbours stay in the index and the search scope leaves them out.
+UNPLACED_LINEAGE = Lineage.of({ROW: (message("signal:fixture-unplaced-room"),)})
+#: How many neighbours nearer than the visible one the probe binds there by default.
+PROBE_NEARER = 19
+
+
 async def seed_ann_probe(
-    conn: AsyncConnection, unit: str, excluded_people: str | tuple[str, ...], *, nearer: int = 19,
+    conn: AsyncConnection, unit: str, *, nearer: int = PROBE_NEARER,
     total: int = 700, after: int = 0, diverse: bool = False, embeddings: bool = True,
 ) -> None:
     await seed_review_probe(conn, unit, after + 1, total)
     if after == 0:
-        people = (excluded_people,) if isinstance(excluded_people, str) else excluded_people
         await conn.execute(sa.text("""
-            UPDATE claim SET excluded_identities = CAST(:people AS text[])
+            UPDATE claim SET lineage = CAST(:lineage AS jsonb)
             WHERE unit = :unit AND id IN (
                 SELECT 'fixture-guess:' || n
                 FROM generate_series(2, CAST(:last_nearer AS integer)) n
             )
-        """), {"unit": unit, "people": list(people), "last_nearer": nearer + 1})
+        """), {"unit": unit, "lineage": json.dumps(UNPLACED_LINEAGE.to_json()),
+               "last_nearer": nearer + 1})
     if not embeddings:
         return
     await conn.execute(sa.text("""

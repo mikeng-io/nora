@@ -65,7 +65,7 @@ def refuse_count(engine: AsyncEngine, marker: str) -> Iterator[None]:
 async def test_situation_counts_three_visible_later_room_messages(scenario) -> None:
     await scenario.claim("situation", part="situation", origin_room=f"signal:{ROOM}")
     await scenario.item("same-instant")
-    await scenario.item("excluded", at=AT + timedelta(minutes=1), excluded_identities=[PERSON])
+    await scenario.item("withheld", at=AT + timedelta(minutes=1), exposure="operator")
     await scenario.item("after-pass", at=AT + timedelta(minutes=4))
     for index in range(1, 4):
         await scenario.item(f"later-{index}", at=AT + timedelta(minutes=index))

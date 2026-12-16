@@ -300,28 +300,17 @@ def test_unit_is_the_pass_unit() -> None:
     assert _one(replace(NEW_CLAIM, scope=Scope("affiliate"))) == Refusal("wrong_unit", "unit")
 
 
-def test_scope_narrows_every_exclusion_and_exposure_and_retains_lineage() -> None:
+def test_scope_narrows_exposure_and_retains_lineage() -> None:
     lineage = Lineage.of({ROW: (message("group"),)})
-    input_row = replace(
-        ITEM, exposure="internal", excluded_identities=("person-b",), lineage=lineage,
-    )
-    narrowed = replace(SCOPE, exposure="operator", excluded_identities=("restricted",))
+    input_row = replace(ITEM, exposure="internal", lineage=lineage)
+    narrowed = replace(SCOPE, exposure="operator")
     decision = _one(replace(NEW_CLAIM, scope=narrowed), extra=(input_row,))
     assert isinstance(decision, Admitted)
-    assert (decision.row.exposure, decision.row.excluded_identities, decision.row.lineage) == (
-        "operator",
-        ("person-b",),
-        lineage,
-    )
+    assert (decision.row.exposure, decision.row.lineage) == ("operator", lineage)
     wide_exposure = replace(narrowed, exposure="external")
     assert _one(replace(NEW_CLAIM, scope=wide_exposure), extra=(input_row,)) == Refusal(
         "scope_widening",
         "exposure",
-    )
-    wide_exclusions = replace(narrowed, excluded_identities=())
-    assert _one(replace(NEW_CLAIM, scope=wide_exclusions), extra=(input_row,)) == Refusal(
-        "scope_widening",
-        "excluded_identities",
     )
 
 
@@ -540,10 +529,6 @@ def test_named_origin_must_resolve_and_unknown_person_stays_unresolved() -> None
     assert _one(replace(NEW_CLAIM, scope=replace(scope, origin_room="typo"))) == Refusal(
         "unresolved_room",
         "origin_room",
-    )
-    assert _one(replace(NEW_CLAIM, scope=replace(scope, excluded_identities=("typo",)))) == Refusal(
-        "unresolved_identity",
-        "excluded_identities",
     )
 
 

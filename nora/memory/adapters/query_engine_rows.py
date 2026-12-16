@@ -63,7 +63,6 @@ _PLANES = (
     "origin_room",
     "lineage",
     "identities",
-    "excluded_identities",
 )
 _EXTRA_SCOPE = {
     "messages": ("conversation_type", "hidden_at", "id"),
@@ -234,7 +233,6 @@ def _stay_place(
     return sa.select(value).where(
         place.id == (c.place_id if place_id is None else place_id), place.unit == unit,
         ~sa.func.nora_graph_revoked(unit, place.graph_id),
-        place.excluded_identities.contained_by(c.excluded_identities),
         place.lineage == c.lineage, *shown,
     ).correlate_except(PRESENCE_DERIVED_PLACES).scalar_subquery()
 
@@ -479,7 +477,6 @@ def _live_rows(
         safe = sa.and_(
             latest.c.ts.is_not(None),
             latest.c.exposure == c.exposure,
-            latest.c.excluded_identities.contained_by(c.excluded_identities),
             latest.c.lineage == c.lineage,
         )
         image = sa.case((safe, image.op("||")(updated)), else_=image)

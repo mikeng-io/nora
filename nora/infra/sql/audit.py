@@ -70,7 +70,7 @@ def _latest_edit(*, edits_before: int | None = None, known_before: int | None = 
     stmt = sa.select(
         MESSAGE_EDIT.c.ts, MESSAGE_EDIT.c.body, MESSAGE_EDIT.c.raw_json,
         MESSAGE_EDIT.c.mentions_json, MESSAGE_EDIT.c.mention_persons_json,
-        MESSAGE_EDIT.c.lineage, MESSAGE_EDIT.c.exposure, MESSAGE_EDIT.c.excluded_identities,
+        MESSAGE_EDIT.c.lineage, MESSAGE_EDIT.c.exposure,
     ).where(
         MESSAGE_EDIT.c.message_id == MESSAGES.c.id,
         graph_visible(MESSAGE_EDIT, unit=MESSAGES.c.unit),

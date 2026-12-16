@@ -80,7 +80,6 @@ class RowFacts:
     origin_room: str | None = None
     room_is_dm: bool = False
     identities: tuple[str | None, ...] = ()
-    excluded_identities: tuple[str, ...] = ()
     exposure: str = "external"
     lineage: Lineage = field(default_factory=Lineage)
     form: str | None = None
@@ -108,7 +107,6 @@ class Scope:
     unit: str
     origin_room: str | None = None
     identities: tuple[str, ...] = ()
-    excluded_identities: tuple[str, ...] = ()
     # None inherits the restrictions of the base and the evidence.
     exposure: str | None = "external"
 

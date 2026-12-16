@@ -169,25 +169,24 @@ async def _rows(engine: AsyncEngine, table: sa.Table) -> dict[str, sa.RowMapping
 
 
 @pytest.mark.parametrize(
-    ("destination", "citation", "excluded", "refusal"),
+    ("destination", "citation", "refusal"),
     [
-        (None, "item-1", (), Refusal("unresolved_room", "origin_room")),
-        ("missing", "item-1", (), Refusal("unresolved_room", "origin_room")),
-        ("room-2", "item-1", (), Refusal("wrong_unit", "origin_room")),
-        ("room-denied", "item-1", (), Refusal("scope_widening", "origin_room")),
-        ("room-open", "item-1", (), Refusal("scope_widening", "origin_room")),
-        ("room-allowed", "item-1", (PERSON.person_id,), Refusal("scope_widening", "origin_room")),
-        ("room-allowed", "dm-source", (), Refusal("scope_widening", "origin_room")),
-        ("room-allowed", "social-source", (), Refusal("scope_widening", "origin_room")),
-        ("room-allowed", "place-source", (), Refusal("scope_widening", "origin_room")),
-        ("room-allowed", "room-page", (), Refusal("scope_widening", "origin_room")),
-        ("room-allowed", "empty-section", (), Refusal("scope_widening", "origin_room")),
-        ("room-allowed", "item-1", (), None),
-        (ACCOUNT, "dm-source", (), None),
+        (None, "item-1", Refusal("unresolved_room", "origin_room")),
+        ("missing", "item-1", Refusal("unresolved_room", "origin_room")),
+        ("room-2", "item-1", Refusal("wrong_unit", "origin_room")),
+        ("room-denied", "item-1", Refusal("scope_widening", "origin_room")),
+        ("room-open", "item-1", Refusal("scope_widening", "origin_room")),
+        ("room-allowed", "dm-source", Refusal("scope_widening", "origin_room")),
+        ("room-allowed", "social-source", Refusal("scope_widening", "origin_room")),
+        ("room-allowed", "place-source", Refusal("scope_widening", "origin_room")),
+        ("room-allowed", "room-page", Refusal("scope_widening", "origin_room")),
+        ("room-allowed", "empty-section", Refusal("scope_widening", "origin_room")),
+        ("room-allowed", "item-1", None),
+        (ACCOUNT, "dm-source", None),
     ],
 )
 async def test_a_delivery_without_an_admitted_room_is_refused(
-    engine, destination, citation, excluded, refusal,
+    engine, destination, citation, refusal,
 ) -> None:
     from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry
     from nora.persons import Life360Membership
@@ -244,7 +243,7 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
         id="delivery", basis="committed", owner="nora", owed_to=PERSON.person_id, form="achieve",
         condition=Condition("act_event", {"own_delivery": True}), delivery_mode="choose_moment",
         trigger={"kind": "time", "at": "2099-11-01T12:00:00Z", "zone": "UTC"},
-        scope=Scope(PASS.unit, origin_room=destination, excluded_identities=excluded),
+        scope=Scope(PASS.unit, origin_room=destination),
         citations=(citation,),
     )
     context = replace(PASS, room=None, occasion="called")

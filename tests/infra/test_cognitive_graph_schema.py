@@ -25,7 +25,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 
 PLANES = {
     "id", "kind", "basis", "reasoning", "confidence", "unit", "origin_room",
-    "identities", "excluded_identities", "lineage", "exposure", "writer", "occasion",
+    "identities", "lineage", "exposure", "writer", "occasion",
     "pass", "trace", "model", "rev_code", "rev_instruction", "rev_skill",
     "rev_config", "rev_identity", "rev_policy", "occurred_at", "asserted_at",
     "valid_from", "valid_to", "replaces", "state",

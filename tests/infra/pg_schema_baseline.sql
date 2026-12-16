@@ -72,7 +72,7 @@ $_$;
 'unit', p_unit, 'graph_id', p_id, 'table_name', p_source,
 ((o.unit = p_unit OR o.unit = '' OR p_unit IS NULL) AND o.key_kind = p_source
 (SELECT to_jsonb(mo) FROM media_objects mo WHERE mo.sha256 = p_sha256)
-(excluded.text, excluded.table_name, excluded.state, excluded.exposure, excluded.origin_room, excluded.identities, excluded.excluded_identities, excluded.lineage, excluded.occurred_at, excluded.asserted_at, excluded.valid_from, excluded.valid_to);
+(excluded.text, excluded.table_name, excluded.state, excluded.exposure, excluded.origin_room, excluded.identities, excluded.lineage, excluded.occurred_at, excluded.asserted_at, excluded.valid_from, excluded.valid_to);
 (f.id)::text AS owner_id
 (m.id)::text AS owner_id
 (o.unit = p_unit AND o.key_kind = 'graph' AND o.key_value = p_id) OR
@@ -1299,7 +1299,6 @@ AND jsonb_typeof(entry->2) = 'string'
 AND mi.unit = NEW.unit AND mi.sha256 = NEW.sha256;
 AND o.key_value = m.id::text
 AND o.key_value = p_key)
-AND place.excluded_identities <@ s.excluded_identities
 AND place.lineage = s.lineage
 AND r.family = p_family AND r.native_key = p_native)
 AND r.state = 'live')
@@ -3175,9 +3174,9 @@ INSERT INTO graph_claim_revocation(unit, graph_id)
 INSERT INTO graph_media_revocation (unit, sha256, owner_kind, owner_id)
 INSERT INTO graph_media_revocation (unit, sha256, owner_kind, owner_id)
 INSERT INTO graph_replay_receipt_input (unit, graph_id, pass_id)
-INSERT INTO graph_search (unit, graph_id, table_name, text, state, exposure, origin_room, identities, excluded_identities, lineage, occurred_at, asserted_at, valid_from, valid_to)
-INSERT INTO graph_search (unit, graph_id, table_name, text, state, exposure, origin_room, identities, excluded_identities, lineage, occurred_at, asserted_at, valid_from, valid_to)
-INSERT INTO graph_search (unit, graph_id, text, table_name, state, exposure, origin_room, identities, excluded_identities, lineage, occurred_at, asserted_at, valid_from, valid_to)
+INSERT INTO graph_search (unit, graph_id, table_name, text, state, exposure, origin_room, identities, lineage, occurred_at, asserted_at, valid_from, valid_to)
+INSERT INTO graph_search (unit, graph_id, table_name, text, state, exposure, origin_room, identities, lineage, occurred_at, asserted_at, valid_from, valid_to)
+INSERT INTO graph_search (unit, graph_id, text, table_name, state, exposure, origin_room, identities, lineage, occurred_at, asserted_at, valid_from, valid_to)
 INSERT INTO row_history (id, table_name, row_key, op, image, recorded_at)
 INSERT INTO row_history (id, table_name, row_key, op, image, recorded_at)
 INTO item USING p_unit, p_graph;
@@ -3359,7 +3358,7 @@ NO MINVALUE
 NO MINVALUE
 ON CONFLICT (graph_id, unit) DO UPDATE SET
 ON CONFLICT (graph_id, unit) DO UPDATE SET
-ON CONFLICT (graph_id, unit) DO UPDATE SET state = excluded.state, exposure = excluded.exposure, origin_room = excluded.origin_room, identities = excluded.identities, excluded_identities = excluded.excluded_identities, lineage = excluded.lineage, occurred_at = excluded.occurred_at, asserted_at = excluded.asserted_at, valid_from = excluded.valid_from, valid_to = excluded.valid_to;
+ON CONFLICT (graph_id, unit) DO UPDATE SET state = excluded.state, exposure = excluded.exposure, origin_room = excluded.origin_room, identities = excluded.identities, lineage = excluded.lineage, occurred_at = excluded.occurred_at, asserted_at = excluded.asserted_at, valid_from = excluded.valid_from, valid_to = excluded.valid_to;
 ON CONFLICT (unit, family, native_key) DO UPDATE SET
 ON CONFLICT (unit, family, native_key) DO UPDATE SET
 ON CONFLICT (unit, family, native_key) DO UPDATE SET
@@ -3673,9 +3672,9 @@ UPDATE extraction_queue SET extraction_id = NULL
 UPDATE registry SET table_name = candidates[1]
 UPDATE row_history SET superseded_at = at, superseded_by = version_id
 UPDATE row_history SET superseded_at = at, superseded_by = version_id
-VALUES (p_unit, p_id, candidate.text, candidate.table_name, candidate.state, candidate.exposure, candidate.origin_room, candidate.identities, candidate.excluded_identities, candidate.lineage, candidate.occurred_at, candidate.asserted_at, candidate.valid_from, candidate.valid_to)
-VALUES (p_unit, p_id, p_source, candidate.text, candidate.state, candidate.exposure, candidate.origin_room, candidate.identities, candidate.excluded_identities, candidate.lineage, candidate.occurred_at, candidate.asserted_at, candidate.valid_from, candidate.valid_to)
-VALUES (p_unit, p_id, p_source, coalesce(candidate.text, ''), candidate.state, candidate.exposure, candidate.origin_room, candidate.identities, candidate.excluded_identities, candidate.lineage, candidate.occurred_at, candidate.asserted_at, candidate.valid_from, candidate.valid_to)
+VALUES (p_unit, p_id, candidate.text, candidate.table_name, candidate.state, candidate.exposure, candidate.origin_room, candidate.identities, candidate.lineage, candidate.occurred_at, candidate.asserted_at, candidate.valid_from, candidate.valid_to)
+VALUES (p_unit, p_id, p_source, candidate.text, candidate.state, candidate.exposure, candidate.origin_room, candidate.identities, candidate.lineage, candidate.occurred_at, candidate.asserted_at, candidate.valid_from, candidate.valid_to)
+VALUES (p_unit, p_id, p_source, coalesce(candidate.text, ''), candidate.state, candidate.exposure, candidate.origin_room, candidate.identities, candidate.lineage, candidate.occurred_at, candidate.asserted_at, candidate.valid_from, candidate.valid_to)
 VALUES (version_id, TG_TABLE_NAME, new_key, lower(TG_OP), new_image, at);
 VALUES (version_id, TG_TABLE_NAME, old_key, 'delete', old_image, at);
 WHEN 'claim' THEN ARRAY['id', 'content']
@@ -3700,7 +3699,7 @@ WHEN p_image->>'hidden_at' IS NULL
 WHERE ((m.unit IS NOT NULL) AND ((m.hidden_at IS NOT NULL) OR (m.state = 'hidden'::text)))
 WHERE (e.unit, e.graph_id) = (p_unit, p_id) AND e.state = 'live';
 WHERE (f.state = 'live'::text);
-WHERE (graph_search.text, graph_search.table_name, graph_search.state, graph_search.exposure, graph_search.origin_room, graph_search.identities, graph_search.excluded_identities, graph_search.lineage, graph_search.occurred_at, graph_search.asserted_at, graph_search.valid_from, graph_search.valid_to) IS DISTINCT FROM
+WHERE (graph_search.text, graph_search.table_name, graph_search.state, graph_search.exposure, graph_search.origin_room, graph_search.identities, graph_search.lineage, graph_search.occurred_at, graph_search.asserted_at, graph_search.valid_from, graph_search.valid_to) IS DISTINCT FROM
 WHERE (o.unit = p_unit OR o.unit = '') AND o.key_kind = 'messages'
 WHERE (p_unit IS NULL OR a.unit IS NULL OR a.unit = p_unit)
 WHERE (p_unit IS NULL OR a.unit IS NULL OR a.unit = p_unit)
@@ -4401,49 +4400,6 @@ exclude_persons text[] DEFAULT '{}'::text[] NOT NULL,
 exclude_persons text[] DEFAULT '{}'::text[] NOT NULL,
 exclude_persons text[] DEFAULT '{}'::text[] NOT NULL,
 excluded.revoked_at);
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
-excluded_identities text[],
 executor text NOT NULL,
 expired_at timestamp with time zone,
 expired_reason text,
@@ -6484,8 +6440,8 @@ targets text[] NOT NULL,
 task text NOT NULL,
 task_id uuid NOT NULL,
 task_sha256 text DEFAULT ''::text NOT NULL,
-text = excluded.text, state = excluded.state, exposure = excluded.exposure, origin_room = excluded.origin_room, identities = excluded.identities, excluded_identities = excluded.excluded_identities, lineage = excluded.lineage, occurred_at = excluded.occurred_at, asserted_at = excluded.asserted_at, valid_from = excluded.valid_from, valid_to = excluded.valid_to,
-text = excluded.text, table_name = excluded.table_name, state = excluded.state, exposure = excluded.exposure, origin_room = excluded.origin_room, identities = excluded.identities, excluded_identities = excluded.excluded_identities, lineage = excluded.lineage, occurred_at = excluded.occurred_at, asserted_at = excluded.asserted_at, valid_from = excluded.valid_from, valid_to = excluded.valid_to,
+text = excluded.text, state = excluded.state, exposure = excluded.exposure, origin_room = excluded.origin_room, identities = excluded.identities, lineage = excluded.lineage, occurred_at = excluded.occurred_at, asserted_at = excluded.asserted_at, valid_from = excluded.valid_from, valid_to = excluded.valid_to,
+text = excluded.text, table_name = excluded.table_name, state = excluded.state, exposure = excluded.exposure, origin_room = excluded.origin_room, identities = excluded.identities, lineage = excluded.lineage, occurred_at = excluded.occurred_at, asserted_at = excluded.asserted_at, valid_from = excluded.valid_from, valid_to = excluded.valid_to,
 text text DEFAULT ''::text NOT NULL,
 text text NOT NULL,
 text text NOT NULL,

@@ -84,7 +84,7 @@ _COMPOSITIONS = (
         _sites(_EFFECTS, ("journey_receipts", "4bf04d400d25bf6a4a1c"),
                ("read_effects.read", "5140a0b440742c46ee5a"),
                ("read_effects.read", "7dfe53f02b4e229099a2")),
-        _nodes(_EFFECTS, _history_scope="f1db468eb85d1668fffc",
+        _nodes(_EFFECTS, _history_scope="bbd72ba896a1106d2e25",
                _visible_effect_source="cede1a4b4e66d6201adb",
                journey_receipts="b0d5b154c569015425d8", _JOURNEY_RECEIPTS="3282d70b27f22719f972",
                HISTORY_KINDS="b4ddda5750dba9879d9a", SOURCES="1cf1d86fd30283aa7e9a")

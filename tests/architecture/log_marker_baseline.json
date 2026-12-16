@@ -66,7 +66,6 @@
  "tests/infra/test_lifecycle_event_sql.py": 1,
  "tests/infra/test_presence_store.py": 2,
  "tests/infra/test_record_query.py": 3,
- "tests/infra/test_rollup_lineage.py": 1,
  "tests/infra/test_schema_parity.py": 2,
  "tests/infra/test_snapshot.py": 1,
  "tests/infra/test_social_read.py": 1,

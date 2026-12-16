@@ -45,7 +45,6 @@ class ReadingRoom:
     platform: str
     conversation_id: str
     live: LiveRoom | None = None
-    require_live_for_exclusions: bool = False
     expected_unit: str | None = None
     whole_unit: bool = False
 
@@ -59,7 +58,6 @@ class RetrievalScope:
     social_off: frozenset[str]
     as_of: datetime | None
     room_keys: Mapping[str, str]
-    audience_complete: bool = True
     search_rooms: frozenset[str] | None = None
     search_dm_rooms: frozenset[str] = frozenset()
     whole_unit: bool = False
@@ -171,7 +169,6 @@ class RetrievedRow:
     input_digest: str | None = None
     grade: str | None = None
     prediction: str | None = None
-    excluded_identities: tuple[str, ...] = ()
     references: tuple[RetrievedReference, ...] = ()
     edge_cause: str | None = None
 

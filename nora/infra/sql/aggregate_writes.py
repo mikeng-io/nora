@@ -319,7 +319,7 @@ class AggregateWrites:
         ).mappings().all()
         if source is PRESENCE_FIXES:
             inputs = [
-                InputScope((), "location", Lineage())
+                InputScope("location", Lineage())
                 for _ in inputs
             ]
         return await self.annotate(

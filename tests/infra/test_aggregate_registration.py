@@ -85,7 +85,6 @@ async def test_place_list_register_once_per_observing_unit(
         assert row["kind"] == "aggregate" and row["basis"] == "computed"
         assert row["identities"] == [_PERSON]
         assert row["writer"] == "PresenceStore"
-        assert row["excluded_identities"] == []
         assert row["exposure"] == aggregate_minimum_exposure(PRESENCE_PLACES.name, Lineage())
         assert row["occurred_at"] == row["asserted_at"] == time
         assert row["valid_from"] is row["valid_to"] is row["origin_room"] is None
@@ -198,27 +197,17 @@ async def test_place_list_inherit_only_their_own_units_input_scope(
             {
                 "unit": first,
                 "exposure": "operator",
-                "excluded_identities": ["test-excluded"],
                 "lineage": [["presence", _PERSON, None]],
             },
-            {"unit": second, "exposure": "external", "excluded_identities": [], "lineage": {}},
+            {"unit": second, "exposure": "external", "lineage": {}},
         ],
     )
     async with engine.connect() as conn:
-        planes = {
-            r.unit: (r.exposure, r.excluded_identities)
-            for r in (
-                await conn.execute(
-                    sa.select(
-                        PRESENCE_PLACES.c.unit,
-                        PRESENCE_PLACES.c.exposure,
-                        PRESENCE_PLACES.c.excluded_identities,
-                    )
-                )
-            ).all()
-        }
+        planes = dict((await conn.execute(
+            sa.select(PRESENCE_PLACES.c.unit, PRESENCE_PLACES.c.exposure),
+        )).tuples().all())
     exposure = aggregate_minimum_exposure(PRESENCE_PLACES.name, Lineage())
-    assert planes == {first: ("operator", ["test-excluded"]), second: (exposure, [])}
+    assert planes == {first: "operator", second: exposure}
 
 
 _BUILD_FAMILIES = (
@@ -269,10 +258,7 @@ async def _record(
         async with engine.begin() as conn:
             for tab in inputs:
                 await conn.execute(
-                    sa.update(tab).values(
-                        exposure="operator",
-                        excluded_identities=["test-excluded"],
-                    )
+                    sa.update(tab).values(exposure="operator")
                 )
     return message
 
@@ -515,7 +501,6 @@ async def test_rollup_registers_and_inherits_actual_input_scope(
     restricted_graph_input = restricted and family in {
         "rollup_daybook", "rollup_tie", "rollup_response",
     }
-    assert row["excluded_identities"] == (["test-excluded"] if restricted_graph_input else [])
     exposure = aggregate_minimum_exposure(family, Lineage.from_json(row["build_lineage"]))
     assert row["exposure"] == ("operator" if restricted_graph_input else exposure)
     assert row["rev_config"] == "test-config"
@@ -653,7 +638,7 @@ async def test_platform_head_inherits_scope_folds_partial_and_survives_replay(
         async with engine.begin() as conn:
             await conn.execute(sa.update(PLATFORM_OBSERVATION).where(
                 PLATFORM_OBSERVATION.c.id == row_id,
-            ).values(exposure="internal", excluded_identities=["test-excluded"]))
+            ).values(exposure="internal"))
         await store.rebuild_heads(scope=scope, through_id=row_id)
     watermark = await store.append(
         observation=Observation(
@@ -675,7 +660,6 @@ async def test_platform_head_inherits_scope_folds_partial_and_survives_replay(
     assert before["occurred_at"] == datetime.fromtimestamp(_END / 1000, tz=UTC)
     assert before["asserted_at"] == before["updated_at"]
     assert before["origin_room"] == room and before["valid_from"] is before["valid_to"] is None
-    assert before["excluded_identities"] == (["test-excluded"] if restricted else [])
     assert before["exposure"] == ("internal" if restricted else "external")
     assert len(before["source_state"]["pins"]) == 2
     graph = SqlCognitiveGraph(engine)
@@ -691,7 +675,7 @@ async def test_platform_head_inherits_scope_folds_partial_and_survives_replay(
             REGISTRY.c.id == reg["id"],
         ))).mappings().one()
     assert reg == current
-    for column in ("graph_id", "source_state", "exposure", "excluded_identities"):
+    for column in ("graph_id", "source_state", "exposure"):
         assert before[column] == after[column]
     await store.rebuild_heads(scope=scope, through_id=0)
     async with engine.connect() as conn:

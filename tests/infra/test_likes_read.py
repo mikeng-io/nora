@@ -101,13 +101,3 @@ async def test_zero_tally_on_like_renders_unknown(scenario) -> None:
     assert "support=unknown" in render_graph_row(
         like.claim, now=AT, reading_room=room, dm_rooms=frozenset(),
     )
-
-
-async def test_like_excluded_for_an_audience_member_is_absent(scenario) -> None:
-    person = await pointer(scenario)
-    await scenario.entity("topic")
-    await about(scenario, "visible-trait", person.graph_id, "topic", part="trait")
-    await about(scenario, "excluded-trait", person.graph_id, "topic", part="trait",
-                excluded_identities=[PERSON])
-    entries = likes(await anchored(scenario, person), person)
-    assert [entry.claim.graph_id for entry in entries] == ["visible-trait"]

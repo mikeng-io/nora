@@ -259,33 +259,24 @@ async def test_a_direct_rooms_rows_are_reviewed_apart(scenario, direct_origin):
     assert "Unplaced fixture prediction" not in first_pass + direct
 
 
-async def test_a_grade_keeps_the_exclusions_the_review_read(scenario):
+async def test_a_grade_keeps_the_lineage_of_the_guess_it_grades(scenario):
     limit = unresolved(f"signal:{ROOM}")
     await scenario.claim("guess", part="guess", prediction="Generated prediction", window_end=AT,
                          asserted_at=AT - timedelta(minutes=15),
                          lineage=Lineage.of({ROW: (limit,)}).to_json())
-    await scenario.claim("uncited-guess", part="guess", prediction="Restricted docket fixture",
-                         origin_room=OTHER_ROOM, window_end=AT, excluded_identities=[OTHER])
-    await scenario.claim("tool-note", content={"text": "Restricted tool fixture"},
-                         excluded_identities=[PERSON])
     await _bind_review_subject(scenario, "guess")
     await scenario.item("later")
 
     grade = {"op": "create_claim", "part": "grade", "target": "guess", "grade": "refuted",
              "content": "Generated assessment", "citations": ["later"], **BASIS}
-    model = WakeModel([ScriptedTurn(tool_calls=[
-        ("graph_read", {"id": "tool-note"}), ("graph_propose", {"operations": [grade]}),
-    ])])
+    model = WakeModel([ScriptedTurn(tool_calls=[("graph_propose", {"operations": [grade]})])])
     await _review(scenario, model)()
 
     async with scenario.engine.connect() as conn:
         [stored] = (await conn.execute(sa.select(
-            CLAIM.c.grade, CLAIM.c.excluded_identities, CLAIM.c.lineage,
+            CLAIM.c.grade, CLAIM.c.lineage,
         ).where(CLAIM.c.part == "grade"))).all()
     assert stored.grade == "refuted"
-    assert set(stored.excluded_identities) == {PERSON, OTHER}
-    assert "Restricted docket fixture" in model.prompt()
-    assert "Restricted tool fixture" in str(_tool_results(model))
     assert limit in Lineage.from_json(stored.lineage).entries()
 
 

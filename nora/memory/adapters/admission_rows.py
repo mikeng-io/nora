@@ -39,7 +39,6 @@ _PLANES = (
     "state",
     "unit",
     "origin_room",
-    "excluded_identities",
     "exposure",
     "lineage", "asserted_at",
 )
@@ -164,7 +163,6 @@ class SqlAdmissionRows:
             origin_id,
             is_dm,
             tuple(row["identities"]),
-            tuple(row["excluded_identities"]),
             row["exposure"],
             Lineage.from_json(row["lineage"], origin=origin),
             form=row.get("form"),
