@@ -84,6 +84,17 @@ async def resume_at(
     return boundary, boundary if claimed is None else max(boundary, claimed)
 
 
+async def require_no_future_debriefs(engine: AsyncEngine, unit: str, start: datetime) -> None:
+    """Refuse a replay from `start` while `unit` holds an unsettled debrief created after it."""
+    async with engine.connect() as conn:
+        found = int(await conn.scalar(sa.select(sa.func.count()).where(
+            _D.unit == unit, _D.state != "settled", _D.created > start)) or 0)
+    if found:
+        raise SystemExit(
+            f"refusing: unit {unit!r} has {found} unsettled debrief obligation(s) created after "
+            f"{start.isoformat()}; replaying from there would settle them with later evidence")
+
+
 async def close_window(engine: AsyncEngine, unit: str, since: datetime, until: datetime) -> None:
     async with engine.begin() as conn:
         await conn.execute(pg_insert(CURSOR).values(

@@ -85,7 +85,8 @@ def build_wake(
         replaying=replaying,
     )
     room_slots = WakeRoomSlots(policy, slots)
-    retry = WakeDebriefRetry(debrief, debrief.store, room_slots, slots)
+    retry = WakeDebriefRetry(debrief, debrief.store, room_slots, slots,
+                             ceiling=clock if replaying else None)
     review_pass = None
     if review is not None:
         judge, judge_model = review

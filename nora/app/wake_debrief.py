@@ -1,6 +1,8 @@
 """Run pending graph debriefs after their engagement slot attempts are spent."""
 
 import logging
+from collections.abc import Callable
+from datetime import datetime
 from typing import Protocol
 
 from nora.app.wake_rooms import WakeRoomSlots
@@ -20,7 +22,9 @@ def debrief_wait_bound(cognition: CognitionConfig, standing: StandingConfig) -> 
 
 
 class RetryStore(Protocol):
-    async def pending_retries(self, unit: str | None = None) -> tuple[DebriefObligation, ...]: ...
+    async def pending_retries(
+        self, unit: str | None = None, before: datetime | None = None,
+    ) -> tuple[DebriefObligation, ...]: ...
     async def pending_retry(self, row: DebriefObligation) -> DebriefObligation | None: ...
     async def record_retry_failure(self, row: DebriefObligation) -> None: ...
 
@@ -28,15 +32,18 @@ class RetryStore(Protocol):
 class WakeDebriefRetry:
     def __init__(
         self, wiring: graph_debrief.Wiring, store: RetryStore, rooms: WakeRoomSlots,
-        slots: ConversationSlots,
+        slots: ConversationSlots, *, ceiling: Callable[[], datetime] | None = None,
     ) -> None:
+        # A replay's clock: obligations created after it are not retried. None live.
+        self._ceiling = ceiling
         self._wiring = wiring
         self._store = store
         self._rooms = rooms
         self._slots = slots
 
     async def poll(self, unit: str | None = None) -> None:
-        for row in await self._store.pending_retries(unit):
+        before = self._ceiling() if self._ceiling is not None else None
+        for row in await self._store.pending_retries(unit, before):
             try:
                 await self._retry(row)
             except Exception:

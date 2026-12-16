@@ -491,3 +491,19 @@ async def test_the_default_start_is_the_units_first_message_not_an_older_social_
     for days in (5, 3):
         await scenario.item(f"message-{days}", at=AT + timedelta(days=days))
     assert await first_message(scenario.engine, UNIT) == AT + timedelta(days=3)
+
+
+async def test_a_unit_holding_a_debrief_from_after_its_start_refuses_to_replay(scenario):
+    from nora.infra.sql.cognitive_graph_schema import DEBRIEF_OBLIGATION
+    from tests.infra.test_debrief_obligation import KEY, pending
+
+    later = AT + timedelta(days=45)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(DEBRIEF_OBLIGATION).values(
+            unit=UNIT, room=KEY, occasion="called", created=later, state="settled",
+            settled=later, attempts=1, pass_id="settled-later"))  # noqa: S106
+    await pending(scenario, "before-start", at=AT - timedelta(days=1))
+    await state.require_no_future_debriefs(scenario.engine, UNIT, AT)
+    await pending(scenario, "unsettled-later", at=later)
+    with pytest.raises(SystemExit, match="1 unsettled debrief obligation"):
+        await state.require_no_future_debriefs(scenario.engine, UNIT, AT)

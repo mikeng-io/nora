@@ -4597,7 +4597,7 @@
       "to": "excused",
       "reason": "The matched pending debrief projects the fixed obligation fields: scope, retry lifecycle and previously recorded graph references.",
       "proof_kind": "structural-statement",
-      "owner": "9697ec3d2e5e6b5f096d"
+      "owner": "2e0cdee515ac523c9314"
     },
     "excuse": "operational-metadata"
   },
@@ -7572,5 +7572,16 @@
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
     "proof": "Tests whether a pass left any row of its own in the unit; returns one yes or no."
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "require_no_future_debriefs",
+    "fingerprint": "1ed27169d216f7278373",
+    "count": 1,
+    "owner": "d2e7c34c8655a740062f",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts the unit's unsettled debrief obligations created after the replay start, to refuse the run; returns one count."
   }
 ]

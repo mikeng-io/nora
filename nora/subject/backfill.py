@@ -376,6 +376,7 @@ async def _compose_and_walk(
     if args.since is None:
         since = since.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     boundary, begin = await state.resume_at(engine, unit, since)
+    await state.require_no_future_debriefs(engine, unit, begin)
     grid = windows(boundary, args.until, timedelta(hours=args.window_hours))
 
     model = tomllib.loads(args.config.read_text(encoding="utf-8"))["llm"]["model"]
