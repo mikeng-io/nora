@@ -280,6 +280,20 @@ async def test_graph_propose_checks_lessons_separately_from_unknown_fields(scena
     assert admitted["status"] == "admitted"
 
 
+async def test_graph_propose_thin_lesson_points_to_situation(scenario):
+    await scenario.entity("nora-pointer", pointer_kind="nora", pointer_ref="nora")
+    await scenario.item("observed-source")
+    with wake_scope("observed-source", "nora-pointer"):
+        result = await propose(scenario, [claim_payload(
+            part="lesson", content="Pause briefly before summarizing a decision.",
+            about=[about("nora-pointer")],
+        )])
+
+    [refusal] = result["operations"]
+    assert (refusal["status"], refusal["reason"]) == ("refused", "thin_evidence")
+    assert "deduced situation" in refusal["note"]
+
+
 async def test_an_inferred_edge_keeps_its_own_observed_citation(scenario):
     await scenario.item("observed-source")
     await scenario.item("observed-evidence")

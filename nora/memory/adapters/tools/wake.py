@@ -138,6 +138,7 @@ class WakeToolSurface:
             evidence supports a new entity, claim or connection, or changes a claim.
 
             Use a batch-local entity ref as an about target on an evidenced sibling.
+            Use fact for an attribute that still holds and situation for a one-off event.
             To promote a guess, create the trait with a ref and retire the guess with
             confirmed_by naming that ref.
             Guess claims carry a prediction and window end. On a wake, a lesson
