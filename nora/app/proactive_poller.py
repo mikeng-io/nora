@@ -10,7 +10,7 @@ from nora.access import IdentityAccess
 from nora.domain.models import ConversationTarget
 from nora.engagement.slot_keys import resolve_slot_room
 from nora.engagement.slots import ConversationSlots
-from nora.memory import DebriefObligation, DueIntention, ProactiveClaim
+from nora.memory import DueIntention, ProactiveClaim
 from nora.policy import Policy
 
 log = logging.getLogger(__name__)
@@ -21,11 +21,9 @@ class ClaimStore(Protocol):
     async def due_intentions(self, now: datetime) -> tuple[DueIntention, ...]: ...
     async def claim(self, due: DueIntention, now: datetime) -> ProactiveClaim | None: ...
     async def settle(self, claim: ProactiveClaim, now: datetime) -> str | None: ...
-    async def stage_debrief(self, claim: ProactiveClaim, row: DebriefObligation) -> bool: ...
 
 
 class ProactivePass(Protocol):
-    async def retry_pending(self, unit: str, target: ConversationTarget) -> None: ...
     async def run(self, claim: ProactiveClaim, target: ConversationTarget | None) -> None: ...
 
 
@@ -93,8 +91,6 @@ class ProactivePoller:
         if key is not None and not self._slots.try_acquire(key):
             return
         try:
-            if target is not None:
-                await self._proactive.retry_pending(due.unit, target)
             claim = await self._store.claim(due, self._clock())
             if claim is not None:
                 await self._proactive.run(claim, target)

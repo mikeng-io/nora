@@ -17,7 +17,6 @@ from nora.app.wake_poller import wake_policy
 from nora.config import CognitionConfig
 from nora.infra.sql import create_readonly_sql_engine
 from nora.infra.sql.cognitive_graph_schema import (
-    DEBRIEF_OBLIGATION,
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
     INTENTION,
@@ -76,10 +75,9 @@ async def _opening_state(
     frozenset[tuple[str, str, str]],
     frozenset[tuple[str, str, str]],
     frozenset[str],
-    frozenset[str],
     int,
 ]:
-    c, d, h = GRAPH_STIMULUS_CLAIM.c, DEBRIEF_OBLIGATION.c, ROW_HISTORY.c
+    c, h = GRAPH_STIMULUS_CLAIM.c, ROW_HISTORY.c
     async with engine.connect() as conn:
         wake_parked = frozenset(
             (r.kind, r.graph_id, r.occurrence)
@@ -93,28 +91,11 @@ async def _opening_state(
                 c.unit == unit, c.claimant == "proactive", c.state == "parked",
             ))
         )
-        debrief_parked = frozenset(await conn.scalars(sa.select(d.pass_id).where(
-            d.unit == unit, d.state == "parked",
-        )))
         wake_passes = frozenset(await conn.scalars(sa.select(c.pass_id).where(
             c.unit == unit, c.claimant == "wake",
         ).distinct()))
         history_id = int(await conn.scalar(sa.select(sa.func.coalesce(sa.func.max(h.id), 0))) or 0)
-    return wake_parked, proactive_parked, debrief_parked, wake_passes, history_id
-
-
-async def _debrief_state(
-    engine: AsyncEngine, unit: str, ignore_parked: frozenset[str],
-) -> tuple[bool, bool]:
-    """Return `(has_pending, has_new_parked)` for `unit`'s debrief obligations."""
-    d = DEBRIEF_OBLIGATION.c
-    async with engine.connect() as conn:
-        rows = (await conn.execute(sa.select(d.pass_id, d.state).where(
-            d.unit == unit, d.state.in_(("pending", "parked")),
-        ))).all()
-    pending = any(r.state == "pending" for r in rows)
-    parked = any(r.state == "parked" and r.pass_id not in ignore_parked for r in rows)
-    return pending, parked
+    return wake_parked, proactive_parked, wake_passes, history_id
 
 
 async def _proactive_state(
@@ -283,18 +264,9 @@ def _is_poller_tick(since: datetime, at: datetime, tick_seconds: float) -> bool:
     return at >= since and _next_poller_tick(since, at, tick_seconds) == at
 
 
-def _next_debrief_tick(
-    since: datetime, now: datetime, last_polled: datetime | None, tick_seconds: float,
-) -> datetime:
-    tick = _next_poller_tick(since, now, tick_seconds)
-    if last_polled is not None and tick <= last_polled:
-        tick = _next_poller_tick(since, last_polled + timedelta(microseconds=1), tick_seconds)
-    return tick
-
-
 def _step_candidates(
     step: Any, review_step: tuple[datetime, str] | None, proactive_due: datetime | None, *,
-    debrief_at: datetime | None, heartbeat_on: bool,
+    heartbeat_on: bool,
     since: datetime, until: datetime, last_tick: datetime, tick_seconds: float,
 ) -> list[tuple[datetime, str]]:
     candidates: list[tuple[datetime, str]] = []
@@ -310,8 +282,6 @@ def _step_candidates(
         review_at = _next_poller_tick(since, review_step[0], tick_seconds)
         if review_at <= last_tick:
             candidates.append((review_at, review_step[1]))
-    if debrief_at is not None and debrief_at <= last_tick:
-        candidates.append((debrief_at, "debrief_retry"))
     if heartbeat_on and proactive_due is not None and proactive_due <= until:
         candidates.append((proactive_due, "proactive_due"))
     return candidates
@@ -361,8 +331,6 @@ def _candidate_owner(rule: str, wake_status: str) -> str:
     """What a timeout during this step would be waiting on."""
     if rule == "proactive_due":
         return "graph_stimulus_claim claimant=proactive no active claim"
-    if rule == "debrief_retry":
-        return "debrief_obligation state=pending"
     return f"graph_stimulus_claim claimant=wake last_step={wake_status}"
 
 
@@ -397,7 +365,7 @@ async def run_window(
     heartbeat_on = driver.subject.cfg.heartbeat.enabled
     tick_seconds = float(driver.subject.cfg.cognition.tick_seconds)
     last_tick = _last_poller_tick(since, until, tick_seconds)
-    opening_wake, opening_proactive, opening_debrief, opening_passes, hist_id = (
+    opening_wake, opening_proactive, opening_passes, hist_id = (
         await _opening_state(engine, unit)
     )
     if clock() < since:
@@ -414,12 +382,6 @@ async def run_window(
                 await _drain_poller(driver, poller)
                 if stop is not None and stop():
                     raise WindowStopped
-                debrief_pending, debrief_parked = await _debrief_state(
-                    engine, unit, opening_debrief,
-                )
-                if debrief_parked:
-                    raise WindowFailedError(
-                        "window debrief obligation parked", "debrief_obligation state=parked")
                 # Heartbeat off: nothing here claims proactive work, so none is waited on;
                 # a claim a dead process left is the backfill's finalize to settle.
                 proactive_busy, proactive_parked, proactive_due = (
@@ -444,13 +406,9 @@ async def run_window(
                 review_step = await poller.next_review_step(unit, clock(), last_tick)
                 if review_step is not None and review_step[1] == "review_stranded":
                     raise EvidenceError("window ended with failed scheduled review")
-                debrief_at = (
-                    _next_debrief_tick(since, clock(), last_polled_tick, tick_seconds)
-                    if debrief_pending else None
-                )
                 candidates = _step_candidates(
                     step, review_step, proactive_due,
-                    debrief_at=debrief_at, heartbeat_on=heartbeat_on,
+                    heartbeat_on=heartbeat_on,
                     since=since, until=until, last_tick=last_tick, tick_seconds=tick_seconds,
                 )
                 if candidates:
@@ -467,9 +425,6 @@ async def run_window(
                     ):
                         last_polled_tick = at
                     continue
-                if debrief_pending:
-                    raise WindowFailedError("window ended with pending debrief obligation",
-                                        "debrief_obligation state=pending")
                 if clock() < until:
                     advance(until, "window_end")
                     await _tick_observe(driver)

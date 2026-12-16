@@ -18,7 +18,6 @@ from nora.memory.domain.graph import PointerKind
 from nora.memory.domain.pass_declarations import PassDeclaration, PassName, declaration
 from nora.memory.domain.pass_inputs import (
     AssembledPass,
-    DebriefInput,
     PassInput,
     PassScope,
     ProactiveInput,
@@ -142,7 +141,6 @@ class PassAssembler:
             floor = (docket, *floor)
         blocks, shown = _presentation_order(
             choice, seeds, result, floor, now, claims=claims,
-            open_room_and_unit=isinstance(data, DebriefInput),
             floor_ids=due_ids,
             due_id=data.intention if isinstance(data, ProactiveInput) else None,
             show_nora_profile=scope.show_nora_profile,
@@ -215,7 +213,7 @@ def _render_anchors(
     choice: PassDeclaration, data: PassInput, seeds: AnchorRead,
 ) -> RetrievalAnchors:
     anchors = replace(seeds.anchors, include_settled=(
-        "standing" in choice.presentations and not isinstance(data, DebriefInput)
+        "standing" in choice.presentations
     ))
     if "lessons" in choice.presentations and (nora := seeds.collective[0].graph_id):
         anchors = replace(anchors, graph_ids=(*anchors.graph_ids, nora))
@@ -231,7 +229,6 @@ def _render_anchors(
 def _presentation_order(
     choice: PassDeclaration, seeds: AnchorRead, result: RetrievalResult,
     floor: Sequence[ContextBlock], now: datetime, *, claims: RetrievalResult,
-    open_room_and_unit: bool = False,
     floor_ids: frozenset[str] = frozenset(), show_nora_profile: bool = True,
     due_id: str | None = None,
 ) -> tuple[tuple[ContextBlock, ...], frozenset[str]]:
@@ -240,7 +237,7 @@ def _presentation_order(
     late: list[ContextBlock] = []
     shown: set[str] = set(floor_ids)
     hidden: set[str] = set()
-    engagement = choice.input_type not in (WakeInput, DebriefInput, ReviewInput)
+    engagement = choice.input_type not in (WakeInput, ReviewInput)
     chosen = choice.presentations
     if "lessons" in chosen:
         rows = lessons(claims)
@@ -272,7 +269,7 @@ def _presentation_order(
         if claims.status in ("partial", "unavailable") and result.status != "unavailable":
             standing = replace(standing, status=claims.status, cause=claims.cause)
         block, ids = builder.standing_block(
-            standing, seeds.room_ref, seeds.room_entities, open_room_and_unit=open_room_and_unit,
+            standing, seeds.room_ref, seeds.room_entities,
             whole_unit=seeds.whole_unit,
         )
         late.append(block)

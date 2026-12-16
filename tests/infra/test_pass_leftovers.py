@@ -1,0 +1,217 @@
+"""Pass settlement and reflection on recorded items through Postgres."""
+
+import json
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+from nora.agent.egress import LeakGuard
+from nora.agent.guards import ToolCallLog
+from nora.doctrine.loader import Doctrine
+from nora.infra.sql.item_registration import (
+    RegistrationScope,
+    RuntimeRevisions,
+    SqlItemRegistration,
+)
+from nora.memory import ActAuthority, ActEnvelope, Outcome, act_pass
+from nora.memory.adapters.act_store import SqlActStore
+from nora.memory.adapters.tools.intentions import _make_graph_commit
+from nora.memory.domain.acts import Act, ActIdentity
+from nora.memory.wire import admission
+from nora.obs.metrics import Metrics
+from nora.testing.room_slots import FakeRoomSlots
+from tests.infra.test_cognitive_graph_admission import PASS
+from tests.infra.test_retrieval_scope import ROOM, UNIT
+from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.unit.test_engagement_pipeline import _msg
+
+CONTEXT = replace(PASS, unit=UNIT, room=ROOM, occasion="called", pass_id="finished-pass")  # noqa: S106
+AUTHORITY = ActAuthority(UNIT, room=ROOM, pass_context=CONTEXT)
+MESSAGE = replace(_msg(ROOM), admitted_unit=UNIT)
+WALL = datetime.now(UTC)
+
+
+def wiring(scenario, *, clock=None):
+    registration = SqlItemRegistration(
+        RegistrationScope(scenario.policy, scenario.persons),
+        RuntimeRevisions({}, scenario.policy, scenario.persons), clock=clock,
+    )
+    acts = SqlActStore(scenario.engine, registration)
+    service = admission(
+        scenario.engine, scenario.persons, scenario.policy,
+        LeakGuard(Doctrine((), "", "", "fixture", "", 0), "fixture-canary"),
+        content_checks=False, room_slots=FakeRoomSlots({}),
+    )
+    services = SimpleNamespace(admission=service, metrics=Metrics(),
+                               revisions=registration.revisions)
+    return services, acts
+
+
+def opening(**changes):
+    return {
+        "content": "Follow up on the generated commitment.",
+        "op": "open", "form": "achieve", "delivery": "when_it_comes_up",
+        "owner": "nora", "owed_to": "nora",
+        "condition": {"form": "act_event", "value": {"own_delivery": True}},
+        **changes,
+    }
+
+
+def tool_use(name, key="use-1", **arguments):
+    return {"name": name, "toolUseId": key, "input": arguments}
+
+
+def event(use, result, *, cancel=None):
+    return SimpleNamespace(
+        tool_use=use, cancel_message=cancel,
+        result={"status": "success", "content": [{"text": json.dumps(result)}]},
+    )
+
+
+async def send(acts, authority=AUTHORITY, *, fulfils=False):
+    act = Act(ActIdentity("platform.reply", CONTEXT.pass_id, 0), "delivery",
+              f"signal:{ROOM}", authority, "unknown", fulfils=fulfils)
+    assert await acts.reserve(act)
+    await acts.observe(act, Outcome("done", {"text": "Saved send"}))
+    async with acts._engine.connect() as conn:
+        items = await acts.read_pass_items(conn, UNIT, CONTEXT.pass_id)
+    return next(item.id for item in items if item.kind == "outcome")
+
+
+async def test_read_only_refused_and_cancelled_tools_are_individual_graph_items(scenario):
+    w, acts = wiring(scenario)
+    hook = ToolCallLog(conversation_id=ROOM, conversation_type="group",
+                       tag_id=CONTEXT.pass_id, cacheable=frozenset(), store=None,
+                       metrics=w.metrics)
+    tool = _make_graph_commit(SimpleNamespace(
+        intention_admission=w.admission, metrics=w.metrics,
+    ))
+    with act_pass(AUTHORITY, ActEnvelope(acts)):
+        read = tool_use("graph_read", "use-read", ref="generated-item")
+        denied = tool_use("graph_commit", "use-commit", operations=[{"op": "keep"}])
+        cancelled = tool_use("web_fetch", "use-cancelled")
+        for use, answer in (
+            (read, {"status": "ok", "text": "Read-only finding"}),
+            (denied, await tool(denied["input"]["operations"])),
+            (cancelled, {"status": "error"}),
+        ):
+            call = event(use, answer, cancel="guard veto" if use is cancelled else None)
+            hook._before_pass_tool(call)
+            await hook._record_pass_tool(call)
+
+    async with scenario.engine.connect() as conn:
+        rows = await acts.read_pass_items(conn, UNIT, CONTEXT.pass_id)
+    assert len(rows) == 3
+    assert {json.loads(row.content[0])["status"] for row in rows} == {"ok", "refused", "cancelled"}
+
+
+async def stimuli(scenario):
+    import sqlalchemy as sa
+
+    from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS
+
+    async with scenario.engine.connect() as conn:
+        return (await conn.execute(sa.select(GRAPH_STIMULUS).where(
+            GRAPH_STIMULUS.c.unit == UNIT, GRAPH_STIMULUS.c.kind == "leftovers",
+        ))).all()
+
+
+async def _pass(scenario, *, extra):
+    from tests.infra.test_retrieval_scope import AT
+
+    _, store = wiring(scenario, clock=lambda: AT)
+    envelope = ActEnvelope(store)
+    if extra:
+        await envelope.record_tool(AUTHORITY, 0, tool_use("graph_read"), "ok", {
+            "content": [{"text": "Generated finding"}, {"reasoningContent": "hidden-token"}],
+        })
+    await send(store)
+    await envelope.record_tool(AUTHORITY, 1, tool_use("message_send"), "ok", {})
+    return store
+
+
+async def test_leftovers_emit_one_stimulus_with_every_pass_item(scenario):
+    store = await _pass(scenario, extra=True)
+    await store.settle_pass(AUTHORITY)
+    await store.settle_pass(AUTHORITY)
+    rows = await stimuli(scenario)
+    assert len(rows) == 1
+    [row] = rows
+    async with scenario.engine.connect() as conn:
+        items = await store.read_pass_items(conn, UNIT, CONTEXT.pass_id)
+    assert len(items) == 4
+    assert [row.graph_id, *row.dependents] == [item.id for item in items]
+    assert row.occurrence == CONTEXT.pass_id and row.cues == []
+
+
+async def test_a_reply_alone_leaves_no_stimulus(scenario):
+    store = await _pass(scenario, extra=False)
+    await store.settle_pass(AUTHORITY)
+    assert not await stimuli(scenario)
+
+
+async def test_a_failed_append_is_recovered_from_the_recorded_pass(scenario):
+    from tests.infra.test_retrieval_scope import AT
+    from tests.infra.test_situation_staleness import refuse_count
+    from tests.infra.test_wake_claims import claim_store
+
+    store = await _pass(scenario, extra=True)
+    with refuse_count(scenario.engine, "INSERT INTO graph_stimulus "):
+        await store.settle_pass(AUTHORITY)
+    assert not await stimuli(scenario)
+    await claim_store(scenario).recover(AT, timedelta(minutes=1), unit=UNIT)
+    rows = await stimuli(scenario)
+    assert len(rows) == 1
+    [row] = rows
+    assert row.occurrence == CONTEXT.pass_id and len(row.dependents) == 3
+
+
+async def test_the_claiming_wake_reads_the_pass_with_open_intentions(scenario):
+    from nora.memory import WakeClosed
+    from tests.infra.test_retrieval_scope import AT
+    from tests.infra.test_situation_staleness import intention
+    from tests.infra.test_wake_claims import GROUP, POLICY, claim_store
+    from tests.infra.test_wake_runner import WakeModel, runner
+
+    await intention(scenario, "still-open")
+    store = await _pass(scenario, extra=True)
+    await store.settle_pass(AUTHORITY)
+    claim = await claim_store(scenario).claim(GROUP, AT + timedelta(minutes=3), POLICY)
+    assert claim and any(s.kind == "leftovers" for s in claim.stimuli)
+    model = WakeModel([])
+    assert await runner(scenario, model).run(claim) == WakeClosed()
+    prompt = model.prompt()
+    assert "Generated finding" in prompt and "Saved send" in prompt
+    assert "message_send" in prompt and "still-open" in prompt and "hidden-token" not in prompt
+
+
+async def test_the_called_pipeline_carries_unresolved_work_without_an_urgent_wake(scenario):
+    from nora.agent.delivery_acts import DeliveryActs
+    from nora.memory import record_pass_failure
+    from nora.testing import FakeRecordStore
+    from tests.unit.test_engagement_pipeline import (
+        ScriptedRunner,
+        _build_pipeline,
+        _drain,
+        _reply_turns,
+        _request,
+    )
+
+    class Vetoed(ScriptedRunner):
+        async def invoke(self, **kwargs):
+            await record_pass_failure(timed_out=False, veto=True)
+            return await super().invoke(**kwargs)
+
+    services, store = wiring(scenario)
+    audit = FakeRecordStore()
+    audit.delivery_acts = DeliveryActs(
+        ActEnvelope(store), RegistrationScope(scenario.policy, scenario.persons),
+        services.revisions,
+    )
+    runner = Vetoed(_reply_turns("Generated answer"))
+    pipeline, _, _, background = _build_pipeline(runner=runner, audit=audit)
+    await pipeline.run(_request(replace(_msg(), admitted_unit=UNIT), CONTEXT.pass_id))
+    await _drain(background)
+    assert len(runner.calls) == 1
+    rows = await stimuli(scenario)
+    assert [(row.occurrence, row.cues) for row in rows] == [(CONTEXT.pass_id, [])]

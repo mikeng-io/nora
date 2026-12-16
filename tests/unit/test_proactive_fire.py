@@ -3,13 +3,14 @@
 import asyncio
 from datetime import UTC, datetime
 from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import pytest
 
 from nora.app.proactive_fire import FireAgent, FireRoom, ProactiveFire
 from nora.domain.identity import PlatformIdentity
 from nora.domain.models import ConversationTarget
-from nora.memory import DueIntention, ProactiveClaim
+from nora.memory import ActEnvelope, DueIntention, ProactiveClaim
 from nora.obs.metrics import Metrics
 
 
@@ -56,7 +57,7 @@ async def test_a_zero_fire_budget_times_out_before_settlement_starts() -> None:
             cast(Any, None), cast(Any, None), cast(Any, None), cast(Any, None), None,
             cast(Any, None), {"signal": cast(Any, adapter)}, {}, None,
         )),
-        agent, cast(Any, None), cast(Any, claims), cast(Any, None), cast(Any, None),
+        agent, cast(Any, None), cast(Any, claims), AsyncMock(spec=ActEnvelope),
         cast(Any, None), lambda: datetime.now(UTC),
     )
     now = datetime.now(UTC)

@@ -168,9 +168,7 @@ async def settled_event(
 ) -> tuple[Any, Any]:
     """Return the event and settled work. Retained failures and uncertainty are errors. Allow time
     for a real model call and send because turn work settles after both."""
-    # Bridge work includes the invocation, the previous debrief retry and this turn's
-    # inline debrief. Keep the original minute for ingress, context and final writes.
-    seconds = cfg.llm.timeout_seconds + cfg.standing.max_slot_hold_seconds + 60
+    seconds = cfg.llm.timeout_seconds + 60
     async with asyncio.timeout(seconds):
         while True:
             async with engine.connect() as conn:

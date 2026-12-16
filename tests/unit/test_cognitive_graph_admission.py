@@ -277,7 +277,7 @@ def test_trigger_move_requires_a_citation_but_unchanged_trigger_does_not() -> No
 
 
 @pytest.mark.parametrize(
-    "occasion", ["called", "proactive", "debrief", "wake", "review"]
+    "occasion", ["called", "proactive", "wake", "review"]
 )
 def test_pass_occasion_limits_proposed_bases(occasion: Occasion) -> None:
     claim = _one(NEW_CLAIM, context=replace(PASS, occasion=occasion))

@@ -108,9 +108,9 @@ outcome, and a delivered act does not by itself close every intention: closing
 follows the intention's own condition, and a reminder closes on its own
 delivery.
 
-Owner waits observe the exact claim, obligation or intention committed by
+Owner waits observe the exact claim or intention committed by
 production: `proactive_settled` waits for a claim to close or park,
-`debrief_settled` for an obligation to settle or park, `intention_ended` for an
+`intention_ended` for an
 intention to end with its canonical ending and any closing witness. An
 unsettled wait reaches ERROR at the case bound and reports the owner table and
 its last observed state.

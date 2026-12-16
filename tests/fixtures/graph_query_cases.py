@@ -15,7 +15,6 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import _analyze_graph_query_tables, head_revision
 from nora.memory import GraphReadBudget, GraphReadTime, wire
 from nora.memory.adapters.retrieval_store import SqlRetrieval
-from nora.memory.domain.debrief import DebriefObligation
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import AnchorItem, CalledInput, ReviewInput, WakeInput
 from nora.memory.domain.retrieval import RetrievalAnchors
@@ -34,8 +33,8 @@ from tests.fixtures.graph_query_vector_probe import (
     request_templates,
 )
 from tests.infra import test_called_pass_context as called_path
-from tests.infra import test_graph_debrief as debrief_path
 from tests.infra.test_pass_anchors import NOW, SCOPE, reader
+from tests.infra.test_pass_assembly import _assembler
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
@@ -136,16 +135,6 @@ async def _timed_consumers(
             model="fixture-model" if real_unit_growth else "fixture-called-model",
         ),
     )
-    debrief, acts = debrief_path.wiring(scenario, clock=lambda: now + timedelta(hours=1))
-    if seed:
-        item = await debrief_path.send(acts)
-    else:
-        items = await acts.read_pass_items(UNIT, debrief_path.CONTEXT.pass_id)
-        item = next(item.id for item in items if item.kind == "send_outcome")
-    obligation = DebriefObligation(
-        UNIT, f"signal:{ROOM}", debrief_path.CONTEXT.pass_id, "called", None, now, native, native,
-    )
-
     async def anchors():
         result = await anchor.build(
             declaration("called"), CalledInput(AnchorItem(None, "Generated question", (PERSON,))),
@@ -158,15 +147,7 @@ async def _timed_consumers(
         if check_called_profiles:
             assert {"sender-claim", "room-claim"} <= shown, rendered
 
-    async def floor():
-        data, assembled = await debrief_path.graph_debrief._input(
-            debrief, obligation, debrief.clock(),
-        )
-        assert item in data.items and assembled.status != "unavailable"
-        messages = next(block for block in assembled.blocks if block.name == "debrief_messages")
-        assert "An addressing message" in str(messages.body)
-
-    return {"anchors": anchors, "called": reply, "debrief": floor}
+    return {"anchors": anchors, "called": reply}
 
 
 async def called_graph_assembler(scenario, access, *, seed=True, model="fixture-called-model"):
@@ -256,7 +237,7 @@ async def _timed_keyed_reads(scenario, *, cut, real_unit_growth=False):
 
 
 async def _timed_background_passes(scenario, *, seed):
-    assembler = debrief_path._assembler(scenario)
+    assembler = _assembler(scenario)
     wake_ids = ("measure-wake", *(f"measure-wake:{index}" for index in range(1, 80)))
     expected_wake = frozenset(wake_ids)
     third_hop = frozenset(wake_ids[31:])

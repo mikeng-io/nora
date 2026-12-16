@@ -198,8 +198,8 @@ def test_multiview_graph_result_fits_without_losing_the_original_evidence(projec
         item.text for item in original.did)
     rendered = render_user_input("Generated evidence criterion.", fitted)
     assert len(rendered.message.encode()) < projection_budget(fitted)
-    assert "tool result quoted in the debrief" in rendered.message
-    assert ',"debrief_json"]' not in rendered.message
+    assert "tool result quoted in nested JSON and XML" in rendered.message
+    assert ',"nested_json"]' not in rendered.message
     assert all(sum(result in item.text for item in fitted.earlier) == 1 for result in results)
 
 

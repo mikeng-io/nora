@@ -49,7 +49,7 @@ async def lesson_check_drive(subject, case, *, now_ms):
         await arrive(subject, case.input, now_ms=now_ms, person=case.person)
     rows = await subject.deps.engagement._audit.recent(conversation_id=conversation_id, limit=4)
     body = "\n".join(row.body for row in rows if row.body)
-    admission = subject.deps.engagement._debrief_wiring.admission
+    admission = subject.deps.engagement._tool_registry._intention_admission
     verdict, _ = await admission._lesson_review._checker.judge(body)
     if verdict.outcome == "error":
         return Outcome(admitted=None, error="lesson check unavailable")

@@ -141,7 +141,7 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
     ),
     ("audit.py", "since_including_nora"): _Pin(
         "read_back_affordance",
-        "Contract-tested room history read including Nora rows; legacy debrief caller retired.",
+        "Contract-tested room history read including Nora rows.",
     ),
     ("bridge_store.py", "nonterminal_work"): _Pin(
         "read_back_affordance",

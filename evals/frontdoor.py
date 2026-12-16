@@ -26,17 +26,6 @@ class Admitted:
     event: dict[str, Any]
     work: list[dict[str, Any]]
 
-    @property
-    def rejection(self) -> str | None:
-        """Only admission can rule out a turn before it has a debrief owner."""
-        if self.event.get("outcome") == DECLINED_AT_ADMISSION:
-            return self.event.get("outcome_reason") or DECLINED_AT_ADMISSION
-        turn = next((row for row in self.work if row["kind"] == "turn"), None)
-        if turn is None:
-            return (self.event.get("admission") or {}).get("reason")
-        reason = (turn.get("result") or {}).get("admission")
-        return reason if isinstance(reason, str) else None
-
 
 @dataclass(frozen=True, slots=True)
 class Settled:

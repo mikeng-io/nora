@@ -1,4 +1,4 @@
-"""Connect memory admission and debrief retries to the engagement slots."""
+"""Connect memory admission to the engagement slots."""
 
 from nora.domain.lineage import room_key, split_room
 from nora.engagement.slot_keys import resolve_slot_room

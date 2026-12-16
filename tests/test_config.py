@@ -21,7 +21,6 @@ from nora.config import (
     SpeechConfig,
     load,
 )
-from nora.domain.standing import GRAPH_DEBRIEF_STORE_CALLS
 from tests.builders import copy_example_config
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1070,20 +1069,6 @@ def test_an_unknown_standing_key_is_a_startup_failure(toml_path):
         load(toml_path)
 
 
-def _real_slot_hold(toml_path) -> float:
-    """The hold `Config._check_standing_slot_hold` actually computes, DERIVED
-    from the same two values and the same constant it uses.
-
-    A hand-computed literal cannot notice a term entering or leaving the sum;
-    a derived value can.
-    """
-    cfg = load(toml_path)
-    return 2 * (
-        cfg.standing.timeout_seconds
-        + GRAPH_DEBRIEF_STORE_CALLS * cfg.standing.store_timeout_seconds
-    )
-
-
 def _uncomment_and_set(text: str, key: str, value: str) -> str:
     """Turn a commented-out `# key = ...` template line into an active
     `key = value` line, and ASSERT the edit landed — `_set_key`'s own reason,
@@ -1142,78 +1127,6 @@ def test_an_explicit_dream_unit_hold_above_the_minimum_is_accepted(toml_path):
     cfg = load(toml_path)
     assert cfg.dreamer.max_unit_hold_seconds == known_minimum + 1
     assert cfg.dreamer_max_unit_hold_seconds() == known_minimum + 1
-
-
-def test_the_standing_slot_hold_refuses_a_budget_the_timeouts_do_not_fit(toml_path):
-    """**The gate that catches an arity error in the one number deciding how
-    long a live conversation can stop answering.**
-
-    The budget is derived as one second UNDER the real hold, so it stays
-    under whatever the sum currently is rather than under whatever it was the
-    day someone typed a literal.
-    """
-    # Only the targeted replace below switches the tier on. A blanket `re.sub`
-    # (`count=0` means ALL) would flip every `enabled = false` in the file and make
-    # this test depend on every unrelated subsystem tolerating being switched on.
-    text = _set_key(
-        toml_path.read_text(), "max_slot_hold_seconds",
-        f"{_real_slot_hold(toml_path) - 1:g}",
-    )
-    i = text.index("[standing]")
-    text = text[:i] + text[i:].replace("enabled = false", "enabled = true", 1)
-    toml_path.write_text(text)
-    with pytest.raises(ConfigError, match="hold a conversation's slot"):
-        load(toml_path)
-
-
-def test_the_standing_slot_hold_requires_room_for_a_second_debrief(toml_path):
-    one_debrief = _real_slot_hold(toml_path) / 2
-    toml_path.write_text(_set_key(toml_path.read_text(), "max_slot_hold_seconds",
-                                  f"{one_debrief:g}"))
-    with pytest.raises(ConfigError, match="two debriefs"):
-        load(toml_path)
-
-
-def test_the_slot_hold_does_not_count_the_llm_timeout(toml_path):
-    """A large reply timeout leaves the two post-reply debrief bounds unchanged."""
-    text = _set_key(
-        toml_path.read_text(), "max_slot_hold_seconds",
-        f"{_real_slot_hold(toml_path):g}",
-    )
-    # `timeout_seconds` appears in ten sections, so this one is scoped to
-    # `[llm]` by hand — `_set_key` deliberately refuses an ambiguous key rather
-    # than silently editing the first or all of them.
-    start = text.index("[llm]")
-    end = text.index("\n[", start + 1)
-    section = _set_key(text[start:end], "timeout_seconds", "600.0")
-    text = text[:start] + section + text[end:]
-    i = text.index("[standing]")
-    text = text[:i] + text[i:].replace("enabled = false", "enabled = true", 1)
-    toml_path.write_text(text)
-
-    cfg = load(toml_path)
-    assert cfg.llm.timeout_seconds == 600.0, "the edit did not land"
-    # The POSITIVE CONTROL for the whole test: it must have loaded with the
-    # budget set to exactly the real hold, not to some larger number that would
-    # have let an uncounted term hide underneath it.
-    assert cfg.standing.max_slot_hold_seconds == 2 * (
-        cfg.standing.timeout_seconds
-        + GRAPH_DEBRIEF_STORE_CALLS * cfg.standing.store_timeout_seconds
-    )
-
-
-def test_the_slot_hold_check_fires_even_while_standing_is_off(toml_path):
-    """The check is NOT gated on the tier being enabled: otherwise an operator
-    could write an impossible budget, boot fine, and only discover it on the
-    restart that switched Standing on.
-
-    The window validator is ungated on the same reasoning, and this failure is
-    worse (a live conversation that stops answering, versus a fold reading
-    fewer rows).
-    """
-    toml_path.write_text(_set_key(toml_path.read_text(), "max_slot_hold_seconds", "1.0"))
-    with pytest.raises(ConfigError, match="hold a conversation's slot"):
-        load(toml_path)
 
 
 def test_the_dreamer_carries_its_own_reasoning_effort(toml_path):

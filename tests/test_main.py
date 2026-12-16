@@ -16,14 +16,13 @@ from nora.domain.models import TagContext
 from nora.engagement.graph_context import EngagementGraph
 from nora.infra.embedder import QUERY_TIMEOUT_SECONDS, fingerprint, model_file
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
-from nora.memory import AnchorItem, CalledInput, DebriefInput, ProactiveInput, wire
+from nora.memory import AnchorItem, CalledInput, ProactiveInput, wire
 from nora.memory.adapters import retrieval_store
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.testing.memory_index import FakeQueryEmbedder, bag_of_words
 from tests.infra.test_pass_anchors import NOW, SCOPE
 from tests.infra.test_retrieval_scope import PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
-from tests.infra.test_situation_staleness import intention
 from tests.unit.test_engagement_pipeline import _msg
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -252,25 +251,6 @@ async def test_slow_pass_embedding_leaves_time_to_walk_and_load_other_seeds(
         assert "vector-fixture" not in result.shown
         assert embedder.calls == ["Quasars"]
         assert elapsed == read_budget / 2 + 0.5 + 3.0 < read_budget
-    finally:
-        await app.shutdown()
-
-
-async def test_debrief_assembles_standing_without_a_query_embedding(
-    embedder_env, scenario, monkeypatch,
-):
-    embedder = FakeQueryEmbedder(fail=TimeoutError())
-    monkeypatch.setattr(wire, "LlamaEmbedder", lambda *args, **kwargs: embedder)
-    await intention(scenario, "fixture-open-intention")
-    app = await build_app(embedder_env)
-    try:
-        debrief = app.deps.engagement._debrief_wiring
-        context = await debrief.assembler.assemble(
-            "debrief", DebriefInput(("exact-fixture",)), (), SCOPE, NOW,
-        )
-        assert (context.status, context.cause) == ("ok", None)
-        assert "fixture-open-intention" in context.render()
-        assert embedder.calls == []
     finally:
         await app.shutdown()
 

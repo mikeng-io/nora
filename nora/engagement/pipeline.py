@@ -38,7 +38,7 @@ from nora.domain.ports import (
 )
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, VALID_OUTCOMES, TagTrace
 from nora.domain.tool_call_log import ToolCallLogStore
-from nora.memory import ActAuthority, active_act_authority, record_pass_silence, seed_pass_shown
+from nora.memory import record_pass_silence, seed_pass_shown, settle_pass
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.tracing import (
     TRACE_KIND,
@@ -57,7 +57,7 @@ from nora.tag import Debounce
 from .graph_context import EngagementGraph
 from .mentions import MentionRenderer
 from .slots import ConversationSlots, Key
-from .stages import admission, command, deliver, graph_debrief, indicate, invoke
+from .stages import admission, command, deliver, indicate, invoke
 from .stages.admission import Admission
 from .stages.indicate import Indicator
 from .stages.invoke import AgentRunner
@@ -126,7 +126,6 @@ class EngagementPipeline:
         tool_call_log_store: ToolCallLogStore | None = None,
         reasoning_strip_store: Any = None,
         tag_trace_store: Any = None,
-        debrief_wiring: graph_debrief.Wiring | None = None,
         decisions: DecisionLogRecorder | None = None,
         clock: Callable[[], datetime] | None = None,
         room_commands: Any = None,
@@ -166,7 +165,6 @@ class EngagementPipeline:
         self._reasoning_strip_store = reasoning_strip_store
         # Production retention is unconditional; absent offline stores skip writes in finally.
         self._tag_trace_store = tag_trace_store
-        self._debrief_wiring = debrief_wiring
         # Fire and tag turns share the room slot. Release and drain on every exit.
         self._slots = slots
         # Opaque area collaborator; absent where room management is not wired.
@@ -303,16 +301,6 @@ class EngagementPipeline:
                 request.message.platform).resolve_identity()
             await self._run_admitted(request, identity, indicator, slot_key=slot_key)
 
-    async def _debrief(
-        self, authority: ActAuthority | None, ctx: TagContext | None, tag_id: str,
-    ) -> None:
-        if self._debrief_wiring is None or ctx is None or authority is None:
-            return
-        try:
-            await graph_debrief.run(self._debrief_wiring, authority, ctx.message, ctx.transcript)
-        except asyncio.CancelledError:
-            log.info("debrief cancelled (tag=%s); the turn is unaffected", tag_id)
-
     async def _run_admitted(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
         adapter: Any = None, disposition: dict[str, str] | None = None,
@@ -326,13 +314,6 @@ class EngagementPipeline:
                "nora.occasion": request.occasion,
                "nora.conversation_id": request.message.conversation_id},
         ):
-            if self._debrief_wiring is not None:
-                msg = request.message
-                room = self._policy.conversation(msg.platform, msg.conversation_id)
-                await graph_debrief.retry(
-                    self._debrief_wiring, msg.admitted_unit or (room.unit if room else None),
-                    msg.platform, msg.conversation_id,
-                )
             if request.occasion == "room_command":
                 await self._run_room_command(request, identity, indicator,
                                              adapter=adapter,
@@ -650,50 +631,42 @@ class EngagementPipeline:
             except (Exception, asyncio.CancelledError):
                 log.exception("engagement silence write failed (tag=%s)", request.tag_id)
             finally:
-                authority = active_act_authority()
-                act_scope.close()
+                try:
+                    await settle_pass()
+                finally:
+                    act_scope.close()
             # Settle the indicator on every exit, including timeouts and guard vetoes.
             indicate.resolve(
                 indicator=indicator, delivered=delivered, spawn=self._spawn,
             )
-            # Stop the turn clock before debrief because slot occupancy and response
-            # latency differ.
             total = time.perf_counter() - started
-            # The reply is settled. This stage still owns the room slot.
+            # Transfer the slot synchronously so a new arrival cannot overtake a
+            # queued tag. Save the trace before the release: the next tag's context
+            # build reads this turn's state.
             try:
-                await self._debrief(authority, ctx, request.tag_id)
-            except BaseException:
-                log.exception("debrief stage faulted (tag=%s); the turn is unaffected",
-                              request.tag_id)
-            finally:
-                # Transfer the slot synchronously so a new arrival cannot overtake a
-                # queued tag. Save the trace before the release: the next tag's context
-                # build reads this turn's state.
-                try:
-                    if trace is not None and self._tag_trace_store is not None:
-                        source = msg.platform + ":" + msg.conversation_id
-                        trace = dataclasses.replace(
-                            trace, platform=msg.platform, unit=convo.unit if convo else None,
-                            bound_rooms=(source,),
-                            sent_message_ids=handle.deliverer.sent_message_ids if handle else (),
+                if trace is not None and self._tag_trace_store is not None:
+                    source = msg.platform + ":" + msg.conversation_id
+                    trace = dataclasses.replace(
+                        trace, platform=msg.platform, unit=convo.unit if convo else None,
+                        bound_rooms=(source,),
+                        sent_message_ids=handle.deliverer.sent_message_ids if handle else (),
+                    )
+                    self._metrics.inc(
+                        "nora_tagtrace_writes_total", outcome=_outcome_label(trace))
+                    # Bounded so a slow or down store cannot strand the queue.
+                    try:
+                        await asyncio.wait_for(
+                            self._tag_trace_store.save(trace), timeout=10,
                         )
-                        self._metrics.inc(
-                            "nora_tagtrace_writes_total", outcome=_outcome_label(trace))
-                        # Bounded so a slow or down store cannot strand the queue.
-                        try:
-                            await asyncio.wait_for(
-                                self._tag_trace_store.save(trace), timeout=10,
-                            )
-                        except Exception:
-                            log.exception(
-                                "tag trace save failed (tag=%s)", request.tag_id,
-                            )
-                finally:
-                    # Only direct turns release here; the durable worker owns its slot.
-                    # Span code must never raise: it would skip this release and wedge the room.
-                    if disposition is None:
-                        self._slots.release_and_dispatch(key)
-            # Both latency histograms use the same pre-debrief total.
+                    except Exception:
+                        log.exception(
+                            "tag trace save failed (tag=%s)", request.tag_id,
+                        )
+            finally:
+                # Only direct turns release here; the durable worker owns its slot.
+                # Span code must never raise: it would skip this release and wedge the room.
+                if disposition is None:
+                    self._slots.release_and_dispatch(key)
             self._metrics.observe("nora_tag_latency_seconds", total)
             self._metrics.observe("nora_overhead_seconds", max(0.0, total - llm_elapsed))
             # One observation per ADMITTED tag, silent turns included as 0 —

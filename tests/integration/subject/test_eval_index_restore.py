@@ -303,11 +303,6 @@ async def test_restored_floor_and_evidence_apply_revocations(pg_url, pg_template
         restored = create_sql_engine(target)
         restored.update_execution_options(item_registration=_registration())
         try:
-            obligation = memory_area.DebriefObligation(
-                UNIT, ":".join(ROOM), "generated-pass", "wake", None, cut,
-                first_message_id=MESSAGE_ID, last_message_id=MESSAGE_ID,
-            )
-            assert await memory_area.wire.debrief_store(restored).room_messages(obligation) == ()
             hits, more, near = await SqlTranscriptHistory(restored).query(scope, as_of_ms=CUT_MS)
             assert (hits, more, near) == ((), False, frozenset())
             subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=target)
@@ -480,12 +475,6 @@ async def test_legacy_withdrawal_after_cut_stays_absent(empty_pg_url, pg_templat
                 assert await SqlTranscriptHistory(restored).query(scope, as_of_ms=CUT_MS) == (
                     (), False, frozenset(),
                 )
-                obligation = memory_area.DebriefObligation(
-                    UNIT, ":".join(ROOM), "generated-pass", "wake", None, cut,
-                    first_message_id=MESSAGE_ID, last_message_id=MESSAGE_ID,
-                )
-                with pytest.raises(LookupError, match="pass transcript bounds are unavailable"):
-                    await memory_area.wire.debrief_store(restored).room_messages(obligation)
                 subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=url)
                 with pytest.raises(EvidenceUnavailableError, match="held no messages row"):
                     await evidence_at(subject, at=cut, messages=(MESSAGE_ID,))
@@ -668,7 +657,7 @@ async def test_graph_search_finds_a_restored_row(clean_pg_url, pg_template, tmp_
     assert "graph search index:" not in json.dumps(judge["messages"])
 
 
-async def test_cutover_registration_restores_debrief_transcript_and_reuses_template(
+async def test_cutover_registration_restores_message_registration_and_reuses_template(
     clean_pg_url, pg_template, tmp_path, monkeypatch,
 ):
     model = GeneratedModel()
@@ -690,15 +679,6 @@ async def test_cutover_registration_restores_debrief_transcript_and_reuses_templ
         async def probe(case, driver, *args):
             trial_urls.append(driver.subject.database_url)
             engine = driver.subject.deps.audit._engine
-            obligation = memory_area.DebriefObligation(
-                UNIT, ":".join(ROOM), "generated-pass", "wake", None, cut,
-                first_message_id=MESSAGE_ID, last_message_id=MESSAGE_ID,
-            )
-            try:
-                rows = await memory_area.wire.debrief_store(engine).room_messages(obligation)
-            except LookupError as exc:
-                pytest.fail(str(exc))
-            assert [item.id for item in rows] == [GRAPH_ID]
             async with engine.connect() as conn:
                 message = (await conn.execute(sa.select(
                     MESSAGES.c.unit, MESSAGES.c.graph_id,

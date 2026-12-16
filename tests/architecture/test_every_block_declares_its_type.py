@@ -88,9 +88,6 @@ def _wrapper_names() -> set[str]:
                 and isinstance(kw.value.value, str)
             ]
             names.update(found)
-    # The debrief's `transcript` and `stretch` are literal
-    # `ContextBlock(name=…)` constructors, so the source walk in
-    # `_rendered_names` finds both.
     return names
 
 

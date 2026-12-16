@@ -703,7 +703,6 @@ async def test_graph_request_path_p95(scenario, size, record_property):
         assert larger <= max(1.25 * first, first + 10), (name, first, larger)
     for multiplier, measurements in work.items():
         assert measurements["called"]["statements"] <= 20, (multiplier, measurements["called"])
-        assert measurements["debrief"]["statements"] <= 10, (multiplier, measurements["debrief"])
     for multiplier, readings in legacy.items():
         assert readings["status"] == "measured", readings
         assert set(readings["paths"]) == set(ceilings_ms), readings

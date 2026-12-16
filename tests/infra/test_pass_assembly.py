@@ -21,7 +21,7 @@ from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.memory import AnchorItem, CalledInput, DebriefInput, ReviewInput, wire
+from nora.memory import AnchorItem, CalledInput, ReviewInput, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.pass_assembly import PassAssembler
 from nora.memory.adapters.retrieval_store import SqlRetrieval
@@ -217,14 +217,6 @@ async def test_failed_anchors_mark_every_presentation_unavailable_and_keep_floor
     assert {element.attrib["status"] for element in blocks} == {"unavailable"}
     assert {element.attrib["cause"] for element in blocks} == {"anchor_read_failed"}
     assert all(element.text is None for element in blocks)
-
-
-async def test_debrief_holds_only_standing_after_the_floor(scenario) -> None:
-    await intention(scenario, "open-for-debrief")
-    context = await _assembler(scenario).assemble("debrief", DebriefInput(()), _floor(), SCOPE, NOW)
-    elements = _elements(context)
-    assert [element.tag for element in elements] == ["members", "transcript", "standing"]
-    assert "open-for-debrief" in elements[-1].text
 
 
 async def test_review_skips_intentions_and_renders_only_the_floor_when_nothing_is_due(scenario):

@@ -609,11 +609,6 @@ class Runner:
                 with tracer.start_as_current_span("eval.stimulus") as span:
                     owner, settled = await self._stimulus(
                         case, driver, stimulus, index, admitted, graph, clock, seconds)
-                    if stimulus.wait in OWNER_WAITS and settled.state == "declined_at_admission":
-                        settled.record(driver, stimulus.id)
-                        why = f"{stimulus.wait} blocked by admission: {settled.reason}"
-                        return Trial(UNKNOWN, tuple(cast(TrialProjection, m.projection)
-                                                    for m in measured.values()), unmeasured=why)
                     if owner is not None:
                         admitted = owner
                     cause = Cause.from_receipt(owner, settled)

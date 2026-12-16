@@ -28,7 +28,7 @@ from nora.domain.ports import LinkPreviewSource, PlatformAdapter, RecordStore, R
 from nora.domain.quote_window import QuoteWindow
 from nora.engagement.mentions import MentionRenderer
 from nora.engagement.self_presence import PresenceReader
-from nora.engagement.stages import deliver, graph_debrief, invoke
+from nora.engagement.stages import deliver, invoke
 from nora.memory import (
     RECHECK_UNAVAILABLE,
     ActAuthority,
@@ -39,6 +39,7 @@ from nora.memory import (
     ProactiveInput,
     ReadingRoom,
     act_pass,
+    record_pass_failure,
     seed_pass_shown,
 )
 from nora.obs.logging import bind_tag_id, clear_tag_id
@@ -157,7 +158,7 @@ class _ReplyAdmission:
 class ProactiveFire:
     def __init__(
         self, room: FireRoom, agent: FireAgent, assembler: _Assembler, claims: ClaimStore,
-        acts: ActEnvelope, debrief: graph_debrief.Wiring, recheck: DeliveryRecheck,
+        acts: ActEnvelope, recheck: DeliveryRecheck,
         clock: Callable[[], datetime],
     ) -> None:
         self._room = room
@@ -165,12 +166,8 @@ class ProactiveFire:
         self._assembler = assembler
         self._claims = claims
         self._acts = acts
-        self._debrief = debrief
         self._recheck = recheck
         self._clock = clock
-
-    async def retry_pending(self, unit: str, target: ConversationTarget) -> None:
-        await graph_debrief.retry(self._debrief, unit, target.platform, target.conversation_id)
 
     async def run(self, claim: ProactiveClaim, target: ConversationTarget | None) -> None:
         agent = self._agent
@@ -187,7 +184,7 @@ class ProactiveFire:
                 TRACE_KIND: "generation", "nora.tag_id": claim.pass_id,
                 "nora.platform": target.platform, "nora.conversation_id": target.conversation_id,
             }):
-                obligation = None
+                authority = self._authority(claim, target, "")
                 try:
                     async with agent.timeout(agent.timeout_seconds):
                         doctrine = agent.doctrine.get(applies_to=PROACTIVE)
@@ -195,13 +192,10 @@ class ProactiveFire:
                         adapter = self._room.adapters[target.platform]
                         identity = await adapter.resolve_identity()
                         ctx = await self._context(claim, target, identity.aliases)
-                        obligation = graph_debrief.obligation(
-                            authority, ctx.message, ctx.transcript, self._clock(),
-                        )
-                        if await self._claims.stage_debrief(claim, obligation):
-                            await self._turn(
-                                claim, ctx, authority, doctrine, adapter, identity,
-                            )
+                        await self._turn(claim, ctx, authority, doctrine, adapter, identity)
+                except TimeoutError:
+                    await self._acts.record_failure(authority, "timeout")
+                    raise
                 finally:
                     settled = await agent.wait_for(
                         self._claims.settle(claim, self._clock()), timeout=agent.timeout_seconds,
@@ -209,8 +203,6 @@ class ProactiveFire:
                     annotate(**{"nora.outcome": settled or "unavailable"})
                     if settled == "parked":
                         agent.metrics.inc("nora_proactive_stimulus_parked_total")
-                    if settled == "closed" and obligation is not None:
-                        await graph_debrief.run_finished(self._debrief, obligation)
         finally:
             clear_tag_id()
 
@@ -324,7 +316,7 @@ class ProactiveFire:
                 raise LookupError("Due intention or trigger is unavailable in this scope")
             seed_pass_shown(assembled.shown)
             prompt = assembled.render()
-            ok, _, reason, _, _ = await invoke.run(
+            ok, _, reason, _, trace = await invoke.run(
                 runner=agent.runner, doctrine=doctrine, tools=surface.tools, pre_fill=[],
                 guard=handle.guard, tool_call_log=handle.tool_call_log,
                 reasoning_watch=handle.reasoning_watch, tool_hooks=surface.hooks,
@@ -332,6 +324,7 @@ class ProactiveFire:
                 ctx=ctx, timeout_seconds=agent.timeout_seconds, metrics=agent.metrics,
                 audience=PROACTIVE,
             )
+            await record_pass_failure(timed_out=trace.outcome == "timeout")
             if (ok and reason not in deliver.BUDGET_STOP_REASONS and not admission.withheld
                     and not handle.deliverer.attempted):
                 await self._acts.record_silence(

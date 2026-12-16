@@ -263,7 +263,6 @@ def _build_pipeline(
     queue_max: int = 16,
     policy=None,
     tag_trace_store=None,
-    debrief_wiring=None,
     decisions=None,
     defer_tools: bool = False,
     turn_clock=None, room_commands=None,
@@ -274,8 +273,6 @@ def _build_pipeline(
     # in the suite having to pass one in just to keep the collaborator non-None.
     tag_trace_store = tag_trace_store if tag_trace_store is not None else _FakeTagTraceStore()
     audit = audit if audit is not None else FakeRecordStore()
-    if debrief_wiring is not None:
-        audit.delivery_acts = _DebriefPassActs()
     metrics = metrics if metrics is not None else Metrics()
     background = background if background is not None else BackgroundTasks()
     context_assembler = context_assembler or TranscriptInjection(
@@ -308,7 +305,6 @@ def _build_pipeline(
         slots=ConversationSlots(maxlen=queue_max, spawn=background.spawn),
         policy=pol, access=IdentityAccess.for_files(persons=PERSONS, policy=pol),
         tag_trace_store=tag_trace_store,
-        debrief_wiring=debrief_wiring,
         decisions=decisions,
         clock=turn_clock, room_commands=room_commands,
         **extra,
@@ -2055,285 +2051,14 @@ async def test_an_unwired_platform_refuses_rather_than_picking_an_adapter():
 
 
 # ---------------------------------------------------------------------------
-# The debrief stage's wiring (R-69).
-#
-# The stage's OWN behaviour — the fold, the overflow retry, the screen, the
-# `finish_reason` check — is `tests/unit/test_debrief.py`'s. What is asserted
-# HERE is the thing only this file can see: that the stage is reached on every
-# exit path, that it holds the slot and then gives it back, and that it cannot
-# turn a turn that delivered into a turn that reports a failure.
-# ---------------------------------------------------------------------------
-
-class _DebriefPassActs:
-    def pass_scope(self, ctx, occasion, model, doctrine):
-        from nora.memory import ActAuthority, PassContext, act_pass
-
-        room = ctx.message.conversation_id
-        context = PassContext("fixture-unit", room, False, occasion, "test", ctx.tag_id,
-                              "", model, "", doctrine, "", "", "", "")
-        return act_pass(ActAuthority("fixture-unit", room=room, pass_context=context))
-
-    async def run(self, executor, target, event, ordinal, invoke, **kwargs):
-        return await invoke()
-
-
-class _RecordingDebrief:
-    def __init__(self, *, fail: BaseException | None = None, sleep: float = 0.0) -> None:
-        self.calls: list[dict] = []
-        self._fail = fail
-        self._sleep = sleep
-
-    async def __call__(self, wiring, authority, message, transcript) -> None:
-        self.calls.append({"authority": authority, "message": message, "transcript": transcript})
-        if self._sleep:
-            await asyncio.sleep(self._sleep)
-        if self._fail is not None:
-            raise self._fail
-
-
-def _wiring() -> object:
-    return object()
-
-
-def _patch_debrief(monkeypatch, spy, *, retry=None) -> None:
-    from nora.engagement.stages import graph_debrief
-
-    async def no_pending(wiring, unit, platform, room):
-        assert platform == "signal"
-        assert room
-
-    monkeypatch.setattr(graph_debrief, "run", spy)
-    monkeypatch.setattr(graph_debrief, "retry", retry or no_pending)
-
-
-class _FakePerfCounter:
-    """A `time.perf_counter` stand-in that never advances on its own — only
-    an explicit `.advance()` call moves it. `nora/engagement/pipeline.py` and
-    `nora/engagement/stages/invoke.py` both read the real `time.perf_counter`
-    (a single shared module object, so patching either name patches both),
-    and this class replaces it for exactly one test: `total`s and `elapsed`s
-    computed from it become exact and load-independent instead of a race
-    against the scheduler."""
-
-    def __init__(self) -> None:
-        self.value = 0.0
-
-    def __call__(self) -> float:
-        return self.value
-
-    def advance(self, seconds: float) -> None:
-        self.value += seconds
-
-
-class _ClockAdvancingDebrief:
-    """Stands in for `graph_debrief.run` but jumps `timer` forward by `seconds` instead of sleeping,
-    so its cost is exact and the test runs in milliseconds."""
-
-    def __init__(self, timer: _FakePerfCounter, seconds: float) -> None:
-        self.calls: list[dict] = []
-        self._timer = timer
-        self._seconds = seconds
-
-    async def __call__(self, *args) -> None:
-        self.calls.append(args)
-        self._timer.advance(self._seconds)
-
-
-async def test_no_debrief_wiring_means_the_stage_is_never_reached(monkeypatch):
-    """`[standing] enabled = false` — the shipped default and every offline/
-    eval composition. It must cost NOTHING: no await, so the slot is held for
-    exactly as long as without the stage."""
-    spy = _RecordingDebrief()
-    _patch_debrief(monkeypatch, spy)
-    pipeline, _metrics, _audit, background = _build_pipeline()
-
+async def test_the_slot_is_released_at_reply_without_another_model_call():
+    held = []
+    runner = FakeAgentRunner(_reply_turns(), on_call=lambda _: held.append(_held(pipeline)))
+    pipeline, _, _, background = _build_pipeline(runner=runner)
     await pipeline.run(_request())
     await _drain(background)
-
-    assert spy.calls == []
-
-
-@pytest.mark.parametrize("turns, outcome", [
-    (_reply_turns(), TOOL_DELIVERY_OUTCOME),
-    ([ScriptedTurn(final_text="")], "silent"),
-])
-async def test_the_debrief_runs_on_a_delivered_turn_and_on_a_silence(
-    monkeypatch, turns, outcome,
-):
-    """The silence is the half that matters. A debrief hung off the end
-    of the `try` block would review only the turns that reached
-    `completed = True` — which excludes every silence, every veto, every
-    timeout — and a stage that only reviews successful replies measures the
-    path that already works. R-5 silence is the decision most likely to be
-    wrong in a way nobody complains about, and this is the case that proves it
-    is looked at.
-    """
-    spy = _RecordingDebrief()
-    _patch_debrief(monkeypatch, spy)
-    pipeline, _metrics, _audit, background = _build_pipeline(
-        runner=ScriptedRunner(turns), debrief_wiring=_wiring(),
-    )
-
-    await pipeline.run(_request())
-    await _drain(background)
-
-    assert len(spy.calls) == 1
-    assert pipeline._tag_trace_store.saved[0].outcome == outcome
-    assert spy.calls[0]["message"].platform == "signal"
-
-
-async def test_the_debrief_runs_after_a_timeout_too(monkeypatch):
-    """The `not ok` early return — one of the three exits that leave the `try`
-    before `completed = True`."""
-    spy = _RecordingDebrief()
-    _patch_debrief(monkeypatch, spy)
-    pipeline, _metrics, _audit, background = _build_pipeline(
-        runner=ScriptedRunner(_reply_turns(), delay=1.0), timeout_seconds=0.01,
-        debrief_wiring=_wiring(),
-    )
-
-    await pipeline.run(_request())
-    await _drain(background)
-
-    assert len(spy.calls) == 1
-    assert pipeline._tag_trace_store.saved[0].outcome == "timeout"
-
-
-async def test_a_context_failure_never_started_a_pass_to_debrief(monkeypatch):
-    """The mirror of `test_a_fault_before_invoke_run_ever_returns_saves_nothing`.
-
-    A crashed turn's `trace` is cleared deliberately, because its placeholder
-    outcome would be a GUESS about what reached the group. Reviewing a turn
-    under a guessed label is worse than not reviewing it: the fold writes that
-    guess into a row injected into every later turn.
-    """
-    spy = _RecordingDebrief()
-    _patch_debrief(monkeypatch, spy)
-    pipeline, _metrics, _audit, background = _build_pipeline(
-        context_assembler=_FaultingContextAssembler(), debrief_wiring=_wiring(),
-    )
-
-    await pipeline.run(_request())
-    await _drain(background)
-
-    assert spy.calls == []
-    assert _held(pipeline) is False
-
-
-async def test_the_debrief_holds_the_slot_and_then_releases_it(monkeypatch):
-    """It is a STAGE, which is what «holds the slot» means concretely — the
-    lock is still held while it runs, and the conversation's next tag waits.
-    The cost lands on the second person queued, never on the person being
-    reviewed, and that is only true if the release happens after.
-    """
-    held_during: list[bool] = []
-    pipeline_ref: list = []
-
-    async def _observe(*args) -> None:
-        held_during.append(_held(pipeline_ref[0]))
-
-    _patch_debrief(monkeypatch, _observe)
-    pipeline, _metrics, _audit, background = _build_pipeline(
-        debrief_wiring=_wiring(),
-    )
-    pipeline_ref.append(pipeline)
-
-    await pipeline.run(_request())
-    await _drain(background)
-
-    assert held_during == [True]
-    assert _held(pipeline) is False
-
-
-async def test_a_debrief_that_blows_up_still_releases_the_lock(monkeypatch):
-    """**R-69.** An exception escaping a `finally` skips the REST of that
-    `finally` — and the statement immediately after this call is the one that
-    releases R-10's per-conversation lock and dispatches R-30's queue. A wedged
-    conversation answers nobody, forever, with no error anywhere, which is the
-    worst failure available on this path.
-
-    `CancelledError`, not `RuntimeError`: it is a `BaseException`, so a
-    `try/except Exception` here would let it through and this goes red.
-    """
-    _patch_debrief(monkeypatch, _RecordingDebrief(fail=asyncio.CancelledError()))
-    pipeline, _metrics, _audit, background = _build_pipeline(
-        debrief_wiring=_wiring(),
-    )
-
-    await pipeline.run(_request())
-    await _drain(background)
-
-    assert _held(pipeline) is False
-
-
-async def test_a_debrief_failure_never_reports_a_partial_reply(monkeypatch):
-    """**R-69's other half.** The turn is marked
-    completed BEFORE the debrief is awaited — expressed here by the debrief
-    living in the `finally`, after `completed` is already final. Get that
-    ordering wrong and a fault in the debrief leaves `completed` False, which
-    `deliver.truncation_reason` reads as «she was cut off mid-reply»: a false
-    `nora_partial_replies_total` on a turn that sent a complete reply, and a
-    false alarm on a working turn is worse than the stage not running.
-    """
-    adapter = _FakeAdapter()
-    _patch_debrief(monkeypatch, _RecordingDebrief(fail=RuntimeError("boom")))
-    pipeline, metrics, _audit, background = _build_pipeline(
-        adapter=adapter, debrief_wiring=_wiring(),
-    )
-
-    await pipeline.run(_request())
-    await _drain(background)
-
-    assert adapter.texts == ["今晚七點半得"]
-    assert metrics.get("nora_partial_replies_total") == 0
-    assert metrics.get("nora_silent_failures_total") == 0
-
-
-async def test_the_debriefs_cost_is_excluded_from_the_tag_latency_series(monkeypatch):
-    """Folding the
-    debrief into `nora_tag_latency_seconds` would move an existing SLO series by
-    changing what it measures — a broken gate wearing a passing number. The
-    debrief's cost is real and user-visible; it belongs on
-    `nora_debrief_seconds`, which is the series the p95 <= 5s gate reads.
-
-    PROVEN WITHOUT THE WALL CLOCK: a real sleep with a threshold at the
-    debrief's own delay has zero margin against scheduling jitter in the
-    pipeline's OWN (non-debrief) work.
-
-    `time.perf_counter` is replaced with `_FakePerfCounter`, which only
-    moves when told to. `pipeline.py`'s `total = time.perf_counter() -
-    started` is read BEFORE the debrief is awaited — so on
-    this fake clock `total` is fixed at `0.0` the instant it is computed, no
-    matter how large a "cost" the debrief racks up afterwards. The debrief
-    (`_ClockAdvancingDebrief`) advances the fake clock by `debrief_seconds`
-    — a deliberately absurd 300s, impossible to clear by luck — INSTEAD OF
-    sleeping, so proving the exclusion costs the test no real time and
-    cannot itself inject wall-clock noise into the pipeline's own portion.
-    `pipeline.run` is wrapped in `asyncio.wait_for` so a regression that
-    makes it hang fails the test instead of hanging `make gate`.
-
-    PROBE: move `total = time.perf_counter() - started` (pipeline.py) to
-    AFTER `await self._debrief(...)`, and `total` becomes `>= debrief_
-    seconds` on this fake clock — the assertion below goes red on exactly
-    the leaked cost, not on an unrelated scheduling artifact.
-    """
-    timer = _FakePerfCounter()
-    monkeypatch.setattr(time, "perf_counter", timer)
-    debrief_seconds = 300.0
-
-    _patch_debrief(monkeypatch, _ClockAdvancingDebrief(timer, debrief_seconds))
-    pipeline, metrics, _audit, background = _build_pipeline(
-        debrief_wiring=_wiring(),
-    )
-
-    await asyncio.wait_for(pipeline.run(_request()), timeout=5.0)
-    await _drain(background)
-
-    observed = metrics.observations("nora_tag_latency_seconds")
-    assert len(observed) == 1
-    assert observed[0] < debrief_seconds / 2, (
-        "the debrief's own duration leaked into nora_tag_latency_seconds"
-    )
+    assert held == [True]
+    assert not _held(pipeline)
 
 
 async def test_every_retained_trace_is_counted_by_outcome(monkeypatch):
@@ -2788,27 +2513,6 @@ async def test_a_tag_turn_that_faults_is_written_too():
     assert [(r.writer, r.verdict, r.reason) for r in rows] == [
         ("tag", "failed", "handler_error"),
     ]
-
-
-async def test_the_graph_debrief_gets_the_pass_transcript_window(monkeypatch):
-    spy = _RecordingDebrief()
-    _patch_debrief(monkeypatch, spy)
-    pipeline, _metrics, _audit, background = _build_pipeline(
-        runner=ScriptedRunner(_reply_turns()), debrief_wiring=_wiring(),
-    )
-    real = pipeline._context.assemble
-    window = []
-
-    async def tracking(*, request):
-        ctx = await real(request=request)
-        window.append(ctx.transcript)
-        return ctx
-
-    monkeypatch.setattr(pipeline._context, "assemble", tracking)
-    await pipeline.run(_request())
-    await _drain(background)
-
-    assert [call["transcript"] for call in spy.calls] == window
 
 
 # ---------------------------------------------------------------------------

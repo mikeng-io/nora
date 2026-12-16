@@ -19,15 +19,15 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES
-from nora.memory import Act, ActAuthority, ActEnvelope, DebriefObligation, Outcome
+from nora.memory import Act, ActAuthority, ActEnvelope, Outcome
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.domain.acts import ActIdentity
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import envelope
 from nora.subject.sandbox import sandbox_as_of
-from tests.infra.test_graph_debrief import CONTEXT, wiring
 from tests.infra.test_item_registration import _registration
+from tests.infra.test_pass_leftovers import CONTEXT, wiring
 from tests.infra.test_proactive_claims import DUE, seed_due
 from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT, claim_values, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -58,29 +58,6 @@ async def test_released_proactive_claim_keeps_waiting(scenario):
     settled = await graph.wait(_DRIVER, "proactive_settled", "due", 1)
     assert settled.state == "silent" and settled.reason == "deliberate"
     assert settled.receipt["retry_passes"] == [first.pass_id]
-
-
-async def test_pending_debrief_waits_for_its_exact_obligation(scenario):
-    graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
-    identity = "generated-pass"
-    await graph.record("message", Cause(passes=(identity,)), {"pass": "pass"}, 1)
-    debrief, _ = wiring(scenario)
-    other = DebriefObligation(UNIT, f"signal:{ROOM}", "other-pass", "called", None, AT, None, None)
-    target = replace(other, pass_id=identity)
-    assert await debrief.store.begin(other)
-    await debrief.store.settle(other, AT)
-    with pytest.raises(EvidenceError, match="debrief_obligation no matching row"):
-        await graph.wait(_DRIVER, "debrief_settled", "pass", 0.15)
-    assert await debrief.store.begin(target)
-    with pytest.raises(EvidenceError, match="debrief_settled did not settle") as fault:
-        await graph.wait(_DRIVER, "debrief_settled", "pass", 0.15)
-    detail = str(fault.value)
-    assert "debrief_obligation state=pending" in detail
-    assert "attempts=1" in detail and "settled=None" in detail
-    assert f"created={AT.isoformat()}" in detail
-    await debrief.store.settle(target, AT)
-    settled = await graph.wait(_DRIVER, "debrief_settled", "pass", 1)
-    assert settled.receipt == {"pass": target.pass_id, "state": "settled", "attempts": 1}
 
 
 async def test_open_intention_is_not_a_terminal_ending(scenario):
@@ -416,18 +393,6 @@ async def test_unit_scope_reads_shared_rooms_and_isolates_direct_rooms(scenario)
     id_shared = await _message_source_id(scenario, "in-shared-b")
     id_direct = await _message_source_id(scenario, "in-direct")
 
-    debrief, _ = wiring(scenario)
-    ob_shared = DebriefObligation(
-        UNIT, "discord:shared-b", "pass-shared", "proactive", None, AT, None, None,
-    )
-    ob_direct = DebriefObligation(
-        UNIT, "signal:dm-only", "pass-direct", "proactive", None, AT, None, None,
-    )
-    assert await debrief.store.begin(ob_shared)
-    await debrief.store.settle(ob_shared, AT)
-    assert await debrief.store.begin(ob_direct)
-    await debrief.store.settle(ob_direct, AT)
-
     all_rooms = (_ROOM, shared_b, direct)
     direct_refs = frozenset({"signal:dm-only", "dm-only"})
 
@@ -437,12 +402,6 @@ async def test_unit_scope_reads_shared_rooms_and_isolates_direct_rooms(scenario)
     async with scenario.engine.connect() as conn:
         assert await shared_graph.message_id(conn, Cause(source_id=id_shared)) == "in-shared-b"
         assert await shared_graph.message_id(conn, Cause(source_id=id_direct)) is None
-    await shared_graph.record("shared-p", Cause(passes=("pass-shared",)), {"sp": "pass"}, 1)
-    await shared_graph.record("direct-p", Cause(passes=("pass-direct",)), {"dp": "pass"}, 1)
-    settled = await shared_graph.wait(_DRIVER, "debrief_settled", "sp", 1)
-    assert settled.receipt["pass"] == ob_shared.pass_id
-    with pytest.raises(EvidenceError, match="debrief_obligation no matching row"):
-        await shared_graph.wait(_DRIVER, "debrief_settled", "dp", 0.15)
 
     direct_graph = JourneyGraph(
         scenario.engine, UNIT, direct, rooms=all_rooms, direct_rooms=direct_refs,
@@ -450,12 +409,6 @@ async def test_unit_scope_reads_shared_rooms_and_isolates_direct_rooms(scenario)
     async with scenario.engine.connect() as conn:
         assert await direct_graph.message_id(conn, Cause(source_id=id_direct)) == "in-direct"
         assert await direct_graph.message_id(conn, Cause(source_id=id_shared)) is None
-    await direct_graph.record("direct-p", Cause(passes=("pass-direct",)), {"dp": "pass"}, 1)
-    await direct_graph.record("shared-p", Cause(passes=("pass-shared",)), {"sp": "pass"}, 1)
-    settled_dm = await direct_graph.wait(_DRIVER, "debrief_settled", "dp", 1)
-    assert settled_dm.receipt["pass"] == ob_direct.pass_id
-    with pytest.raises(EvidenceError, match="debrief_obligation no matching row"):
-        await direct_graph.wait(_DRIVER, "debrief_settled", "sp", 0.15)
 
 
 async def test_capture_binds_to_causing_item_and_owning_pass_and_errors_when_ambiguous(scenario):

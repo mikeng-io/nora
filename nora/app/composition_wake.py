@@ -20,17 +20,14 @@ from nora.agent.room import Room
 from nora.app.cognition_agent_runner import CognitionAgentRunner, DreamerAgentRunner
 from nora.app.review_pass import ReviewPass
 from nora.app.startup import StartupError
-from nora.app.wake_debrief import WakeDebriefRetry
 from nora.app.wake_floor import WakeRoomFloor
 from nora.app.wake_lookups import WakeLookups
 from nora.app.wake_pass import WakePassRunner, WakeRooms
 from nora.app.wake_poller import WakePoller
-from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import Config
 from nora.domain.media_join import MediaJoin
 from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.self_presence import PresenceReader
-from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
@@ -43,7 +40,7 @@ from nora.policy import Policy
 def build_wake(
     cfg: Config, runtime: DreamerRuntime, instructions: DreamerInstructions,
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, policy: Policy,
-    debrief: Any, slots: ConversationSlots, audit: SqlRecordStore,
+    admission: Any, assembler: Any, audit: SqlRecordStore,
     presence: PresenceReader, documents: DocumentsContextReader | None, document_service: Any,
     screen: Callable[[str], str | None], graph_reads: Any,
     metrics: Metrics, clock: Callable[[], datetime], rosters: Mapping[str, Any], registry: Any,
@@ -69,40 +66,38 @@ def build_wake(
         prompt_window=cfg.store.effective_prompt_window, media_join=media_join,
         positions=positions,
     )
+    revisions = engine.get_execution_options()["item_registration"].revisions
     graph = graph_reads or memory.wire.graph_read_tools(engine, access, lineage, None, None)
     surface = memory.wire.WakeToolSurface(
-        debrief.admission, graph, room_for, metrics, content_checks=content_checks,
+        admission, graph, room_for, metrics, content_checks=content_checks,
         offered=memory.wire.WAKE_TOOLS, allowed_operations=memory.wire.WAKE_OPERATIONS, clock=clock,
     )
     _, _, model = cfg.endpoint("dreamer", cfg.dreamer_model())
     runner = build_wake_runner(
-        cfg, runtime, instructions, floor, debrief.assembler, surface, metrics,
-        revisions=debrief.revisions, clock=lambda: clock().astimezone(zone), model=model,
+        cfg, runtime, instructions, floor, assembler, surface, metrics,
+        revisions=revisions, clock=lambda: clock().astimezone(zone), model=model,
         lookups=WakeLookups(
             lookup_source, floor.shared_rooms, document_service if cfg.documents.enabled else None,
             replaying=replaying,
         ),
         replaying=replaying,
     )
-    room_slots = WakeRoomSlots(policy, slots)
-    retry = WakeDebriefRetry(debrief, debrief.store, room_slots, slots,
-                             ceiling=clock if replaying else None)
     review_pass = None
     if review is not None:
         judge, judge_model = review
         review_surface = memory.wire.WakeToolSurface(
-            debrief.admission, graph, room_for, metrics, content_checks=content_checks,
+            admission, graph, room_for, metrics, content_checks=content_checks,
             offered=memory.wire.WAKE_HISTORY_TOOLS, allowed_operations=("create_claim",),
             allowed_parts=memory.wire.REVIEW_PARTS, clock=clock,
         )
         review_pass = ReviewPass(
-            targets=memory.wire.SqlReviewTargets(engine), rooms=floor, assembler=debrief.assembler,
-            surface=review_surface, admission=debrief.admission, agent=judge,
+            targets=memory.wire.SqlReviewTargets(engine), rooms=floor, assembler=assembler,
+            surface=review_surface, admission=admission, agent=judge,
             instructions=instructions, budget=pass_budget(cfg),
-            model=judge_model, revisions=debrief.revisions, policy=policy, clock=clock,
+            model=judge_model, revisions=revisions, policy=policy, clock=clock,
         )
     return WakePoller(
-        memory.wire.wake_claims(engine, access, lineage), runner, retry, metrics, clock,
+        memory.wire.wake_claims(engine, access, lineage), runner, metrics, clock,
         config=cfg.cognition, review=review_pass,
     )
 

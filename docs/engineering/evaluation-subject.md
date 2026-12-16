@@ -163,10 +163,8 @@ and session.
 `proactive_settled` requires the intention's due time to have arrived, advances
 to its production due tick when needed, and allows Observe to publish it and
 the configured heartbeat and pass budgets to settle it.
-`debrief_settled` observes the owning pass's debrief, which is scheduled by
-slot availability and the wake poller, with bounds from their settings.
-`intention_ended` observes the committed ending within those work and
-verification bounds. Neither owner has a semantic delay to advance.
+`intention_ended` observes the committed ending within the wake and verification
+bounds without advancing the clock.
 The evidence records the stimulus id, elapsed semantic seconds and admission
 rule for each automatic advance. A wait that cannot settle returns ERROR
 with its cause.

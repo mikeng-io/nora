@@ -28,7 +28,6 @@ COMPOSERS = frozenset(
         "nora.memory.adapters.wake_blocks:wake_blocks",
         "nora.memory.adapters.review_blocks:review_block",
         "nora.domain.summons:_social_post",
-        "nora.engagement.stages.graph_debrief:_evidence_body",
         "nora.language.web_browse_render:render_retrieval",
         "nora.language.checkpoint_render:render_checkpoint",
         "nora.language.comprehend_render:memory_result_text",

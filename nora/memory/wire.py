@@ -21,7 +21,6 @@ from nora.memory.adapters.admission_rows import SqlAdmissionRows
 from nora.memory.adapters.admission_store import SqlAdmissionStore
 from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.adapters.condition_matcher import SqlConditionMatcher
-from nora.memory.adapters.debrief_store import SqlDebriefStore
 from nora.memory.adapters.delivery_arbitration import SqlDeliveryHistory
 from nora.memory.adapters.graph_clock import SqlDueSchedules
 from nora.memory.adapters.graph_search import (
@@ -225,12 +224,6 @@ def graph_read_tools(
 ) -> GraphReadTools:
     return GraphReadTools(retrieval(engine, access, lineage, embedder, embedding_model),
                           graph_query_engine(engine, access, lineage), access, lineage)
-
-
-def debrief_store(engine: AsyncEngine) -> SqlDebriefStore:
-    return SqlDebriefStore(engine, SqlActStore(
-        engine, engine.get_execution_options()["item_registration"],
-    ))
 
 
 def message_graph_ids(

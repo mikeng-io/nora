@@ -84,8 +84,10 @@ from nora.engagement.self_presence import PresenceReader
 from nora.engagement.stages import deliver
 from nora.engagement.stages.invoke import AgentRunner
 from nora.memory import (
+    record_pass_failure,
     record_pass_silence,
     seed_pass_shown,
+    settle_pass,
 )
 from nora.obs.determination import (
     Determination,
@@ -566,12 +568,8 @@ class FirePath:
                 store=self._records, adapter=bound_adapter,
                 target=ctx.message.target(),
                 doctrine=doctrine, canary=self._canary, tag_id=ctx.tag_id,
-                # Resolve the sender on the target platform before auditing her own message.
                 nora_sender_id=identity.primary,
                 conversation_id=occasion.conversation_id,
-                # `allowed_mcp` left at its default (empty) on purpose: a fire
-                # turn is an occasion nobody asked for, so it gets no MCP tool,
-                # and the `surface()` call below likewise never passes one.
                 budgets=self._registry.budgets(),
                 terminal=self._registry.terminal_tools(), metrics=self._metrics,
                 param_names=self._registry.tool_param_names(),
@@ -661,9 +659,11 @@ class FirePath:
                 proactive=proactive,
                 audience=audience,
             )
-            # Capture invocation completion now because a timeout after delivery still
-            # counts as sent but can truncate the reply.
             completed = failure is None
+            await record_pass_failure(
+                timed_out=failure == FAILED_TIMEOUT,
+                veto=handle.deliverer.called and not handle.deliverer.attempted,
+            )
             if not handle.deliverer.delivered:
                 if failure is not None:
                     return failure
@@ -703,9 +703,6 @@ class FirePath:
                 "nora_silent_failures_total", reason="handler_error",
                 platform=occasion.platform, audience=audience,
             )
-            # Whatever the invocation reported, this turn did NOT reach its end —
-            # which is what makes `pipeline_error` reachable for a fault raised
-            # after some messages had already gone out.
             completed = False
             return FAILED_ERROR
         finally:
@@ -716,6 +713,7 @@ class FirePath:
             except Exception:
                 log.exception("fire silence item could not be written (tag=%s)", ctx.tag_id)
             finally:
+                await settle_pass()
                 act_scope.close()
             if stop_reason is not None:
                 annotate(**{"nora.stop_reason": stop_reason})

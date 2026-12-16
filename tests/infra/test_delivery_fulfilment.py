@@ -31,7 +31,7 @@ async def test_only_the_answer_settles_a_delivery(scenario, progress):
     sender = SinkSender()
     sender.react = AsyncMock(return_value=ReactionResult(ok=True, supported=True))
     runner = ScriptedRunner((("message_send", progress),), (_SEND,))
-    poller, _, _ = setup(scenario, runner, [], sender=sender)
+    poller, _, _ = setup(scenario, runner, sender=sender)
     history = SqlDeliveryHistory(scenario.engine)
     matcher = wire.condition_matcher(scenario.engine)
 
@@ -77,7 +77,7 @@ async def test_condition_fire_withholds_a_witness_excluded_from_the_destination(
     await wire.condition_matcher(scenario.engine).run_once()
     scenario, roster = _group_with_roster(scenario, (PERSON,))
     runner = ScriptedRunner((_SEND,))
-    worker, sender, _ = setup(scenario, runner, [], roster=roster)
+    worker, sender, _ = setup(scenario, runner, roster=roster)
     await worker.poll()
     [claim] = await claim_rows(scenario)
     assert (claim["occurrence"], claim["state"]) == ("private-trigger", "released")

@@ -33,7 +33,7 @@ class SqlGraphStimuli:
     async def append_in(conn: AsyncConnection, stimulus: GraphStimulus) -> None:
         await conn.execute(
             insert(GRAPH_STIMULUS).values(**asdict(stimulus))
-            .on_conflict_do_nothing(constraint="pk_graph_stimulus"),
+            .on_conflict_do_nothing(),
         )
         if stimulus.kind in REPLAY_ITEM_STIMULI and stimulus.source != "source_health":
             await _queue_replay_input(conn, stimulus)

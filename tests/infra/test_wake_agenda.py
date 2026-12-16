@@ -14,10 +14,10 @@ from nora.memory.domain.admission_proposals import Retire, Revise, Scope
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from tests.infra.test_cognitive_graph_admission import CLAIM_PROPOSAL
-from tests.infra.test_graph_debrief import CONTEXT
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import SCOPE, pointers, reader
 from tests.infra.test_pass_assembly import _assembler
+from tests.infra.test_pass_leftovers import CONTEXT
 from tests.infra.test_retrieval_scope import AT, PERSON, READ, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_room_busy import service, slots

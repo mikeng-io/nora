@@ -58,7 +58,7 @@ INSPECTION_RESULTS: frozenset[str] = frozenset(get_args(InspectionResult))
 #: plus the bounded queue operations that are not work attempts.
 QueueStage = Literal[
     "ingest", "stimulus", "turn",
-    "receipt", "trace_debrief", "deliver", "claim", "ack", "custody",
+    "receipt", "deliver", "claim", "ack", "custody",
 ]
 QUEUE_STAGES: frozenset[str] = frozenset(get_args(QueueStage))
 

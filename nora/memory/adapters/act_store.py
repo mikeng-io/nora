@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 from typing import cast
 
@@ -14,11 +15,13 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT,
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
+    PENDING_PASS_STIMULUS,
 )
 from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration, item_graph_id
 from nora.memory.adapters.admission_store import _stamp
-from nora.memory.app.acts import PassItem
+from nora.memory.app.acts import PassItem, leftovers
 from nora.memory.domain.acts import (
     Act,
     ActAuthority,
@@ -145,7 +148,7 @@ class SqlActStore:
         row_id = item_graph_id(table.name, key if ordinal is None else (*key, ordinal),
                                context.unit)
         async with self._engine.begin() as conn:
-            if kind == "silence" and not await _current_claim(conn, authority):
+            if kind in ("failure", "silence") and not await _current_claim(conn, authority):
                 return
             at = self._registration.semantic_now()
             planes = await self._registration.planes(
@@ -172,7 +175,19 @@ class SqlActStore:
             )
             return {row.output_kind: row.content for row in rows}
 
-    async def read_pass_items(self, unit: str, pass_id: str) -> tuple[PassItem, ...]:
+    async def settle_pass(self, authority: ActAuthority) -> None:
+        context = authority.pass_context
+        if context is None:
+            return
+        now = self._registration.semantic_now() or datetime.now(UTC)
+        async with self._engine.begin() as conn:
+            await publish_pass(conn, context.unit, context.pass_id, context.occasion == "proactive",
+                               now)
+
+    @staticmethod
+    async def read_pass_items(
+        conn: AsyncConnection, unit: str, pass_id: str,
+    ) -> tuple[PassItem, ...]:
         output = NORA_PASS_OUTPUT.c
         act, outcome = ACT.c, OUTCOME.c
         outputs = sa.select(
@@ -184,29 +199,57 @@ class SqlActStore:
                 (output.silence_reason.is_not(None),
                  sa.func.jsonb_build_object("reason", output.silence_reason)),
                 else_=output.content,
-            ).label("content"),
+            ).label("content"), output.origin_room,
         ).where(output.unit == unit, output["pass"] == pass_id, output.state == "live",
                 graph_visible(NORA_PASS_OUTPUT))
-        deliveries = (
-            act.unit == unit, act["pass"] == pass_id, act.act_kind == "delivery",
+        owned = (
+            act.unit == unit, act["pass"] == pass_id,
             act.state == "live", graph_visible(ACT),
         )
         acts = sa.select(
-            act.graph_id, sa.literal("send"), act.asserted_at, sa.literal("nora"),
+            act.graph_id, act.act_kind, act.asserted_at, sa.literal("nora"),
             sa.func.jsonb_build_object("act", act.id, "executor", act.executor,
                                        "destination", act.destination),
-        ).where(*deliveries)
+            act.origin_room,
+        ).where(*owned)
         outcomes = sa.select(
-            outcome.graph_id, sa.literal("send_outcome"), outcome.asserted_at, sa.literal("nora"),
+            outcome.graph_id, sa.literal("outcome"), outcome.asserted_at, sa.literal("nora"),
             sa.func.jsonb_build_object("act", act.id, "outcome", outcome.verdict,
                                        "result", outcome.result),
+            act.origin_room,
         ).select_from(OUTCOME.join(ACT, (outcome.act_id == act.id) & (outcome.unit == act.unit))
-                      ).where(*deliveries, outcome.state == "live", graph_visible(OUTCOME))
+                      ).where(*owned, outcome.state == "live", graph_visible(OUTCOME))
         items = outputs.union_all(acts, outcomes).subquery()
-        async with self._engine.connect() as conn:
-            rows = await conn.execute(sa.select(items).where(items.c.graph_id.is_not(None))
-                                      .order_by(items.c.asserted_at, items.c.graph_id))
-            return tuple(PassItem(*row) for row in rows)
+        rows = await conn.execute(sa.select(items).where(items.c.graph_id.is_not(None))
+                                  .order_by(items.c.asserted_at, items.c.graph_id))
+        return tuple(PassItem(*row) for row in rows)
+
+
+async def publish_pass(
+    conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, now: datetime,
+) -> None:
+    """A failed append must not roll back a settled reply or replay the delivery."""
+    try:
+        async with conn.begin_nested():
+            items = await SqlActStore.read_pass_items(conn, unit, pass_id)
+            stimulus = leftovers(unit, pass_id, proactive, now, items)
+            if stimulus is not None:
+                await SqlGraphStimuli.append_in(conn, stimulus)
+    except Exception:
+        logging.getLogger(__name__).exception("Pass stimulus pending")
+        await conn.execute(insert(PENDING_PASS_STIMULUS).values(
+            unit=unit, pass_id=pass_id, proactive=proactive, eligible_at=now,
+        ).on_conflict_do_nothing())
+
+
+async def recover_pass_stimuli(conn: AsyncConnection, now: datetime, unit: str | None) -> None:
+    pending = PENDING_PASS_STIMULUS.c
+    scope = pending.unit == unit if unit is not None else sa.true()
+    rows = await conn.execute(sa.delete(PENDING_PASS_STIMULUS).where(
+        scope, pending.eligible_at <= now,
+    ).returning(*pending))
+    for row in rows:
+        await publish_pass(conn, row.unit, row.pass_id, row.proactive, row.eligible_at)
 
 
 async def _current_claim(conn: AsyncConnection, authority: ActAuthority) -> bool:

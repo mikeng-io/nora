@@ -54,10 +54,6 @@ class WakeClaimStore(Protocol):
     ) -> WindowStep: ...
 
 
-class DebriefRetry(Protocol):
-    async def poll(self, unit: str | None = None) -> None: ...
-
-
 class ScheduledReview(Protocol):
     def poll(self, now: datetime, only: str | None = None) -> None: ...
     def cancel(self) -> None: ...
@@ -69,13 +65,12 @@ _S = TypeVar("_S", bound=WakeClaimStore)
 
 class WakePoller:
     def __init__(
-        self, store: WakeClaimStore, runner: WakePass, debrief: DebriefRetry,
+        self, store: WakeClaimStore, runner: WakePass,
         metrics: Metrics, clock: Callable[[], datetime], *, config: CognitionConfig,
         review: ScheduledReview | None = None,
     ) -> None:
         self._store = store
         self._runner = runner
-        self._debrief = debrief
         self._metrics = metrics
         self._clock = clock
         self._review = review
@@ -167,7 +162,6 @@ class WakePoller:
             if claim is not None:
                 self._passes[lane] = claim.pass_id
                 self._running[lane] = asyncio.create_task(self._pass(claim))
-        await self._debrief.poll(unit)
 
     async def _pass(self, claim: WakeClaim) -> None:
         pass_id = claim.pass_id

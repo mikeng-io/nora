@@ -5,7 +5,7 @@ from typing import Any
 
 import nora.memory as memory
 from nora.app.composition_helpers import _music_channel_of, _reasoning_effort
-from nora.app.raw_clients import _DebriefModelClient, _NormaliseOnly
+from nora.app.raw_clients import _AgentCompletionClient, _NormaliseOnly
 from nora.app.voice_events import VoiceEventConsumer
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.ports import DiscordPresenceSource, Speaker, VoicePresenceSource
@@ -325,7 +325,7 @@ def _speech_formatter(
     from nora.agent.speech_format import SpeechFormatter
 
     return SpeechFormatter(
-        client=_DebriefModelClient(
+        client=_AgentCompletionClient(
             base_url=cfg.endpoint("speech_format")[0],
             api_key=cfg.endpoint("speech_format")[1],
             max_tokens=fmt.max_tokens,

@@ -1,4 +1,4 @@
-"""Parse the intention operations shared by engagement and debrief."""
+"""Parse the intention operations shared by engagement and reflection."""
 
 from collections.abc import Mapping
 from typing import Literal, NotRequired

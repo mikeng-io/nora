@@ -130,3 +130,13 @@ def test_live_config_waits_for_ten_items_or_a_day():
 
     policy = wake_policy(CognitionConfig())
     assert (policy.batch_min, policy.sweep_seconds) == (10, 86_400.0)
+
+
+def test_only_urgent_leftovers_take_the_cue_clock():
+    ordinary, = signals(("leftovers", 0))
+    urgent = replace(ordinary, cues=("unresolved",))
+    history = WakeHistory()
+    ready = NOW + timedelta(seconds=POLICY.cue_quiet_seconds)
+    assert decide_wake([ordinary], history, ready, POLICY, attempts=0).brake == "waiting"
+    assert decide_wake([urgent], history, ready, POLICY, attempts=0).reason == "strong_cue"
+    assert next_wake([(urgent, 0)], history, NOW, POLICY, target=None) == (ready, "strong_cue")

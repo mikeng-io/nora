@@ -62,7 +62,7 @@ class Completion(Protocol):
 
 
 class ModelClient(Protocol):
-    """One text completion. The composition root's `_DebriefModelClient`
+    """One text completion. The composition root's `_AgentCompletionClient`
     satisfies it, which is where `nora.config` and the transport live."""
 
     async def complete(self, *, system: str, prompt: str) -> Completion: ...

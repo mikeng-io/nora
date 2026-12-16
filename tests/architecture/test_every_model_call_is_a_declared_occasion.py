@@ -53,11 +53,10 @@ MECHANISM = {
     ),
     "nora/agent/structured.py": (
         "the structured-output call wrapper, `ask_text` and `ask_structured`; "
-        "it forwards a prompt a caller built, and its one caller today is the "
-        "graph-debrief client composition.py constructs"
+        "it forwards a prompt a caller built"
     ),
     "nora/app/raw_clients.py": (
-        "the structured lesson-check and graph-debrief ask_text transports forward "
+        "the structured completion and lesson-check ask_text transports forward "
         "input assembled by the respective occasions to the model endpoints"
     ),
     "nora/infra/vision/client.py": (

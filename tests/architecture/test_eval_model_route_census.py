@@ -15,7 +15,6 @@ CENSUS = {
         "lane": 1, "lane.model_client_for": 2, "lane.route_model": 1, "source": 1,
         "runners._auto_runner": 1, "runners": 1,
     },
-    "app/composition_pipelines.py": {"_debrief_client": 3},
     "app/composition_wake.py": {"build_wake": 1},
     "app/composition_wake_history.py": {"replay_dependencies": 1},
     "app/subagent_wiring.py": {"build_subagent_backend": 1},

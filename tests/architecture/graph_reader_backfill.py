@@ -49,7 +49,7 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "live app; returns one count.",
     ),
     Site(_STATE, "recover", "2fd2e73d10560316c88f"): (
-        "f893a88d40b6b95e9822",
+        "1f809a427fb07920e811",
         "Lists the pass ids of the unit's wake claims a dead process left claimed, to park "
         "or release them; returns ids only.",
     ),
@@ -57,23 +57,10 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "c5f2e893cc26c97c48ca",
         "Reads the unit's cursor and its latest wake claim time to resume; returns two times.",
     ),
-    Site(_STATE, "require_no_future_debriefs", "1ed27169d216f7278373"): (
-        "d2e7c34c8655a740062f",
-        "Counts the unit's unsettled debrief obligations created after the replay start, to "
-        "refuse the run; returns one count.",
-    ),
     Site(_STATE, "unsettled_units", "92aee758f7b45c29f2c2"): (
         "0eea9db4761ae375a5f4",
         "Lists other units with a wake claim in flight or an unruled partial, so a unit "
         "switch waits for settled state; returns unit names only.",
-    ),
-    Site(_STATE, "wrote", "5004622d2346785a3b28"): (
-        "89ae36ef9196beeb254a",
-        "Tests whether a pass left any row of its own in the unit; returns one yes or no.",
-    ),
-    Site(_STATE, "wrote", "71982baac022075dba40"): (
-        "89ae36ef9196beeb254a",
-        "Tests whether a pass left any row of its own in the unit; returns one yes or no.",
     ),
 }
 _OBSERVATIONS = "nora.infra.sql.observations"
@@ -91,13 +78,11 @@ AS_OF_SITES: dict[Site, tuple[str, str]] = {
         "instant, under the same scope guard, then folds it as of that instant.",
     ),
 }
-#: Unchanged SQL with reviewed owner changes: narrower retry filters or recording the verdict
+#: The act check records the verdict
 #: and authority state already used by the act check.
 REVIEWED_OWNER_CHANGES: dict[Site, str] = {
     Site("evals.journey_graph", "JourneyGraph._act",
          "c88d066ee3f1f6cb7ef1"): "cf98ccd6b18467a2d719",
-    Site("nora.memory.adapters.debrief_store", "SqlDebriefStore.pending_retries",
-         "a5f3b153602f8bfd0555"): "2e0cdee515ac523c9314",
 }
 REVIEWED_SITES = BACKFILL_SITES | AS_OF_SITES
 

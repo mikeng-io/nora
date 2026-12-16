@@ -10,7 +10,6 @@ from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy.dialects import postgresql as pg
 
 from nora.domain.graph_registration import SourceKind, identities_column
-from nora.infra.sql.debrief_obligation_schema import debrief_obligation_table
 from nora.infra.sql.graph_exchange_schema import attach_exchange_keys, graph_exchange_table
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_RECEIPT as GRAPH_REPLAY_RECEIPT
 from nora.infra.sql.graph_revocation_schema import (
@@ -22,7 +21,11 @@ from nora.infra.sql.graph_revocation_schema import (
 from nora.infra.sql.graph_revocation_schema import (
     GRAPH_RESTORE_REVOCATION as GRAPH_RESTORE_REVOCATION,
 )
-from nora.infra.sql.graph_stimulus_schema import graph_stimulus_claim_table, graph_stimulus_table
+from nora.infra.sql.graph_stimulus_schema import (
+    graph_stimulus_claim_table,
+    graph_stimulus_table,
+    pending_pass_stimulus_table,
+)
 from nora.infra.sql.intention_verdict_schema import (
     attach_verdict_constraints,
     intention_verdict_table,
@@ -40,6 +43,7 @@ from nora.infra.sql.schema import (
 INTENTION_VERDICT = intention_verdict_table(METADATA)
 LESSON_TALLY = lesson_tally_table(METADATA)
 GRAPH_STIMULUS = graph_stimulus_table(METADATA)
+PENDING_PASS_STIMULUS = pending_pass_stimulus_table(METADATA)
 GRAPH_STIMULUS_CLAIM = graph_stimulus_claim_table(METADATA)
 MEDIA_ITEM = media_item_table(METADATA)
 
@@ -515,15 +519,13 @@ NORA_PASS_OUTPUT = sa.Table(
     sa.Column("authority_intention", sa.Text),
     sa.Column("content", pg.JSONB(none_as_null=True)),
     sa.CheckConstraint(
-        "output_kind IN ('expression', 'silence', 'tool_call')", name="ck_nora_pass_output_kind",
+        "output_kind IN ('expression', 'silence', 'tool_call', 'failure')",
+        name="ck_nora_pass_output_kind",
     ),
     sa.CheckConstraint(
         "(output_kind <> 'silence') = (content IS NOT NULL)", name="ck_nora_pass_output_content",
     ),
 )
-
-DEBRIEF_OBLIGATION = debrief_obligation_table(METADATA)
-
 
 _ITEM_WRITERS = {
     "messages": ("SqlRecordStore", "external"),
