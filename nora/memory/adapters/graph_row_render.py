@@ -35,7 +35,9 @@ def render_graph_content(value: object, now: datetime | None = None) -> str:
             label = str(key).replace("_", " ")
             text = (LOCATION_WITHHELD if label.casefold() in _COORD_KEYS
                     else render_graph_content(member, now))
-            if text:
+            if key == "kind" and text:
+                parts.append(text.replace("_", " "))
+            elif text:
                 parts.append(text if key in ("text", "content", "body") else f"{label} {text}")
         return ", ".join(parts)
     if isinstance(value, (tuple, list)):

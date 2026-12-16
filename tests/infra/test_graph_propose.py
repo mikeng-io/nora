@@ -233,8 +233,8 @@ async def test_guess_promotion_requires_an_admitted_trait(scenario, trait_outcom
     if admitted:
         assert retired["status"] == promoted["status"] == "admitted", result
         assert state == "superseded"
-        assert "grade=confirmed" in retired["neighbourhood"]["rows"]
-        assert "confirmed by=" in retired["neighbourhood"]["rows"]
+        assert "Graded confirmed." in retired["neighbourhood"]["rows"]
+        assert "Confirmed by [" in retired["neighbourhood"]["rows"]
     else:
         assert retired["status"] == promoted["status"] == "refused", result
         assert state == "live"
@@ -256,7 +256,7 @@ async def test_unrelated_guess_retirement_is_independent_of_a_trait_in_the_same_
         ])
     trait, retired = result["operations"]
     assert trait["status"] == retired["status"] == "admitted", result
-    assert "confirmed by=" not in retired["neighbourhood"]["rows"]
+    assert "Confirmed by [" not in retired["neighbourhood"]["rows"]
 
 
 async def test_orphan_entity_needs_an_evidenced_sibling(scenario):
