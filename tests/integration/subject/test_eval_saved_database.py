@@ -721,3 +721,31 @@ async def test_saved_rewind_still_refuses_an_unhandled_foreign_key(clean_pg_url,
                 await rewind_saved_state(clone, CUT_MS)
         finally:
             await engine.dispose()
+
+
+async def test_called_follow_up_uses_bridge_without_racing_the_window(
+    clean_pg_url, pg_template, tmp_path, monkeypatch,
+):
+    from nora.app.proactive_poller import ProactivePoller
+    from nora.app.wake_poller import WakePoller
+
+    started = []
+
+    async def competing_loop(poller):
+        started.append(type(poller).__name__)
+
+    for poller in (WakePoller, ProactivePoller):
+        monkeypatch.setattr(poller, "run", competing_loop)
+    async with sandbox_database(clean_pg_url, template=pg_template) as saved:
+        await _prepare_saved(clean_pg_url, saved)
+        runner = _saved_runner(
+            clean_pg_url, make_url(saved).database, GeneratedModel(), tmp_path,
+            overrides={**_WAKES, "heartbeat.enabled": True},
+        )
+        window = Stimulus("agreement", window=Window(duration=timedelta(seconds=30)))
+        item = case((window, say("follow_up")),
+                    (check("follow_up", "outcome", **{"is": "delivered"}),))
+        with evidence_run(tmp_path):
+            trial = await runner.run(item)
+        assert trial.verdict == PASS, trial.error
+        assert not started

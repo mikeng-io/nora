@@ -656,6 +656,9 @@ class EngagementPipeline:
             # The reply is settled. This stage still owns the room slot.
             try:
                 await self._debrief(authority, ctx)
+            except asyncio.CancelledError:
+                log.info("debrief cancelled (tag=%s); the turn is unaffected",
+                         request.tag_id)
             except BaseException:
                 log.exception("debrief stage faulted (tag=%s); the turn is unaffected",
                               request.tag_id)

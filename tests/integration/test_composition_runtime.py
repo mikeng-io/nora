@@ -244,7 +244,7 @@ async def test_the_proactive_runner_thinks_at_its_own_effort(cfg, tmp_path):
         "proactive.reasoning_effort": "low",
     }))
     try:
-        (poller,) = _spawned(deps, "ProactivePoller.run")
+        poller = deps.proactive_poller
         path = deps.fire_path
         assert path is not None
         assert poller._proactive._agent.runner is path._proactive_runner
