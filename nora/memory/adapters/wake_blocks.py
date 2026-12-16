@@ -13,7 +13,7 @@ from nora.memory.domain.retrieval import RetrievalResult
 
 _ITEM_LABELS: dict[StimulusKind, str] = {
     "new_item": "new_record",
-    "strong_cue": "record_marked_important",
+    "strong_cue": "record_flagged_for_review",
     "failed_act": "failed_action",
     "dependency": "supporting_record_changed",
     "aggregate_crossing": "summary_crossed_threshold",

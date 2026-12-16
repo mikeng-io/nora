@@ -258,7 +258,7 @@ async def _run_block_gate(
                 engine = create_sql_engine(url)
                 try:
                     # The room's open position is a graph claim now — what the
-                    # turn's `commitments` carries (design/cognition/
+                    # turn's `open_intentions` carries (design/cognition/
                     # context.md's migration table).
                     await _graph_seed(engine, live.unit, ROOM[1], at_ms=before_ms)
                     # The deployment's own start records what it loaded; a
@@ -322,7 +322,7 @@ async def test_the_block_gate_runs_the_migrated_path_end_to_end(
     assert "(none)" not in compared
     # The seeded room position must be among the compared blocks: a
     # transcript-only comparison cannot pass this gate.
-    assert "commitments" in compared
+    assert "open_intentions" in compared
     assert "EQUAL" in out.splitlines()[-1]
 
     # Canonical evidence: the run started and settled inside
@@ -367,7 +367,7 @@ async def test_the_block_gate_only_drops_named_historical_settings(
         assert "compared:" not in result.out
     else:
         assert result.rc == 0, result.err
-        assert "commitments" in _compared_line(result.out)
+        assert "open_intentions" in _compared_line(result.out)
         assert result.out.splitlines()[-1] == "EQUAL"
 
 
@@ -381,7 +381,7 @@ async def test_a_slow_graph_read_finishes_within_the_offline_deadline(
         restore_read="slow" if leg == "restore" else "normal")
     assert result.rc == 0, result.out
     compared = _compared_line(result.out)
-    assert "commitments" in compared
+    assert "open_intentions" in compared
     assert "UNAVAILABLE" not in result.out
     assert "EQUAL" in result.out.splitlines()[-1]
     assert len(result.controls.assemblers) == 2
@@ -402,7 +402,7 @@ async def test_a_never_resolving_restore_read_fails_the_gate(
         restore_read="never")
     assert result.rc != 0, result.out
     assert re.search(
-        r"UNAVAILABLE: .*commitments\(restore: graph_read_timeout\)", result.out)
+        r"UNAVAILABLE: .*open_intentions\(restore: graph_read_timeout\)", result.out)
     assert "NOT EQUAL" in result.out.splitlines()[-1]
     assert len(result.controls.assemblers) == 2
     assert result.controls.assemblers[0].advanced_seconds == 0.0

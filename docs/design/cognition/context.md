@@ -30,7 +30,7 @@ bounds. Passes differ only in those.
 | block | presents |
 |---|---|
 | **profiles**, one `profile` per subject among the anchors | the claims about that entity — Nora, the room, the unit, then each person present — in its [parts](claims.md); the block says once what a profile is and how its read went |
-| **commitments** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, and the situation claims about where the conversation stands |
+| **open_intentions** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, and the situation claims about where the conversation stands |
 | **lessons** | the claims about Nora's practice in the unit |
 | **connected_records** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance |
 
@@ -46,7 +46,7 @@ from the anchor, then state (due, then open, then closed), then recency.
 
 **Order between blocks.** In engagement the stimulus is the last block.
 The deferred tool catalogue and member identities precede lessons and profiles.
-Commitments and connected records precede working context, presence and conversation.
+Open intentions and connected records precede working context, presence and conversation.
 Event dates belong to the evidence. Only the clock and stimulus carry the
 time of this call or relative ages. Unchanged inputs keep the same bytes,
 including row order, tool schemas and the catalogue.
@@ -64,7 +64,7 @@ connects to; what she can use.
 | | called | proactive | wake | review |
 |---|---|---|---|---|
 | floor | doctrine; the message and what it quotes; transcript; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; transcript; members; clock and presence; the tool catalogue | doctrine; `changes`; clock; the members and presence of each room with a claimed change; the transcript; rooms; read scope; the affected rooms' document index; outcomes and corrections: corrections and closed response episodes past the lessons cursor | `due_for_review`, their current revisions, later evidence and source health |
-| presentations | profiles, commitments, lessons, connected records | profiles, commitments, lessons, connected records | profiles, commitments, lessons with their handles, connected records | none |
+| presentations | profiles, open intentions, lessons, connected records | profiles, open intentions, lessons, connected records | profiles, open intentions, lessons with their handles, connected records | none |
 | pull | read tools | read tools | read tools | read tools |
 | settles on | its reply outcome | its reply outcome | its own commits | its grades and verdicts |
 
@@ -96,7 +96,7 @@ message read as two pieces of evidence.
   `changes` row repeats the reading its message shows, because each is cited by
   its own ID.
 
-**The commitments shown during wake cover the whole group**: the open and the most recently settled
+**The intentions shown during wake cover the whole group**: the open and the most recently settled
 intentions, and where the conversation stands, for every room it may read. Each
 row with a room names it, so a wake never commits what another room already
 holds, repeats what was just done, or takes one conversation's position for
@@ -128,12 +128,12 @@ was wrong.
 | today's block | becomes |
 |---|---|
 | `self`, `peer_card`, `character`, `culture`, `unit_culture` | profile, one per subject |
-| `notes`, `memos`, `loop_decisions`, `commitments` | Commitments |
+| `notes`, `memos`, `loop_decisions`, `open_intentions` | Open intentions |
 | `lessons` | lessons |
 | `recalled`, `peer_history` | connected records |
 | `people_in_window` | profile and connected records for each speaker in the window: what is remembered about them, not who they are |
 | `members`, `presence`, `transcript`, `voice_and_text`, `quoted_message`, `message_to_consider` | floor |
 | `computer`, `documents`, `subagents`, `tool_catalogue` | floor, owned by their own subjects |
 | Cognition's `members`, `changes`, `transcript`, `rooms`, `clock`, `what_you_can_read`, `documents`, `lesson_corrections`, `lesson_episodes` | floor of the wake pass |
-| Cognition's `commitments`, `lessons`, `held_lessons` | commitments; lessons with their handles |
+| Cognition's `open_intentions`, `lessons`, `held_lessons` | open intentions; lessons with their handles |
 | Cognition's `profile`, `graph`, `notes`, `memos`, `topics`, `events` | profiles, connected records and commitments |

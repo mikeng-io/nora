@@ -41,7 +41,7 @@ _BLOCKS: tuple[BlockDeclaration, ...] = (
     BlockDeclaration("rooms", 2, "Know what each room is for."),
     BlockDeclaration("members", 3, "Identify the people in each room."),
     BlockDeclaration("outcomes_and_corrections", 7, "Check what happened after you acted."),
-    BlockDeclaration("changes", 8, "Consider new records and affected commitments."),
+    BlockDeclaration("changes", 8, "Consider new records and affected intentions."),
     BlockDeclaration("transcript", 9, "Read each room's recent conversation."),
     BlockDeclaration("documents", 11, "Find documents available in each room."),
     BlockDeclaration("what_you_can_read", 12, "Check which conversations you can read."),
@@ -49,7 +49,7 @@ _BLOCKS: tuple[BlockDeclaration, ...] = (
 )
 # The assembler's own blocks take the places left free above.
 _ORDER = {block.name: block.order for block in _BLOCKS} | {
-    "profiles": 4, "commitments": 5, "lessons": 6, "connected_records": 10,
+    "profiles": 4, "open_intentions": 5, "lessons": 6, "connected_records": 10,
 }
 
 

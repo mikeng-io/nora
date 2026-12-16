@@ -504,7 +504,7 @@ async def test_a_unit_wake_shows_every_rooms_open_intentions(scenario):
     model = WakeModel([])
     stimulus = GraphStimulus(UNIT, "new_item", "idle-post", AT, "social_item")
     assert await runner(scenario, model).run(claim(stimulus)) == WakeClosed()
-    standing = _block(model.prompt(), "commitments")
+    standing = _block(model.prompt(), "open_intentions")
     assert "first-intention" in standing and "second-intention" in standing
     assert f"room={ORIGIN}" in standing and f"room=signal:{OTHER_ROOM}" in standing
     assert "direct-intention" not in standing
@@ -585,7 +585,7 @@ async def test_a_wake_shows_what_was_just_settled(scenario):
     model = WakeModel([])
     outcome = await runner(scenario, model).run(claim(observation("settlement-witness")))
     assert outcome == WakeClosed()
-    standing = _block(model.prompt(), "commitments")
+    standing = _block(model.prompt(), "open_intentions")
     assert "Recently settled" in standing
     assert "recent-settlement" in standing and "settlement-witness" in standing
     assert "achieved" in standing and f"room={ORIGIN}" in standing
@@ -693,7 +693,7 @@ async def test_a_unit_wake_shows_where_each_conversation_stands(scenario):
         await write_edge(scenario, f"stands-{key}", room, "about")
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(observation("woke"))) == WakeClosed()
-    standing = _block(model.prompt(), "commitments")
+    standing = _block(model.prompt(), "open_intentions")
     lines = {key: next((line for line in standing.splitlines()
                         if f"Fixture position {key}" in line), None)
              for key in ("here", "quiet", "sealed")}
@@ -716,7 +716,7 @@ async def test_newer_facts_do_not_push_out_where_a_quiet_room_stands(scenario):
         await write_edge(scenario, f"newer-{n}", "room-here", "about")
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(observation("woke"))) == WakeClosed()
-    assert "stands-quiet" in _block(model.prompt(), "commitments")
+    assert "stands-quiet" in _block(model.prompt(), "open_intentions")
 
 
 async def test_a_first_note_links_to_the_conversation_it_is_about(scenario):

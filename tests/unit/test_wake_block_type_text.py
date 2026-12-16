@@ -7,7 +7,8 @@ import pytest
 
 from nora.app import wake_pass
 from nora.domain.block_types import BLOCK_TYPES
-from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.cues import graph_item_cues
+from nora.infra.sql.item_registration import item_stimulus
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks
 from nora.memory.adapters.wake_blocks import wake_blocks
 from nora.memory.domain.pass_inputs import WakeInput
@@ -17,6 +18,7 @@ from tests.unit.test_graph_row_render import GROUP, ITEM, NOW
 PHRASES = [
     ("notes", "its handle in this list; real note id when id_kind is real"),
     ("what_you_can_read", "graph reads exclude private conversations."),
+    ("open_intentions", "recently settled intentions and claims about current situations"),
 ]
 
 
@@ -36,14 +38,25 @@ def test_the_block_type_keeps_the_sentence_a_reader_needs(name, phrase):
     assert phrase in _text(name)
 
 
-def test_agenda_glosses_match_the_rendered_item_attributes():
-    stimulus = GraphStimulus("unit", "new_item", ITEM.graph_id, NOW, "messages")
+@pytest.mark.parametrize(("source", "body", "addressed", "label"), [
+    ("messages", "Where is the park?", False, "new_record"),
+    ("messages", "Where is the park?", True, "record_flagged_for_review"),
+    ("messages", "I live near the park.", False, "record_flagged_for_review"),
+    ("social_item", "I live near the park.", False, "record_flagged_for_review"),
+])
+def test_agenda_glosses_match_the_rendered_item_attributes(source, body, addressed, label):
+    stimulus = item_stimulus(
+        source, unit="unit", graph_id=ITEM.graph_id, at=NOW,
+        cues=graph_item_cues(body, addressed=addressed),
+    )
+    assert stimulus is not None
     builder = GraphPresentationBlocks(NOW, GROUP, frozenset())
     bounds = RetrievalBounds(0, 1, 1, NOW - timedelta(days=1), NOW)
     result = RetrievalResult("ok", bounds, (ITEM,))
     (agenda, _), _, _ = wake_blocks(WakeInput((stimulus,)), result, builder, ())
     opening = re.search(r"<item ([^>]+)>", str(agenda.body))
     assert opening is not None
+    assert f'kind="{label}"' in opening[1]
     attrs = set(re.findall(r'(\w+)="[^"]*"', opening[1]))
     assert attrs == dict(BLOCK_TYPES["changes"].annotations).keys() == {"kind", "time", "room"}
     assert "when this change became eligible for review" in _text("changes")

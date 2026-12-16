@@ -30,7 +30,7 @@ PINNED: dict[str, tuple[int, str]] = {
     "identity": (22, "fe45498180962280247a21f19d92a052e71d09841a109acaebcf28d49cbbdb60"),
     "constraints": (21, "4fe5ceda23b5c7c04ef468beb6c2f6ea51ff6040f5b13cee14a981d057e2d402"),
     "voice": (28, "c122d7074571763d483b72e93896129d00e106e38fc5c9a87e2853a06937de91"),
-    "conduct": (62, "a36651e1bb5acec7a96b19c848b8c09568eddeec93f260ce02713ff6ef8bb925"),
+    "conduct": (63, "336b95f8e5ebe0669cc3ea819cb71557ad56ddfcaf376997d0067866b518d015"),
     "room-constraints": (10, "39e3be6709a9583cbb1760dba2dd7b5c7681f194a1d4bd5c8870e27e2651c1f6"),
     "reaction": (8, "0b1621395101e5f27f54b38d1bcd6943aa4e4236c54b0ada53b3ab65210c005e"),
     "speech-format": (4, "f42ae8158fdd5ebc3827f63d6040dd5966fd1081b244100489538a72ae8b3713"),

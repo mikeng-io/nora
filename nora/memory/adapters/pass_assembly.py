@@ -197,7 +197,7 @@ class PassAssembler:
                     concerns=scope.concerns if clock is not None else seeds.concerns,
                     as_of=scope.as_of, now=now, embedding_deadline=embedding_deadline,
                     claim_subjects=(
-                        ids if set(choice.presentations) & {"profile", "lessons", "commitments"}
+                        ids if set(choice.presentations) & {"profile", "lessons", "open_intentions"}
                         else ()
                     ),
                 )
@@ -214,7 +214,7 @@ def _render_anchors(
     choice: PassDeclaration, data: PassInput, seeds: AnchorRead,
 ) -> RetrievalAnchors:
     anchors = replace(seeds.anchors, include_settled=(
-        "commitments" in choice.presentations
+        "open_intentions" in choice.presentations
     ))
     if "lessons" in choice.presentations and (nora := seeds.collective[0].graph_id):
         anchors = replace(anchors, graph_ids=(*anchors.graph_ids, nora))
@@ -255,13 +255,13 @@ def _presentation_order(
         shown.update(ids)
         if claims.status != "unavailable":
             shown.update(subject.graph_id for subject in subjects if subject.graph_id)
-    if "commitments" in chosen:
+    if "open_intentions" in chosen:
         standing = replace(result, rows=(
             *(row for row in result.rows if row.kind != "claim" and row.graph_id != due_id),
             *(row for row in claims.rows if row.kind == "claim"),
         ))
         if seeds.whole_unit and result.status != "unavailable":
-            # A wake reads its commitments apart from the walk: the walk's own limits say
+            # A wake reads its intentions apart from the walk: the walk's own limits say
             # nothing about them, only whether that read was cut or a row did not come back.
             shown_ids = {row.graph_id for row in result.rows}
             cut = seeds.standing_cut or any(id_ not in shown_ids for id_ in seeds.standing)

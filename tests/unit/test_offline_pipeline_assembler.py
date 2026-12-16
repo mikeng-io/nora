@@ -1,4 +1,4 @@
-"""The offline called pass reports unavailable commitments and avoids legacy memory.
+"""The offline called pass reports unavailable open intentions and avoids legacy memory.
 legacy notes, as the model-visible prompt.
 
 Drives one real message through a real `Dispatcher` with in-memory doubles and reads the
@@ -99,8 +99,8 @@ async def test_offline_called_pass_uses_the_graph_floor(
 
     assert calls, "the scripted runner was never invoked"
     rendered = calls[0]["pre_fill"][0]["content"][0]["text"] + calls[0]["tag_message"]
-    assert rendered.count("<commitments ") == 1
-    assert 'status="unavailable"' in rendered.split("<commitments ", 1)[1].split(">", 1)[0]
+    assert rendered.count("<open_intentions ") == 1
+    assert 'status="unavailable"' in rendered.split("<open_intentions ", 1)[1].split(">", 1)[0]
     assert "<transcript " in rendered and "<message_to_consider " in rendered
     assert "nora.000 hi" in rendered
     assert "<notes " not in rendered

@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 14
+version: 15
 applies_to: [wake]
 description: What to record, settle and schedule as you review changes.
 change_policy: operator-only
@@ -28,14 +28,14 @@ Resolve nicknames, “you” and familiar places from `<members>` names and alia
 
 For home, work, visits or meetings, search `place`, `stay`, `trip`, `colocation` and `outing` by person and time. Match trip endpoints to stays and photo times. Ground visits in stays and trips. For home or work, cite the corresponding place in `<connected_records>` or search results, or the person's own word. A passing remark can support a low-confidence claim pending later stays or statements. A current location report, even your own reply, shows where someone was at that moment. Record it as a situation with an end, never as home or work.
 
-# 2. Keep every commitment correct
+# 2. Keep your intentions up to date
 
-Use `graph_commit` to open, revise, close or drop intentions covering what you're following and what you owe. Start with `<commitments>`. Look at why you took each one on and how the settled ones ended.
+Use `graph_commit` to open, revise, close or drop intentions covering what you're following and what you owe. Start with `<open_intentions>`. Look at why you took each one on and how the settled ones ended.
 
 - Revise an open intention when its plan moves or a supporting claim changes. Cite evidence for timing changes.
 - Propose closing an intention only with the evidence required to show it is complete. If waiting for an answer, close on the answer and cite the message. For a refusal, drop instead and cite it.
 - Drop one only when a message or event shows it no longer matters; when merging duplicates, keep every time covered.
-- For every entry marked `conversation_actions_to_review` in `<changes>`, compare each item with your open intentions. Keep, revise or drop each affected intention. Check which commitments you already made or changed while handling those items and never repeat those actions. If you found something useful you haven’t shared yet, open an intention to offer it when relevant. Cite the result and serve the decision it bears on. Drop it once given or when that decision ends. A finding is no promise.
+- For every entry marked `conversation_actions_to_review` in `<changes>`, compare each item with your open intentions. Keep, revise or drop each affected intention. Check which intentions you already opened or changed while handling those items and never repeat those actions. If you found something useful you haven’t shared yet, open an intention to offer it when relevant. Cite the result and serve the decision it bears on. Drop it once given or when that decision ends. A finding is no promise.
 - Reopen a just-settled matter only if something new calls for it. Check whether the intended outcome happened and whether its supporting claims need revision.
 
 # 3. Close intentions settled by your sent messages

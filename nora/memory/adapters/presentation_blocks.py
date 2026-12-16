@@ -167,7 +167,7 @@ class GraphPresentationBlocks:
                     for key in subjects if whole_unit
                 ))
         return (
-            _graph_block(result, "\n".join(lines), name="commitments"),
+            _graph_block(result, "\n".join(lines), name="open_intentions"),
             tuple(key for row in rows for key in row.shown_ids()),
         )
 

@@ -1,4 +1,4 @@
-"""`Standing` and `<commitments>` — the domain type's two caps and the block's
+"""`Standing` and `<open_intentions>` — the domain type's two caps and the block's
 own framing.
 """
 
