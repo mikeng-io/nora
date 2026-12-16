@@ -247,6 +247,8 @@ def test_real_linux_users_can_resume_migrated_files_but_other_units_and_old_user
     import aiohttp
     from testcontainers.core.container import DockerContainer
 
+    from scripts.ci_images import image_for_ci
+
     code = r"""
 import asyncio, hashlib, json, os, pwd, stat
 from pathlib import Path
@@ -298,7 +300,7 @@ asyncio.run(main())
 print('UNIT_ISOLATION_AND_MIGRATION_OK')
 """
     with (
-        DockerContainer("python:3.12-slim")
+        DockerContainer(image_for_ci("python:3.12-slim"))
         .with_volume_mapping(str(ROOT), "/src", mode="ro")
         .with_volume_mapping(str(Path(aiohttp.__file__).parent.parent), "/deps", mode="ro")
         .with_env("PYTHONPATH", "/deps")

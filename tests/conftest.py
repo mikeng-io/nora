@@ -34,6 +34,7 @@ from testcontainers.core.container import DockerContainer
 from testcontainers.postgres import PostgresContainer
 from testcontainers.redis import RedisContainer
 
+from scripts.ci_images import image_for_ci
 from scripts.ci_shards import NAMED_TEST_FILES
 from tests.infra.pg_baseline import PgBaseline
 from tests.isolation_hooks import (
@@ -239,7 +240,7 @@ class _PgAdmin:
 @pytest.fixture(scope="session")
 def _pg_container() -> Iterator[PostgresContainer]:
     container = (
-        PostgresContainer(PG_IMAGE, driver="psycopg")
+        PostgresContainer(image_for_ci(PG_IMAGE), driver="psycopg")
         .with_tmpfs_mount("/var/lib/postgresql", "size=2g")
         .with_command([
             "postgres", "-c", "fsync=off", "-c", "synchronous_commit=off",
@@ -286,7 +287,7 @@ def rustfs_container() -> Iterator[DockerContainer]:
     already takes for Postgres. Starts lazily, on the first test that asks
     for it (or for `rustfs_client` below), exactly like `pg_url` above."""
     container = (
-        DockerContainer(RUSTFS_IMAGE)
+        DockerContainer(image_for_ci(RUSTFS_IMAGE))
         .with_env("RUSTFS_ROOT_USER", RUSTFS_TEST_USER)
         .with_env("RUSTFS_ROOT_PASSWORD", RUSTFS_TEST_PASSWORD)
         .with_exposed_ports(9000)
@@ -616,7 +617,7 @@ def evaluation_config(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path
 # `_pg_container`; each test flushes the keyspace so orderings never leak.
 @pytest.fixture(scope="session")
 def _redis_container() -> Iterator[RedisContainer]:
-    with RedisContainer("redis:7.4-alpine") as r:
+    with RedisContainer(image_for_ci("redis:7.4-alpine")) as r:
         yield r
 
 

@@ -17,7 +17,7 @@
 
 services:
   keto-data:
-    image: oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
+    image: ${NORA_CI_IMAGE_PREFIX:-}oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
     user: "0:0"
     volumes:
       - keto-data:/home/ory/data
@@ -25,7 +25,7 @@ services:
     restart: "no"
 
   keto-migrate:
-    image: oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
+    image: ${NORA_CI_IMAGE_PREFIX:-}oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
     depends_on:
       keto-data:
         condition: service_completed_successfully
@@ -38,7 +38,7 @@ services:
     restart: "no"
 
   keto:
-    image: oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
+    image: ${NORA_CI_IMAGE_PREFIX:-}oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
     depends_on:
       keto-migrate:
         condition: service_completed_successfully
@@ -60,7 +60,7 @@ services:
       retries: 30
 
   kratos-data:
-    image: oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
+    image: ${NORA_CI_IMAGE_PREFIX:-}oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
     user: "0:0"
     volumes:
       - kratos-data:/home/ory/data
@@ -68,7 +68,7 @@ services:
     restart: "no"
 
   kratos-migrate:
-    image: oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
+    image: ${NORA_CI_IMAGE_PREFIX:-}oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
     depends_on:
       kratos-data:
         condition: service_completed_successfully
@@ -81,7 +81,7 @@ services:
     restart: "no"
 
   kratos:
-    image: oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
+    image: ${NORA_CI_IMAGE_PREFIX:-}oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
     depends_on:
       kratos-migrate:
         condition: service_completed_successfully

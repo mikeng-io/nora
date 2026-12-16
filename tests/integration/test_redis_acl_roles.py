@@ -21,6 +21,7 @@ import redis.asyncio as aioredis
 from testcontainers.redis import RedisContainer
 
 from nora.platform.bridge.envelope import Envelope
+from scripts.ci_images import image_for_ci
 
 COMPOSE = Path(__file__).resolve().parents[2] / "docker-compose.yml"
 
@@ -69,7 +70,7 @@ def test_entrypoint_refuses_unsafe_password_charset():
 @pytest.fixture(scope="module")
 def acl_redis():
     """Disposable Redis with the real compose ACLs loaded."""
-    with RedisContainer("redis:7.4-alpine") as c:
+    with RedisContainer(image_for_ci("redis:7.4-alpine")) as c:
         def cli(*a):
             return c.exec(["redis-cli", *[str(x) for x in a]])
         creds = {}

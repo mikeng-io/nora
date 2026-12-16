@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import ipaddress
+import os
 import shutil
 import socket
 import subprocess
@@ -35,7 +36,11 @@ def test_real_downloader_boundary(tmp_path, short_idle):
     ipv6_network = None
     image = container = gateway = network = private_network = None
     try:
-        image, _ = client.images.build(path=str(tmp_path), network_mode="host", rm=True)
+        prefix = os.environ.get("NORA_CI_IMAGE_PREFIX", "")
+        image, _ = client.images.build(
+            path=str(tmp_path), network_mode="host", rm=True,
+            buildargs={"NORA_CI_IMAGE_PREFIX": prefix},
+        )
         gateway_context = ROOT / "deploy/http-egress"
         if short_idle:
             gateway_context = tmp_path / "gateway"
@@ -55,6 +60,7 @@ def test_real_downloader_boundary(tmp_path, short_idle):
                 "--platform",
                 "linux/amd64",
                 "--network=host",
+                "--build-arg", f"NORA_CI_IMAGE_PREFIX={prefix}",
                 "-t",
                 "nora-http-egress-test:amd64",
                 str(gateway_context),

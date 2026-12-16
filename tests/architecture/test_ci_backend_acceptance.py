@@ -210,7 +210,7 @@ def test_graph_reader_comparison_has_its_own_pull_request_budget():
     contracts = jobs['contracts']
     comparison = jobs['graph-reader-pins']
     assert comparison['needs'] == contracts['needs'] == 'classify'
-    assert comparison['permissions'] == contracts['permissions']
+    assert comparison['permissions'] == {'contents': 'read', 'actions': 'read'}
     assert comparison['env'] == contracts['env']
     assert comparison['timeout-minutes'] == 5
     assert comparison['if'] == (
@@ -301,11 +301,12 @@ def test_complete_workflow_triggers_permissions_and_bound():
     assert automatic["concurrency"]["group"].startswith("ci-")
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
-    assert {job: settings["permissions"] for job, settings in jobs.items()
-            if "permissions" in settings} == {
+    expected = {
         job: {"contents": "read", "actions": "read"}
         for job in ("complete-plan", "complete-record", "complete-verdict")
     }
+    assert {job: settings["permissions"] for job, settings in jobs.items()
+            if "permissions" in settings} == expected
     assert jobs["complete-plan"]["needs"] == "classify"
     assert jobs["complete-shard"]["needs"] == "complete-plan"
     assert jobs["complete-record"]["needs"] == "complete-shard"

@@ -256,6 +256,17 @@ dependency cuts a release by itself; Actions bumps stay `build(deps)`. Every `FR
 to a multi-arch digest and its directory must be listed under the `docker` ecosystem (a test
 enforces both). `apt` packages are still fetched live at build time.
 
+### CI image mirror
+
+When a base image changes, including a Dependabot update, add or replace its tag
+and exact multi-architecture digest in [the CI image inventory](../../.github/ci-images.txt).
+Push the inventory update to a branch in this repository, then dispatch
+**Mirror CI images** on that branch. With the GitHub CLI, run
+`gh workflow run mirror-ci-images.yml --ref <branch>`. Confirm the mirror job
+passed and reported the new digest before rerunning the consuming CI jobs.
+The workflow also verifies the catalog weekly and when it changes on the default
+branch.
+
 ## Deployment documentation
 
 `nora-host` is a placeholder SSH alias defined by each operator; all paths and

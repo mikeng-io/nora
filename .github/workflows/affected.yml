@@ -57,6 +57,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: ./.github/actions/setup-ci-images
       - name: Configure baseline apt indexes
         run: bash scripts/ci-apt-baseline.sh
       - uses: ./.github/actions/setup-python-env

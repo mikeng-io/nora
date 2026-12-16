@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 from scripts import komodo_deploy
+from scripts.ci_images import image_for_ci
 from tests.unit.test_installed_ory import (
     ORY_SECRETS,
     ROOT,
@@ -49,7 +50,14 @@ class InstalledOry:
         self.env = write_env(self.runtime / ".env", self.values)
         source = (ROOT / "docker-compose.yml").read_text()
         self.tree = yaml.safe_load(source)
-        release, self.manifest = rendered(directory / "release", source, git("rev-parse", "HEAD"))
+        for service in (
+            self.tree["services"]["db"], *self.tree["x-nora-ory"]["services"].values()
+        ):
+            if "image" in service:
+                service["image"] = image_for_ci(service["image"])
+        release, self.manifest = rendered(
+            directory / "release", yaml.safe_dump(self.tree), git("rev-parse", "HEAD"),
+        )
         self.db_image = self.tree["services"]["db"]["image"]
         self.probe_image = self.tree["x-nora-ory"]["services"]["kratos"]["image"]
         self.db = f"{self.project}-postgres"
