@@ -94,7 +94,7 @@ RepeatUnit = Literal["minutely", "hourly", "daily", "weekly", "monthly", "yearly
 
 class RecurrenceInput(TypedDict):
     every: RepeatUnit
-    count: int
+    count: NotRequired[int]
     interval: NotRequired[int]
     until: NotRequired[str]
 
@@ -300,6 +300,7 @@ def _intention(
         raise InvalidFieldError("trigger")
     if mode == "choose_moment" and (field := _trigger_field(trigger)) is not None:
         raise InvalidFieldError(field)
+    trigger = _with_until_bound(trigger)
     if "rooms" in raw and (not rooms or mode != "choose_moment"):
         raise InvalidFieldError("rooms")
     if form == "achieve" and _recurs(trigger) and not _each_occurrence(condition):
@@ -324,6 +325,18 @@ def _intention(
 
 def _id() -> str:
     return f"intention:{uuid4().hex}"
+
+
+def _with_until_bound(trigger: object) -> object:
+    """Store a new dated series without a competing count cap."""
+    if not isinstance(trigger, Mapping) or trigger.get("kind") != "time":
+        return trigger
+    recurrence = trigger.get("recurrence")
+    if isinstance(recurrence, Mapping) and recurrence.get("until") is not None:
+        return {**trigger, "recurrence": {
+            key: value for key, value in recurrence.items() if key != "count"
+        }}
+    return trigger
 
 
 def _trigger_field(trigger: object) -> str | None:

@@ -167,8 +167,8 @@ class WakeToolSurface:
             answer is the close witness.
             To speak at a moment, use delivery choose_moment, rooms naming one
             shown room (a condition's room is that room), and a trigger.
-            Trigger, at a time: {kind: time, at, zone}, optional recurrence
-            {every, count}. Trigger, when a person says something:
+            Time trigger: {kind: time, at, zone}. For recurrence, give every,
+            optional interval, and inclusive until or count. Speech trigger:
             {kind: condition, form: identity_event, value: {identity_id, platform,
             room, text}}, text being their exact message.
             A reminder or recurring achieve is done when sent: act_event {own_delivery: true}.
