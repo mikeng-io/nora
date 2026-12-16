@@ -275,21 +275,10 @@ async def test_a_source_with_an_incomplete_backfill_is_refused(clean_pg_url):
 
 
 @pytest.mark.fresh_database
-async def test_a_source_older_than_the_graph_index_is_refused(clean_pg_url):
-    engine = create_sql_engine(clean_pg_url)
-    try:
-        async with engine.begin() as conn:
-            assert await conn.scalar(sa.text(
-                "SELECT 1 FROM information_schema.tables "
-                "WHERE table_schema = 'public' AND table_name = 'graph_search'"
-            )) == 1  # positive control: the fixture starts migrated
-        command.downgrade(alembic_config(clean_pg_url), "0174_claim_support")
-        with pytest.raises(
-            GraphIndexRefusedError, match="predates migration 0175_graph_search",
-        ):
-            await source_coverage(clean_pg_url, MODEL_ID, require_vectors=False)
-    finally:
-        await engine.dispose()
+async def test_a_source_older_than_the_graph_index_is_refused(empty_pg_url):
+    command.upgrade(alembic_config(empty_pg_url), "0164_resource_registry")
+    with pytest.raises(GraphIndexRefusedError, match="predates the graph cutover"):
+        await source_coverage(empty_pg_url, MODEL_ID, require_vectors=False)
 
 
 async def test_a_media_row_adopts_only_the_vector_of_identical_bytes_in_its_unit(

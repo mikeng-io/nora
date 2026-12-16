@@ -491,6 +491,7 @@ async def _compose_dependencies(
         background=background,
         cfg=cfg,
         clock=clock,
+        as_of=None if clock is wall_clock else clock,
         computer_context=computer_context,
         documents_context=documents_context,
         engine=engine,

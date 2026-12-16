@@ -74,6 +74,19 @@ PREFETCH_TIMEOUT_SECONDS = 12.0
 _TRANSCRIPT_KINDS = frozenset({"message", "media"})
 
 
+def _trigger_once(
+    rows: tuple[TranscriptRow, ...], msg: NormalizedMessage,
+) -> tuple[TranscriptRow, ...]:
+    """Keep the newest row of the trigger, which a replay stores again beside its original."""
+    # Replay only. A transcript row carries no platform id, so sender and timestamp identify it.
+    same = [row.id for row in rows
+            if not row.is_nora and row.sender_id == msg.sender_id and row.ts == msg.timestamp]
+    if len(same) < 2:
+        return rows
+    newest = max(same)
+    return tuple(row for row in rows if row.id == newest or row.id not in same)
+
+
 class TranscriptInjection:
     """Satisfies `nora.domain.ports.ContextAssembler`."""
 
@@ -97,6 +110,7 @@ class TranscriptInjection:
         documents: DocumentsContextReader | None = None,
         subagents: SubagentsContextReader | None = None,
         clock: Callable[[], datetime] | None = None,
+        as_of: Callable[[], datetime] | None = None,
         rosters: Mapping[str, RosterSource] | None = None,
         self_ids: Set[str] = frozenset(),
         observations: Any = None, access: Any = None,
@@ -112,6 +126,10 @@ class TranscriptInjection:
         # at a fixed instant ranks and dates the pre-fetch at that instant.
         # `None` is the wall clock.
         self._clock = clock or local_now
+        # A past-time subject's clock stops the history read at the turn's instant and shows a
+        # replayed trigger once, since its database holds later rows and the recorded original.
+        # Production passes `None` and reads exactly as before.
+        self._as_of = as_of
         self._access = access or IdentityAccess.for_files(persons, policy)
         self._context_window = context_window
         # `None` renders everything that was read (every harness that predates
@@ -157,6 +175,8 @@ class TranscriptInjection:
             self._recent(msg), self._presence(msg), self._computer(msg),
             self._documents(msg, ref), self._subagents(msg, ref), self._observation_reads(msg),
         )
+        if self._as_of is not None:
+            transcript = _trigger_once(transcript, msg)
         transcript = await self._access.name_transcript(
             transcript, platform=msg.platform, scope=self._room_scope(msg))
         if self._media_join is not None:
@@ -256,19 +276,22 @@ class TranscriptInjection:
 
     async def _recent(self, msg: NormalizedMessage) -> tuple[TranscriptRow, ...]:
         """Fall back to an empty window so a history outage cannot silence the reply."""
+        as_of_ms = (None if self._as_of is None
+                    else int(self._as_of().timestamp() * 1000))
         if self._quote_window is not None:
             return await traced_read(
                 "record", "recent", self._quote_window.recent_for_quote(
                     conversation_id=msg.conversation_id,
                     context_window=self._context_window,
                     quote=msg.quote, platform=msg.platform, stage="context",
+                    as_of_ms=as_of_ms,
                 ),
             )
         try:
             return tuple(await traced_read(
                 "record", "recent", self._audit.recent(
                     conversation_id=msg.conversation_id,
-                    limit=self._context_window,
+                    limit=self._context_window, as_of_ms=as_of_ms,
                 ),
             ))
         except Exception:

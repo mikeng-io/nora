@@ -47,7 +47,7 @@ def test_every_revision_id_fits_the_version_column() -> None:
     width = _version_num_width()
     files = sorted(MIGRATIONS_DIR.glob("*.py"))
     ids = {p.name: _revision(p) for p in files}
-    assert len([i for i in ids.values() if i]) >= 60, "the walk read too few revisions"
+    assert ids and all(ids[p.name] == p.stem for p in files if p.name[0].isdigit())
     too_long = {name: rid for name, rid in ids.items() if rid and len(rid) > width}
     assert not too_long, (
         f"alembic_version.version_num is varchar({width}); these revision ids "

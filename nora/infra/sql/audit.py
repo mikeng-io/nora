@@ -100,6 +100,15 @@ def turn_id_for_message(messages: Any = MESSAGES) -> Any:
     )
 
 
+def visible_at(known_before: int | None) -> Any:
+    """Rows neither hidden nor revoked and, with a cutoff in ms, received by it."""
+    visible = sa.and_(MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))
+    if known_before is None:
+        return visible
+    return sa.and_(visible, sa.cast(MESSAGES.c.created_at, sa.DateTime(timezone=True))
+                   <= datetime.fromtimestamp(known_before / 1000, UTC))
+
+
 def transcript_select(
     *, edits_before: int | None = None, known_before: int | None = None,
     kind: TranscriptKind = "all", latest: Any = None,
@@ -107,15 +116,11 @@ def transcript_select(
     """Select visible transcript rows with the latest edit at the requested instant.
 
     Withdrawal is current even for historical production reads. A sandbox
-    snapshot carries its own historical row image and uses this same select.
-    """
+    snapshot carries its own historical row image and uses this same select."""
     if latest is None:
         latest = _latest_edit(edits_before=edits_before, known_before=known_before)
     turn_id = turn_id_for_message()
-    hidden = sa.and_(MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))
-    if known_before is not None:
-        hidden = sa.and_(hidden, sa.cast(MESSAGES.c.created_at, sa.DateTime(timezone=True))
-                         <= datetime.fromtimestamp(known_before / 1000, UTC))
+    hidden = visible_at(known_before)
     stmt = (
         sa.select(
             MESSAGES.c.id, MESSAGES.c.sender_id, MESSAGES.c.sender_name,
@@ -435,17 +440,15 @@ class SqlRecordStore:
         kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]:
         """Newest matching rows, oldest first, projected at `as_of_ms`."""
-        return await self._newest(
-            conversation_id=conversation_id, limit=limit, as_of_ms=as_of_ms, kind=kind,
-        )
+        return await self._newest(conversation_id=conversation_id, limit=limit,
+                                  as_of_ms=as_of_ms, kind=kind)
 
     async def media_rows(
         self, *, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
         """Bound both posts and edits by the caller's instant so historical media reads cannot
-        see future changes.
-        """
+        see future changes."""
         if limit <= 0:
             return []
         where = [
@@ -535,10 +538,8 @@ class SqlRecordStore:
         as_of_ms: int | None = None, kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]:
         """See `nora.domain.ports.RecordStore.recent_before`."""
-        return await self._newest(
-            conversation_id=conversation_id, limit=limit, before_ts=before_ts,
-            as_of_ms=as_of_ms, kind=kind,
-        )
+        return await self._newest(conversation_id=conversation_id, limit=limit,
+                                  before_ts=before_ts, as_of_ms=as_of_ms, kind=kind)
 
     async def _newest(
         self, *, conversation_id: str, limit: int, before_ts: int | None = None,
@@ -567,15 +568,14 @@ class SqlRecordStore:
             states = await reaction_states(conn, [r.id for r in kept], before_ms=as_of_ms)
         return with_reactions([self._row(r) for r in reversed(kept)], states)
 
-    async def depth_to(self, *, conversation_id: str, ts: int) -> int | None:
+    async def depth_to(self, *, conversation_id: str, ts: int,
+                       as_of_ms: int | None = None) -> int | None:
         """Count through the lowest id at a tied timestamp because quote lookup selects that
-        row. Require an exact timestamp hit or the depth would point to an unrelated message.
-        """
-        stmt = sa.select(
-            sa.func.count().label("depth"),
-            sa.func.count().filter(MESSAGES.c.ts == ts).label("matches"),
-        ).where(MESSAGES.c.conversation_id == conversation_id, MESSAGES.c.ts >= ts,
-                MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))
+        row. Require an exact timestamp hit or the depth would point to an unrelated message."""
+        stmt = sa.select(sa.func.count().label("depth"),
+                         sa.func.count().filter(MESSAGES.c.ts == ts).label("matches")).where(
+            MESSAGES.c.conversation_id == conversation_id, MESSAGES.c.ts >= ts,
+            visible_at(as_of_ms), sa.true() if as_of_ms is None else MESSAGES.c.ts < as_of_ms + 1)
         async with self._engine.connect() as conn:
             row = (await conn.execute(stmt)).one()
         return int(row.depth) if row.matches else None

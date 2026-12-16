@@ -6,7 +6,6 @@ from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
-from alembic import command
 
 from nora.agent.room import Room
 from nora.agent.tools import build_tool_specs
@@ -25,11 +24,9 @@ from nora.infra.sql.graph_revocations import (
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.migrations_runner import (
-    alembic_config,
     current_revision,
     head_revision,
     prepare_graph_query_schema,
-    run_migrations,
 )
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.act_store import SqlActStore
@@ -210,24 +207,16 @@ async def test_transcript_erases_only_revoked_custody_markers(
             assert (await primary["media_fetch"](code=_REVOKED.handle))["status"] == "ok"
 
 
-async def test_media_activation_requires_the_old_hide_to_be_prepared(
-    empty_pg_url, persons, monkeypatch,
-):
-    command.upgrade(alembic_config(empty_pg_url), "0206_search_room_key_ready")
-    engine = create_sql_engine(empty_pg_url)
+async def test_media_preparation_repairs_an_unindexed_hide(pg_url, persons):
+    engine = create_sql_engine(pg_url)
     try:
         audit = SqlRecordStore(engine, registration=_registration(persons))
-        # Seed with the writer set available at revision 0206.
-        monkeypatch.setattr(audit, "_exchanges", None)
         source = await _append(audit, 0, "Original", (_REVOKED,), room="source-room")
         assert await audit.hide_message(message_id=source, now_ms=transcript._at(24, 18, 5))
-        command.upgrade(alembic_config(empty_pg_url), "0209_media_revocation_keys")
-        with pytest.raises(RuntimeError, match="media revocation preparation is incomplete"):
-            run_migrations(empty_pg_url)
-        await asyncio.to_thread(prepare_graph_query_schema, empty_pg_url, reader_indexes=True)
-        assert current_revision(empty_pg_url) == "0209_media_revocation_keys"
-        run_migrations(empty_pg_url)
-        assert current_revision(empty_pg_url) == head_revision()
+        async with engine.begin() as conn:
+            await conn.exec_driver_sql("DELETE FROM graph_media_revocation")
+        await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
+        assert current_revision(pg_url) == head_revision()
         scoped = SqlMediaObjectStore(engine).for_audience
         assert (await scoped("friends").lookup(sha256s=(_REVOKED.sha256,))).revoked == {
             _REVOKED.sha256,

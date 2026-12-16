@@ -10,11 +10,6 @@ _VISIBLE = (
     " AND m.state = 'live'"
     " AND NOT nora_graph_revoked(m.unit, m.graph_id, 'messages', m.id::text)"
 )
-_BEFORE_OVERLAY = (
-    " AND m.state = 'live'"
-    " AND NOT EXISTS (SELECT FROM forget_request f"
-    " WHERE f.unit = m.unit AND f.state = 'live' AND f.targets @> ARRAY[m.graph_id])"
-)
 _BEFORE_GRAPH_FORGET = " AND coalesce(to_jsonb(m)->>'state', 'live') = 'live'"
 
 
@@ -34,13 +29,11 @@ async def source_snapshot(source_url: str) -> dict[str, object]:
             ))).one()
             if guard and overlay and forget:
                 visibility = _VISIBLE
-            elif (guard or overlay or revision is None or revision >= "0188_graph_search_scope"
-                  or not revision_is_known(revision)
-                  or forget != (revision >= "0173_forget_dispute")):
+            elif (guard or overlay or forget or revision is None
+                  or revision >= "0165_cognitive_graph_cutover" or not revision_is_known(revision)):
                 raise ValueError("source revocation guard is unavailable")
             else:
-                # Retained sources can predate the overlay and its shared SQL function.
-                visibility = _BEFORE_OVERLAY if forget else _BEFORE_GRAPH_FORGET
+                visibility = _BEFORE_GRAPH_FORGET
             row = (await conn.execute(sa.text(
                 "SELECT current_database() AS source, "  # noqa: S608 — visibility is a fixed clause.
                 "(SELECT version_num FROM alembic_version) AS alembic_head, "

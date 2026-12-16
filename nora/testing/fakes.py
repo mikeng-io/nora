@@ -426,8 +426,7 @@ class FakeRecordStore:
     ) -> list[TranscriptRow]:
         if self.fail_on_recent:
             raise RuntimeError("db down")
-        matching = [r for r in self.rows
-                    if r["conversation_id"] == conversation_id
+        matching = [r for r in self.rows if r["conversation_id"] == conversation_id
                     and (before_ts is None or r["ts"] < before_ts)
                     and (as_of_ms is None or r["ts"] < as_of_ms + 1)]
         return self._transcript_window(matching, limit, as_of_ms, kind)
@@ -448,13 +447,14 @@ class FakeRecordStore:
                 rows.append(row)
         return rows[::-1]
 
-    async def depth_to(self, *, conversation_id: str, ts: int) -> int | None:
+    async def depth_to(self, *, conversation_id: str, ts: int,
+                       as_of_ms: int | None = None) -> int | None:
         """The visible depth `recent(limit=...)` needs, or None if the timestamp is absent."""
         matching = [r for r in self.rows if r["conversation_id"] == conversation_id
-                    and r["id"] not in self.hidden_ids]
-        if not any(r["ts"] == ts for r in matching):
-            return None
-        return sum(1 for r in matching if r["ts"] >= ts)
+                    and r["id"] not in self.hidden_ids
+                    and (as_of_ms is None or r["ts"] < as_of_ms + 1)]
+        hit = any(r["ts"] == ts for r in matching)
+        return sum(1 for r in matching if r["ts"] >= ts) if hit else None
 
     async def since(
         self, *, conversation_id: str, after_id: int, limit: int

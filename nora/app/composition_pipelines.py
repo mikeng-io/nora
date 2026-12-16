@@ -30,7 +30,7 @@ class SharedWiring:
 
 def build_shared(
     access: Any, allowlist: Any, audit: Any, background: Any, cfg: Any,
-    clock: Any, computer_context: Any, documents_context: Any,
+    clock: Any, as_of: Any, computer_context: Any, documents_context: Any,
     engine: Any, media_join: Any,
     metrics: Any,
     observation_store: Any, persons: Any, presence_reader: Any,
@@ -49,6 +49,7 @@ def build_shared(
         persons=persons,
         metrics=metrics,
         clock=clock,
+        as_of=as_of,
         rosters=rosters,
         self_ids=registry.self_aliases(),
         policy=allowlist,

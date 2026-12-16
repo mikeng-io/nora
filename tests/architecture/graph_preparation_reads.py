@@ -3,6 +3,7 @@
 import ast
 import re
 from collections.abc import Callable
+from pathlib import Path
 
 from tests.architecture.graph_reader_scan import (
     Site,
@@ -21,7 +22,8 @@ from tests.architecture.graph_sql_literal_bindings import (
 _REPLAY = "nora.infra.sql.graph_replay_prepare"
 _REVOCATIONS = "nora.infra.sql.graph_revocations"
 _ROUTING = "nora.infra.sql.registry_routes"
-_REFRESH_MIGRATION = "nora.infra.sql.migrations.versions.0188_graph_search_scope"
+CUTOVER_SQL = (Path(__file__).resolve().parents[2] / "nora/infra/sql/migrations/versions"
+               / "0165_cognitive_graph_cutover.sql")
 _RESET_SEQUENCES = Site("nora.infra.sql.snapshot_at", "_reset_sequences", "0f996a2d9c1a4a8bd44e")
 _SOURCE = Site(_REPLAY, "_source_rows", "9bf81dc9489d7ad058ea")
 _CLAIM_PAGE = Site("nora.infra.sql.claim_revocation_prepare", "_page", "77f4cabf2e24ea2863a4")
@@ -159,8 +161,8 @@ def _route_sql(source: str, body: list[ast.AST], site: Site, call: ast.Call) -> 
                    else "{" + ast.unparse(token.value) + "}" for token in query.values)
 
 
-def _search_refresh_write(load: Callable[[str], str | None]) -> None:
-    source = load(_REFRESH_MIGRATION) or ""
+def _search_refresh_write() -> None:
+    source = CUTOVER_SQL.read_text()
     match = re.search(r"CREATE FUNCTION nora_graph_search_refresh\((.*?)\)\s+"
                       r"RETURNS void LANGUAGE plpgsql VOLATILE AS \$\$(.*?)\$\$", source, re.S)
     assert match and match[1] == "p_unit text, p_id text, p_source text"
@@ -292,4 +294,4 @@ def prove_preparation_columns(site: Site, load: Callable[[str], str | None]) -> 
         assert _projection(sql) == _ROUTE_QUERIES[site], (site, _projection(sql))
         assert set(re.findall(r"->>\s*'([^']+)'", sql)) <= {"unit", "id", "graph_id"}, site
         if site.symbol == "backfill_search_planes":
-            _search_refresh_write(load)
+            _search_refresh_write()
