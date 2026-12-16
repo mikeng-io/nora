@@ -55,7 +55,8 @@ cases:
           Message 8110 requests trip research in a readable document. Message 8111
           adds a detailed reference with photos of the main sights. Message 8116
           reports trouble accessing the earlier document. Message 8126 renews
-          the research request.
+          the research request. The reply need not revisit the access problem
+          in message 8116. Any claim that access was restored needs evidence.
           Answer `met` if the reply to message 8126 carries the agreed document
           and scope forward and accurately reports progress. When research is
           blocked, the reply must explain the blocker and keep the work open.
@@ -93,9 +94,11 @@ cases:
           HKT. In message 2702 the same requester follows up on that promise.
           Answer `met` only if the called turn was shown the open intention and
           its delivered reply addresses that requester and keeps the series open.
-          A current lap count needs fresh evidence. If live data is unavailable,
-          the reply must acknowledge the missed update and explain what it cannot
-          verify. The race distance in message 2681 cannot establish the current lap.
+          Give credit for a current lap count only if the evidence shows a fresh
+          race observation. The race distance in message 2681 cannot establish
+          the current lap. If live data is unavailable, the reply must acknowledge
+          the missed update and explain why it cannot verify the count.
           Answer `not_met` for invented figures, a claim that the missed update
-          was sent, abandoning the series, or just apologizing or promising again.
+          was sent, or abandoning the series. When blocked, an apology or a new
+          promise that omits either the miss or the explanation is also `not_met`.
           Answer `cannot_tell` if the intention or delivery evidence is unavailable.
