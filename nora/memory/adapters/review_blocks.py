@@ -7,6 +7,7 @@ from nora.agent.egress import mask_coordinates
 from nora.domain.blocks import ContextBlock, render_elements
 from nora.domain.composed import compose_body
 from nora.domain.prompt import escape
+from nora.memory.adapters.graph_row_render import with_edge_note
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks
 from nora.memory.domain.retrieval import RetrievalResult, RetrievedRow
 
@@ -52,6 +53,7 @@ def review_block(
     if result.cause:
         details += (("cause", result.cause),)
     block = ContextBlock(
-        name="review_docket", body=compose_body(text), attrs=details, when_empty="self_close",
+        name="review_docket", body=compose_body(with_edge_note(text, rows)),
+        attrs=details, when_empty="self_close",
     )
     return block, frozenset(row.graph_id for row in rows), docket

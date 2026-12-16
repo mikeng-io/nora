@@ -321,7 +321,9 @@ class _EngineRetrieval:
         distances: Mapping[str, int],
         already_shown: frozenset[str],
     ) -> tuple[RetrievedRow, ...]:
-        return await load_selected(self._read, distances, already_shown)
+        return await load_selected(
+            self._read, distances, already_shown, fan_out=self._bounds.fan_out,
+        )
 
 
 def _cause(result: GraphReadResult) -> str | None:

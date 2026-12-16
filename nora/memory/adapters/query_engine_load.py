@@ -3,6 +3,7 @@
 import asyncio
 from collections import defaultdict
 from collections.abc import Mapping
+from itertools import batched
 from time import monotonic
 from typing import Any, cast
 
@@ -11,6 +12,7 @@ import sqlalchemy as sa
 from nora.domain.graph_registration import identities_column
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
+from nora.memory.adapters.query_engine_edges import read_edges
 from nora.memory.adapters.query_engine_places import PlaceMark, place_marks
 from nora.memory.adapters.query_engine_ranges import enrichment_keys, occurrence_counts
 from nora.memory.adapters.query_engine_session import SqlGraphRead
@@ -44,6 +46,8 @@ async def load_selected(
     read: SqlGraphRead,
     distances: Mapping[str, int],
     shown: frozenset[str],
+    *,
+    fan_out: int,
 ) -> tuple[RetrievedRow, ...]:
     if not distances:
         return ()
@@ -51,14 +55,14 @@ async def load_selected(
     deadline = asyncio.timeout_at(read._deadline)
     try:
         async with deadline:
-            return await _load_rows(read, distances, shown)
+            return await _load_rows(read, distances, shown, fan_out)
     except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
         cause = statement_failure("load_rows", exc, started, expired=deadline.expired())
         raise RetrievalUnavailableError(cause) from exc
 
 
 async def _load_rows(
-    read: SqlGraphRead, distances: Mapping[str, int], shown: frozenset[str],
+    read: SqlGraphRead, distances: Mapping[str, int], shown: frozenset[str], fan_out: int,
 ) -> tuple[RetrievedRow, ...]:
     if (audience := read._audience) is None:
         raise RetrievalUnavailableError("reading_room_unavailable")
@@ -69,7 +73,7 @@ async def _load_rows(
     base = {row.graph_id: row for row in result.values}
     if base.keys() != distances.keys():
         raise RetrievalUnavailableError("revision_unavailable")
-    linked, endpoints = await read.edge_batch(tuple(base))
+    linked, endpoints = await read_edges(read, tuple(base), (), load_fan_out=fan_out)
     if linked.status == "unavailable":
         raise RetrievalUnavailableError(linked.cause or "evidence_unavailable")
     all_edges = tuple(row.edge for row in linked.values if row.edge is not None)
@@ -190,6 +194,21 @@ async def _claim_enrichment(
     return {(row.source, str(row.image["claim_id"])): row for row in result.values if row.image}
 
 
+async def _linked_rows(
+    read: SqlGraphRead, keys: tuple[str, ...], *, references: bool = False,
+) -> tuple[GraphRow, ...]:
+    # More than one linked row can belong to each selected row.
+    budget = read._budget
+    rows: list[GraphRow] = []
+    for batch in batched(keys, min(budget.anchors, budget.candidates, budget.rows)):
+        result = await read.open_rows(batch)
+        if result.status != "ok" and not (references and result.cause == "tombstoned_since"):
+            fallback = "reference_read_unavailable" if references else "grade_unavailable"
+            raise RetrievalUnavailableError(result.cause or fallback)
+        rows.extend(result.values)
+    return tuple(rows)
+
+
 async def _reference_rows(
     read: SqlGraphRead, selected: Mapping[str, GraphRow], links: tuple[GraphEdge, ...],
 ) -> tuple[dict[str, list[tuple[str, str | None]]], dict[str, GraphRow]]:
@@ -209,10 +228,9 @@ async def _reference_rows(
                 and source.image.get("part") == "guess" and link.type == "draws_on"):
             refs[link.source].append(("confirmed by", link.target))
     wanted = tuple(dict.fromkeys(key for specs in refs.values() for _, key in specs if key))
-    result = await read.open_rows(tuple(key for key in wanted if key not in selected))
-    if result.status == "unavailable" and result.cause != "tombstoned_since":
-        raise RetrievalUnavailableError(result.cause or "reference_read_unavailable")
-    return refs, {**selected, **{row.graph_id: row for row in result.values}}
+    rows = await _linked_rows(read, tuple(key for key in wanted if key not in selected),
+                              references=True)
+    return refs, {**selected, **{row.graph_id: row for row in rows}}
 
 
 def _reference(
@@ -234,10 +252,8 @@ async def _current_grades(
     read: SqlGraphRead, links: tuple[GraphEdge, ...],
 ) -> dict[str, tuple[str | None, tuple[str, ...]]]:
     edges = tuple(edge for edge in links if edge.type == "grades")
-    grades = await read.open_rows(tuple(dict.fromkeys(edge.source for edge in edges)))
-    if grades.status == "unavailable":
-        raise RetrievalUnavailableError(grades.cause or "grade_unavailable")
-    grade_by_id = {row.graph_id: row.image for row in grades.values if row.state == "live"}
+    grades = await _linked_rows(read, tuple(dict.fromkeys(edge.source for edge in edges)))
+    grade_by_id = {row.graph_id: row.image for row in grades if row.state == "live"}
     current = {}
     for edge in edges:
         if (image := grade_by_id.get(edge.source)) and image.get("grade") is not None:

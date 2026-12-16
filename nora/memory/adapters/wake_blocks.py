@@ -6,6 +6,7 @@ from types import MappingProxyType
 from nora.domain.blocks import ContextBlock, render_elements
 from nora.domain.composed import compose_body
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.memory.adapters.graph_row_render import with_edge_note
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks
 from nora.memory.domain.pass_inputs import WakeInput
 from nora.memory.domain.retrieval import RetrievalResult
@@ -91,10 +92,12 @@ def wake_blocks(
         evidence += "\nEarlier verdicts in the same classes:\n" + builder.graph_rows(previous)
     blocks = (
         ContextBlock(
-            name="agenda", body=compose_body("\n".join(agenda)), when_empty="self_close",
+            name="agenda", body=compose_body(with_edge_note("\n".join(agenda), result.rows)),
+            when_empty="self_close",
         ),
         ContextBlock(
-            name="lesson_evidence", body=compose_body(evidence), when_empty="self_close",
+            name="lesson_evidence", body=compose_body(with_edge_note(evidence, result.rows)),
+            when_empty="self_close",
         ),
     )
     shown = {head_id(s) for s in stimuli} | {row.graph_id for row in open_intentions}

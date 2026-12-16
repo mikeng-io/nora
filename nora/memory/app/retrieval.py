@@ -126,7 +126,7 @@ class RetrievalService:
         elif any("published_occurrences" in row.close_when
                  and row.close_when["published_occurrences"] is None for row in rows):
             degraded = "occurrences_unavailable"
-        degraded = degraded or edge_cause(rows) or walk.cause
+        degraded = degraded or walk.cause or edge_cause(rows)
         return RetrievalResult(
             "partial" if degraded or walk.limits else "ok",
             bounds, rows, tuple(walk.limits), degraded,

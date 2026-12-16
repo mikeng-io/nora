@@ -632,6 +632,42 @@ async def test_exact_message_scan_returns_the_exchange_not_another_citing_row(sc
     assert result["keys"][0][0] == "aggregate"
 
 
+async def test_transcript_coverage_depends_on_lines_even_when_their_edges_are_cut(scenario):
+    await pointers(scenario)
+    term = "generated-transcript-selection"
+    for index in range(20):
+        key = f"hit-{index}"
+        await scenario.item(key, term, at=AT + timedelta(seconds=index))
+        for target in ("person-here", "room-here"):
+            await write_edge(scenario, key, target, "about")
+    search = specs(scenario)["transcript_search"]
+    full = await search(words=term)
+    assert len(full["said_by"]) == full["match_count"] == 20
+    assert (full["status"], full["coverage"]) == ("ok", "complete")
+    assert "note" not in full
+    await scenario.item("overflow", term, at=AT + timedelta(seconds=20))
+    cut = await search(words=term)
+    assert (cut["status"], cut["coverage"]) == ("partial", "partial")
+    assert "only part of the record" in cut["note"]
+
+
+async def test_graph_search_reports_cut_edges_separately_from_exact_coverage(scenario):
+    await scenario.claim("dense", content={"text": "generated-dense-selection"})
+    for index in range(81):
+        key = f"citation-{index}"
+        await scenario.item(key)
+        await write_edge(scenario, "dense", key, "cites")
+    tools = specs(scenario)
+    result = await tools["graph_search"](kind="claim", exact_terms=["generated-dense-selection"])
+    assert (result["coverage"], result["match_count"]) == ("complete", 1)
+    assert result["status"] == "partial"
+    assert result["note"].count("Graph read is partial: edges_limit.") == 1
+    assert "Graph read is partial" not in result["rows"]
+    limited = await tools["graph_read"]("dense", depth=0)
+    assert "depth" in limited["note"] and "edges_limit" in limited["note"]
+    assert "These are the closest matches only" in limited["note"]
+
+
 async def test_transcript_history_exact_scan_failure_is_unavailable_never_nothing_found(
     scenario, monkeypatch,
 ):
