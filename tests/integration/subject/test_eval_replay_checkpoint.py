@@ -213,9 +213,16 @@ async def test_a_prefix_trial_that_does_not_pass_saves_no_checkpoint(
     runner = _runner(clean_pg_url, saved_name, _CognitionModel(), tmp_path, "generated-build-a")
     # The generated model writes a claim, never an intention, so this graph check fails.
     failing = replace(_prefix(name, item), expect=(
+        check("prefix", "graph", window_claim={"cites_items": [item]}),
         check("prefix", "graph", intentions={"cites_items": [item], "states": ["open"]}),))
-    with evidence_run(tmp_path / "run"):
-        assert (await runner.run(failing)).verdict != PASS
+    with evidence_run(tmp_path / "run") as evidence:
+        assert (await runner.run(failing)).verdict == FAIL
+    claim, event = (e for e in read_events(evidence.path) if e["kind"] == "graph.check")
+    assert claim["verdict"] == PASS and claim["failed_predicate"] is None
+    row, = claim["rows"]
+    assert set(row) == {"id"}
+    assert (event["stimulus_id"], event["index"], event["predicate"]) == ("prefix", 1, "intentions")
+    assert (event["verdict"], event["failed_predicate"], event["rows"]) == (FAIL, "nonempty", [])
     with pytest.raises(EvidenceError, match="not found"):
         await read_checkpoint(clean_pg_url, name)
 
@@ -229,8 +236,11 @@ async def test_window_without_wakes_or_turns_measures_neither_graph_success_nor_
         check("quiet", "graph", intentions={"cites_items": [item], "states": ["open"]}),
         check("quiet", "graph", no_open_intentions={"cites_items": [item]}),
     ))
-    with evidence_run(tmp_path / "run"):
+    with evidence_run(tmp_path / "run") as evidence:
         trial = await runner.run(short)
+    events = [e for e in read_events(evidence.path) if e["kind"] == "graph.check"]
+    assert [(e["index"], e["verdict"], e["rows"]) for e in events] == [
+        (0, UNKNOWN, []), (1, UNKNOWN, [])]
     assert [row.verdict for row in trial.checks] == [UNKNOWN, UNKNOWN]
     assert trial.verdict == UNKNOWN
     assert unmeasured(trial.unmeasured)
