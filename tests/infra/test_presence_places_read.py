@@ -310,7 +310,7 @@ async def test_a_place_at_a_past_clock_reads_only_its_version_held_then(scenario
     live = await _read(scenario, None, "generated-revised-home")
     search = await scenario.service().search(
         READ, RetrievalAnchors(kind="place", exact_terms=("home",)),
-        declaration("wake_history").bounds(clock, clock=clock),
+        declaration("wake").bounds(clock, clock=clock),
         concerns=frozenset(), as_of=None, already_shown=frozenset(), now=clock,
     )
 

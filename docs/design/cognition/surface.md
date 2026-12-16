@@ -76,7 +76,6 @@ the tool is, never which store or legacy subsystem serves it.
 | called | yes | no | only what the reply promises | yes |
 | proactive | yes | no | only revising or closing the intention it delivers | yes |
 | wake | yes, and her own computer and browser | yes | yes | no |
-| wake, over history | yes | yes, never lessons | no | no |
 | review (the judge) | the graded rows and their later evidence | grades only | no | no |
 
 The engagement loop never proposes understanding; the reflection loop writes

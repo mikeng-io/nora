@@ -75,7 +75,7 @@ def _review(scenario, model, *, turns=4):
     admission = service(scenario, slots(scenario))
     surface = wire.WakeToolSurface(
         admission, wire.graph_read_tools(scenario.engine, access, lineage, None, None),
-        room_for, metrics, content_checks=False, offered=wire.WAKE_HISTORY_TOOLS,
+        room_for, metrics, content_checks=False, offered=wire.REVIEW_TOOLS,
         allowed_operations=("create_claim",), allowed_parts=wire.REVIEW_PARTS,
     )
     runtime = dreamer_runtime_for(

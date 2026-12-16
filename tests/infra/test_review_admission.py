@@ -145,22 +145,20 @@ async def test_guess_with_a_live_grade_is_refused(scenario):
     assert await grade_rows(scenario) == [("grade", "refuted", REVIEW.model)]
 
 
-@pytest.mark.parametrize("occasion", ("wake", "wake_history"))
 @pytest.mark.parametrize("operation", ("revise", "retire"))
-async def test_wake_cannot_change_a_judges_grade(scenario, occasion, operation):
+async def test_wake_cannot_change_a_judges_grade(scenario, operation):
     await guess(scenario)
     await scenario.entity("nora-profile", pointer_kind="nora", pointer_ref="nora")
     await write_edge(scenario, "guess", "nora-profile", "about")
     await scenario.item("later")
     assert await submit(scenario, proposal("refuted", "guess", ("later",))) == Stored("grade")
     now = await scenario.now()
-    context = replace(WAKE, occasion=occasion, clock=now if occasion == "wake_history" else None)
     fields = dict(id="writer-change", scope=Scope(UNIT, exposure=None), basis="inferred",
                   citations=("later",), **BASIS)
     mutation = (Revise(base="grade", replacement=CreateClaim(**fields, content="Generated change"))
                 if operation == "revise" else Retire(base="grade", **fields))
     [outcome] = (await service(scenario, slots(scenario)).admit(
-        (mutation,), context, ("grade", "later"),
+        (mutation,), WAKE, ("grade", "later"),
     )).outcomes
     assert outcome == Refusal("grade_owned_by_judge", "base")
     assembled = await _assembler(scenario).assemble("wake", WakeInput(()), (), SCOPE, now)

@@ -148,7 +148,7 @@ class CausalProtocol:
             for purpose in ("tag", "proactive")
         }
         #: The served-request census by occasion: `scenario`, `fold_unit`,
-        #: `wake`, `wake-history`, `review`. Served, not inferred —
+        #: `wake`, `review`. Served, not inferred —
         #: unmatched requests are in `errors`, never here.
         self.occasions: dict[str, int] = {}
 

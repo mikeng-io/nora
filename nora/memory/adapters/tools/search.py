@@ -165,7 +165,7 @@ class GraphReadTools:
             selected, payload = _read_page(
                 result, now=now, room=target.room, dm_rooms=dm_rooms, names=names, shown=shown,
                 start=start, end=end, search=search, subject_note=subject_note, kind=anchors.kind,
-                cap=occasion in ("wake", "wake_history", "review"),
+                cap=occasion in ("wake", "review"),
             )
             if scan_identifiers(payload["rows"], content_checks=content_checks) is not None:
                 return {"status": "unavailable", "note": "The graph read contains protected data."}

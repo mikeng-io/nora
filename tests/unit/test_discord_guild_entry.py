@@ -8,13 +8,8 @@ production — channel ids and names here are generated, like every fixture.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 import pytest
 
-from nora.access import IdentityAccess
-from nora.app.composition_wake_history import WakeHistoryRooms
-from nora.memory.domain.wake import WakeClaim, WakeGroup
 from nora.persons import Persons
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import PolicyError, load_policy
@@ -98,16 +93,6 @@ def test_static_room_ambient_preserves_legacy_grants(tmp_path, old, new, grant):
     if old:
         with pytest.raises(PolicyError, match=r"relevance_gate.*use ambient"):
             load(old)
-
-
-async def test_history_unit_scope_does_not_need_a_guild_home_room(tmp_path):
-    policy = _policy(tmp_path, 'default = "deny"\n' + _entry(), DISCOVERED)
-    access = IdentityAccess.for_files(Persons(by_person={}, index={}), policy)
-    rooms = WakeHistoryRooms(policy, access, "Nora")
-    now = datetime(2026, 1, 1, tzinfo=UTC)
-    scope, direct = await rooms.scope(WakeClaim(WakeGroup("nora", None), (), now, "settled"))
-    assert scope.room.whole_unit and scope.unit == "nora"
-    assert not direct
 
 
 def test_a_server_entry_admits_a_discovered_channel_by_guild_id(tmp_path):
