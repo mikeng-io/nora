@@ -164,8 +164,8 @@ def _discord_rest_app(state: dict) -> web.Application:
     async def members(req: web.Request) -> web.Response:
         state["member_reads"].append(req.match_info["guild_id"])
         return web.json_response([
-            {"user": {"id": MEMBER, "username": "alice", "bot": False},
-             "nick": "Alice"},
+            {"user": {"id": MEMBER, "username": "alice", "global_name": "Alice", "bot": False},
+             "nick": "Guild Alice"},
             {"user": {"id": "100000000000000005", "username": "bob",
                       "bot": False}, "nick": None},
         ])

@@ -1,18 +1,4 @@
-"""`nora.infra.sql.snapshot` — one room, one instant, four tiers.
-
-Every test here seeds through the REAL store classes production writes with —
-`SqlRecordStore`, `SqlStandingStore`, `SqlCultureStore`, `SqlNoteStore` — and
-never by hand-crafted INSERT. A reconstruction tested against rows a test wrote
-its own way measures the test's idea of the schema, not production's.
-
-**The shape of every test is the same and it is deliberate**: seed at least two
-states of the same tier at two different instants, then read at a moment
-BETWEEN them and assert the middle one comes back. A snapshot that ignored
-`before_ms` entirely passes any single-state test; only the middle read can
-tell «reconstructed» from «returned whatever is there now».
-
-The database is MODULE-scoped per `test_culture_store.py`'s pattern.
-"""
+"""Read the room's real Postgres history at the requested instant."""
 
 from __future__ import annotations
 
@@ -30,7 +16,6 @@ from nora.domain.notes import NoteSupersedeReason
 from nora.domain.reminders import Reminder, ReminderState
 from nora.domain.standing import Standing
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.culture import SqlCultureStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.notes import SqlNoteStore
@@ -114,12 +99,6 @@ async def _fold(engine: Any, body: str, *, at: int, fold_count: int) -> None:
         platform=PLATFORM, conversation_id=CONV, body=body,
         fold_count=fold_count, updated_at=at,
     ))
-
-
-async def _culture(engine: Any, body: str, *, at: int) -> None:
-    await SqlCultureStore(engine).append(
-        key=CULTURE_KEY, body=body, written_at=at, established_by="culture",
-    )
 
 
 async def _note(engine: Any, title: str, body: str, *, at: int) -> Any:
@@ -289,42 +268,9 @@ async def test_standing_before_the_first_fold_is_none(engine: Any) -> None:
 # --- culture -----------------------------------------------------------------
 
 
-async def test_culture_is_the_account_current_at_the_instant(
-    engine: Any
-) -> None:
-    """Two accounts, and the moment between them gets the first. Read by
-    `written_at` rather than by walking back from `culture.head_revision_id`:
-    the head is TODAY's, and walking from it lands on the right row only when
-    the chain happens to be ordered by time, which `SqlCultureStore.chain`'s own
-    docstring says must not be assumed."""
-    await _culture(engine, "they talk in fragments", at=T0)
-    await _culture(engine, "they talk in fragments, and in Cantonese",
-                   at=T0 + 5 * MINUTE)
-
-    seen = await _at(engine, T0 + 2 * MINUTE)
-    assert seen.culture is not None
-    assert seen.culture.body == "they talk in fragments"
-    assert seen.culture.written_at == T0
-
-
 async def test_culture_before_the_first_account_is_none(engine: Any) -> None:
-    await _culture(engine, "an account", at=T0 + 5 * MINUTE)
     seen = await _at(engine, T0)
     assert seen.culture is None
-
-
-async def test_culture_is_keyed_on_the_key_it_was_given(engine: Any) -> None:
-    """The key is `policy.toml`'s, not the room's id, and the reader will not
-    guess it. Asserted from the failing side because a wrong key does not
-    raise — it matches zero rows and reads exactly like a room that had no
-    culture, which is the silent failure `0055_culture` spends a paragraph
-    on."""
-    await _culture(engine, "an account", at=T0)
-    elsewhere = await snapshot(
-        engine, platform=PLATFORM, conversation_id=CONV,
-        culture_key="some-other-scope", unit=UNIT, before_ms=T0 + MINUTE,
-    )
-    assert elsewhere.culture is None
 
 
 # --- notes -------------------------------------------------------------------
@@ -477,44 +423,6 @@ async def test_the_notebook_is_oldest_first(engine: Any) -> None:
 # --- all four at once --------------------------------------------------------
 
 
-async def test_four_tiers_moving_at_different_times_reconstruct_together(
-    engine: Any
-) -> None:
-    """**The whole capability in one case.** Each tier is written twice, at
-    different instants, and the read is taken at a moment that falls between
-    the two writes of EVERY tier — so each field must come back as its middle
-    state. A reader that got `before_ms` right for three tiers and wrong for
-    one would pass every single-tier test above and fail here.
-    """
-    await _say(engine, "early", at=T0)
-    await _fold(engine, "early position", at=T0 + MINUTE, fold_count=1)
-    await _culture(engine, "early account", at=T0 + 2 * MINUTE)
-    note = await _note(engine, "dinner", "early body", at=T0 + 3 * MINUTE)
-
-    cut = T0 + 4 * MINUTE
-
-    await _say(engine, "late", at=T0 + 5 * MINUTE)
-    await _fold(engine, "late position", at=T0 + 6 * MINUTE, fold_count=2)
-    await _culture(engine, "late account", at=T0 + 7 * MINUTE)
-    await _revise(engine, note, "late body", at=T0 + 8 * MINUTE)
-
-    seen = await _at(engine, cut)
-
-    assert [r.body for r in seen.transcript] == ["early"]
-    assert seen.standing is not None and seen.standing.body == "early position"
-    assert seen.culture is not None and seen.culture.body == "early account"
-    assert [rev.body for _, rev in seen.notes] == ["early body"]
-
-    # The positive control the assertions above need: read at the END and every
-    # tier must show its LATE state. Without it, a reader that returned the
-    # earliest row of everything would pass all four assertions above.
-    now = await _at(engine, T0 + 10 * MINUTE)
-    assert [r.body for r in now.transcript] == ["early", "late"]
-    assert now.standing is not None and now.standing.body == "late position"
-    assert now.culture is not None and now.culture.body == "late account"
-    assert [rev.body for _, rev in now.notes] == ["late body"]
-
-
 async def test_the_snapshot_writes_nothing(engine: Any) -> None:
     """READ-ONLY, measured rather than asserted in a docstring. Every table's
     row count is taken before and after, and a reconstruction that wrote —
@@ -527,7 +435,6 @@ async def test_the_snapshot_writes_nothing(engine: Any) -> None:
     """
     await _say(engine, "something", at=T0)
     await _fold(engine, "a position", at=T0, fold_count=1)
-    await _culture(engine, "an account", at=T0)
     await _note(engine, "dinner", "a body", at=T0)
 
     tables = (

@@ -1,27 +1,6 @@
-"""Nora's computer as a metric (DEC-261).
-
-`ComputerMetrics` is the observer `ComputerdRuntime` and the timed probe tell
-about computerd (`nora.domain.computer.ComputerCallObserver`), and it is the one
-place those reports become series:
-
-- `nora_computer_up{target="computerd"}`: 1 when Nora's last contact got an
-  answer, 0 when it did not. Written by every call and by the probe, so it moves
-  on a quiet night (the probe) and the moment a real call fails (the call).
-- `nora_computer_calls_total{op,status}`: every call, by operation and the status
-  computerd answered.
-
-**Built only while `[computer] enabled`.** With the computer off nothing here
-exists, so neither series has a sample: not applicable, which is not the same as
-down, and `ComputerDown` (`nora_computer_up == 0`) cannot fire on an absence.
-
-**`prime()` creates the series at zero.** A labelled Prometheus series does not
-exist until its first increment, and `increase()` over a series whose first
-sample is already 1 reads 0, so the first `unavailable` after a restart would be
-invisible to the rule written to catch it. Every `(op, status)` is created at 0
-at start, and so is every `(tool, stage)` of
-`nora_computer_audit_failures_total`, a should-be-zero counter: "never emitted"
-could not be told from "never failed".
-"""
+"""Calls and probes both update reachability. A disabled computer emits no samples because absence
+differs from downtime. Prime counters at zero so the first failure after restart is visible to
+increase()."""
 
 from __future__ import annotations
 
@@ -37,11 +16,7 @@ __all__ = ["COMPUTER_TARGET", "ComputerMetrics"]
 #: The one value of `nora_computer_up`'s `target` label.
 COMPUTER_TARGET = "computerd"
 
-#: The `tool` values `nora_computer_audit_failures_total` carries: the agent
-#: tools' own names plus the sweeper's (`computer_session`). The tools' set is
-#: `nora.agent.tools.COMPUTER_TOOLS`, passed in by composition rather than
-#: imported here (`nora.app` may import `nora.agent`, but a literal copy would
-#: go stale when a tool is added).
+# Bound audit labels to actual tool names and the session sweeper.
 SWEEPER_AUDIT_TOOL = "computer_session"
 
 

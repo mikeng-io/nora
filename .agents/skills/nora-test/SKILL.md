@@ -22,7 +22,7 @@ A test must exist for:
 | a new implementation of a port | a parametrization of the port's contract suite, not a new file |
 | non-trivial logic: a branch, a computation, a state transition | the smallest test that fails if it breaks |
 
-No test is written for:
+No test is written for (see also the [test standards](../../../docs/engineering/code-standards.md#tests)):
 
 - redundant pass-through code, plain data classes, or what the type checker
   already proves — composition, configuration reaching its consumer and
@@ -44,6 +44,10 @@ never claims what only the wiring shows.
 **A new test file** exists only when no module already owns the area or the
 behaviour group. **A test is deleted** when the behaviour it guards is removed,
 when it is decorative (step 5), or when another test proves the same thing.
+Before deleting a test, name each behaviour it checks that still exists and the
+surviving test that fails when that behaviour breaks; replace any uncovered
+assertion first. If the behaviour was removed, remove or repoint its decision row
+and `RULE_TESTS` entry in the same change.
 
 Check: name the row of the first table this test answers to. None means no test.
 
@@ -61,15 +65,15 @@ Check: you can say what wrong code this test would catch.
 
 ## 2. Choose its home
 
-Pick the directory by what makes the test true (`tests/README.md`): `unit/`
-has no I/O; `contract/` runs one suite against every implementation of a port;
-`integration/` and `infra/` own real Postgres, servers and containers;
-`architecture/` reads the source.
+Pick the directory by what makes the test true: [the map](../../../tests/README.md)
+owns what each directory means and its gates. Never a new file in the `tests/`
+root or `tests/domain/`.
 
-- Never a new file in the `tests/` root or `tests/domain/`.
-- Add to the test module that already covers the code's area. A module past
-  about a thousand lines takes no new group of behaviour: start a sibling
-  module named for that behaviour.
+- Add to the test module that already covers the code's area, within the file
+  size budget ([size](../../../docs/engineering/code-standards.md#documents-and-comments)). When a new group of behaviour
+  would take the module past it, start a sibling module named for that behaviour
+  first. A legacy file already over the budget keeps its baseline entry, which
+  only shrinks.
 - A change that rewrites most of a legacy root file moves it to its directory.
 
 Check: the file's directory matches what the test needs to run — a `unit/`
@@ -106,14 +110,10 @@ double you are about to rewrite.
   add the parameter.
 - **Time is a value.** Use the fake clock and explicit events or latches.
   Never sleep to wait for work; a sleep is a race that passes until it doesn't.
-- **A fake behaves like the real thing,** including its wrong-call shapes,
-  errors and the exact values the real SDK returns. A fake that answers every
-  request the same way proves nothing.
-- **Keep the three states apart.** Found, nothing found and unavailable are
-  different assertions; an error is never a pass.
-- **Pair every zero with a positive control.** `== 0`, "not called" or "empty"
-  is also true of code that never ran: assert something only a run that ran
-  produces.
+- **Fakes, zeros and three states** follow the [test](../../../docs/engineering/code-standards.md#tests) and
+  [measurement](../../../docs/engineering/code-standards.md#measurement-and-failure) standards. A fake also matches the
+  errors and exact values the real SDK returns; found, nothing found and
+  unavailable are different assertions, and an error is never a pass.
 
 Check: read only the test name and assertions. Do they state the property from
 step 1 and nothing else?
@@ -133,21 +133,9 @@ error.
 
 ```bash
 uv run python -m scripts.pytest_gate <file-or-node>    # the test you wrote
-make test-affected                                     # what the change touches
 ```
 
 Read the exit code, not the tail. A refused test host is unavailable, not a
 pass.
 
-Check: the named test ran and passed, and the affected selection is green.
-
-## Signs a test is not honest
-
-| sign | fix |
-|---|---|
-| green with the feature deleted | assert the observable result |
-| `monkeypatch` on the code under test | inject the collaborator through `__init__` |
-| `sleep` before an assertion | fake clock, events or latches |
-| a fake redefined in another test file | move it to `nora/testing/` or `tests/fakes.py` |
-| only "not called" / `== 0` assertions | add a positive control |
-| a real person's name, phone or room id | generate it |
+Check that the named tests ran and passed. Follow the [workflow](../../../docs/engineering/orchestration.md) for CI.

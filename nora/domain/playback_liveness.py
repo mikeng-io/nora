@@ -1,30 +1,5 @@
-"""Is sound ACTUALLY moving?
-
-`playback_id is not None` is not proof of sound: it is true in five of the
-arbiter's six states and audible in at most one. Nor is
-`player.status == "playing"`: the AudioPlayer
-reaches Playing whether or not a connection is subscribed to it, so an
-autopaused player reads `playing` while the room hears silence.
-
-The measurement that is not a proxy is `position_ms`. It is
-`startOffsetMs + resource.playbackDuration`, and @discordjs/voice increments
-`playbackDuration` for every 20 ms frame it has actually consumed and sent.
-It cannot advance unless audio moved. Two readings a poll apart therefore
-answer the question a status string cannot:
-
-    playing + position advanced        -> audio is moving          OK
-    playing + position frozen          -> nothing is being heard   WEDGED
-    playing + autopaused               -> nobody is listening      WEDGED
-    idle, while nora holds a track     -> a finish we never heard  ENDED
-    unreachable                        -> we do not know           UNKNOWN
-
-UNKNOWN is a distinct verdict on purpose. "I could not check" must never
-collapse into "not playing" or into "fine": an absence of news is not good
-news, and a fail-open liveness check would read it as such.
-
-Pure by design — no I/O, no clock, no session. The transport hands it two
-readings and it returns a verdict, so the rule can be tested exhaustively
-without a controller, and the same rule is used by every caller.
+"""Judge audio progress from transport readings because a playback id can survive a stalled
+stream.
 """
 
 from __future__ import annotations
@@ -48,11 +23,7 @@ class PlaybackVerdict(StrEnum):
 
 @dataclass(frozen=True)
 class PlaybackReading:
-    """One `/voice/status` sample, reduced to what the verdict needs.
-
-    `reachable=False` is the whole point of the flag: an exception, a
-    timeout, or a body nora could not parse must arrive here as a reading,
-    not as a missing one, so the caller cannot silently treat it as idle."""
+    """Preserve failures as reachable=False because an unreadable player may still be playing."""
 
     reachable: bool
     status: str | None = None          # idle|starting|playing|paused|suspended|resuming
@@ -73,18 +44,12 @@ def judge_playback(
     believed_playing: bool,
     believed_paused: bool = False,
 ) -> PlaybackVerdict:
-    """The verdict for one guild, from two consecutive readings.
-
-    `previous` is None on the first poll after nora starts believing a track
-    is live; with only one sample there is no position DELTA yet, so a frozen
-    position cannot be distinguished from a track that just began. The first
-    poll can still return ENDED or WEDGED-by-autopause, which need no delta.
+    """None for the previous sample prevents a stall verdict because one position gives no
+    delta. End and autopause can still be detected immediately.
     """
     if previous is not None and previous.playback_id != current.playback_id:
-        # A position is only comparable within ONE playback. After an
-        # autoplay advance the old track's last reading (e.g. 195 s) sits
-        # against the new track's first (e.g. 7 s), which would read as "went
-        # backwards" and judge WEDGED.
+        # Compare positions only within one playback because autoplay resets the clock and can
+        # look like a stall.
         previous = None
     if not believed_playing:
         # No claim, so nothing to falsify — not even an unreachable

@@ -1,9 +1,8 @@
-"""Skill loader for operator-authored on-demand instruction bundles.
-
-Used by the portal (`nora/web/skills.py`), gate tests (`strict=True`), and
-`skill_sources` when an operator configures provider variants (composing only
-the variant skill while passing unmodified sibling directories to Strands raw).
-"""
+"""List names and activation hints each turn. Fetch bodies on demand. Operator skills may add
+procedure but never relax doctrine. Untrusted messages cannot introduce sources. Strict checks
+reject malformed files, the portal silently skips them, and the live agent uses its own Strands
+loader so these checks cannot guard runtime, except that `skill_sources` composes a configured
+provider variant here and passes sibling directories to Strands unchanged."""
 
 from __future__ import annotations
 
@@ -19,38 +18,14 @@ import yaml
 from nora.domain.blocks import ContextBlock, render_elements
 from nora.domain.composed import compose_body
 
-# The AgentSkills.io name rule (strands...skills.skill._SKILL_NAME_PATTERN),
-# reproduced so a file loaded here loads identically under the vended
-# plugin. It is also the `resolve` gate: a path, a URL or an inline
-# `---` blob cannot match it, so none can name a skill.
+# Match the AgentSkills name rule for compatibility and to exclude paths, URLs and inline sources.
 _NAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
 _MAX_NAME = 64
 _FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?(.*)\Z", re.DOTALL)
 _REQUIRED = ("name", "description")
 
-# The authority vocabulary `nora.doctrine.loader` reads off a DOCTRINE
-# section's frontmatter — `authority_above`/`authority_below` (the authority
-# graph between doctrine sections) and `change_policy` (who may edit one
-# without asking). A skill is a DIFFERENT authority item (below a doctrine
-# section, above a message) and nothing reads any of the three off a skill's
-# frontmatter: `nora.doctrine.loader` only opens files under `nora/doctrine/`.
-# A skill file declaring `authority_above: [situation]` would read as though it
-# placed the skill in that graph while nothing wired it in, so `parse_skill`
-# refuses the key rather than leaving it in `metadata`.
-#
-# REJECTED rather than honoured. Honouring them would mean this loader
-# participating in the doctrine authority graph — a bigger change. Refusing
-# stops a file carrying a claim nothing enforces.
-#
-# **`change_policy` belongs here too.** Unlike the other two it IS read and
-# enforced — `nora.doctrine.loader` and `nora.instructions.dreamer` both
-# validate and store it — but neither opens a file under `nora/skills/`; both
-# read only their own directories. For a SKILL, `nora/web/skills.py::
-# build_skills_payload` is the only reader of parsed metadata, its payload
-# carries `name`, `description` and `instructions` only, and the portal read it
-# feeds is GET-only with no skill-editing surface for a policy to gate. So a
-# skill's `change_policy` is as unenforced as `authority_above`/
-# `authority_below`, and is refused for the same reason.
+# Refuse authority and change-policy metadata because doctrine and Dreamer never read skill files
+# and the portal is read-only. Accepting these fields would imply unenforced authority.
 _FORBIDDEN_AUTHORITY_KEYS = ("authority_above", "authority_below", "change_policy")
 
 
@@ -135,9 +110,9 @@ def skill_variants_for(*, image_gen_provider: str = "") -> dict[str, str]:
 
 
 class SkillStore:
-    """Operator-configured skills loaded from one directory, with optional
-    `<skill>/providers/<variant>.md` appendices selected by deployment config.
-    """
+    """Load only from the operator's directory, with each SKILL.md under its matching name, plus
+    an optional `<skill>/providers/<variant>.md` appendix selected by deployment config. Messages
+    cannot select sources."""
 
     def __init__(
         self,
@@ -200,15 +175,8 @@ class SkillStore:
         return tuple(self._skills[name] for name in sorted(self._skills))
 
     def resolve(self, name: str) -> Skill | None:
-        """A loaded skill BY NAME, or `None`. The authority guard (R-29).
-
-        Pure lookup against the operator-loaded set. It never reads the
-        filesystem and never treats `name` as a path, URL or inline content, so
-        a message can at most name a skill the operator already shipped and can
-        never introduce a source. The name-shape pre-check makes that explicit:
-        a `/`, a `..`, a scheme or an inline `---` block cannot satisfy it, so
-        such an argument is refused before the lookup even runs.
-        """
+        """Look up an installed name or return None. Reject path, URL and inline forms before lookup
+        so a message cannot introduce a new source."""
         if not isinstance(name, str) or not _NAME_RE.match(name):
             return None
         return self._skills.get(name)
@@ -218,13 +186,8 @@ class SkillStore:
         disclosure) — the vended AgentSkills shape.
         Bodies are NOT included; only name and when-to-load.
         """
-        # CLASS 2 throughout — a list of skills the OPERATOR installed, not
-        # anything a member typed, which is what the block's type says it is.
-        #
-        # `name` and `description` are ATTRIBUTES, not nested blocks: nested blocks
-        # would each need a description of their own and spread `<name>` over
-        # three lines. They are FIELDS of a skill, and the element form's rule is
-        # that identifying fields are attributes.
+        # Mark the list as operator-authored. Identifying fields use attributes to avoid per-field
+        # block descriptions.
         body = "No skills are currently available."
         if self._skills:
             body = render_elements(

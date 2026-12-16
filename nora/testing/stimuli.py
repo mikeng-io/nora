@@ -1,28 +1,20 @@
-"""`InMemoryStimulusStore` and `InMemorySourceHealthLog` — the doubles for
-`nora.infra.sql.stimuli.SqlStimulusStore` and
-`nora.infra.sql.source_health.SqlSourceHealthLog`, bound to them by
-`tests/contract/test_stimulus_store_contract.py` and
-`tests/contract/test_source_health_log_contract.py`.
-
-Both are append-only lists, as the tables are. The watermark is computed from
-the newest wake row exactly as the SQL does (`nora.domain.stimuli.Watermark`),
-so a test on the evaluator runs against the same consumption rule production
-has, not a copy of it.
-"""
+"""Append stimuli and health records only. Derive consumption from the latest wake using the shared
+watermark rule so evaluations match SQL."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, Literal
 
 from nora.domain.ports import (
     CARRY_STATES,
+    HealthTransition,
     NewCarry,
     NewWakeOutcome,
     RecordedOutcome,
 )
-from nora.domain.ports import HealthRow as DomainHealthRow
 from nora.domain.stimuli import (
     NO_CAUSE,
     OUTCOME_CAUSES,
@@ -41,10 +33,7 @@ from nora.domain.stimuli import (
 
 
 def live_stimulus(retracted: Collection[int], stimulus_id: int | None) -> bool:
-    """THE retraction predicate, the double's twin of
-    `nora.infra.sql.stimuli.live_stimulus`: every read that can surface a
-    stimulus (pending, the carry side door, the ledger's pending self-wakes)
-    asks it, and nothing else decides it."""
+    """Apply one retraction predicate to pending stimuli, carry reads and ledger self-wakes."""
     return stimulus_id is None or stimulus_id not in retracted
 
 
@@ -61,10 +50,8 @@ class OutcomeRow:
 
 class InMemoryStimulusStore:
     def __init__(self, ledger: Any = None) -> None:
-        """`ledger`: the `InMemoryCognitionStore` that shares this
-        store's database, as the SQL twins share one: the retraction set is
-        ONE set both read (`ledger.retracted`), so the ledger's pending
-        self-wakes apply the same predicate the pending read does."""
+        """Share the ledger's retraction set so self-wakes and pending reads match the same database
+        state."""
         self.stimuli: list[Stimulus] = []
         self.wakes: list[WakeRow] = []
         #: `(id, wake_id, NewCarry)` in append order; the newest counted row
@@ -145,12 +132,8 @@ class InMemoryStimulusStore:
                 mark_wake = wake
                 break
         mark = Watermark.of(mark_wake)
-        # Consumption is a per-row fact, as the SQL `stimulus_claim` read makes
-        # it: claimed by a wake that did not fail. The SQL store walks
-        # `stimulus_pending`, the materialized «not permanently consumed» set;
-        # here the same set is computed — committed, live, eligible, and
-        # claimed by no non-failed wake of this (unit, mode): an OPEN claim
-        # suppresses while it stands, a failed or expired one releases.
+        # Require committed, live, eligible rows. Claims suppress only their unit and mode,
+        # including while open. Failure or expiry releases the row.
         claimed = {
             sid for w in mine for sid in w.claimed_ids
             if (st := self._state(w, stale_before_ms)) is None or st.state != "failed"
@@ -264,16 +247,6 @@ class InMemoryStimulusStore:
             key=lambda w: w.id,
         )
 
-    async def count_rollup(
-        self, *, unit: str, person_id: str, item_prefix: str, from_ms: int, to_ms: int,
-    ) -> int:
-        self._check("count_rollup")
-        return sum(
-            1 for s in self.stimuli
-            if s.unit == unit and s.kind == "rollup" and s.person_id == person_id
-            and s.item.startswith(item_prefix) and from_ms <= s.at_ms < to_ms
-        )
-
     async def retract(
         self, *, unit: str, stimulus_id: int, reason: str, recorded_at_ms: int,
     ) -> bool:
@@ -369,15 +342,23 @@ class InMemorySourceHealthLog:
 
     async def transitions(
         self, *, source: str, since_ms: int,
-    ) -> tuple[DomainHealthRow, ...] | None:
+    ) -> tuple[HealthTransition, ...] | None:
         if self.fail:
             return None
-        return tuple(
-            DomainHealthRow(source=r.source, scope=r.scope, event=r.event,
-                            outcome=r.outcome, at_ms=r.at_ms, detail=r.detail)
-            for r in sorted(self.rows, key=lambda r: r.at_ms)
-            if r.source == source and r.event == "transition" and r.at_ms >= since_ms
-        )
+        rows = []
+        markers: dict[str, Literal["session", "clean_probe"]] = {
+            "session": "session", "clean_probe": "clean_probe",
+        }
+        for row in sorted(self.rows, key=lambda row: row.at_ms):
+            if row.source != source or row.event != "transition" or row.at_ms < since_ms:
+                continue
+            marker = markers.get(row.detail)
+            backoff = (re.search(r"(?:^| )([0-9]+)s\Z", row.detail)
+                       if row.outcome == "backed_off" else None)
+            rows.append(HealthTransition(
+                row.scope, row.outcome, row.at_ms, marker, int(backoff[1]) if backoff else None,
+            ))
+        return tuple(rows)
 
     def outcomes(self, source: str) -> list[str]:
         return [r.outcome for r in self.rows if r.source == source]

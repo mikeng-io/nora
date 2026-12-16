@@ -99,8 +99,8 @@ what it omits.
 - A current annotation on an old message carries its own later time, so it
   cannot read as knowledge available when the message was sent.
 - An observation reaches a pass through the declared context blocks, never
-  through a hidden query. Recency can admit new evidence; it is not
-  relevance, and an old open poll is not pinned into every prompt.
+  through a hidden query. Recency can admit new evidence. An old open poll
+  does not stay pinned in every prompt.
 - Closing a poll changes source state only; it never settles the matter it
   was about.
 - A source observation missing from a pass is investigated at capture,

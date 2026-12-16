@@ -1,47 +1,45 @@
-"""An eval sandbox's memory index holds the source's vectors where, and only
-where, the embedded input is identical (`nora.infra.sql.memory_index.
-adopt_worker_state`, `nora.subject.sandbox_index`).
+"""An eval sandbox's `graph_search` index adopts the source's worker state
+where, and only where, the embedded input is identical.
 
-Two real databases: the SOURCE stands for the deployment's clone, its index
-built and embedded through the worker's own writes (`embed_store`,
-`embed_failed`) with a fake vector per input; the TARGET stands for a
-sandbox, holding rows as of an earlier instant, written through the stores.
-Every text and file here is synthetic.
+A text row's input is its exact text (`embed_input = 'text'`); a media row's is
+its item's held bytes (`'bytes'`). Two real databases stand for the
+deployment's clone and one sandbox; every row is synthetic.
 """
 
 from __future__ import annotations
 
-import time
-import uuid
+import hashlib
+from datetime import UTC, datetime
 from typing import Any
 
-import psycopg
 import pytest
 import sqlalchemy as sa
+from alembic import command
 
-from nora.domain.media import MediaBlob
-from nora.domain.models import NormalizedMessage
 from nora.infra.embedder import fingerprint
-from nora.infra.sql import memory_index
-from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql import graph_search_embed
+from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_SEARCH, MEDIA_ITEM
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.media_objects import SqlMediaObjectStore
-from nora.infra.sql.schema import EMBEDDING_DIMENSIONS, MEMORY_NODE
+from nora.infra.sql.migrations_runner import alembic_config
+from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
 from nora.subject.sandbox import sandbox_database
 from nora.subject.sandbox_index import (
-    COVERAGE_FLOOR,
     Coverage,
     GraphIndexRefusedError,
+    _adopt_worker_state,
     index_sandbox,
-    refuse_low_coverage,
     source_coverage,
 )
+from tests.infra.test_item_registration import _registration, _Writer
+from tests.infra.test_media_item_search import _append_visual
 
 MODEL_ID = "synthetic-embedder.gguf@0000feedbeef"
 MODEL = fingerprint(MODEL_ID)
 OTHER = fingerprint("another-embedder.gguf@0000deadbeef")
-PHOTO = "ab" * 32
-BLANK = "cd" * 32
+UNIT = "u"
+ASSERTED = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def _vector(i: int) -> list[float]:
@@ -50,79 +48,75 @@ def _vector(i: int) -> list[float]:
     return vec
 
 
-def _message(body: str, *, ts: int, blobs: tuple[MediaBlob, ...] = ()) -> NormalizedMessage:
-    return NormalizedMessage(
-        "signal", "g-synthetic", "group", "+10000000001", "Member A", ts, body, {},
-        media_blobs=blobs,
-    )
+def _claim(row_id: str, text: str) -> dict:
+    return {
+        "id": row_id, "unit": UNIT, "kind": "claim", "basis": "inferred",
+        "reasoning": "deduced", "confidence": "medium", "state": "live",
+        "exposure": "internal", "writer": "generated", "part": "fact",
+        "asserted_at": ASSERTED,
+        "content": {"text": text},
+    }
 
 
-async def _write(engine: Any, rows: list[tuple[str, tuple[MediaBlob, ...]]],
-                 readings: dict[str, str]) -> None:
-    record = SqlRecordStore(engine)
-    for n, (body, blobs) in enumerate(rows):
-        await record.append(message=_message(body, ts=1000 + n, blobs=blobs), person_id="member-a")
-    for sha, reading in readings.items():
-        await SqlMediaObjectStore(engine).comprehend(
-            sha256=sha, title=reading, description="", content="", model="m",
-        )
+async def _write(engine: Any, rows: dict[str, str]) -> None:
+    writer = SqlCognitiveGraph(engine)
+    for row_id, text in rows.items():
+        await writer.create(CLAIM, _claim(row_id, text))
 
 
 async def _embed(engine: Any, plan: dict[str, tuple[str, Any]]) -> None:
-    """The worker's own writes, per node chosen by its text (or `sha:` and
-    the file's digest): `("vector", (model, i, by_bytes))` or `("failed", error)`."""
+    """The worker's own writes, keyed by indexed text."""
     async with engine.begin() as conn:
-        items = await memory_index.embed_pick(conn, limit=100, now_ms=0)
+        items = await graph_search_embed.pick(conn, limit=100, now_ms=0)
+        assert items  # positive control: the fixture owes vectors
         for item in items:
-            key = f"sha:{item.sha256}" if item.kind == "media" else item.text
-            if key not in plan:
+            if item.text not in plan:
                 continue
-            what, how = plan[key]
+            what, how = plan[item.text]
             if what == "vector":
-                model, i, by_bytes = how
-                assert await memory_index.embed_store(
-                    conn, item, vector=_vector(i), model=model, now_ms=1, by_bytes=by_bytes,
+                model, index = how
+                assert await graph_search_embed.store(
+                    conn, item, vector=_vector(index), model=model, now_ms=1,
                 )
-            else:
-                for _ in range(memory_index.EMBED_MAX_ATTEMPTS if how != "empty" else 1):
-                    await memory_index.embed_failed(conn, item, error=how, now_ms=1, by_bytes=False)
+            elif what == "failed":
+                error, attempts = how
+                for _ in range(attempts):
+                    await graph_search_embed.failed(
+                        conn, item, error=error, now_ms=123, counts=True,
+                    )
 
 
 async def _states(engine: Any) -> dict[str, tuple]:
-    """Per node (keyed as `_embed` keys it): its vector's first set
-    dimension, model, recorded input, attempts and error."""
-    node = MEMORY_NODE.c
+    row = GRAPH_SEARCH.c
     async with engine.connect() as conn:
         rows = await conn.execute(sa.select(
-            node.kind, node.text, node.sha256, sa.cast(node.embedding, sa.Text),
-            node.embedding_model, node.embed_input, node.embed_attempts, node.embed_error,
-        ).where(node.kind.in_(("message", "media"))))
-        out = {}
-        for kind, text, sha, vec, model, inp, attempts, error in rows:
-            dims = None if vec is None else [float(x) for x in vec.strip("[]").split(",")]
-            first = None if dims is None else dims.index(1.0)
-            out[f"sha:{sha}" if kind == "media" else text] = (first, model, inp, attempts, error)
-        return out
+            row.text, sa.cast(row.embedding, sa.Text), row.embedding_model,
+            row.embedded_at, row.embed_attempts, row.embed_error, row.embed_input,
+        ))
+    out = {}
+    for text, vector, model, embedded_at, attempts, error, embed_input in rows:
+        dims = None if vector is None else [float(x) for x in vector.strip("[]").split(",")]
+        first = None if dims is None else dims.index(1.0)
+        out[text] = (first, model, embedded_at, attempts, error, embed_input)
+    return out
 
 
 @pytest.fixture
 async def source(clean_pg_url):
-    """The clone: rows as they stand NOW, the index built and embedded."""
     engine = create_sql_engine(clean_pg_url)
-    await _write(engine, [
-        ("dinner on friday at the noodle place", ()),
-        ("see you at eight", ()),          # edited after the instant (was seven)
-        ("bring the board game", ()),
-        ("", (MediaBlob(sha256=PHOTO, media_type="image/png", size=10),)),
-        ("", (MediaBlob(sha256=BLANK, media_type="application/octet-stream", size=10),)),
-    ], {PHOTO: "a later reading of the photo"})
-    await memory_index.rebuild(engine)
+    await _write(engine, {
+        "c-dinner": "dinner on friday at the noodle place",
+        "c-time": "see you at eight",
+        "c-game": "bring the board game",
+        "c-failing": "a generated input the worker cannot embed",
+    })
     await _embed(engine, {
-        "dinner on friday at the noodle place": ("vector", (MODEL, 1, False)),
-        "see you at eight": ("vector", (MODEL, 2, False)),
-        "bring the board game": ("vector", (MODEL, 3, False)),
-        f"sha:{PHOTO}": ("vector", (MODEL, 4, True)),
-        f"sha:{BLANK}": ("failed", "empty"),
+        "dinner on friday at the noodle place": ("vector", (MODEL, 1)),
+        "see you at eight": ("vector", (MODEL, 2)),
+        "bring the board game": ("vector", (MODEL, 3)),
+        "a generated input the worker cannot embed": (
+            "failed", ("rejected:generated", EMBED_MAX_ATTEMPTS),
+        ),
     })
     try:
         yield clean_pg_url, engine
@@ -132,175 +126,224 @@ async def source(clean_pg_url):
 
 @pytest.fixture
 async def sandbox(source, pg_template):
-    """The sandbox: the same rooms as of an earlier instant."""
     async with sandbox_database(source[0], template=pg_template) as url:
         engine = create_sql_engine(url)
-        await _write(engine, [
-            ("dinner on friday at the noodle place", ()),
-            ("see you at seven", ()),
-            ("bring the board game", ()),
-            ("", (MediaBlob(sha256=PHOTO, media_type="image/png", size=10),)),
-            ("", (MediaBlob(sha256=BLANK, media_type="application/octet-stream", size=10),)),
-        ], {PHOTO: "the first reading of the photo"})
+        await _write(engine, {
+            "t-dinner": "dinner on friday at the noodle place",
+            "t-time": "see you at seven",
+            "t-game": "bring the board game",
+            "t-failing": "a generated input the worker cannot embed",
+        })
         try:
             yield url, engine
         finally:
             await engine.dispose()
 
 
-async def _adopt(source_engine: Any, target_engine: Any, model: str = MODEL) -> dict[str, tuple]:
-    async with source_engine.connect() as src, target_engine.begin() as dst:
-        await memory_index.adopt_worker_state(src, dst, model=model)
-    return await _states(target_engine)
-
-
 async def test_an_identical_text_adopts_its_vector_and_a_changed_one_does_not(source, sandbox):
-    states = await _adopt(source[1], sandbox[1])
-    # Identical text: the vector, its model and what it was made from.
-    assert states["dinner on friday at the noodle place"] == (1, MODEL, "text", 0, None)
-    assert states["bring the board game"] == (3, MODEL, "text", 0, None)
-    # Edited after the instant: the source's vector is the NEW text's.
-    assert states["see you at seven"] == (None, None, None, 0, None)
+    built = await index_sandbox(
+        sandbox[0],
+        revocation_authority_url=source[0],
+        source_url=source[0],
+        model_id=MODEL_ID,
+        require_vectors=False,
+    )
+    states = await _states(sandbox[1])
+    assert states["dinner on friday at the noodle place"][:2] == (1, MODEL)
+    assert states["bring the board game"][:2] == (3, MODEL)
+    assert states["see you at seven"][:2] == (None, None)
+    assert states["a generated input the worker cannot embed"][3:] == (
+        EMBED_MAX_ATTEMPTS, "rejected:generated", "text",
+    )
+    assert built.coverage.embedded == 2 and built.coverage.owed == 1
+    assert built.coverage.given_up == 1
 
 
 async def test_another_models_vector_is_never_adopted(source, sandbox):
-    states = await _adopt(source[1], sandbox[1], model=OTHER)
-    assert states["dinner on friday at the noodle place"] == (None, None, None, 0, None)
-    assert states[f"sha:{PHOTO}"] == (None, None, None, 0, None)
-
-
-async def test_an_image_adopts_by_its_bytes_whatever_its_reading_says(source, sandbox):
-    states = await _adopt(source[1], sandbox[1])
-    # Embedded from its bytes: a different reading at the instant changes
-    # nothing the vector was made from.
-    assert states[f"sha:{PHOTO}"] == (4, MODEL, "bytes", 0, None)
-
-
-async def test_a_reading_vector_moves_only_with_its_reading(source, sandbox):
-    """The photo embedded from its READING instead: the sandbox's reading at
-    the instant is another text, so it gets nothing."""
     async with source[1].begin() as conn:
-        await memory_index.clear_embeddings(conn)
+        await conn.execute(sa.update(GRAPH_SEARCH).where(
+            GRAPH_SEARCH.c.text == "bring the board game",
+        ).values(embedding_model=OTHER))
+    await index_sandbox(
+        sandbox[0],
+        revocation_authority_url=source[0],
+        source_url=source[0],
+        model_id=MODEL_ID,
+        require_vectors=False,
+    )
+    assert (await _states(sandbox[1]))["bring the board game"][:2] == (None, None)
+    assert (await _states(sandbox[1]))["dinner on friday at the noodle place"][:2] == (1, MODEL)
+
+
+async def test_adoption_releases_source_visibility_locks_between_batches(source, sandbox):
+    lock_counts = []
+    source_engine = source[1].sync_engine
+
+    def count_locks(conn, _cursor, statement, *_):
+        if statement.startswith("SELECT nora_graph_visibility_lock("):
+            # Item locks are exclusive; each batch also holds the bulk hold's shared side.
+            lock_counts.append(conn.exec_driver_sql(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' "
+                "AND mode = 'ExclusiveLock' AND pid = pg_backend_pid() AND granted"
+            ).scalar_one())
+
+    sa.event.listen(source_engine, "after_cursor_execute", count_locks)
+    try:
+        async with source[1].connect() as src, sandbox[1].begin() as dst:
+            await _adopt_worker_state(src, dst, model=MODEL, batch=2)
+    finally:
+        sa.event.remove(source_engine, "after_cursor_execute", count_locks)
+
+    assert lock_counts == [2, 1]
+    states = await _states(sandbox[1])
+    assert states["dinner on friday at the noodle place"][:2] == (1, MODEL)
+    assert states["bring the board game"][:2] == (3, MODEL)
+    assert states["a generated input the worker cannot embed"][3] == EMBED_MAX_ATTEMPTS
+
+
+async def test_a_pending_inputs_backoff_is_adopted_for_the_same_text(source, sandbox):
     async with source[1].begin() as conn:
-        [item] = [i for i in await memory_index.embed_pick(conn, limit=100, now_ms=0)
-                  if i.sha256 == PHOTO]
-        await memory_index.embed_store(
-            conn, item, vector=_vector(5), model=MODEL, now_ms=1, by_bytes=False,
-        )
-    states = await _adopt(source[1], sandbox[1])
-    assert states[f"sha:{PHOTO}"] == (None, None, None, 0, None)
-
-
-async def test_a_failure_the_worker_will_not_retry_is_adopted_for_the_same_file(source, sandbox):
-    states = await _adopt(source[1], sandbox[1])
-    assert states[f"sha:{BLANK}"] == (None, None, "text", 1, "empty")
-    async with sandbox[1].connect() as conn:
-        counts = await memory_index.embed_counts(conn, MODEL)
-    # Not owed: the search counts it as production does.
-    assert Coverage.of(counts).owed == counts.pending - 1
-
-
-async def test_a_sandbox_is_indexed_and_read_back(source, sandbox):
-    """`index_sandbox` projects the sandbox with production's rebuild, adopts,
-    and reads the coverage back. One of the four nodes it owes a vector was
-    edited after the instant, so it holds 3 of 4 (0.75) where the source holds
-    every one: under the floor, refused, never graded."""
-    with pytest.raises(GraphIndexRefusedError, match="under its floor"):
-        await index_sandbox(sandbox[0], source_url=source[0], model_id=MODEL_ID)
-    built = Coverage.of(await _counts(sandbox[1]))
-    assert (built.embedded, built.owed, built.empty) == (3, 1, 1)
-    derived = await index_sandbox(
-        sandbox[0], source_url=source[0], model_id=MODEL_ID, require_vectors=False)
-    assert (derived.coverage.embedded, derived.coverage.owed) == (3, 1)
-    # The same sandbox once its rows match the source's: at the floor's right side.
+        await conn.execute(sa.update(GRAPH_SEARCH).where(
+            GRAPH_SEARCH.c.text == "see you at eight",
+        ).values(embedding=None, embedding_model=None, embedded_at=123,
+                 embed_attempts=3, embed_error="unavailable:generated", embed_input="text"))
+    # Make the sandbox text identical; the state follows the input, not the id.
     async with sandbox[1].begin() as conn:
-        await conn.execute(sa.text(
-            "UPDATE messages SET body = 'see you at eight' WHERE body = 'see you at seven'"
+        await conn.execute(sa.update(CLAIM).where(CLAIM.c.id == "t-time").values(
+            content={"text": "see you at eight"},
         ))
-    built = await index_sandbox(sandbox[0], source_url=source[0], model_id=MODEL_ID)
-    assert (built.coverage.embedded, built.coverage.owed) == (4, 0)
+    await index_sandbox(
+        sandbox[0],
+        revocation_authority_url=source[0],
+        source_url=source[0],
+        model_id=MODEL_ID,
+        require_vectors=False,
+    )
+    assert (await _states(sandbox[1]))["see you at eight"][2:] == (
+        123, 3, "unavailable:generated", "text",
+    )
+
+
+async def test_a_sandbox_is_indexed_and_read_back(source, pg_template):
+    async with sandbox_database(source[0], template=pg_template) as url:
+        engine = create_sql_engine(url)
+        try:
+            await _write(engine, {
+                "x-dinner": "dinner on friday at the noodle place",
+                "x-time": "see you at eight",
+                "x-game": "bring the board game",
+            })
+            built = await index_sandbox(
+                url,
+                revocation_authority_url=source[0],
+                source_url=source[0],
+                model_id=MODEL_ID,
+            )
+        finally:
+            await engine.dispose()
+    assert built.coverage == Coverage(embedded=3, owed=0, given_up=0)
+    # The source's given-up row stays in its denominator: reported, never gating.
+    assert built.source == Coverage(embedded=3, owed=0, given_up=1)
     assert "coverage 1.000" in built.line()
 
 
-async def _counts(engine: Any) -> memory_index.EmbedCounts:
-    async with engine.connect() as conn:
-        return await memory_index.embed_counts(conn, MODEL)
-
-
-async def test_a_source_without_this_models_vectors_is_refused(source):
-    with pytest.raises(GraphIndexRefusedError, match="no vector of"):
-        await source_coverage(source[0], "never-embedded.gguf@1")
-    assert (await source_coverage(source[0], MODEL_ID)).ratio == 1.0  # positive control
-    unembedded = await source_coverage(source[0], "never-embedded.gguf@1", require_vectors=False)
-    assert unembedded.embedded == 0 and unembedded.owed > 0
-
-
-async def test_a_source_with_an_incomplete_backfill_is_refused(source):
-    async with source[1].begin() as conn:
-        await memory_index.clear_embeddings(conn)
-    async with source[1].begin() as conn:
-        [item] = [i for i in await memory_index.embed_pick(conn, limit=100, now_ms=0)
-                  if i.text == "see you at eight"]
-        await memory_index.embed_store(
-            conn, item, vector=_vector(2), model=MODEL, now_ms=1, by_bytes=False,
-        )
-    with pytest.raises(GraphIndexRefusedError, match="backfill is incomplete"):
-        await source_coverage(source[0], MODEL_ID)
-    measured = await source_coverage(source[0], MODEL_ID, require_vectors=False)
-    assert 0 < measured.ratio < COVERAGE_FLOOR
-
-
-async def test_a_source_older_than_the_dense_channel_is_refused(pg_admin):
-    """A clone with no index at all (refreshed before 0106): refused, never a
-    lexical run in its place."""
-    name = "t_novec_" + uuid.uuid4().hex
-    with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-        conn.execute(f'CREATE DATABASE "{name}"')
-    url = (f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
-           f"@{pg_admin.host}:{pg_admin.port}/{name}")
+async def test_a_source_without_this_models_vectors_is_refused(clean_pg_url, pg_template):
+    engine = create_sql_engine(clean_pg_url)
     try:
-        with pytest.raises(GraphIndexRefusedError, match="predates migration 0106"):
-            await source_coverage(url, MODEL_ID)
+        await _write(engine, {"c-one": "generated unembedded text"})
+        with pytest.raises(GraphIndexRefusedError, match="no graph-search vector"):
+            await source_coverage(clean_pg_url, MODEL_ID)
+        measured = await source_coverage(clean_pg_url, MODEL_ID, require_vectors=False)
+        assert measured.embedded == 0 and measured.owed == 1  # positive control
     finally:
-        with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
-            conn.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        await engine.dispose()
 
 
-def test_the_floor_is_relative_to_the_source():
-    source = Coverage(embedded=990, owed=10, given_up=0, empty=0)
-    refuse_low_coverage(Coverage(embedded=95, owed=5, given_up=0, empty=0), source)
-    with pytest.raises(GraphIndexRefusedError, match="under its floor"):
-        refuse_low_coverage(Coverage(embedded=93, owed=7, given_up=0, empty=0), source)
-    assert COVERAGE_FLOOR == 0.95
-    # Nothing owed is no gap.
-    refuse_low_coverage(Coverage(embedded=0, owed=0, given_up=0, empty=3), source)
+async def test_a_source_with_an_incomplete_backfill_is_refused(clean_pg_url):
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        await _write(engine, {
+            "c-one": "generated embedded text", "c-two": "generated owed text",
+        })
+        await _embed(engine, {"generated embedded text": ("vector", (MODEL, 1))})
+        with pytest.raises(GraphIndexRefusedError, match="backfill is incomplete"):
+            await source_coverage(clean_pg_url, MODEL_ID)
+        measured = await source_coverage(clean_pg_url, MODEL_ID, require_vectors=False)
+        assert measured.ratio == 0.5  # positive control
+    finally:
+        await engine.dispose()
 
 
-async def test_a_sandbox_carries_the_sources_wait_so_it_is_never_kinder(source, sandbox):
-    """`rebuild` writes every sandbox node now, so a node the deployment has
-    owed a vector for an hour would read as fresh (`EmbedCounts.fresh`) in
-    the sandbox and answer `ok` where production answers `partial`. The
-    adoption carries the source's `owed_since` for an identical input, and
-    bounds any other unadopted node by its own instant."""
-    now_ms = int(time.time() * 1000)
-    await _write(source[1], [("the waiting line", ())], {})
-    await _write(sandbox[1], [("the waiting line", ())], {})
-    async with source[1].begin() as conn:
-        await conn.execute(sa.update(MEMORY_NODE).where(MEMORY_NODE.c.text == "the waiting line")
-                           .values(owed_since=sa.func.clock_timestamp()
-                                   - sa.text("interval '1 hour'")))
-    async with sandbox[1].begin() as conn:
-        # As written at the instant: said now, so its own bound keeps it fresh.
-        await conn.execute(sa.update(MEMORY_NODE).where(MEMORY_NODE.c.text == "the waiting line")
-                           .values(at_ms=now_ms))
+@pytest.mark.fresh_database
+async def test_a_source_older_than_the_graph_index_is_refused(clean_pg_url):
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        async with engine.begin() as conn:
+            assert await conn.scalar(sa.text(
+                "SELECT 1 FROM information_schema.tables "
+                "WHERE table_schema = 'public' AND table_name = 'graph_search'"
+            )) == 1  # positive control: the fixture starts migrated
+        command.downgrade(alembic_config(clean_pg_url), "0174_claim_support")
+        with pytest.raises(
+            GraphIndexRefusedError, match="predates migration 0175_graph_search",
+        ):
+            await source_coverage(clean_pg_url, MODEL_ID, require_vectors=False)
+    finally:
+        await engine.dispose()
 
-    async def fresh(text: str) -> int:
-        async with sandbox[1].connect() as conn:
-            return (await memory_index.embed_counts(
-                conn, MODEL, MEMORY_NODE.c.text == text, fresh_seconds=180)).fresh
 
-    assert await fresh("the waiting line") == 1  # positive control: fresh before
-    assert await fresh("see you at seven") == 1
-    await _adopt(source[1], sandbox[1])
-    assert await fresh("the waiting line") == 0   # the source's wait
-    assert await fresh("see you at seven") == 0   # no match: its own instant
+async def test_a_media_row_adopts_only_the_vector_of_identical_bytes_in_its_unit(
+    clean_pg_url, pg_template,
+):
+    image, other = (hashlib.sha256(name.encode()).hexdigest() for name in ("image", "other"))
+    reading = "a generated reading shared with a text row"
+    source = create_sql_engine(clean_pg_url)
+    try:
+        registration = _registration(multiple=True)
+        await _append_visual(source, registration, sha256=image)
+        claim = {**_claim("c-reading", reading), "unit": "test-unit"}
+        await SqlCognitiveGraph(source).create(CLAIM, claim)
+        async with source.begin() as conn:
+            for table_name, index in (("media_item", 5), ("claim", 6)):
+                await conn.execute(sa.update(GRAPH_SEARCH).where(
+                    GRAPH_SEARCH.c.table_name == table_name,
+                ).values(embedding=_vector(index), embedding_model=MODEL, embedded_at=1,
+                         embed_input="bytes" if table_name == "media_item" else "text"))
+        async with sandbox_database(clean_pg_url, template=pg_template) as url:
+            target = create_sql_engine(url)
+            try:
+                registration = _registration(multiple=True)
+                await _Writer(target, registration).write("messages")  # shifts the message ids
+                same = await _append_visual(target, registration, sha256=image)
+                other_unit = await _append_visual(
+                    target, registration, room="test-room-2", sha256=image,
+                )
+                text_twin = await _append_visual(target, registration, sha256=other)
+                async with target.begin() as conn:
+                    await conn.execute(sa.text(
+                        "INSERT INTO media_objects (sha256, media_type, size, source, title, "
+                        "description, content, created_at_ms) VALUES (:sha, 'image/png', 8, "
+                        "'inbound', :title, '', '', 1)"
+                    ), {"sha": other, "title": reading})
+                async with source.connect() as src, target.begin() as dst:
+                    await _adopt_worker_state(src, dst, model=MODEL)
+                async with target.connect() as conn:
+                    rows = {message: (first, model, embed_input, origin) for (
+                        message, first, model, embed_input, origin,
+                    ) in (await conn.execute(sa.select(
+                        MEDIA_ITEM.c.message_id, sa.cast(GRAPH_SEARCH.c.embedding, sa.Text),
+                        GRAPH_SEARCH.c.embedding_model, GRAPH_SEARCH.c.embed_input,
+                        GRAPH_SEARCH.c.origin_room,
+                    ).join(GRAPH_SEARCH, (GRAPH_SEARCH.c.graph_id == MEDIA_ITEM.c.graph_id)
+                           & (GRAPH_SEARCH.c.unit == MEDIA_ITEM.c.unit)))).all()}
+            finally:
+                await target.dispose()
+    finally:
+        await source.dispose()
+
+    adopted = rows[same]
+    assert adopted[1:] == (MODEL, "bytes", "test-room")
+    assert [float(x) for x in adopted[0].strip("[]").split(",")].index(1.0) == 5
+    # Nothing crosses a unit, and a reading's text never brings a text row's vector.
+    assert rows[other_unit][:3] == (None, None, None) and rows[other_unit][3] == "test-room-2"
+    assert rows[text_twin][:3] == (None, None, None)

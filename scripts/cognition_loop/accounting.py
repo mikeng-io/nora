@@ -341,6 +341,16 @@ def _canonical_outcome(trajectory: Any, *, unit: Any, wake_id: Any,
             or not isinstance(unit, str) or effects.get("unit") != unit):
         return "absent", None
     for item in items:
+        if (isinstance(wake_id, str) and isinstance(item, dict)
+                and item.get("source") == "graph_stimulus_claim"):
+            row = item.get("row")
+            if isinstance(row, dict) and row.get("id") == wake_id:
+                ref = item.get("ref")
+                if row.get("unit") != unit or session_id is not None:
+                    return "foreign", ref
+                if row.get("closed") is not True:
+                    return "failed", ref
+                return ("closed", ref) if isinstance(ref, str) and ref else ("absent", None)
         if not isinstance(item, dict) \
                 or item.get("source") != "cognition_wake_outcome":
             continue

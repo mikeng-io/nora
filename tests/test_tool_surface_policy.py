@@ -30,12 +30,15 @@ from pathlib import Path
 import pytest
 
 from nora.agent.registry import _opening
+from nora.memory.adapters.tools.wake import WAKE_VERB_NAMES
 from tests.tool_view import (
     _TOOL_SOURCES,
     _func_docs,
     _helper_closure_params,
+    _sent_specs,
     _tool_view,
     _tuple_bound_helper,
+    _wake_specs,
 )
 
 _ROOT = Path(__file__).parent.parent
@@ -107,7 +110,7 @@ def test_known_spec_tools_are_covered() -> None:
     docs = dict(_model_facing_docstrings())
     # A representative set must be present so a `_spec` rename or a docstring
     # that drops below the extraction floor turns this file red loudly.
-    assert {"send_reply", "weather", "note_create", "media_fetch",
+    assert {"message_send", "weather_read", "graph_commit", "media_fetch",
             "version_list", "version_read"} <= set(docs)
 
 
@@ -271,26 +274,14 @@ def test_the_opening_paragraph_is_an_l1(tool: str, doc: str) -> None:
     )
 
 
-# ---- ADR 0015 §3 / §6 (DEC-200): level, ceiling, language, punctuation --------
+# ---- level, ceiling, language, punctuation --------
 #
-# Counted over the description Strands SENDS (`ToolRegistry._descriptions()`:
-# the docstring minus `Args:`), not the AST docstring the tests above read:
-# that is the text every call pays for.
+# Counted over the description Strands SENDS (`ToolRegistry._descriptions()`: the docstring minus
+# `Args:`), not the AST docstring the tests above read: that is the text every call pays for.
 
 #: ADR 0015's ceilings, cl100k tokens over the sent description; each moves only
 #: with a measurement recorded beside it.
 LEVEL_CEILINGS = {1: 80, 2: 160, 3: 320}
-
-#: The tools not yet rewritten to ADR 0015. It only SHRINKS: it must stay a
-#: subset of the digest-pinned name snapshot, so a tool added after the ADR can
-#: never be exempted here. A rewrite batch removes its tools in the same commit
-#: that rewrites them.
-#:
-#: EMPTY: every rule below covers every tool. The name is kept so the
-#: shrink-only test still has something to hold: adding a tool back here is an
-#: exemption, and that test refuses any name newer than the snapshot.
-_NOT_YET_REWRITTEN: frozenset[str] = frozenset()
-
 
 #: A run of CJK, kana or hangul. ADR 0015 §3's unit: a distinct maximal run,
 #: counted once however often it repeats. Punctuation such as 「」 separates runs.
@@ -304,75 +295,24 @@ def _sent_descriptions() -> dict[str, str]:
     return dict(ToolRegistry()._descriptions())
 
 
-def _sent_specs() -> dict[str, str]:
-    """Each tool's WHOLE spec as Strands sends it (description, parameter
-    descriptions, schema), as JSON text. The dash and language rules apply to
-    all of it: an `Args:` line is model-facing text too, and a check over the
-    description alone would let one hide there. Built for a Discord room and a
-    Dreamer adaptor so the platform- and Dreamer-scoped tools are included."""
-    import json
-
-    from nora.agent.ports import adapt
-    from nora.agent.registry import ToolRegistry
-    from nora.agent.room import Room
-    from nora.obs.metrics import Metrics
-    from nora.testing.fakes import FakeMemoryStore
-
-    class _Persons:
-        def resolve(self, platform: str, sender_id: str):
-            return None
-
-    class _Store:
-        async def recent(self, *, conversation_id: str, limit: int):
-            return []
-
-    room = Room(platform="discord", conversation_id="g1", roster_source=None,
-                persons=_Persons())
-    specs = ToolRegistry().specs(
-        store=_Store(), conversation_id="g1", conversation_type="group",
-        persons=_Persons(), honcho=FakeMemoryStore(), deliverer=None,
-        metrics=Metrics(), room=room, dream_adaptor="policy",
-    )
-    return {
-        s.name: json.dumps(adapt(s).tool_spec, ensure_ascii=False) for s in specs
-    }
-
-
 def _rewritten() -> list[str]:
     from nora.agent.catalog.entries import NATIVE_TOOLS
 
     # A plugin tool (`skills`) is built and described by its plugin, not by
     # this repo, so there is no text of ours for these rules to govern.
-    return sorted(
-        n for n, spec in NATIVE_TOOLS.items()
-        if n not in _NOT_YET_REWRITTEN and not spec.plugin
-    )
+    return sorted(name for name, spec in NATIVE_TOOLS.items() if not spec.plugin)
 
 
-def test_the_allowlist_only_shrinks() -> None:
-    from tests.architecture.test_tool_names import _SNAPSHOT_2026_09_24
+def test_reply_send_is_held_to_the_policy_like_every_other_tool() -> None:
+    """A reply is covered by the same description checks as other native tools.
 
-    extra = sorted(_NOT_YET_REWRITTEN - _SNAPSHOT_2026_09_24)
-    assert not extra, (
-        f"{extra} added to _NOT_YET_REWRITTEN: a tool added after ADR 0015 "
-        "meets it from its first commit and is never exempted"
-    )
-
-
-def test_send_reply_is_held_to_the_policy_like_every_other_tool() -> None:
-    """POSITIVE CONTROL for the empty allowlist. With nothing exempt, a bug in
-    `_rewritten()` that dropped tools would make every rule below pass on less
-    than it claims, so `send_reply` is asserted present. Its description is
-    Level 3: delivery (ADR 0007 §5a's MUST) plus its
-    `sent`/`held_for_review`/`refused` contract, which stays in the
-    description because the tool returns a bare string and has no `note` to
-    carry it."""
+    The catalog gives the calling-room default and the relay condition."""
     from nora.agent.catalog.entries import NATIVE_TOOLS
 
-    assert "send_reply" in _rewritten()
-    assert NATIVE_TOOLS["send_reply"].level == 3
-    sent = " ".join(_sent_descriptions()["send_reply"].split())
-    for status in ("`sent`", "`held_for_review`", "`refused`"):
+    assert "message_send" in _rewritten()
+    assert NATIVE_TOOLS["message_send"].level == 2
+    sent = " ".join(_sent_descriptions()["message_send"].split())
+    for status in ("`ok`", "`held_for_review`", "`refused`"):
         assert status in sent, status
     assert "You MUST call" in sent
 
@@ -466,122 +406,33 @@ def test_no_text_after_args_is_silently_dropped(tool: str, doc: str) -> None:
         break
 
 
-# ---- ADR 0015 §6: "a Level 3 status has a result `note`" -----------------
-#
-# 0015 §6 names this check `test_every_listed_status_returns_a_note`.
-#
-# WHAT THIS CHECKS: every `ast.Return` belonging to a Level 3,
-# `output_contract="three_state"` tool's OWN closure in nora/agent/tools.py
-# -- not a nested helper's returns (`generate_image`'s `_made_note`/
-# `_canonical_self`/`resolve` return bytes, a marker, `str | None`, never the
-# tool's own status dict). Each own return's value is classified into one of
-# the shapes below:
-#
-#   (a) a dict literal, `{"status": "X", ..., "note": ...}`. A `status` that
-#       is not itself a literal (`remind`'s `{"status": rule.outcome, "note":
-#       rule.note}`, built from a rate-limit rule object) cannot be matched
-#       against the listed statuses, but must still carry a `note` key whose
-#       value is not a literal empty string or `None`; a dynamic value
-#       (`rule.note`) that cannot be proven non-empty either way is not
-#       blamed for that.
-#   (b) `dict(NAME)` / bare `NAME`, where NAME is a module-level (or
-#       `build_tool_specs`-body-level, `remind`'s `notes_off`) constant dict.
-#   (c) `_with_note(out, NOTES)`, where NOTES is a notes mapping naming what
-#       it covers. `out` (its first argument) must also be a verified
-#       pass-through (see (e)), so stripping `out`'s `note` before the call
-#       is caught.
-#   (d) a bare `NAME` whose dict was built with no `note`, later given one by
-#       `NAME["note"] = ...` (`remind`'s `result`). The assignment has to be
-#       a DIRECT SIBLING of the `return`, in the same block, before it -- not
-#       merely present somewhere earlier in the function regardless of which
-#       `if` it is nested in. A mutant that moved `remind`'s
-#       `result["note"] = ...` inside `if rule is not None:` while
-#       `return result` stayed unconditional must fail.
-#   (e) a named PASS-THROUGH: a bare `NAME` bound to an opaque external call
-#       (`out` from `social_source.read(...)`), or a dict literal spreading
-#       one (`instagram_read`'s `{**out, "person": name}`). A bare name is
-#       trusted as a pass-through only if EVERY assignment to it in the tool
-#       is either an awaited `*.read(...)` call or an already-classifiable
-#       note-bearing value (a literal dict with a note, or `dict(CONST)` with
-#       one); any other binding -- a comprehension that strips `"note"`, a
-#       subscript, a plain string (`instagram_read`'s `read`) -- fails
-#       closed, naming the offending binding.
-#   (f) `_link_redirect(owner, claim, link_input)` -- `nora.agent.
-#       link_owners.redirect`, imported under that name, called directly
-#       from `x_read`'s, `linkedin_read`'s and `instagram_read`'s own
-#       closures (a claim by another registered owner). Recognised by name
-#       rather than followed into its own module: `redirect()`'s CONTRACT is
-#       what is trusted, not its current source -- it always returns
-#       `{"status": "nothing_found", "note": <composed>}`, and the note is
-#       never empty by construction (`LinkClaim.__post_init__` refuses to
-#       build an unreadable claim with no `unreadable_template`; the
-#       readable template always fills every slot). A literal status
-#       ("nothing_found") with a note this test can trust, same as (a).
-#
-# For (a)/(b)/(d)/(f), whose literal status is one the docstring lists, the
-# return's `note` must be present and PROVABLY a non-empty string (a
-# `Constant`, an f-string, string concatenation, an `if`/`else` expression,
-# or a `{...}.get(key, default)` lookup resolved through local assignments
-# and same-tool nested closures -- `generate_image`'s `note = {...}.get(
-# reason, "...")` and `note = _made_note("...")`), checked on EVERY such
-# return INDEPENDENTLY, never "at least one covers it".
-#
-# For (c)/(e), whose status is not statically known, the REACHABLE set is a
-# per-tool declaration (`_DELEGATE_REACHABLE_STATUSES`, hand-verified
-# against each backend's own status vocabulary, e.g. `SocialBridgeClient.
-# _read` never answers `refused`), never "whatever some unrelated return
-# happens to prove": a status proven by an input-validation return says
-# nothing about what the backend can send back. The notes mapping ((c)
-# only) covers whatever keys it names; anything left in the reachable set
-# must be in `_backend_notes()` -- see its own docstring for exactly what
-# that does and does not verify, and for what is still NOT checked (a
-# genuine, stated limit of static analysis).
-#
-# A `return` whose value fits none of the shapes -- or a bare `return` with
-# no value, or a helper call this cannot resolve, or a pass-through binding
-# this cannot verify -- is a FAILURE naming the shape, not a skip
-# (fail-closed): the property this enforces is "every return path has a
-# note", so a return this test cannot read is one it cannot vouch for. A
-# call to a module-level helper function taking no arguments
-# (`_x_egress_refused()`) is followed ONE level -- read as if its own
-# return(s) stood in the caller's place -- because that is a pure refactor
-# of an existing literal return, not a new shape.
-#
-# `send_reply` is excluded: its `output_contract` is `None`, ADR 0015 §3's
-# own documented exception (it returns a bare string, not a dict, so it has
-# no `note` to carry).
-#
-# WHAT THIS STILL DOES NOT CATCH: whether
-# `nora.infra.social.bridge_client.SocialBridgeClient._read` or
-# `nora.infra.social.render._search` (the Instagram search `ok` result)
-# actually RETURN the note-bearing payload this test trusts them to -- that
-# is a claim about a call site in a DIFFERENT module, which this test does
-# not read (it only verifies, in `_backend_notes()`, that the named
-# constants those call sites are supposed to use still carry a note
-# themselves). `bridge_client.py`'s non-`ok` path (both `nothing_found` and
-# `unavailable`) is guarded instead by `tests/test_social_bridge_client.py`
-# (`test_a_bridge_note_never_reaches_the_model`,
-# `test_bridge_unavailable_passes_through` and six sibling tests, all
-# asserting `out["note"].strip()`). `render._search` dropping
-# `"note": SEARCH_FRAMING` from its OWN return is guarded by
-# `tests/unit/test_instagram_search_tool.py`; closing that gap here would
-# mean reading a second module's control flow, which this static pass over
-# `nora/agent/tools.py` deliberately does not do.
+# ---- "a Level 3 status has a result `note`" -----------------
+
+# Every `ast.Return` of a Level 3 `three_state` tool's OWN closure is classified: (a) a dict literal
+# with a `note` (a dynamic `status` rejects a missing or empty one); (b) `dict(NAME)`/`NAME` of a
+# constant dict, module or builder-local; (c) `_with_note(out, NOTES)`, `out` verified.
+
+# (d) a bare `NAME` given its `note` by a DIRECT SIBLING assignment before the `return`; (e) a
+# name, or a dict spreading one, bound only to awaited `*.read(...)` or note-bearing values,
+# failing closed otherwise; (f) `_link_redirect(...)`, trusted by CONTRACT (`nothing_found` + note).
+
+# For (a)/(b)/(d)/(f) the `note` must be PROVABLY non-empty on EVERY return. For (c)/(e) the
+# REACHABLE statuses are a per-tool declaration (`_DELEGATE_REACHABLE_STATUSES`), not what an
+# unrelated return proves; the rest must be in `_backend_notes()`. A return fitting no shape FAILS.
+
+# A no-argument module-level helper is followed ONE level (a refactored literal return).
+# `message_send` is Level 2 and falls outside this Level 3 check.
+
+# NOT caught: whether `SocialBridgeClient._read` or `render._search` actually RETURN the note this
+# test trusts, a different module's flow (guarded by their own bridge-client and search-tool tests),
+# which this static pass over `nora/agent/tools.py` deliberately does not read.
 
 
-#: Per tool, the statuses its DELEGATE return(s) -- (c)/(e) -- can actually
-#: carry, independent of what any OTHER, unrelated return in the same tool
-#: proves. Hand-verified against each backend's own vocabulary:
-#: `SocialBridgeClient._read` (x/LinkedIn) only ever answers `ok`/
-#: `nothing_found`/`unavailable` (its own status check restricts to exactly
-#: these three); `refused`, where a docstring lists it, is raised
-#: EXCLUSIVELY by the tool's own local egress check, never by this call.
-#: `instagram_read`'s router can additionally answer `ambiguous`/`refused`
-#: for a handle or link input, not only through the tool's own
-#: person-resolution branch. A tool absent here has no delegate return.
+#: Reachable delegate statuses, matching each backend: `SocialBridgeClient._read` answers only
+#: `ok`/`nothing_found`/`unavailable` (`refused` comes from the tool's own egress check);
+#: `instagram_read`'s router can also answer `ambiguous`/`refused`. Absent: no delegate return.
 _DELEGATE_REACHABLE_STATUSES: dict[str, frozenset[str]] = {
-    "memory_read": frozenset({"ok", "partial", "nothing_found", "unavailable"}),
-    "send_to": frozenset({"ok", "ambiguous", "refused", "unavailable"}),
+    "graph_read": frozenset({"ok", "partial", "nothing_found", "unavailable"}),
     "x_read": frozenset({"ok", "nothing_found", "unavailable"}),
     "x_search": frozenset({"ok", "nothing_found", "unavailable"}),
     "linkedin_read": frozenset({"ok", "nothing_found", "unavailable"}),
@@ -625,23 +476,16 @@ def _required_statuses(doc: str) -> set[str]:
         window = window[:end]
     bare_anchor = re.match(r"`status`:\s*", window)
     if bare_anchor:
-        # The "Returns `status`: ok, refused or unavailable, with a `note`"
-        # shape (`remind`): the words are BARE, not backtick-quoted, so a
-        # backtick-only scan would miss them. Scoped to the clause before
-        # ", with a `note`" specifically so it cannot swallow prose from the
-        # rest of the paragraph the way a plain word scan over the whole
-        # window did (it once read `nothing_found`'s "the prompt was
-        # `refused`" as a fourth status of `generate_image`, which lists
-        # only three besides `ok`).
+        # The "Returns `status`: ok, refused or unavailable, with a `note`" shape (`remind`) is BARE
+        # words, so a backtick scan would miss it. Scoped to the clause before ", with a `note`" so
+        # it cannot swallow prose such as "the prompt was `refused`".
         clause = window[bare_anchor.end():]
         clause = clause.split(", with a")[0].split(".")[0]
         listed = {w for w in re.findall(r"[a-z_]+", clause) if w in OUTPUT_STATUSES}
     else:
-        # The backtick-quoted shapes: "`status` is `ok`, `nothing_found`...
-        # or `refused`." and generate_image's bulleted "`status` is one of:
-        # \n- `ok`: ...". Only a BACKTICKED word counts as a listed status,
-        # so a status word used in ordinary prose ("the prompt was refused")
-        # is not read as a fourth status.
+        # The backtick-quoted shapes ("`status` is `ok`, `nothing_found`... or `refused`.",
+        # image_create's bulleted list): only a BACKTICKED word counts as a listed status, so
+        # ordinary prose ("the prompt was refused") is not read as a fourth status.
         listed = {
             w for w in re.findall(r"`([a-z_]+)`", window) if w in OUTPUT_STATUSES
         }
@@ -651,10 +495,7 @@ def _required_statuses(doc: str) -> set[str]:
 
 
 def _local_closures(fn: ast.AST) -> dict[str, ast.AST]:
-    """Nested `def`/`async def`s declared directly in `fn`'s OWN top-level
-    body (`generate_image`'s `_made_note`, `_canonical_self`, `resolve`) --
-    used only to follow a call to one when resolving whether a `note` value
-    is provably non-empty (`note = _made_note("...")`)."""
+    """Nested `def`s in `fn`'s own body, followed only to prove a `note` value non-empty."""
     return {
         node.name: node for node in ast.iter_child_nodes(fn)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
@@ -713,12 +554,8 @@ def _resolve_nonempty_str(
     expr: ast.expr, assigns: dict[str, ast.expr], depth: int = 0,
     local_funcs: dict[str, ast.AST] | None = None,
 ) -> bool | None:
-    """`True`: provably a non-empty string. `False`: provably empty or not a
-    string (`None`). `None`: cannot tell statically -- a caller must treat
-    that as "not proven", never as a pass. `local_funcs` (nested closures in
-    the SAME tool, from `_local_closures`) lets a note value that calls one
-    of them (`generate_image`'s `note = _made_note("...")`) be followed, with
-    its parameters substituted by the actual arguments at the call site."""
+    """`True`: provably non-empty string. `False`: provably not. `None`: unproven, never a pass."""
+    # `local_funcs` (nested closures of the SAME tool) lets a note built by calling one be followed.
     if depth > 5:
         return None
     if isinstance(expr, ast.Constant):
@@ -754,7 +591,7 @@ def _resolve_nonempty_str(
         return _resolve_nonempty_str(rhs, assigns, depth + 1, local_funcs)
     if (isinstance(expr, ast.Call) and isinstance(expr.func, ast.Attribute)
             and expr.func.attr == "get" and len(expr.args) == 2):
-        # `{...}.get(key, default)` -- generate_image's `note = {"quota":
+        # `{...}.get(key, default)` -- image_create's `note = {"quota":
         # "...", ...}.get(reason, "I can't make images right now...")`.
         mapping = expr.func.value
         if isinstance(mapping, ast.Name):
@@ -771,13 +608,9 @@ def _resolve_nonempty_str(
         return None
     if (isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name)
             and local_funcs and expr.func.id in local_funcs and not expr.keywords):
-        # A call to a NESTED closure of the same tool (`generate_image`'s
-        # `note = _made_note("The picture is already in this chat...")`):
-        # followed with its parameters substituted by the actual arguments,
-        # then every one of ITS OWN return values resolved the same way.
-        # `True` only if EVERY return path is provably non-empty (we do not
-        # know which branch runs); `False` only if every one is provably
-        # empty; otherwise unproven.
+        # A call to a NESTED closure of the same tool (`image_create`'s `_made_note(...)`) is
+        # followed with parameters substituted: `True` only if EVERY return path is provably
+        # non-empty (we cannot know which branch runs), `False` only if every one is empty.
         target = expr.func.id
         fn = local_funcs[target]
         params = [a.arg for a in fn.args.args]
@@ -822,9 +655,7 @@ def _resolve_dict_note_ok(
 
 
 def _own_returns(fn: ast.AST) -> list[ast.Return]:
-    """Every `ast.Return` belonging to `fn` ITSELF, never a nested closure's
-    (`generate_image`'s `_made_note`/`_canonical_self`/`resolve` return
-    unrelated things entirely)."""
+    """Every `ast.Return` belonging to `fn` ITSELF, never a nested closure's."""
     out: list[ast.Return] = []
 
     def visit(node: ast.AST) -> None:
@@ -841,11 +672,7 @@ def _own_returns(fn: ast.AST) -> list[ast.Return]:
 
 
 def _local_assigns(fn: ast.AST) -> dict[str, ast.expr]:
-    """name -> its most recent own-body RHS (a plain `ast.Assign` or
-    `ast.AnnAssign` to a bare `Name`, not into a nested closure) -- resolves
-    a `note` value that is itself a variable back to the expression that
-    built it (`generate_image`'s `note = {...}.get(reason, "...")`,
-    `remind`'s `result: dict[str, object] = {...}`)."""
+    """name -> its latest own-body RHS (an `Assign`/`AnnAssign`), to resolve a `note` variable."""
     out: dict[str, ast.expr] = {}
 
     def visit(node: ast.AST) -> None:
@@ -1026,9 +853,6 @@ def _backend_notes() -> dict[str, set[str]]:
     # `_LINKEDIN_READ_NOTES` / `_LINKEDIN_SEARCH_NOTES` via `_with_note`).
     bridge = {"nothing_found", "unavailable"}
     return {
-        # Relay.send's dynamic notes are covered by tests/test_relay.py's
-        # every-non-ok-note test and its successful-delivery note control.
-        "send_to": {"ok", "ambiguous", "refused", "unavailable"},
         "x_read": set(bridge),
         "x_search": set(bridge),
         "linkedin_read": set(bridge),
@@ -1375,3 +1199,25 @@ def test_every_listed_status_returns_a_note(tool: str) -> None:
     doc = dict(_model_facing_docstrings())[tool]
     problems = _check_tool(tool, doc)
     assert not problems, f"{tool}: " + "; ".join(problems)
+
+
+@pytest.mark.parametrize("name", tuple(WAKE_VERB_NAMES))
+def test_the_wake_verb_uses_its_own_catalogue_text_and_level(name):
+    import json
+
+    import tiktoken
+
+    offered = _wake_specs()
+    assert offered.keys() == WAKE_VERB_NAMES.keys()
+    spec = offered[name]
+    doc = spec["description"]
+    test_the_opening_paragraph_is_an_l1(name, doc)
+    sent = json.dumps(spec, ensure_ascii=False)
+    assert not any(dash in sent for dash in _DASHES)
+    assert len(set(_NON_LATIN_RUN.findall(sent))) <= 1
+    metadata = WAKE_VERB_NAMES[name]
+    assert metadata.level in LEVEL_CEILINGS
+    assert len(tiktoken.get_encoding("cl100k_base").encode(doc)) <= LEVEL_CEILINGS[metadata.level]
+    assert all(status in doc for status in ("ok", "refused", "unavailable"))
+    assert "your reply promises" not in doc
+    assert not _check_tool("graph_commit", doc)

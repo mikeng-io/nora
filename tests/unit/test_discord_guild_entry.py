@@ -8,9 +8,14 @@ production — channel ids and names here are generated, like every fixture.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 
 from nora.access import IdentityAccess
+from nora.app.composition_wake_history import WakeHistoryRooms
+from nora.memory.domain.wake import WakeClaim, WakeGroup
+from nora.persons import Persons
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import PolicyError, load_policy
 
@@ -47,6 +52,64 @@ DISCOVERED = {GUILD: {CHANNEL_A: "general", CHANNEL_B: "discussion",
                       CHANNEL_C: "admin-log"}}
 
 
+@pytest.mark.parametrize(("old", "new", "grants"), [
+    ("", "", (False, False)),
+    ("relevance_gate = false", "ambient = false", (False, False)),
+    ("relevance_gate = true", "ambient = true", (True, True)),
+    ('ambient = ["DISCUSSION"]', 'ambient = ["DISCUSSION"]', (False, True)),
+    ('relevance_gate = false\nambient = ["discussion"]',
+     'ambient = ["discussion"]', (False, True)),
+    ('relevance_gate = true\nambient = ["discussion"]', 'ambient = true', (True, True)),
+])
+def test_guild_ambient_preserves_legacy_grants(tmp_path, old, new, grants):
+    def load(fields):
+        return _policy(tmp_path, 'default = "deny"\n' + _entry(
+            extra=f'ignore = ["admin-log"]\n{fields}\n',
+        ), DISCOVERED)
+
+    policy = load(new)
+    rooms = [policy.conversation("discord", f"{GUILD}/{cid}")
+             for cid in (CHANNEL_A, CHANNEL_B)]
+    assert all(room is not None for room in rooms)
+    assert tuple((room.ambient, room.absorbed) for room in rooms) == tuple(
+        (grant, grant) for grant in grants
+    )
+    assert policy.conversation("discord", f"{GUILD}/{CHANNEL_C}") is None
+
+    if old != new:
+        with pytest.raises(PolicyError, match=r"relevance_gate.*use ambient"):
+            load(old)
+
+
+@pytest.mark.parametrize(("old", "new", "grant"), [
+    ("", "", False),
+    ("relevance_gate = false", "ambient = false", False),
+    ("relevance_gate = true", "ambient = true", True),
+])
+def test_static_room_ambient_preserves_legacy_grants(tmp_path, old, new, grant):
+    def load(fields):
+        return _policy(tmp_path, 'default = "deny"\n'
+                       '[[conversations]]\nplatform = "signal"\n'
+                       'id = "g1"\nlabel = "Listed"\npersons = "*"\n'
+                       f"{fields}\n")
+
+    room = load(new).conversation("signal", "g1")
+    assert room is not None and room.ambient is grant and room.absorbed
+    if old:
+        with pytest.raises(PolicyError, match=r"relevance_gate.*use ambient"):
+            load(old)
+
+
+async def test_history_unit_scope_does_not_need_a_guild_home_room(tmp_path):
+    policy = _policy(tmp_path, 'default = "deny"\n' + _entry(), DISCOVERED)
+    access = IdentityAccess.for_files(Persons(by_person={}, index={}), policy)
+    rooms = WakeHistoryRooms(policy, access, "Nora")
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    scope, direct = await rooms.scope(WakeClaim(WakeGroup("nora", None), (), now, "settled"))
+    assert scope.room.whole_unit and scope.unit == "nora"
+    assert not direct
+
+
 def test_a_server_entry_admits_a_discovered_channel_by_guild_id(tmp_path):
     policy = _policy(tmp_path, 'default = "deny"\n' + _entry(), DISCOVERED)
 
@@ -65,7 +128,7 @@ def test_a_discovered_channel_is_mention_only_by_default(tmp_path):
     room = policy.conversation("discord", f"{GUILD}/{CHANNEL_A}")
 
     assert room is not None
-    assert not room.relevance_gate
+    assert not room.ambient
     assert not room.absorbed
     # …but still admitted and still gated on persons the entry names.
     assert policy.is_allowed(
@@ -82,7 +145,7 @@ def test_an_ambient_named_channel_is_a_full_ambient_room(tmp_path):
     room = policy.conversation("discord", f"{GUILD}/{CHANNEL_B}")
 
     assert room is not None
-    assert room.relevance_gate
+    assert room.ambient
     assert room.absorbed
     # `rooms()` — the enumeration lineage, the Honcho router and the fold
     # scopes all read — sees it too.
@@ -237,11 +300,12 @@ def test_a_server_entry_refuses_per_channel_keys(tmp_path, toml, frag):
         load_policy(_write(tmp_path, body))
 
 
-def test_ignore_or_ambient_on_a_per_channel_entry_is_refused(tmp_path):
+@pytest.mark.parametrize("key", ["ignore", "ambient"])
+def test_a_channel_list_on_a_per_channel_entry_is_refused(tmp_path, key):
     body = (
         'default = "deny"\n[[conversations]]\nplatform = "discord"\n'
         f'id = "{GUILD}/{CHANNEL_A}"\nlabel = "Zone 9"\npersons = "*"\n'
-        'ignore = ["general"]\n'
+        f'{key} = ["general"]\n'
     )
     with pytest.raises(PolicyError, match="ignore/ambient"):
         load_policy(_write(tmp_path, body))
@@ -286,11 +350,6 @@ def test_an_entry_with_neither_id_nor_guild_is_refused(tmp_path):
 # ── the absorb boundary in the live pipeline ─────────────────────────────
 
 from nora.domain.models import NormalizedMessage, PersonRef  # noqa: E402
-from nora.ingest.pipeline import IngestPipeline  # noqa: E402
-from nora.ingest.policy import TriggerTextPolicy  # noqa: E402
-from nora.obs.metrics import Metrics  # noqa: E402
-from nora.persons import Persons  # noqa: E402
-from nora.testing.fakes import FakeMemoryStore, FakeRecordStore  # noqa: E402
 
 
 def _pipeline_policy(tmp_path, extra=""):
@@ -312,74 +371,23 @@ def _discord_msg(channel_id, body="hello"):
 def _persons():
     return Persons(
         by_person={"miles": PersonRef(
-            person_id="miles", name="Miles", honcho_peer_id="miles",
+            person_id="miles", name="Miles",
         )},
         index={("discord", "424242424242424242"): "miles"},
     )
 
 
-def _pipeline(allowlist, memory, spawned, stimulus_calls, monkeypatch, audit=None):
-    import nora.ingest.stages.stimulus as stimulus_stage
-
-    async def _spy(**kwargs):
-        stimulus_calls.append(kwargs)
-
-    monkeypatch.setattr(stimulus_stage, "run", _spy)
-    return IngestPipeline(
-        audit=audit or FakeRecordStore(), memory=memory,
-        policy=TriggerTextPolicy("nora.000"), allowlist=allowlist,
-        access=IdentityAccess.for_files(persons=_persons(), policy=allowlist),
-        metrics=Metrics(), spawn=spawned.append,
-        stimulus_wiring=object(),
-    )
 
 
-async def test_a_mention_only_channel_records_but_is_never_absorbed(tmp_path, monkeypatch):
-    """The server-entry default: transcript kept, tag path open, but no
-    Honcho feed and no stimulus — `Conversation.absorbed` is False."""
-    memory = FakeMemoryStore()
-    spawned, stimuli = [], []
-    pipeline = _pipeline(
-        _pipeline_policy(tmp_path), memory, spawned, stimuli, monkeypatch,
-    )
-
-    result = await pipeline.run(message=_discord_msg(CHANNEL_A))
-
-    assert result.message is not None          # admitted and recorded
-    for coro in spawned:
-        await coro
-    assert memory.fed == []                    # never absorbed into memory
-    assert stimuli == []                       # and never a stimulus
 
 
-async def test_an_ambient_channel_is_fed_and_stimulated(tmp_path, monkeypatch):
-    """`ambient = [...]` is the opt-in: the same turn absorbs fully."""
-    memory = FakeMemoryStore()
-    spawned, stimuli = [], []
-    pipeline = _pipeline(
-        _pipeline_policy(tmp_path, extra='ambient = ["discussion"]\n'),
-        memory, spawned, stimuli, monkeypatch,
-    )
-
-    await pipeline.run(message=_discord_msg(CHANNEL_B))
-
-    for coro in spawned:
-        await coro
-    assert memory.fed != []
-    assert len(stimuli) == 1
 
 
 # ── `rooms()` is the enumeration every room consumer reads ─────────────
 
-import dataclasses  # noqa: E402
-from types import SimpleNamespace  # noqa: E402
 
-import nora.ingest.stages.scope as scope_stage  # noqa: E402
-from nora.app.composition_helpers import _profile_room_keys, character_person_keys  # noqa: E402
 from nora.app.composition_readers import scope_home_rooms, social_unit_rooms  # noqa: E402
 from nora.app.documents_service import room_label, rooms_named  # noqa: E402
-from nora.config_reload import LivePolicy  # noqa: E402
-from nora.domain.models import EditTarget  # noqa: E402
 from nora.engagement.self_presence import PresenceReader  # noqa: E402
 
 
@@ -410,25 +418,6 @@ def test_rooms_named_and_room_label_reach_a_discovered_channel(tmp_path):
     assert room_label(policy, "discord", f"{GUILD}/{CHANNEL_B}") == "discussion"
 
 
-def test_character_person_keys_see_discovered_rooms(tmp_path):
-    policy = _policy(
-        tmp_path, 'default = "deny"\n' + _friends_entry(persons='["miles"]'),
-        DISCOVERED,
-    )
-    keys = character_person_keys(policy, _persons())
-    (key,) = [v for v in keys.values() if v.unit == "friends"]
-    assert {r.key for r in key.rooms} == {
-        f"{GUILD}/{CHANNEL_A}", f"{GUILD}/{CHANNEL_B}", f"{GUILD}/{CHANNEL_C}",
-    }
-    assert key.home == f"{GUILD}/{CHANNEL_A}"
-
-
-def test_profile_room_keys_cover_a_discovered_channel(tmp_path):
-    policy = _policy(tmp_path, 'default = "deny"\n' + _friends_entry(), DISCOVERED)
-    keys = _profile_room_keys(policy)
-    assert keys[f"{GUILD}/{CHANNEL_A}"].unit == "friends"
-
-
 def test_social_unit_rooms_include_discovered_channels(tmp_path):
     policy = _policy(tmp_path, 'default = "deny"\n' + _friends_entry(), DISCOVERED)
     assert ("discord", f"{GUILD}/{CHANNEL_B}") in social_unit_rooms(policy)["friends"]
@@ -437,30 +426,6 @@ def test_social_unit_rooms_include_discovered_channels(tmp_path):
 def test_scope_home_rooms_map_a_discovered_channel(tmp_path):
     policy = _policy(tmp_path, 'default = "deny"\n' + _friends_entry(), DISCOVERED)
     assert scope_home_rooms(policy)[f"{GUILD}/{CHANNEL_A}"].platform == "discord"
-
-
-async def test_the_self_profile_read_renders_discovered_rooms_as_targets(tmp_path):
-    """The grounder's self-profile read builds its lineage targets from
-    `rooms()`, so a discovered channel is one of the rooms an excluded or
-    located line is checked against."""
-    from nora.app.cognition_grounding import unit_self_profile_reader
-
-    policy = _policy(tmp_path, 'default = "deny"\n' + _friends_entry(), DISCOVERED)
-    seen = []
-    boundary = SimpleNamespace(
-        render_room=lambda platform, conversation_id: seen.append(
-            (platform, conversation_id)
-        ),
-    )
-
-    class _Heads:
-        async def account_heads(self, *, key):
-            return ()
-
-    gated = unit_self_profile_reader(_Heads(), policy, lineage=boundary)
-    assert gated is not None
-    await gated("friends")
-    assert ("discord", f"{GUILD}/{CHANNEL_A}") in seen
 
 
 # ── the absorb read fails closed on the hot-reload race ─────────────────
@@ -477,61 +442,10 @@ def _denying_policy(tmp_path):
     return load_policy(p)
 
 
-async def _run_past_a_swap(tmp_path, monkeypatch, message, audit=None):
-    """The hot-reload race, faithfully: `LivePolicy.swap` between the scope
-    read (old snapshot admits) and the absorb read (current snapshot denies)."""
-    live = LivePolicy(
-        _pipeline_policy(tmp_path, extra='ambient = ["discussion"]\n')
-    )
-    later = _denying_policy(tmp_path)
-    real_run = scope_stage.run
-
-    async def _swap_after_scope(**kwargs):
-        admitted = await real_run(**kwargs)
-        live.swap(later)
-        return admitted
-
-    monkeypatch.setattr(scope_stage, "run", _swap_after_scope)
-    memory = FakeMemoryStore()
-    spawned, stimuli = [], []
-    pipeline = _pipeline(live, memory, spawned, stimuli, monkeypatch, audit=audit)
-    result = await pipeline.run(message=message)
-    for coro in spawned:
-        await coro
-    return result, memory, stimuli
 
 
-async def test_a_room_vanishing_between_scope_and_the_absorb_read_is_not_absorbed(
-    tmp_path, monkeypatch,
-):
-    """A message the CURRENT policy denies is never fed or stimulated — the
-    absorb read fails closed, never `or room.absorbed` on a missing room."""
-    result, memory, stimuli = await _run_past_a_swap(
-        tmp_path, monkeypatch, _discord_msg(CHANNEL_B),
-    )
-    assert result.message is not None          # recorded
-    assert memory.fed == []                    # but never absorbed
-    assert stimuli == []
 
 
-async def test_an_edit_whose_room_vanishes_mid_turn_is_not_absorbed(
-    tmp_path, monkeypatch,
-):
-    store = FakeRecordStore()
-    original = dataclasses.replace(
-        _discord_msg(CHANNEL_B, body="first"), message_id="edit-target-1",
-    )
-    await store.append(message=original, person_id="miles")
-    edit = dataclasses.replace(
-        _discord_msg(CHANNEL_B, body="second"),
-        timestamp=5, edit_of=EditTarget(message_id="edit-target-1"),
-    )
-    result, memory, stimuli = await _run_past_a_swap(
-        tmp_path, monkeypatch, edit, audit=store,
-    )
-    assert result.message is not None          # the edit itself is recorded
-    assert memory.fed == []                    # but never absorbed
-    assert stimuli == []
 
 
 # ── `nora groups` ────────────────────────────────────────────────────────

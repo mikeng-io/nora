@@ -62,13 +62,10 @@ def test_migrations_are_declared_as_package_data():
 
 
 def test_the_dreamer_instructions_are_declared_as_package_data():
-    """`nora/dreamer/` has no `__init__.py` — it is data, not a package — so
-    `packages.find` will not install it, exactly like `migrations/versions/`
-    above. Without these two lines a wheel built from this tree ships without
-    the Dreamer's doctrine and objectives, and every adaptor fails at startup
-    with a missing-file error nobody would trace back to packaging."""
+    """`nora/dreamer/` is data, not a package, so `packages.find` skips it:
+    without this line a wheel ships without the objectives and every adaptor
+    fails at startup."""
     text = (ROOT / "pyproject.toml").read_text()
-    assert "dreamer/doctrine/*.md" in text
     assert "dreamer/objectives/*.md" in text
 
 
@@ -99,7 +96,8 @@ def test_the_baseline_revision_is_on_disk_where_alembic_looks():
     assert list(versions.glob("*.py")), "no revision files"
     # Assert the Postgres-native baseline is on disk and that a head resolves —
     # without pinning a name a future migration would have to come back and edit.
-    assert (versions / "0001_pg_baseline.py").exists(), "pg baseline revision missing"
+    assert (versions / "0163_managed_history.py").exists(), "pg baseline revision missing"
+    assert (versions / "0163_managed_history.sql").exists(), "pg baseline schema missing"
     assert head_revision(), "no alembic head resolves"
 
 

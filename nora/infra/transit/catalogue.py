@@ -1,53 +1,6 @@
-"""Which operator runs a route number — the lookup `transit` must own (DEC-24).
-
-WHY THIS MODULE EXISTS, and why it is not optional. A Hong Kong route number
-does not say who runs it: `68X` is KMB, `K73` is MTR, and both are four
-characters of the same alphabet. Ask the wrong operator and you get `200` with
-an empty body, which is indistinguishable from "no buses right now".
-
-**And the empty answer is genuinely ambiguous on the wire.** The live MTR
-endpoint answers a real route that is not running exactly as it answers a fake
-one (late-night sample):
-
-    routeName        busStop   status  caseNumber  routeStatus  routeStatusRemarkTitle
-    ZZZ999 (fake)          0      "0"           1          "1"  Arrival time temporarily…
-    K74    (real)          0      "0"           1          "1"  Arrival time temporarily…
-    K73    (real)         27      "0"           0          "0"  null
-
-Eleven of the twenty-six published MTR routes — K12, K14, K51A, K52A, K52P,
-K53S, K58, K65A, K74, K75S, K76S — returned the ZZZ999 envelope **field for
-field** late at night, because they had stopped running for the night. So the
-tempting shortcut (`caseNumber == 1` means "no such route") would have told the
-group 「K74 呢條線唔存在」 about a bus that runs every twenty minutes at noon.
-`caseNumber`, `routeStatus`, `routeColour` and `routeStatusRemarkTitle` are also
-every one of them marked **Deprecated** in MTR's own Data Dictionary (v1.19), so
-that shortcut is not merely wrong today, it is wrong on a field nobody has
-promised to keep.
-
-Nothing in an ETA response can answer "does this route exist". Only a route
-CATALOGUE can, so this is the one thing consulted before either ETA endpoint,
-and a catalogue that could not be read makes the answer `unavailable` rather
-than a claim about the route (R-27).
-
-## The two catalogues
-
-**KMB** — `GET /v1/transport/kmb/route/`, documented as updated at 05:00 daily
-(API spec v1.05 §2). 1,605 rows, 791 distinct route numbers, each carrying
-`bound` and `service_type`. Note the live response omits the `co` and
-`data_timestamp` fields its own specification's sample shows; nothing here reads
-either, which is why that divergence is recorded rather than handled.
-
-**MTR** — there is **no route-list endpoint**. `getSchedule` is the entire API.
-The Data Dictionary's own appendix points at a CSV instead
-(`opendata.mtr.com.hk/data/mtr_bus_routes.csv`, ~4 KB, updated monthly), and its
-route table carries the warning "this does not reflect the availability of the
-routes" — which is the point: it answers EXISTENCE, and availability is what the
-ETA call is for. The CSV also supplies the one thing the ETA response cannot: a
-destination name. `lineRef` on the wire is `K73_YLW`, and only `LINE_UP` /
-`LINE_DOWN` against `ROUTE_NAME_ENG` turns that into 「Yuen Long West」.
-
-Both are fetched CONCURRENTLY and cached for `CATALOGUE_TTL_SECONDS`. Neither
-is on the reply path unless somebody actually asks about a bus.
+"""Identify operators from published catalogues before fetching arrivals because MTR can return
+identical responses for unknown routes and real routes outside service hours. Its status fields
+are marked Deprecated in MTR's Data Dictionary v1.19.
 """
 
 from __future__ import annotations
@@ -69,21 +22,15 @@ log = logging.getLogger("nora.transit")
 KMB = "KMB"
 MTR = "MTR"
 
-# Six hours. KMB republishes at 05:00 daily and MTR's CSV changes monthly, so
-# this is an order of magnitude tighter than either source moves; it exists to
-# bound staleness across a long-running container, not to chase updates. It is
-# a property of the two published feeds rather than of this deployment, which is
-# why it is a constant here and not a `config.toml` key.
+# Refresh every six hours to limit staleness without repeatedly downloading slow-changing
+# catalogues.
 CATALOGUE_TTL_SECONDS = 6 * 3600
 
 
 @dataclass(frozen=True)
 class RouteFacts:
-    """What the catalogues know about one route number.
-
-    `complete` is the field R-27 turns on: False means at least one catalogue
-    could not be read, so "no operator lists this route" is not a conclusion
-    anybody is entitled to draw.
+    """With complete=False, an unread catalogue may still list the route, so callers cannot rule
+    it out.
     """
 
     route: str
@@ -103,15 +50,8 @@ class RouteFacts:
 
 
 def parse_kmb_routes(payload: Any) -> dict[str, str]:
-    """Route number -> the service type to ask for. NEVER raises.
-
-    **The LOWEST service type, and that is a deliberate narrowing.** 68X is
-    published as service types 1, 3 and 4 outbound and 1 inbound; type 1 is the
-    ordinary all-day service both ways (`route-eta/68X/1` covers both
-    directions), and 3 and 4 are supplementary peak departures.
-    Asking for all of them would be three ~48 KB responses to answer 「68X 幾時
-    到」 once. If a route ever has no type 1, the lowest it does have is still
-    its main service.
+    """Select the lowest available service type to prefer normal departures without downloading
+    every variant.
     """
     out: dict[str, str] = {}
     rows = payload.get("data") if isinstance(payload, dict) else None
@@ -134,21 +74,13 @@ def parse_kmb_routes(payload: Any) -> dict[str, str]:
 
 
 def parse_mtr_routes(text: str) -> dict[str, dict[str, str]]:
-    """Route number -> {lineRef: destination name}. NEVER raises.
-
-    `LINE_UP` runs towards the second place named in `ROUTE_NAME_ENG` and
-    `LINE_DOWN` towards the first — verified against every row of the live CSV
-    (`K12_EG` / `K12_TPMS` for "Tai Po Market Station to Eightland Garden";
-    `K73_YLW` / `K73_TH` for "Tin Heng to Yuen Long West"). A circular route has
-    no second direction and keeps the whole name, because "towards Tuen Mun
-    Station" is not what a circular route is doing.
+    """Keep a circular route's full name because its intermediate destination alone
+    misrepresents the service.
     """
     out: dict[str, dict[str, str]] = {}
     try:
-        # The live file is UTF-8 **with a BOM**. `response.text()` decodes it as
-        # plain UTF-8 and leaves U+FEFF in place, which would make the first
-        # column's key `﻿ROUTE_ID` and every lookup miss — silently, with an
-        # empty catalogue that reads exactly like a network failure.
+        # Strip the UTF-8 BOM before CSV parsing because it would silently change the first
+        # column name and break every lookup.
         rows = list(csv.DictReader(io.StringIO(text.lstrip("﻿"))))
     except (csv.Error, ValueError):
         log.warning("mtr route csv did not parse")
@@ -177,12 +109,8 @@ def _as_int(text: str, default: int) -> int:
 
 
 class RouteCatalogue:
-    """Both operators' route tables, fetched concurrently and cached.
-
-    Constructed once per process and held by `TransitClient`; the cache is an
-    instance attribute rather than a module global, per CLAUDE.md's test-seam
-    policy. `_lock` is what stops two tags arriving together from each pulling
-    350 KB.
+    """Share a refresh lock across callers so simultaneous questions cannot duplicate catalogue
+    downloads.
     """
 
     def __init__(
@@ -203,7 +131,7 @@ class RouteCatalogue:
         self._fetched_at = 0.0
 
     async def lookup(self, route: str) -> RouteFacts:
-        """What is known about `route`, refreshing both catalogues if stale."""
+        """What is known about `route_search`, refreshing both catalogues if stale."""
         async with self._lock:
             if self._stale():
                 await self._refresh()
@@ -213,9 +141,8 @@ class RouteCatalogue:
             route=route,
             kmb_service_type=(kmb or {}).get(route),
             mtr_directions=(mtr or {}).get(route, {}),
-            # A catalogue that has never loaded is not an empty catalogue. This
-            # is R-27's whole hinge: with either side unknown, "no operator runs
-            # this route" is unsupported and the tool must say `unavailable`.
+            # Treat never-loaded catalogues as unknown because absence requires checking both
+            # operators.
             complete=kmb is not None and mtr is not None,
         )
 
@@ -240,10 +167,8 @@ class RouteCatalogue:
         body = await get_text(self._kmb_routes_url, self._timeout_seconds)
         if body is None:
             return None
-        # `response.json()` is not used and the content type is not asserted:
-        # `data.etabus.gov.hk` serves `application/json` today, but a proxy
-        # rewriting it to `text/plain` would make aiohttp raise, and this path
-        # must degrade to `unavailable` rather than die inside a turn.
+        # Decode the body independently of content type because a proxy can relabel valid JSON
+        # as plain text.
         try:
             payload = json.loads(body)
         except ValueError:
@@ -261,13 +186,8 @@ class RouteCatalogue:
 async def get_text(
     url: str, timeout_seconds: float, payload: Any | None = None,
 ) -> str | None:
-    """One HTTP call — GET, or POST when `payload` is given — or None. NEVER raises.
-
-    Shared by the catalogues and by both ETA endpoints so there is exactly one
-    place that decides what a failure looks like. A session per call, like
-    `nora.infra.honcho.client`: these are three different hosts reached a
-    handful of times an hour, and a pooled session would be state to own for
-    no benefit.
+    """Issue an isolated request for infrequent lookups across distinct hosts. Failure returns
+    None.
     """
     try:
         timeout_config = aiohttp.ClientTimeout(total=timeout_seconds)
@@ -282,10 +202,7 @@ async def get_text(
                     return None
                 return await response.text()
     except Exception as exc:                                        # noqa: BLE001
-        # Broad on purpose and never re-raised: this runs inside an agent turn,
-        # where an exception costs the whole reply. `aiohttp` alone can raise
-        # `ClientError`, `asyncio.TimeoutError`, `UnicodeDecodeError` and
-        # `ssl.SSLError` from this block, and a fifth one appearing in a later
-        # release must degrade to `unavailable` rather than to silence.
+        # Convert unexpected client failures to unavailable because an optional transit lookup
+        # must not abort the turn.
         log.warning("transit %s unreachable: %s", url, exc)
         return None

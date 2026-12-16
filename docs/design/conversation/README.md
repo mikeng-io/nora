@@ -96,7 +96,7 @@ serves handles, because a reply or a reaction must name the original.
 - Edits are ordered by arrival among edits of one message, except that an edit
   naming the latest revision is newer whatever its device's clock says.
 - An edit is not a new utterance: counts of utterances, exchanges and speaker
-  turns do not change, and it is never a candidate for an ambient offer.
+  turns do not change, and it never opens a turn.
 - Mentions are a change in their own right, and an edit that only changes
   attachments keeps the original's handles.
 

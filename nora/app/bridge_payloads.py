@@ -1,24 +1,17 @@
-"""Payload and handoff shaping for `bridge_queue`'s work rows — each helper
-is the ONE dict shape a record crosses a boundary in.
-
-`_person_dict`/`_decision_dict` are the handoff snapshots a `PersonRef` /
-`EngageDecision` is rebuilt from on the far side of a work row or an event
-snapshot — the field sets a turn payload and the ingest handoff both persist.
-`_payload_trace` is the producer's W3C carrier wherever the work kind carries
-it: `envelope.trace` for ingest, propagated `trace` for the kinds ingest
-enqueued downstream. `_queue_wait_ms` is the enqueue→claim latency in ms: the
-envelope's `queued_ms` for ingest, the `enqueued_ms` ingest stamps on
-downstream obligations for the rest — a missing stamp is absent data (`None`),
-never a fabricated zero. `_link` is the single-`Link` span helper; `_now_ms`
-the wall-clock stamp every obligation reads.
-"""
+"""Preserve the producer trace across queue handoffs. Measure enqueue-to-claim latency in
+milliseconds from the envelope or downstream obligation. A missing timestamp yields None because
+zero would claim an immediate pickup."""
 
 from __future__ import annotations
 
 import time
+from dataclasses import fields
 from typing import Any
 
 from opentelemetry.trace import Link
+
+from nora.domain.models import PersonRef
+from nora.domain.ports import EngageDecision
 
 
 def _now_ms() -> int:
@@ -30,9 +23,17 @@ def _person_dict(person: Any) -> dict[str, Any] | None:
     if person is None:
         return None
     return {"person_id": person.person_id, "name": person.name,
-            "honcho_peer_id": person.honcho_peer_id,
             "first_name": person.first_name, "last_name": person.last_name,
             "aliases": list(person.aliases)}
+
+
+def _person_from_dict(data: dict[str, Any]) -> PersonRef:
+    """A `PersonRef` from a queued handoff, dropping keys a removed field left in old rows."""
+    # ponytail: drops ANY unknown key, so a malformed row rebuilds where it
+    # raised; filtering by field name is what keeps the retired name out of
+    # this file, and a missing REQUIRED key still raises.
+    known = {f.name for f in fields(PersonRef)}
+    return PersonRef(**{k: v for k, v in data.items() if k in known})
 
 
 def _decision_dict(decision: Any) -> dict[str, Any] | None:
@@ -44,7 +45,11 @@ def _decision_dict(decision: Any) -> dict[str, Any] | None:
             "confidence": decision.confidence,
             "threshold": decision.threshold,
             "allow_episode": decision.allow_episode,
-            "relevance_gate": decision.relevance_gate}
+            "ambient": decision.ambient}
+
+
+def _decision_from_dict(data: dict[str, Any]) -> EngageDecision:
+    return EngageDecision(**data)
 
 
 def _payload_trace(payload: dict[str, Any]) -> dict[str, Any]:

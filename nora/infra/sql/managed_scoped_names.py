@@ -1,10 +1,5 @@
-"""The `SqlBindingStore` scoped-name row — the canonical person's
-descriptive nickname inside ONE exact scope (`authorization.md`).
-
-The caller's journal owns the ordering and its `operation_id` is the
-row's provenance; the row itself is the current value only. Descriptive
-metadata: never an identifier, grant or linkage proof, and no revision
-bumps — the global name stays on `managed_person.display_name`.
+"""Store descriptive nicknames per canonical person and exact scope. Leave global names and
+identity revisions unchanged because nicknames confer no authority.
 """
 
 from __future__ import annotations

@@ -66,11 +66,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-python-env
       - run: make lint typecheck imports
-      - name: Changed documents follow docs/engineering/documents.md
-        if: github.event_name == 'pull_request'
-        run: |
-          git fetch --no-tags --depth=1 origin ${{ github.event.pull_request.base.sha }}
-          uv run python -m scripts.check_documents --base ${{ github.event.pull_request.base.sha }}
 
   contracts:
     needs: classify
@@ -100,12 +95,19 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: uv run python -m scripts.check_comments --base "$BASE_SHA" --base-ref "$BASE_REF"
+      - name: Changed documents follow docs/engineering/documents.md
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: uv run python -m scripts.check_documents --base "$BASE_SHA"
       - name: Architecture and documentation contracts
         if: github.event_name == 'workflow_dispatch' && needs.classify.outputs.readers != '"ALL"' && needs.classify.outputs.docs_only != 'true' && needs.classify.result == 'success'
         run: >-
           uv run pytest -q
           tests/architecture/test_contribution_conventions.py
           tests/architecture/test_contribution_content.py
+          tests/architecture/test_eval_case_review_is_cross_vendor.py
+          tests/architecture/test_eval_cases_are_proven.py
           tests/architecture/test_public_repository_settings.py
           tests/architecture/test_release_scope.py
           tests/architecture/test_release_config_matches_the_repo.py
@@ -135,6 +137,36 @@ jobs:
           name: fast-backend-baseline-${{ github.run_attempt }}
           path: backend-results/
 
+  graph-reader-pins:
+    needs: classify
+    if: ${{ always() && inputs.level != 'named' && github.event_name == 'pull_request' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['graph-reader-pins']) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    env:
+      NORA_TEST_MAX_WORKERS: '4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.4'
+          python-version: '3.12'
+          enable-cache: false
+      - run: uv sync --frozen --extra evals
+      - name: Compare graph reader pins with the PR base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          test -n "$GITHUB_BASE_REF"
+          base=$(git rev-parse --verify --end-of-options "$BASE_SHA^{commit}")
+          NORA_GRAPH_QUERY_BASE_REF="$base" uv run python -m scripts.pytest_gate \
+            tests/architecture/test_graph_query_reader_allowlist.py
 
   portal:
     needs: classify
@@ -182,6 +214,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Configure baseline apt indexes
+        run: bash scripts/ci-apt-baseline.sh
       - uses: ./.github/actions/setup-python-env
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -378,6 +412,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Configure baseline apt indexes
+        if: github.event_name == 'workflow_dispatch'
+        run: bash scripts/ci-apt-baseline.sh
       - uses: ./.github/actions/setup-python-env
       - name: Match the audited Periphery Compose CLI
         if: github.event_name == 'workflow_dispatch'
@@ -427,8 +464,7 @@ jobs:
       - name: Install Redis for isolated eval subjects
         if: github.event_name == 'workflow_dispatch'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y redis-server
+          bash scripts/install-redis.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: github.event_name == 'workflow_dispatch'
         with:
@@ -576,7 +612,6 @@ jobs:
           tests/integration/test_managed_identity_restore.py
           tests/integration/test_managed_analytics.py
           tests/integration/test_managed_circle_cost.py
-          tests/integration/test_managed_collective_identity.py
           tests/integration/test_managed_ingest_authority.py
           tests/integration/test_platform_observation_ingest.py
           tests/web/test_management_bootstrap.py
@@ -649,6 +684,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Configure baseline apt indexes
+        run: bash scripts/ci-apt-baseline.sh
       - name: Validate named selection against hosted failures
         env:
           GH_TOKEN: ${{ github.token }}
@@ -663,8 +700,7 @@ jobs:
           node-version: '24.22.1'
       - name: Install backend test dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y redis-server
+          bash scripts/install-redis.sh
           npm ci --prefix app
           npm exec --prefix app -- playwright install --with-deps chromium
       - name: Start disposable pinned Ory services
@@ -688,7 +724,7 @@ jobs:
       ${{ github.event_name == 'workflow_dispatch' && 5 ||
           github.event_name == 'push' && 3 || 1 }}
     if: ${{ always() && inputs.level != 'named' }}
-    needs: [classify, python, contracts, ory, ory-journey, portal, portal-browser, whatsapp-bridge, go, dependency-review, codeql-python, codeql-javascript, codeql-go, codeql-actions]
+    needs: [classify, python, contracts, graph-reader-pins, ory, ory-journey, portal, portal-browser, whatsapp-bridge, go, dependency-review, codeql-python, codeql-javascript, codeql-go, codeql-actions]
     runs-on: ubuntu-latest
     permissions:
       contents: read

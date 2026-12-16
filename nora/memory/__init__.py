@@ -1,2 +1,148 @@
-"""The memory area."""
-from nora.memory import wire as wire
+from importlib import import_module
+
+from nora.memory.app.act_scope import ActRefused as ActRefused
+from nora.memory.app.act_scope import act_event as act_event
+from nora.memory.app.act_scope import act_pass as act_pass
+from nora.memory.app.act_scope import active_act_authority as active_act_authority
+from nora.memory.app.act_scope import begin_pass_tool as begin_pass_tool
+from nora.memory.app.act_scope import declare_act as declare_act
+from nora.memory.app.act_scope import graph_handles as graph_handles
+from nora.memory.app.act_scope import internal_corpus as internal_corpus
+from nora.memory.app.act_scope import pass_shown as pass_shown
+from nora.memory.app.act_scope import record_interrupted_pass_tools as record_interrupted_pass_tools
+from nora.memory.app.act_scope import record_pass_expression as record_pass_expression
+from nora.memory.app.act_scope import record_pass_silence as record_pass_silence
+from nora.memory.app.act_scope import record_pass_tool as record_pass_tool
+from nora.memory.app.act_scope import remember_internal as remember_internal
+from nora.memory.app.act_scope import seed_pass_shown as seed_pass_shown
+from nora.memory.app.acts import ActEnvelope as ActEnvelope
+from nora.memory.app.acts import ActInvocation as ActInvocation
+from nora.memory.app.acts import PassItem as PassItem
+from nora.memory.app.delivery_arbitration import DeliveryArbitration as DeliveryArbitration
+from nora.memory.app.delivery_arbitration import DeliveryRecheck as DeliveryRecheck
+from nora.memory.app.effects import EffectRecorder as EffectRecorder
+from nora.memory.domain.acts import Act as Act
+from nora.memory.domain.acts import ActAuthority as ActAuthority
+from nora.memory.domain.acts import Outcome as Outcome
+from nora.memory.domain.admission import Refusal as Refusal
+from nora.memory.domain.admission import fields as fields
+from nora.memory.domain.admission_ports import AdmissionResult as AdmissionResult
+from nora.memory.domain.admission_ports import RoomSlots as RoomSlots
+from nora.memory.domain.admission_ports import Unavailable as Unavailable
+from nora.memory.domain.admission_proposals import CloseIntention as CloseIntention
+from nora.memory.domain.admission_proposals import CreateClaim as CreateClaim
+from nora.memory.domain.admission_proposals import Occasion as Occasion
+from nora.memory.domain.admission_proposals import PassContext as PassContext
+from nora.memory.domain.admission_proposals import Proposal as Proposal
+from nora.memory.domain.admission_proposals import Retire as Retire
+from nora.memory.domain.admission_proposals import Revise as Revise
+from nora.memory.domain.admission_proposals import Scope as Scope
+from nora.memory.domain.authored_output import without_reasoning as without_reasoning
+from nora.memory.domain.clock_projection import (
+    recording_clock_projection as recording_clock_projection,
+)
+from nora.memory.domain.debrief import MAX_SLOT_ATTEMPTS as MAX_SLOT_ATTEMPTS
+from nora.memory.domain.debrief import DebriefObligation as DebriefObligation
+from nora.memory.domain.debrief import ProposalId as ProposalId
+from nora.memory.domain.exchanges import MAX_EXCHANGE_MESSAGES as MAX_EXCHANGE_MESSAGES
+from nora.memory.domain.exchanges import MAX_EXCHANGE_TEXT_BYTES as MAX_EXCHANGE_TEXT_BYTES
+from nora.memory.domain.exchanges import clip_exchange_text as clip_exchange_text
+from nora.memory.domain.exchanges import exchanges as exchanges
+from nora.memory.domain.graph import EdgeType as EdgeType
+from nora.memory.domain.graph import PointerKind as PointerKind
+from nora.memory.domain.intention_operations import IntentionProposal as IntentionProposal
+from nora.memory.domain.intention_operations import limit_to_delivery as limit_to_delivery
+from nora.memory.domain.intention_operations import (
+    parse_intention_operation as parse_intention_operation,
+)
+from nora.memory.domain.pass_declarations import PassName as PassName
+from nora.memory.domain.pass_inputs import (
+    AnchorItem as AnchorItem,
+)
+from nora.memory.domain.pass_inputs import AssembledPass as AssembledPass
+from nora.memory.domain.pass_inputs import (
+    CalledInput as CalledInput,
+)
+from nora.memory.domain.pass_inputs import (
+    DebriefInput as DebriefInput,
+)
+from nora.memory.domain.pass_inputs import PassInput as PassInput
+from nora.memory.domain.pass_inputs import (
+    PassScope as PassScope,
+)
+from nora.memory.domain.pass_inputs import (
+    ProactiveInput as ProactiveInput,
+)
+from nora.memory.domain.pass_inputs import (
+    ReviewCursor as ReviewCursor,
+)
+from nora.memory.domain.pass_inputs import (
+    ReviewInput as ReviewInput,
+)
+from nora.memory.domain.pass_inputs import (
+    ReviewTarget as ReviewTarget,
+)
+from nora.memory.domain.pass_inputs import (
+    WakeInput as WakeInput,
+)
+from nora.memory.domain.presentations import GraphProfileReader as GraphProfileReader
+from nora.memory.domain.proactive import RECHECK_UNAVAILABLE as RECHECK_UNAVAILABLE
+from nora.memory.domain.proactive import DueIntention as DueIntention
+from nora.memory.domain.proactive import ProactiveClaim as ProactiveClaim
+from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS as EXACT_VECTOR_SCOPE_ROWS
+from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS as LEXICAL_SCOPE_ROWS
+from nora.memory.domain.query_engine import (
+    EntityGraphKey as EntityGraphKey,
+)
+from nora.memory.domain.query_engine import (
+    GraphReadBudget as GraphReadBudget,
+)
+from nora.memory.domain.query_engine import (
+    GraphReadResult as GraphReadResult,
+)
+from nora.memory.domain.query_engine import (
+    GraphReadTime as GraphReadTime,
+)
+from nora.memory.domain.query_engine import (
+    GraphRow as GraphRow,
+)
+from nora.memory.domain.query_engine import (
+    GraphStop as GraphStop,
+)
+from nora.memory.domain.query_engine import (
+    MessageGraphKey as MessageGraphKey,
+)
+from nora.memory.domain.query_engine import ReadAuthority as ReadAuthority
+from nora.memory.domain.query_engine import ReadBound as ReadBound
+from nora.memory.domain.query_engine import (
+    ReadOperation as ReadOperation,
+)
+from nora.memory.domain.query_engine import (
+    ReadProjection as ReadProjection,
+)
+from nora.memory.domain.registration import AGGREGATE_FAMILIES as AGGREGATE_FAMILIES
+from nora.memory.domain.registration import ITEM_SOURCES as ITEM_SOURCES
+from nora.memory.domain.registration import (
+    PROTECTED_ITEM_SOURCES as PROTECTED_ITEM_SOURCES,
+)
+from nora.memory.domain.retrieval import ReadingRoom as ReadingRoom
+from nora.memory.domain.retrieval import RetrievalUnavailableError as RetrievalUnavailableError
+from nora.memory.domain.review_admission import grade_target as grade_target
+from nora.memory.domain.time_trigger import decode_time_trigger as decode_time_trigger
+from nora.memory.domain.wake import ReplayCoverage as ReplayCoverage
+from nora.memory.domain.wake import ReplayItem as ReplayItem
+from nora.memory.domain.wake import WakeClaim as WakeClaim
+from nora.memory.domain.wake import WakeClosed as WakeClosed
+from nora.memory.domain.wake import WakeFailed as WakeFailed
+from nora.memory.domain.wake import WakeGroup as WakeGroup
+from nora.memory.domain.wake import WakeOutcome as WakeOutcome
+from nora.memory.domain.wake import WakePass as WakePass
+from nora.memory.domain.wake import WakePolicy as WakePolicy
+from nora.memory.domain.wake import WindowStep as WindowStep
+from nora.memory.domain.wake import next_wake as next_wake
+
+
+def __getattr__(name: str):
+    if name == "wire":
+        return import_module(".wire", __name__)
+    raise AttributeError(name)

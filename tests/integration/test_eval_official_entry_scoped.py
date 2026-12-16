@@ -88,10 +88,10 @@ def _scripted_respond(evidence_root: Path, requests: list[dict]):
                 content=_sse({"role": "assistant", "content": "{}"}, "stop"))
         step = len(requests)
         if step == 1:
-            assert "load_tools" in names
+            assert "tool_load" in names
             assert "web_browse" not in names
             assert "web_browse" in str(body["messages"])
-            tool = {"name": "load_tools",
+            tool = {"name": "tool_load",
                     "arguments": json.dumps({"names": ["web_browse"]})}
         elif step == 2:
             assert "web_browse" in names
@@ -107,8 +107,8 @@ def _scripted_respond(evidence_root: Path, requests: list[dict]):
                        if m.get("role") == "tool" and m.get("tool_call_id") == "c2"]
             assert len(replies) == 1
             assert '"unavailable"' in str(replies[0]["content"])
-            assert "send_reply" in names
-            tool = {"name": "send_reply",
+            assert "message_send" in names
+            tool = {"name": "message_send",
                     "arguments": json.dumps({"text": "done."})}
         delta = {"role": "assistant", "tool_calls": [
             {"index": 0, "id": f"c{step}", "type": "function",
@@ -123,7 +123,7 @@ def _configure_generated_deployment(tmp_path, monkeypatch, pg_admin, pg_template
                                     example_config_path: Path) -> tuple[Path, str]:
     """Seed the source and point the eval entry at its generated deployment."""
     from nora.infra.sql.migrations_runner import run_migrations
-    from tests.sandbox_fixtures import Knowledge, Message, seed_source
+    from tests.sandbox_fixtures import Knowledge, Message, embed_graph_source, seed_source
 
     # --- a generated source DB at the candidate's migration head ---
     admin_url = (f"postgresql://{pg_admin.user}:{pg_admin.password}"
@@ -131,15 +131,27 @@ def _configure_generated_deployment(tmp_path, monkeypatch, pg_admin, pg_template
     with psycopg.connect(admin_url, autocommit=True) as conn:
         conn.execute('DROP DATABASE IF EXISTS "generated_eval" WITH (FORCE)')
         conn.execute('CREATE DATABASE "generated_eval"')
+        # The synthetic source of current revocations for the historical clone.
+        conn.execute('DROP DATABASE IF EXISTS "generated" WITH (FORCE)')
+        conn.execute(psycopg.sql.SQL('CREATE DATABASE "generated" TEMPLATE {}').format(
+            psycopg.sql.Identifier(pg_template),
+        ))
     source_url = (f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
                   f"@{pg_admin.host}:{pg_admin.port}/generated_eval")
     run_migrations(source_url)
+    monkeypatch.setenv(
+        "NORA_EVAL_REVOCATION_AUTHORITY_URL",
+        f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
+        f"@{pg_admin.host}:{pg_admin.port}/generated",
+    )
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-key")
     asyncio.run(seed_source(
         source_url, tmp_path / "seed",
         Knowledge(transcript=(Message(body="hello room", at_ms=BEFORE_MS - 60_000),)),
         template=pg_template,
         room=("signal", REAL_ID), before_ms=BEFORE_MS))
+    embedded = asyncio.run(embed_graph_source(source_url))
+    assert embedded, "positive control: the generated source holds graph vectors"
     # Date the generated rows' history at their own logical ts — the same
     # controlled-recorded_at pattern `test_full_restore_recall` uses, on
     # this test's OWN generated rows only.
@@ -149,6 +161,14 @@ def _configure_generated_deployment(tmp_path, monkeypatch, pg_admin, pg_template
             "UPDATE row_history SET recorded_at = "
             "to_timestamp((image->>'ts')::bigint / 1000.0) "
             "WHERE table_name='messages'"))
+        c.execute(sa.text("""
+            UPDATE row_history AS registry
+            SET recorded_at = message.recorded_at
+            FROM row_history AS message
+            WHERE registry.table_name = 'registry' AND message.table_name = 'messages'
+              AND registry.row_key->>'id' = message.image->>'graph_id'
+              AND registry.row_key->>'unit' = message.image->>'unit'
+        """))
     # The private map a pseudonymised anchor resolves through — generated,
     # pointing the corpus pseudonym at the seeded real room.
     pmap = tmp_path / "pseudonyms.map"

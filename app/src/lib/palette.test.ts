@@ -4,7 +4,7 @@ import { paletteScore } from "./palette";
 describe("paletteScore", () => {
   it("ranks a person's name above a tool that mentions the same letters", () => {
     const person = paletteScore("person Ken", "ken", ["ken"]);
-    const tool = paletteScore("tool memory_search", "ken", ["Looks up what was spoken in a room"]);
+    const tool = paletteScore("tool graph_search", "ken", ["Looks up what was spoken in a room"]);
     expect(person).toBeGreaterThan(tool);
     expect(tool).toBeGreaterThan(0);
   });

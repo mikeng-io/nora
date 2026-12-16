@@ -1,16 +1,4 @@
-"""The typed before/after state read, and its diff.
-
-Every kind is read through the store's own production read path over the
-sandbox engine — `SqlNoteStore.standing`, `SqlMemoStore.kept`,
-`SqlGatheringStore.list_for_conversation`, `SqlReminderStore.in_rooms`,
-`SqlStandingStore.read_head`, `SqlStandingLedger.read`,
-`SqlLessonStore.lessons`, `SqlProfileStore.account_heads`,
-`SqlMemoryGraph.aliases`, the graph's full relation set through
-`unit_relations`, and the stimulus store's `view`
-plus `pending_self_wakes` — never an eval-side SQL projection. Entries
-key by the store's own id; the diff classifies created / revised
-(before and after) / retired-or-closed / unchanged.
-"""
+"""Read sandbox state through Nora's stores and classify entries by ID."""
 
 from __future__ import annotations
 
@@ -20,18 +8,13 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.infra.sql.cognition_store import SqlCognitionStore
-from nora.infra.sql.entries import SqlEntryStore
-from nora.infra.sql.gatherings import SqlGatheringStore
+from nora import memory
+from nora.domain.culture import split_culture_key
+from nora.domain.lineage import room_key
 from nora.infra.sql.lessons import SqlLessonStore
-from nora.infra.sql.memo import SqlMemoStore
-from nora.infra.sql.memory_graph import SqlMemoryGraph
-from nora.infra.sql.memory_relations import unit_relations
 from nora.infra.sql.notes import SqlNoteStore
-from nora.infra.sql.profile import SqlProfileStore
 from nora.infra.sql.reminders import SqlReminderStore
 from nora.infra.sql.standing import SqlStandingStore
-from nora.infra.sql.standing_ledger import SqlStandingLedger
 from nora.infra.sql.stimuli import SqlStimulusStore
 
 KINDS = (
@@ -91,9 +74,12 @@ class StateDiff:
 
 
 def _payload(obj: Any) -> Mapping[str, Any]:
-    out = dict(vars(obj)) if hasattr(obj, "__dict__") else {
-        k: getattr(obj, k) for k in getattr(obj, "__dataclass_fields__", {})
-    }
+    if isinstance(obj, Mapping):
+        out = dict(obj)
+    elif hasattr(obj, "__dict__"):
+        out = dict(vars(obj))
+    else:
+        out = {k: getattr(obj, k) for k in getattr(obj, "__dataclass_fields__", {})}
     return {k: str(v) for k, v in sorted(out.items())}
 
 
@@ -109,7 +95,6 @@ async def snapshot(
     rooms: Sequence[tuple[str, str]],
     profile_keys: Iterable[str],
     now_ms: int,
-    metrics: Any = None,
 ) -> UnitState:
     """One instant's read of every owned store for `unit`.
 
@@ -123,18 +108,6 @@ async def snapshot(
 
     notes = await SqlNoteStore(engine).standing(unit=unit)
     kinds["note"] = {str(n.id): _payload(n) for n in notes}
-
-    memos = await SqlMemoStore(engine).kept(unit=unit)
-    kinds["memo"] = {str(m.id): _payload(m) for m in memos}
-
-    events: dict[str, Mapping[str, Any]] = {}
-    event_store = SqlGatheringStore(engine)
-    for platform, cid in rooms:
-        for e in await event_store.list_for_conversation(
-            conversation_id=cid, status=None, unit_id=unit, platform=platform,
-        ):
-            events[str(e.id)] = _payload(e)
-    kinds["event"] = events
 
     reminders = SqlReminderStore(engine)
     kinds["reminder"] = {
@@ -150,43 +123,32 @@ async def snapshot(
             standing[f"{platform}:{cid}"] = _payload(head)
     kinds["standing"] = standing
 
-    # The Standing ledger's commitments, threads and decisions are Standing's,
-    # not topics: they join the room heads under `standing`.
-    ledger = SqlStandingLedger(engine, metrics=metrics)
-    for platform, cid in rooms:
-        for entry in await ledger.read(unit=unit, platform=platform, conversation_id=cid):
-            key = f"{entry.kind}:{getattr(entry, 'id', '')}:{platform}:{cid}"
-            standing[key] = _payload(entry)
-
-    lessons = await SqlLessonStore(engine).lessons(unit=unit)
+    lesson_store = SqlLessonStore(engine)
+    lessons = await lesson_store.lessons(unit=unit)
     kinds["lesson"] = {str(lesson.id): _payload(lesson) for lesson in lessons}
 
-    profiles = SqlProfileStore(engine, screen=lambda _: None)
-    profile: dict[str, Mapping[str, Any]] = {}
-    for key in profile_keys:
-        for line in await profiles.account_heads(key=key):
-            profile[f"{key}:{line.id}"] = _payload(line)
-    kinds["profile"] = profile
+    keys = tuple(split_culture_key(key) for key in profile_keys)
+    people = tuple(person for _, owner, person in keys if owner == unit and person is not None)
+    async with engine.connect() as conn:
+        claims = await memory.wire.profile_snapshot(
+            conn, unit=unit, rooms=(room_key(platform, room) for platform, room in rooms),
+            people=people,
+        )
+    kinds["profile"] = {str(claim["id"]): claim for claim in claims}
 
-    graph = SqlMemoryGraph(engine)
     kinds["graph"] = {
-        f"{r.rel}:{r.id}": _payload(r)
-        for r in await unit_relations(engine, unit=unit)
+        f"{edge['type']}:{edge['id']}": _payload(edge)
+        for edge in await memory.wire.unit_edges(engine, unit=unit)
     }
-    anchors = {f"anchor:{n}": {"kind": k[0], "id": k[1]}
-               for n, k in (await graph.aliases(unit=unit)).items()}
-    notebook = {f"entry:{e.id}": _payload(e)
-                for e in await SqlEntryStore(engine).held(unit=unit) if e.kind == "topic"}
-    kinds["topic"] = {**anchors, **notebook}
+    entity_aliases = await memory.wire.entity_anchor_aliases(engine, unit=unit)
+    kinds["topic"] = {
+        f"anchor:{name}": {"kind": "entity", "id": entity_id}
+        for name, entity_id in entity_aliases.items()
+    }
 
     stimuli = SqlStimulusStore(engine)
     view = await stimuli.view(unit=unit, mode="live", now_ms=now_ms, limit=500)
-    self_wakes = await SqlCognitionStore(engine).pending_self_wakes(
-        unit=unit, since_ms=0,
-    )
-    kinds["wake"] = {
-        f"stimulus:{s.id}": _payload(s) for s in view.pending
-    } | {f"self:{w.wake_ref}": _payload(w) for w in self_wakes}
+    kinds["wake"] = {f"stimulus:{s.id}": _payload(s) for s in view.pending}
 
     return UnitState(kinds=kinds)
 

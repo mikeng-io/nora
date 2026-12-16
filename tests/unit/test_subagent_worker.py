@@ -15,6 +15,7 @@ import re
 from collections.abc import AsyncIterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 from uuid import UUID
 
@@ -23,6 +24,7 @@ from strands.models.model import Model
 
 from nora.agent import factory, subagent_tools
 from nora.agent.dream_guard import DreamGuard
+from nora.agent.dreamer import AdaptorBudget
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.subagent_tools import (
@@ -33,7 +35,6 @@ from nora.agent.subagent_tools import (
     SubagentToolSource,
     granted_names,
 )
-from nora.app.cognition_session import AdaptorBudget
 from nora.app.documents_service import DocumentService
 from nora.app.subagent_backend import SubagentBackend
 from nora.app.subagent_runner import SubagentRunner, load_system_prompt
@@ -50,13 +51,12 @@ from nora.testing import (
     FakeComputerExportStore,
     FakeDocumentStore,
     FakeMediaObjectStore,
-    FakeMemoryStore,
     FakeRosterSource,
     FakeSandboxRuntime,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-MILES = PersonRef(person_id="miles", name="Miles Novak", honcho_peer_id="miles")
+MILES = PersonRef(person_id="miles", name="Miles Novak")
 PLATFORM, ROOM = "signal", "g-worker"
 SCOPE = computer_unit_scope(ROOM)
 
@@ -147,7 +147,7 @@ class _Rig:
             computer_exports=FakeComputerExportStore(),
         )
         self.source = SubagentToolSource(
-            registry=self.registry, store=_Rows(), persons=_Persons(), honcho=FakeMemoryStore(),
+            registry=self.registry, store=_Rows(), persons=_Persons(),
             metrics=self.metrics, rosters={PLATFORM: FakeRosterSource(groups={ROOM: ()})},
         )
         self.tmp = tmp_path
@@ -180,7 +180,7 @@ class _Rig:
     def specs(self, *, job: str = "", **kw: Any) -> dict[str, Any]:
         found = self.registry.specs(
             store=_Rows(), conversation_id=ROOM, conversation_type="group",
-            persons=_Persons(), honcho=FakeMemoryStore(), deliverer=None,
+            persons=_Persons(), deliverer=None,
             metrics=self.metrics, room=self.room(), subagent_job=job, **kw,
         )
         return {s.name: s.call for s in found}
@@ -225,8 +225,7 @@ async def test_the_worker_holds_none_of_the_never_list(tmp_path):
             "computer_import", "computer_export", "document_publish", "document_read",
             "web_search", "web_fetch", "media_fetch"} <= held
     assert held & NEVER == set()
-    for name in ("send_reply", "send_to", "send_gif", "media_send", "remind", "note_create",
-                 "note_revise", "remember", "event_propose"):
+    for name in ("message_send", "message_send", "message_send", "remind"):
         assert name not in held
 
 
@@ -237,15 +236,35 @@ def test_the_list_is_derived_from_the_registry_and_names_real_tools(tmp_path):
     # a rename of a tool must not leave a dead name guarding nothing
     assert set(rig.registry.tool_names()) >= NEVER | NOT_LOOKUPS | ACTS
     assert granted_names(rig.registry) & NEVER == set()
-    # no read leaves the launching room
-    assert {"room_list", "room_read", "search_memory_workspace"} & granted_names(
-        rig.registry) == set()
+    # A worker can read its transcript. It does not hold the room directory tool.
+    assert "transcript_read" in granted_names(rig.registry)
+    assert "room_list" not in granted_names(rig.registry)
+
+
+@pytest.mark.parametrize("room", ["Another room", ""])
+async def test_worker_transcript_cannot_read_an_explicit_room(tmp_path, monkeypatch, room):
+    rig = _Rig(tmp_path)
+
+    async def fail_if_called(**kwargs):
+        pytest.fail("Worker transcript reached the room directory")
+
+    monkeypatch.setattr(rig.registry, "_rooms", SimpleNamespace(rooms=fail_if_called))
+    tools = await rig.source.build(
+        job_id="j1", platform=PLATFORM, conversation_id=ROOM, conversation_type="group",
+        requester_person_id="miles",
+    )
+    transcript = next(tool for tool in tools if tool.tool_name == "transcript_read")
+    assert "messages" in await transcript._tool_func()
+    arguments = transcript._metadata.validate_input({"room": room})
+    assert arguments["room"] == room
+    denied = await transcript._tool_func(**arguments)
+    assert denied == {"status": "unavailable", "note": "A worker only reads its launching room."}
 
 
 async def test_a_surface_that_holds_a_tool_off_the_list_is_refused(tmp_path, monkeypatch):
     rig = _Rig(tmp_path)
-    monkeypatch.setattr(subagent_tools, "ACTS", ACTS | {"send_reply"})
-    with pytest.raises(SubagentToolsError, match="send_reply"):
+    monkeypatch.setattr(subagent_tools, "ACTS", ACTS | {"message_send"})
+    with pytest.raises(SubagentToolsError, match="message_send"):
         await _held(rig)
 
 
@@ -427,11 +446,11 @@ def test_the_workers_guard_has_no_call_ceiling_and_every_other_adaptors_keeps_it
     """DEC-247, DEC-282: the sub-agent is exempt BY NAME; the default guard, which is
     what every other adaptor gets, still vetoes the call over a tool's ceiling."""
     rig = _Rig(tmp_path)
-    guard = rig.runner(_Script([]))._guard(["about"])
+    guard = rig.runner(_Script([]))._guard(["member_search"])
 
     class _Ev:
         def __init__(self, i: int) -> None:
-            self.tool_use = {"name": "about", "toolUseId": f"t{i}", "input": {}}
+            self.tool_use = {"name": "member_search", "toolUseId": f"t{i}", "input": {}}
             self.cancel_tool: Any = None
             self.exception = None
             self.cancel_message = None
@@ -442,7 +461,7 @@ def test_the_workers_guard_has_no_call_ceiling_and_every_other_adaptors_keeps_it
         guard._before_tool(before)
         assert before.cancel_tool is None
         guard._after_tool(_Ev(i))
-    other = DreamGuard(adaptor="proactive", budgets={"about": 4}, metrics=Metrics())
+    other = DreamGuard(adaptor="proactive", budgets={"member_search": 4}, metrics=Metrics())
     for i in range(4):
         before = _Ev(i)
         other._before_tool(before)
@@ -533,7 +552,7 @@ def test_the_workers_model_is_built_with_the_configured_reasoning_effort(
     for effort in ("low", "high"):
         backend = build_subagent_backend(
             cfg=cfg, client=object(), tier=SimpleNamespace(temperature=0.0, timeout_seconds=30),
-            registry=rig.registry, store=_Rows(), persons=_Persons(), honcho=FakeMemoryStore(),
+            registry=rig.registry, store=_Rows(), persons=_Persons(),
             metrics=rig.metrics, rosters={}, self_ids=frozenset(),
             clock=lambda: datetime(2026, 10, 4, tzinfo=UTC), result_caps={},
             reasoning_effort=effort,

@@ -14,10 +14,9 @@ and policy reload every three seconds after validation. Config and secrets requi
 recreation. They are not hot reloaded. See the
 [contract amendment](../adr/0033-private-secrets-and-model-endpoints.md) (DEC-325).
 
-Doctrine and dreamer content bind-mounted from a checkout reloads on file mtime; every other
-application file, including runtime skills, comes from the image. A deployment that mounts that
-content tracks it alongside the image revision. OAuth refresh state and platform registrations
-are persistent data and survive image replacement.
+Doctrine, dreamer content, runtime skills and every other application file come from the image;
+the deploy refuses a bind mount of doctrine or dreamer content. OAuth refresh state and platform
+registrations are persistent data and survive image replacement.
 
 ## Public agent identity
 
@@ -86,10 +85,10 @@ not an identity-file hot reload. See the
 Set `[identity.managed] deploy_ory = true` to enable the installed Ory services.
 It defaults to false and can be enabled while the backend is still `file`.
 The installed URLs are `http://kratos:4434` (admin), `http://kratos:4433`
-(public), `http://keto:4466` (read) and `http://keto:4467` (write). The admin
-and write listeners rely on membership in the internal Ory network.
-`kratos_admin_key_env` and `keto_key_env` remain available for a future
-authenticated gateway. Store the two database passwords and four Kratos secrets
+(public), `http://keto:4466` (read) and `http://keto:4467` (write). Which
+services can reach those listeners, the trust that rests on, and the
+authenticated-gateway path (`kratos_admin_key_env`, `keto_key_env`) are in
+[Ory](ory.md#installed-release-services). Store the two database passwords and four Kratos secrets
 in private `secret.toml` as shown in the example.
 
 Before rolling back to a release that predates this key, set it to false, apply
@@ -121,7 +120,7 @@ portal issuer gets no other issuer's key; managed mode still refuses file
 fallback. Ory admin keys, provisioning tokens and model keys are not portal
 credentials. Optional `AUTH_TELEGRAM_ID` and `AUTH_TELEGRAM_SECRET` use the same
 private credential delivery. Recreate affected readers through the
-[validated-copy procedure](../../.agents/skills/nora-deploy/SKILL.md#3-config-only-change)
+[validated-copy procedure](../../.agents/skills/nora-deploy/SKILL.md#3-config-change)
 after changing these loaded-once settings; updating source does not update an
 installed helper or live process.
 
@@ -160,9 +159,9 @@ OmniRoute remains supported through legacy llm base_url/api_key_env or a named
 provider. There is no fallback routing. `anthropic-messages`, `openai-responses`
 and `openresponses` are inactive format examples, not supported transports.
 
-Route purposes: tag, participation, proactive, summons, browse, vision,
-speech_format, reaction, standing, relevance_gate, lesson_check, dreamer,
-subagent, eval_judge, context_filter. Image generation keeps its
+Route purposes: tag, proactive, summons, browse, vision,
+speech_format, reaction, standing, lesson_check, dreamer,
+subagent, eval_judge. Image generation keeps its
 existing OAuth provider lanes. Media describers may select a named provider;
 legacy kimi/opencode-go keep their direct session-aware transport. Host model
 measurement scripts accept `--config` to select the same purpose routes; explicit
@@ -180,9 +179,10 @@ The per-read concurrency is not a process-wide provider cap; aggregate fan-out
 and measurement limits are documented in
 [the media design](../design/media/reading.md).
 
-`reaction_send` lets the agent choose an emoji for a message in its visible
-transcript. A confirmed reaction can complete a turn without text. It is recorded
-as a reaction on that message, and does not become a fictitious chat message.
+`message_send` with `reaction` and `reply_to` lets the agent choose an emoji
+for a message in its visible transcript. A confirmed reaction can complete a
+turn without text. It is recorded as a reaction on that message, and does not
+become a fictitious chat message.
 This action is separate from automatic progress reactions and the optional GIF
 picker; neither setting enables or chooses the agent's reaction.
 
@@ -253,7 +253,7 @@ credentials delivered through `secret.toml`/`.env`.
 ## Host migration and installed files
 
 Parent must run on the configured host alias **norty**; no host was accessed by
-the builder. Native Komodo `nora-releases` owns deployment, not checkout mode.
+the builder. Native Komodo `nora-releases` owns deployment.
 The installed wrapper lives outside the fetched clone. Under its existing shared
 deployment lock, back up and replace the installed `komodo_deploy.py` together
 with sibling `secret_delivery.py`; retain `verify-deploy.py` and the wrapper's

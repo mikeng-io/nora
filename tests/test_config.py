@@ -15,14 +15,13 @@ from nora.config import (
     ConfigError,
     DocumentsConfig,
     DreamBudgetConfig,
-    DreamerConfig,
     LimitsConfig,
     LLMConfig,
     MediaConfig,
     SpeechConfig,
     load,
 )
-from nora.domain.standing import STANDING_STORE_CALLS_PER_FOLD
+from nora.domain.standing import GRAPH_DEBRIEF_STORE_CALLS
 from tests.builders import copy_example_config
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,7 +63,13 @@ def toml_path(example_config_path, monkeypatch):
 
 def test_unknown_key_is_a_startup_failure(toml_path):
     toml_path.write_text(toml_path.read_text() + '\n[tagg]\ntrigger = "x"\n')
-    with pytest.raises(ConfigError, match="tagg"):
+    with pytest.raises(ConfigError, match=r"(?m)^tagg$"):
+        load(toml_path)
+
+
+def test_the_removed_honcho_section_is_refused_naming_the_key(toml_path):
+    toml_path.write_text(toml_path.read_text() + '\n[honcho]\nbase_url = "http://g.invalid"\n')
+    with pytest.raises(ConfigError, match=r"(?m)^honcho$"):
         load(toml_path)
 
 
@@ -206,8 +211,6 @@ def test_config_uses_the_target_shape(toml_path):
     # operator typed — with two platforms wired one configured name is
     # necessarily wrong for one of them.
     assert not hasattr(cfg.platforms.signal, "nora_sender_id")
-    # Honcho client settings are separate from Nora memory settings
-    assert cfg.honcho.workspace_id == "nora"
     # store replaces buffer
     assert cfg.store.max_per_conversation == 500
     assert cfg.store.context_window == 40
@@ -592,92 +595,22 @@ def test_the_analytics_section_is_optional_and_ships_inert(toml_path):
     assert cfg.analytics.metrics_port == 9103
 
 
-def test_the_heartbeat_and_reminders_sections_are_optional_and_ship_inert(toml_path):
-    """Both sections deleted from the example must keep loading, and the
-    heartbeat default is INERT (enabled = false): Nora's first
-    unprompted-speech path must never turn on because a section is MISSING
-    from a config.toml written before it existed. `extra="forbid"` is what
-    makes that a real constraint rather than a courtesy.
-
-    The values asserted are the class defaults, so this fails if one silently
-    changes — including the `min_lead_seconds > tick_seconds` relation the two
-    sections are chosen together for."""
+def test_the_heartbeat_defaults_to_an_inert_graph_poller(toml_path):
     text = toml_path.read_text()
     head, _, tail = text.partition("[heartbeat]\n")
-    assert tail, "config.example.toml no longer declares [heartbeat]"
-    # [reminders] is the very next section, so cutting from [heartbeat] to the
-    # section after it removes both.
-    remainder = tail.split("\n[", 2)
-    assert len(remainder) > 2, "config.example.toml no longer declares [reminders]"
-    toml_path.write_text(head + "[" + remainder[2])
+    toml_path.write_text(head + "[" + tail.split("\n[", 1)[1])
 
     cfg = load(toml_path)
-
     assert cfg.heartbeat.enabled is False
     assert cfg.heartbeat.tick_seconds == 60.0
     assert cfg.heartbeat.timeout_seconds == 120.0
-    assert cfg.reminders.max_pending_per_requester == 20
-    assert cfg.reminders.min_lead_seconds == 120
-    # The code default MATCHES the shipped config: a drift would make the eval
-    # harness measure a horizon production does not have (`nora.app.offline`
-    # builds `ToolRegistry()` with no caps). This assertion keeps the two equal.
-    assert cfg.reminders.max_horizon_days == 365
-    assert cfg.reminders.min_lead_seconds > cfg.heartbeat.tick_seconds
 
 
-def test_the_notes_section_is_optional_and_ships_inert(toml_path):
-    """The note tier's `[notes]`, its `[facts]` sibling's shape and reasoning:
-    a config.toml written before this section existed must keep loading under
-    `extra="forbid"`, and `enabled` must default to False — the tier ships
-    dormant and an operator turns it on deliberately, which is what keeps a
-    `<notes>` block out of every tag until somebody decides otherwise.
-
-    One field only, and the ABSENCE is the assertion worth making: there is no
-    render cap here, unlike `[facts]`' two slice caps. The index is uncapped on
-    purpose — a note missing from it is invisible to her, and invisible is
-    indistinguishable from absent — so a top-N knob would be a supported way to
-    reintroduce that failure. The per-entry caps in `nora.domain.notes` are where
-    the prompt budget is held instead."""
-    text = toml_path.read_text()
-    head, _, tail = text.partition("[notes]\n")
-    assert tail, "config.example.toml no longer declares [notes]"
-    remainder = tail.split("\n[", 1)
-    toml_path.write_text(head + ("[" + remainder[1] if len(remainder) > 1 else ""))
-
-    cfg = load(toml_path)
-
-    assert cfg.notes.enabled is False
-    assert not hasattr(cfg.notes, "max_rendered_notes"), (
-        "the note index is uncapped by design (§5.1) — a render cap here "
-        "would make a note silently invisible"
-    )
-
-
-def test_a_minimum_lead_inside_the_tick_is_refused(toml_path):
-    """The tick/lead relation is a rule, not a comment.
-
-    An operator who lengthens the tick past the minimum lead gets a reminder
-    that becomes due inside the tick already running — so Nora answers 「等陣提
-    你」 to something she will not say until after the moment has gone. The
-    promise made at create time is what is at stake, so this refuses to start
-    rather than warning; `policy.toml`'s deny-by-default refusal (R-5) is the
-    precedent for a config that stops the process rather than degrading.
-    """
-    text = toml_path.read_text()
-    toml_path.write_text(text.replace("tick_seconds = 60", "tick_seconds = 600"))
-
-    with pytest.raises(ConfigError, match="min_lead_seconds"):
-        load(toml_path)
-
-
-def test_a_lead_equal_to_the_tick_is_refused_too(toml_path):
-    """`>`, not `>=`. Equal is the boundary the relation exists to exclude: a
-    row due exactly one tick out races the tick that is already running, and
-    which side it lands on is decided by scheduling rather than by config."""
-    text = toml_path.read_text()
-    toml_path.write_text(text.replace("min_lead_seconds = 120", "min_lead_seconds = 60"))
-
-    with pytest.raises(ConfigError, match="min_lead_seconds"):
+def test_the_legacy_reminders_section_is_refused_by_name(toml_path):
+    load(toml_path)
+    with toml_path.open("a") as config:
+        config.write("\n[reminders]\nmin_lead_seconds = 120\n")
+    with pytest.raises(ConfigError, match=r"(?m)^reminders$"):
         load(toml_path)
 
 
@@ -715,6 +648,19 @@ def test_an_unknown_analytics_key_is_still_a_startup_failure(toml_path):
     ignored (the same posture every other INERT-by-default section takes)."""
     toml_path.write_text(toml_path.read_text() + '\n[analytics]\nenabledd = true\n')
     with pytest.raises(ConfigError):
+        load(toml_path)
+
+
+@pytest.mark.parametrize(
+    "key", ["stimulus_horizon_seconds", "deviation_stimuli_per_person_per_day"],
+)
+def test_removed_analytics_keys_are_refused_naming_the_key(toml_path, key):
+    import tomli_w
+
+    data = tomllib.loads(toml_path.read_text())
+    data.setdefault("analytics", {})[key] = 3600
+    toml_path.write_text(tomli_w.dumps(data))
+    with pytest.raises(ConfigError, match=rf"analytics\.{key}"):
         load(toml_path)
 
 
@@ -843,11 +789,11 @@ def test_a_budget_below_one_refuses_to_start():
     every call, so the tool is present, advertised in the schemas, and
     unreachable. Removing the tool is the honest way to do that."""
     with pytest.raises(ValidationError, match="would make the tool unreachable"):
-        _llm_config(budgets={"send_reply": 0})
+        _llm_config(budgets={"message_send": 0})
 
 
 def test_a_valid_budget_override_is_accepted():
-    assert _llm_config(budgets={"send_reply": 9}).budgets == {"send_reply": 9}
+    assert _llm_config(budgets={"message_send": 9}).budgets == {"message_send": 9}
 
 
 def test_audio_and_video_describers_ship_inert():
@@ -932,16 +878,10 @@ def test_the_dreamer_directory_resolves_against_the_config_file(toml_path):
 
 
 def test_a_config_written_before_the_dreamer_section_existed_still_loads(toml_path):
-    """`extra="forbid"` cuts both ways: a NEW required section breaks every
-    config file that predates it. The whole section is optional and every field
-    defaulted for exactly that reason — the `[route]`/`[presence]`/`[language]`
-    shape.
+    """A config written before the `[dreamer]` section existed still loads.
 
-    Deleting from `[dreamer]` to `[obs.logging]` also removes the
-    `[dreamer.budgets.*]` tables, which is the point: a config written before
-    the runtime existed declares no budget for any adaptor, and every adaptor
-    must still come back BOUNDED rather than raising. The values asserted are
-    the class defaults, so this fails if one silently changes."""
+    The section is optional and fully defaulted (like `[route]`/`[presence]`/`[language]`),
+    nested budget tables included, so configurations omitting it still load."""
     text = toml_path.read_text()
     start = text.index("\n[dreamer]")
     end = _section_end(text, start)
@@ -950,13 +890,8 @@ def test_a_config_written_before_the_dreamer_section_existed_still_loads(toml_pa
     assert cfg.dreamer.reload == "mtime"
     assert cfg.dreamer.strict is True
     assert cfg.dreamer.dir == (toml_path.parent / "nora" / "dreamer").resolve()
-    # The runtime half, absent from the file entirely: OFF, no model pinned,
-    # no budget declared — and still bounded.
-    assert cfg.dreamer.enabled is False
-    # The CLASS default, not the shipped file's value: this test deletes the
-    # section, so what it measures is what a config predating it gets. Empty
-    # still means "fall back to [llm].model", which is why that fallback stays
-    # wired even though config.toml states the model outright.
+    # The runtime half, absent from the file: OFF, no model pinned, no budget declared, still
+    # bounded. CLASS default, section deleted: empty falls back to `[llm].model`.
     assert cfg.dreamer.model == ""
     assert cfg.dreamer_model() == cfg.llm.model
     # `0` is the inherit sentinel, so a config predating
@@ -964,21 +899,10 @@ def test_a_config_written_before_the_dreamer_section_existed_still_loads(toml_pa
     # model asked to emit nothing.
     assert cfg.dreamer.max_tokens == 0
     assert cfg.dreamer_max_tokens() == cfg.llm.max_tokens
-    assert set(cfg.dreamer.budgets) == {"profile-unit", "profile-room", "profile-nora"}
+    assert set(cfg.dreamer.budgets) == set()
     assert cfg.dreamer.budget_for("note-curation") == DreamBudgetConfig()
-    # The clock's own five numbers, which moved here from the deleted
-    # `[language]`: a config predating the move still gets a bounded loop.
-    assert cfg.dreamer.tick_seconds == 300.0
-    assert cfg.dreamer.safety_lag == 300
-    assert cfg.dreamer.quiet_seconds == 1800.0
-    assert cfg.dreamer.max_age_seconds == 86_400.0
-    assert cfg.dreamer.batch_limit == 400
-    # The wall clock around a whole unit: a config predating it
-    # still gets a bounded `_run_adaptor`, not an unbounded one — `None`
-    # (unset, the class default) DERIVES a real number rather than reading as
-    # "no bound" (`Config.dreamer_max_unit_hold_seconds`).
     assert cfg.dreamer.max_unit_hold_seconds is None
-    assert cfg.dreamer_max_unit_hold_seconds() > cfg._dream_unit_hold_known_minimum()
+    assert cfg._dream_unit_hold_known_minimum() == 725.0
 
 
 def test_two_configs_do_not_share_one_defaulted_dreamer_section(tmp_path, monkeypatch):
@@ -1019,17 +943,6 @@ def test_an_unknown_dreamer_key_is_a_startup_failure(toml_path):
         load(toml_path)
 
 
-def test_the_dreamer_runtime_ships_off(toml_path):
-    """`enabled` gates the Dreamer runtime and ships False (DEC-128).
-
-    Asserted BOTH ways on purpose: the CODE default (what a config.toml written
-    before this field existed gets) and the SHIPPED value in the template (what
-    someone copying it gets). Either one being true alone would leave the other
-    free to turn a background loop on by accident."""
-    assert DreamerConfig().enabled is False
-    assert load(toml_path).dreamer.enabled is False
-
-
 def test_the_shipped_dreamer_model_is_the_one_nora_runs(toml_path):
     """`deepseek-v4-flash`, stated explicitly — an operator decision, not a
     measurement.
@@ -1051,8 +964,8 @@ def test_an_adaptor_with_no_budget_block_gets_the_default_budget(toml_path):
     inside the dream tick is caught per unit, counted, and backed off, so it
     would look exactly like a provider outage."""
     cfg = load(toml_path)
-    assert "room_portrait" not in cfg.dreamer.budgets
-    budget = cfg.dreamer.budget_for("room_portrait")
+    assert "profile-room" not in cfg.dreamer.budgets
+    budget = cfg.dreamer.budget_for("profile-room")
     assert budget == DreamBudgetConfig()
     assert (budget.turns, budget.total_tokens, budget.output_tokens) == (6, 40_000, 4_000)
     assert budget.timeout_seconds == 120.0
@@ -1075,8 +988,6 @@ def test_a_partial_budget_block_fills_the_rest_from_the_default(toml_path):
     assert budget.total_tokens == DreamBudgetConfig().total_tokens == 40_000
     assert budget.output_tokens == DreamBudgetConfig().output_tokens == 4_000
     assert budget.timeout_seconds == DreamBudgetConfig().timeout_seconds == 120.0
-
-
 
 
 def test_a_zero_budget_field_is_a_startup_failure(toml_path):
@@ -1124,167 +1035,21 @@ def test_a_declared_budget_block_parses_into_a_bounded_budget(toml_path):
 
 
 
-# --- [participation] --------------------------------------------------------
-
-def test_the_participation_section_is_optional_and_ships_inert(toml_path):
-    """A config.toml written before this section existed must keep loading
-    under `extra="forbid"`, with the occasion OFF. Off, no quiescence window
-    is ever evaluated; on, participation STILL engages nowhere until
-    policy.toml opts a room in (`participation = true`) — the two grants are
-    independent on purpose."""
-    text = toml_path.read_text()
-    start = text.index("\n[participation]")
-    toml_path.write_text(text[:start] + text[_section_end(text, start):])
-    cfg = load(toml_path)
-    assert cfg.participation.enabled is False
-    assert cfg.participation.settle_seconds == 10
-    assert cfg.participation.cooldown_minutes == 10
-    # The review surface ships OFF too, and with no destination.
-    assert cfg.participation.shadow is False
-    assert cfg.participation.shadow_channel == ""
-    assert cfg.participation.shadow_platform == "discord"
-
-
-def test_shadow_mode_requires_a_channel(toml_path):
-    """`shadow = true` with no `shadow_channel` is a config error, not a
-    runtime condition — a mirror with nowhere to post would fail soft on every
-    determination, which is exactly the silent-instrumentation shape R-5
-    forbids. Refused at load."""
-    text = toml_path.read_text()
-    start = text.index("\n[participation]")
-    end = _section_end(text, start)
-    toml_path.write_text(
-        text[:start]
-        + '\n[participation]\nenabled = true\nshadow = true\n'
-        + text[end:]
-    )
-    with pytest.raises(Exception, match="shadow_channel"):
+@pytest.mark.parametrize("section", ["participation", "relevance_gate"])
+def test_retired_speaking_tables_are_refused_even_when_disabled(toml_path, section):
+    assert load(toml_path).llm.model
+    with toml_path.open("a") as f:
+        f.write(f"\n[{section}]\nenabled = false\n")
+    with pytest.raises(ConfigError, match=rf"\[{section}\].*remove the table"):
         load(toml_path)
 
 
-def test_a_discord_shadow_channel_needs_its_guild_half(toml_path):
-    """A bare channel id such as `shadow_channel = "100000000000000207"` is
-    refused: Discord addresses a room as `"<guild_id>/<channel_id>"`.
-
-    `DiscordSender.send` partitions a bare snowflake into
-    `guild_id="100000000000000207"`, `channel_id=""` and posts to
-    `/channels//messages`, which Discord answers with 405.
-
-    A set-but-unsendable channel fails soft on every determination exactly as
-    an unset one does, so it is the SAME config error and is refused in the
-    same place. It has to be caught here: the mirror is deliberately
-    fail-soft — review traffic must never break the path it reviews — so the
-    one loud place left is the load that reads the value.
-    """
-    text = toml_path.read_text()
-    start = text.index("\n[participation]")
-    end = _section_end(text, start)
-
-    def _with(channel: str) -> str:
-        return (
-            text[:start]
-            + "\n[participation]\nenabled = true\nshadow = true\n"
-            + f'shadow_channel = "{channel}"\nshadow_platform = "discord"\n'
-            + text[end:]
-        )
-
-    toml_path.write_text(_with("100000000000000207"))
-    with pytest.raises(Exception, match="guild_id"):
-        load(toml_path)
-
-    toml_path.write_text(_with("100000000000000203/100000000000000207"))
-    cfg = load(toml_path)
-    assert cfg.participation.shadow_channel == "100000000000000203/100000000000000207"
-
-
-def test_a_shadow_channel_on_a_platform_without_guilds_is_not_shape_checked(toml_path):
-    """Only Discord's ids have two halves. A Signal conversation id is one
-    opaque base64 string in which a `/` means nothing, so asserting a shape
-    there would refuse the very ids that platform issues."""
-    text = toml_path.read_text()
-    start = text.index("\n[participation]")
-    end = _section_end(text, start)
-    toml_path.write_text(
-        text[:start]
-        + "\n[participation]\nenabled = true\nshadow = true\n"
-        + 'shadow_channel = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="\n'
-        + 'shadow_platform = "signal"\n'
-        + text[end:]
-    )
-    cfg = load(toml_path)
-    assert cfg.participation.shadow_platform == "signal"
-
-
-def test_the_relevance_gate_ships_inert(toml_path):
-    """The relevance gate is OFF, and in review mode when on."""
-    cfg = load(toml_path)
-    assert cfg.relevance_gate.enabled is False
-    assert cfg.relevance_gate.model == "nora-gate"
-    assert cfg.relevance_gate.reasoning_effort == "none"
-    assert cfg.relevance_gate.max_tokens == 512
-    assert cfg.relevance_gate.transcript_rows == 40
-    # Shadow is the shipped POSTURE, unlike [participation]'s: a deployment
-    # that turns the gate on without thinking about review gets review, not
-    # live admission.
-    assert cfg.relevance_gate.shadow is True
-    assert cfg.relevance_gate.shadow_channel == ""
-
-
-def test_the_gate_shadow_requires_a_channel_once_the_gate_is_on(toml_path):
-    """A review surface with nowhere to post would fail soft on every GO —
-    the silent-instrumentation shape R-5 forbids. Gated on `enabled` as well
-    as `shadow`, unlike [participation]'s otherwise identical check, because
-    `shadow` DEFAULTS true here and the unconfigured instance would otherwise
-    refuse at import time."""
-    text = toml_path.read_text()
-    start = text.index("\n[relevance_gate]")
-    end = _section_end(text, start)
-    toml_path.write_text(
-        text[:start]
-        + "\n[relevance_gate]\nenabled = true\nshadow = true\n"
-        + text[end:]
-    )
-    with pytest.raises(Exception, match="shadow_channel"):
-        load(toml_path)
-
-
-def test_the_gate_review_channel_needs_its_guild_half_too(toml_path):
-    """The gate's twin of the participation check, and the one that actually
-    fired: on the deployment BOTH sections held the same bare snowflake, and
-    the gate is the one in shadow mode, so it is the one whose GO verdicts
-    went nowhere. Gated on `enabled` for the same reason the emptiness check
-    is — a disabled gate posts nowhere, so its unshaped channel is not yet a
-    contradiction."""
-    text = toml_path.read_text()
-    start = text.index("\n[relevance_gate]")
-    end = _section_end(text, start)
-    head = text[:start] + "\n[relevance_gate]\nshadow = true\n"
-    tail = 'shadow_channel = "100000000000000207"\nshadow_platform = "discord"\n'
-
-    # Gate OFF: nothing is posted, so nothing is asserted about the channel.
-    toml_path.write_text(head + tail + text[end:])
-    assert load(toml_path).relevance_gate.enabled is False
-
-    toml_path.write_text(head + "enabled = true\n" + tail + text[end:])
-    with pytest.raises(Exception, match="guild_id"):
-        load(toml_path)
-
-
-def test_the_gate_refuses_to_start_with_no_turn_behind_it(toml_path):
-    """The cross-section refusal, and the reason it must be a refusal rather
-    than a log: the failure it prevents is INVISIBLE. With the gate on and
-    `[participation] enabled = false`, every window is judged and every GO is
-    counted while the room hears nothing — which reads exactly like a gate
-    correctly declining."""
-    text = toml_path.read_text()
-    start = text.index("\n[relevance_gate]")
-    end = _section_end(text, start)
-    toml_path.write_text(
-        text[:start]
-        + '\n[relevance_gate]\nenabled = true\nshadow = false\n'
-        + text[end:]
-    )
-    with pytest.raises(Exception, match="participation"):
+@pytest.mark.parametrize("purpose", ["participation", "relevance_gate"])
+def test_retired_speaking_model_routes_are_refused(toml_path, purpose):
+    assert load(toml_path).llm.model
+    with toml_path.open("a") as f:
+        f.write(f'\n[model_routes.{purpose}]\nmodel = "generated-model"\n')
+    with pytest.raises(ConfigError, match="unknown model route purpose"):
         load(toml_path)
 
 
@@ -1294,39 +1059,14 @@ def test_an_unknown_reasoning_effort_refuses_to_start():
     from nora.app.composition_helpers import _reasoning_effort
     assert _reasoning_effort("none", source="x") == "none"
     with pytest.raises(Exception, match="reasoning effort"):
-        _reasoning_effort("nope", source="[relevance_gate] reasoning_effort")
-
-
-def test_a_standing_cap_above_the_database_ceiling_refuses_to_start(toml_path):
-    """**The startup refusal, not a runtime one.** `max_chars` is a knob and
-    `standing_body_fits_the_ceiling_check` is DDL that cannot be one, so a
-    config above the ceiling means every fold the sink accepted is refused by
-    Postgres — a config error discovered on the live reply path rather than
-    at boot. `policy.toml`'s own refuse-to-start shape, applied to a number.
-    """
-    toml_path.write_text(
-        toml_path.read_text().replace("max_chars = 1200", "max_chars = 5000"))
-    with pytest.raises(ConfigError, match="ceiling"):
-        load(toml_path)
-
-
-def test_a_standing_cap_exactly_at_the_ceiling_is_allowed(toml_path):
-    """The boundary from the accepting side: the ceiling is the largest value a
-    writer may pass, not the first one it may not."""
-    toml_path.write_text(
-        toml_path.read_text().replace("max_chars = 1200", "max_chars = 4000"))
-    assert load(toml_path).standing.max_chars == 4000
+        _reasoning_effort("nope", source="[lessons] check_reasoning_effort")
 
 
 def test_an_unknown_standing_key_is_a_startup_failure(toml_path):
-    """`extra="forbid"`, so `fold_batc = 200` is a boot failure rather than a
-    silently ignored line that leaves the fold batch meaning something else."""
-    # `_set_key` first (asserts the edit landed) so the typo surgery below
-    # cannot silently no-op when the operator changes the fold_batch value —
-    # the exact failure this file's `_set_key` docstring exists to prevent.
-    text = _set_key(toml_path.read_text(), "fold_batch", "200")
-    toml_path.write_text(text.replace("fold_batch = 200", "fold_batc = 200"))
-    with pytest.raises(ConfigError):
+    load(toml_path)
+    text = toml_path.read_text()
+    toml_path.write_text(text.replace("[standing]\n", "[standing]\ntimeout_second = 2\n"))
+    with pytest.raises(ConfigError, match=r"standing\.timeout_second"):
         load(toml_path)
 
 
@@ -1338,9 +1078,9 @@ def _real_slot_hold(toml_path) -> float:
     a derived value can.
     """
     cfg = load(toml_path)
-    return (
+    return 2 * (
         cfg.standing.timeout_seconds
-        + STANDING_STORE_CALLS_PER_FOLD * cfg.standing.store_timeout_seconds
+        + GRAPH_DEBRIEF_STORE_CALLS * cfg.standing.store_timeout_seconds
     )
 
 
@@ -1356,8 +1096,6 @@ def _uncomment_and_set(text: str, key: str, value: str) -> str:
     )
     assert n == 1, f"commented {key} not found exactly once ({n} matches)"
     return new
-
-
 
 
 def test_the_dream_unit_hold_refuses_an_explicit_budget_the_timeouts_do_not_fit(
@@ -1406,8 +1144,6 @@ def test_an_explicit_dream_unit_hold_above_the_minimum_is_accepted(toml_path):
     assert cfg.dreamer_max_unit_hold_seconds() == known_minimum + 1
 
 
-
-
 def test_the_standing_slot_hold_refuses_a_budget_the_timeouts_do_not_fit(toml_path):
     """**The gate that catches an arity error in the one number deciding how
     long a live conversation can stop answering.**
@@ -1430,24 +1166,16 @@ def test_the_standing_slot_hold_refuses_a_budget_the_timeouts_do_not_fit(toml_pa
         load(toml_path)
 
 
+def test_the_standing_slot_hold_requires_room_for_a_second_debrief(toml_path):
+    one_debrief = _real_slot_hold(toml_path) / 2
+    toml_path.write_text(_set_key(toml_path.read_text(), "max_slot_hold_seconds",
+                                  f"{one_debrief:g}"))
+    with pytest.raises(ConfigError, match="two debriefs"):
+        load(toml_path)
+
+
 def test_the_slot_hold_does_not_count_the_llm_timeout(toml_path):
-    """**`[llm] timeout_seconds` bounds NOTHING in the debrief**, and counting
-    it would make an operator-facing budget claim a hold longer than the real one.
-
-    The fold's model call is built with `[standing] timeout_seconds` in
-    `_DebriefModelClient` AND wrapped in an `asyncio.wait_for` on the same
-    value; the `[llm]` figure is never consulted on this path. So an enormous
-    reply timeout must not move this gate at all.
-
-    Falsification: put `self.llm.timeout_seconds` back in the sum and this
-    refuses to start.
-
-    The budget is set to EXACTLY the real hold, deliberately, so a term added
-    to the sum or dropped from it reddens this test as well as the one above.
-    It is DERIVED rather than typed: a literal goes stale when the sum changes
-    and then passes silently, and a gate that cannot notice the thing it exists
-    to notice is worse than no gate, because it reads as coverage.
-    """
+    """A large reply timeout leaves the two post-reply debrief bounds unchanged."""
     text = _set_key(
         toml_path.read_text(), "max_slot_hold_seconds",
         f"{_real_slot_hold(toml_path):g}",
@@ -1468,9 +1196,9 @@ def test_the_slot_hold_does_not_count_the_llm_timeout(toml_path):
     # The POSITIVE CONTROL for the whole test: it must have loaded with the
     # budget set to exactly the real hold, not to some larger number that would
     # have let an uncounted term hide underneath it.
-    assert cfg.standing.max_slot_hold_seconds == (
+    assert cfg.standing.max_slot_hold_seconds == 2 * (
         cfg.standing.timeout_seconds
-        + STANDING_STORE_CALLS_PER_FOLD * cfg.standing.store_timeout_seconds
+        + GRAPH_DEBRIEF_STORE_CALLS * cfg.standing.store_timeout_seconds
     )
 
 
@@ -1485,30 +1213,6 @@ def test_the_slot_hold_check_fires_even_while_standing_is_off(toml_path):
     """
     toml_path.write_text(_set_key(toml_path.read_text(), "max_slot_hold_seconds", "1.0"))
     with pytest.raises(ConfigError, match="hold a conversation's slot"):
-        load(toml_path)
-
-
-def test_a_standing_fold_batch_bigger_than_the_reply_window_is_accepted(toml_path):
-    """There is no `window` cap relationship: `fold_batch` is a BATCH SIZE, not a
-    recency window — the fold reads the NEXT `fold_batch` rows since its row-id
-    watermark, which may reach further back than `[store] context_window` (that is
-    the whole point; the watermark replaces the reply path's window). A value larger
-    than `context_window` must LOAD, or the read could not do its job."""
-    # `_set_key` asserts the edit landed — a hardcoded `str.replace` on the
-    # shipped value would silently no-op if the operator changes fold_batch.
-    toml_path.write_text(_set_key(toml_path.read_text(), "fold_batch", "400"))
-    cfg = load(toml_path)
-    assert cfg.standing.fold_batch == 400
-    assert cfg.standing.fold_batch > cfg.store.context_window
-
-
-def test_a_standing_fold_batch_of_zero_refuses_to_start(toml_path):
-    """`fold_batch` is a batch size, so the one hard bound it has is the
-    domain one: a fold that reads zero rows is a fold that does nothing, and a
-    `ge=1` constraint is what refuses it at startup rather than at the first
-    fold."""
-    toml_path.write_text(_set_key(toml_path.read_text(), "fold_batch", "0"))
-    with pytest.raises(ConfigError):
         load(toml_path)
 
 
@@ -1664,12 +1368,9 @@ def test_no_sidecars_loads_and_fails_closed(toml_path):
 # ── [cognition] ───────────────────────────────────────────────────────────────
 
 
-def test_cognition_ships_off_with_20s_starting_values(toml_path):
-    """A new subsystem does not switch itself on; `quiet_seconds` (settled) is
-    1800 by operator decision.
-    """
+def test_cognition_ships_with_20s_starting_values(toml_path):
+    """`quiet_seconds` (settled) is 1800 by operator decision."""
     c = load(toml_path).cognition
-    assert c.enabled is False
     assert (c.quiet_seconds, c.cue_quiet_seconds, c.rollup_delay_seconds,
             c.batch_max, c.max_age_seconds, c.cooldown_seconds,
             c.max_concurrent_sessions, c.reply_quiet_seconds) == (
@@ -1691,16 +1392,23 @@ def test_the_cognition_section_is_optional(toml_path):
     start = text.index("\n[cognition]\n")
     end = _section_end(text, start)
     toml_path.write_text(text[:start] + text[end:])
-    assert load(toml_path).cognition.enabled is False
+    assert load(toml_path).cognition.quiet_seconds == 1800.0
 
 
-def test_the_retired_cognition_modes_refuse_to_load(toml_path):
-    """`enabled` replaces `mode` and `session_mode`: a config still naming
-    either refuses to start rather than load half-read."""
-    for retired in ('mode = "shadow"', 'session_mode = "shadow"'):
-        toml_path.write_text(_cognition_on(toml_path.read_text()).replace(
-            "[cognition]\n", f"[cognition]\n{retired}\n", 1))
-        with pytest.raises(ConfigError):
+def test_the_dreamer_enabled_key_is_refused_by_name(toml_path):
+    text = toml_path.read_text().replace("[dreamer]\n", "[dreamer]\nenabled = true\n", 1)
+    toml_path.write_text(text)
+    with pytest.raises(ConfigError, match="enabled"):
+        load(toml_path)
+
+
+def test_the_retired_cognition_keys_refuse_to_load(toml_path):
+    """`enabled`, `mode` and `session_mode` are gone: a config still naming one
+    refuses to start, and the error names the key."""
+    for retired in ('enabled = true', 'mode = "shadow"', 'session_mode = "shadow"'):
+        text = toml_path.read_text().replace("\nenabled = false\ntick_seconds", "\ntick_seconds", 1)
+        toml_path.write_text(text.replace("[cognition]\n", f"[cognition]\n{retired}\n", 1))
+        with pytest.raises(ConfigError, match=retired.split(" ")[0]):
             load(toml_path)
 
 
@@ -1715,67 +1423,7 @@ def test_a_floor_that_is_not_hh_mm_or_an_unknown_zone_refuses_to_start(toml_path
         load(toml_path)
 
 
-# ── [cognition] enabled: what it needs ──────────────────────────────────────
-
-
-def _set_dreamer_enabled(text: str) -> str:
-    """`[dreamer] enabled = true`, whichever way the template spells it."""
-    head, sep, tail = text.partition("\n[dreamer]\n")
-    assert sep, "the template has no [dreamer] section"
-    import re as _re
-
-    tail, n = _re.subn(r"(?m)^enabled = .*$", "enabled = true", tail, count=1)
-    assert n == 1, "the [dreamer] section states no `enabled` key"
-    return head + sep + tail
-
-
-
-
-def _cognition_on(text: str) -> str:
-    """`[cognition] enabled = true` with the Dreamer on, the template's way."""
-    import re as _re
-
-    head, sep, tail = text.partition("\n[cognition]\n")
-    assert sep, "the template has no [cognition] section"
-    tail, n = _re.subn(r"(?m)^enabled = false$", "enabled = true", tail, count=1)
-    assert n == 1, "the [cognition] section states no `enabled = false`"
-    return _set_dreamer_enabled(head + sep + tail)
-
-
-def test_cognition_on_without_the_dreamer_is_refused_at_load(toml_path):
-    import re as _re
-
-    text = _cognition_on(toml_path.read_text())
-    head, sep, tail = text.partition("\n[dreamer]\n")
-    tail = _re.sub(r"(?m)^enabled = true$", "enabled = false", tail, count=1)
-    toml_path.write_text(head + sep + tail)
-    with pytest.raises(ConfigError, match=r"\[cognition\] enabled = true needs \[dreamer\]"):
-        load(toml_path)
-
-
-def test_cognition_on_with_the_dreamer_loads(toml_path):
-    toml_path.write_text(_cognition_on(toml_path.read_text()))
-    assert load(toml_path).cognition.enabled is True
-
-
-def test_cognition_on_refuses_to_load_without_an_explicit_cognition_budget(toml_path):
-    """`budget_for` answers an adaptor with no block from the class defaults
-    (6 turns, 40k tokens, 120 s), a budget nobody chose for a session that reads
-    and writes across up to `max_items` items."""
-    import re as _re
-
-    text = _cognition_on(toml_path.read_text())
-    assert "[dreamer.budgets.cognition]" in text, "positive control: the template carries it"
-    load(_write(toml_path, text))                              # with the block: loads
-    stripped, n = _re.subn(
-        r"(?ms)^\[dreamer\.budgets\.cognition\]\n.*?(?:\n\n|\Z)", "", text, count=1,
-    )
-    assert n == 1
-    toml_path.write_text(stripped)
-    with pytest.raises(ConfigError, match=r"needs an explicit \[dreamer\.budgets\.cognition\]"):
-        load(toml_path)
-
-
+# ── [cognition]: what the wake needs ───────────────────────────────────────
 
 
 def _write(path, text):
@@ -1789,8 +1437,6 @@ def test_the_failure_backoff_and_grounding_keys_load_with_their_documented_defau
         assert (c.record_chars, c.message_chars, c.register_lines) == (40000, 400, 40)
         # window unknown: no overflow is ever proven to be the agenda's
         assert (c.model_window_tokens, c.overflow_window_fraction) == (None, 0.8)
-
-
 
 
 #: The tag turn's own loop bounds on the live deployment: `[llm.limits]` turns /
@@ -1819,13 +1465,11 @@ def test_the_cognition_bounds_are_at_least_ten_times_the_tag_turns(toml_path):
     assert template.timeout_seconds >= 10 * cfg.llm.timeout_seconds
 
 
-def test_the_wakes_timeout_stays_above_the_sessions_by_the_margin(toml_path):
-    from nora.app.cognition_session import SESSION_TIMEOUT_MARGIN_SECONDS
-
+def test_the_pass_timeout_ends_a_minute_before_the_open_wake_expires(toml_path):
     cfg = load(toml_path)
     assert (
         cfg.dreamer.budgets["cognition"].timeout_seconds
-        <= cfg.cognition.session_timeout_seconds - SESSION_TIMEOUT_MARGIN_SECONDS
+        <= cfg.cognition.session_timeout_seconds - 60.0
     )
 
 
@@ -1897,10 +1541,7 @@ def test_documents_public_url_refuses_anything_that_is_not_an_origin(bad) -> Non
 
 
 def test_the_template_pins_the_budget_blocks_it_declares(toml_path):
-    """`budget_for` falls back SILENTLY for an unknown key, so an adaptor with no
-    block runs on numbers nobody chose. The template declares three: culture, the
-    Cognition session and the sub-agent worker (DEC-247: rounds, tokens and
-    time, no call ceiling). Collective Profile budgets also have code defaults."""
+    """Pin the template budgets for the Cognition session and sub-agent worker."""
     from nora.config import (
         COGNITION_OUTPUT_TOKENS,
         COGNITION_TIMEOUT_SECONDS,
@@ -1909,12 +1550,7 @@ def test_the_template_pins_the_budget_blocks_it_declares(toml_path):
     )
 
     budgets = load(toml_path).dreamer.budgets
-    assert set(budgets) == {"culture", "cognition", "subagent",
-                            "profile-unit", "profile-room", "profile-nora"}
-    culture = budgets["culture"]
-    assert (culture.turns, culture.total_tokens) == (10, 120_000)
-    assert (culture.output_tokens, culture.max_memory_calls) == (6_000, 12)
-    assert culture.tool_calls == {"lookup_person": 12}
+    assert set(budgets) == {"cognition", "subagent"}
     cognition = budgets["cognition"]
     assert (cognition.turns, cognition.total_tokens) == (COGNITION_TURNS, COGNITION_TOTAL_TOKENS)
     assert (cognition.output_tokens, cognition.timeout_seconds) == (
@@ -1925,18 +1561,6 @@ def test_the_template_pins_the_budget_blocks_it_declares(toml_path):
     assert (subagent.output_tokens, subagent.timeout_seconds) == (
         COGNITION_OUTPUT_TOKENS, COGNITION_TIMEOUT_SECONDS,
     )
-
-
-def test_the_standing_section_is_optional_and_ships_inert(toml_path):
-    """A config.toml written before this section existed keeps loading under
-    `extra="forbid"`, with the tier OFF."""
-    text = toml_path.read_text()
-    start = text.index("\n[standing]")
-    toml_path.write_text(text[:start] + text[text.index("\n[music]"):])
-    cfg = load(toml_path)
-    assert cfg.standing.enabled is False
-    assert (cfg.standing.max_chars, cfg.standing.fold_batch) == (1200, 200)
-    assert cfg.standing.model == ""
 
 
 def test_the_dream_unit_hold_ships_unset_and_derives_a_default(toml_path):
@@ -1956,7 +1580,7 @@ def _subagent_on(text: str) -> str:
     assert sep, "the template has no [subagent] section"
     tail, n = _re.subn(r"(?m)^enabled = false$", "enabled = true", tail, count=1)
     assert n == 1, "the [subagent] section states no `enabled = false`"
-    text = _set_dreamer_enabled(head + sep + tail)
+    text = head + sep + tail
     head, sep, tail = text.partition("\n[compute]\n")
     assert sep, "the template has no [compute] section"
     tail, n = _re.subn(r"(?m)^enabled = false$", "enabled = true", tail, count=1)
@@ -2006,8 +1630,8 @@ def test_subagent_on_refuses_to_load_without_its_budget_block(toml_path):
         load(toml_path)
 
 
-@pytest.mark.parametrize("section", ["[compute]", "[dreamer]"])
-def test_subagent_on_refuses_to_load_without_the_poller_or_the_dreamer(toml_path, section):
+@pytest.mark.parametrize("section", ["[compute]"])
+def test_subagent_on_refuses_to_load_without_the_poller(toml_path, section):
     import re as _re
 
     text = _subagent_on(toml_path.read_text())
@@ -2109,70 +1733,25 @@ def test_video_gen_refuses_a_resolution_other_than_480p(toml_path):
     with pytest.raises(ConfigError):
         load(toml_path)
 
+@pytest.mark.parametrize("section", ["notes", "culture"])
+def test_retired_memory_sections_are_refused_by_name(toml_path, section):
+    load(toml_path)
+    with toml_path.open("a") as config:
+        config.write(f"\n[{section}]\nenabled = false\n")
+    with pytest.raises(ConfigError, match=rf"\[{section}\] has been removed"):
+        load(toml_path)
 
-@pytest.mark.parametrize(('section', 'key', 'new_home'), [
-    ('persona', None, '[memory.profile]'),
-    ('profile', None, '[memory.profile]'),
-    ('message_readings', None, '[memory.extraction], which has been removed'),
-    ('memory_index', None, '[memory.index]'),
-    ('persona', 'enabled', '[memory.profile] write'),
-    ('persona', 'render', '[memory.profile] read'),
-    ('profile', 'enabled', '[memory.profile] write'),
-    ('profile', 'render', '[memory.profile] read'),
-    ('message_readings', 'batch_size', '[memory.extraction], which has been removed'),
-    ('message_readings', 'context_size', '[memory.extraction], which has been removed'),
-    ('message_readings', 'settle_seconds', '[memory.extraction], which has been removed'),
-    ('memory_index', 'enabled', '[memory.index] read'),
-    ('memory_index', 'drain_seconds', '[memory.index] refresh_seconds'),
-    *[('memory', key, f'[honcho] {key}') for key in (
-        'base_url', 'workspace_id', 'ai_peer', 'tagger_card_conclusions',
-        'people_in_window_conclusions', 'people_in_window_speakers', 'read_timeout_seconds',
-    )],
-    ('memory.extraction', 'batch_size', '[memory.extraction] has been removed'),
-    ('memory.extraction', 'context_size', '[memory.extraction] has been removed'),
-    ('memory.extraction', 'settle_seconds', '[memory.extraction] has been removed'),
-    ('memory.index', 'enabled', '[memory.index] read'),
-    ('memory.index', 'drain_seconds', '[memory.index] refresh_seconds'),
-    ('memory.profile', 'enabled', '[memory.profile] write'),
-    ('memory.profile', 'render', '[memory.profile] read'),
-    ('culture', 'person_wake_batch', '[memory.profile.person] update_every_messages'),
-    ('culture', 'unit_wake_batch', '[memory.profile.unit] update_every_room_profile_changes'),
-    ('culture', 'nora_wake_batch', '[memory.profile.nora] update_every_replies'),
+
+@pytest.mark.parametrize("key, value", [
+    ("enabled", "false"),
+    ("max_chars", "1000"),
+    ("fold_batch", "40"),
+    ("working_set_max_items", "4"),
+    ("working_set_max_chars", "750"),
 ])
-def test_retired_memory_config_names_are_refused_with_the_new_home(
-    toml_path, section, key, new_home,
-):
-    import tomli_w
-
-    data = tomllib.loads(toml_path.read_text())
-    target = data
-    for part in section.split('.'):
-        target = target.setdefault(part, {})
-    if key is not None:
-        target[key] = 'retired-value'
-    toml_path.write_text(tomli_w.dumps(data))
-    with pytest.raises(ConfigError, match=re.escape(new_home)):
+def test_retired_standing_keys_are_refused_by_name(toml_path, key, value):
+    load(toml_path)
+    text = toml_path.read_text()
+    toml_path.write_text(text.replace("[standing]\n", f"[standing]\n{key} = {value}\n"))
+    with pytest.raises(ConfigError, match=rf"\[standing\] {key} has been removed"):
         load(toml_path)
-
-
-def test_memory_extraction_section_is_refused_as_removed(toml_path):
-    import tomli_w
-
-    data = tomllib.loads(toml_path.read_text())
-    data['memory']['extraction'] = {'enabled': False}
-    toml_path.write_text(tomli_w.dumps(data))
-    with pytest.raises(ConfigError, match=r"\[memory\.extraction\] has been removed"):
-        load(toml_path)
-
-
-def test_example_loads_with_the_memory_config_names(toml_path):
-    cfg = load(toml_path)
-    assert cfg.honcho.workspace_id == 'nora'
-    assert cfg.memory.index.read is False
-    assert cfg.memory.index.refresh_seconds == 60
-    assert cfg.memory.profile.write is False
-    assert cfg.memory.profile.read is False
-    assert cfg.memory.profile.person.update_every_messages == 100
-    assert cfg.memory.profile.unit.update_every_room_profile_changes == 5
-    assert cfg.memory.profile.nora.update_every_replies == 100
-    assert cfg.memory.profile.update_every_seconds == cfg.culture.stale_seconds == 604800

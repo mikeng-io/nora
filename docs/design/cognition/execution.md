@@ -3,7 +3,7 @@ class: design
 subject: "executors, tool calls and their wait window, waking, replay, time and settlement"
 owns:
   - Dreamer: "the reflection loop's runtime for wake passes: admission, single-flight per unit, global concurrency, cancellation, budgets and the model call; never a data layer"
-  - fire turn: "an engagement pass nobody addressed to Nora, ambient or proactive, run by the fire path with the same stages and guards as a called pass"
+  - fire turn: "a proactive pass run by the fire path with the same stages and guards as a called pass"
   - conversation slot: "the one in-flight engagement pass per room, shared by every path, so a reminder and a tag never run at once in one room"
   - tick: "a logical position on a stable UTC grid, never a count of passes"
 area: cognition
@@ -25,8 +25,8 @@ settles.
 | **watch poller** | observe's receive for watched sources |
 | **wake evaluator** | claiming stimuli and admitting a wake pass, with no model call |
 | **Dreamer runtime** | the reflection loop's wake pass (the reflection session): admission, single-flight per unit, global concurrency, cancellation, the model call, budgets |
-| **tag pipeline** | the engagement loop's called pass for one room, followed by its debrief |
-| **fire path** | the engagement loop's ambient and proactive passes for one room, each followed by its debrief |
+| **tag pipeline** | the engagement loop's called pass for one room |
+| **fire path** | the proactive pass for a due intention and delivery of compute results, lost job notices and relays |
 | **bridge work runner** | durable intake from transport bridges: owns each event before acknowledging it, and launches the pass |
 | **job executors** | delegated work: sub-agent jobs, computer and browser tasks, handed-over tool calls ([acts](acts.md)) |
 | **verifier** | study's verify and report |
@@ -54,11 +54,12 @@ never a pass.
   identity in place of a result. The pass continues and ends as usual,
   holding the room's slot no longer than its own steps.
 - A step continues once each of its calls has settled or been handed over.
-- `send_reply`, deliveries and writes to the graph are never handed over: they
+- Deliveries and writes to the graph are never handed over: they
   mean something only inside their pass.
 - The handed-over work and its report are intentions like those of any
   delegated work: the pass commits them when its reply promises the result,
-  and the debrief commits what the pass left. A proactive pass delivers the
+  and the reflection loop commits them from the pass's
+  [leftovers](loop.md#what-a-pass-leaves) otherwise. A proactive pass delivers the
   report once the work's outcome is recorded and may stay silent. A proactive
   pass that hands over a call moves its own intention to that outcome rather
   than creating another.
@@ -77,15 +78,18 @@ uncertain when an effect may have happened ([acts](acts.md)).
 
 ## Waking
 
-The wake evaluator considers a unit when its input has settled, a strong cue
-needs a quicker look, enough work has accumulated, the oldest input has waited
+The wake evaluator considers a unit when its input has settled, an
+[urgent](observation.md#stimuli) stimulus needs a quicker look, enough work has accumulated, the oldest input has waited
 too long, or a clock stimulus is due. These are reasons to consider a pass,
 never reasons to speak.
 
 **Brakes**: single-flight per unit, global concurrency, cooldown, failure
 backoff, spend limits, and an empty agenda — decided without a model.
 
-A wake claims a set of stimuli. Only a closed outcome consumes its claims; a
+A wake claims the unit's waiting stimuli together, oldest first up to a bound;
+what is over the bound waits for the next wake. A stimulus's room never decides
+which wake takes it, except a [direct room](../identity/direct-messages.md), whose
+stimuli are claimed apart. Only a closed outcome consumes its claims; a
 failed, cancelled, expired or bounded pass leaves them pending. Durable rows,
 never process memory, reconstruct pending and in-flight work after a restart.
 
@@ -97,10 +101,16 @@ is no separate self-wake.
 ## Replaying history
 
 A wake pass over history runs in source-time order with the instant of
-its evidence as its clock. It reads only what existed then, proposes
+its evidence as its clock. It reads only what existed then and may still be
+read now ([query engine](query-engine.md#past-time)), proposes
 understanding only, and never creates present-day intentions, lessons or
 sends. A replay that closes records one receipt naming the exact inputs it
-observed; a failed replay records none and never takes a live slot.
+observed; a failed replay records none and never takes a live slot. Replay
+starts a wake only from items that would stimulate a live one
+([observation](observation.md)); source health is read as context, never as a
+replay's reason to wake. Any reflection that runs on a replay clock, as an eval
+or a backfill does on a copy that already holds later rows, reads behind that
+clock in the same way.
 
 ## Time
 
@@ -119,11 +129,12 @@ observed; a failed replay records none and never takes a live slot.
 
 - A pass is open until its outcome is durable, and closing settles its claims
   atomically. An engagement pass settles on its **reply outcome** — the send or
-  the silence, recorded. The reply is never retried because its debrief failed.
-- A debrief that fails leaves a durable **debrief-pending** obligation for that
-  pass, retried on its own: in the room's next slot first, otherwise by a wake.
-  A standalone retry takes the room's slot like any pass. The debrief settles
-  its own obligation, never the pass.
+  the silence, recorded. The room's slot is released at the reply, and nothing
+  after it waits on another model call.
+- Every engagement pass that ends, closed or failed — a veto, a timeout, a
+  bound — records its outcome and, when it left any, its
+  [leftovers](loop.md#what-a-pass-leaves) stimulus. A leftovers write that fails stays pending and is recovered from
+  the pass's recorded items, never by replaying the reply.
 - An inbound event is acknowledged only once its owner and work are durable.
   A started act whose outcome is uncertain is read back by identity, never
   replayed.

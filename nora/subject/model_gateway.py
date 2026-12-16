@@ -1,15 +1,6 @@
-"""The one authorized live-model boundary for an evaluation case.
-
-A `ModelGateway` declares the configured model API's upstream and the
-subject/judge identities a dispatch may name. `IsolatedServices` resolves it
-at open and then admits requests to it one at a time: destination, method,
-the configured API route and the body's declared model are checked at the
-HTTP layer, and the dispatch must run through the installed `RunBudget`'s
-bounded transport so it is counted exactly once. The upstream's pinned
-addresses are reachable only while that admitted dispatch is in flight;
-every other external effect stays refused. Missing declaration,
-authorization or resolution is refused — there is no live default.
-"""
+"""Require a resolved, authorized gateway with declared model identities. Check destination, method,
+route and model per request through the installed bounded transport for exactly one charge. Allow
+pinned addresses only during admitted dispatch and refuse all other external effects."""
 
 from __future__ import annotations
 
@@ -27,13 +18,8 @@ _ADMITTED_DISPATCH = "nora_admitted_dispatch"
 
 @dataclass(frozen=True, slots=True)
 class ModelGateway:
-    """A declared live-model boundary: one upstream and its named identities.
-
-    `upstream` is the configured model API base URL (origin plus base path,
-    e.g. "https://gateway.internal/v1"); `models` holds the subject/judge
-    identities a dispatch may name — a body whose `model` names anything
-    else is refused before external dispatch. Aliases are never rewritten.
-    """
+    """Bind the configured API base path and named subject and judge identities. Refuse undeclared
+    models before dispatch and preserve aliases."""
 
     upstream: str
     models: frozenset[str]
@@ -78,13 +64,8 @@ class ResolvedGateway:
     addresses: frozenset[tuple[str, int]]
 
     def refusal(self, client: Any, request: Any, raw: bytes | None) -> str | None:
-        """A refusal cause for this dispatch, or None when it may proceed.
-
-        `raw` is the request's already-serialized body; `client` is the
-        httpx-level client, whose transport selected for this URL must be
-        the installed budget's `_BoundedTransport` — the construction that
-        counts this dispatch exactly once through `RunBudget`.
-        """
+        """Return None only for admitted serialized requests. Check the transport selected for this
+        URL so the installed budget counts the dispatch exactly once."""
         url = urlsplit(str(request.url))
         port = url.port or _PORTS.get(url.scheme, 0)
         if (url.scheme, (url.hostname or "").lower(), port) != (

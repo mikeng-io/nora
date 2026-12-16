@@ -62,14 +62,6 @@ base_url = "http://instagram-bridge:18082"  # bridge holds the cookie session; n
 # token_env = "NORA_BRIDGE_TOKEN"
 # lease_seconds = 300
 
-[honcho]
-base_url = "http://127.0.0.1:8000"
-workspace_id = "nora"
-tagger_card_conclusions = 8
-people_in_window_conclusions = 3
-people_in_window_speakers = 4
-read_timeout_seconds = 5.0
-
 [llm]
 base_url = "http://localhost:20128/v1"
 api_key_env = "OMNIROUTE_API_KEY"     # env var NAME, never the value
@@ -104,31 +96,9 @@ enabled = true
 text = "nora"
 min_interval_seconds = 5
 
-[participation]
-enabled = false
-settle_seconds = 10
-max_window_messages = 10
-reasoning_effort = "none"
-cooldown_minutes = 10
-shadow = false
-# shadow_channel = "1234567890123456789/9876543210987654321"  # required when shadow = true
-# shadow_platform = "discord"              # the mirror's platform
-
 [proactive]
 reasoning_effort = "low"
 max_tokens = 20000
-
-[relevance_gate]
-enabled = false
-model = "nora-gate"
-reasoning_effort = "none"
-max_tokens = 512
-temperature = 0.0
-timeout_seconds = 20.0
-transcript_rows = 40
-shadow = true
-# shadow_channel = "1234567890123456789/9876543210987654321"  # required when enabled AND shadow
-# shadow_platform = "discord"
 
 [reaction]
 enabled = false
@@ -141,64 +111,36 @@ max_tokens = 200
 database_url_env = "DATABASE_URL"
 data_dir = "~/workspace/nora/data"
 max_per_conversation = 500   # rows kept per conversation by the retention sweep
-context_window = 40          # rows read per conversation; `who_said` searches this depth
+context_window = 40          # rows read per conversation; `transcript_search` searches this depth
 prompt_window = 20
 quote_margin = 10
 quote_window_multiplier = 3
 # prune_enabled = false
 
-[memory.graph]
-enabled = false
+[memory.retention]
+# Set horizon_days.<source> to a positive number of days to expire that source.
+# horizon_days.messages = 365
+# Presence fixes use presence.retention_days.
 
 [memory.index]
 refresh_seconds = 60.0
-read = false
 embed = false
 embedder_url = "http://embedder:8080"
 embedder_model = "Qwen3-VL-Embedding-2B.Q4_K_M.gguf@7812c91cd1e0"
 embed_batch = 64
-embed_images_per_hour = 120
-
-[memory.profile]
-write = false
-read = false
-update_every_seconds = 604800
-
-[memory.profile.person]
-update_every_messages = 100
-
-[memory.profile.unit]
-update_every_room_profile_changes = 5
-
-[memory.profile.nora]
-update_every_replies = 100
-
-[memory.graph.comprehend]
-enabled = false
-turns = 8
-total_tokens = 120000
-output_tokens = 12000
-timeout_seconds = 240
-live_concurrency = 1
-historical_concurrency = 1
-preview_tokens = 1500
-web_searches = 3
-page_fetches = 3
 
 [lineage]
 mode = "off"
 
-[record_query]
-enabled = false
-
 [cognition]
-enabled = false
 tick_seconds = 30                     # how often the evaluator checks every unit; one read per unit, no model call
 quiet_seconds = 1800
 cue_quiet_seconds = 120               # strong cue (date/time, place link, keep instruction, pending RSVP), then this much quiet
 batch_max = 80                        # wake when this many stimuli are pending
+batch_min = 10                        # fewer pending than this wait for more, a strong cue or the sweep
 max_age_seconds = 3600                # wake when the oldest pending stimulus is this old
-cooldown_seconds = 300                # pause after each session; one strong cue may cut it once
+sweep_seconds = 86400                 # a batch under batch_min wakes once its oldest stimulus is this old
+cooldown_seconds = 300                # pause after each session, including for strong cues
 max_concurrent_sessions = 2           # sessions running at once across all units
 reply_quiet_seconds = 600             # a reply to Nora's message inside this window is recorded but never wakes a session alone
 time_floors = ["07:00", "00:00"]
@@ -224,27 +166,12 @@ own_sends_max = 6
 dir = "nora/dreamer"
 reload = "mtime"
 strict = true
-enabled = false
-tick_seconds = 300
-safety_lag = 300
-quiet_seconds = 1800
-max_age_seconds = 86400
-batch_limit = 400
 store_timeout_seconds = 15.0
 # max_unit_hold_seconds = 1200.0
 reasoning_effort = "none"
 
 model = "ollamacloud/deepseek-v4-flash:0731"
 max_tokens = 6000
-
-[dreamer.budgets.culture]
-turns = 10
-total_tokens = 120000
-output_tokens = 6000
-max_memory_calls = 12
-
-[dreamer.budgets.culture.tool_calls]
-lookup_person = 12
 
 [dreamer.budgets.cognition]
 turns = 200
@@ -260,42 +187,23 @@ timeout_seconds = 3600.0
 
 [heartbeat]
 enabled = false
-tick_seconds = 60          # how often it wakes. Reminders fire at or after due_at,
+tick_seconds = 60          # proactive intention poll interval
 timeout_seconds = 120
-
-[reminders]
-max_pending_per_requester = 20
-min_lead_seconds = 120     # must exceed heartbeat.tick_seconds or Nora refuses to start
-max_horizon_days = 365     # furthest-out due date. Recurring series are bounded by
-max_occurrences_per_series = 60   # total firings in one recurring series (one pending row at a time)
-min_interval_seconds = 300 # fastest a series may repeat; 300 = at most 12 firings/hour.
-timezone = "Asia/Hong_Kong"   # IANA zone name (not an offset) a recurrence keeps its wall clock in
-
-[notes]
-enabled = false
-
-[culture]
-enabled = false
-wake_batch = 200
-stale_seconds = 604800
-batch_limit = 300
 
 [lessons]
 enabled = false
 stale_seconds = 604800
 horizon_seconds = 5184000
 batch_limit = 100
-render = false
 correction_quiet_seconds = 600
-check_model = ""
 check_reasoning_effort = ""            # "" = low
 check_timeout_seconds = 60
 check_max_tokens = 2048
 
+[judge]
+model = "nora-judge"
+
 [standing]
-enabled = false
-max_chars = 1200
-fold_batch = 40
 timeout_seconds = 20.0
 store_timeout_seconds = 5.0
 max_slot_hold_seconds = 150.0
@@ -686,35 +594,43 @@ enabled = false
 # tick_seconds = 120
 # safety_lag = 600            # unprocessed fixes (not messages) held back
 # settled_seconds = 900       # no new fix for this long closes a stay
+
 # max_age_seconds = 86400     # force-process after this age even at lag 0
 # batch_limit = 400           # steady-state batch size
 # backfill_batch_limit = 20000
+
 # backfill_threshold = 4000
 # grace_seconds = 60
 # stay_radius_m = 120
+
 # stay_min_dwell_seconds = 600
 # cluster_eps_m = 100
 # cluster_min_samples = 3
+
 # min_nights = 3
 # min_weekdays = 3
 # label_freshness_days = 45
-# place_match_radius_m = 150  # a Life360 saved place claims stays/clusters this close (100-500; DEC-190)
+
+# place_match_radius_m = 150  # a Life360 saved place claims stays/clusters this close (100-500)
 # stay_wander_radius_m = 400  # a non-driving fix this far from a stay's centre extends it
 # anomaly_min_samples = 5     # fewer prior stays than this and no anomaly is claimed
+
 # anomaly_z_threshold = 3.0   # |z| above this counts as an anomaly
 # corridor_max_edit_distance = 2   # route-identity tolerance for corridors
 # corridor_min_samples = 3         # similar trips needed before a corridor is named; counted across cycles
+
 # corridor_cluster_batch_limit = 500 # unclustered trips re-clustered per pass; must be >= corridor_min_samples or startup refuses; cost grows quadratically
 # min_trip_fixes = 3               # shorter runs between stays are noise, not trips
 # max_trip_duration_seconds = 10800 # force-settle a trip past this span, even mid-drive
+
 # colocation_radius_m = 150.0          # two members' stays within this are together
 # colocation_min_overlap_seconds = 600 # ...for at least this long
 # response_window_seconds = 3600       # how long after her send an answer still counts
+
 # follow_window_seconds = 120          # an unquoted member message this soon after her send, naming no one else, answers it; later it must name her
 # follow_names = ["nora"]              # whole-word names that address her in a message body
-# stimulus_horizon_seconds = 3600      # a rollup stimulus only for a row this recent
 # deviation_silence_days = 2           # silent in every room and never home for N days
-# deviation_stimuli_per_person_per_day = 1  # daily cap per person
+
 # health_max_poll_gap_seconds = 900    # longest poll gap a healthy collector leaves
 # tz_name = "Asia/Hong_Kong"
 # metrics_port = 9103

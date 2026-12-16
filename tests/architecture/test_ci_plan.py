@@ -39,13 +39,9 @@ def _explicit_event_environment(monkeypatch):
             {"python", "portal", "codeql-javascript"},
             {"go"},
         ),
-        ([".github/codeql/config.yml"], set(ci_plan.JOBS), set()),
-        ([".github/workflows/ci.yml"], set(ci_plan.JOBS), set()),
-        pytest.param(
-            [".github/actions/setup-python-env/install.md"], set(ci_plan.JOBS), set(),
-            id="local-action-support-file",
-        ),
-        (["unknown.xyz"], set(ci_plan.JOBS), set()),
+        *(([path], set(ci_plan.JOBS) - {"graph-reader-pins"}, {"graph-reader-pins"})
+          for path in (".github/codeql/config.yml", ".github/workflows/ci.yml",
+                       ".github/actions/setup-python-env/install.md", "unknown.xyz")),
     ],
 )
 def test_components(paths, selected, absent):
@@ -57,6 +53,7 @@ def test_components(paths, selected, absent):
 @pytest.mark.parametrize(("path", "job"), [
     ("app/src/page.tsx", "portal"),
     ("deploy/whatsapp-bridge/bridge.test.mjs", "whatsapp-bridge"),
+    ("docs/operations/runbook.md", "graph-reader-pins"),
 ])
 @pytest.mark.parametrize(
     "damage", ["failure", "cancelled", "skipped", "missing", "selection-error"]
@@ -198,11 +195,11 @@ def test_document_readers_come_from_the_existing_selector(tmp_path, monkeypatch,
         assert json.loads(values["readers"]) == ["tests/test_docs.py"]
         assert not json.loads(values["plan"])["python"]
     else:
-        # Baseline classification stays broad except the manual-only Python scan.
+        # Pushes do not compare against a PR base or run the manual-only scan.
         assert calls == []
         assert json.loads(values["readers"]) == "ALL"
         assert {job for job, enabled in json.loads(values["plan"]).items() if enabled} == (
-            set(ci_plan.JOBS) - {"codeql-python"}
+            set(ci_plan.JOBS) - {"codeql-python", "graph-reader-pins"}
         )
     assert values["docs_only"] == "true"
     assert values["testmon"] == "false"
@@ -234,7 +231,7 @@ def test_agent_skill_link_ci_uses_the_same_document_classification(
     assert values["docs_only"] == str(canonical).lower()
     selected = {job for job, chosen in json.loads(values["plan"]).items() if chosen}
     assert selected == (
-        {"contracts", "ory", "ory-journey", "portal-browser"}
+        {"contracts", "graph-reader-pins", "ory", "ory-journey", "portal-browser"}
         if canonical else set(ci_plan.JOBS) - {"codeql-python"})
     if canonical:
         assert "tests/architecture/test_agent_skills.py" in json.loads(values["readers"])
@@ -356,7 +353,6 @@ def test_hosted_go_jobs_cover_each_deployed_module():
 @pytest.mark.parametrize(("paths", "readers", "testmon"), [
     (["nora/app.py"], "DEFERRED", True),
     (["nora/doctrine/core.md"], "ALL", False),
-    (["evals/rebuilt/entry.py"], "NARROWED", True),  # a mutation table names it
     (["tests/conftest.py"], "ALL", False),
     (["uv.lock"], "ALL", False),
     (["unknown.xyz"], "NARROWED", False),
@@ -420,8 +416,9 @@ def test_automatic_join_uses_the_classifier_for_each_automatic_event(
     assert ci_plan.main() == 0
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
     plan = json.loads(values["plan"])
-    expected = ({"contracts", "ory", "ory-journey", "portal-browser", "python"}
-                if kind == "pull_request" else set(ci_plan.JOBS) - {"codeql-python"})
+    expected = ({"contracts", "graph-reader-pins", "ory", "ory-journey", "portal-browser", "python"}
+                if kind == "pull_request"
+                else set(ci_plan.JOBS) - {"codeql-python", "graph-reader-pins"})
     assert {job for job, enabled in plan.items() if enabled} == expected
     needs = {job: {"result": "success" if job in expected else "skipped"} for job in ci_plan.JOBS}
     needs["classify"] = {"result": "success"}
@@ -697,10 +694,11 @@ def test_affected_shard_count_follows_the_recorded_share(files, selected, suite,
     assert ci_affected.shard_count(files, selected, suite) == count
 
 
-def test_a_later_attempt_reuses_the_first_attempts_plan(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("selection", "full"), [(SUITE[:3], "false"), ("ALL", "true")])
+def test_a_later_attempt_reuses_the_first_attempts_plan(tmp_path, monkeypatch, selection, full):
     from scripts import ci_affected
 
-    first, event = _affected_plan(tmp_path, SUITE[:3])
+    first, event = _affected_plan(tmp_path, selection)
     written = json.loads(json.dumps(first))
     later, reused = ci_affected.plan_once(
         tmp_path, event, 2, earlier=lambda repo: written,
@@ -712,6 +710,7 @@ def test_a_later_attempt_reuses_the_first_attempts_plan(tmp_path, monkeypatch):
     ci_affected.publish(tmp_path, later, reused)
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
     assert values["reused"] == "true" and json.loads(values["shards"]) == first["shards"]
+    assert values["full"] == full
     assert json.loads((tmp_path / "affected-selection/plan.json").read_text()) == first
     replanned, reused = ci_affected.plan_once(
         tmp_path, event, 1, earlier=_unreachable,

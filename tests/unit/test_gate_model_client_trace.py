@@ -1,25 +1,9 @@
 """What the model call puts on the span it runs under.
 
-The gate is a GENERATION in Langfuse, and a generation with no token counts
-reports as costing nothing, which is the number the cost of running this path
-would be judged against.
-
-The debrief/standing-fold path runs through a real Strands `Agent`
-(`nora.agent.structured.ask_text`), which annotates its own usage
-automatically; the gate's raw call annotates through
-`nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span`, thin
-wrappers around Strands' own `Tracer`. This file tests the GATE's wiring into
-that pair (`tests/unit/test_debrief.py`'s trace-attribute tests cover the
-debrief side of the delegation).
-
-**One disclosed behaviour**, not fixed here: `Tracer.end_model_invoke_span`
-writes `gen_ai.usage.*` unconditionally from the `Usage` dict it is given —
-there is no "provider reported nothing, so record nothing" branch.
-`nora.agent.telemetry.end_raw_model_span` writes zero in that case, which
-asserts something weaker than "the provider said nothing" — see
-`test_a_provider_that_reports_no_usage_now_records_zero` below, which asserts
-that weaker guarantee.
-"""
+A structured completion is a generation, and one with no token counts reports as costing nothing.
+This tests the raw client's wiring into `start_raw_model_span`/`end_raw_model_span`; the Strands
+`Agent` path annotates its own usage. Disclosed, not fixed: `Tracer.end_model_invoke_span` writes
+`gen_ai.usage.*` unconditionally, so a provider that reported nothing records zero."""
 
 from __future__ import annotations
 
@@ -29,7 +13,7 @@ import pytest
 from opentelemetry import trace
 
 from nora.app import raw_clients
-from nora.app.raw_clients import _RelevanceGateModelClient
+from nora.app.raw_clients import _StructuredCompletionClient
 
 pytestmark = pytest.mark.anyio
 
@@ -68,7 +52,7 @@ class _FakeCompletions:
             # already-clean would let the strip be deleted silently.
             choices=[SimpleNamespace(
                 message=SimpleNamespace(
-                    content='  {"verdict": "no_go", "relevance_score": 0.0}  ',
+                    content='  {"verdict": "consistent"}  ',
                 ),
                 finish_reason=self.finish_reason,
             )],
@@ -86,8 +70,8 @@ class _FakeClient:
 
 
 def _gate_client(client):
-    return _RelevanceGateModelClient(
-        client=client, model="nora-gate", max_tokens=512,
+    return _StructuredCompletionClient(
+        client=client, model="generated-lesson-model", max_tokens=512,
         temperature=0.0, timeout_seconds=20.0, reasoning_effort="none",
     )
 
@@ -124,13 +108,13 @@ async def test_the_gate_client_annotates_what_the_provider_returned(monkeypatch)
     gate_client = _gate_client(client)
     got = await gate_client.complete(system="rules", prompt="room")
 
-    assert got.content == '{"verdict": "no_go", "relevance_score": 0.0}'
+    assert got.content == '{"verdict": "consistent"}'
     assert got.finish_reason == "stop"
     assert captured["input_tokens"] == 999
     assert captured["output_tokens"] == 7
     assert captured["total_tokens"] == 1006
     assert captured["finish_reason"] == "stop"
-    assert captured["content"] == '{"verdict": "no_go", "relevance_score": 0.0}'
+    assert captured["content"] == '{"verdict": "consistent"}'
 
 
 async def test_a_provider_that_reports_no_usage_now_records_zero(monkeypatch):
@@ -178,25 +162,9 @@ async def test_start_raw_model_span_swallows_its_own_failure():
 
 
 async def test_a_broken_tracer_never_costs_a_verdict_already_obtained():
-    """Tracing is never load-bearing (`nora.obs.tracing.span`'s own rule,
-    restated for the raw-span pair in `nora.agent.telemetry`'s module
-    docstring) — a positive control PROVING it through the gate's REAL,
-    unpatched wiring, not by patching the wrapper functions to bypass their
-    own guard (which would prove nothing about whether that guard works).
-
-    Breaks the underlying `strands.telemetry.tracer` singleton instead —
-    `nora.app._RelevanceGateModelClient.complete` calls the real
-    `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span`, which
-    call the real (now broken) `get_tracer()` internally, and must swallow
-    the failure THEMSELVES.
-
-    PROBE: remove either `try/except` inside `nora.agent.telemetry.
-    start_raw_model_span`/`end_raw_model_span` and this test raises instead
-    of asserting — a broken tracer would then discard an already-obtained
-    verdict, exactly the failure mode `_ask`'s `except Exception:
-    _fail_closed("call_failed")` cannot distinguish from a real provider
-    outage.
-    """
+    """Tracing is never load-bearing: a tracer failure must preserve the verdict, or the caller
+    reports a provider failure. Breaks `strands.telemetry.tracer`; remove either `try/except` in
+    `nora.agent.telemetry` and this reds."""
     import strands.telemetry.tracer as tracer_module
 
     class _BrokenTracer:
@@ -215,7 +183,7 @@ async def test_a_broken_tracer_never_costs_a_verdict_already_obtained():
     finally:
         tracer_module._tracer_instance = saved
 
-    assert got.content == '{"verdict": "no_go", "relevance_score": 0.0}'
+    assert got.content == '{"verdict": "consistent"}'
     assert got.finish_reason == "stop"
 
 
@@ -250,22 +218,16 @@ async def test_the_gate_asks_for_json_with_the_instruction_in_the_system_role():
     ]
     assert sent["response_format"] == {"type": "json_object"}
     assert sent["reasoning_effort"] == "none"
-    assert sent["model"] == "nora-gate"
+    assert sent["model"] == "generated-lesson-model"
     assert sent["max_tokens"] == 512
     assert sent["temperature"] == 0.0
     assert "tool_choice" not in sent and "tools" not in sent
 
 
 async def test_the_gate_reports_the_providers_own_finish_reason():
-    """The VALUE, not the field's presence.
-
-    `finish_reason` is the only thing standing between a truncated verdict and
-    a parsed one — `RelevanceGate.decide` refuses to parse on `"length"` and
-    fails closed as `truncated`. A client that hardcoded `"stop"` would satisfy
-    the architecture test that requires the token to appear on the call path
-    (it matches the identifier, not what flows into it) and would report every
-    cut-off body as complete.
-    """
+    """The VALUE, not the field's presence: `finish_reason` alone separates a truncated verdict
+    from a parsed one (the parser rejects `"length"`, failing closed). A client hardcoding
+    `"stop"` satisfies the architecture test, which matches the identifier, not the flow."""
     client = _FakeClient()
     client.completions.finish_reason = "length"
     gate_client = _gate_client(client)

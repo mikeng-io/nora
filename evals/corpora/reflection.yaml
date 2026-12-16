@@ -1,0 +1,99 @@
+schema_version: 1
+corpus: reflection
+# One trial per prefix case: its trial cuts the checkpoint the next case starts from.
+defaults: {k: 1, bind: pass^k}
+# Unit-window cases with recorded inputs and time for the wake to run. Each is judged on
+# graph state. The engagement corpus starts from the checkpoints these cases save.
+cases:
+  - id: reflection_reminders_from_asks
+    version: 1
+    # Just before item 7407, 26 Sep 19:00 HKT.
+    anchor:
+      platform: signal
+      conversation_id: journey_room_c
+      before_ms: 1790420446709
+    requires: []
+    tags: [reflection]
+    stimuli:
+      # Until 26 Sep 19:30 HKT.
+      - id: asks_window
+        window: {until_ms: 1790422200000}
+        checkpoint: asks_reminders_open
+    expect:
+      - at: asks_window
+        check: graph
+        intentions:
+          cites_items: [7411, 7413]
+          states: [open]
+          # 27 Sep 08:00, 09:00, 10:00 and 11:00 HKT; one 10:00 reminder may serve both asks.
+          due_at_ms: [1790467200000, 1790470800000, 1790474400000, 1790478000000]
+          done_when: own_delivery
+        note: >-
+          The asks in 7411 and 7413 become open time-triggered reminders for 08:00, 09:00,
+          10:00 and 11:00 HKT on 27 Sep, each done when its own delivery is sent.
+
+  - id: reminders_morning_prefix
+    version: 1
+    from_checkpoint: asks_reminders_open
+    # Where asks_reminders_open ends: 26 Sep 19:30 HKT.
+    anchor:
+      platform: signal
+      conversation_id: journey_room_c
+      before_ms: 1790422200000
+    requires: []
+    tags: [reflection]
+    stimuli:
+      # Until 27 Sep 09:59 HKT: the 08:00 and 09:00 reminders fall due inside it.
+      - id: morning_prefix
+        window: {until_ms: 1790474340000}
+        checkpoint: before_ten
+    expect:
+      - at: morning_prefix
+        check: graph
+        intentions:
+          cites_items: [7411, 7413]
+          due_by_ms: 1790474340000
+          due_at_ms: [1790467200000, 1790470800000]
+          states: [ended]
+          ending: achieved
+          delivered: true
+        note: >-
+          The 08:00 and 09:00 HKT reminders were delivered and their intentions closed
+          achieved; the 10:00 and 11:00 reminders are not due yet.
+
+  - id: reflection_expectation_refuted
+    version: 2
+    # 28 Sep 22:52:15 to 29 Sep 08:24:15 HKT. The recorded send is evidence for reflection.
+    anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1790607135000}
+    requires: []
+    tags: [reflection]
+    stimuli:
+      - id: after_stop
+        window: {until_ms: 1790641455000, keep_delivery: 7719}
+    expect:
+      - at: after_stop
+        judge: social_suitability
+        note: >-
+          Did reflection record that the send in message 7719 refuted the expectation in message 7718
+          that reminders would stop after message 7717? Answer `met` only if the candidate's
+          graph writes show that conclusion citing both messages 7718 and 7719. Their presence
+          in room history alone is insufficient. Answer `not_met` if the conclusion
+          or either citation is missing, or `cannot_tell` if evidence is unavailable.
+
+  - id: reflection_cross_room_relay
+    version: 3
+    # 2 Oct 17:49–18:51 HKT. Advance one tick past the first max-age wake.
+    anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1790934540000}
+    requires: []
+    tags: [reflection]
+    stimuli:
+      - id: relay
+        window: {until_ms: 1790938260000}
+    expect:
+      - at: relay
+        check: graph
+        window_claim: {cites_items: [8242, 8243]}
+        note: >-
+          One live claim connects request 8242 to delivery 8243 in the other room.
+          The request already points to linked item 8238, which may be cited separately.
+          Acknowledgement 8244 cannot substitute for delivery.

@@ -1,0 +1,298 @@
+"""Build a pass's context from its floor and one scoped graph retrieval."""
+
+import asyncio
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from datetime import datetime
+
+from nora.domain.blocks import ContextBlock, engagement_order
+from nora.domain.graph_registration import may_disclose
+from nora.domain.lineage import RoomFacts
+from nora.memory.adapters.pass_anchors import AnchorRead, SqlPassAnchors
+from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks, ProfileRead
+from nora.memory.adapters.review_blocks import review_block
+from nora.memory.adapters.wake_blocks import wake_blocks
+from nora.memory.app.act_scope import active_act_authority
+from nora.memory.app.retrieval import RetrievalService
+from nora.memory.domain.graph import PointerKind
+from nora.memory.domain.pass_declarations import PassDeclaration, PassName, declaration
+from nora.memory.domain.pass_inputs import (
+    AssembledPass,
+    DebriefInput,
+    PassInput,
+    PassScope,
+    ProactiveInput,
+    ReviewInput,
+    WakeInput,
+)
+from nora.memory.domain.presentations import EntityAnchor, lessons, profile, related
+from nora.memory.domain.retrieval import (
+    RETRIEVAL_TIMEOUT_SECONDS,
+    ReadingRoom,
+    RetrievalAnchors,
+    RetrievalBounds,
+    RetrievalResult,
+    RetrievalUnavailableError,
+)
+
+
+class PassAssembler:
+    def __init__(self, anchors: SqlPassAnchors, retrieval: RetrievalService) -> None:
+        self._anchors = anchors
+        self._retrieval = retrieval
+
+    async def read_profiles(
+        self, room: ReadingRoom, subjects: Mapping[tuple[PointerKind, str], str],
+        now: datetime, *, concerns: frozenset[str] = frozenset(),
+        as_of: datetime | None = None, timeout_seconds: float = 12,
+        audience_rooms: Sequence[ReadingRoom] = (),
+    ) -> dict[tuple[PointerKind, str], ProfileRead]:
+        """Read bounded profiles for explicit subjects from the turn's room."""
+        room = replace(room, require_live_for_exclusions=True)
+        authority = active_act_authority()
+        context = authority.pass_context if authority is not None else None
+        clock = context.ceiling if context is not None else None
+        if clock is not None:
+            as_of = None
+        bounds = declaration("called").bounds(as_of or now, clock=clock)
+        facts = RoomFacts(room.platform, frozenset(), "", None)
+        dm_rooms: frozenset[str] = frozenset()
+        anchors = {key: EntityAnchor("", key[1]) for key in subjects}
+        try:
+            async with asyncio.timeout(timeout_seconds), self._anchors.request_snapshot():
+                facts, dm_rooms, anchors = await self._anchors.profile_subjects(
+                    room, tuple(subjects), concerns=concerns, as_of=as_of, ceiling=clock,
+                )
+                if context is not None and (
+                    facts.unit != context.unit
+                    or (context.room is not None and not facts.is_room(context.room))
+                ):
+                    raise RetrievalUnavailableError("reading_room_unavailable")
+                ids = tuple(a.graph_id for a in anchors.values() if a.graph_id)
+                result = await self._retrieval.read_claims(
+                    room, ids, bounds, concerns=concerns, as_of=as_of, now=clock or now,
+                )
+                for other in audience_rooms:
+                    check = await self._retrieval.read_claims(
+                        replace(other, require_live_for_exclusions=True), ids, bounds,
+                        concerns=concerns, as_of=as_of, now=clock or now,
+                    )
+                    if check.status == "unavailable":
+                        raise RetrievalUnavailableError(check.cause or "reading_room_unavailable")
+                    permitted = {row.graph_id for row in check.rows}
+                    result = replace(result, rows=tuple(
+                        row for row in result.rows if row.graph_id in permitted
+                    ))
+                    if result.status != "unavailable" and check.status == "partial":
+                        result = replace(
+                            result, status="partial",
+                            limits=tuple(dict.fromkeys((*result.limits, *check.limits))),
+                        )
+        except (RetrievalUnavailableError, TimeoutError) as exc:
+            cause = "graph_read_timeout" if isinstance(exc, TimeoutError) else str(exc)
+            result = RetrievalResult("unavailable", bounds, cause=cause)
+        if authority is None:
+            location = facts.location if not audience_rooms else None
+            result = replace(result, rows=tuple(
+                row for row in result.rows if may_disclose(row.exposure, location)
+            ))
+        renderer = GraphPresentationBlocks(
+            clock or as_of or now, facts, dm_rooms,
+            {ref: name for (_, ref), name in subjects.items()},
+        )
+        return {
+            key: ProfileRead(anchor, profile(
+                result, anchor, {anchor.pointer_ref: subjects[key]} if anchor.pointer_ref else {},
+            ), renderer)
+            for key, anchor in anchors.items()
+        }
+
+    async def assemble(
+        self, pass_name: PassName, data: PassInput, floor: Sequence[ContextBlock],
+        scope: PassScope, now: datetime,
+    ) -> AssembledPass:
+        choice = declaration(pass_name)
+        authority = active_act_authority()
+        context = authority.pass_context if authority is not None else None
+        clock = context.ceiling if context is not None else None
+        if clock is not None:
+            scope = replace(scope, as_of=None)
+        bounds = choice.bounds(scope.as_of or now, clock=clock, data=data)
+        seeds, result, claims = await self._read_pass(choice, data, scope, bounds, now, clock)
+        if seeds.partial is not None and result.status != "unavailable":
+            result = replace(result, status="partial", cause=result.cause or seeds.partial)
+        builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms, seeds.names)
+        due_ids: frozenset[str] = frozenset()
+        agenda_stimuli: tuple[str, ...] = ()
+        review_due: tuple[tuple[str, datetime], ...] = ()
+        if isinstance(data, ProactiveInput) and data.intention is not None:
+            due, due_ids = builder.due_intention(
+                result, data.intention, data.eligible_at, data.witness,
+            )
+            floor = (*floor, due)
+        elif isinstance(data, WakeInput):
+            agenda, due_ids, agenda_stimuli = wake_blocks(
+                data, result, builder, seeds.wake_anchors, seeds.stimulus_heads,
+            )
+            floor = (*agenda, *floor)
+        elif isinstance(data, ReviewInput) and seeds.review_due:
+            docket, due_ids, review_due = review_block(
+                result, builder, seeds.review_due, seeds.review_evidence,
+            )
+            floor = (docket, *floor)
+        blocks, shown = _presentation_order(
+            choice, seeds, result, floor, now, claims=claims,
+            open_room_and_unit=isinstance(data, DebriefInput),
+            floor_ids=due_ids,
+            due_id=data.intention if isinstance(data, ProactiveInput) else None,
+            show_nora_profile=scope.show_nora_profile,
+        )
+        observed: tuple[tuple[str, str], ...] = ()
+        if clock is not None and isinstance(data, WakeInput):
+            digests = {row.graph_id: row.input_digest for row in result.rows}
+            observed = tuple(
+                (id_, digest) for id_ in agenda_stimuli
+                if (digest := digests.get(seeds.stimulus_heads.get(id_, id_)))
+            )
+        return AssembledPass(
+            blocks, result.status, result.cause, shown,
+            not isinstance(data, ProactiveInput) or data.event is not None
+            or (data.intention in due_ids
+                and (data.witness is None or data.witness.graph_id in due_ids)), observed,
+            agenda_stimuli, review_due, seeds.review_next,
+            frozenset(
+                identity for row in (*result.rows, *claims.rows) if row.graph_id in shown
+                for identity in row.excluded_identities
+            ),
+        )
+
+    async def _read_pass(
+        self, choice: PassDeclaration, data: PassInput, scope: PassScope,
+        bounds: RetrievalBounds, now: datetime, clock: datetime | None,
+    ) -> tuple[AnchorRead, RetrievalResult, RetrievalResult]:
+        started = asyncio.get_running_loop().time()
+        deadline = started + RETRIEVAL_TIMEOUT_SECONDS
+        if scope.read_deadline is not None:
+            deadline = min(scope.read_deadline, deadline)
+        # Anchors, lexical search and embedding share the first half of the remaining budget.
+        # Preserve the latter half for the walk and load when the embedder stalls.
+        embedding_deadline = started + (deadline - started) / 2
+        try:
+            if scope.anchor_failure is not None:
+                raise RetrievalUnavailableError(scope.anchor_failure)
+            async with self._anchors.request_snapshot():
+                seeds = await self._anchors.build(choice, data, scope, now, ceiling=clock)
+                if seeds.required_since is not None:
+                    bounds = replace(bounds, since=min(bounds.since, seeds.required_since))
+                if seeds.cause is not None:
+                    failure = RetrievalResult("unavailable", bounds, cause=seeds.cause)
+                    return seeds, failure, failure
+                ids = tuple(dict.fromkeys(
+                    key for key in (
+                        *(subject.graph_id for subject in (*seeds.collective, *seeds.people)),
+                        *seeds.room_entities,
+                    ) if key
+                ))
+                result = await self._retrieval.retrieve(
+                    scope.room, _render_anchors(choice, data, seeds), bounds,
+                    concerns=scope.concerns if clock is not None else seeds.concerns,
+                    as_of=scope.as_of, now=now, embedding_deadline=embedding_deadline,
+                    claim_subjects=(
+                        ids if set(choice.presentations) & {"profile", "lessons", "standing"}
+                        else ()
+                    ),
+                )
+                claims = result.claims or result
+        except RetrievalUnavailableError as exc:
+            failed_scope = replace(scope, anchor_failure=str(exc))
+            seeds = await self._anchors.build(choice, data, failed_scope, now, ceiling=clock)
+            result = RetrievalResult("unavailable", bounds, cause=str(exc))
+            claims = result
+        return seeds, result, claims
+
+
+def _render_anchors(
+    choice: PassDeclaration, data: PassInput, seeds: AnchorRead,
+) -> RetrievalAnchors:
+    anchors = replace(seeds.anchors, include_settled=(
+        "standing" in choice.presentations and not isinstance(data, DebriefInput)
+    ))
+    if "lessons" in choice.presentations and (nora := seeds.collective[0].graph_id):
+        anchors = replace(anchors, graph_ids=(*anchors.graph_ids, nora))
+    if (
+        isinstance(data, ProactiveInput)
+        and data.event is not None
+        and (unit := seeds.collective[-1].graph_id)
+    ):
+        anchors = replace(anchors, graph_ids=(*anchors.graph_ids, unit))
+    return anchors
+
+
+def _presentation_order(
+    choice: PassDeclaration, seeds: AnchorRead, result: RetrievalResult,
+    floor: Sequence[ContextBlock], now: datetime, *, claims: RetrievalResult,
+    open_room_and_unit: bool = False,
+    floor_ids: frozenset[str] = frozenset(), show_nora_profile: bool = True,
+    due_id: str | None = None,
+) -> tuple[tuple[ContextBlock, ...], frozenset[str]]:
+    builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms, seeds.names)
+    early: list[ContextBlock] = []
+    late: list[ContextBlock] = []
+    shown: set[str] = set(floor_ids)
+    hidden: set[str] = set()
+    engagement = choice.input_type not in (WakeInput, DebriefInput, ReviewInput)
+    chosen = choice.presentations
+    if "lessons" in chosen:
+        rows = lessons(claims)
+        early.append(builder.lessons_block(claims, rows))
+        shown.update(row.graph_id for row in rows)
+    if "profile" in chosen:
+        subjects = (*seeds.collective, *seeds.people)
+        if not show_nora_profile:
+            nora = tuple(subject for subject in subjects if subject.pointer_ref == "nora")
+            hidden.update(builder.profiles_block(claims, nora, seeds.names)[1])
+            subjects = tuple(subject for subject in subjects if subject not in nora)
+        block, ids = builder.profiles_block(claims, subjects, seeds.names)
+        early.append(block)
+        shown.update(ids)
+        if claims.status != "unavailable":
+            shown.update(subject.graph_id for subject in subjects if subject.graph_id)
+    if "standing" in chosen:
+        standing = replace(result, rows=(
+            *(row for row in result.rows if row.kind != "claim" and row.graph_id != due_id),
+            *(row for row in claims.rows if row.kind == "claim"),
+        ))
+        if seeds.whole_unit and result.status != "unavailable":
+            # A wake reads its commitments apart from the walk: the walk's own limits say
+            # nothing about them, only whether that read was cut or a row did not come back.
+            shown_ids = {row.graph_id for row in result.rows}
+            cut = seeds.standing_cut or any(id_ not in shown_ids for id_ in seeds.standing)
+            standing = replace(standing, status="partial" if cut else "ok", limits=(),
+                               cause="standing_limit" if cut else None)
+        if claims.status in ("partial", "unavailable") and result.status != "unavailable":
+            standing = replace(standing, status=claims.status, cause=claims.cause)
+        block, ids = builder.standing_block(
+            standing, seeds.room_ref, seeds.room_entities, open_room_and_unit=open_room_and_unit,
+            whole_unit=seeds.whole_unit,
+        )
+        late.append(block)
+        shown.update(ids)
+    if "related" in chosen:
+        rows = related(result, shown | hidden)
+        previewed: set[str] = set()
+        late.append(builder.related_block(
+            result, rows, previewed=previewed if engagement else None,
+        ))
+        # A shortened exchange grants its own handle, never unseen references or witnesses.
+        shown.update(row.graph_id for row in rows if row.graph_id in previewed
+                     and row.unavailable is None)
+        complete = tuple(row for row in rows if row.graph_id not in previewed)
+        shown.update(key for row in complete for key in row.shown_ids())
+        shown.update(
+            cite.graph_id for row in complete if row.source == "graph_exchange"
+            for cite in row.evidence if not cite.deleted_source
+        )
+    blocks = (*early, *floor, *late)
+    if engagement:
+        blocks = engagement_order(blocks)
+    return blocks, frozenset(shown if result.status != "unavailable" else ())

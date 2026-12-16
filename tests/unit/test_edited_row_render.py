@@ -54,7 +54,7 @@ def test_an_edited_message_says_when_and_what_it_first_said():
         "dinner at 8?", ts=NOW_MS - 9 * MINUTE,
         edit=RowEdit(ts=NOW_MS - 2 * MINUTE, was="dinner at 7?"),
     )])
-    assert 'age="9m ago"' in out
+    assert '(9m ago)"' in out
     assert 'edited="2m ago"' in out
     assert 'was="dinner at 7?"' in out
     assert out.endswith(">dinner at 8?</m>")
@@ -89,8 +89,8 @@ async def test_each_text_is_rehydrated_against_the_envelope_it_came_from():
     original envelope would name the wrong person — here, Tyler for Amy."""
     persons = Persons(
         by_person={
-            "tyler": PersonRef(person_id="tyler", name="Tyler", honcho_peer_id="tyler"),
-            "amy": PersonRef(person_id="amy", name="Amy", honcho_peer_id="amy"),
+            "tyler": PersonRef(person_id="tyler", name="Tyler"),
+            "amy": PersonRef(person_id="amy", name="Amy"),
         },
         index={("signal", "uuid-tyler"): "tyler", ("signal", "uuid-amy"): "amy"},
     )
@@ -105,7 +105,7 @@ async def test_each_text_is_rehydrated_against_the_envelope_it_came_from():
             platform="signal", conversation_id="g1", conversation_type="group",
             sender_id="+852111", sender_name="Miles", timestamp=9, body="hi", raw={},
         ),
-        tagger=None, transcript=(row,), peer_card=(), started_at=0.0,
+        tagger=None, transcript=(row,), started_at=0.0,
     )
     out = (await MentionRenderer(
         persons=persons, display_name="Nora", self_ids=frozenset(), metrics=Metrics(),

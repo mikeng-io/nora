@@ -20,6 +20,7 @@ from nora.domain.models import (
 )
 from nora.domain.prompt import stamp
 from nora.domain.quote_window import first_by_ts
+from nora.domain.time_text import fold_time_text
 
 ALONE_MAX_CHARS = 20
 
@@ -35,7 +36,7 @@ def _source_event_item(
     now: datetime,
     on: int | None = None,
 ) -> dict:
-    """One typed source event as a tool result item, interleaved into a"""
+    """Format a source observation for interleaving with transcript messages."""
     item: dict[str, Any] = {
         "source_event": {
             "kind": e.kind,
@@ -75,7 +76,7 @@ def _source_event_item(
 
 
 def _target_item(t: Any, *, now: datetime) -> dict:
-    """One resolved affected message as a `target` dict — the same keys a"""
+    """Represent the affected message as the source event's target."""
     item: dict[str, Any] = {"sender": t.author}
     if t.at_ms > 0:
         item["when"] = stamp(t.at_ms, now)
@@ -98,21 +99,19 @@ def _transcript_messages(
     source_events: Sequence[Any] | None = None,
     on_rows: Callable[[Sequence[TranscriptRow]], None] | None = None,
 ) -> tuple[list[dict], int]:
-    """Stored rows as the model reads them in a tool result, and how many were"""
+    """Render stored rows for the tool and count threaded replies."""
     by_ts = first_by_ts(rows)
     out: list[dict] = []
     threaded = 0
     for r in rows:
         item: dict[str, Any] = {
-            # A shared file link as its handle, never the URL (R-18): this is a
-            # tool result.
+            # Expose handles in tool results to keep shared URLs private.
             "sender": _speaker(r, display_name),
             "body": _file_handles(r.body),
             "when": stamp(r.ts, now),
         }
         if with_ids:
-            # A Dreamer pass's citation handle: the same number its batch lines carry
-            # as `n`. Never on a tag turn (R-18).
+            # Match Dreamer batch numbers for citations and omit those handles from tag turns.
             item = {"n": r.id, **item}
         if r.turn_handle is not None:
             item["turn"] = r.turn_handle
@@ -122,7 +121,7 @@ def _transcript_messages(
         if r.reactions is not None and r.reactions.recorded:
             # Additive provenance (platform-observations, first reactions slice):
             # the same fold the prompt annotates with. `reactions` carries the
-            # standing counts `record_query` defined, each stored emoji projected
+            # standing reaction counts, each stored emoji projected
             pairs = r.reactions.display_counts
             if r.reactions.coverage == "partial":
                 item["reactions_partial"] = True
@@ -159,22 +158,14 @@ def _transcript_messages(
     return out, threaded
 
 
-_BEFORE_FOLDED = re.compile(
-    r"\b(?:HKT|mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?\b",
-    re.IGNORECASE,
-)
-
 _BEFORE_SHAPE = re.compile(r"(\d{4}-\d{2}-\d{2})(?: (\d{1,2}:\d{2})(?::(\d{2})(?:\.(\d{3}))?)?)?")
 
 
 def _before_bound(before: str | None, now: datetime) -> int | None:
-    """`before` as an exclusive epoch-ms bound on `ts`, or `None` to read the"""
+    """Use an exclusive epoch-millisecond bound or None for the latest rows."""
     if before is None:
         return None
-    text = re.sub(r"\((?:just now|\d+[mhd] ago)\)", " ", str(before))
-    text = re.sub(r"(?<=\d)T(?=\d)", " ", text)
-    text = _BEFORE_FOLDED.sub(" ", text)
-    text = " ".join(text.split())
+    text = fold_time_text(re.sub(r"(?<=\d)T(?=\d)", " ", str(before)))
     if not text:
         return None
     shape = _BEFORE_SHAPE.fullmatch(text)
@@ -199,57 +190,13 @@ def _before_bound(before: str | None, now: datetime) -> int | None:
     return int(moment.timestamp() * 1000)
 
 
-_OBSERVATION_KINDS = (
-    "poll",
-    "room",
-    "membership",
-    "pin",
-    "artifact",
-    "reaction",
-    "message_metadata",
-)
-
 _DISCOVERY_LIMIT = 20
 
 _HISTORY_LIMIT = 50
 
-_RECORD_SOURCE_MAX = 24
-
 _TARGET_MAX = 8
 
-_RECORD_QUERY_OFF = "I can't search what was said right now. Say so; do not guess what was said."
-
-_RECORD_QUERY_TIME = (
-    'I could not read that time. Give it as "YYYY-MM-DD HH:MM" Hong Kong time, '
-    'or "YYYY-MM-DD" for a whole day.'
-)
-
-_RECORD_QUERY_NO_AUTHOR = (
-    "Nobody in this conversation goes by that. Check the name with "
-    "lookup_person; do not guess who was meant."
-)
-
-_RECORD_QUERY_NONE = (
-    "No recorded message in that stretch matches. Say you found none there, "
-    "not that it was never said."
-)
-
-_RECORD_QUERY_WITHHELD = " Rooms whose people are not all in this conversation were not searched."
-
-_RECORD_QUERY_MORE = (
-    "More messages matched than are shown. Narrow start and end, or add author or text."
-)
-
-_RECORD_QUERY_DELETED = (
-    "A message marked deleted was taken back by its author: say it was deleted, never what it said."
-)
-
-_RECORD_QUERY_NEAR = (
-    "A message marked near has words close to these but not these words; do "
-    "not quote it as saying them."
-)
-
-_RECORD_QUERY_AS_OF_TARGET = "An as-of read does not attach the affected message's current text."
+_OBSERVATION_AS_OF_TARGET = "An as-of read does not attach the affected message's current text."
 
 _REACTIONS_NOTE = (
     "Reaction counts fold recorded changes, including captured clears and "
@@ -259,31 +206,6 @@ _REACTIONS_NOTE = (
     "`reactions_more` how many standing reactions were left out, and "
     "`reactions_at` the newest recorded reaction event's time."
 )
-
-
-def _start_bound(start: str, now: datetime) -> int:
-    """`start` as an INCLUSIVE epoch-ms bound on `ts`: the beginning of the"""
-    text = re.sub(r"\((?:just now|\d+[mhd] ago)\)", " ", str(start))
-    text = re.sub(r"(?<=\d)T(?=\d)", " ", text)
-    text = " ".join(_BEFORE_FOLDED.sub(" ", text).split())
-    shape = _BEFORE_SHAPE.fullmatch(text)
-    if shape is None:
-        raise ValueError(start)
-    day, minute, second, millis = shape.groups()
-    moment = datetime.strptime(
-        f"{day} {minute or '00:00'}:{second or '00'}",
-        "%Y-%m-%d %H:%M:%S",
-    ).replace(tzinfo=_HKT)
-    if millis is not None:
-        moment += timedelta(milliseconds=int(millis))
-    return int(moment.timestamp() * 1000)
-
-
-def _record_interval(start: str, end: str | None, now: datetime) -> tuple[int, int]:
-    """`record_query`'s `[start, end)` in epoch ms. `end` is `_before_bound`'s"""
-    upper = _before_bound(end, now) if end is not None else None
-    now_ms = int(now.timestamp() * 1000)
-    return _start_bound(start, now), (upper if upper is not None else now_ms + 1)
 
 
 _BEFORE_UNREADABLE = (
@@ -301,7 +223,7 @@ async def _read_window(
     as_of_ms: int | None = None,
     kind: TranscriptKind = "all",
 ) -> tuple[list[TranscriptRow], bool]:
-    """The newest `asked` rows (ending before `before_ts` when given), and"""
+    """Return the newest eligible rows and whether older history remains."""
     fetch = asked + 1
     bound = before_ts
     if as_of_ms is not None:
@@ -338,7 +260,7 @@ def _trim_window(
 
 
 def _older_note(rows: Sequence[TranscriptRow], *, filtered: bool = False) -> str:
-    """The paging hint, paid only when older rows exist (ADR 0015 §3). It"""
+    """Include paging guidance only when older rows exist."""
     oldest = datetime.fromtimestamp(rows[0].ts / 1000, tz=_HKT)
     label = "matching messages" if filtered else "messages"
     same_filter = " with the same filter" if filtered else ""
@@ -368,7 +290,7 @@ _INBOX_SUFFIX = re.compile(r"\.[A-Za-z0-9]{1,8}")
 
 
 def _inbox_path(sha256: str, media_type: str, filename: str) -> str:
-    """Where `computer_import` puts a file: ALWAYS `inbox/<12 hex>[.ext]`, the"""
+    """Use a 12-hex inbox name with an optional extension for computer imports."""
     suffix = ""
     dot = filename.rfind(".")
     if dot > 0 and _INBOX_SUFFIX.fullmatch(filename[dot:]):

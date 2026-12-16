@@ -1,0 +1,350 @@
+"""Model surface for committing intentions through admission."""
+
+import json
+from collections.abc import Awaitable, Callable, Collection
+from typing import Annotated, Any
+
+from pydantic import PlainSerializer, WrapValidator
+
+from nora.agent.toolkit.results import _record
+from nora.domain.time_text import ZONE, read_time
+from nora.memory.app.act_scope import (
+    active_act_authority,
+    pass_created_intentions,
+    pass_shown,
+    pass_wake_writes,
+    resolve_graph_handle,
+)
+from nora.memory.app.admission import AdmissionService, Unavailable
+from nora.memory.domain.admission import Refusal, fields
+from nora.memory.domain.admission_ports import Stored
+from nora.memory.domain.admission_proposals import (
+    CloseIntention,
+    CreateClaim,
+    CreateIntention,
+    PassContext,
+    Proposal,
+    Retire,
+    Revise,
+)
+from nora.memory.domain.intention_operations import (
+    IntentionOperation,
+    IntentionProposal,
+    limit_to_delivery,
+    parse_intention_operation,
+)
+from nora.obs.metrics import Metrics
+
+_ENTRY_NOTES = {
+    "admitted": "The operation was admitted.",
+    "inactive": "The operation could not be submitted.",
+    "unavailable": "The operation could not be recorded.",
+    "commit_uncertain": "Read back the intention before retrying.",
+}
+
+_REFUSALS = {
+    "room_busy": "This room is in an engagement pass. Leave the change for a later wake.",
+    "not_this_delivery": "Only change the intention this pass delivers.",
+    "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
+        "or revise one it opened in this pass.",
+    "invalid_field": "Fix the named field and submit that operation again. "
+        "Write a time as shown in your context, such as 2026-10-02 17:45.",
+    "invalid_trigger": "Use a time or an act_event, identity_event or predicate condition.",
+    "citation_not_shown": "Cite only rows shown in this pass. "
+        "Read a read-only handle before citing it.",
+    "citation_outside_pass": "Use evidence from the items this pass was asked to process.",
+    "missing_evidence": "Cite a source, name what this rests on, or name the parent it serves.",
+    "unrooted_citation": "Cite a graph row grounded in observation or computation.",
+    "illegal_endpoints": "Use shown endpoints of permitted kinds for that relation, by exact "
+        "shown handle or full ID. For about, link the subject of the claim or intention to an "
+        "entity. For rests_on, name a shown claim or aggregate; put items in citations.",
+    "illegal_basis": "Use a row that supports the requested relation.",
+    "unresolved_identity": "Use a known identity ID for the named field.",
+    "illegal_transition": "Read the current row. Choose an operation allowed in its state "
+        "and keep its kind and form when revising it.",
+    "pointer_entity": "Use the row you want to change as the base. A pointer entity itself "
+        "cannot be revised, retired or merged.",
+    "duplicate_delivery": "Read the conflicting intention before scheduling another delivery.",
+    "already_delivered": "A matching delivery already happened.",
+    "uncertain_prior": "A matching delivery may already have happened.",
+    "stale_base": "Read the current row and use its current ID as the base.",
+    "trigger_without_evidence": "Cite what warrants changing the trigger.",
+    "scope_widening": "Use evidence and links that share the intended scope.",
+    "witness_not_met": "Use the observed witness that settles this condition.",
+    "untyped_condition": "An untyped condition needs a typed revision before a mechanical close.",
+    "not_open": "This intention has already settled.",
+    "credential": "Remove credentials from the named field.",
+    "doctrine": "Use only information safe to record here.",
+    "content": "Remove protected content from the named field.",
+    "unknown_kind": "Use a supported row kind for this operation.",
+    "unknown_edge_type": "Use a supported relation that describes the link between these rows.",
+    "invalid_reasoning": "For an inferred claim use deduced, induced or abduced reasoning.",
+    "invalid_confidence": "Give the inferred claim a supported confidence level.",
+    "told_without_identity": "For told, cite a known person's own message, edit or reaction. "
+        "Use deduced, induced or abduced for what a photo, stay or trip shows.",
+    "wrong_unit": "Use rows and room references from this pass's unit.",
+    "unresolved_room": "Name one room shown in this pass.",
+    "orphan_entity": "Create the entity in the same call as an evidenced claim about it "
+        "and link them with about.",
+    "invalid_merge": "Name two distinct, admitted entities shown here and cite evidence "
+        "that they are the same subject.",
+    "occasion_basis": "Use an inferred basis for a claim drawn from evidence in this pass.",
+    "occasion_part": "Use a claim part allowed in this pass. Leave grades to review and "
+        "lessons to a live wake.",
+    "unbacked_page_reference": "Cite the fetched page shown for that URL or remove the reference.",
+    "unpollable_watch_target": "Choose a page target the watcher supports, or remove the watch.",
+    "unsafe_page_reference": "Remove the unsafe page reference or use a shown public source.",
+    "not_a_commit": "Use a commitment operation here and graph_propose for claims.",
+    "lesson_not_about_nora": "Link the lesson to Nora with an inferred about relation.",
+    "thin_evidence": "A lesson needs three settled verdicts from separate episodes or a direct "
+        "correction. For one episode, record only what happened as a deduced fact, citing the "
+        "items that prove it together. Leave out advice.",
+    "echo": "Cite evidence from outside Nora's own output.",
+    "too_short": "State the concrete behavior the lesson changes and when to apply it.",
+    "too_long": "Shorten the lesson to the behavior and when it applies.",
+    "echoes_doctrine": "Leave the existing rule in doctrine and submit only a distinct lesson.",
+    "echoes_lesson": "Read the matching lesson and revise it if the new evidence changes it.",
+    "cap": "Revise or consolidate an existing lesson before adding another.",
+    "relearn": "Cite new evidence from after the operator retired the lesson.",
+    "loosens_law": "Revise the lesson so it preserves the rule it conflicts with.",
+    "check_unavailable": "Leave the lesson for a later pass when its checks are available.",
+    "grade_target": "Link the grade to one shown, due guess or lesson with grades.",
+    "grade_outside_part": "Use confirmed, refuted or expired for a guess and holds or weakened "
+        "for a lesson.",
+    "no_later_evidence": "Cite later evidence from the guess window or a later lesson verdict. "
+        "For expired, cite coverage at or after the window ends.",
+    "self_assent": "For confirmation cite evidence beyond Nora's own statements.",
+    "grade_owned_by_judge": "Leave the recorded grade to the review pass. "
+        "Propose a new grade only for a due guess or lesson.",
+    "already_graded": "Read the existing grade before making another proposal.",
+}
+
+# Strands validates the list. Admission parses each entry and preserves malformed siblings.
+_OperationInput = Annotated[
+    IntentionOperation,
+    WrapValidator(lambda raw, _validate: raw),
+    PlainSerializer(lambda operation: operation, return_type=Any),
+]
+
+
+def _make_graph_commit(deps):
+    admission, metrics = deps.intention_admission, deps.metrics
+
+    async def graph_commit(operations: list[_OperationInput]) -> dict:
+        """Commit intentions and return a result for each operation. Call this
+        when a commitment needs to be opened, revised, dropped or closed.
+
+        On a call or an offered floor, commit only what your reply promises.
+        A proactive pass without a delivered intention can open passive
+        intentions and revise them during the same pass.
+        Content says what you intend and why. A revise restates every field
+        with base and takes no rooms.
+        Condition, awaiting a person's answer (achieve, with a deadline):
+        {form: identity_event, value: {identity_id, platform, room}}. Their
+        answer is the close witness.
+        For choose_moment, give a trigger; with rooms, a condition's room is
+        that room. Trigger, at a time: {kind: time, at, zone}. Trigger, when a
+        person says something: {kind: condition, form: identity_event, value:
+        {identity_id, platform, room, text}}, text being their exact message.
+        A reminder is done when sent: condition act_event {own_delivery: true}.
+        Use rests_on for shown claims or aggregates, and citations for observed items.
+        Returns `status`: ok, refused or unavailable, with a `note`.
+
+        Args:
+            operations: Intention operations in order. Give identity IDs or nora for owner
+                and owed_to. Use exact shown handles or full graph IDs for references.
+        """
+        return await submit_operations(
+            operations, admission, metrics, "graph_commit", _parse_commit,
+        )
+
+    return graph_commit
+
+
+def _parse_commit(operations: list, context: PassContext) -> list[Proposal | Refusal]:
+    authority = active_act_authority()
+    delivery = authority.intention if authority is not None else None
+    parsed = [parse_intention_operation(raw, context) for raw in operations]
+    if delivery is not None:
+        return [
+            entry if isinstance(entry, Refusal) else limit_to_delivery(entry, delivery) or entry
+            for entry in parsed
+        ]
+    if context.occasion == "proactive":
+        created = pass_created_intentions() or ()
+        return [
+            entry if isinstance(entry, Refusal) else _limit_passive_commit(entry, created) or entry
+            for entry in parsed
+        ]
+    return list(parsed)
+
+
+def _limit_passive_commit(entry: IntentionProposal, created: Collection[str]) -> Refusal | None:
+    if isinstance(entry, (Retire, CloseIntention)):
+        return Refusal("passive_commit_only", "op")
+    if isinstance(entry, Revise) and entry.base not in created:
+        return Refusal("passive_commit_only", "base")
+    intention = entry.replacement if isinstance(entry, Revise) else entry
+    if not isinstance(intention, CreateIntention):
+        return Refusal("invalid_field", "op")
+    if intention.rooms:
+        return Refusal("passive_commit_only", "rooms")
+    if intention.delivery_mode != "when_it_comes_up":
+        return Refusal("passive_commit_only", "delivery")
+    return None
+
+
+_DAY_START = frozenset({"at", "review_time", "valid_from"})
+_DAY_END = frozenset({"until", "deadline", "window_end", "valid_to"})
+
+
+def _read_times(raw: dict) -> dict:
+    """Her times, shown or ISO, as ISO with an offset; an unreadable one stays for refusal."""
+    out = dict(raw)
+    for key in _DAY_START | _DAY_END:
+        if (at := read_time(raw.get(key), end_of_day=key in _DAY_END)) is not None:
+            out[key] = at.isoformat()
+    value = raw.get("value")
+    if raw.get("form") == "deadline":  # a deadline's day alone means its end
+        inner = value.get("at") if isinstance(value, dict) else value
+        if (at := read_time(inner, end_of_day=True)) is not None:
+            out["value"] = {**value, "at": at.isoformat()} if isinstance(value, dict) \
+                else at.isoformat()
+    if raw.get("kind") == "time" and "zone" not in raw:
+        out["zone"] = ZONE
+    return out
+
+
+def resolve_operation_handles(raw: object) -> object:
+    if not isinstance(raw, dict):
+        return raw
+    raw = _read_times(raw)
+    refs = {"base", "source", "target", "witness", "graph_id"}
+    lists = {"citations", "draws_on", "rests_on", "serves", "about"}
+    return {
+        key: resolve_graph_handle(value) if key in refs and isinstance(value, str)
+        else [resolve_graph_handle(item, allow_prefix=False) if isinstance(item, str)
+              else resolve_operation_handles(item) for item in value]
+        if key in lists and isinstance(value, list)
+        else resolve_operation_handles(value) if isinstance(value, dict)
+        else value
+        for key, value in raw.items()
+    }
+
+
+async def submit_operations(
+    operations: list, admission: AdmissionService | None, metrics: Metrics, name: str,
+    parse: Callable[[list, PassContext], list[Proposal | Refusal]], *,
+    rediscover: Callable[[str], Awaitable[dict]] | None = None,
+    room_busy: Callable[[], None] | None = None,
+) -> dict:
+    authority = active_act_authority()
+    context = authority.pass_context if authority is not None else None
+    shown = pass_shown()
+    writes = pass_wake_writes()
+    if admission is None or authority is None or context is None or shown is None:
+        if writes is not None:
+            writes.pending.add(name)
+        _record(metrics, name, "unavailable")
+        return {
+            "status": "unavailable",
+            "operations": [
+                {
+                    "status": "unavailable", "commit_uncertain": False,
+                    "note": _ENTRY_NOTES["inactive"],
+                }
+                for _ in operations
+            ],
+            "note": ("The intention store is unavailable." if admission is None
+                     else "No active pass can submit operations." if name != "graph_commit"
+                         else "No active pass can commit intentions."),
+        }
+
+    resolved = [resolve_operation_handles(raw) for raw in operations]
+    parsed = parse(resolved, context)
+    proposals = [entry for entry in parsed if not isinstance(entry, Refusal)]
+    if writes is None:
+        admitted = await admission.admit(proposals, context, shown) if proposals else None
+        admission_outcomes = admitted.outcomes if admitted is not None else ()
+    else:
+        # A retry gets fresh graph IDs. Compare the resolved inputs, including local bindings.
+        refs = {raw["ref"]: raw for raw in resolved
+                if isinstance(raw, dict) and isinstance(raw.get("ref"), str)}
+        keys = []
+        for raw, entry in zip(resolved, parsed, strict=True):
+            if not isinstance(entry, Refusal) and isinstance(raw, dict):
+                targets = [link["target"] for link in raw.get("about", [])]
+                targets.extend((raw.get("target"), raw.get("confirmed_by")))
+                bound = {ref: refs[ref] for ref in targets if ref in refs}
+                keys.append(json.dumps((name, raw, bound), sort_keys=True))
+        admission_outcomes = await writes.submit(admission, context, shown, keys, proposals)
+    if rediscover is None:
+        shown.update(
+            key for outcome in admission_outcomes if isinstance(outcome, Stored)
+            for key in (outcome.id, *outcome.other_deliveries)
+        )
+    stored = iter(admission_outcomes)
+    created = (
+        pass_created_intentions()
+        if name == "graph_commit"
+        and context.occasion == "proactive" and authority.intention is None
+        else None
+    )
+    outcomes = []
+    for entry in parsed:
+        outcome = entry if isinstance(entry, Refusal) else next(stored)
+        if (created is not None and isinstance(outcome, Stored)
+                and isinstance(entry, (CreateIntention, Revise))):
+            created.add(outcome.id)
+        claim = not isinstance(entry, Refusal) and isinstance(fields(entry), CreateClaim)
+        result = _entry(outcome, claim=claim)
+        if isinstance(outcome, Stored) and rediscover is not None:
+            result["neighbourhood"] = await rediscover(outcome.id)
+            if outcome.other_deliveries:
+                result["other_neighbourhoods"] = {
+                    id_: await rediscover(id_) for id_ in outcome.other_deliveries
+                }
+        if isinstance(outcome, Refusal) and outcome.reason == "room_busy" and room_busy:
+            room_busy()
+        outcomes.append(result)
+    statuses = {entry["status"] for entry in outcomes}
+    if "unavailable" in statuses:
+        _record(metrics, name, "unavailable")
+        return {
+            "status": "unavailable", "operations": outcomes,
+            "note": "Some operations could not be confirmed. Read back uncertain writes.",
+        }
+    if "refused" in statuses:
+        _record(metrics, name, "refused")
+        return {
+            "status": "refused", "operations": outcomes,
+            "note": "Use the operation results to repair individual refusals.",
+        }
+    _record(metrics, name, "ok")
+    return {"status": "ok", "operations": outcomes, "note": "All operations were admitted."}
+
+
+def _entry(outcome: Stored | Refusal | Unavailable, *, claim: bool = False) -> dict:
+    if isinstance(outcome, Refusal):
+        note = "invalid_trigger" if outcome.reason == "invalid_field" and outcome.field in (
+            "trigger", "trigger.kind", "trigger.form",
+        ) else outcome.reason
+        repair = (
+            "Cite a shown observation or computation that supports the claim."
+            if claim and note == "missing_evidence"
+            else _REFUSALS.get(note, "This operation was refused.")
+        )
+        return {
+            "status": "refused", "reason": outcome.reason, "field": outcome.field,
+            "note": repair,
+        }
+    if isinstance(outcome, Unavailable):
+        reason = "commit_uncertain" if outcome.commit_uncertain else "unavailable"
+        return {
+            "status": "unavailable", "commit_uncertain": outcome.commit_uncertain,
+            "note": _ENTRY_NOTES[reason],
+        }
+    admitted = {"status": "admitted", "id": outcome.id, "note": _ENTRY_NOTES["admitted"]}
+    if outcome.other_deliveries:
+        return {**admitted, "ids": [outcome.id, *outcome.other_deliveries]}
+    return admitted

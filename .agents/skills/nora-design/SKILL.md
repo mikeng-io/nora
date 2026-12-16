@@ -5,16 +5,15 @@ description: Writes and edits Nora's design bundles (docs/design/<topic>/), the 
 
 # nora-design
 
-The design bundle is the anchor of the system: its high-level architecture,
-precise and concise. Keep the intended architecture explicit before or with its
-implementation. Git is the log; the bundle describes the system, not execution
-progress. `nora-work` owns continuation after design within the authorized task.
+The design bundle is the anchor of the system
+([AGENTS.md](../../../AGENTS.md#design-documents-and-comments)): its high-level
+architecture, precise and concise, kept explicit before or with its
+implementation. Continue with the [workflow](../../../docs/engineering/orchestration.md).
 
 ## 1. Is this an architecture change?
 
 First compare the relevant bundle promises with current entry points, wiring
-and existing evidence. Use `nora-review`'s acceptance-audit mode if an
-independent comparison is required. A missing proof is not missing code.
+and existing evidence. Use `nora-review` for a requested audit. A missing proof is not missing code.
 
 **`docs/design/` is one design, not a shelf of bundles.** A subject is owned by
 exactly one file in the whole tree: before writing, `git grep -n '<subject
@@ -25,23 +24,16 @@ subject the anchor now owns is abandoned design: **delete it** (§4.3), because 
 bundle left in the tree will be read and derived from, and a reader cannot tell
 which of two present-tense descriptions is live.
 
-Ask: **would a reader of the bundle see a difference?** It is architecture when
-the change alters
+Apply the [root trigger](../../../AGENTS.md#design-documents-and-comments) by
+asking: **would a reader of the bundle see a difference?** A component's
+responsibility, what crosses a boundary, an invariant (who may read what, what
+must never egress, what fails closed) or a term (what a turn, unit, note or
+occasion *is*) makes it architecture, and the bundle changes in the same PR.
+When only *how* a part does its job moves (including a performance fix), do not
+touch `docs/design/`.
 
-- a component: added, removed, or given a different responsibility;
-- what talks to what, or what crosses a boundary;
-- an invariant: who may read what, what must never egress, what fails closed;
-- the vocabulary: what a turn, unit, note or occasion *is*.
-
-Then the bundle changes in the same PR, before or with the code.
-
-It is a code change when only *how* a part does its job moves: a hotfix, a
-refactor, a threshold, prompt or doctrine wording, an eval case, a performance
-fix. The design does not move; do not touch `docs/design/`.
-
-Check: the PR's «Architecture» section names each bundle changed with its
-trigger, the behaviour before and after, and the test or read-back that shows
-it; or says `none` with the reason.
+Check: the PR's «Architecture» section is filled as
+[the template](../../../.github/pull_request_template.md) asks.
 
 ## 2. Altitude: what a bundle holds
 
@@ -88,8 +80,10 @@ docs/design/<topic>/
 
 - Files are named by subject (`boundaries.md`, `notes.md`), never numbered,
   never dated. No `_index.yaml`, decisions, review, draft or roadmap files.
-- Budget: `README.md` at most 150 lines, a subject file at most 300. A change
-  that would pass the budget is a cue to consolidate, not to split.
+- Budget: 300 lines for `README.md` and for a subject file
+  ([design tree](../../../docs/engineering/documents.md#design-tree)). The README
+  holds the bundle's subjects until it reaches its budget; a subject that outgrows
+  it moves to its own file beside it.
 - Link relevant execution/roadmap work when useful. Do not maintain proposal,
   building or implementation states in the bundle; trackers own progress.
   A design document is not evidence that its components exist. When touching
@@ -110,9 +104,10 @@ docs/design/<topic>/
 4. **Move non-design content out** as you meet it: execution work to
    Linear and roadmap outcomes to GitHub Project (`nora-decision`);
    delete detail the code already holds.
-5. **Design behind the code** (the code changed the architecture without the
-   bundle): bring the bundle up to the code in the same PR, or record the gap
-   in its Linear work brief.
+5. **Design behind the code** (a pre-existing gap: earlier code changed the
+   architecture without the bundle): bring the bundle up to the code in the same
+   PR, or record the gap in its Linear work brief. A change that introduces the
+   drift now updates the bundle in its own PR (§1).
 
 ## 5. Reading a bundle
 
@@ -132,5 +127,5 @@ uv run python -m scripts.pytest_gate tests/architecture/test_design_is_design.py
   tests/architecture/test_doc_references_resolve.py
 ```
 
-PASS is rc 0. The gate checks shape (names, banners, dates); altitude and
+PASS is rc 0. The gate checks shape (names, banners, dates, budgets); altitude and
 in-place editing are the reviewer's check (`nora-review`).

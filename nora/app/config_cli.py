@@ -1,39 +1,5 @@
-"""`nora config` — the operator's config mutation control plane.
-
-The read-only CLI (`nora groups`, `nora persons pending`, ...) answers
-"what is the state"; this module answers "change a setting" without a
-hand-edit of a large TOML that is schema-validated (`extra = "forbid"` in
-`nora.config.Config`) and easy to corrupt.
-
-Deploy convention (infra/deploy-convention.md):
-
-> Every app provides a CLI subcommand for config mutation. The subcommand
-> validates the change against the schema, writes atomically (temp file +
-> rename, so a crash never leaves a half-written config), and prints what
-> changed.
-
-Three properties are load-bearing, each enforced by something:
-
-* **Comments survive.** `config.toml` carries hundreds of lines of
-  rationale — the repo's convention is that a terse key is only safe
-  because the comment explains *why*. `tomli` reads, `tomlkit` writes, so
-  an edit never strips the prose that keeps the next operator honest.
-  (This is why the write side is NOT `tomli_w` — it would drop every
-  comment in the file.)
-* **The write is atomic.** Same pattern as `cli._rewrite_env`:
-  tmp + `os.replace`. A crash mid-write can never leave a
-  half-written config behind; the old file survives until the rename.
-* **The change is validated twice.** Before the write (the value must be a
-  TOML literal) and after the write (the file must `config.load()` — the
-  SAME loader the daemon uses, `extra = "forbid"` and all). A bad key, a
-  wrong type, or a dangling reference makes `nora config set` fail closed
-  and leaves the file untouched.
-
-Mutation path discipline: the CLI prints the restart command but does NOT
-restart the container — restart authority stays with the operator.
-Secrets are never set through this CLI; they belong in `.env` (0600) and
-are referenced by name (`token_env`).
-"""
+"""Validate changes before atomic replacement so a crash leaves a valid file. Preserve comments for
+operators. Keep secrets in environment variables and leave restarts to the operator."""
 
 from __future__ import annotations
 
@@ -52,8 +18,7 @@ from nora.config import Config, ConfigError, load
 # ── deferred imports (circular-import break) ───────────────────────────────
 
 def _cli_error(message: str) -> Exception:
-    """Resolve `CliError` lazily — `cli.add_subcommands` imports this
-    module, so importing back from `cli` at module top would be circular."""
+    """Resolve the error lazily to avoid a circular CLI import."""
     from nora.app.cli import CliError
     return CliError(message)
 
@@ -71,12 +36,7 @@ def _load_config(args: argparse.Namespace) -> Config:
 def _navigate(
     doc: tomlkit.container.Container, dotted: str
 ) -> tuple[tomlkit.container.Container | dict[object, object], str]:
-    """Walk `a.b.c` into `doc`, returning (container, leaf_key).
-
-    Raises a CliError with a helpful message when an intermediate section
-    does not exist — the operator sees "no [llm.foo] section" rather than
-    a KeyError traceback.
-    """
+    """Find the leaf container and reject missing intermediate sections."""
     parts = dotted.split(".")
     if not parts or not all(parts):
         raise _cli_error(f"bad dotted key: {dotted!r}")
@@ -101,12 +61,7 @@ def _get_value(doc: tomlkit.container.Container, dotted: str) -> object:
 
 
 def _render_value(value: object) -> str:
-    """Render a TOML value for `get` output.
-
-    Strings print raw so `nora config get platforms.signal.account` shows
-    the phone number without quotes; bools print lower-case TOML style;
-    tables/arrays print as TOML.
-    """
+    """Print strings raw so operators can use unquoted values."""
     if isinstance(value, str):
         return value
     if isinstance(value, bool):
@@ -121,24 +76,7 @@ def _render_value(value: object) -> str:
 
 
 def _parse_value_expression(expression: str, current: object | None = None) -> object:
-    """Parse a `set` value, using a type-compatibility rule.
-
-    Rule: a TOML literal is honoured *only when its type matches the key's
-    current value type* (or the key is new). Otherwise the expression stays
-    a plain string.
-
-    Why: `+85299998888` is a *valid TOML integer literal* — TOML allows a
-    leading plus. Parsing it as an int would make `nora config set
-    platforms.signal.account +85299998888` store an integer, and the
-    schema (a string field) would reject it. The operator means a string;
-    the only way to know is to compare against the key's current type.
-
-    * current int -> `8` parses as int (match)  -> 8
-    * current bool -> `false` parses as bool (match) -> False
-    * current str -> `"+85299998888"` parses as str (match) -> phone
-    * current str -> `+85299998888` parses as INT (mismatch) -> plain str
-    * current None (new key) -> parse when possible, else plain str
-    """
+    """Preserve existing types so phones stay strings. Parse new keys when possible."""
     try:
         parsed = tomlkit.parse(f"x = {expression}\n")
         value = parsed["x"]
@@ -157,28 +95,20 @@ def _parse_value_expression(expression: str, current: object | None = None) -> o
 # ── sync core (runs under asyncio.to_thread — same pattern as cli._rewrite_env) ──
 
 def _read_doc(path: Path) -> tuple[str, tomlkit.container.Container]:
-    """Read + parse, returning (old_text, doc) so a failed edit can
-    restore the exact original bytes."""
+    """Keep the exact original text for rollback."""
     text = path.read_text(encoding="utf-8")
     return text, tomlkit.parse(text)
 
 
 def _atomic_write(path: Path, text: str) -> None:
-    """tmp + os.replace, preserving the original mode — same pattern as
-    `cli._rewrite_env`. A crash between write and rename leaves the
-    old file intact.
-
-    Security: the temp is created by `mkstemp`
-    — O_EXCL + random name in the same directory — so a predictable
-    `.tmp` sibling cannot be pre-seeded as a symlink, and the mode is
-    applied before content is written so a 0600 config is never visible
-    as 0644 even briefly.
-    """
+    """Replace atomically with the original mode so a crash preserves the old file."""
     mode = path.stat().st_mode & 0o777
+    # An exclusive random name prevents a planted symlink from capturing the write.
     fd, tmp_name = tempfile.mkstemp(
         dir=path.parent, prefix=path.name + ".", suffix=".tmp"
     )
     try:
+        # Set permissions before writing so private configuration is never briefly readable.
         os.fchmod(fd, mode)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
@@ -200,14 +130,7 @@ def _cmd_get(args: argparse.Namespace) -> int:
 
 
 def _validate_candidate(path: Path, doc: tomlkit.container.Container) -> None:
-    """Validate the MUTATED document against the schema BEFORE any write.
-
-    The daemon's own config.load() opens the file from disk, so to check
-    the in-memory doc we serialise to a temp sibling, validate it, and
-    delete the temp. This closes the SIGKILL/OOM window that a
-    write-then-rollback design leaves open: the on-disk config is never
-    invalid, not even for a moment.
-    """
+    """Validate a temporary sibling first so a crash cannot leave an invalid live file."""
     mode = path.stat().st_mode & 0o777
     fd, tmp_name = tempfile.mkstemp(
         dir=path.parent, prefix=path.name + ".", suffix=".candidate"
@@ -237,8 +160,7 @@ def _is_secret_env_key(dotted: str) -> bool:
 
 
 def _render_display(value: object, secret: bool = False) -> str:
-    """Render a value for operator output; redact when the key names an env
-    reference (the field must hold an env-var NAME, not a secret VALUE)."""
+    """Redact environment references, which must name a variable rather than hold a secret."""
     if secret:
         return "<redacted — set in .env, not via config CLI>"
     return _render_value(value)
@@ -257,9 +179,7 @@ def _cmd_set(args: argparse.Namespace) -> int:
         not isinstance(value, str)
         or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value)
     ):
-        # `*_env` fields hold the NAME of an environment variable (DEC-8:
-        # secrets live in .env, referenced by name). Accept only a valid
-        # env-var name — never a secret-looking literal.
+        # Require environment variable names so credentials cannot be stored directly.
         raise _cli_error(
             f"{args.key} is an env-var NAME field — value must be a valid "
             "environment variable name, e.g. OMNIROUTE_API_KEY (the secret "

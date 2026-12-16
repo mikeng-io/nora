@@ -1,16 +1,5 @@
-"""The inbound envelope (v1/v2) and canonical source identity.
-
-One envelope per upstream transition — a message/edit/delete/reaction/summons
-utterance, or a typed observation about an object (poll, room, member set,
-pin set, artifact, message metadata; see `KINDS` and
-`nora/domain/observations.py`). v2 envelopes may carry the observation
-sidecar next to or instead of a `NormalizedMessage`.
-`source_key` is the canonical, un-hashed source tuple — private, it never
-appears in telemetry labels or the API's public identifiers. `event_id` is the
-opaque public identity, HMAC-derived under a versioned correlation key so a key
-rotation changes aliases without changing the canonical uniqueness the
-`bridge_event` table enforces.
-"""
+"""Keep the raw source tuple private and stable across envelope versions. Use an opaque HMAC event
+ID publicly so rotation changes aliases without changing canonical identity."""
 
 from __future__ import annotations
 
@@ -23,11 +12,7 @@ ENVELOPE_VERSION = 2
 #: v1 kinds — every one carries a `NormalizedMessage` in `message` (a summons
 #: message may be an empty shell; that is the utterance path's own rule).
 V1_KINDS = frozenset({"message", "edit", "delete", "reaction", "summons"})
-#: Observation kinds — a source event about an OBJECT, never an utterance:
-#: a poll (definition and response), a room/thread, a member set, a pin set,
-#: a shared artifact, a message's own metadata. `reaction` is shared: v1
-#: carries it as a touch on a message row, v2 also as a typed observation
-#: (delta/clear/snapshot) with no message.
+# Observations describe source objects and must remain distinct from utterances.
 KINDS = V1_KINDS | frozenset({
     "message_metadata", "poll", "room", "membership", "pin", "artifact",
 })
@@ -92,12 +77,8 @@ class Envelope:
     admission_rev: int | None = None
 
     def version(self) -> int:
-        """The `v` `to_fields` emits: 2 when the record carries anything a v1
-        reader cannot interpret — an observation sidecar or a kind outside
-        `V1_KINDS` — else 1. The version describes the SHAPE USED, not the
-        library: an old app keeps accepting ordinary messages from a new
-        bridge through a mixed-version rollout, while a genuinely new record
-        fails retained at the old app's boundary instead of dropping."""
+        """Use v2 for observation sidecars and kinds a v1 consumer cannot interpret, so an old app
+        keeps accepting ordinary messages during a mixed-version rollout."""
         if self.observation is not None or self.kind not in V1_KINDS:
             return 2
         return 1
@@ -128,14 +109,8 @@ class Envelope:
 
     @classmethod
     def from_fields(cls, fields: dict[str, Any]) -> Envelope:
-        """`to_fields`' inverse — accepts every version the bridge has ever
-        emitted so an old journal still rehydrates after upgrade. `v == 1`
-        is the original shape (v1 kind, `message` required, no
-        `observation`); `v == 2` adds the observation kinds and the
-        `observation` sidecar, where `message` is required unless the
-        envelope carries an observation that stands alone — a pure
-        observation event has no utterance to serialize. Anything else is a
-        retained failure at the boundary, never a best-effort parse."""
+        """Accept every emitted version to keep older journals replayable after upgrades. Any other
+        version is a retained failure at the boundary, never a best-effort parse."""
         v = fields.get("v")
         if v == 1:
             if fields.get("observation") is not None:
@@ -174,15 +149,3 @@ class Envelope:
             receipt=fields.get("receipt"),
             admission_rev=fields.get("admission_rev"),
         )
-
-
-def validate_traceparent(value: str) -> bool:
-    """W3C `traceparent` — version, 32-hex trace id, 16-hex span id, flags."""
-    parts = value.split("-")
-    return (
-        len(parts) == 4
-        and len(parts[1]) == 32
-        and len(parts[2]) == 16
-        and all(c in "0123456789abcdef" for c in parts[1] + parts[2])
-        and parts[0] != "ff"
-    )

@@ -1,25 +1,6 @@
-"""Managed-to-file export — the operator-controlled preparation half of the
-file-backend handoff (`docs/design/people/identity.md` «Backend
-selection and lifecycle», `docs/engineering/managed-identity-export.md`).
-
-This is the inverse boundary of `managed_admission`: that command admitted
-a validated file mapping into an EMPTY managed target; this one reads the
-current managed authority BACK OUT into a fresh `identity.toml`/
-`policy.toml` pair the operator can validate, then adopt through the
-runbook's separate writer-stop + approval path. It never activates
-anything, never mutates managed state and never runs a runtime path — an
-installation-only, read-only export under the same `bindings.mutation()`
-gate every managed writer serialises on, so the bundle is one coherent cut
-of bindings + Kratos traits + Keto authority.
-
-`ManagedExport` below is the composition: `managed_export_prepare.py` owns
-the complete-inventory model and the pure preparation phases (what the
-export MAY emit), `managed_export_verify.py` the live-authority proof
-(verdict matrix, real-loader validation, predicate comparison, manifest).
-The emitted pair must answer the same grant predicate managed answers and
-anything file mode cannot represent exactly is a named refusal, never a
-dropped fact — the modules' docstrings spell the refusal list out.
-"""
+"""Prepare a read-only file handoff under the managed mutation gate so bindings, Kratos traits and
+Keto grants form a coherent snapshot. Refuse anything that cannot reproduce live authority
+exactly. Activation requires a separate writer stop and approval."""
 
 from __future__ import annotations
 
@@ -76,8 +57,6 @@ from nora.policy import Policy
 log = logging.getLogger("nora.people.managed")
 
 
-# -- the report the command prints / publishes --------------------------------
-
 
 @dataclass(frozen=True)
 class ExportBundle:
@@ -89,10 +68,8 @@ class ExportBundle:
 
 @dataclass(frozen=True)
 class ExportReport:
-    """The three-state export verdict: `complete` (the bundle is faithful),
-    `denied` (authoritative refusal — `refusals` names every limit found
-    by bounded `code`, with identifying specifics kept in `detail`),
-    `unavailable` (a store could not answer — retryable)."""
+    """Complete proves fidelity, denied lists bounded refusal codes with private details, and
+    unavailable means a store could not answer and may be retried."""
     outcome: Outcome
     refusals: tuple[ExportRefusal, ...] = ()
     counts: MappingProxyType[str, int] = field(
@@ -105,21 +82,12 @@ def _denied(refused: tuple[ExportRefusal, ...] | list[ExportRefusal]) -> Outcome
     return denied(";".join(dict.fromkeys(r.code for r in refused)))
 
 
-# -- the service ----------------------------------------------------------------
-
 
 @dataclass(frozen=True)
 class ManagedExport:
-    """The installation-only export service. `bindings`/`backend`/
-    `topology`/`access` are the managed backend's own objects — the same
-    graph `managed_services` composes — and `probe` the SQL-aware
-    inventory plus read-only correlated-identity seam.
-
-    `source_snapshot` optionally carries the command's already-parsed
-    `(policy, source_text)` — when set, the SAME immutable topology the
-    wiring consumed drives derivation, comparison and publication rather
-    than a second read of the path. Either way the source is re-read once
-    more before a bundle may appear: a changed file refuses."""
+    """Pair managed services with SQL inventory and correlated identity reads. Reuse the wiring
+    snapshot for derivation, comparison and publication when supplied. Reread before publication
+    and refuse changes."""
     bindings: BindingStore
     backend: AuthorityBackend
     topology: TopologySource
@@ -213,10 +181,8 @@ class ManagedExport:
         refused += typed_refusals + rel_refusals
         folded = sorted([*folded, *containment])
 
-        workspace_names = frozenset(policy.unit_workspaces().values()) | {"default"}
         (people, revoked_accounts, suspended_accounts, emit_refusals,
-         dropped, nonportable, workspaces) = _emit_people(
-            inv, traits, workspace_names)
+         dropped, nonportable) = _emit_people(inv, traits)
         refused += emit_refusals
         if refused:
             return ExportReport(outcome=_denied(refused),
@@ -247,7 +213,7 @@ class ManagedExport:
                 outcome=_denied(derive_refusals),
                 refusals=tuple(derive_refusals))
 
-        identity_toml = _build_identity(tuple(people), tuple(workspaces))
+        identity_toml = _build_identity(tuple(people))
         policy_toml = _build_policy(source, derived)
         loaded_pair = _validate_bundle(identity_toml, policy_toml)
         if isinstance(loaded_pair, Outcome):

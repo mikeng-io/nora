@@ -1,0 +1,254 @@
+"""Seed, walk and load one room-scoped Cognitive Graph read."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Literal
+
+from nora.domain.memory_index import QueryEmbedder
+from nora.memory.domain.retrieval import (
+    Candidates,
+    ReadingRoom,
+    RetrievalAnchors,
+    RetrievalBounds,
+    RetrievalLimit,
+    RetrievalReader,
+    RetrievalResult,
+    RetrievalUnavailableError,
+    ScopedGraph,
+)
+
+
+@dataclass(slots=True)
+class _Walk:
+    bounds: RetrievalBounds
+    distances: dict[str, int] = field(default_factory=dict)
+    limits: dict[RetrievalLimit, None] = field(default_factory=dict)
+    cause: str | None = None
+
+    def collect(self, candidates: Candidates, distance: int) -> tuple[str, ...]:
+        if candidates.cause is not None:
+            self.cause = candidates.cause
+        if candidates.outside_window:
+            self.limits["time_window"] = None
+        added = []
+        for graph_id in candidates.ids:
+            if graph_id in self.distances:
+                continue
+            if len(self.distances) == self.bounds.rows:
+                self.limits["rows"] = None
+                break
+            self.distances[graph_id] = distance
+            added.append(graph_id)
+        return tuple(added)
+
+    async def expand(self, graph: ScopedGraph, seeds: tuple[str, ...]) -> None:
+        frontier = seeds
+        for depth in range(self.bounds.depth + 1):
+            following: list[str] = []
+            neighbours_by_anchor = await graph.walk_frontier(frontier, frozenset(self.distances))
+            for graph_id in frontier:
+                neighbours = neighbours_by_anchor.get(graph_id, Candidates())
+                if neighbours.cause is not None:
+                    self.cause = neighbours.cause
+                if neighbours.outside_window:
+                    self.limits["time_window"] = None
+                if depth == self.bounds.depth:
+                    if neighbours.ids:
+                        self.limits["depth"] = None
+                    continue
+                if len(neighbours.ids) > self.bounds.fan_out:
+                    self.limits["fan_out"] = None
+                following.extend(self.collect(
+                    Candidates(neighbours.ids[:self.bounds.fan_out]), depth + 1,
+                ))
+            if not following:
+                break
+            frontier = tuple(following)
+
+
+class RetrievalService:
+    def __init__(self, reader: RetrievalReader, embedder: QueryEmbedder | None) -> None:
+        self._reader = reader
+        self._embedder = embedder
+
+    async def retrieve(
+        self, room: ReadingRoom, anchors: RetrievalAnchors, bounds: RetrievalBounds,
+        *, concerns: frozenset[str] = frozenset(), as_of: datetime | None = None,
+        already_shown: frozenset[str] = frozenset(), now: datetime | None = None,
+        embedding_deadline: float | None = None,
+        claim_subjects: tuple[str, ...] = (),
+    ) -> RetrievalResult:
+        """Return the bounded subgraph that the reading room may see."""
+        walk = _Walk(bounds)
+        claims = None
+        try:
+            async with self._reader.open_retrieval(
+                room, concerns, as_of, bounds, now if now is not None else datetime.now(UTC),
+            ) as graph:
+                if claim_subjects:
+                    claims = await _load_claims(graph, claim_subjects, bounds)
+                degraded = await self._seed(graph, anchors, walk, embedding_deadline)
+                settled = await graph.recent_settled() if anchors.include_settled else Candidates()
+                walk.cause = walk.cause or settled.cause
+                if not walk.distances and not settled.ids:
+                    return RetrievalResult(
+                        "partial" if walk.limits or walk.cause else "nothing_found", bounds,
+                        limits=tuple(walk.limits), cause=walk.cause, claims=claims,
+                    )
+                await walk.expand(graph, tuple(walk.distances))
+                fresh = await graph.fresh_items(walk.distances)
+                for graph_id, claim_id in fresh.links:
+                    distance = walk.distances[claim_id] + 1
+                    if distance > bounds.depth:
+                        walk.limits["depth"] = None
+                    else:
+                        walk.collect(Candidates((graph_id,)), distance)
+                if fresh.cause is not None:
+                    walk.cause = fresh.cause
+                if fresh.outside_window:
+                    walk.limits["time_window"] = None
+                for graph_id in settled.ids:
+                    walk.distances.setdefault(graph_id, 0)
+                rows = await graph.load(walk.distances, already_shown)
+        except RetrievalUnavailableError as exc:
+            return RetrievalResult("unavailable", bounds, cause=str(exc), claims=claims)
+        if any(row.unavailable for row in rows):
+            return RetrievalResult(
+                "unavailable", bounds, rows=rows, cause="tombstoned_since",
+                new_count=sum(not row.already_shown for row in rows), claims=claims,
+            )
+        if any(row.items_since_cause == "items_since_unavailable" for row in rows):
+            degraded = "items_since_unavailable"
+        elif any("published_occurrences" in row.close_when
+                 and row.close_when["published_occurrences"] is None for row in rows):
+            degraded = "occurrences_unavailable"
+        degraded = degraded or walk.cause
+        return RetrievalResult(
+            "partial" if degraded or walk.limits else "ok",
+            bounds, rows, tuple(walk.limits), degraded,
+            sum(not row.already_shown for row in rows), claims=claims,
+        )
+
+    async def search(
+        self, room: ReadingRoom, request: RetrievalAnchors, bounds: RetrievalBounds,
+        *, concerns: frozenset[str], as_of: datetime | None, already_shown: frozenset[str],
+        now: datetime,
+    ) -> RetrievalResult:
+        if not (request.query or request.exact_terms or request.kind or request.sender_ids):
+            return await self.retrieve(
+                room, request, bounds, concerns=concerns, as_of=as_of,
+                already_shown=already_shown, now=now,
+            )
+        try:
+            async with self._reader.open_retrieval(room, concerns, as_of, bounds, now) as graph:
+                matches = await graph.search_matches(request, None)
+                if not matches.ids and matches.exact_complete and request.query and self._embedder:
+                    try:
+                        async with asyncio.timeout(3):
+                            vector = await self._embedder.embed_query(request.query)
+                    except Exception as exc:
+                        raise RetrievalUnavailableError("query_embedding_failed") from exc
+                    matches = await graph.search_matches(request, vector)
+                walk = _Walk(bounds)
+                walk.collect(Candidates(matches.ids), 0)
+                fresh = (
+                    await graph.fresh_items(walk.distances)
+                    if walk.distances and request.kind in (None, "claim") and not request.sender_ids
+                    else None
+                )
+                if fresh is not None:
+                    walk.collect(Candidates(tuple(key for key, _ in fresh.links)), 1)
+                rows = await graph.load(walk.distances, already_shown)
+        except RetrievalUnavailableError as exc:
+            return RetrievalResult("unavailable", bounds, cause=str(exc))
+        if matches.unavailable_inputs and not rows:
+            return RetrievalResult("unavailable", bounds, cause="aggregate_input_revoked")
+        coverage: Literal["complete", "partial"] | None = None
+        if matches.exact_count is not None:
+            coverage = "complete" if matches.exact_complete else "partial"
+        partial = (
+            coverage == "partial" or matches.filtered_overflow or matches.unavailable_inputs
+            or bool(walk.limits) or bool(fresh and (fresh.cause or fresh.outside_window))
+        )
+        return RetrievalResult(
+            "partial" if partial else "ok" if rows else "nothing_found",
+            bounds, rows, tuple(walk.limits),
+            ("aggregate_input_revoked" if matches.unavailable_inputs
+             else fresh.cause if fresh else None),
+            new_count=sum(not row.already_shown for row in rows),
+            match_count=matches.exact_count if matches.count_complete else None,
+            match_count_at_least=matches.exact_count if not matches.count_complete else None,
+            coverage=coverage,
+            raw_fallback=matches.raw_fallback,
+        )
+
+    async def read_claims(
+        self, room: ReadingRoom, subjects: tuple[str, ...], bounds: RetrievalBounds,
+        *, concerns: frozenset[str], as_of: datetime | None, now: datetime,
+    ) -> RetrievalResult:
+        try:
+            async with self._reader.open_retrieval(room, concerns, as_of, bounds, now) as graph:
+                return await _load_claims(graph, subjects, bounds)
+        except RetrievalUnavailableError as exc:
+            return RetrievalResult("unavailable", bounds, cause=str(exc))
+
+    async def _seed(
+        self, graph: ScopedGraph, anchors: RetrievalAnchors, walk: _Walk,
+        embedding_deadline: float | None,
+    ) -> str | None:
+        ids = (*anchors.graph_ids, *(h.removeprefix("graph:") for h in anchors.handles
+                                     if h.startswith("graph:")))
+        if ids:
+            walk.collect(await graph.resolve_exact_seeds(ids), 0)
+        query = anchors.query.strip()
+        if not query:
+            return None
+        try:
+            lexical = await graph.lexical(query)
+        except RetrievalUnavailableError as exc:
+            if not walk.distances:
+                raise
+            return str(exc)
+        walk.collect(lexical, 0)
+        try:
+            if self._embedder is None:
+                raise RetrievalUnavailableError("query_embedder_unavailable")
+            if (embedding_deadline is not None
+                    and asyncio.get_running_loop().time() >= embedding_deadline):
+                raise TimeoutError
+            async with asyncio.timeout_at(embedding_deadline):
+                vector = await self._embedder.embed_query(query)
+        except Exception as exc:
+            if not walk.distances:
+                raise RetrievalUnavailableError("query_embedding_failed") from exc
+            return "query_embedding_failed"
+        walk.collect(await graph.vector(vector), 0)
+        return None
+
+
+async def _load_claims(
+    graph: ScopedGraph, subjects: tuple[str, ...], bounds: RetrievalBounds,
+) -> RetrievalResult:
+    try:
+        claims = await graph.claim_seeds(subjects)
+        rows = await graph.load(dict.fromkeys(claims.ids, 1), frozenset())
+    except RetrievalUnavailableError as exc:
+        return RetrievalResult("unavailable", bounds, cause=str(exc))
+    evidence_ids = tuple(dict.fromkeys(
+        cite.graph_id for row in rows if row.reasoning == "told" and row.identities
+        for cite in row.evidence if not cite.deleted_source
+    ))
+    keys = dict.fromkeys(evidence_ids[:bounds.rows], 2)
+    cause = claims.cause or ("profile_evidence_limit" if len(evidence_ids) > bounds.rows else None)
+    try:
+        evidence = await graph.load(keys, frozenset()) if keys else ()
+    except RetrievalUnavailableError as exc:
+        return RetrievalResult("partial", bounds, rows, cause=str(exc), new_count=len(rows))
+    return RetrievalResult(
+        "partial" if cause else "ok" if rows else "nothing_found",
+        bounds, (*rows, *(row for row in evidence if row.kind == "item")),
+        cause=cause, new_count=len(rows),
+    )

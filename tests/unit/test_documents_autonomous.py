@@ -52,7 +52,7 @@ async def test_a_wildcard_room_document_is_read_by_its_creator_alone() -> None:
 
 
 async def test_a_wildcard_room_document_is_not_read_without_a_requester() -> None:
-    """The participation and fire turns that name nobody read nothing from a wildcard room
+    """Fire turns that name nobody read nothing from a wildcard room
     by room membership, and the model-facing read has no requester to check."""
     svc, _ = _service()
     made = await _publish(svc, _doc(title="ken only"), room=WILD)
@@ -211,7 +211,7 @@ async def test_autonomous_documents_deny_unknown_wildcard_foreign_and_nonagenda(
 async def test_deferred_document_tools_read_then_revise_and_refuse_stale_read():
     from nora.agent.ports import adapt
     from nora.agent.surface import deferred_surface
-    from nora.documents.wire import session_tool_specs
+    from nora.documents.adapters.tools import session_tool_specs
 
     svc, store = _service(shared_room=lambda u, p, c: u == "u" and (p, c) == ROOM)
     made = await _publish(

@@ -1,9 +1,5 @@
-"""`DiscordDiscovery`: Discord's collection roster for managed onboarding (`identity.md`).
-The roster is a guild's member set, never a channel's audience (`room_audience=False`; see
-`roster.py`). `fetch` returns member rows and the instant they were read: direct mode reads REST
-(`DiscordRoster.guild_members`), bridge mode the gateway cache (`held_member_rows`) over
-`/v1/reads`. Rows carry `bot`/`system`; the observed time is the producer's, never re-stamped.
-"""
+"""Discover members through the guild roster. Guild membership alone cannot establish who may read
+an individual channel."""
 
 from __future__ import annotations
 
@@ -40,15 +36,7 @@ def _observe(row: Any) -> ObservedMember:
 
 
 class DiscordDiscovery:
-    """`CollectionDiscovery` for Discord guilds.
-
-    `fetch` is `async guild_id -> ObservedRows | None`: the guild's raw
-    member rows plus the instant the upstream read finished, or `None`
-    when the read cannot complete (the same availability contract
-    `DiscordRoster.guild_members` keeps). Injecting it keeps the
-    transport choice — direct REST or the bridge's `/v1/reads` mirror —
-    out of the normalization.
-    """
+    """Keep the time of observation with each roster and distinguish an unavailable read."""
 
     platform = "discord"
 

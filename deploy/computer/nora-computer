@@ -845,6 +845,12 @@ scope_valid() {
     esac
 }
 
+EVAL_SCOPE_PREFIX=e7a1c0de
+
+eval_scope_valid() {
+    scope_valid "${1:-}" && [[ "$1" == "$EVAL_SCOPE_PREFIX"* && "${#1}" = 32 ]]
+}
+
 scope_sandbox() { printf 'nora-computer-%.12s' "$1"; }
 
 # A scope's host port is derived from the scope itself: the same scope always
@@ -1395,10 +1401,88 @@ scope_lifetime() {
     esac
 }
 
+scope_eval_up() {
+    local scope=$1 reservation="$STATE_DIR/eval-scope" entry attempt rc
+    # ponytail: every eval scope shares one port; parallel eval computers need port allocation.
+    [ ! -e "$reservation" ] || { log "an eval scope is already reserved"; exit 4; }
+    for entry in "$SCOPE_REGISTRY/$EVAL_SCOPE_PREFIX"*.json "$STATE_DIR/scope-owned-$EVAL_SCOPE_PREFIX"*; do
+        [ ! -e "$entry" ] || { log "an eval scope already exists"; exit 4; }
+    done
+    printf '%s\n' "$scope" > "$reservation" || exit 5
+    (scope_provision "$scope") || exit $?
+    scope_lifetime service-start "$scope" || exit $?
+    for ((attempt=0; attempt<12; attempt++)); do
+        (scope_observe "$scope"); rc=$?
+        case "$rc" in
+            0)
+                python3 -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1])).get("instance"))' \
+                    "$(scope_record "$scope")" || { log "eval scope identity was not published"; return 5; }
+                return 0 ;;
+            2|9) sleep 1 ;;
+            *) return "$rc" ;;
+        esac
+    done
+    log "eval scope did not become ready: $scope"
+    return 2
+}
+
+scope_destroy() {
+    local scope=$1 box record intent unit state known
+    local reservation="$STATE_DIR/eval-scope"
+    box=$(scope_sandbox "$scope"); record=$(scope_record "$scope")
+    intent="$STATE_DIR/scope-owned-$scope"
+    unit="nora-computer-scope@$scope.service"
+    if [ -f "$record" ]; then
+        known=$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r.get("scope",""),r.get("name",""))' "$record" 2>/dev/null)
+        [ "$known" = "$scope $box" ] || { log "conflicting eval scope ownership"; exit 4; }
+    elif [ -f "$intent" ]; then
+        known=$(cat "$intent") || exit 5
+        [[ "$known" == "$box "?* ]] || { log "conflicting eval scope intent"; exit 4; }
+    else
+        [ "$(cat "$reservation" 2>/dev/null)" = "$scope" ] &&
+            [ "$(scope_state "$scope")" = absent ] || { log "no eval scope ownership"; exit 4; }
+    fi
+    systemctl --user stop "$unit" || exit 6
+    systemctl --user disable "$unit" || exit 6
+    state=$(scope_state "$scope")
+    case "$state" in
+        running) sbx stop "$box" </dev/null || exit 6 ;;
+        stopped|absent) ;;
+        *) log "eval sandbox state is unavailable"; exit 4 ;;
+    esac
+    # sbx rm removes the VM and its retained disk together.
+    if [ "$state" != absent ]; then
+        sbx rm --force "$box" </dev/null || exit 6
+        [ "$(scope_state "$scope")" = absent ] || exit 6
+    fi
+    rm -rf -- "$UNUSED_WORKSPACE-$box" || exit 5
+    rm -f -- "$record" "$intent" || exit 5
+    if [ "$(cat "$reservation" 2>/dev/null)" = "$scope" ]; then
+        rm -f -- "$reservation" || exit 5
+    fi
+    record_event scope_destroy ok scope="$scope" name="$box"
+}
+
+scope_eval_lifetime() {
+    local action=$1 scope=${2:-}
+    eval_scope_valid "$scope" || { log "expected a reserved eval scope"; exit 2; }
+    mkdir -p "$STATE_DIR" || exit 5
+    exec 8>"$STATE_DIR/eval-scope.lock" || exit 5
+    flock -n 8 || { log "another eval scope operation holds the lock"; exit 75; }
+    case "$action" in
+        eval-up) scope_eval_up "$scope" ;;
+        destroy) scope_destroy "$scope" ;;
+    esac
+}
+
 cmd_scope() {
     case "${1:-}" in
         start|stop|service-start) scope_lifetime "$@" ;;
-        provision) shift; scope_provision "$@" ;;
+        provision)
+            shift
+            [[ "${1:-}" != "$EVAL_SCOPE_PREFIX"* ]] || { log "use scope eval-up for an eval scope"; exit 2; }
+            scope_provision "$@" ;;
+        eval-up|destroy) scope_eval_lifetime "$@" ;;
         observe) shift; scope_observe "$@" ;;
         serve) shift; scope_serve "$@" ;;
         resolve) shift; scope_resolve "$@" ;;
@@ -1408,7 +1492,7 @@ cmd_scope() {
         manifest) shift; scope_manifest "$@" ;;
         verify) shift; scope_verify "$@" ;;
         revoke) shift; scope_revoke "$@" ;;
-        *) echo "usage: nora-computer scope provision|observe|serve|resolve|list|backup|restore|manifest|verify|revoke" >&2; exit 2 ;;
+        *) echo "usage: nora-computer scope provision|observe|serve|resolve|list|backup|restore|manifest|verify|revoke|eval-up|destroy" >&2; exit 2 ;;
     esac
 }
 

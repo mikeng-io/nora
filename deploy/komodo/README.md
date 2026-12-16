@@ -181,8 +181,10 @@ are `config.toml`, `identity.toml`, `policy.toml`, `secret.toml` and `.env`; com
 them in `files` when needed. Secret/env requests recreate owned credential readers.
 The wrapper derives readers from the resolved owned-service mounts, reconciles the
 normal cohort, then force-recreates only those readers. Infrastructure stays excluded.
-With the current Compose file, config selects Nora/presence/analytics/STT/voice-wake/voice-sidecar;
-identity selects Nora/app/presence/analytics; policy selects Nora. Read back the
+With the current Compose file, config selects Nora/presence/analytics/STT/voice-wake/voice-sidecar/
+Discord bridge/bridge projection; identity selects Nora/app/presence/analytics/bridge projection;
+policy selects Nora/analytics/bridge projection. Re-derive this from the Compose revision being
+deployed: a mount identifies a possible reader, not how it applies the change. Read back the
 process-loaded value and start time, not just the mounted file.
 
 The request is consumed only after the entire transaction is verified. Failed or
@@ -299,9 +301,9 @@ They are not performed by the publisher or by merging its PR.
    enable the ten-minute Procedure schedule. Change checks continue after failure,
    but a candidate that reached recreation cannot be reapplied after failure automatically.
 
-Once cut over, use the Komodo Stack for release deployment. Do not concurrently
-run the legacy checkout-based rebuild procedure: it would restore local tags and
-live instruction mounts. Config/identity/policy edits remain operator-controlled;
+Once cut over, use the Komodo Stack for release deployment. Never rebuild local
+tags or restore source mounts from the host checkout: that would replace the
+release images and their baked instructions. Config/identity/policy edits remain operator-controlled;
 validate a candidate first, request the scoped file reload above, and run the
 native Stack deployment under the same lock. A host config edit does not create
 a new release.

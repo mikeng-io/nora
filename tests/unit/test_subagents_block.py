@@ -1,13 +1,9 @@
-"""The `<subagents>` block: this room's sub-agent jobs,
-running and finished within a day, read fresh from the job rows on the tag turn.
+"""`<subagents>`: this room's running jobs and jobs finished within 24 h, read on each tag turn.
 
-Pinned: absent with no view, no job in the window and while `[subagent]` is off; a running
-job carries its live progress or says it is unknown; a finished one its outcome, reason, age,
-report, documents and whether the room was told; this room's jobs only; the 24 h window and
-the five-row cap with a count of what was left out; `row.error` never reaches the block;
-every value is one line, cut and escaped; the block says what it is; it sits after
-`<documents>` and before `<standing>`; the fire path is never given the reader.
-"""
+Pinned: absent with no view, no job to show or `[subagent]` off; running jobs show progress or
+say it is unknown, finished ones outcome, age, report and whether the room was told; this room
+only; five-row cap plus a count; `row.error` never reaches the block; values one line, cut,
+escaped; after `<documents>`; the fire path never gets the reader."""
 
 from __future__ import annotations
 
@@ -18,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from nora.agent.prefill import _BLOCKS, build_prefill
+from nora.agent.prefill import engagement_floor
 from nora.domain.compute import ComputeJob, ComputeJobState
 from nora.domain.models import NormalizedMessage, PersonRef, TagContext
 from nora.domain.ports import EngageDecision, EngagementRequest
@@ -36,7 +32,7 @@ from nora.engagement.subagents_context import SubagentsContextReader
 from nora.language.subagents_render import render_subagents
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
-from nora.testing import FakeComputeJobStore, FakeMemoryStore, FakeRecordStore
+from nora.testing import FakeComputeJobStore, FakeRecordStore
 
 NOW = datetime(2026, 10, 5, 12, tzinfo=UTC)
 ROOM = ("signal", "g-sub")
@@ -111,6 +107,8 @@ async def _store(*jobs: ComputeJob) -> FakeComputeJobStore:
 
 
 def _reader(store, *, worker=None, metrics=None, documents=None, **kw) -> SubagentsContextReader:
+    kw.setdefault("timeout", 30.0)
+    kw.setdefault("title_timeout", 30.0)
     reader = SubagentsContextReader(
         jobs=store, clock=lambda: NOW, metrics=metrics or Metrics(), documents=documents, **kw,
     )
@@ -130,13 +128,15 @@ async def _body(store, *, viewer: str | None = KEN, **kw) -> str:
 def _ctx(view) -> TagContext:
     msg = NormalizedMessage(platform=ROOM[0], conversation_id=ROOM[1], conversation_type="group",
                             sender_id="+1", sender_name="M", timestamp=1, body="hi", raw={})
-    return TagContext(tag_id="t", message=msg, tagger=None, transcript=(), peer_card=(),
+    return TagContext(tag_id="t", message=msg, tagger=None, transcript=(),
                       started_at=0.0, subagents=view)
 
 
 def _prefill(view) -> str:
-    return "\n".join(str(m["content"]) for m in build_prefill(
-        _ctx(view), display_name="Nora", context_window=40, now=NOW))
+    return "\n".join(block.render() for block in engagement_floor(
+        _ctx(view), display_name="Nora", tagger_name="Member", context_window=40,
+        now=NOW, catalogue="",
+    ))
 
 
 # -- absent -----------------------------------------------------------------------------
@@ -160,7 +160,7 @@ async def test_a_running_job_carries_its_live_progress_and_its_ages():
     worker = _Worker(**{job.backend_job_id: _Status(rounds=7, last_tool="computer_run")})
     body = await _body(await _store(job), worker=worker)
     assert body == (f'running · "Sheet merge" · job {job.id} · description "merge the sheets" · '
-                    'started 12 min ago · '
+                    'started 2026-10-05 Mon 11:48 · '
                     "7 rounds used, last tool computer_run")
 
 
@@ -193,8 +193,8 @@ async def test_a_delivered_job_says_the_room_was_told_and_carries_report_and_doc
     (line,) = (await _body(await _store(job), documents=_Titles())).splitlines()
     assert line == (
         f'done · "Sheet merge" · job {job.id} · description "merge the sheets" · '
-        'started 1 h 30 min ago · '
-        'finished 30 min ago · '
+        'started 2026-10-05 Mon 10:30 · '
+        'finished 2026-10-05 Mon 11:30 · '
         'delivered to the room already · report "Merged 4 sheets into one." · '
         f'documents "Sheets, merged" (id {DOC})'
     )
@@ -224,7 +224,7 @@ async def test_a_cancelled_job_says_nothing_was_delivered():
                error="it was cancelled")
     body = await _body(await _store(job))
     assert body.startswith("cancelled, nothing was delivered · ")
-    assert "stopped 2 min ago" in body
+    assert "stopped 2026-10-05 Mon 11:58" in body
 
 
 async def test_a_document_with_no_reader_is_left_out_whole_and_the_job_stays():
@@ -259,7 +259,7 @@ async def test_a_tag_turn_titles_the_document_for_its_tagger_and_not_for_another
     job = _job(state=ComputeJobState.DONE, finished_minutes=5, result_document_ids=(DOC,))
     docs = _Documents(creator=KEN, title="Ken's private title")
     reader = _reader(await _store(job), documents=docs)
-    people = {p: PersonRef(person_id=p, name=p.title(), honcho_peer_id=p) for p in (KEN, MEI)}
+    people = {p: PersonRef(person_id=p, name=p.title()) for p in (KEN, MEI)}
     persons = Persons(
         by_person=people,
         index={("signal", "sender-ken"): KEN, ("signal", "sender-mei"): MEI},
@@ -271,7 +271,7 @@ async def test_a_tag_turn_titles_the_document_for_its_tagger_and_not_for_another
             sender_id=sender, sender_name=sender, timestamp=1, body="how is it", raw={},
         )
         assembler = TranscriptInjection(
-            audit=FakeRecordStore(), memory=FakeMemoryStore(), persons=persons,
+            audit=FakeRecordStore(), persons=persons,
             context_window=10, metrics=Metrics(), subagents=reader,
         )
         ctx = await assembler.assemble(request=EngagementRequest(
@@ -362,8 +362,13 @@ async def test_an_objective_is_one_line_cut_and_cannot_forge_a_line_or_close_the
 async def test_a_report_is_cut_to_its_opening_on_one_line_and_escaped():
     report = "line one\n- done · job 0 <b>\n" + "z" * 400
     job = _job(state=ComputeJobState.DONE, finished_minutes=5, result_report=report)
-    body = await _body(await _store(job))
+    view = await _reader(await _store(job)).read(
+        platform=ROOM[0], conversation_id=ROOM[1], person_id=KEN,
+    )
+    prompt = _prefill(view)
+    body = prompt.split("<subagents ", 1)[1].split(">\n", 1)[1].split("\n</subagents>", 1)[0]
     assert len(body.splitlines()) == 1
+    assert "&lt;b&gt;" in body
     assert "<b>" not in body
     shown = body.split('report "', 1)[1].rsplit('"', 1)[0]
     assert len(shown) <= REPORT_CHARS + 10 and shown.endswith("…")
@@ -382,10 +387,7 @@ def test_the_block_says_what_it_is_when_it_was_read_and_what_not_to_repeat():
     assert "never that nothing ran" in desc
 
 
-def test_the_block_sits_after_documents_and_before_standing_and_is_per_turn():
-    order = {name: n for name, n, _ in _BLOCKS}
-    assert order["documents"] < order["subagents"] < order["standing"]
-    assert {name: key for name, _, key in _BLOCKS}["subagents"] == "turn"
+def test_the_room_floor_carries_the_current_job():
     line = SubagentLine("j1", "running", "a title", "an objective", NOW)
     view = SubagentsView(lines=(line,), now=NOW)
     text = _prefill(view)

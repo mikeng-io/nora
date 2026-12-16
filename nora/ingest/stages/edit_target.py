@@ -1,44 +1,6 @@
-"""The edit path's first stage — which recorded message does this edit change,
-and may it change it?
-
-Runs after the room gate and before anything is written. It answers one of
-three things, and the pipeline acts on each:
-
-* **found** — the original is on record and the editor is its author. The
-  returned message carries what the platform left out from the original:
-  the sender when it named none (Instagram's edit delta carries no sender at
-  all), and the mentions when it could not see them (the same delta carries
-  none), so identity and the gate compute on the same facts the original had.
-* **`edit_orphaned`** — nothing on record. Dropped and counted, whoever the
-  platform says sent it. An orphan is an edit to something Nora never
-  recorded — pruned past the retention window, from before she joined, from
-  before the room was allowlisted — or, on Discord, an update racing the
-  message it updates. Ingesting it as a new message would put an OLD message at
-  the bottom of the transcript as if said just now, where a tag in it would open
-  a turn on something long settled, and a race would write a duplicate row.
-  Losing the rare genuine edit of an unrecorded message is the smaller cost.
-  The same ending when the original IS on record but withdrawn (a delete or
-  unsend hid it, `EditedMessage.hidden`): an edit after a delete must not fold a
-  new version onto a hidden row, feed Honcho a correction «of» it (which would
-  quote what it first said), or open a turn on it. A late edit event for a
-  message its author took back is the common way this arrives.
-* **`edit_stale`** — older than the newest edit on record (see `_is_stale`).
-* **`edit_refused`** — the original is Nora's own (R-12: she never ingests her
-  own words, edited or not), or somebody other than its author is editing it.
-  An edit is not a way to put words under someone else's row, and platforms
-  enforce authorship themselves, so a mismatch here is a malformed or forged
-  event rather than a member's action.
-
-Authorship is compared on the platform id first and on the resolved person
-second. The second is what lets a WhatsApp sender whose original arrived under
-their phone form and whose edit arrived under their LID still edit their own
-message: both forms resolve to one person (`identity.toml` maps each account).
-An UNMAPPED sender whose two forms differ is refused — the one case where
-fail-closed costs a legitimate edit, and the cost is the edit, not the message.
-
-A lookup failure drops the edit too, and counts an error besides: «could not
-look» is not «not there», and the error counter is what tells them apart.
-"""
+"""Resolve and verify the original before writing. Never revive missing or withdrawn messages as
+fresh turns. Require matching platform or canonical identity when a sender is supplied to prevent
+forged edits. Count lookup failures separately from missing targets."""
 
 from __future__ import annotations
 
@@ -75,10 +37,8 @@ async def run(
     """`target` is `message.edit_of`, passed on its own so its presence is a
     type rather than a runtime check."""
     if message.timestamp <= 0:
-        # A parser with no time for the edit (WhatsApp and Signal fall back to
-        # 0). Zero would render no `edited` marker and lose to every other
-        # edit, so it is stamped on ARRIVAL — seconds late, never wrong in
-        # kind, the fallback Instagram's parser already takes.
+        # Zero means the platform omitted edit time. Use arrival time because zero hides the marker
+        # and loses to every other edit.
         message = dataclasses.replace(message, timestamp=int(time.time() * 1000))
     try:
         original = await audit.find_edited(
@@ -102,11 +62,8 @@ async def run(
     if not message.sender_id:
         message = dataclasses.replace(message, sender_id=original.sender_id)
     if not target.mentions_known:
-        # The platform cannot see mentions on an edit (Instagram). The gate
-        # compares against the original's, so it gets them — but the edit row
-        # still records «unknown» (`mentions_known` stays False): nobody
-        # observed what this version mentions, and recording the original's
-        # as if they had would let the NEXT edit be judged against a guess.
+        # Use original mentions for gating only. Keep the edit unknown so later comparisons cannot
+        # treat guessed mentions as observed.
         message = dataclasses.replace(message, mentions=original.mentions or frozenset())
     return EditTargetResult(message=message, original=original, ending=None)
 
@@ -114,16 +71,7 @@ async def run(
 def _is_stale(
     message: NormalizedMessage, target: EditTarget, original: EditedMessage,
 ) -> bool:
-    """Older than the newest edit on record: a redelivery, or out of order.
-    Decided HERE, before custody, so a stale update fetches nothing.
-
-    Older than the NEWEST CLOCK on record — the maximum, not the version shown,
-    which a skewed edit can make lower (judging against it would let a
-    redelivered older edit bring old text back). An edit whose timestamp is
-    already on record is a redelivery. And a Signal edit that names the latest
-    revision's own timestamp is newer BY DEFINITION, whatever its clock says:
-    each device stamps its own sends, so a linked desktop running behind the
-    phone would otherwise have every edit it makes thrown away."""
+    """Reject repeats first. Only a Signal successor may beat the maximum clock despite skew."""
     if message.timestamp in original.edit_timestamps:
         # Already on record: a redelivery. Checked FIRST, because the waiver
         # below must never re-admit an edit Nora already holds.
@@ -136,8 +84,7 @@ def _is_stale(
 async def _same_author(
     message: NormalizedMessage, original: EditedMessage, access: IdentityAccess,
 ) -> bool:
-    """An edit that names no sender cannot contradict the original's; one
-    that does must be the same account, or the same canonical person."""
+    """Require matching account or canonical person when an editor is supplied."""
     if not message.sender_id or message.sender_id == original.sender_id:
         return True
     editor = await access.resolve_account(message.platform, message.sender_id)

@@ -10,61 +10,56 @@ def build(deps):
     reader = ScopedCircles(deps.room, deps.presence_circles)
     metrics = deps.metrics
     deps = SimpleNamespace(**{**vars(deps), "metrics": reader.metrics(metrics)},
-                           circle_reader=reader)
-    from nora.location.adapters.tools.routes import _make_transit
+                           circle_reader=reader, read_unit=deps._unit)
+    from nora.location.adapters.tools.routes import _make_transit_read
 
-    transit = _make_transit(deps)
-    from nora.location.adapters.tools.routes import _make_route
+    transit_read = _make_transit_read(deps)
+    from nora.location.adapters.tools.routes import _make_route_search
 
-    route = _make_route(deps)
-    from nora.location.adapters.tools.routes import _make_place_info
+    route_search = _make_route_search(deps)
+    from nora.location.adapters.tools.routes import _make_place_read
 
-    place_info = _make_place_info(deps)
-    from nora.location.adapters.tools.routes import _make_saved_places
+    place_read = _make_place_read(deps)
+    from nora.location.adapters.tools.routes import _make_place_list
 
-    saved_places = _make_saved_places(deps)
-    from nora.location.adapters.tools.presence import _make_where_is
+    place_list = _make_place_list(deps)
+    from nora.location.adapters.tools.presence import _make_location_read
 
-    where_is = _make_where_is(deps)
-    from nora.location.adapters.tools.geo import _make_reverse_geocode
+    location_read = _make_location_read(deps)
+    from nora.location.adapters.tools.been import _make_location_query
 
-    reverse_geocode = _make_reverse_geocode(deps)
-    from nora.location.adapters.tools.been import _make_where_been
-
-    where_been = _make_where_been(deps)
+    location_query = _make_location_query(deps)
     from nora.location.adapters.tools.routine_read import _make_routine_read
 
     routine_read = _make_routine_read(deps)
-    from nora.location.adapters.tools.geo import _make_weather
+    from nora.location.adapters.tools.geo import _make_weather_read
 
-    weather = _make_weather(deps)
-    from nora.location.adapters.tools.geo import _make_parking_status
+    weather_read = _make_weather_read(deps)
+    from nora.location.adapters.tools.geo import _make_parking_read
 
-    parking_status = _make_parking_status(deps)
-    from nora.location.adapters.tools.geo import _make_find_parking
+    parking_read = _make_parking_read(deps)
+    from nora.location.adapters.tools.geo import _make_parking_search
 
-    find_parking = _make_find_parking(deps)
-    transit = reader.guarded(transit, "transit", metrics)
-    route = reader.guarded(route, "route", metrics)
-    place_info = reader.guarded(place_info, "place_info", metrics)
-    saved_places = reader.guarded(saved_places, "saved_places", metrics)
-    where_is = reader.guarded(where_is, "where_is", metrics)
-    reverse_geocode = reader.guarded(reverse_geocode, "reverse_geocode", metrics)
-    where_been = reader.guarded(where_been, "where_been", metrics)
+    parking_search = _make_parking_search(deps)
+    transit_read = reader.guarded(transit_read, "transit_read", metrics)
+    route_search = reader.guarded(route_search, "route_search", metrics)
+    place_read = reader.guarded(place_read, "place_read", metrics)
+    place_list = reader.guarded(place_list, "place_list", metrics)
+    location_read = reader.guarded(location_read, "location_read", metrics)
+    location_query = reader.guarded(location_query, "location_query", metrics)
     routine_read = reader.guarded(routine_read, "routine_read", metrics)
-    weather = reader.guarded(weather, "weather", metrics)
-    parking_status = reader.guarded(parking_status, "parking_status", metrics)
-    find_parking = reader.guarded(find_parking, "find_parking", metrics)
+    weather_read = reader.guarded(weather_read, "weather_read", metrics)
+    parking_read = reader.guarded(parking_read, "parking_read", metrics)
+    parking_search = reader.guarded(parking_search, "parking_search", metrics)
     return (
-        _spec("transit", transit),
-        _spec("route", route),
-        _spec("place_info", place_info),
-        _spec("saved_places", saved_places),
-        _spec("where_is", where_is),
-        _spec("reverse_geocode", reverse_geocode),
-        _spec("where_been", where_been),
+        _spec("transit_read", transit_read),
+        _spec("route_search", route_search),
+        _spec("place_read", place_read),
+        _spec("place_list", place_list),
+        _spec("location_read", location_read),
+        _spec("location_query", location_query),
         _spec("routine_read", routine_read),
-        _spec("weather", weather),
-        _spec("parking_status", parking_status),
-        _spec("find_parking", find_parking),
+        _spec("weather_read", weather_read),
+        _spec("parking_read", parking_read),
+        _spec("parking_search", parking_search),
     )

@@ -4,57 +4,37 @@ from nora.agent.toolkit.spec import _spec
 
 
 def build(deps):
-    from nora.conversation.adapters.tools.record import _make_who_said
+    from nora.conversation.adapters.tools.record import _make_transcript_search
 
-    who_said = _make_who_said(deps)
-    from nora.conversation.adapters.tools.record import _make_load_transcript
+    transcript_search = _make_transcript_search(deps)
+    from nora.conversation.adapters.tools.record import _make_transcript_read
 
-    load_transcript = _make_load_transcript(deps)
+    transcript_read = _make_transcript_read(deps)
     from nora.conversation.adapters.tools.rooms import _make_room_list
 
     room_list = _make_room_list(deps)
-    from nora.conversation.adapters.tools.rooms import _make_room_read
-
-    room_read = _make_room_read(deps)
-    from nora.conversation.adapters.tools.query import _make_record_query
-
-    record_query = _make_record_query(deps)
     from nora.conversation.adapters.tools.rooms import _make_poll_list
 
     poll_list = _make_poll_list(deps)
     from nora.conversation.adapters.tools.rooms import _make_poll_read
 
     poll_read = _make_poll_read(deps)
-    from nora.conversation.adapters.tools.rooms import _make_room_state_read
+    from nora.conversation.adapters.tools.rooms import _make_observation_query
 
-    room_state_read = _make_room_state_read(deps)
-    from nora.conversation.adapters.tools.replies import _make_send_reply
+    observation_query = _make_observation_query(deps)
+    from nora.conversation.adapters.tools.replies import _make_message_send
 
-    send_reply = _make_send_reply(deps)
-    from nora.conversation.adapters.tools.replies import _make_reaction_send
+    message_send = _make_message_send(deps)
+    from nora.conversation.adapters.tools.replies import _make_gif_search
 
-    reaction_send = _make_reaction_send(deps)
-    from nora.conversation.adapters.tools.replies import _make_send_to
-
-    send_to = _make_send_to(deps)
-    from nora.conversation.adapters.tools.replies import _make_search_gifs
-
-    search_gifs = _make_search_gifs(deps)
-    from nora.conversation.adapters.tools.replies import _make_send_gif
-
-    send_gif = _make_send_gif(deps)
+    gif_search = _make_gif_search(deps)
     return (
-        _spec("who_said", who_said),
-        _spec("load_transcript", load_transcript),
+        _spec("transcript_search", transcript_search),
+        _spec("transcript_read", transcript_read),
         _spec("room_list", room_list),
-        _spec("room_read", room_read),
-        _spec("record_query", record_query),
         _spec("poll_list", poll_list),
         _spec("poll_read", poll_read),
-        _spec("room_state_read", room_state_read),
-        _spec("send_reply", send_reply),
-        _spec("reaction_send", reaction_send),
-        _spec("send_to", send_to),
-        _spec("search_gifs", search_gifs),
-        _spec("send_gif", send_gif),
+        _spec("observation_query", observation_query),
+        _spec("message_send", message_send),
+        _spec("gif_search", gif_search),
     )

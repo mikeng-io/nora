@@ -131,10 +131,10 @@ async def test_current_reads_measure_real_requests_and_recheck_remote_lifecycle(
                 presence_source=SelectedPresenceStore(case.engine, access=services.access))
             tools = {tool.name: tool.call for tool in build(deps)}
 
-            async def where_is():
-                return await tools["where_is"]("Generated Global Presence")
+            async def location_read():
+                return await tools["location_read"]("Generated Global Presence")
 
-            assert (await measure("where-is-tool", where_is))["status"] == "ok"
+            assert (await measure("where-is-tool", location_read))["status"] == "ok"
             if population == 128:
                 # Provisional regression budget measured at cbc71af — upper bound, not a target.
                 for label, key, bound in (
@@ -161,7 +161,7 @@ async def test_current_reads_measure_real_requests_and_recheck_remote_lifecycle(
                 presence_source=ParkedFix(case.engine, access=services.access)))}
 
             async def interrupted():
-                read = asyncio.create_task(parked["where_is"]("Generated Global Presence"))
+                read = asyncio.create_task(parked["location_read"]("Generated Global Presence"))
                 try:
                     await asyncio.wait_for(entered.wait(), 10)
                     async with services.bindings.mutation():
@@ -182,7 +182,9 @@ async def test_current_reads_measure_real_requests_and_recheck_remote_lifecycle(
             unavailable = True
             with pytest.raises(CircleUnavailableError):
                 await refs()
-            assert (await measure("where-is-directory-outage", where_is))["status"] == "unavailable"
+            assert (await measure("where-is-directory-outage", location_read))[
+                "status"
+            ] == "unavailable"
             unavailable = False
             await services.registry.set_state(external_id=ids[-1], active=True)
             assert {ref.person_id for _, ref in await measure("recovered", refs)} == set(ids)

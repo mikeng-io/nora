@@ -1,56 +1,7 @@
-"""The place resolver, HK-open-data half — a stop NAME becomes a stop, inside Nora (DEC-41).
-
-The model names WHAT — 「天恆」, because somebody said it — and Nora resolves
-WHERE, the same division `Room` draws for people: there is no `resolve_person`
-tool, the tools that need one are scoped through it, and there is likewise no
-`place_lookup` tool. `transit`'s optional `near` argument is the only doorway,
-and everything below it — stop ids, coordinates, sequence numbers — is Nora's
-and never appears in a schema (DEC-24).
-
-**THE SCOPE BOUNDARY LIVES HERE, and it is places only.** This module resolves
-a name against the two operators' published STOP DATASETS and against nothing
-else. A person's name must never resolve to a place through this seam —
-「Tyler 屋企」 is not a stop, and a Life360/Places half behind this same seam
-would inherit exactly this discipline: a person's name or live position is
-hard-blocked in any argument that leaves the host, and the in-repo half of that
-guarantee is that nothing in this module consults `identity.toml`, Honcho, the roster, or any
-store that knows a human. It reads two public files about bus stops, and that
-is the whole of what it may ever read.
-
-## The two datasets, both keyless
-
-**KMB** — `GET /v1/transport/kmb/stop` (~1.2 MB), updated 05:00 daily:
-`{stop, name_tc, name_en, name_sc, lat, long}`. `lat`/`long` may be a NUMBER
-or a STRING; both parse below. Route membership is NOT here: that is the Route-Stop
-API, fetched per call by the client because two ~2 KB responses per question
-beat caching a 5 MB all-routes dump nobody asked about.
-
-**MTR** — `opendata.mtr.com.hk/data/mtr_bus_stops.csv` (named in the Data Dictionary's
-appendix), per-route ordered stops WITH coordinates,
-UTF-8 with a BOM like its sibling. Its `STATION_ID` (`K73-D070`) is the same
-string `getSchedule` sends as `busStopId` — that equality is the join key this
-whole resolver stands on, and it is why the MTR half needs no second endpoint.
-
-Both are cached the way the route catalogue is: on the registry-owned client,
-hours-long TTL, loaded on first use, and a dataset that never loaded is
-`unavailable`, never empty — «no stop by that name» is not a claim an unread
-file entitles anybody to make (R-27's hinge, applied to places).
-
-## Matching, and why it is not exact-only
-
-Exact-after-normalisation first, in the spirit of `RoomView.find` — the
-wrapper punctuation the model inherits from chat is stripped, English is
-casefolded. But exact-only is too brittle against the real KMB data:
-every KMB name carries a stop code — 天恆邨總站 **(TN970)** — so the flagship
-query 「天恆」 would match nothing KMB runs. Two deliberate widenings, each
-bounded: the trailing `(XX999)` code is set aside for the exact pass, and when
-exact still finds nothing a SUBSTRING pass runs (query at least two characters,
-matches capped at `MAX_PLACE_MATCHES`). Ambiguity is then an answer, not a
-guess: matches within `SAME_PLACE_RADIUS_M` of each other are one place (a
-terminus is several poles metres apart), and matches further apart come back as
-named candidates for her to ask about — 輕鐵 legitimately means two different
-K73 stops 2.2 km apart, and picking one silently is this feature's version of
-the wrong confident answer.
+"""Resolve spoken place names against Hong Kong stop data so callers need neither coordinates
+nor operator ids. Places only: nothing here consults identity, memory, the roster or any store
+that knows a human, so a person never resolves to a place. An unread dataset is unavailable,
+never empty.
 """
 
 from __future__ import annotations
@@ -91,17 +42,11 @@ MAX_PLACE_MATCHES = 24
 # gazetteer.
 MAX_CANDIDATES = 6
 
-# The wrapper punctuation a place name arrives in when the model lifts it out
-# of a Cantonese message — the same set, for the same reason, as
-# `nora.agent.room._WRAPPERS` (which this module cannot import: `nora.infra`
-# sits below `nora.agent` in the layer contract). RUF001 suppressed there and
-# here alike because the ambiguous characters ARE the data.
+# Retain ambiguous punctuation in the matching set because these exact wrappers occur in
+# queries.
 _WRAPPERS = "「」『』《》〈〉“”‘’\"'()（）[]【】 \t　"  # noqa: RUF001
 
-# The trailing stop code KMB appends to every name — 灰沙圍 (YL353). Two
-# capital letters, three digits, end of string. MTR names keep their
-# parentheticals because there they are part of the name (元朗西 (輕鐵豐年路站)),
-# and the pattern is anchored so it cannot touch those.
+# Strip only trailing KMB stop codes because MTR parentheticals can be part of the actual name.
 _KMB_CODE = re.compile(r"\s*\([A-Z]{2}\d{3}\)\s*$")
 
 
@@ -112,7 +57,7 @@ def normalise_place(text: str) -> str:
 
 @dataclass(frozen=True)
 class Stop:
-    """One row of one operator's stop dataset. `route` is empty for KMB rows
+    """One row of one operator's stop dataset. `route_search` is empty for KMB rows
     (the global stop list knows no routes) and set for MTR rows (the CSV is
     route-scoped by construction)."""
 
@@ -172,11 +117,8 @@ def parse_kmb_stops(payload: Any) -> tuple[Stop, ...]:
 
 
 def parse_mtr_stops(text: str) -> tuple[Stop, ...]:
-    """The MTR stops CSV -> Stops, route attached. NEVER raises.
-
-    The same BOM its sibling routes CSV carries is stripped the same way. Rows
-    whose `ROUTE_ID` is a variant (`REFERENCE_ID` K73-1) still carry ROUTE_ID
-    `K73`, so filtering by route later needs no variant handling here.
+    """Attach MTR stops by route id because variant-specific references still share the parent
+    route. Never raises.
     """
     try:
         rows = list(csv.DictReader(io.StringIO(text.lstrip("﻿"))))
@@ -202,8 +144,7 @@ def parse_mtr_stops(text: str) -> tuple[Stop, ...]:
 
 
 def _coordinates(lat: Any, lng: Any) -> tuple[float, float] | None:
-    """A position from fields the KMB feed may send as a number in
-    one row and a string in the next. Both parse."""
+    """Accept numeric strings and numbers because KMB mixes both forms."""
     try:
         return float(str(lat).strip()), float(str(lng).strip())
     except (TypeError, ValueError):
@@ -211,9 +152,9 @@ def _coordinates(lat: Any, lng: Any) -> tuple[float, float] | None:
 
 
 def match_stops(stops: tuple[Stop, ...], query: str) -> tuple[Stop, ...]:
-    """Every stop `query` could mean, exact first, substring as the bounded
-    fallback. Returns () for a query nothing matches — the caller decides what
-    () is allowed to MEAN (R-27: only a loaded dataset makes it a claim)."""
+    """Prefer exact names before bounded substring matches. An empty set proves absence only in
+    a loaded dataset.
+    """
     wanted = normalise_place(query)
     if not wanted:
         return ()
@@ -243,12 +184,9 @@ def same_place(stops: tuple[Stop, ...]) -> bool:
 
 @dataclass(frozen=True)
 class PlaceResolution:
-    """What became of one `near`. The five statuses are the place-axis version
-    of the tool's three (R-27b): `ok`, `not_on_route` (the place is real, this
-    route does not go there — a USEFUL sentence), `not_found` (no stop in
-    either dataset), `ambiguous` (several different places; `could_be` is what
-    to ask with), `unavailable` (the stop data could not be read, so none of
-    the other four would be honest)."""
+    """Separate ambiguous names, missing places and off-route stops. Unreadable data supports
+    none of those conclusions.
+    """
 
     status: str
     asked: str = ""
@@ -268,15 +206,8 @@ def resolve_place(
     kmb_runs_route: bool,
     mtr_runs_route: bool,
 ) -> PlaceResolution:
-    """Pure. `None` for a dataset means it could NOT be read — and everything
-    below treats unread and empty as different worlds, because they are.
-
-    On-route first, then existence: a name is resolved within the stops this
-    route actually serves, and only a miss there consults the full datasets —
-    to distinguish «that place is not in the stop data at all» from «that
-    place exists, this route just does not go there». The precedence mirrors
-    `RoomView` resolving within the room before anything else, for the same
-    reason: the bounded set is the one the question was about.
+    """Match served stops before testing existence elsewhere because the requested route
+    disambiguates names. None for a dataset means unreadable.
     """
     on_route: list[Stop] = []
     on_route_known = True
@@ -332,11 +263,9 @@ def _distinct_names(matches: tuple[Stop, ...], query: str) -> tuple[str, ...]:
 
 
 class StopDirectory:
-    """Both operators' stop datasets, fetched concurrently and cached — the
-    same construction, lock, TTL and unread-is-not-empty discipline as
-    `RouteCatalogue`, held by the same registry-owned client, because the KMB
-    half is 1.2 MB and a per-tag pull of it would be paid on every question
-    that names a place."""
+    """Cache both stop directories across turns because downloading the full KMB dataset for
+    every query is expensive.
+    """
 
     def __init__(
         self,
@@ -356,9 +285,9 @@ class StopDirectory:
         self._fetched_at = 0.0
 
     async def stops(self) -> tuple[tuple[Stop, ...] | None, tuple[Stop, ...] | None]:
-        """`(kmb, mtr)`, refreshing both if stale. `None` means that dataset
-        has never been readable — which callers must keep distinct from
-        empty (R-27)."""
+        """Refresh stale directories together. None means a source has never loaded and cannot
+        establish absence.
+        """
         async with self._lock:
             if self._stale():
                 await self._refresh()

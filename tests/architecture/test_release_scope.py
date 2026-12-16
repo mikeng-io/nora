@@ -95,7 +95,6 @@ def test_git_generated_revert_of_released_runtime_code_qualifies(repo):
     "path",
     [
         ".dockerignore",
-        "scripts/standing_edit.py",
         "scripts/check_version_stamp.py",
         "scripts/gen_version_manifest.py",
         "scripts/build-image.sh",
@@ -113,7 +112,7 @@ def test_shipped_and_build_inputs_qualify(repo, path):
     "path",
     [
         "nora/documents/catalog-prompt.md",
-        "nora/dreamer/doctrine/dreamer.md",
+        "nora/dreamer/objectives/wake.md",
         "nora/dreamer/objectives/cognition.md",
         "nora/dreamer/skills/cognition-register.md",
     ],

@@ -1,0 +1,205 @@
+"""Render graph presentation selections as registered context blocks."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+
+from nora.domain.blocks import ContextBlock, render_group
+from nora.domain.composed import compose_body
+from nora.domain.lineage import RoomFacts
+from nora.domain.prompt import escape, stamp
+from nora.memory.adapters.graph_row_render import (
+    origin_marker,
+    render_graph_rows,
+    render_open_intention,
+    render_related_rows,
+    row_handles,
+    when,
+)
+from nora.memory.app.act_scope import graph_handles
+from nora.memory.domain.presentations import EntityAnchor, OpenIntention, Profile, profile, standing
+from nora.memory.domain.proactive import ConditionWitness
+from nora.memory.domain.retrieval import RetrievalResult, RetrievedRow
+
+
+def _graph_block(
+    result: RetrievalResult | Profile, body: str, *, name: str,
+    attrs: tuple[tuple[str, str], ...] = (),
+) -> ContextBlock:
+    if result.status == "unavailable":
+        body = ""
+        attrs += (("status", "unavailable"),)
+    elif result.status == "partial":
+        attrs += (("status", "partial"),)
+        if result.limits:
+            attrs += (("limit", ", ".join(result.limits)),)
+    elif not body:
+        attrs += (("status", "empty"),)
+    if result.cause:
+        attrs += (("cause", result.cause),)
+    return ContextBlock(name=name, body=compose_body(body), attrs=attrs, when_empty="self_close")
+
+
+class GraphPresentationBlocks:
+    def __init__(
+        self, now: datetime, room: RoomFacts, dm_rooms: frozenset[str],
+        names: Mapping[str, str] | None = None,
+    ) -> None:
+        self._now = now
+        self._room = room
+        self._dm_rooms = dm_rooms
+        self._names = names
+
+    def graph_rows(self, rows: Sequence[RetrievedRow]) -> str:
+        return render_graph_rows(
+            rows, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
+            names=self._names,
+        )
+
+    def room_label(self, ref: str | None) -> str:
+        return (self._names or {}).get(ref, ref) if ref is not None else "unit"
+
+    def when(self, at: datetime) -> str:
+        return when(at, self._now)
+
+    def origin_marker(self, row: RetrievedRow) -> str:
+        return origin_marker(row, self._room, self._dm_rooms)
+
+    def due_intention(
+        self, result: RetrievalResult, intention: str, eligible_at: datetime | None,
+        witness: ConditionWitness | None,
+    ) -> tuple[ContextBlock, frozenset[str]]:
+        head = next((row for row in result.rows if row.graph_id == intention
+                     and row.state == "open" and row.unavailable is None), None)
+        related = {edge.target for edge in head.edges if edge.source == intention
+                   and edge.type in ("rests_on", "serves")} if head is not None else set()
+        if witness is not None:
+            related.add(witness.graph_id)
+        rows = () if head is None else (head, *(
+            row for row in result.rows if row.graph_id in related and row.unavailable is None
+        ))
+        at = stamp(int(eligible_at.timestamp() * 1000), self._now) if eligible_at else "unknown"
+        ids = frozenset(row.graph_id for row in rows)
+        handles = row_handles(rows)
+        attrs = [("at", at)]
+        if witness is not None and witness.graph_id in ids:
+            attrs.append(("witness", handles[witness.graph_id]))
+        body = render_graph_rows(rows, now=self._now, reading_room=self._room,
+                                 dm_rooms=self._dm_rooms, handles=handles)
+        return _graph_block(result, body, name="due", attrs=tuple(attrs)), ids
+
+    def profiles_block(
+        self, result: RetrievalResult, subjects: Sequence[EntityAnchor], names: Mapping[str, str],
+    ) -> tuple[ContextBlock, tuple[str, ...]]:
+        return self.render_profiles(result, tuple(
+            (subject, profile(result, subject, names)) for subject in subjects
+        ))
+
+    def render_profiles(
+        self, result: RetrievalResult | Profile, selected: Sequence[tuple[EntityAnchor, Profile]],
+    ) -> tuple[ContextBlock, tuple[str, ...]]:
+        """One block holding every subject, so its description and read status are said once."""
+        elements: list[str] = []
+        shown: list[str] = []
+        for subject, entry in selected:
+            sections = [(part, rows) for part, rows in entry.parts
+                        if rows and entry.status != "unavailable"]
+            shown.extend(row.graph_id for _, rows in sections for row in rows)
+            handle = (graph_handles({subject.graph_id})[subject.graph_id]
+                      if subject.graph_id else None)
+            elements.append(render_group(
+                "profile",
+                (("of", handle), ("kind", _subject_kind(subject.graph_id)), ("name", entry.name)),
+                "\n".join(f"{part}:\n{self.graph_rows(rows)}" for part, rows in sections),
+            ))
+        empty = not shown and result.status not in ("unavailable", "partial")
+        return _graph_block(
+            result, "\n".join(elements), name="profiles",
+            attrs=(("status", "empty"),) if empty and elements else (),
+        ), tuple(shown)
+
+    def standing_block(
+        self, result: RetrievalResult, room: str, room_entities: Mapping[str, str],
+        *, open_room_and_unit: bool = False, whole_unit: bool = False,
+    ) -> tuple[ContextBlock, tuple[str, ...]]:
+        selected = standing(result, room, room_entities, self._now,
+                            open_room_and_unit=open_room_and_unit, whole_unit=whole_unit)
+        rows: list[RetrievedRow] = []
+        lines: list[str] = []
+
+        def add_open(entry: OpenIntention, depth: int) -> None:
+            rows.append(entry.row)
+            lines.append("  " * depth + render_open_intention(
+                entry, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
+                names=self._names if whole_unit else None,
+            ) + (f" | room={escape(self.room_label(entry.row.origin_room))}"
+                 if whole_unit and entry.row.origin_room else ""))
+            for child in entry.children:
+                add_open(child, depth + 1)
+
+        for entry in selected.open:
+            add_open(entry, 0)
+        if selected.settled:
+            lines.append("Recently settled:")
+            for entry in selected.settled:
+                row = entry.row
+                rows.append(row)
+                line = self.graph_rows((row,))
+                if whole_unit and row.origin_room:
+                    line += f" | room={escape(self.room_label(row.origin_room))}"
+                lines.append(line)
+        # A position written in a direct room stays there, whatever rooms it is about.
+        situations = tuple(entry.row for entry in selected.situation
+                           if not whole_unit or entry.row.origin_room not in self._dm_rooms)
+        if situations:
+            lines.append("Situation:")
+            for row in situations:
+                rows.append(row)
+                subjects = dict.fromkeys(edge.target for edge in row.edges
+                                         if edge.type == "about" and edge.target in room_entities)
+                lines.append(self.graph_rows((row,)) + "".join(
+                    f" | room={escape(self.room_label(room_entities[key]))}"
+                    for key in subjects if whole_unit
+                ))
+        return (
+            _graph_block(result, "\n".join(lines), name="standing"),
+            tuple(key for row in rows for key in row.shown_ids()),
+        )
+
+    def lessons_block(self, result: RetrievalResult, rows: Sequence[RetrievedRow]) -> ContextBlock:
+        return _graph_block(result, self.graph_rows(rows), name="lessons")
+
+    def related_block(
+        self, result: RetrievalResult, rows: Sequence[RetrievedRow], *,
+        previewed: set[str] | None = None,
+    ) -> ContextBlock:
+        return _graph_block(
+            result, render_related_rows(
+                rows, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
+                names=self._names, previewed=previewed,
+            ), name="related",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileRead:
+    subject: EntityAnchor
+    profile: Profile
+    renderer: GraphPresentationBlocks
+
+    def origin_marker(self, row: RetrievedRow) -> str:
+        return self.renderer.origin_marker(row)
+
+    def block(self) -> ContextBlock:
+        return self.renderer.render_profiles(
+            self.profile, ((self.subject, self.profile),),
+        )[0]
+
+
+_KINDS = {"identity": "person", "room": "room", "unit": "unit", "nora": "you"}
+
+
+def _subject_kind(graph_id: str) -> str | None:
+    """What a profile is about, read off its pointer ID (`unit:identity:…`)."""
+    parts = graph_id.split(":", 2)
+    return _KINDS.get(parts[1]) if len(parts) == 3 else None

@@ -51,7 +51,7 @@ def doctrine(tmp_path):
 #: budget is raised in `nora.agent.tools`, `test_deliverer_latch_is_single_shot`
 #: below follows it rather than pinning a number the rest of the system does not
 #: enforce.
-MESSAGE_CAP = NATIVE_TOOL_BUDGETS["send_reply"]
+MESSAGE_CAP = NATIVE_TOOL_BUDGETS["message_send"]
 
 
 def _deliverer(store, doctrine, sink, metrics=None, *, message_cap=MESSAGE_CAP,
@@ -136,11 +136,8 @@ async def test_the_latch_counts_attempts_not_successes(store, doctrine):
 
 
 # ── the cap, above 1: what multi-message actually buys ──────────────────────
-#
-# `message_cap` is `NATIVE_TOOLS["send_reply"].budget` in production, so the
-# tests below pass the number directly. That is not a second source of truth —
-# it is how this file asks what happens WHEN the operator raises the cap, which
-# the shipped value cannot answer.
+# Production takes `message_cap` from the resolved `message_send` budget; the tests pass it directly
+# to ask what happens WHEN the operator raises it.
 
 
 async def test_a_raised_cap_lets_one_tag_send_several_messages(store, doctrine):
@@ -387,19 +384,14 @@ async def test_a_key_kept_verbatim_in_a_memo_is_still_refused_in_a_reply(store, 
     """DEC-226 (R-18 amended): a memo's `## Kept` line may hold a key-shaped value
     verbatim (D5, DEC-306), and the memo validator and the store accept it; the
     reply that quotes it back is still refused at egress, like any key."""
-    from nora.domain.memo import parse_memo_body
-    from nora.domain.note_body import Shown, ShownMessage
     from nora.testing.memo_store import InMemoryMemoStore
 
     key = "sk-abcdefghijklmnopqrstuvwx"
-    body = parse_memo_body(
-        f"## Kept\n- the router key is {key} [101]",
-        shown=Shown(rendered=(ShownMessage(101, "P1"),)),
-    )
+    body = f"## Kept\n- the router key is {key} [101]"
     memos = InMemoryMemoStore()
     memo = await memos.create(
         unit="u", platform="signal", conversation_id="g1", title="router key",
-        body=body.text, citations=("101",), mode="told", established_by="cognition:u",
+        body=body, citations=("101",), mode="told", established_by="cognition:u",
         model=None, now_ms=1,
     )
     kept = (await memos.get(unit="u", memo_id=memo.id)).head.body
@@ -432,13 +424,10 @@ async def test_ordinary_cantonese_with_a_bare_number_still_sends(store, doctrine
 
 
 async def test_a_delivered_reply_settles_the_indicator_immediately(store, doctrine):
-    """THE PROBE. The observer must be told INSIDE `deliver`, at the point the
-    group can see the message — not by the pipeline afterwards. The agent
-    loop always makes one more model call after `send_reply`, so settling at
-    end-of-turn would leave a long gap between the reply landing and the ✅
-    appearing.
+    """THE PROBE: the observer is told INSIDE `deliver`, when the group can see the message.
 
-    Delete the `self._on_delivered.settle()` call and this reds."""
+    Settle on delivery: another model call can delay turn completion, and the ✅ with it. Delete
+    `_on_delivered.settle()` and this reds."""
     obs = _RecordingObserver()
     d = _deliverer(store, doctrine, SinkSender(), on_delivered=obs)
     assert await d.deliver("好") is True
@@ -788,10 +777,8 @@ async def test_a_reply_that_does_not_name_the_place_gets_no_link(store, doctrine
 
 
 async def test_a_reply_carrying_a_coordinate_pair_is_blocked(store, doctrine):
-    """DEC-156: where_been/where_is results carry lat/lng, so the reply screen
-    blocks the coordinate PAIR — the material is in the model's context and a
-    sloppy turn could echo it (R-28's speech half is enforced here, not just in
-    the docstring)."""
+    """`location_query`/`location_read` results carry lat/lng, so the reply screen blocks the
+    coordinate PAIR: it is in the model's context and a sloppy turn could echo it."""
     sink = SinkSender()
     d = _deliverer(store, doctrine, sink)
 

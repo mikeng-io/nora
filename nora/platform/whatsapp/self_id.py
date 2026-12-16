@@ -1,28 +1,14 @@
-"""Nora's own WhatsApp identity, via the bridge's `GET /self`.
-
-One call, hard-fail — Discord's shape (`nora.platform.discord.self_id`),
-not Signal's. Signal's multi-call best-effort derivation with a metrics
-parameter exists for R-17's degradation story, which is specific to
-signal-cli answering a different question per id form; the bridge answers
-`{phone, lid}` in one body or not at all (503 `{"error": "not_connected"}`
-until the socket is open), so there is nothing to degrade around — a failed
-derivation is a startup error, not a counted partial answer.
-
-The two id forms are exactly the `whatsapp` vocabulary
-`nora/domain/identity.py:54` already declares: `phone` in the "+<digits>"
-form the parser's `sender_id`/mention values take, and `lid` as bare digits.
-`registry.self_aliases()` flattens the values, so `MentionPolicy` and
-`ReplyToNoraPolicy` membership-test against these very strings — the
-parser's normalization and this derivation are two ends of one contract.
-"""
+"""Require a usable WhatsApp identity from the bridge self endpoint. One call, hard-fail: the bridge
+answers phone and lid together or not at all, so a failed derivation is a startup error."""
 
 from __future__ import annotations
 
 import aiohttp
 
+from nora.domain.whatsapp_jid import lid_form, phone_form
+
 from ...domain.identity import Identifier
 from ...infra.service_auth import service_auth_headers
-from .jid import lid_form, phone_form
 
 
 class WhatsAppIdentityError(Exception):
@@ -35,13 +21,8 @@ async def derive_identity(
     *,
     timeout: float = 5.0,  # noqa: ASYNC109 -- caller budget; asyncio.timeout is Phase 6
 ) -> tuple[str, frozenset[Identifier]]:
-    """The bot's own (primary id, typed identifiers): `("+<phone>", {...})`.
-
-    `primary` is the phone form; the `lid` identifier rides alongside when
-    the bridge reports one, because Baileys surfaces many group senders —
-    including, potentially, the bot itself — as LIDs, and a self-alias set
-    without it would miss a reply-to-Nora addressed through the LID form.
-    """
+    """Keep the phone as primary and include the LID because Baileys can use it for group senders
+    and replies to Nora."""
     async with (
         aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session,
         session.get(

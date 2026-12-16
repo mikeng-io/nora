@@ -195,20 +195,20 @@ async def test_recent_with_a_negative_limit_is_empty(store):
     assert await store.recent(conversation_id="g1", limit=-1) == []
 
 
-async def test_depth_to_counts_the_recent_size_that_reaches_that_ts(store):
-    """Count rows from the requested timestamp to the newest row."""
-    for i in range(5):
-        await store.append(message=_msg(body=f"m{i}", ts=i))
-    assert await store.depth_to(conversation_id="g1", ts=2) == 3
-
-
-async def test_depth_to_is_none_for_a_ts_no_row_carries(store):
-    await store.append(message=_msg(ts=1))
-    assert await store.depth_to(conversation_id="g1", ts=999) is None
+async def test_quote_depth_uses_the_same_visible_rows_as_recent(store):
+    parent = await store.append(message=_msg(ts=1))
+    removed = await store.append(message=_msg(ts=2))
+    await store.append(message=_msg(ts=3))
+    assert await store.hide_message(message_id=removed, now_ms=4)
+    depth = await store.depth_to(conversation_id="g1", ts=1)
+    assert depth == 2
+    assert [row.ts for row in await store.recent(conversation_id="g1", limit=depth)] == [1, 3]
+    assert await store.hide_message(message_id=parent, now_ms=5)
+    for ts in (1, 999):
+        assert await store.depth_to(conversation_id="g1", ts=ts) is None
 
 
 async def test_depth_to_is_scoped_to_the_conversation(store):
-    """A timestamp in another room is outside this read."""
     await store.append(message=_msg(conv="g1", ts=1))
     await store.append(message=_msg(conv="g2", ts=5))
     assert await store.depth_to(conversation_id="g1", ts=5) is None
@@ -387,9 +387,8 @@ async def test_stats_reports_totals(store):
     await store.append(message=_msg(conv="g1", body="second"))
     await store.append(message=_msg(conv="g2"), is_nora=True)
     s = await store.stats()
-    assert s["messages"] == 3
-    assert s["conversations"] == 2
-    assert s["nora_messages"] == 1
+    assert s.pop("schema_revision")
+    assert s == {"messages": 3, "conversations": 2, "nora_messages": 1}
 
 
 async def test_recent_rows_are_transcript_rows_not_dicts(store):
@@ -791,8 +790,6 @@ async def test_a_signal_lookup_prefers_the_same_sender_but_does_not_require_it(s
 
 
 async def test_quoted_ts_of_points_a_revision_at_its_message(store):
-    """Signal quotes the revision the replier saw; the transcript keeps the
-    message at its original ts. An exact message match always wins."""
     row = await store.append(message=_msg(body="v1", ts=1))
     await store.append_edit(message_id=row, message=_edit("v2", 7))
     await store.append(message=_msg(body="other", ts=9))
@@ -800,6 +797,8 @@ async def test_quoted_ts_of_points_a_revision_at_its_message(store):
     assert await store.quoted_ts_of(conversation_id="g1", ts=9) == 9
     assert await store.quoted_ts_of(conversation_id="g1", ts=12345) == 12345
     assert await store.quoted_ts_of(conversation_id="g2", ts=7) == 7
+    assert await store.hide_message(message_id=row, now_ms=10)
+    assert await store.quoted_ts_of(conversation_id="g1", ts=7) == 7
 
 
 # ---------------------------------------------------------------------------

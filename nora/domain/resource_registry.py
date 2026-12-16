@@ -42,7 +42,7 @@ class Conversation:
     location: bool = False
     primary_id: str = ""
     unit: str = "nora"
-    relevance_gate: bool = False
+    ambient: bool = False
     home_room: bool = False
     proactive: bool = False
     description: str | None = None
@@ -50,13 +50,13 @@ class Conversation:
     music_channel: str | None = None
     guild: str = ""
     ignore: frozenset[str] = frozenset()
-    ambient: frozenset[str] = frozenset()
+    ambient_channels: frozenset[str] = frozenset()
     discovered: bool = False
 
     @property
     def absorbed(self) -> bool:
-        """Whether this room feeds memory and ambient processing."""
-        return not (self.discovered and not self.relevance_gate)
+        """Whether this room feeds reflection."""
+        return not self.discovered or self.ambient
 
 
 @dataclass(frozen=True)
@@ -259,6 +259,12 @@ class PolicyRegistry:
     def rooms(self) -> tuple[Conversation, ...]:
         return (*self._declared, *(room for held, room in self._read_rooms() if not held.retired))
 
+    def in_space(self, platform: str, cid: str) -> bool:
+        """Whether `cid` names a channel of a whole-server entry: a room that
+        exists only through the channel directory, never by its own entry."""
+        guild_id, separator, channel_id = cid.partition("/")
+        return bool(separator and channel_id) and (platform, guild_id) in self._spaces
+
     def refresh(self) -> None:
         self._read_rooms()
 
@@ -332,14 +338,14 @@ class PolicyRegistry:
         return True
 
     def _discovered_room(self, entry: Conversation, cid: str, name: str) -> Conversation:
-        ambient = entry.relevance_gate or fold_room_name(name) in {
-            fold_room_name(channel) for channel in entry.ambient
+        ambient = entry.ambient or fold_room_name(name) in {
+            fold_room_name(channel) for channel in entry.ambient_channels
         }
         return Conversation(
             platform=entry.platform, ids=frozenset({cid}), primary_id=cid,
             persons=entry.persons, unit=entry.unit, label=name, tools=entry.tools,
             description=entry.description, location=entry.location,
-            relevance_gate=ambient, discovered=True,
+            ambient=ambient, discovered=True,
         )
 
     def workspace_of(self, unit: str) -> str | None:

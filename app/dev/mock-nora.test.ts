@@ -10,7 +10,7 @@ import {
   ToolsSchema,
 } from "../src/lib/api/nora";
 import { DocumentDetailSchema, DocumentsPageSchema } from "../src/lib/api/documents";
-import { PersonProfileSchema, PlanDetailSchema, PlansSchema, RosterSchema } from "../src/lib/api/people";
+import { PersonProfileSchema, RosterSchema } from "../src/lib/api/people";
 import {
   DerivedPlacesSchema,
   HistorySchema,
@@ -58,8 +58,16 @@ describe("status/memory/doctrine/skills/tools", () => {
   it("GET /memory?personId=miles matches MemorySchema and is scoped to miles", () => {
     const data = expectOk("/app/v1/memory", { personId: "miles" }, MemorySchema);
     expect(data).toHaveLength(1);
-    expect(data[0].person_id).toBe("miles");
-    expect(data[0].episodes.length).toBeGreaterThan(0);
+    const texts = data.flatMap((account) => account.lines.map((line) => line.text));
+    expect(texts).toContain("Name: Miles");
+    expect(texts).not.toContain("Name: Ken");
+  });
+
+  it("GET /memory sends no field of the removed Honcho read (checked on the raw body, before zod strips unknown keys)", () => {
+    const { body } = call("/app/v1/memory", { personId: "miles" });
+    const accounts = body as Array<Record<string, unknown>>;
+    expect(accounts).toHaveLength(1);
+    for (const account of accounts) expect(Object.keys(account).sort()).toEqual(["disputes", "lines", "unit"]);
   });
 
   it("GET /memory with no personId is the fail-closed empty list, never everyone's data", () => {
@@ -72,10 +80,10 @@ describe("status/memory/doctrine/skills/tools", () => {
     expect(data).toEqual([]);
   });
 
-  it("memory is per-person: miles and ken get different entries", () => {
+  it("memory is per-person: miles and ken get different accounts", () => {
     const miles = expectOk("/app/v1/memory", { personId: "miles" }, MemorySchema);
     const ken = expectOk("/app/v1/memory", { personId: "ken" }, MemorySchema);
-    expect(miles[0].identity).not.toEqual(ken[0].identity);
+    expect(miles[0].lines.map((l) => l.text)).not.toEqual(ken[0].lines.map((l) => l.text));
   });
 
   it("GET /doctrine matches DoctrineSchema with the six requested sections in order", () => {
@@ -100,7 +108,7 @@ describe("status/memory/doctrine/skills/tools", () => {
     expect(data.length).toBeGreaterThanOrEqual(20);
     expect(data.length).toBeLessThanOrEqual(28);
     expect(data.filter((t) => t.terminal)).toHaveLength(1);
-    expect(data.find((t) => t.terminal)?.name).toBe("send_reply");
+    expect(data.find((t) => t.terminal)?.name).toBe("message_send");
     for (const tool of data) expect(tool.budget).toBeGreaterThanOrEqual(1);
     for (const tool of data) expect(tool.budget).toBeLessThanOrEqual(6);
     expect(new Set(data.map((t) => t.source_tier))).toEqual(new Set(["confirmed", "remembered", "web", null]));
@@ -223,59 +231,11 @@ describe("documents", () => {
   });
 });
 
-// ---------------------------------------------------------------- events
-
-describe("events", () => {
-  it("GET /events with no personId is a fail-closed 400", () => {
-    const { status, body } = call("/app/v1/events");
-    expect(status).toBe(400);
-    expect(body).toEqual({ error: "personId required" });
-  });
-
-  it("GET /events?personId=<unknown> is also a 400", () => {
-    const { status, body } = call("/app/v1/events", { personId: "nobody" });
-    expect(status).toBe(400);
-    expect(body).toEqual({ error: "personId required" });
-  });
-
-  it("GET /events?personId=miles matches PlansSchema and is scoped to miles's events", () => {
-    const data = expectOk("/app/v1/events", { personId: "miles" }, PlansSchema);
-    expect(data.length).toBeGreaterThan(0);
-    expect(data.some((e) => e.title === "Hotpot")).toBe(true);
-  });
-
-  it("viewer scoping: sam sees strictly fewer events than miles", () => {
-    const miles = expectOk("/app/v1/events", { personId: "miles" }, PlansSchema);
-    const sam = expectOk("/app/v1/events", { personId: "sam" }, PlansSchema);
-    expect(sam.length).toBeLessThan(miles.length);
-    expect(sam.some((e) => e.title.includes("birthday"))).toBe(true);
-  });
-
-  it("GET /events/{id}?personId=<participant> matches PlanDetailSchema", () => {
-    const list = expectOk("/app/v1/events", { personId: "miles" }, PlansSchema);
-    const detail = expectOk(`/app/v1/events/${list[0].id}`, { personId: "miles" }, PlanDetailSchema);
-    expect(detail.id).toBe(list[0].id);
-    expect(Array.isArray(detail.rsvps)).toBe(true);
-  });
-
-  it("GET /events/{id}?personId=<non-participant> is a 404, not the detail", () => {
-    // "Mei's birthday dinner" participants are miles/mei/ada/sam — ken is not one.
-    const list = expectOk("/app/v1/events", { personId: "mei" }, PlansSchema);
-    const birthday = list.find((e) => e.title.includes("birthday"))!;
-    const { status, body } = call(`/app/v1/events/${birthday.id}`, { personId: "ken" });
-    expect(status).toBe(404);
-    expect(body).toEqual({ error: "not found" });
-  });
-
-  it("GET /events/<unknown uuid>?personId=miles is a 404", () => {
-    const { status } = call("/app/v1/events/00000000-0000-4000-8000-000000000000", { personId: "miles" });
-    expect(status).toBe(404);
-  });
-
-  it("GET /events/<not a uuid> is a 400, as the real backend answers", () => {
-    const { status } = call("/app/v1/events/not-a-real-id", { personId: "miles" });
-    expect(status).toBe(400);
-  });
+it("the retired event routes return 404", () => {
+  expect(call("/app/v1/events", { personId: "miles" }).status).toBe(404);
+  expect(call("/app/v1/events/00000000-0000-4000-8000-000000000000", {
+    personId: "miles",
+  }).status).toBe(404);
 });
 
 // ---------------------------------------------------------------- presence
@@ -353,16 +313,6 @@ describe("MOCK_FAIL and MOCK_EMPTY", () => {
     expect(presence).toEqual([]);
     const tools = expectOk("/app/v1/tools", {}, ToolsSchema);
     expect(tools).toEqual([]);
-    // "status" was not in MOCK_EMPTY, so it stays fully populated.
-    const status = expectOk("/app/v1/status", {}, StatusSchema);
-    expect(status.reminders.count).toBeGreaterThan(0);
-  });
-
-  it("MOCK_EMPTY=status empties the reminders block", () => {
-    process.env.MOCK_EMPTY = "status";
-    const status = expectOk("/app/v1/status", {}, StatusSchema);
-    expect(status.reminders.count).toBe(0);
-    expect(status.reminders.upcoming).toEqual([]);
-    expect(status.reminders.next_due_at).toBeNull();
+    expect(expectOk("/app/v1/status", {}, StatusSchema).store.reachable).toBe(true);
   });
 });

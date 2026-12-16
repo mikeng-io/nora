@@ -1,48 +1,23 @@
-"""The records a recall case names, read from its sandbox AS THEY STOOD AT THE
-INSTANT — the ground a judge grades a recalled claim against.
-
-A recall reply is graded on
-whether what it claims to remember is supported, and the support is not the
-window she was shown: it is the photo's stored reading, the note's revision
-chain, the outing the Rollup recorded. A case names those records by TYPED ID
-(`evals.recall.EVIDENCE_KEYS`); this reads them.
-
-FROM THE SANDBOX, AT THE INSTANT. A full-restore sandbox (`sandbox_as_of`) holds
-every store as of the case's instant with its own ids and its own
-`row_history` up to then. By judge time the turn has run and may have written
-(a note revision, a retired note, an event), so the heads are no longer the
-instant's. Every read here is therefore the as-of read production's history
-defines (`nora.infra.sql.history`): an in-place table's version open at the
-instant in `row_history`, an append-only table's rows recorded by then. The
-turn's own writes are recorded at the wall clock, years after a historical
-instant, so none of them is read.
-
-FAIL-CLOSED. An id the sandbox did not hold at the instant, or one outside the
-case's own room (a message, an event) or unit (a note, an outing), RAISES. A
-judge handed half the evidence grades a confident recall against nothing, and
-that must be an ERROR, never a verdict.
-
-What the judge may see. No account id leaves here as a name: speakers are
-person ids for the renderer to name through the roster, and a sender the roster
-does not know keeps only its self-set profile name, as `judge_source` does.
-Coordinates are never read. A stored reading that holds an identifier is
-WITHHELD, the screen the media join applies before a reading reaches any model
-(`nora.domain.media_join`'s injected `scan_identifiers`).
-"""
+"""Grade recall against typed sandbox records at the case instant. Use open history versions and
+append times because the turn can change heads. Missing or out-of-room or out-of-unit evidence
+must fail grading. Exclude coordinates and readings containing identifiers. Use roster names or
+unknown speakers' own profile names, never account IDs."""
 
 from __future__ import annotations
 
 import json
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
 
 from nora.agent.egress import scan_identifiers
+from nora.domain.media import without_media_markers
 from nora.infra.sql import create_readonly_sql_engine
+from nora.infra.sql.graph_revocations import revoked_media_digests
 
 from .obtain import Subject
 
@@ -144,19 +119,18 @@ class Evidence:
     window_outings: tuple[HeldOuting, ...] = ()
 
 
-#: The version of one in-place row open at `:at`, `history.as_of`'s own
-#: predicate narrowed to one key.
-_HELD = sa.text(
-    "SELECT image FROM row_history WHERE table_name = :t "
-    "AND row_key = CAST(:k AS jsonb) AND recorded_at <= :at "
+_VISIBLE_HELD_ROWS = (
+    " FROM row_history WHERE table_name = :t AND recorded_at <= :at "
     "AND (superseded_at IS NULL OR superseded_at > :at) AND op <> 'delete' "
-    "ORDER BY recorded_at DESC, id DESC LIMIT 1"
+    "AND NOT nora_graph_revoked(:unit, image->>'graph_id', :t, "
+    "coalesce(image->>'id', image->>'sha256')) "
+    "AND NOT nora_aggregate_unavailable(:unit, :t, image->>'id') "
+    "AND (:t <> 'media_objects' OR NOT nora_media_revoked(:unit, image->>'sha256')) "
 )
-#: Every version of a table open at `:at` whose image matches a predicate on
-#: `image`, for the Rollup reads.
-_OPEN_VERSIONS = (
-    "SELECT image FROM row_history WHERE table_name = :t AND recorded_at <= :at "
-    "AND (superseded_at IS NULL OR superseded_at > :at) AND op <> 'delete' AND "
+# Use the same history cut and current visibility for prefix and exact lookup.
+_HELD = sa.text(
+    "SELECT image" + _VISIBLE_HELD_ROWS + "AND row_key = CAST(:k AS jsonb) "
+    "ORDER BY recorded_at DESC, id DESC LIMIT 1"
 )
 
 
@@ -181,30 +155,29 @@ async def evidence_at(
     engine = create_readonly_sql_engine(subject.database_url)
     try:
         async with engine.connect() as conn:
-
             async def resolve(table: str, prefix: str) -> str:
-                """The one uuid in `table` the sandbox held at `at` that
-                starts with `prefix`; none or several is unavailable."""
+                """Resolve a unique visible key in the requested scope."""
                 if not re.fullmatch(r"[0-9a-f]{8}", prefix):
                     raise EvidenceUnavailableError(f"{prefix!r} is not an 8-hex id prefix")
                 found = (await conn.execute(sa.text(
-                    "SELECT DISTINCT row_key->>'id' FROM row_history WHERE table_name = :t "
-                    "AND row_key->>'id' LIKE :p AND recorded_at <= :at"
-                ), {"t": table, "p": f"{prefix}%", "at": at})).scalars().all()
+                    "SELECT DISTINCT row_key->>'id'" + _VISIBLE_HELD_ROWS
+                    + "AND row_key->>'id' LIKE :p AND "
+                    "((:t = 'note' AND image->>'unit' = :unit) OR "
+                    "(:t = 'events' AND (image->>'unit_id' = :unit "
+                    "OR image->>'conversation_id' = :room))) LIMIT 2"
+                ), {"t": table, "p": f"{prefix}%", "at": at,
+                    "unit": subject.unit, "room": conversation_id})).scalars().all()
                 if len(found) != 1:
-                    raise EvidenceUnavailableError(
-                        f"{len(found)} {table} rows held at {at.isoformat()} start with {prefix}"
-                    )
+                    raise EvidenceUnavailableError(f"no unique held {table} record for {prefix}")
                 return str(found[0])
 
             async def held(table: str, key: dict[str, Any]) -> dict[str, Any]:
                 image = (await conn.execute(_HELD, {
-                    "t": table, "k": json.dumps(key), "at": at,
+                    "t": table, "k": json.dumps(key), "at": at, "unit": subject.unit,
                 })).scalar_one_or_none()
                 if image is None:
-                    raise EvidenceUnavailableError(
-                        f"the sandbox held no {table} row {key} at {at.isoformat()}"
-                    )
+                    target = "matching media" if table == "media_objects" else f"{table} row"
+                    raise EvidenceUnavailableError(f"sandbox held no {target} at {at.isoformat()}")
                 return dict(image)
 
             out_messages = []
@@ -215,6 +188,7 @@ async def evidence_at(
                         f"message {message_id} is not in the case's own room"
                     )
                 out_messages.append(_message(row))
+            out_messages = await _visible_attachments(conn, subject.unit, out_messages)
 
             out_media = []
             for sha in media:
@@ -301,33 +275,39 @@ async def evidence_at(
 
 
 async def _current_build(conn: Any, *, at: datetime) -> int:
-    """The id of the ONE Rollup build current at `at`. None is unavailable,
-    never «no outings» (the Rollup did not exist yet), and several is a
-    Rollup in a state no single answer describes."""
+    """Require exactly one current build. Missing history cannot prove no outings."""
     builds = (await conn.execute(sa.text(
-        _OPEN_VERSIONS + "image->>'status' = 'current'"
-    ), {"t": "rollup_build", "at": at})).scalars().all()
+        "SELECT (row_key->>'id')::bigint AS build_id FROM row_history "
+        "WHERE table_name = 'rollup_build' AND recorded_at <= :at "
+        "AND (superseded_at IS NULL OR superseded_at > :at) AND op <> 'delete' "
+        "AND image->>'status' = 'current'"
+    ), {"at": at})).scalars().all()
     if len(builds) != 1:
         raise EvidenceUnavailableError(
             f"{len(builds)} Rollup builds were current at {at.isoformat()}; outings "
             "are read from exactly one"
         )
-    return int(dict(builds[0])["id"])
+    return int(builds[0])
 
 
 async def _window(conn: Any, *, unit: str, at: datetime, days: int) -> tuple[HeldOuting, ...]:
-    """Every outing of `unit` in the Rollup build that was CURRENT at `at`
-    whose window overlaps the `days` before it."""
+    """Return unit outings overlapping the lookback in the build current at the instant."""
     build_id = await _current_build(conn, at=at)
     since = _ms(at) - days * _DAY_MS
     rows = (await conn.execute(sa.text(
-        _OPEN_VERSIONS + "image->>'unit' = :u AND (image->>'build_id')::bigint = :b"
-    ), {"t": "rollup_outing", "at": at, "u": unit, "b": build_id})).scalars().all()
+        "SELECT CASE WHEN nora_aggregate_unavailable(:u, :t, image->>'id') THEN NULL "
+        "ELSE image END FROM row_history WHERE table_name = :t AND recorded_at <= :at "
+        "AND (superseded_at IS NULL OR superseded_at > :at) AND op <> 'delete' "
+        "AND image->>'unit' = :u AND (image->>'build_id')::bigint = :b "
+        "AND (image->>'valid_to_ms')::bigint >= :since "
+        "AND (image->>'valid_from_ms')::bigint <= :until "
+        "AND NOT nora_graph_revoked(:u, image->>'graph_id', :t, image->>'id')"
+    ), {"t": "rollup_outing", "at": at, "u": unit, "b": build_id,
+        "since": since, "until": _ms(at)})).scalars().all()
+    if any(row is None for row in rows):
+        raise EvidenceUnavailableError("the outing evidence window is incomplete")
     held = [_outing(dict(r)) for r in rows]
-    return tuple(sorted(
-        (o for o in held if o.valid_to_ms >= since and o.valid_from_ms <= _ms(at)),
-        key=lambda o: (o.valid_from_ms, o.id),
-    ))
+    return tuple(sorted(held, key=lambda o: (o.valid_from_ms, o.id)))
 
 
 def _ms(at: datetime) -> int:
@@ -335,9 +315,7 @@ def _ms(at: datetime) -> int:
 
 
 def _instant(value: Any, *, what: str) -> int | None:
-    """A `timestamptz` as `row_history` holds it (an ISO string in the jsonb
-    image), as epoch ms. Unreadable RAISES: a time the judge cannot be told
-    is not rendered as some other time."""
+    """Parse history timestamps as epoch ms and raise rather than invent a judge time."""
     if value is None:
         return None
     try:
@@ -367,6 +345,20 @@ def _message(row: dict[str, Any]) -> HeldMessage:
     )
 
 
+async def _visible_attachments(
+    conn: Any, unit: str, messages: list[HeldMessage],
+) -> list[HeldMessage]:
+    digests = tuple(dict.fromkeys(sha for row in messages for sha, _ in row.media))
+    revoked = await revoked_media_digests(conn, unit=unit, digests=digests)
+    if not revoked:
+        return messages
+    return [replace(
+        row,
+        body=without_media_markers(row.body, (sha for sha, _ in row.media if sha in revoked)) or "",
+        media=tuple(pair for pair in row.media if pair[0] not in revoked),
+    ) for row in messages]
+
+
 def _media(row: dict[str, Any]) -> HeldMedia:
     title = str(row.get("title") or "")
     description = str(row.get("description") or "")
@@ -382,8 +374,7 @@ def _media(row: dict[str, Any]) -> HeldMedia:
 
 
 def _outing(row: dict[str, Any]) -> HeldOuting:
-    # `lat`/`lng` are on the row and are never read: a coordinate does not
-    # leave for a third-party judge (R-28).
+    # Never read coordinates for a third-party judge.
     return HeldOuting(
         id=int(row["id"]), valid_from_ms=int(row["valid_from_ms"]),
         valid_to_ms=int(row["valid_to_ms"]),

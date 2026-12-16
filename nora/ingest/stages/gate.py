@@ -1,11 +1,4 @@
-"""The engagement gate. A policy error degrades closed.
-
-`TriggerTextPolicy` is deterministic and cannot raise (see `nora.ingest.
-policy`), but `EngagePolicy.should_engage` is declared `async` ahead of the
-`ClassifierPolicy` that will do network I/O and can fail. Under R-5, a gate
-that lets that exception propagate would take the listener down over a
-classifier outage — worse than just not engaging.
-"""
+"""Fail closed on engagement policy errors, so a classifier outage cannot take down the listener."""
 
 from __future__ import annotations
 

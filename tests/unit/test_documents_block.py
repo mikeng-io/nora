@@ -1,14 +1,4 @@
-"""The `<documents>` block: this room's newest
-documents with their ids, so a revision asked for in a later turn can name the
-document it means.
-
-Pinned: absent with no view, with no document, while `[documents]` is off and when the
-store is down (and then it is a counted error, never a wrong id, never a failed turn);
-this room's documents only, whoever made another room's; at most five, most recently
-revised first; an age, a revision and the id on every line; a title is one line, cut,
-and cannot forge a line or close the tag; the block says what it is and what to do with
-the id; it sits after `<computer>` and before `<standing>`; its token cost.
-"""
+"""Check room-scoped document IDs, revisions, ordering, escaping and token bounds."""
 
 from __future__ import annotations
 
@@ -19,7 +9,7 @@ from uuid import UUID, uuid4
 
 import tiktoken
 
-from nora.agent.prefill import build_prefill
+from nora.agent.prefill import engagement_floor
 from nora.domain.documents import RevisionIn
 from nora.domain.documents_context import (
     DOCUMENTS_SHOWN,
@@ -84,13 +74,15 @@ def _line(title="Saturday dinner", hours=2, revision=1, document_id=None) -> Doc
 def _ctx(documents, *, computer=None):
     msg = NormalizedMessage(platform="signal", conversation_id=ROOM[1], conversation_type="group",
                             sender_id="+1", sender_name="M", timestamp=1, body="hi", raw={})
-    return TagContext(tag_id="t", message=msg, tagger=None, transcript=(), peer_card=(),
+    return TagContext(tag_id="t", message=msg, tagger=None, transcript=(),
                       started_at=0.0, documents=documents)
 
 
 def _prefill_text(ctx) -> str:
-    return "\n".join(str(m["content"]) for m in build_prefill(
-        ctx, display_name="Nora", context_window=40, now=NOW))
+    return "\n".join(block.render() for block in engagement_floor(
+        ctx, display_name="Nora", tagger_name="Member", context_window=40,
+        now=NOW, catalogue="",
+    ))
 
 
 # -- the block --------------------------------------------------------------------------
@@ -108,7 +100,9 @@ def test_a_line_carries_title_id_revision_and_age():
     line = _line("Hong Kong to Tokyo", hours=2, revision=3)
     block = render_documents(_view(line))
     assert block is not None
-    assert block.body.text == f'"Hong Kong to Tokyo" · id {line.document_id} · revision 3 · 2 h ago'
+    assert block.body.text == (
+        f'"Hong Kong to Tokyo" · id {line.document_id} · revision 3 · 2026-10-01 Thu 10:00'
+    )
 
 
 def test_the_block_says_what_it_is_and_what_to_do_with_the_id():
@@ -148,12 +142,7 @@ def test_an_empty_title_is_said_not_blank():
     assert render_documents(_view(_line(""))).body.text.startswith('"(untitled)" · id ')
 
 
-def test_the_block_sits_after_computer_and_before_standing_in_the_prompt():
-    from nora.agent.prefill import _BLOCKS
-
-    order = {name: n for name, n, _ in _BLOCKS}
-    assert order["computer"] < order["documents"] < order["standing"]
-    assert {name: key for name, _, key in _BLOCKS}["documents"] == "turn"
+def test_the_room_floor_carries_the_document():
     text = _prefill_text(_ctx(_view(_line("Trip"))))
     assert "<documents " in text and '"Trip"' in text
 
@@ -233,7 +222,8 @@ async def test_the_age_is_against_the_turns_clock():
     view = await _reader(store, now=later).read(
         person_id="ken", platform=ROOM[0], conversation_id=ROOM[1])
     assert view.now == later
-    assert "3 h ago" in render_documents(view).body.text
+    revised = later - timedelta(hours=3)
+    assert f"{revised:%Y-%m-%d %a %H:%M}" in render_documents(view).body.text
 
 
 async def test_the_view_leaves_out_archived_and_deleted_documents():
@@ -325,7 +315,7 @@ async def test_a_wildcard_room_block_with_only_another_members_documents_is_no_b
 
 
 async def test_a_turn_with_no_requester_renders_no_documents_block():
-    """A participation turn names nobody, so there is no list to read for it."""
+    """A proactive turn names nobody, so there is no list to read for it."""
     store = FakeDocumentStore()
     await _make(store, "Here", by="ken")
     assert await _reader(store).read(

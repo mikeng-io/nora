@@ -27,16 +27,24 @@ import ast
 import re
 from pathlib import Path
 
-from nora.domain.block_types import BLOCK_TYPES
+import pytest
+
+from nora.domain.block_types import BLOCK_TYPES, BlockType
+from tests.architecture.test_every_model_call_is_a_declared_occasion import EXTRA_MODEL_DOORS
 
 ROOT = Path(__file__).resolve().parents[2]
 
-def _table_names() -> set[str]:
-    """The block names in `prefill._BLOCKS` and `_TAG_MESSAGE_BLOCKS` — the
-    table the tag path builds from, rather than a literal at a constructor."""
-    from nora.agent.prefill import _BLOCKS, _TAG_MESSAGE_BLOCKS
 
-    return {row[0] for row in _BLOCKS} | {row[0] for row in _TAG_MESSAGE_BLOCKS}
+def _renderer_paths() -> tuple[Path, ...]:
+    # The model-occasion scope includes the evidence renderer used by the rebuilt eval judge.
+    return (*sorted((ROOT / "nora").rglob("*.py")), *EXTRA_MODEL_DOORS)
+
+
+def _table_names() -> set[str]:
+    """The names passed through the floor's table-backed block helper."""
+    from nora.agent.prefill import _BLOCKS
+
+    return {row[0] for row in _BLOCKS}
 
 
 def _wrapper_names() -> set[str]:
@@ -59,7 +67,7 @@ def _wrapper_names() -> set[str]:
     convention.
     """
     names: set[str] = set()
-    for path in (ROOT / "nora").rglob("*.py"):
+    for path in _renderer_paths():
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
@@ -87,7 +95,7 @@ def _wrapper_names() -> set[str]:
 
 
 def _literal_block_names(tree: ast.Module) -> set[str]:
-    """Every literal `ContextBlock(name="x", ...)` in one parsed module."""
+    """Every literal block name in a ContextBlock constructor."""
     found: set[str] = set()
     for node in ast.walk(tree):
         if (
@@ -95,6 +103,10 @@ def _literal_block_names(tree: ast.Module) -> set[str]:
             and isinstance(node.func, ast.Name)
             and node.func.id == "ContextBlock"
         ):
+            if node.args and isinstance(node.args[0], ast.Constant):
+                name = node.args[0].value
+                if isinstance(name, str):
+                    found.add(name)
             for kw in node.keywords:
                 if (
                     kw.arg == "name"
@@ -106,16 +118,9 @@ def _literal_block_names(tree: ast.Module) -> set[str]:
 
 
 def _rendered_names() -> set[str]:
-    """Every literal `name=` handed to a `ContextBlock`, discovered from source.
-
-    `prefill` builds its blocks through a `_block(name, …)` helper off a table,
-    so the literal is in `_BLOCKS` rather than at the constructor — read from
-    there too. Missing that would report `peer_card`, `peer_history` and
-    `people_in_window` as DECLARED AND UNRENDERED, arguing for deleting three
-    descriptions of blocks that ship on every tag turn.
-    """
+    """Discover names from block constructors, wrappers and tables."""
     found: set[str] = set(_table_names()) | _wrapper_names()
-    for path in sorted((ROOT / "nora").rglob("*.py")):
+    for path in _renderer_paths():
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"))
         except SyntaxError:                                # pragma: no cover
@@ -144,6 +149,11 @@ def test_a_block_with_no_declared_type_is_caught():
     assert _literal_block_names(tree) - set(BLOCK_TYPES) == {"scratch_unlisted"}
 
 
+def test_engagement_tag_blocks_are_discovered_from_live_constructors():
+    tree = ast.parse((ROOT / "nora/agent/prefill.py").read_text(encoding="utf-8"))
+    assert {"replying_to", "tag_message"} <= _literal_block_names(tree)
+
+
 def test_every_declared_type_is_actually_rendered():
     """The other direction. A type nobody renders is a description that has
     stopped being checked against anything — the stale-catalogue shape this
@@ -154,6 +164,19 @@ def test_every_declared_type_is_actually_rendered():
         "a description for a block that does not exist is prose no reader will "
         "ever see, and it will be believed by the next person who greps for it."
     )
+
+
+def test_a_type_rendered_only_by_an_unlisted_script_is_caught(tmp_path, monkeypatch):
+    """Positive control: an unlisted script cannot justify a block type."""
+    name = "scratch_script_only"
+    renderer = tmp_path / "scripts" / "scratch_renderer.py"
+    renderer.parent.mkdir()
+    renderer.write_text(f"b = ContextBlock(name={name!r}, body='x')\n", encoding="utf-8")
+    monkeypatch.setattr(f"{__name__}.ROOT", tmp_path)
+    monkeypatch.setattr(f"{__name__}.BLOCK_TYPES", {name: BlockType(name, "Synthetic test block.")})
+
+    with pytest.raises(AssertionError, match=r"\['scratch_script_only'\] are declared types"):
+        test_every_declared_type_is_actually_rendered()
 
 
 def test_a_description_describes_rather_than_labels():
@@ -209,24 +232,7 @@ _ABSENCE_WORDS = ("absent", "absence", "no block", "nothing is in front of you")
 
 
 def test_a_description_that_talks_about_ABSENCE_says_the_read_may_have_failed():
-    """R-27, checked over every type.
-
-    `assemble` drops a block with an empty body, so every description is read
-    on turns where its block is not there. That is fine when it says what
-    absence MEANS; it is a LIE when it says «Absent means you have nothing on
-    them» and the turn in question never looked. `<people_in_window>` is the
-    case: the tag path cannot populate it at all (only the participation
-    occasion reads it), so a description claiming a lookup came back empty
-    would be false on every tag turn. An un-attempted read rendering as a
-    negative result is the ERROR-as-PASS AGENTS.md names, arriving inside a
-    prompt.
-
-    So: a description MAY stay silent about absence, and one that mentions it
-    MUST carry the hedge.
-
-    The claim lives in the descriptions themselves, which is what lets it be
-    checked over all of them at once.
-    """
+    """Absent context can indicate an unavailable read even when the record exists."""
     # «says nothing about it» is `<loop_decisions>`' phrasing and it is the
     # strongest of these — it refuses every conclusion rather than naming the
     # one wrong one.

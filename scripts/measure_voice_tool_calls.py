@@ -1,35 +1,21 @@
 """Count the tools Nora calls on VOICE turns, against text turns in the same rooms.
 
-The measurement behind `NativeTool.hot_on` (DEC-256): which tools a spoken
-turn reaches for often enough that a `load_tools` hop on every one of them
-costs more than keeping their schemas resident on voice turns. It is the
-measured half of that convention; the declared half is the `hot_on` field
-beside each tool's entry in `nora.agent.tools.NATIVE_TOOLS`. Re-run it before
-adding or removing a tool from an occasion, and put its output in the PR.
+The measured half of `NativeTool.hot_on`: which tools a spoken turn reaches for often enough that
+a `tool_load` hop costs more than resident schemas. Re-run before changing a tool's occasions and
+put the output in the PR. Read-only; prints AGGREGATES, never a message body, sender or
+conversation id."""
 
-Read-only (`create_readonly_sql_engine`: the server refuses a write). Prints
-AGGREGATES only: tool names and counts, never a message body, a sender or a
-conversation id, so the output can go in a PR (`AGENTS.md`, Never list).
+# A voice utterance is a `messages` row whose `raw_json` carries `"voice": true`. Its turn is the
+# first `tag_trace` row in that conversation completed within `--match-seconds` whose recorded model
+# messages contain the utterance's opening characters; a turn found by time alone is not counted.
 
-How a turn is found. A voice utterance is a `messages` row whose `raw_json`
-carries `"voice": true` (`nora.web.voice` is the only writer of that flag). Its
-turn is the first `tag_trace` row in the same conversation that completed
-within `--match-seconds` of it AND whose recorded model messages contain the
-utterance's opening characters; a turn found by time alone is not counted.
-Text turns are every other `tag_trace` row in the conversations that had a
-voice turn, over the same window. Tool calls are the `toolUse` blocks in the
-turn's recorded model messages (Strands' own shape).
+# Text turns are every other `tag_trace` row in conversations that had a voice turn, over the same
+# window. Tool calls are the `toolUse` blocks in the recorded model messages. Small samples lie:
+# every count prints beside its n and window; a rate over a dozen turns is a direction.
 
-Run on the deploy host, through the container's venv (the script need not be
-in the image; it is read from stdin):
-
-    ssh norty 'cd ~/workspace/nora && python3 ~/workspace/nora/scripts/secret_delivery.py \
-        --runtime-root ~/workspace/nora --compose-exec -T nora \
-        /app/.venv/bin/python - --days 30' < scripts/measure_voice_tool_calls.py
-
-Small samples lie. Every count is printed beside its n and the window it
-covers; a rate over a dozen turns is a direction, not a share.
-"""
+# Run on the deploy host through the container's venv, the script read from stdin: ssh norty 'cd
+# ~/workspace/nora && python3 scripts/secret_delivery.py --runtime-root ~/workspace/nora
+# --compose-exec -T nora /app/.venv/bin/python - --days 30' < scripts/measure_voice_tool_calls.py
 
 from __future__ import annotations
 
@@ -92,13 +78,13 @@ def _report(label: str, turns: list[list[tuple[str, dict]]], group: frozenset[st
         per_tool.update({name for name, _ in uses})
         fetched: set[str] = set()
         for name, args in uses:
-            if name == "load_tools":
+            if name == "tool_load":
                 loaded.update(args.get("names") or [])
                 fetched.update(args.get("names") or [])
         called = {name for name, _ in uses} & group
         if called:
             in_group += 1
-            # A `load_tools` hop for the group, or a group tool called with no
+            # A `tool_load` hop for the group, or a group tool called with no
             # hop at all (resident before deferral, or `ShelfLoader` loading it
             # on the spot). The two together are every turn that called one.
             if fetched & group:
@@ -107,12 +93,12 @@ def _report(label: str, turns: list[list[tuple[str, dict]]], group: frozenset[st
                 direct += 1
     print(f"\n{label}: n={n} turns")
     print(f"  calling any of the group: {in_group}/{n} "
-          f"(paid a load_tools hop for it: {hopped}; called it without one: {direct})")
+          f"(paid a tool_load hop for it: {hopped}; called it without one: {direct})")
     print("  tool                      turns calling it")
     for name, count in per_tool.most_common():
         print(f"  {name:<25} {count:>3}/{n}")
     if loaded:
-        print("  load_tools fetched        times")
+        print("  tool_load fetched        times")
         for name, count in loaded.most_common():
             print(f"  {name:<25} {count:>3}")
 

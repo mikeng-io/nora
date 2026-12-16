@@ -35,7 +35,7 @@ def _msg(sender_id, sender_name=None) -> NormalizedMessage:
 def test_resolve_maps_a_known_sender(persons):
     ref = persons.resolve("signal", "+85212345678")
     assert ref is not None
-    assert (ref.person_id, ref.name, ref.honcho_peer_id) == ("miles", "Miles", "miles")
+    assert (ref.person_id, ref.name) == ("miles", "Miles")
 
 
 def test_resolve_returns_none_for_an_unmapped_sender(persons):
@@ -281,6 +281,13 @@ def test_the_same_life360_member_id_and_circle_id_twice_is_still_a_copy_paste_fa
         load_persons(p)
 
 
+def test_the_removed_workspaces_table_is_refused_naming_the_key(tmp_path):
+    p = tmp_path / "identity.toml"
+    p.write_text(TOML + '[workspaces.home]\nhoncho_workspace = "generated-home"\n')
+    with pytest.raises(PersonsError, match="workspaces"):
+        load_persons(p)
+
+
 def test_person_id_must_satisfy_the_honcho_peer_id_charset(tmp_path):
     p = tmp_path / "identity.toml"
     p.write_text(
@@ -348,7 +355,6 @@ def test_loads_identity_toml(tmp_path):
     assert ref is not None
     assert ref.name == "Miles"
     assert ref.person_id == "miles"
-    assert ref.honcho_peer_id == "miles"
     assert persons.resolve("telegram", "123456789") is not None
 
 
@@ -469,7 +475,6 @@ def test_two_accounts_on_one_platform_resolve_to_the_same_person(tmp_path):
     resolved = [persons.resolve("signal", i) for i in ids]
     assert all(r is not None for r in resolved), "every listed id must resolve"
     assert {r.person_id for r in resolved} == {"miles"}
-    assert {r.honcho_peer_id for r in resolved} == {"miles"}
 
 
 def test_a_label_is_never_matchable(tmp_path):
@@ -614,13 +619,10 @@ def _t_row(row_id, sender_id, sender_name, *, is_nora=False):
 
 
 def test_name_transcript_projects_every_mapped_speaker(tmp_path):
-    """DEC-80. `display_name` for a whole transcript, so the prefill renders the
-    SAME name space as `tag_message from=` / `group_members` / `lookup_person`.
+    """`display_name` for a whole transcript, in the SAME name space as `tag_message from=`.
 
-    Both names survive: `sender_name` is the self-set platform profile name and
-    stays as provenance, `person_name` is the operator-authored one the renderer
-    prefers. Overwriting `sender_name` in place would make the projection
-    unauditable — you could no longer see what the wire actually said."""
+    The self-set `sender_name` stays as provenance beside the operator's preferred `person_name`,
+    so the projection is auditable."""
     persons = load_persons(_write(tmp_path, TOML))
     rows = [_t_row(1, "+85212345678", "陳志明 Chi Ming"), _t_row(2, "+85287654321", "峰鵰")]
 
@@ -742,7 +744,7 @@ def test_suspended_loads_and_reloads(tmp_path):
     metrics = Metrics()
     files = ReloadFiles(
         policy_path=policy, identity_path=identity, ai_peer="nora",
-        default_workspace="default", metrics=metrics,
+        metrics=metrics,
     )
     assert not files.persons.is_suspended("miles")
 

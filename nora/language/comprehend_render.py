@@ -1,4 +1,4 @@
-"""Declared occasions for comprehend and shadow reshape, with item-local clocks."""
+"""Cognition orientation and act guidance, with item-local graph previews."""
 
 from __future__ import annotations
 
@@ -19,27 +19,11 @@ _BLOCKS: tuple[tuple[str, int, BlockKey], ...] = (
 _ROW = {name: (order, key) for name, order, key in _BLOCKS}
 
 
-RESHAPE = """Read this entity's committed subgraph. Propose traits and unconfirmed guesses
-for a person, culture baselines for a room or unit, or lessons for yourself from the closed
-response episode. Use the supplied per-person activity evidence
-counts and first/last asserted times; absence of activity is not proof of no interest.
-Cite Record/Rollup evidence only. Facts are rendered by code, never proposed.
-Call profile_stage once
-with proposals_in: each has part, text, relation_ids and evidence source keys. Each line
-must draw on current relations and cite their evidence. These are SHADOW would-writes;
-no live Character, culture, Lessons or entry store changes. Empty proposals means no change.
-"""
-
-
 def preview_text(preview: Preview, *, tokens: int = 1500,
                  shown_keys: set[tuple[str, str]] | None = None,
                  shown_relations: set[str] | None = None) -> str:
-    """Whole labelled rows within the budget; an omitted row always says more.
-
-    `shown_keys`, when handed a set, collects the node keys of the rows the
-    budget actually emitted — never an omitted, truncated or merely-cited key.
-    `shown_relations` collects the relation ids of the emitted edge rows the
-    same way — the correction catalogue, which cannot out-live the prompt."""
+    """Fit whole rows and signal omissions. Collect only emitted node and relation IDs so
+    corrections cannot target omitted, truncated or merely cited items."""
     graphs = (preview.graph, *preview.candidates)
     rows: list[str] = []
     row_keys: dict[str, tuple[tuple[str, str], ...]] = {}
@@ -143,16 +127,13 @@ MEMORY_CRITERIA = (
 
 # Tool-gated stage guidance belongs to this declared context occasion.
 _ORIENT_GUIDANCE = (
-    (frozenset({"memory_search", "memory_read"}),
+    (frozenset({"graph_search", "graph_read"}),
      "Use {tools} to find and inspect held memory before forming a new entity or relation."),
     (frozenset({"memory_propose"}), MEMORY_CRITERIA),
     (frozenset({"memory_propose"}),
      "Examples (synthetic): Ada says in row 5201, 'I love Lantern Game': propose Ada "
      "likes Lantern Game, citing 5201. Row 5230 says 'lol nice' with a bare link: "
      "nothing to keep."),
-    (frozenset({"profile_read", "profile_revise"}),
-     "Use {tools} for profiles: read the account before revising it, and change a "
-     "line only when new evidence bears on it; a single instance is a guess, not a trait."),
     (frozenset({"standing_revise"}),
      "Use {tools} only to correct your Standing when it is wrong or missing something: "
      "i_owe is what you took on; hold_open is what you are keeping open and what would "
@@ -183,7 +164,6 @@ _NOTEBOOK_VERBS = (
     ("notes", ("note_create", "note_revise", "note_set_status", "note_merge")),
     ("memos", ("memo_create", "memo_revise", "memo_set_status")),
     ("topics", ("topic_create", "topic_revise", "topic_set_status")),
-    ("events", ("event_propose", "event_revise", "event_set_status")),
 )
 _HISTORICAL_ORIENT = (
     "This session replays the past in source-time order: the clock line is the time of "
@@ -204,7 +184,6 @@ _NOTEBOOK_TOOLS = frozenset({
     "note_create", "note_revise", "note_set_status", "note_merge",
     "memo_create", "memo_revise", "memo_set_status",
     "topic_create", "topic_revise", "topic_set_status",
-    "event_propose", "event_revise", "event_set_status",
 })
 
 

@@ -1,27 +1,5 @@
-"""Qwen3-VL-Embedding-2B's input format: the ONE formatter.
-
-The model reads a chat sequence its own files define (Qwen/Qwen3-VL-Embedding-2B
-at `9f2f7e71`): a system turn holding an instruction, the user turn, the
-generation prompt, then `<|endoftext|>`, the token that is pooled. A QUERY
-carries the vendor's retrieval instruction; a document or an image the
-default. The text is NFC-normalised first, which is the official
-tokenizer's normaliser; llama-server applies none.
-
-llama-server appends `<|endoftext|>` itself (`--pooling last`), so a prompt
-sent to it stops at `assistant\\n`: writing the end token too would pool a
-doubled one. `official_sequence` is the whole sequence the model reads,
-end token included, which is what the bake-off checks a server's tokens
-against.
-
-Production (`nora.infra.embedder`) and the bake-off adapter
-(`evals.retrieval_bakeoff.qwen_llama`) both format through this module, so
-the two cannot drift (`tests/unit/test_embedder.py` holds them equal). It is
-in the domain because `evals/` may import only the domain of the runtime
-packages, and `nora.infra` may never import `evals/`.
-
-`FORMAT_VERSION` is part of every stored vector's model fingerprint: a change
-to anything here that changes a prompt bumps it, and every vector embedded
-under the old format then reads as another model's.
+"""Format Qwen3-VL embedding chat inputs. The official sequence includes the pooled end token.
+Omit it when the server appends one because doubling it changes the embedding.
 """
 
 from __future__ import annotations
@@ -42,10 +20,8 @@ __all__ = [
     "text_prompt",
 ]
 
-#: Bump when a prompt this module renders changes (module docstring), or
-#: what an image is sent as (`nora.infra.embedder.MAX_SEND_PIXELS`): 2 is the
-#: 256-token image bound, so images embedded at 1920 tokens' worth read as
-#: another model's and are re-embedded.
+#: Change the version with prompt or image bounds because vectors from different inputs require
+#: re-embedding.
 FORMAT_VERSION = 2
 
 #: The default instruction: documents and images.

@@ -13,10 +13,7 @@ import pytest
 
 from nora.domain.prompt import escape, one_line
 
-#: Every separator `str.splitlines` treats as a line break. Derived from the
-#: interpreter rather than typed out, because the set is the reason the
-#: function's own set is a superset of the four the relevance gate collapsed:
-#: anything Python agrees ends a line can end a rendered row.
+# Derive every line separator from Python's splitlines behavior.
 SEPARATORS = [
     c for c in map(chr, range(0x110000)) if len(f"a{c}b".splitlines()) > 1
 ]

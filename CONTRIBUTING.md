@@ -79,8 +79,9 @@ selecting commit there. It does not roll back database schema or host config.
 There is no `develop` branch. Use **`<type>/<kebab-slug>`** for maintainers, agents
 and fork contributors alike, with a type from the commit table below, for example
 `docs/public-readiness` or `fix/message-delivery`. Describe the change in the slug.
-Every change starts in its own worktree and branch. The `PR content` check rejects any other branch name, and the `master` ruleset
-makes that check blocking (`docs/operations/github.md`, Merge rules).
+Use one working branch for each effort. The PR content check rejects names
+outside this convention; it runs in the `pr-metadata` job, which the `master`
+ruleset requires ([Merge rules](docs/operations/github.md#merge-rules)).
 
 ## Commit messages
 
@@ -114,10 +115,13 @@ The subject is a full, specific clause. The body carries the why: what was
 broken, what was measured, what shipped, and what it does not cover. A `feat`,
 `fix`, `security`, `perf`, `change` or `doctrine` commit must have one of at least
 20 characters; other types and merges need none. Hooks reject missing or undeclared
-types, `wip:`, default merge subjects and a missing body, and the `pr-metadata`
-check judges every commit of a PR by the same rules, so `--no-verify` does not
-get past review. If you bypass
-hooks with `--no-verify`, name the reason in the commit body.
+types, `wip:`, default merge subjects and a missing body. The `pr-metadata`
+check judges the subject and body of every commit of a PR by the same rules, so
+`--no-verify` does not get past review; it skips only the merge commits GitHub's
+Update branch button writes. The provenance trailers
+([Provenance](docs/engineering/documents.md#provenance)) are checked by the local
+`commit-msg` and `pre-push` hooks only. If you bypass hooks with `--no-verify`, name the reason
+in the commit body.
 
 There is no release fragment: commit subjects are the release notes.
 release-please builds the changelog from `feat`, `fix`, `security`, `perf`,
@@ -125,44 +129,18 @@ release-please builds the changelog from `feat`, `fix`, `security`, `perf`,
 
 ## Pull requests
 
-Target `master`. Use the [PR template](.github/pull_request_template.md), with a
-Conventional Commit title, appending `(#N, DEC-M)` when it closes an issue or
-lands an indexed decision, and these headings in order:
+Follow the [workflow](docs/engineering/orchestration.md) for the active draft PR.
+Target `master` with a Conventional Commit title, appending `(#N, DEC-M)` when
+it closes an issue or lands an indexed decision. The
+[PR template](.github/pull_request_template.md) owns the body's headings and
+their order.
 
-- **What**: concrete changes and supporting artifacts, one block per piece.
-- **Architecture**: the design bundle the change edits, or `none` and why.
-- **Also**: findings left outside the change; omit when empty.
-- **Gate on the merged tree**: the actual outcome and exit code.
-- **Produced by**: a row per builder and reviewer: ADE or IDE, agent, exact model.
-- **Closes**: `Closes #N` only when the PR fully resolves it; otherwise reference
-  `issue #N` in the prose. Omit when there is no issue.
+During iteration run only the tests for what changed with
+`uv run python -m scripts.pytest_gate <file-or-node>`; both `make test` and
+`make gate` can select the whole suite. [Test selection](docs/engineering/test-selection.md)
+owns what the automatic and dispatched CI runs cover. Name unrelated failures
+and distinguish any reused results from fresh runs.
 
-Select local validation by impact on the final candidate. The five-minute
-automatic backend job runs recorded fast unit and domain tests, unrecorded
-tests at those levels, and the plumbing guards. Dispatch **CI** at the ref
-being validated for complete acceptance. Release PRs use the automatic
-baseline. Keep pre-PR local tests focused. Timeouts fail the check.
-
-`make gate` remains an explicit impact-based command against `origin/master`;
-for runtime changes it selects the full suite, so it is not a local PR prerequisite.
-Local `make gate` can reuse a successful receipt for an identical clean candidate
-and verified execution context; it prints `REUSED` when no checks were rerun.
-`make gate-reuse` only checks for reuse and fails without executing on a miss.
-`make gate-fresh` forces a real validation. CI and `make full-gate` always run fresh.
-The full receipt contract and exclusions are in `tests/README.md`. For a fork, fetch
-upstream master into `origin/master` before running it (keep `origin` as your fork):
-`git fetch upstream master:refs/remotes/origin/master`.
-`make test` is incremental; `make test-fast` and `make test-affected` are aliases.
-They compare staged, unstaged and untracked changes against HEAD, or the last
-commit (HEAD~1) when clean. Only exact generated untracked LFS post-hooks are
-ignored. `BASE=<ref>` overrides auto selection. Unmapped/shared-helper changes
-and selector errors run the full suite; the command reports its base and scope.
-`make test-all` explicitly runs the full serial suite. For a named file/function,
-use `uv run python -m scripts.pytest_gate <file-or-node>`.
-
-During iteration, run the tests you touched. `make full-gate` is the unconditional
-full run. Name a pre-existing unrelated gate failure with its issue number;
-never absorb it into "tests pass".
 The contribution-content workflow checks populated headings and their order;
 it does not verify the truth of a claimed result. Its advisory triage step sets
 the `type:` label from the title, `area:` labels from the changed paths and

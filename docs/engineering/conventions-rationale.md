@@ -9,8 +9,7 @@ owns: []
 The long-form behind the [code standards](code-standards.md). The standards
 carry the rule, what a reviewer checks and what holds it; this file carries the
 *reasoning*, the war-stories, and the specific values. Read it when a rule needs
-its "why": the terse rule is only safe because the story is preserved. A lesson
-promoted from [lessons](lessons.md) brings its evidence here.
+its "why": the terse rule is only safe because the story is preserved.
 
 ## Gate commands — the detail
 
@@ -41,9 +40,10 @@ phantom drift that made the CLI unusable here does not come back with it.
 If it reports a phantom contract failure that doesn't reproduce after a clean
 checkout, delete that directory before spending time on it.
 
-There is no longer a module-size gate. Spec §10's 300-line hard cap was
-deleted 2026-08-06 — see the Conventions section below for why, and prefer
-counting a module's responsibilities to counting its lines.
+Spec §10's 300-line module cap was deleted 2026-08-06 — see the Conventions
+section below for why. The size gate that holds now is a different one: the
+800-line file and 120-line function budget in
+[code standards](code-standards.md#documents-and-comments).
 
 **What "types clean" actually covers.** The `typecheck` target in the
 `Makefile` is the list: 13 packages, and the strict override in
@@ -54,11 +54,6 @@ means "those 13 are", not "this repo is". Measure a package's OWN errors by
 scoping the override to it, never by putting strict flags on the command line:
 those leak into every imported module and once inflated a count 15x
 (`pyproject.toml` carries the method).
-
-The gate is the FINAL check, not the iteration check. It takes ~8 minutes; running
-it after every edit instead of `make test-affected` costs an hour a day and buys
-nothing — AGENTS.md previously named only the serial form, and that is exactly the
-mistake it produced (2026-08-21: eight full gate runs in one session).
 
 ## The "Never" rules — with the war-stories
 
@@ -137,8 +132,7 @@ mistake it produced (2026-08-21: eight full gate runs in one session).
     and Simplified Chinese, and decoded JSON, URL, HTML and base64 layers. UTF-16, undecodable
     bytes, symlinks and gitlinks stay ERRORs with a declared allowlist, and a
     declared binary is scanned for embedded strings, never skipped. Every
-    rule is guarded by a named test, shown by a mutation table
-    (`scripts/mutations/pii-precommit-detector.json`). Since round 3 it is
+    rule is guarded by a named test. Since round 3 it is
     deterministic end to end -- the model adjudicator and commit judge were
     removed, and a finding clears only by a pushed declaration, the private
     pseudonym registry or a human acknowledgement. It is still not a
@@ -173,7 +167,7 @@ mistake it produced (2026-08-21: eight full gate runs in one session).
 - **Never read an instrument's output as evidence without first checking it
   can measure the thing.** Absence is not evidence when the instrument was
   never wired to produce presence. On 2026-08-06 a grep of `data/nora.log` for
-  `lookup_person` returned nothing and was read as "the tool is never called" —
+  `member_search` returned nothing and was read as "the tool is never called" —
   but no tool logged its own name on any success path, so that grep returned
   nothing whether it ran every turn or never. Two confident architectural
   conclusions followed, one of which nearly retracted a design document, and
@@ -206,27 +200,6 @@ mistake it produced (2026-08-21: eight full gate runs in one session).
   by merge, so the merge is the moment somebody decides, rather than a side
   effect of editing.
 
-  **Checkout-era history:** the following source-mount account predates the
-  installed Komodo release path; doctrine and Dreamer are now image-baked.
-  The host checkout remains a live config/infrastructure runtime root; do not
-  delete or reset it.
-
-  **The bind-mount source is `nora-host`'s own
-  checkout (`~/workspace/nora`), not this one** — read back 2026-09-08: the
-  compose bind sources are relative to the compose file on the host, so a merge
-  here reaches the container only when `nora-host` pulls. An older topology, in
-  which the dev checkout WAS the bind-mount source, is what the previous
-  wording described; it is superseded, and it mattered in both directions — it
-  made one session sequence a deploy around a window that did not exist, and
-  read while standing on `nora-host` it points at the wrong machine. In checkout
-  mode an edit to `nora/doctrine` on `nora-host` was a deploy (it hot-reloaded on
-  mtime). Under the installed release path, doctrine changes reach production
-  only through a release image. `config.toml` there is still live once its
-  services are recreated.
-  **`nora/skills` is NOT** — it is `COPY`d into the image (`Dockerfile`) and the
-  compose file binds only `nora/doctrine` and `nora/dreamer`, so a skill edit
-  needs a rebuild. Editing one on the host the way you would edit doctrine
-  deploys nothing and reports nothing.
   **Landing a merge does not move you back
   in** — the next change starts in a new worktree too. 2026-08-21: a session
   merged, kept editing in place, and another session was seconds from building
@@ -282,9 +255,8 @@ mistake it produced (2026-08-21: eight full gate runs in one session).
 
 The terse rule is in `AGENTS.md` («Deployment and releases»); this is the why.
 
-**Checkout-era history:** the following explains the earlier checkout deployment
-model. The installed Komodo release stack now owns application deployment;
-`~/workspace/nora` remains the live config/infrastructure runtime root.
+The installed Komodo release stack owns application deployment;
+`~/workspace/nora` is the live config/infrastructure runtime root.
 
 **Two machines, one direction.** Until 2026-09-07 sessions ran on the host
 itself, committing directly in the checkout the container bind-mounts.
@@ -381,10 +353,10 @@ implemented 2026-09-08): `nora config set/get/unset/validate/path --config
 <path>` validates against the schema, prints what changed, and never touches
 `.env` — secrets stay there and are referenced by name. On the deploy host the
 CLI cannot write the live file from inside the container (`EBUSY` on the file
-bind-mount, 2026-09-09), so the checkout-era procedure is legacy `nora-deploy` reference step 5: edit a
+bind-mount, 2026-09-09), so the procedure is `nora-deploy` step 3: edit a
 COPY, `nora config validate` the copy through the running container, `cp` it
-into place (in place, so the mount keeps its inode), recreate, and restore the
-backup on any failure. An unvalidated hand edit of the live file is never the
+into place (in place, so the mount keeps its inode), apply it by hot reload or
+the scoped reload request, and restore the backup on any failure. An unvalidated hand edit of the live file is never the
 procedure: `extra = "forbid"` catches a broken file only by crash-looping.
 
 `config.toml` is ALSO bind-mounted read-only into the two voice sidecars
@@ -833,49 +805,6 @@ line it names and watch it go red — per CLAUSE, not per change. One author
 truthfully reported falsifying three properties of one feature, and the fourth
 clause was the one that shipped the defect.
 
-## A brief's write set covers every check its work must pass
-
-A builder told "a file outside this list is a stop condition" cannot pass a
-gate whose file is missing from the list. Three first rounds of brief review
-on separate days returned blockers of that kind.
-
-- **The test standard's first wave (NOR-128, NOR-129, NOR-130, NOR-99,
-  NOR-131).** Nineteen pre-flight blockers, including links to a rule book a
-  later unit lands, a schema test no automatic job ran, and an unbounded
-  "their production files" write set.
-- **The access-contract build (NOR-151).** One unit left out the seam that
-  wires its new store; two units both added a migration side by side; and
-  a "no host change" claim did not hold for the installed policy file.
-- **Its resource-registry child (NOR-162).** The new module was placed
-  where the import contract forbids its caller to reach it; the write set
-  named two files already at their size ceiling; and three new test files
-  had no mutation rows, which job `contracts` refuses.
-
-The check is a read of the repository's gates before the brief is sent:
-`tests/architecture/code_size_baseline.json` for files at their ceiling,
-`scripts/mutations/` for each new test file, `nora/infra/sql/history.py`
-and the schema baseline for a new table, `pyproject.toml` for the import
-contracts, and a read-only look at the host for any claim about it.
-
-## A brief names checks that exist and jobs that run them
-
-A brief review confirms a brief; it does not discover what the brief should
-say. Three first rounds returned blockers that the author's own searches would
-have caught, so the rule became a standard.
-
-- **The browser replacement (NOR-21, PR #806).** Two revocation tests named by
-  prefix did not exist, ten files naming the removed tool sat outside every
-  unit's write set, and one clause of an item had no check.
-- **The WhatsApp reconnect brief (NOR-117).** It named three Node tests without
-  checking that hosted CI had a job that ran them.
-- **The access-contract build (NOR-151).** It named the wrong workflow job for
-  an integration test, and said unit tests ran only in the dispatched run when
-  the fast baseline runs them on every PR.
-
-The check is cheap: an exact `def <name>(` search for each named test, a read
-of the workflow for the job that runs it, and a `git grep` for the names a unit
-changes, compared with the unit's own list.
-
 ## The five operational constraints (spec §2, with corrections)
 
 These came from the retired stack-refactor brief and are preserved here
@@ -955,8 +884,9 @@ operationally valuable text in it. Losing any of these wastes an afternoon.
 
 ### Contract database scope
 
-- **A contract suite scopes its database to the MODULE, not the test.** The
-  shared `pg_url` fixture is function-scoped: `CREATE DATABASE` + the full
+- **The reasoning behind sharing a database across a contract module.** The
+  fixture to use now is chosen in `tests/README.md` (*Disposable PostgreSQL
+  reuse*); this records why. The shared `pg_url` fixture is function-scoped: `CREATE DATABASE` + the full
   migration chain + `DROP`, every test. At ~30 database-backed tests that
   degrades the container enough to fail an unrelated wall-clock test in another
   directory — the cost lands nowhere near its cause. Build once per file and

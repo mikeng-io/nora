@@ -1,13 +1,6 @@
-"""`FakeObservationStore` — the in-memory `ObservationStore` contract double.
-
-Same rules as the SQL store, same fold (`fold_observation`/
-`rebuild_head`): append dedupes on (platform, account_key, source_digest),
-the head updates transactionally with the row, targets re-link idempotently.
-The `tx_hook` contract is honest here too: it is called with
-`(conn=None, observation_id)` — a fake has no SQL connection, but the hook
-still runs INSIDE the append so a hook failure fails the append, matching
-the transaction's all-or-nothing shape.
-"""
+"""Deduplicate by platform, account and digest. Append and update the head atomically and relink
+targets idempotently. Pass None without a SQL connection but run the hook inside append so
+failure rolls back the write."""
 
 from __future__ import annotations
 
@@ -44,11 +37,8 @@ class FakeObservationStore:
         # exactly as the SQL store orders on `updated_at`.
         self._touched: dict[tuple[str, str, str, str, str, str], int] = {}
         self._records = records
-        # The durable commit clock `recorded_at` stamps: when a
-        # `FakeRecordStore` is wired BOTH tables stamp from ONE counter —
-        # the fake's mirror of both stamps being the same database's clock
-        # under the ingest lock, so a union fold sees genuine commit order
-        # rather than a fabricated one. A lone store stamps its own.
+        # Share the record store's counter when wired to preserve database commit order across both
+        # tables under the ingest lock. Standalone stores use a local clock.
         self._clock = (records._clock if records is not None
                        else itertools.count(1))
 
@@ -58,9 +48,7 @@ class FakeObservationStore:
 
     @staticmethod
     def _in_scope(row_scope: SourceScope, scope: SourceScope) -> bool:
-        """The store's read boundary, same rule as `_scope_where`'s: an
-        EMPTY `account_key` reads room-wide (`platform` +
-        `conversation_id` + `thread`), a named one must match exactly."""
+        """Empty account keys read the whole room thread. Named accounts must match exactly."""
         if scope.account_key:
             return row_scope.key() == scope.key()
         return (row_scope.platform == scope.platform
@@ -130,9 +118,7 @@ class FakeObservationStore:
     def _union_rows(
         self, scope: SourceScope, h: ObservationHead,
     ) -> list[StoredObservation]:
-        """The stored reaction rows of THIS object's own group — the head's
-        `(account_key, thread)` keeps a room-wide read's same-named
-        objects apart, matching the SQL union's per-object partition."""
+        """Partition by account and thread to separate same-named objects in room reads."""
         return [
             r for r in self._rows
             if r.observation.object_kind == "reaction"
@@ -143,8 +129,7 @@ class FakeObservationStore:
         ]
 
     def _legacy(self, mids: set[int]) -> list[ReactionRow]:
-        """The wired record store's `message_reaction` rows for these
-        resolved targets — the legacy half the union fold needs."""
+        """Include record-store reactions for resolved targets in the union fold."""
         if self._records is None:
             return []
         return [
@@ -158,10 +143,7 @@ class FakeObservationStore:
         ]
 
     def _union_head(self, scope: SourceScope, h: ObservationHead) -> ObservationHead:
-        """A `reaction` head re-folded across BOTH stores — the fake's
-        mirror of `SqlObservationStore._union_reactions`, so `current`/
-        `heads`/`head_for_handle` serve the same state the fake's
-        transcript annotation does."""
+        """Fold both stores so head reads agree with transcript annotations."""
         if h.kind != "reaction":
             return h
         rows = self._union_rows(scope, h)

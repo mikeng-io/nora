@@ -55,7 +55,7 @@ def test_doctrine_markdown_change_selects_all():
 
 
 def test_dreamer_markdown_change_selects_all():
-    assert select(["nora/dreamer/doctrine/dreamer.md"]) == ALL
+    assert select(["nora/dreamer/objectives/wake.md"]) == ALL
 
 
 def test_doctrine_change_outranks_docs_only_even_when_mixed_with_real_docs():
@@ -99,9 +99,9 @@ def test_a_real_test_file_mixed_with_a_helper_selects_the_union(tmp_path):
 def test_a_real_test_file_alone_still_selects_narrowly():
     """A genuine test-only change is itself plus the meta tests, never the whole
     suite."""
-    selected = select(["tests/test_whereis.py"])
+    selected = select(["tests/unit/test_blocks.py"])
     assert selected != ALL and len(selected) <= 4
-    assert {"tests/test_whereis.py", META} <= set(selected)
+    assert {"tests/unit/test_blocks.py", META} <= set(selected)
 
 
 @pytest.mark.parametrize("path", [
@@ -126,7 +126,7 @@ def test_every_stays_all_path_class_selects_all(path):
     (".gitignore", ["tests/unit/test_pii_scan.py",
                     "tests/architecture/test_doc_references_resolve.py"]),
     ("app/src/main.tsx", ["tests/test_boundaries.py"]),
-    ("evals/README.md", ["tests/architecture/test_doc_references_resolve.py"]),
+    ("voice-lab/README.md", ["tests/architecture/test_doc_references_resolve.py"]),
     (".github/ISSUE_TEMPLATE/config.yml",
      ["tests/architecture/test_contribution_conventions.py"]),
 ])
@@ -216,11 +216,8 @@ def test_a_docs_tree_data_file_selects_what_reads_it_not_nothing():
 
 
 def test_nora_skills_change_selects_all():
-    """nora/skills/** goes straight to ALL, not a hand-picked reader list:
-    tests that read the real tree (tests/test_factory.py,
-    tests/unit/test_generate_image_description.py) would be missed, and a
-    hand-kept reader list for this tree rots. Any path under the prefix
-    qualifies, not just `.md`."""
+    """nora/skills/** goes straight to ALL: a hand-kept reader list rots and would miss tests
+    reading the real tree. Any path under the prefix qualifies, not just `.md`."""
     assert select(["nora/skills/navigation/SKILL.md"]) == ALL
     assert select(["nora/skills/navigation/some_asset.txt"]) == ALL
 
@@ -796,9 +793,7 @@ def test_an_edit_to_an_existing_test_also_selects_the_meta_tests(tmp_path):
 
 
 def test_a_test_that_imports_another_test_module_is_selected_with_it(tmp_path):
-    """tests/unit/test_cognition_failure_backoff.py imports
-    test_cognition_session_lifecycle, so it opens that file even though no
-    literal in it names the path."""
+    """A test importing another test file opens that file though no literal in it names the path."""
     repo = _tree(tmp_path, {
         "tests/unit/test_base.py": _TRIVIAL,
         "tests/unit/test_absolute.py": "from tests.unit.test_base import test_x\n",
@@ -816,8 +811,8 @@ def test_a_test_that_imports_another_test_module_is_selected_with_it(tmp_path):
 
 
 def test_the_real_importer_of_a_test_module_is_selected():
-    selected = select(["tests/unit/test_cognition_session_lifecycle.py"])
-    assert "tests/unit/test_cognition_failure_backoff.py" in selected
+    selected = select(["tests/unit/test_managed_admission.py"])
+    assert "tests/contract/test_authority_backend_contract.py" in selected
 
 
 def test_a_helper_passes_through_an_import_of_a_test_module(tmp_path):
@@ -841,46 +836,6 @@ def test_a_test_that_names_another_test_file_reads_it(tmp_path):
     assert "tests/test_reader.py" in selected
     # a bare `*.py` glob sits in a hundred modules that scan nora/: not a reader
     assert "tests/test_scanner.py" not in selected
-
-
-# --- scripts/mutations: a data-driven path the scan cannot see ---------------
-
-
-def test_a_file_named_in_a_mutation_table_selects_the_anchor_test(tmp_path):
-    repo = _tree(tmp_path, {
-        "scripts/mutations/t.json":
-            '[{"name": "n", "file": ".github/pull_request_template.md",'
-            ' "old": "a", "new": "b", "target": "t"}]',
-    })
-    selected = select([".github/pull_request_template.md"], repo)
-    assert "tests/architecture/test_mutation_tables_anchor_to_their_source.py" in selected
-    # a doc no table names does not
-    assert "tests/architecture/test_mutation_tables_anchor_to_their_source.py" \
-        not in select(["docs/other.md"], repo)
-
-
-def test_the_real_pull_request_template_selects_the_anchor_test():
-    assert "tests/architecture/test_mutation_tables_anchor_to_their_source.py" in \
-        select([".github/pull_request_template.md"])
-
-
-def test_an_unreadable_mutation_table_fails_closed_to_all(tmp_path, capsys):
-    repo = _tree(tmp_path, {"scripts/mutations/broken.json": "{ not json"})
-    with pytest.raises(ValueError):
-        select(["docs/x.md"], repo)
-    # and through main, which turns any failure into ALL
-    _run_git(repo, "init", "-q")
-    _run_git(repo, "config", "user.email", "t@example.com")
-    _run_git(repo, "config", "user.name", "T")
-    _run_git(repo, "add", ".")
-    _run_git(repo, "commit", "-q", "-m", "base")
-    _run_git(repo, "branch", "b")
-    (repo / "docs").mkdir()
-    (repo / "docs" / "x.md").write_text("x\n")
-    _run_git(repo, "add", ".")
-    _run_git(repo, "commit", "-q", "-m", "doc")
-    assert main(["--base", "b", "--repo", str(repo)]) == 0
-    assert capsys.readouterr().out.strip() == ALL
 
 
 # --- reader scans through helpers and directory scope -----------------------

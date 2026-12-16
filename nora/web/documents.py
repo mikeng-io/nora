@@ -1,30 +1,7 @@
-"""The portal's read side of documents (ADR 0020).
-
-Two payloads, both for ONE viewer: what `person_id` may read, which is what they
-created plus what was made in a room that names them. The rooms come from a callable
-evaluated at the moment of the read, so a removal from a room revokes access; this
-module never sees a `Policy` (`nora.web` must not learn about policy loading).
-
-A document the viewer may not read is `None`, the same answer as "no such document":
-an id never confirms that a document exists.
-
-A SEARCH is the same list with `query`: the store keeps only the documents whose current
-title or text contains it, in the very statement that applies the viewer's visibility and the
-state filter, so a search never reaches a document the list would not show (a deleted one, an
-archived one outside the Archived filter, one the viewer may not read).
-
-A document's STATE (archived, deleted) is filtered by the store in SQL: the default list
-is the active documents, `state=archived` lists the archived ones, and a deleted document
-is the same `None` as one that never existed, on the detail, the handle and the picture
-route alike. `change_document_state` is the portal's one write: the viewer who may READ a
-document may archive, delete or restore it, through the same `get_visible` gate, and a
-deleted one is out of reach here (only Nora's `document_set_status`, in its room, or the
-database restores it).
-
-The spec is returned as stored, never re-judged here: it passed `check_document`
-when it was written, and the portal validates it again before it draws a line
-(`parseDocument` in `app/src/lib/documents/catalog.ts`).
-"""
+"""Inject current rooms to keep policy loading out of web handlers. Check authorship or membership
+on every read for immediate revocation. Apply state, search and visibility together in SQL.
+Hidden and deleted documents look missing. State changes use the read gate, so only Nora in-room
+or the database can restore deleted documents. The portal validates stored specs before drawing."""
 
 from __future__ import annotations
 
@@ -70,9 +47,7 @@ def _creator(persons: Persons, person_id: str) -> dict[str, str]:
 def _room_label(
     rooms: frozenset[RoomKey], label_of: RoomLabel | None, s: DocumentSummary
 ) -> str:
-    """The room's label, only for a viewer whose own rooms include it. A creator who has
-    since left the room still reads their document, but is not told what the room is
-    called: the label of a room a person is not in is not theirs to see."""
+    """Hide room labels from former members even if authorship still grants document access."""
     if label_of is None or (s.platform, s.conversation_id) not in rooms:
         return ""
     return label_of(s.platform, s.conversation_id)
@@ -191,10 +166,8 @@ async def build_document_payload_by_handle(
     handle: str,
     room_label: RoomLabel | None = None,
 ) -> dict[str, object] | None:
-    """`build_document_payload` for a link's 12-hex handle. The prefix is matched among the
-    documents `person_id` may read ONLY, and a handle that matches none, matches more than
-    one, or is not a handle is the same `None` as an unreadable document: the answer never
-    tells a miss from a document the viewer may not see, or from a collision."""
+    """Match 12-hex prefixes among visible documents only. Return None for malformed, missing,
+    hidden or ambiguous references so a handle cannot reveal a document."""
     if not is_handle(handle):
         return None
     rooms = rooms_of(person_id)
@@ -220,18 +193,12 @@ def _detail(
     }
 
 
-# ----------------------------------------------------------------------- picture bytes
 _FULL_SHA = re.compile(r"[0-9a-f]{64}")
 
 
 def sniff_raster(data: bytes) -> str | None:
-    """The media type of `data` when its own first bytes say it is a PNG, JPEG, GIF or
-    WebP, else `None`.
-
-    The type is read off the bytes, never taken from the media index or the sender's
-    label: a document may only ever make the portal serve a raster picture, and an SVG
-    (which can carry script), HTML or anything else is `None` however it was labelled.
-    """
+    """Trust signatures alone for PNG, JPEG, GIF and WebP. Return None for anything else because
+    mislabeled HTML or SVG can execute scripts."""
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
     if data.startswith(b"\xff\xd8\xff"):
@@ -245,10 +212,8 @@ def sniff_raster(data: bytes) -> str | None:
 
 @dataclass(frozen=True)
 class DocumentMedia:
-    """One picture of one document, or why there is none. `not_found` is one answer
-    for every reason the viewer must not tell apart: no such document, not theirs, a
-    picture the document does not name, bytes that are gone, bytes that are not a raster
-    picture. `unavailable` is only "could not check"."""
+    """Return the same not_found for hidden or missing documents, unreferenced pictures, absent
+    bytes and non-raster files. Reserve unavailable for failed checks."""
 
     status: Literal["ok", "not_found", "unavailable"]
     media_type: str = ""

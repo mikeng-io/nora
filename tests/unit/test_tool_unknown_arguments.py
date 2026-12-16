@@ -93,7 +93,7 @@ def test_conversation_id_alone_is_still_tolerated_by_r99():
     """R-3's tolerance (DEC-24) must survive R-99 unchanged: a model that
     cannot help inventing a conversation id must still be able to reply."""
     assert _guard().evaluate(
-        "send_reply", {"text": "hi", "conversation_id": "g2"},
+        "message_send", {"text": "hi", "conversation_id": "g2"},
     ) is None
 
 
@@ -116,9 +116,7 @@ def test_a_tool_this_registry_cannot_introspect_is_left_alone():
 
 
 def test_a_guard_built_with_no_param_names_never_fires_r99():
-    """The default (`param_names=None`) is the rule OFF, the same shape
-    `lookups=None` takes — every test that builds a `ReplyGuard` without this
-    axis keeps a veto-free behaviour."""
+    """Without parameter metadata the guard cannot reject unknown arguments."""
     guard = ReplyGuard(
         conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL, metrics=Metrics(),
     )

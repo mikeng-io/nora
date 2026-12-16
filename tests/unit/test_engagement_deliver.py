@@ -190,11 +190,9 @@ async def test_a_turn_cut_off_by_a_budget_cap_is_not_labelled_no_send_call():
 
 
 async def test_an_ordinary_stop_reason_still_counts_no_send_call():
-    """The other half of R-23: only the BUDGET reasons are relabelled. A model
-    that finished its turn (`end_turn`) or was cut off by the provider's own
-    per-call ceiling (`max_tokens`) and still never called `send_reply` chose
-    not to speak, and must keep saying so — a relabelling that swallowed
-    `no_send_call` entirely would trade one blind spot for another."""
+    """Only the BUDGET reasons are relabelled: a model that finished (`end_turn`) or hit the
+    provider's per-call ceiling (`max_tokens`) without `message_send` chose not to speak and must
+    keep saying so; swallowing `no_send_call` would trade one blind spot for another."""
     for stop_reason in ("end_turn", "tool_use", "max_tokens", None):
         metrics = Metrics()
         handle = deliver.build(
@@ -224,10 +222,7 @@ def test_check_outcome_cannot_be_called_without_a_stop_reason():
 
 
 def test_check_outcome_cannot_be_called_without_an_audience():
-    """`audience` has no default either: a
-    defaulted "tag" would let a participation failure land inside the budget
-    filtered to `audience="tag"` — invisible, exactly the shape the
-    required keyword exists to refuse."""
+    """A default audience would misattribute failures to the wrong budget."""
     import inspect
 
     param = inspect.signature(deliver.check_outcome).parameters["audience"]
@@ -262,7 +257,7 @@ def test_build_takes_the_deliverers_message_cap_from_the_same_budget_table():
         store=FakeRecordStore(), adapter=_FakeAdapter(succeed=True), target=TARGET,
         doctrine=_doctrine(), canary="CANARY", tag_id="tag-1",
         nora_sender_id="+8520000", conversation_id="g1",
-        budgets={**BUDGETS, "send_reply": 4}, terminal=TERMINAL, metrics=Metrics(),
+        budgets={**BUDGETS, "message_send": 4}, terminal=TERMINAL, metrics=Metrics(),
         audience="tag", composer=None,
     )
     assert handle.deliverer._message_cap == 4
@@ -320,7 +315,7 @@ async def test_a_guard_refused_turn_is_not_counted_as_no_send_call():
     assert await handle.deliverer.deliver("佢喺 +85298765432 嗰邊") is False
     assert handle.deliverer.delivered is False
     assert handle.deliverer.attempted is False        # nothing reached the platform
-    assert handle.deliverer.called is True            # but she DID call send_reply
+    assert handle.deliverer.called is True            # but she DID call reply_send
 
     check_outcome(
         deliverer=handle.deliverer, metrics=metrics, platform="signal",
@@ -330,7 +325,7 @@ async def test_a_guard_refused_turn_is_not_counted_as_no_send_call():
     assert metrics.get("nora_silent_failures_total", reason="no_send_call") == 0
 
 
-async def test_a_turn_that_never_called_send_reply_still_counts_no_send_call():
+async def test_a_turn_that_never_called_reply_send_still_counts_no_send_call():
     """The other half: the bound on the rule. A model that ends its turn without
     ever calling the tool is the case `no_send_call` exists for, and it must
     still be counted or the correction above would silence the real signal."""
@@ -377,14 +372,9 @@ async def test_check_outcome_emits_its_own_span(exported_spans):
 async def test_a_deliberate_silence_and_a_send_failure_are_different_shapes(
     exported_spans,
 ):
-    """A model that never called
-    `send_reply` (she chose not to speak) and a model whose reply the
-    PLATFORM rejected (the send failed) must not read the same in the span.
-
-    PROBE: replace `deliverer.last_outcome` with the coarse `delivered` bool
-    in the `annotate(...)` call and both turns below collapse to
-    `nora.outcome=False` with nothing to tell them apart.
-    """
+    """A model that never called `message_send` (chose not to speak) and one whose reply the
+    PLATFORM rejected must not read the same in the span. PROBE: pass the coarse `delivered` bool
+    to `annotate(...)` and both collapse to `nora.outcome=False`."""
     metrics = Metrics()
 
     silent = build(

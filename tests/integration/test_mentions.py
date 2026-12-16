@@ -41,11 +41,11 @@ def _mention(who: str, *, start: int, uuid: str | None = None) -> dict:
 
 
 def _reply(text="ok"):
-    return [ScriptedTurn(tool_calls=[("send_reply", {"text": text})], final_text=text)]
+    return [ScriptedTurn(tool_calls=[("message_send", {"text": text})], final_text=text)]
 
 
 def _transcript(h) -> str:
-    return h.last_prefill[1]["content"][0]["text"]
+    return h.last_model_input
 
 
 async def test_a_stored_mention_renders_the_persons_name(harness_factory):
@@ -94,7 +94,7 @@ async def test_a_mention_of_nora_herself_says_her_name(harness_factory):
 
 async def test_the_tagging_message_itself_is_rehydrated(harness_factory):
     """The tag message is a separate block from the transcript, built by
-    `build_tag_message`, and it is where a mention is most likely to be."""
+    the engagement floor, and it is where a mention is most likely to be."""
     h = await harness_factory(script=_reply(), identity_toml=IDENTITY)
     body = f"nora.000 {PLACEHOLDER} 幾點"
     await h.handler.on_event(group_event(

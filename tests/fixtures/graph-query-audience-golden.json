@@ -1,0 +1,227 @@
+{
+  "exact-revision": {
+    "status": "ok",
+    "limits": [],
+    "cause": null,
+    "new_count": 2,
+    "rows": [
+      {
+        "id": "generated-revision",
+        "kind": "claim",
+        "basis": "inferred",
+        "state": "live",
+        "distance": 0,
+        "already_shown": false,
+        "edges": [
+          [
+            "cites",
+            "generated-revision",
+            "generated-message"
+          ],
+          [
+            "about",
+            "generated-revision",
+            "generated-topic"
+          ]
+        ],
+        "evidence": [
+          [
+            "generated-message",
+            false
+          ]
+        ],
+        "content": {
+          "text": "Synthetic revision"
+        }
+      },
+      {
+        "id": "generated-topic",
+        "kind": "entity",
+        "basis": "computed",
+        "state": "admitted",
+        "distance": 1,
+        "already_shown": false,
+        "edges": [
+          [
+            "about",
+            "generated-revision",
+            "generated-topic"
+          ]
+        ],
+        "evidence": [],
+        "content": {
+          "name": "Synthetic topic",
+          "aliases": null
+        }
+      },
+      {
+        "id": "generated-message",
+        "kind": "item",
+        "basis": "observed",
+        "state": "live",
+        "distance": 1,
+        "already_shown": true,
+        "edges": [
+          [
+            "cites",
+            "generated-revision",
+            "generated-message"
+          ]
+        ],
+        "evidence": [],
+        "content": {
+          "body": "Synthetic observed evidence",
+          "is_nora": false,
+          "sender_name": null
+        }
+      }
+    ]
+  },
+  "visible-evidence": {
+    "status": "partial",
+    "limits": [
+      "depth"
+    ],
+    "cause": null,
+    "new_count": 1,
+    "rows": [
+      {
+        "id": "generated-revision",
+        "kind": "claim",
+        "basis": "inferred",
+        "state": "live",
+        "distance": 0,
+        "already_shown": false,
+        "edges": [
+          [
+            "about",
+            "generated-revision",
+            "generated-topic"
+          ]
+        ],
+        "evidence": [
+          [
+            "generated-message",
+            false
+          ]
+        ],
+        "content": {
+          "text": "Synthetic revision"
+        }
+      }
+    ]
+  },
+  "direct-room": {
+    "status": "ok",
+    "limits": [],
+    "cause": null,
+    "new_count": 2,
+    "rows": [
+      {
+        "id": "generated-dm",
+        "kind": "item",
+        "basis": "observed",
+        "state": "live",
+        "distance": 0,
+        "already_shown": false,
+        "edges": [
+          [
+            "cites",
+            "generated-dm-claim",
+            "generated-dm"
+          ]
+        ],
+        "evidence": [],
+        "content": {
+          "body": "Synthetic private evidence",
+          "is_nora": false,
+          "sender_name": null
+        }
+      },
+      {
+        "id": "generated-dm-claim",
+        "kind": "claim",
+        "basis": "inferred",
+        "state": "live",
+        "distance": 1,
+        "already_shown": false,
+        "edges": [
+          [
+            "cites",
+            "generated-dm-claim",
+            "generated-dm"
+          ]
+        ],
+        "evidence": [
+          [
+            "generated-dm",
+            false
+          ]
+        ],
+        "content": {
+          "text": "generated-dm-claim"
+        }
+      }
+    ]
+  },
+  "shared-room": {
+    "status": "ok",
+    "limits": [],
+    "cause": null,
+    "new_count": 1,
+    "rows": [
+      {
+        "id": "generated-dm-claim",
+        "kind": "claim",
+        "basis": "inferred",
+        "state": "live",
+        "distance": 0,
+        "already_shown": false,
+        "edges": [],
+        "evidence": [],
+        "content": {
+          "text": "generated-dm-claim"
+        }
+      }
+    ]
+  },
+  "social-opt-out": {
+    "status": "ok",
+    "limits": [],
+    "cause": null,
+    "new_count": 1,
+    "rows": [
+      {
+        "id": "generated-opted-in",
+        "kind": "item",
+        "basis": "observed",
+        "state": "live",
+        "distance": 0,
+        "already_shown": false,
+        "edges": [],
+        "evidence": [],
+        "content": {
+          "kind": "post",
+          "caption": "Generated social item",
+          "media": "media were not kept"
+        }
+      }
+    ]
+  },
+  "other-room-empty": {
+    "status": "nothing_found",
+    "limits": [],
+    "cause": null,
+    "new_count": 0,
+    "rows": []
+  },
+  "successor-outside-window": {
+    "status": "partial",
+    "limits": [
+      "time_window"
+    ],
+    "cause": null,
+    "new_count": 0,
+    "rows": []
+  }
+}

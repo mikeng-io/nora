@@ -1,24 +1,5 @@
-"""`BlobStore` over RustFS (an S3-compatible object store), keyed by the
-sha256 of the content (DEC-136).
-
-**Same port, same encryption as `FilesystemBlobStore`.** `BlobCipher` seals the
-bytes before they leave this process (DEC-47); this module never writes
-plaintext. The ciphertext's home is an S3 `PUT`/`GET`.
-
-**No `<first2>/<rest>` sharding.** That layout exists in `filesystem.py` to keep
-any one directory from accumulating every object; an object store's flat key
-namespace needs none, so the key is the sha256 hex digest itself.
-
-**boto3 in `asyncio.to_thread`, not aiobotocore.** The call volume does not
-justify `aiobotocore`'s larger dependency chain, and the blocking-I/O-off-the-
-event-loop shape matches `FilesystemBlobStore`'s worker-thread writes.
-
-**`put` always uploads**, even for a key that already exists (no existence check,
-unlike `FilesystemBlobStore`). A duplicate PUT to the same content-addressed key
-is idempotent: same bytes, resealed under a fresh GCM nonce, which is safe for
-identical plaintext (nonce reuse is only unsafe across different plaintexts
-under one key). A HEAD-then-PUT check would add a race window to save a rare
-re-upload.
+"""Write encrypted bytes under plaintext hashes. Use a fresh nonce per write and skip existence
+probes because a separate HEAD introduces a race.
 """
 
 from __future__ import annotations
@@ -70,11 +51,8 @@ class RustfsBlobStore:
             self._s3.create_bucket(Bucket=self._bucket)
 
     async def put(self, *, data: bytes) -> str:
-        """Store `data`; return its sha256 hex digest, which is its key.
-
-        The key is the hash of the PLAINTEXT, computed before sealing — the
-        same DEC-47 property `FilesystemBlobStore.put` keeps, so dedup and
-        verifiability are unchanged by which backend is wired.
+        """Return the plaintext digest so deduplication and verification remain independent of
+        storage backend.
         """
         key = hashlib.sha256(data).hexdigest()
         sealed = self._cipher.seal(data)
@@ -85,13 +63,8 @@ class RustfsBlobStore:
         self._s3.put_object(Bucket=self._bucket, Key=key, Body=sealed)
 
     async def get(self, *, key: str) -> bytes | None:
-        """The bytes for `key`, or None if RustFS does not hold it.
-
-        None means ABSENT, and only absent — the same distinction
-        `FilesystemBlobStore.get`'s docstring draws. An unreachable bucket, a
-        network failure, or a wrong-key decryption failure (`InvalidTag`) all
-        RAISE rather than returning None, because none of those mean "there
-        was never anything there".
+        """Only a missing object yields None. Propagate transport and authentication errors
+        because they cannot establish absence.
         """
         _validate_key(key)
         sealed = await asyncio.to_thread(self._get_object, key)
@@ -112,15 +85,9 @@ class RustfsBlobStore:
         return response["Body"].read()
 
     async def delete(self, *, key: str, idle_seconds: float) -> BlobDeletion:
-        """Drop one object unless it was put within `idle_seconds`
-        (`BlobStore.delete`).
-
-        Every `put` uploads afresh, under a fresh nonce, so its `LastModified`
-        is the last put and its `ETag` changes with it. The `DeleteObject` is
-        conditional on the `ETag` the `HEAD` read (`If-Match`): a `put` that
-        lands between the two fails the delete with 412 and the bytes are kept.
-        The deletion is confirmed by a second `HEAD`; one that still finds the
-        object raises."""
+        """Delete idle objects conditionally on the observed ETag because a concurrent put
+        refreshes LastModified and changes ciphertext under a fresh nonce.
+        """
         _validate_key(key)
         return await asyncio.to_thread(self._delete_object, key, idle_seconds)
 
@@ -155,12 +122,7 @@ class RustfsBlobStore:
 
 
 def _validate_key(key: str) -> None:
-    """The same refusal `FilesystemBlobStore._path_for` makes, for the same
-    reason: `get` is the half of this port a retrieval tool would one day
-    expose to a MODEL-supplied argument, and an unvalidated key becomes an S3
-    key an attacker chose. A key is refused, not filtered, so anything other
-    than the exact sha256 shape this store could have produced is structurally
-    impossible to look up."""
+    """Require a full digest because caller-supplied keys become object addresses."""
     if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
         raise ValueError("blob key must be a lowercase sha256 hex digest")
 

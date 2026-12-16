@@ -1,0 +1,47 @@
+"""Parse WhatsApp addresses and normalize their account identifiers."""
+
+from dataclasses import dataclass
+
+PHONE_SERVER = "s.whatsapp.net"
+LID_SERVER = "lid"
+
+
+@dataclass(frozen=True)
+class JidParts:
+    """Ignore the device suffix for identity because replacing a phone must not change the
+    account.
+    """
+
+    user: str
+    server: str
+    device: str | None = None
+
+
+def parse_jid(jid: str) -> JidParts | None:
+    """`<user>[:<device>]@<server>`, or None for anything that is not that.
+
+    Total by construction: the bridge forwards Baileys' fields unmodified,
+    so a malformed value is a real input, not a hypothetical one."""
+    if not isinstance(jid, str):
+        return None
+    user_part, sep, server = jid.rpartition("@")
+    if not sep or not user_part or not server:
+        return None
+    user, colon, device = user_part.partition(":")
+    if not user:
+        return None
+    return JidParts(user=user, server=server, device=device if colon else None)
+
+
+def phone_form(digits: str) -> str:
+    """Canonicalize phone numbers to the same international form as Signal so identity entries
+    compare across platforms.
+    """
+    return f"+{digits.strip().lstrip('+')}"
+
+
+def lid_form(digits: str) -> str:
+    """Bare digits — the shape the `lid` id-kind in `nora.domain.identity`
+    already declares. A LID is NOT a phone number and never gets a `+`:
+    conflating the two would let one account's LID match another's phone."""
+    return digits.strip().lstrip("+")

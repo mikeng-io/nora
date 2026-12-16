@@ -1,14 +1,6 @@
-"""Managed-to-file export, the live-authority proof —
-`managed_export_prepare.py` decides what MAY be emitted; these phases read
-the production `access.check` verdicts, derive the `persons` lists from
-them, run the generated pair through the REAL file loaders and compare the
-file predicate verdict-for-verdict before the manifest is written.
-
-Any cell where the generated file disagrees with managed authority —
-a speak/view divergence, an also_id split, an open-room denial, a resolve
-or social mismatch — refuses the WHOLE export rather than publishing a
-bundle that would widen or narrow access.
-"""
+"""Derive person lists from live verdicts, reload the generated files through production loaders and
+compare every predicate before writing the manifest. Refuse the whole export on any difference so
+access cannot widen or narrow."""
 
 from __future__ import annotations
 
@@ -38,8 +30,6 @@ from nora.people.app.managed_export_prepare import (
 )
 from nora.persons import Persons, PersonsError, load_persons
 from nora.policy import Policy, PolicyError, load_policy
-
-# -- phase 5: the verdict matrix + room derivation ------------------------------
 
 
 async def _matrix(
@@ -109,8 +99,6 @@ def _derive_rooms(
             allowed_per_id[sorted(convo.ids)[0]])
     return derived, refused
 
-
-# -- phase 7: real-loader validation + predicate comparison ---------------------
 
 
 def _validate_bundle(
@@ -189,8 +177,6 @@ async def _compare(
             return denied("unfaithful:social-mismatch")
     return complete()
 
-
-# -- the manifest ---------------------------------------------------------------
 
 
 def _manifest(

@@ -1,9 +1,7 @@
-"""Discord REST send: `POST /channels/{id}/messages`; log and return, never raise (`SignalSender`).
-Composed `mentions` (UTF-16 spans) are spliced in as `<@id>` chips; an `@Name` outside every chip
-falls back to the guild's held member list (`member_rows`) and is never guessed. `allowed_mentions`
-lists exactly the spliced ids, so a literal `@everyone` stays inert. Attachments go as one
-multipart request and are never silently dropped; `styles`/`preview` are unused on Discord.
-"""
+"""Convert UTF-16 ranges to string indices and splice right to left to preserve earlier offsets.
+Exclude inserted chips from guild name matching so numeric nicknames cannot rewrite an ID. Leave
+unresolved names as written. Never drop attachments silently because the audit would claim a
+delivery the channel never received."""
 
 from __future__ import annotations
 
@@ -34,11 +32,7 @@ log = logging.getLogger("nora.discord.send")
 
 DEFAULT_API_BASE = "https://discord.com/api/v10"
 
-# A chip `splice_composed_mentions` just wrote. `re.split` with a CAPTURING
-# group keeps every chip in the result (at the odd indices) so the name
-# fallback below can skip them by construction rather than by a second
-# "does this look like a chip" check — see the comment at the call site for
-# why a chip must never reach `resolve_outbound_mentions`.
+# Capture chips in odd split positions so later name matching can skip them.
 _SPLICED_MENTION_RE = re.compile(r"(<@\d+>)")
 
 
@@ -74,27 +68,10 @@ class DiscordSender:
                 target.conversation_type,
             )
             return SendResult(ok=False)
-        # conversation_id is "<guild_id>/<channel_id>" (policy.example.toml);
-        # the REST endpoint below addresses the channel alone. The guild half
-        # is only needed below, for the member lookup a '@Name' in the text
-        # requires. `target.thread` overrides the POST's channel: a thread is
-        # a channel to Discord, and a reply inside one goes to its id while
-        # the ROOM (and every policy answer) stays the parent's.
+        # REST uses only the channel component of the policy's guild and channel key.
         guild_id, _, channel_id = target.conversation_id.partition("/")
         if not channel_id:
-            # A conversation_id with no `/` partitions to an EMPTY channel, and
-            # the POST below would address `/channels//messages` — a URL whose
-            # own route does not exist, which Discord answers 405. That is a
-            # rejection about a malformed request, not about this message, and
-            # a caller that read it as one would misreport every send as a
-            # guard refusal.
-            #
-            # Refused HERE, before the request, for the reason the
-            # `conversation_type` guard above is: a send that cannot be
-            # addressed is a wiring fault, and one named on its own terms is
-            # worth more than an HTTP status an operator has to decode. The
-            # config schema refuses this at boot too — this is the floor
-            # under a target that reaches the adapter from anywhere else.
+            # Reject missing separators before constructing an empty-channel URL.
             log.error(
                 "refusing to send to conversation_id=%r — discord needs "
                 "\"<guild_id>/<channel_id>\" and this names no channel",
@@ -102,20 +79,15 @@ class DiscordSender:
             )
             return SendResult(ok=False)
 
-        # Two vocabularies, two passes, in a fixed order.
-        #
-        # `mentions` first: these ranges came out of `OutboundComposer`, which
-        # already resolved a handle against `identity.toml` AND this room's
-        # live roster, so there is nothing left to guess — just a splice at
-        # the exact span it measured.
+        # Splice composer ranges first because the directory and live roster already resolved them
+        # against the original text.
         resolved_text = text
         allowed_users: list[str] = []
         if mentions:
             resolved_text, composed_users = splice_composed_mentions(resolved_text, mentions)
             allowed_users.extend(composed_users)
-        # A spliced `<@id>` chip holds an `@` too, so only the text between chips (even `split`
-        # indices) is checked and rewritten: no member lookup for a chip alone, and an all-digit
-        # nickname can never match inside an id.
+        # Resolve remaining names only between chips to avoid redundant roster reads and numeric
+        # nicknames corrupting an inserted ID.
         segments = _SPLICED_MENTION_RE.split(resolved_text)
         if any("@" in segment for segment in segments[0::2]):
             named_members = named_member_ids(self._member_rows(guild_id) or ())
@@ -125,34 +97,18 @@ class DiscordSender:
                 fallback_users.extend(ids)
             resolved_text = "".join(segments)
             allowed_users.extend(fallback_users)
-        # De-duplicated, order preserved: the composer emits one `Mention` per
-        # OCCURRENCE of a handle, so the same recipient can legitimately
-        # appear twice ("@Tyler Cortez … @Tyler Cortez") and must not be listed
-        # twice in `allowed_mentions.users`.
+        # Preserve first occurrence order while deduplicating repeated pings to the same recipient.
         allowed_users = list(dict.fromkeys(allowed_users))
 
         headers = {"Authorization": f"Bot {self._token}"}
-        # `allowed_mentions` is set on EVERY send, resolved or not: without it
-        # Discord parses @everyone/@here/roles out of raw `content` and pings
-        # them for real. Restricting to exactly the ids this module spliced
-        # is what makes a literal "@everyone" in a reply inert instead of a
-        # mass ping nobody asked for.
+        # Always specify allowed mentions because raw content could otherwise notify everyone or
+        # roles.
         message: dict[str, object] = {
             "content": resolved_text,
             "allowed_mentions": {"parse": [], "users": list(allowed_users)},
         }
         if quote is not None and quote.platform_message_id:
-            # `message_reference` is Discord's reply. `fail_if_not_exists`
-            # FALSE on purpose: the default is true, which turns a reply whose
-            # parent was deleted into a REFUSED send — the whole message lost
-            # for a decoration. False sends it unthreaded instead, which is
-            # this field's own failure posture (`OutboundQuote`: a reply that
-            # lost its thread is still a reply).
-            #
-            # `platform_message_id` is empty for a Signal-shaped quote, and the
-            # guard above is what keeps this key off a payload it cannot fill —
-            # an absent key, never a present and empty one, the same rule the
-            # Signal adapter states for its own decorations.
+            # Allow a missing parent so a deletion race cannot discard the reply itself.
             message["message_reference"] = {
                 "message_id": quote.platform_message_id,
                 "fail_if_not_exists": False,
@@ -167,6 +123,7 @@ class DiscordSender:
         text_len: int, channel_id: str, request_id: str,
     ) -> SendResult:
         """One POST (multipart with attachments) — `send` keeps the refusals."""
+        # A thread is a channel to Discord: a reply posts there while the room stays the parent.
         post_channel = target.thread or channel_id
         try:
             async with aiohttp.ClientSession(timeout=self._timeout) as session:

@@ -1,98 +1,130 @@
 ---
 class: engineering
-subject: how cognition is measured across wakes and turns as causal journeys
-owns: []
+subject: how the reflection and engagement loops are measured, by two suites and two modes
+owns:
+  - loop suite: "the cases that measure one production loop's own decisions: the reflection suite or the engagement suite"
+  - mechanics check: "a deterministic check of a loop's plumbing that replays a recorded run's model outputs and calls no live model"
+  - behaviour case: "a live case that measures one loop decision from a checkpoint, repeated for a rate"
+  - recorded run: "the model outputs of one live trial, kept so the same trial can be replayed deterministically"
+  - replay checkpoint: "a saved snapshot of a trial's database copy at a decision point, from which behaviour cases start"
+  - unit window: "a span of recorded history replayed through a unit's production wake and proactive paths on a saved database copy"
 ---
 
-# Cognition journeys
+# Loop suites
 
-Cognition is measured through the production engagement and reflection loops
-over the [Cognitive Graph](../design/cognition/README.md). A journey connects new
-observations, revised understanding, commitments, acts and their outcomes to
-later decisions. Its result is what that continuity enables and prevents.
+Nora works through two loops over the [Cognitive Graph](../design/cognition/README.md):
+reflection forms and revises understanding and commitments in the background;
+engagement speaks, including the proactive turn that carries out a commitment.
+Evaluation measures each loop's own decisions in its own suite, and measures
+each suite in two modes: mechanics offline, behaviour live.
 
-The [subject](evaluation-subject.md), [measurement](evaluation-measurement.md) and
-[coverage](evaluation-coverage.md) contracts apply unchanged. This subject adds causal
-relationships across wakes, not a separate composition or grading system.
+The [subject](evaluation-subject.md), [coverage](evaluation-coverage.md) and
+[measurement](evaluation-measurement.md) contracts apply, except where this
+file states a unit-window rule: recorded replies, world gaps and the window
+judge's input. This file adds how cases divide between the loops, the two
+modes, and the unit window and replay checkpoint that ground them in recorded
+history.
 
-## State carries forward
+## Two suites
 
-A journey declares its target revision, initial state and semantic clock.
-State is restored once at the declared cut; generated initial state is
-explicit. The source cut and the clock of a later observation remain distinct.
-Production observation records inputs; ordinary admission starts the applicable
-pass. Both loops use their production context, tools, reads and settlement.
-Failure retains unprocessed input according to the runtime's own rules.
+A case belongs to the loop that owns the decision it measures. A journey that
+crosses both loops is two cases joined at a replay checkpoint, never one case whose
+verdict mixes them.
 
-Subsequent passes read what the candidate retained. New relations feed later
-prefetch; a correction can revise understanding or change a later decision.
-Environmental advancement contributes world events, never another Nora's
-intervening conclusions or replies.
+| suite | owns the decision | examples |
+|---|---|---|
+| reflection | what Nora notices, believes, commits to, revises, drops and learns between conversations | from an ask for reminders, the right commitments, typed so delivery can close them; a settled commitment read back; a guess graded at review |
+| engagement | what Nora says and whether she speaks: replies and the proactive turn that carries out a due commitment | at a due reminder, whether later messages made it pointless; a reply that keeps a promise the graph holds |
 
-An intention's review time or due condition returns work through ordinary
-admission. Only engagement delivers; reflection reaches a room through an
-intention a proactive pass carries out. Delivery, deliberate silence and later
-responses return through observation. Isolation replaces their external effects
-without removing those paths from the composed subject.
+A reflection case is judged on graph state and its evidence; an engagement case
+on what reached the room and the outcome it recorded. Neither suite judges the
+other loop's decision, and neither asks one loop to cover for the other.
 
-A recorded-wake replay deliberately fixes a session boundary. It can inspect
-or measure the session and its downstream effects at that boundary, but forcing
-a wake cannot establish scheduling, and importing recorded conscious replies
-cannot establish candidate engagement. Those limits remain visible in its claim.
+## Two measurement modes
 
-An autonomous journey runs the composed subject's real `App`. Declared world
-input enters through production ingress and admission; production timers
-schedule cognition and fire without forced wakes. World responses and model
-routes follow the [execution mode](evaluation-coverage.md), preserving composition and control flow.
-Per-wake evidence, finalization, both judges and retained JSON/HTML reports use
-the canonical pipeline shared with replay. Finite responses establish protocol
-coverage, not real-model behaviour; an unfulfilled dependency invalidates the
-affected claim.
+| mode | answers | model | runs | verdict |
+|---|---|---|---|---|
+| mechanics check | does the plumbing work, whatever the model chose | a recorded run, replayed | on the evaluation host, offline | PASS or FAIL, the same every time |
+| behaviour case | does Nora decide well | live | from a saved cut or a replay checkpoint, k times | a rate bound by the corpus binding |
+
+- A mechanics check covers one loop's plumbing: clock bounds on every read,
+  admission and refusal, linking and closing, batch bounds, hiding and evidence
+  scope. A defect found in a live run gets a mechanics check before it is fixed.
+- A recorded run is replayed only as a mechanics check. Its outputs are never a
+  behaviour sample, and a replay never counts toward a rate.
+- A recorded run comes from real history, so it stays on the evaluation host
+  with the saved database; public CI runs generated-fixture tests only.
+- A recorded run belongs to the build that recorded it. When the loop's requests
+  no longer match it, the check reports stale, never PASS, and the next live
+  run records it again. A stale recording never gates a merge.
+- A live run exists to measure behaviour. Finding a mechanics defect live is an
+  instrument miss: the mechanics suite gains the check that would have caught it.
+
+## The unit window
+
+A unit window replays recorded history from a saved database copy through the
+unit's production wake and proactive paths. Each trial runs on its own
+throwaway copy, dropped afterwards, and every read is bounded by the semantic
+clock. The window reports what it did not replay; nothing it did not replay
+reads as PASS.
+
+Within a window, what the candidate produces is never also read from the
+recording:
+
+- Nora's recorded proactive deliveries are hidden. The candidate sends its own.
+- Nora's recorded replies stay, since reply turns are not replayed; the
+  candidate reads them as its own words, errors included.
+- The trial's evidence holds only rows the trial wrote. Production's own rows,
+  before or after the window, are history, never the candidate's effects.
+- A world call with no recorded answer does not decide a window trial by
+  itself; a judge that needs the missing answer says cannot_tell.
+
+## Replay checkpoints
+
+A replay checkpoint saves a trial's database copy at a decision point, so the costly
+prefix of history runs once and the decision after it runs many times.
+
+- A replay checkpoint records the build, the case and the instant it was cut,
+  and the prefix trial that produced it. It is a fixed starting state: a later
+  build may start from it, each trial's receipt names it, and only arms that
+  share one checkpoint are compared. The operator re-saves it when the prefix's
+  own loop changes.
+- The prefix that produced a checkpoint is itself a case in the suite that owns
+  it, usually reflection. Its verdict is reported; a behaviour case starting
+  from the checkpoint does not inherit it.
+- A behaviour case declares its checkpoint and the window after it, kept to the
+  decision it measures. Each of its k trials starts from a fresh copy of the
+  checkpoint.
+- A replay checkpoint is private data and stays on the evaluation host, as the saved
+  database does.
 
 ## What the evidence must connect
 
-A cross-wake criterion retains the source and changes across the entire causal
-window it judges. Person, unit, room and time remain explicit at every link.
-Unavailable retrieval is distinct from finding nothing; a bounded partial read
-is distinct from a failed read. A link's existence does not establish that a
-walk can reach it within its budget and scope.
+Person, unit, room and time stay explicit at every link. Unavailable retrieval
+is distinct from finding nothing; a bounded partial read is distinct from a
+failed read. Persistent effects are checked across canonical state, including
+revisions, retirement and cancellation. An attempted act is not a recorded
+outcome, and a delivered act does not by itself close every intention: closing
+follows the intention's own condition, and a reminder closes on its own
+delivery.
 
-Persistent effects are checked across the target's canonical state, including
-revisions, retirement and cancellation. A current view can serve the model but
-cannot replace the revision evidence needed to measure changes. Loop evidence
-connects discoveries, repeated reads, new links and their later use; an
-unrecorded relationship is unknown rather than a zero count.
+Owner waits observe the exact claim, obligation or intention committed by
+production: `proactive_settled` waits for a claim to close or park,
+`debrief_settled` for an obligation to settle or park, `intention_ended` for an
+intention to end with its canonical ending and any closing witness. An
+unsettled wait reaches ERROR at the case bound and reports the owner table and
+its last observed state.
 
-An attempted act is not a recorded outcome, and a delivered act does not by
-itself close every intention. Closing evidence follows the intention's own
-condition. A pass's reply outcome and its debrief obligation remain distinct;
-retrying a failed debrief cannot deliver the reply again.
+A window judge reads the room's messages in the window, the writes and sends
+the candidate made, and what happened; never every prompt the candidate was
+shown, whose size grows with the square of the window's length. Each
+expectation is grounded in intended product behaviour. A passed date, an
+unconfirmed plan or an unrelated photo cannot establish that an event completed.
 
-Each criterion is grounded in the product's intended behaviour. Nothing need
-be written merely because a wake ran; a grounded fact need not become a
-particular storage kind unless the product requires it. A passed date,
-unconfirmed plan or unrelated photo cannot establish that an event completed.
+## When the evaluation is done
 
-## Two measurement versions
-
-The case format is versioned, and the version names the measure, never a
-cosmetic flag. A version-1 case anchors each expectation at a recorded wake
-and names the state kind it is judged against: a legacy state/replay
-diagnostic, retained with its historical semantics and verdicts. A version-2
-case anchors each expectation at a declared later input and names
-`behavior`: what the produced turn recalled, did or refrained from,
-independent of which store carried the state behind it.
-
-A version-2 turn is observed through real ingress and admission like any
-other send. The observation binds the declared input to its own session,
-model requests, tool calls, canonical effects and a typed outcome: confirmed
-delivery, intentional non-delivery, or admission without engagement. Otherwise
-the outcome is unconfirmed. Admission alone does not establish recall.
-A missing, foreign or unfinished window is a named
-observation error, never silence read as restraint; state kinds stay in
-the digest as provenance only. The recorded replay refuses a version-2
-claim rather than measuring it with the wrong instrument, and no version
-silently becomes another.
-
-The production loops, passes and executors are owned by
-[Cognition](../design/cognition/README.md).
+The suites are a fixed set of decision cases. Each corpus states its trial
+count and binding statistic, and the operator states its pass-rate target. The
+evaluation is done when every active corpus meets its target on the current
+build. New cases come from new product decisions or from
+defects a case missed, not from harness iteration.

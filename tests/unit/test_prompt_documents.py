@@ -51,9 +51,9 @@ from zoneinfo import ZoneInfo
 import pytest
 import yaml
 
-from nora.agent.prefill import build_prefill, build_tag_message
+from nora.agent.prefill import engagement_floor, engagement_prefill
 from nora.domain.block_types import BLOCK_TYPES
-from nora.domain.culture import CultureRevision
+from nora.domain.framing import TAG_HEADER
 from nora.domain.models import (
     DeliveryStatus,
     NormalizedMessage,
@@ -64,19 +64,9 @@ from nora.domain.models import (
 )
 from nora.domain.prompt import one_line
 from nora.domain.standing import Standing
-from nora.domain.tag_trace import TagTrace
-from nora.engagement.debrief_render import (
-    render_debrief_input,
-    render_debrief_turn,
-)
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.infra.transit.arrivals import Answer, Departure, Direction, describe
-from nora.ingest.relevance_gate import render_context
-from nora.language.culture import CultureAdaptor
-from nora.obs.metrics import Metrics
 from nora.skills.loader import SkillStore
-from nora.testing import (
-    InMemoryCultureStore,
-)
 
 HKT = ZoneInfo("Asia/Hong_Kong")
 NOW = datetime(2026, 9, 8, 23, 0, tzinfo=UTC)
@@ -177,20 +167,8 @@ def tag_context(
         {}, quote=quote,
     )
     return TagContext(
-        "tag-1", message, PersonRef("miles", "Miles", "miles", aliases=("阿Miles",)),
-        (row(body, name=name),), ("likes espresso",), 0.0,
-        tagger_card=("asked about dinner",),
-        self_account=CultureRevision(
-            id="rev-self", culture_key="friends#nora", body="She answers short and dry.",
-            written_at=TS, established_by="character-nora",
-        ),
-        notes=(),
-        # TWO people, because `<person>` is a framed block that repeats — a
-        # one-person fixture cannot tell a row that repeats from a block served
-        # twice, which is what `test_a_prompt_never_serves_the_same_block_twice`
-        # has to get right.
-        people_in_window=((name, ("asked about dinner",)),
-                          ("Miles", ("was looking for a table",))),
+        "tag-1", message, PersonRef("miles", "Miles", aliases=("阿Miles",)),
+        (row(body, name=name),), 0.0,
     )
 
 
@@ -200,7 +178,7 @@ def trace(body: str = "去邊食", *, name: str = "Grant") -> TagTrace:
         messages=({"role": "assistant", "content": [{"text": "weighing it"}]},),
         transcript=(row(body, name=name), row("on my way", name="Nora", rid=2,
                                               ts=TS + 1000, is_nora=True)),
-        outcome="send_reply", created_at=TS,
+        outcome=TOOL_DELIVERY_OUTCOME, created_at=TS,
     )
 
 
@@ -210,19 +188,6 @@ def standing() -> Standing:
         body="They are deciding where to eat; nobody has picked yet.",
         fold_count=3, updated_at=TS,
     )
-
-
-async def culture(body: str = "去邊食", *, name: str = "Ada") -> str:
-    # The three policy accessors are REQUIRED because the culture fold has its
-    # own `<room>` block: without them the adaptor cannot name the room it is
-    # reading. `None` for the unit keeps this builder to the blocks this file
-    # is about.
-    return await CultureAdaptor(
-        culture=InMemoryCultureStore(),
-        unit_for=lambda _k: None,
-        label_for=lambda _k: "Dinner",
-        description_for=lambda _k: None,
-    ).inputs(key="discord/g1", batch=[row(body, name=name)])
 
 
 def skills(body: str = "when someone asks the way", *, name: str = "navigation") -> str:
@@ -275,30 +240,30 @@ def arrivals(body: str = "Diverted via Castle Peak Road", *, name: str = "KMB") 
 
 
 def prefill_header(body: str = "去邊食", *, name: str = "Grant") -> str:
-    return build_prefill(
-        tag_context(body, name=name), display_name="Nora", context_window=40,
-    )[0]["content"][0]["text"]
+    return engagement_prefill(TAG_HEADER)[0]["content"][0]["text"]
 
 
 def prefill_volatile(body: str = "去邊食", *, name: str = "Grant") -> str:
-    return build_prefill(
-        tag_context(body, name=name), display_name="Nora", context_window=40,
-    )[1]["content"][0]["text"]
+    return "\n".join(
+        block.render() for block in _tag_floor(tag_context(body, name=name))
+        if block.name not in {"tag_message", "replying_to"}
+    )
+
+
+def _tag_floor(ctx: TagContext):
+    return engagement_floor(
+        ctx, display_name="Nora", tagger_name="Miles", context_window=40,
+        now=NOW, catalogue="",
+    )
 
 
 def tag_message(body: str = "去邊食", *, name: str = "Grant") -> str:
-    """The tagging message WITH a resolvable quote, so `<replying_to>` renders.
-
-    That nested block is the one element in the tree a substring test is least
-    able to judge — it lives inside another block's BODY, so «is the marker on
-    the right element» is a question about nesting rather than about which
-    characters are present.
-    """
-    return build_tag_message(
-        tag_context(body, name=name, quote=Quote(
-            author_id="+85291234567", text="not this text", quoted_ts=TS,
-        )),
-        tagger_name="Miles", display_name="Nora",
+    ctx = tag_context(body, name=name, quote=Quote(
+        author_id="+85291234567", text="not this text", quoted_ts=TS,
+    ))
+    return "\n".join(
+        block.render() for block in _tag_floor(ctx)
+        if block.name in {"replying_to", "tag_message"}
     )
 
 
@@ -313,15 +278,6 @@ BUILDERS = {
     "prefill.header": prefill_header,
     "prefill.volatile": prefill_volatile,
     "prefill.tag_message": tag_message,
-    "debrief.turn": lambda body="去邊食", *, name="Grant": render_debrief_turn(
-        trace=trace(body, name=name), display_name="Nora", metrics=Metrics(),
-        tz=UTC),
-    "debrief.fold": lambda body="去邊食", *, name="Grant": render_debrief_input(
-        trace=trace(body, name=name), prior=standing(), display_name="Nora",
-        metrics=Metrics(), tz=UTC),
-    "relevance_gate": lambda body="去邊食", *, name="Grant": render_context(
-        (row(body, name=name),), (standing().body, TS), now=NOW),
-    "culture": culture,
     "skills": skills,
     "arrivals": arrivals,
 }
@@ -337,66 +293,23 @@ async def render(name: str, body: str = "去邊食", *, who: str = "Grant") -> s
 # ---- the shapes ------------------------------------------------------------
 
 
-#: The document each builder emits, as `outline` writes it.
-#:
-#: **These are OUTLINES, not goldens.** They hold no prose and no attribute
-#: value, so the eval-graded wording of any of these prompts can change without
-#: touching this dict. What they pin is the structure: which
-#: elements exist, what contains what, where the marker is, and that a framing
-#: clause is present.
-#:
-#: Two entries carry an element with NO marker wrapping one that has it —
-#: `<turn>` (`debrief.fold` and `debrief.turn`). That is deliberate and the
-#: description says so («The messages inside carry their own
-#: marker»). It is also the shape no source-level census can distinguish from a
-#: marker somebody forgot, which is why it is written down here.
+#: The document each builder emits, as `outline` writes it. OUTLINES, not goldens: no prose or
+#: attribute value, so eval-graded wording can change without touching this dict. They pin the
+#: structure: which elements exist, what contains what, where the marker is, the framing clause.
 SHAPES = {
     "arrivals": """
 <transit_remark description fields source>""",
-    "culture": """
-<room description fields label>
-<room_messages description fields>
-  <m from n>""",
-    "debrief.fold": """
-<standing_prior description fields written>
-<standing_working_set_prior description fields>
-<turn at description fields outcome>
-  <what_happened description>
-  <transcript description fields>
-    <m age at author_id from n>
-    <m age at author_id delivery from n>
-  <steps description fields>
-    <step role>""",
-    "debrief.turn": """
-<turn at description fields outcome>
-  <what_happened description>
-  <transcript description fields>
-    <m age at author_id from n>
-    <m age at author_id delivery from n>
-  <steps description fields>
-    <step role>""",
     "prefill.header": """
 <context_header description>""",
     "prefill.tag_message": """
-<tag_message also_known_as description fields from>
-  <replying_to author description fields>""",
+<replying_to author description fields>
+<tag_message also_known_as author_id description fields from>""",
     "prefill.volatile": """
-<self description fields written>
 <members description fields room source>
 <presence description>
-<peer_card description fields person>
-<peer_history description fields person>
-<people_in_window description>
-  <person description fields name>
-  <person description fields name>
-<notes description fields id_kind>
-<memos description fields>
 <transcript description fields window>
-  <m age at author_id from n>""",
-    "relevance_gate": """
-<transcript description fields>
-  <m age from n>
-<standing description fields written>""",
+  <m at author_id from n>
+<clock as_of description fields>""",
     "skills": """
 <available_skills description fields>
   <skill name when_to_load>""",

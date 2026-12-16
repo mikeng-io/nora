@@ -74,7 +74,7 @@ def test_build_tools_forwards_every_parameter_it_accepts() -> None:
 _SPECS_ONLY = frozenset({
     # `clock` is not here: `room_list` reports how long ago a room last
     # spoke, and its tests freeze time through `build_tools`.
-    "events", "fire_turn",
+    "fire_turn",
     # DEC-316: both memory surfaces at once, for `ToolRegistry`'s
     # introspection build (the catalog and R-99's argument table) alone.
     "all_memory_surfaces",
@@ -88,18 +88,14 @@ _SPECS_ONLY = frozenset({
     # The worker's progress record, where `checkpoint_update` writes;
     # threaded the same way as `subagent_job`.
     "checkpoint_sink",
-    "music", "reminder_caps", "reminders", "tool_call_log_store",
+    "music",
     # Release readers are wired by ToolRegistry; neither test-facing wrapper owns them.
     "versions", "releases",
-    # `load_tools`' per-turn shelf. Created and
-    # stocked inside `ToolRegistry.surface()`, which is the only thing that
-    # knows what was deferred; a `build_tools` caller has no shelf to pass,
-    # and `load_tools` answers `unavailable` without one.
+    # `tool_load`'s shelf is stocked inside `ToolRegistry.surface()`, the only thing that knows what
+    # was deferred; with no shelf (a `build_tools` caller), `tool_load` answers `unavailable`.
     "shelf",
-    # Nora's computer (DEC-243): the runtime, its
-    # audit store and its bounds, threaded from the composition root through
-    # `ToolRegistry.build` like `reminders`. Its tests build the specs
-    # directly (tests/unit/test_computer_tools.py).
+    # Nora's computer: the runtime, its audit store and bounds, threaded from the composition root
+    # through `ToolRegistry.build`; its tests build the specs directly.
     "computer", "computer_events", "computer_settings",
     # Its sessions and the process's one lease table,
     # threaded the same way.
@@ -118,7 +114,7 @@ _SPECS_ONLY = frozenset({
     # The scoped pair's process-lifetime helpers, threaded the same way:
     # the canonical-DM scope resolver and the computer block's cache
     # invalidation, both owned by `ToolRegistry.surface`.
-    "computer_dm_scope_for", "computer_context_invalidate",
+    "computer_scope_for", "computer_context_invalidate",
     # `file_fetch`'s source, threaded from the
     # composition root through `ToolRegistry.build` like `browser`; its tests
     # build through `build_tool_specs` (tests/unit/test_file_fetch_tool.py).

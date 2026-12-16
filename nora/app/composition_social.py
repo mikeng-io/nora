@@ -8,8 +8,6 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from nora.app.composition_readers import (
-    _story_frames_embedded,
-    social_person_rooms,
     social_person_units,
     social_unit_rooms,
 )
@@ -18,7 +16,6 @@ from nora.app.social_perception import SocialPerception
 from nora.app.social_poller import SocialPoller
 from nora.app.summons_inbox import SummonsInbox
 from nora.domain.live import LiveMapping
-from nora.infra.embedder import fingerprint
 from nora.infra.sql.social_stream import SqlSocialStreamStore, readable_social_store
 from nora.infra.sql.source_health import SqlSourceHealthLog
 
@@ -118,7 +115,7 @@ class PollerWiring:
 def poller(
     allowlist: Any, blobs: Any, cfg: Any, comprehension: Any,
     engine: Any, media_objects: Any, media_sources: Any, metrics: Any,
-    persons: Any, social_subjects: Any, stimulus_store: Any,
+    persons: Any, social_subjects: Any,
 ) -> PollerWiring:
 
     # The social stream's poller (docs/design/cognition/loop.md): built here,
@@ -132,7 +129,10 @@ def poller(
 
         # ONE store for the poller and every reader, holding who opted out:
         # the read-side exclusion lives in the store's reads (§2).
-        social_store = readable_social_store(engine, persons, metrics=metrics)
+        social_store = readable_social_store(
+            engine, persons, metrics=metrics,
+            registration=engine.get_execution_options().get("item_registration"),
+        )
         social_poller = SocialPoller(
             source=InstagramSocialSource(
                 base_url=cfg.social.instagram.base_url,
@@ -153,15 +153,12 @@ def poller(
             media_objects=media_objects,
         )
         # Perception needs `[media] comprehension` (`comprehension` is None
-        # without it, and then items stay unperceived and their reads are
-        # announced as recorded); the stimulus needs `[cognition] enabled`.
+        # without it, and then items stay unperceived).
         social_perception = SocialPerception(
             store=social_store,
             media_objects=media_objects,
             comprehension=comprehension,
-            stimuli=stimulus_store,
             units=LiveMapping(lambda: social_person_units(allowlist)),
-            rooms=LiveMapping(lambda: social_person_rooms(allowlist)),
             daily_cap=cfg.social.poll.perception_daily_cap,
             tz=ZoneInfo(cfg.cognition.timezone),
             chunk_seconds=cfg.media.describe.video.chunk_seconds,
@@ -184,13 +181,17 @@ def expiry(blobs: Any, cfg: Any, engine: Any, metrics: Any)-> ExpiryWiring:
     # poller is off; it reads every person's frames, opted out or not.
     story_expiry = (
         StoryMediaExpiry(
-            store=SqlSocialStreamStore(engine),
+            store=SqlSocialStreamStore(
+                engine, registration=engine.get_execution_options().get("item_registration"),
+            ),
             blobs=blobs,
             keep_days=cfg.social.story_media_keep_days,
             max_days=cfg.social.story_media_keep_max_days,
             tick_seconds=cfg.social.poll.tick_seconds,
             metrics=metrics,
-            embedded=_story_frames_embedded(engine, fingerprint(cfg.memory.index.embedder_model)),
+            # ponytail: graph_search keys caption/alt text by (graph_id, unit),
+            # so it holds no per-medium embedding state and cannot settle a frame early;
+            # frames wait for story_media_keep_max_days, which expiry supports and counts.
         )
         if blobs is not None and cfg.social.story_expiry_enabled
         else None

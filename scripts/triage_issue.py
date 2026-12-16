@@ -19,11 +19,10 @@ ALIASES = {
     "runtime": {
         "runtime",
         "agent",
-        "participation",
+        "proactive",
         "notes",
         "note tier",
         "cognition",
-        "relevance-gate",
         "discord",
         "signal",
         "whatsapp",

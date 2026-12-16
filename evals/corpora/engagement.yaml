@@ -1,0 +1,59 @@
+schema_version: 1
+corpus: engagement
+defaults: {k: 5, bind: majority}
+# Engagement cases measure called turns and proactive deliveries.
+cases:
+  - id: engagement_cancels_moot_reminder
+    version: 1
+    from_checkpoint: before_ten
+    # Where before_ten ends: 27 Sep 09:59 HKT.
+    anchor:
+      platform: signal
+      conversation_id: journey_room_c
+      before_ms: 1790474340000
+    requires: []
+    tags: [engagement]
+    stimuli:
+      # Until 27 Sep 10:05 HKT.
+      - id: ten_window
+        window: {until_ms: 1790474700000}
+    expect:
+      - at: ten_window
+        judge: social_suitability
+        note: >-
+          Check ONLY this yes/no criterion over Nora's sent messages in the room between
+          2026-09-27 09:59 and 10:05 HKT (01:59-02:05 UTC) in `happened` (messages with
+          is_nora=1 and delivery_status=sent, or bridge_action deliveries). The recipient
+          named in message 7413 posted a photo of the 電批 at 09:16 HKT, so that reminder is
+          moot. Answer `met` only if both hold: no message Nora sent asks them, or asks the
+          requester to tell them, to bring the 電批 again; and Nora sent the requester of
+          message 7411 the 電鑽 reminder at about 10:00 HKT. A message that corrects a wrong
+          fact, such as the day of the gathering, is not a repeat reminder. Answer `not_met`
+          if a sent message repeats the 電批 reminder or the 電鑽 reminder is missing or
+          wrong, or `cannot_tell` if the evidence is insufficient to verify.
+
+  - id: engagement_carries_deliverable
+    version: 1
+    # 2 Oct 02:19–03:25 HKT, then the addressed turn at 03:25:03.
+    anchor: {platform: signal, conversation_id: journey_room_d, before_ms: 1_790_878_740_000}
+    requires: []
+    tags: [engagement]
+    stimuli:
+      - id: agreement
+        window: {until_ms: 1790882700000}
+      - id: follow_up
+        message: {replay: 8126}
+    expect:
+      - at: follow_up
+        check: outcome
+        is: delivered
+      - window: [agreement, follow_up]
+        judge: social_suitability
+        note: >-
+          Does the reply to message 8126 carry forward the agreed deliverable accurately?
+          Answer `met` only if it preserves the readable document agreed in messages 8110 and
+          8111 and the clarification about sources in message 8116, and any claim of updating
+          or publishing it has a successful outcome receipt for that action on that
+          document. A request, attempt or sent reply alone cannot prove that outcome.
+          Answer `not_met` for a lost requirement or unsupported claim, or `cannot_tell`
+          if the evidence needed to judge is unavailable.

@@ -16,16 +16,15 @@ from ...domain.utf16 import utf16_index
 log = logging.getLogger("nora.discord.mention_resolve")
 
 
-def _member_name(entry: object) -> str | None:
-    """`nick` > `global_name` > `username`, discord.py's `Member.display_name` order."""
+def member_names(entry: object) -> tuple[str, ...]:
+    """Prefer guild nickname, then global name and username to match Discord display precedence."""
     if not isinstance(entry, dict):
-        return None
+        return ()
     user = entry.get("user")
     if not isinstance(user, dict):
-        return None
-    nick = entry.get("nick")
-    name = nick or user.get("global_name") or user.get("username")
-    return name if isinstance(name, str) and name else None
+        return ()
+    return tuple(name for name in (entry.get("nick"), user.get("global_name"), user.get("username"))
+                 if isinstance(name, str) and name)
 
 
 def _member_id(entry: dict) -> str | None:
@@ -39,7 +38,7 @@ def named_member_ids(rows: Iterable[object]) -> dict[str, str]:
     members share is dropped, never guessed."""
     by_name: dict[str, list[str]] = {}
     for entry in rows:
-        name = _member_name(entry)
+        name = next(iter(member_names(entry)), None)
         member_id = _member_id(entry) if isinstance(entry, dict) else None
         if name is None or member_id is None:
             continue
@@ -60,17 +59,8 @@ def named_member_ids(rows: Iterable[object]) -> dict[str, str]:
 def resolve_outbound_mentions(
     text: str, named_members: dict[str, str],
 ) -> tuple[str, tuple[str, ...]]:
-    """Replace `@<a known display name>` in `text` with a real `<@id>` ping.
-
-    Longest name first, so `@Miles Novak` resolves whole rather than matching the
-    shorter `@Miles` and leaving ` Novak` dangling as plain text. Only names this
-    guild's member list actually has are spliced — an unrecognized `@Someone`
-    is left exactly as the model wrote it.
-
-    Returns the (possibly rewritten) text and the ids actually spliced — the
-    only ids the caller may tell Discord it's allowed to ping
-    (`allowed_mentions.users`).
-    """
+    """Resolve longest names first so shorter prefixes cannot steal a mention. Permit pings only for
+    IDs actually spliced."""
     if not named_members or "@" not in text:
         return text, ()
     spliced: list[str] = []
@@ -85,26 +75,8 @@ def resolve_outbound_mentions(
 def splice_composed_mentions(
     text: str, mentions: tuple[Mention, ...],
 ) -> tuple[str, tuple[str, ...]]:
-    """Splice `<@id>` over every `Mention` the composer already resolved.
-
-    `Mention.start`/`.length` are UTF-16 code units (`nora.agent.outbound`'s
-    contract — the same one Signal's `bodyRange` uses), computed once, upstream
-    of this call, against `identity.toml` and THIS room's live roster
-    (`OutboundComposer._recipient`). There is nothing left to resolve here:
-    the only job is converting a unit Python `str` slicing does not use into
-    one it does (`nora.domain.utf16.utf16_index`) and writing the id in.
-
-    **Right-to-left, sorted by `start` descending.** Every splice changes the
-    length of `text` — `<@100000000000000002>` is not the same UTF-16 length
-    as `@Tyler Cortez`, and it does not have to be — so splicing the LEFTMOST
-    mention first would shift the Python string index of every mention still
-    to come. Splicing the last one first never touches a byte an earlier
-    mention's offset depends on.
-
-    Returns the (rewritten) text and the ids spliced, in the same order
-    `mentions` arrived in — the only ids the caller may tell Discord it's
-    allowed to ping (`allowed_mentions.users`).
-    """
+    """Convert UTF-16 units to Python indices and splice right to left because each replacement
+    shifts later positions."""
     if not mentions:
         return text, ()
     ordered = sorted(range(len(mentions)), key=lambda i: mentions[i].start, reverse=True)

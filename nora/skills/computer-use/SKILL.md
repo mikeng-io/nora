@@ -4,7 +4,7 @@ description: >-
   How to work on your computer with code or a browser, continue tasks, and
   bring files in and out. Load before multi-step computer work, page
   interaction or screenshots. Not for arithmetic, plain page text or creating
-  images: calculate, web_fetch and generate_image do those without it.
+  images: math_run, web_fetch and image_create do those without it.
 ---
 
 # Working on your computer
@@ -17,7 +17,7 @@ Read it before you start, so you continue work instead of redoing it.
 ## Use the computer for code or browser work
 
 The computer costs more turns than a direct tool. A sum or a percentage is
-`calculate`; reading page text is `web_fetch`; a picture is `generate_image`;
+`math_run`; reading page text is `web_fetch`; a picture is `image_create`;
 what a photo shows is `media_fetch`. Reach for the computer when the answer
 needs code: statistics past a few sums, parsing or joining a file,
 transforming data, or making a file people open (never a document: see below).

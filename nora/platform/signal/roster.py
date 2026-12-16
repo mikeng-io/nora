@@ -1,24 +1,6 @@
-"""`SignalRoster` — who is in one Signal group, over the read-only directory RPC.
-
-`nora.domain.ports.RosterSource`'s Signal implementation, and deliberately a
-thin one: `nora.platform.signal.directory.list_groups` already wraps
-`listGroups` (the read-method allowlist, the verified field names, the
-`members[]` id pairing), it is already exercised by `nora groups` and
-`nora persons pending`, and reimplementing the RPC here would mean two places
-that have to agree about the daemon's shape. This adds exactly two things the
-control plane does not need: selecting ONE group by id, and never raising.
-
-**Never raising is the contract, not a convenience.** The caller is a tool
-running inside a live turn — a `DirectoryError` escaping here would either kill
-the tag or, worse, be caught by a blanket handler and turned into "nobody is in
-this group". `Roster.available` carries the difference instead.
-
-**The timeout is lower than `directory`'s own default (10 s) on purpose.** Ten
-seconds is a sensible budget for an operator command run from a terminal; it is
-not one for a turn where the human is watching a 👀 reaction and every tool call
-already costs a model round trip. A wedged daemon must cost a few seconds and an
-honest "I can't see that", not most of the tag budget.
-"""
+"""Reuse read-only directory RPC to keep member pairing consistent. Report outages as unavailable
+because an empty list would assert nobody is present. Use less than the directory's 10 s timeout so
+a wedged daemon cannot consume most of a turn."""
 
 from __future__ import annotations
 
@@ -52,16 +34,7 @@ class SignalRoster:
         self._timeout = timeout_seconds
 
     async def roster(self, *, conversation_id: str) -> Roster:
-        """The members of `conversation_id`, or `available=False`.
-
-        A group the daemon does not list is `available=False`, NOT an empty
-        roster: signal-cli returning `[]` for a group Nora is demonstrably in
-        is a real, observed state — group state goes stale on a linked device
-        and `listGroups` answered `[]` for the `Ridgeline` group until a
-        `sendSyncRequest` refreshed it (CLAUDE.md, operational constraint 3).
-        Reporting that as "this group has no members" would be a confident lie
-        told by the exact failure mode this deployment has already hit.
-        """
+        """An unlisted group is unavailable because omission cannot establish an empty audience."""
         try:
             groups = await directory.list_groups(
                 base_url=self._base_url, account=self._account, timeout=self._timeout,

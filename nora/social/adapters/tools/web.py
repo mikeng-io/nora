@@ -5,8 +5,8 @@ import urllib.parse
 from types import SimpleNamespace
 from typing import Any
 
+from nora.agent.egress import scan_outside
 from nora.agent.security import looks_like_coordinate as _looks_like_coordinate
-from nora.agent.security import scan_identifiers
 from nora.agent.toolkit.files import _file_handle_pointer
 from nora.agent.toolkit.pages import (
     _PAGE_BLOB_PUT_GRACE_SECONDS,
@@ -35,9 +35,9 @@ def _make_web_search(deps):
         conversation and no other tool covers it. Returns ranked links with a
         snippet each.
 
-        Other tools come first: `transit`, `route`, `weather`, memory for a
-        person you know, `place_info` for a shop's hours or rating, and
-        `parking_status` or `find_parking` for car park vacancy.
+        Other tools come first: `transit_read`, `route_search`, `weather_read`, memory for a
+        person you know, `place_read` for a shop's hours or rating, and
+        `parking_read` or `parking_search` for car park vacancy.
 
         Never search a post's ID (a tweet or video id, a status number): the
         engine cannot resolve one. Read the post with `x_read`, or ask for
@@ -49,19 +49,17 @@ def _make_web_search(deps):
         Args:
             query: What to search for, in plain words.
         """
-        # The query is an EGRESS surface: it leaves the host to Tavily. An IDENTIFIER
-        # must never be searched — it is unsafe at every exit — so it is blocked
-        # BEFORE the call, and `nothing_found` rather than a fourth state: from where
-        if scan_identifiers(query, content_checks=content_checks) is not None:
+        # Block identifiers before sending queries to Tavily. Return nothing_found without
+        # introducing a fourth state.
+        if scan_outside(query, content_checks=content_checks) is not None:
             _record(metrics, "web_search", "nothing_found", reason="identifier")
             return {
                 "status": "nothing_found",
                 "note": "I won't put something that looks like a phone number or ID "
                 "into a web search. Ask in plain words.",
             }
-        # A raw coordinate must not egress either: `scan_identifiers` does NOT catch a
-        # bare «22.31,114.16», so a `where_is` fallback coordinate the model just
-        # received could otherwise ride a search query to Tavily. The R-28 barrier
+        # Screen bare coordinates separately because identifier checks would let a fallback position
+        # escape through the search query.
         if content_checks and _looks_like_coordinate(query):
             _record(metrics, "web_search", "nothing_found", reason="coordinate")
             return {
@@ -75,8 +73,7 @@ def _make_web_search(deps):
         for _ in range(aliases):
             metrics.inc("nora_search_alias_total")
         if search_source is None:
-            # No client wired — `[search]` is off (it ships inert) or the
-            # services are unreachable. `unavailable`, never a silent empty (R-5).
+            # A disabled or unreachable service cannot establish an empty result.
             _record(metrics, "web_search", "unavailable")
             return dict(_SEARCH_OFF)
         try:
@@ -162,7 +159,7 @@ async def _web_fetch__guards(c):
             },
         )
     c.decoded_url = urllib.parse.unquote(c.url)
-    if scan_identifiers(c.decoded_url, content_checks=c.content_checks) is not None:
+    if scan_outside(c.decoded_url, content_checks=c.content_checks) is not None:
         _record(c.metrics, "web_fetch", "nothing_found", reason="identifier")
         return (
             True,
@@ -262,4 +259,3 @@ async def _web_fetch__serve(c):
         saved_copy=bool(c.provenance.get("saved_copy")),
     )
     return (True, None, _with_note(dict(c.served), _FETCH_NOTES))
-    return (False, None, None)

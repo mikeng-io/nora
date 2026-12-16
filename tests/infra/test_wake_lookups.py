@@ -1,0 +1,204 @@
+"""A reflection holds every lookup and her own computer, and nothing a person sees."""
+
+import asyncio
+import json
+from dataclasses import replace
+
+import pytest
+
+from nora.agent.catalog.entries import NATIVE_TOOLS
+from nora.agent.dreamer import RegistryToolSource
+from nora.agent.registry import ToolRegistry
+from nora.app.composition_readers import scope_home_rooms
+from nora.app.computer_queue import ComputerAdmission, deliver_computer_task
+from nora.app.computer_task_acts import ComputerTaskActs
+from nora.app.wake_lookups import NOT_OFFERED, PRIVATE_ACTS, WakeLookups
+from nora.domain.computer import ComputerToolSettings, computer_unit_scope
+from nora.domain.computer_leases import ComputerLeases
+from nora.infra.sql.item_registration import (
+    RegistrationScope,
+    RuntimeRevisions,
+    SqlItemRegistration,
+)
+from nora.memory import PassScope, ReadingRoom, WakeClosed, wire
+from nora.obs.metrics import Metrics
+from nora.testing import (
+    FakeBlobStore,
+    FakeBrowserRunner,
+    FakeComputeJobStore,
+    FakeComputerEventStore,
+    FakeComputerExportStore,
+    FakeComputerSessionStore,
+    FakeComputerTaskStore,
+    FakeRosterSource,
+    FakeSandboxRuntime,
+    FakeStreamRedis,
+)
+from nora.testing.scripted_agent import ScriptedTurn
+from tests.infra.test_pass_anchors import NOW
+from tests.infra.test_retrieval_scope import DM, OTHER, OTHER_ROOM, PERSON, ROOM, UNIT
+from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_wake_runner import WakeModel, claim, observation, runner
+
+FIRST, SECOND = f"signal:{OTHER_ROOM}", f"signal:{ROOM}"
+#: What a reflection must never hold: each of these reaches a person, starts another
+#: worker or changes something people use.
+SEEN_BY_PEOPLE = frozenset({
+    "message_send", "image_create", "video_create", "document_publish", "document_revise",
+    "document_set_status", "music_play", "music_cancel", "music_update", "member_update",
+    "computer_export", "subagent_create", "subagent_cancel",
+})
+
+
+class Rig:
+    """The real registry over a fake computer whose tasks are recorded as acts in SQL."""
+
+    def __init__(self, scenario):
+        registration = SqlItemRegistration(
+            RegistrationScope(scenario.policy, scenario.persons),
+            RuntimeRevisions({}, scenario.policy, scenario.persons),
+        )
+        self.tasks = FakeComputerTaskStore()
+        self.runtime = FakeSandboxRuntime()
+        self.admission = ComputerAdmission(
+            tasks=self.tasks, redis=FakeStreamRedis(), clock=lambda: NOW,
+            reconcile=lambda scope: asyncio.sleep(0, "quiet"),
+            acts=ComputerTaskActs(
+                FakeStreamRedis(), wire.act_envelope(scenario.engine, registration),
+                registration.scope,
+            ),
+        )
+        self.source = RegistryToolSource(
+            registry=ToolRegistry(
+                unit_for=lambda platform, cid: UNIT, blobs=FakeBlobStore(),
+                computer=self.runtime, computer_events=FakeComputerEventStore(),
+                computer_settings=ComputerToolSettings(),
+                computer_sessions=FakeComputerSessionStore(), computer_leases=ComputerLeases(),
+                computer_exports=FakeComputerExportStore(), browser=FakeBrowserRunner(),
+                computer_admission=self.admission, browser_manager=object(),
+                computer_scope_for=lambda *args, **kwargs: computer_unit_scope(UNIT),
+                artifact_link_base="https://portal.test/",
+            ),
+            store=None, persons=scenario.persons, metrics=Metrics(),
+            scope_rooms=scope_home_rooms(scenario.policy),
+            rosters={"signal": FakeRosterSource(groups={
+                ROOM: (frozenset({PERSON}),),
+                OTHER_ROOM: (frozenset({OTHER}), frozenset({"generated-guest"})),
+            })},
+        )
+
+
+def results(model) -> list[dict]:
+    """Return every tool result the model was handed, parsed."""
+    return [
+        json.loads(part["text"]) for message in model.seen[-1]
+        for block in message["content"] if "toolResult" in block
+        for part in block["toolResult"]["content"] if "text" in part
+    ]
+
+
+async def bound(scenario, scope: PassScope) -> dict[str, dict]:
+    rooms = {room.label or f"signal:{room.primary_id}": room
+             for room in scenario.policy.rooms() if room.primary_id in (ROOM, OTHER_ROOM)}
+    tools = await WakeLookups(
+        Rig(scenario).source, lambda unit: asyncio.sleep(0, dict(sorted(rooms.items()))),
+        documents=object(),
+    ).bind(scope, NOW)
+    names = [tool.tool_name for tool in tools]
+    assert len(names) == len(set(names))
+    return {tool.tool_name: tool.tool_spec["inputSchema"]["json"] for tool in tools}
+
+
+async def test_a_unit_reflection_holds_every_lookup_and_her_private_tools(scenario):
+    tools = await bound(scenario, PassScope(
+        ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), UNIT,
+    ))
+    unwired = ToolRegistry().withheld_tools() - {
+        name for name in NATIVE_TOOLS if name.startswith("computer_")} - {"web_browse"}
+    lookups = {name for name, tool in NATIVE_TOOLS.items() if tool.read_only}
+    assert tools.keys() >= ((lookups | PRIVATE_ACTS) - NOT_OFFERED - unwired) - {"music_read"}
+    assert {"web_search", "web_fetch", "computer_run", "web_browse", "document_read"} <= set(tools)
+    assert not tools.keys() & SEEN_BY_PEOPLE
+
+    assert "room" not in tools["web_search"]["properties"]
+    for name in ("member_list", "transcript_read", "document_read"):
+        assert tools[name]["properties"]["room"]["enum"] == [FIRST, SECOND]
+        assert tools[name]["required"].count("room") == 1
+
+
+async def test_a_direct_rooms_reflection_keeps_its_graph_tools_alone(scenario):
+    assert await bound(scenario, PassScope(ReadingRoom("signal", DM), UNIT)) == {}
+
+
+async def test_a_room_lookup_answers_from_the_room_it_names(scenario):
+    await scenario.item("claimed-row")
+    model = WakeModel([ScriptedTurn(tool_calls=[
+        ("member_list", {"room": SECOND}), ("member_list", {"room": FIRST}),
+        ("member_list", {"room": "elsewhere"}), ("member_list", {}),
+    ])])
+    assert await runner(scenario, model, turns=8, lookup_source=Rig(scenario).source).run(
+        claim(observation("claimed-row")),
+    ) == WakeClosed()
+    second, first, unknown, missing = results(model)
+    assert second["status"] == first["status"] == "ok"
+    assert second != first
+    assert unknown["status"] == missing["status"] == "refused"
+    assert SECOND in missing["note"]
+
+
+async def test_the_catalogue_lists_what_she_must_load_first(scenario):
+    await scenario.item("claimed-row")
+    model = WakeModel([])
+    assert await runner(scenario, model, lookup_source=Rig(scenario).source).run(
+        claim(observation("claimed-row")),
+    ) == WakeClosed()
+    assert model.tools == wire.WAKE_TOOLS | {"tool_load"}
+    catalogue = model.prompt().split("<tool_catalogue", 1)[1]
+    assert "* graph_search" in catalogue
+    assert "- web_search" in catalogue and "- computer_run" in catalogue
+    assert f'<binding room="{SECOND}"' in model.prompt()
+
+
+async def test_a_computer_result_comes_back_to_the_pass_and_to_no_room(scenario):
+    await scenario.item("claimed-row")
+    rig = Rig(scenario)
+    model = WakeModel([ScriptedTurn(tool_calls=[
+        ("computer_write", {"path": "note.txt", "content": "generated"}),
+    ])])
+    assert await runner(scenario, model, turns=8, lookup_source=rig.source).run(
+        claim(observation("claimed-row")),
+    ) == WakeClosed()
+    assert [r["status"] for r in results(model)] == ["ok"]
+    (task,) = rig.tasks.rows.values()
+    assert task.origin["actor"] == "dreamer:cognition"
+    # Even a result the pass never collected is settled without telling a room.
+    rig.tasks.rows[task.id] = owed = replace(task, delivered_at=None)
+    await deliver_computer_task(
+        owed, jobs=FakeComputeJobStore(), tasks=rig.tasks, clock=lambda: NOW,
+    )
+    assert rig.tasks.rows[task.id].delivered_at is not None
+    assert rig.tasks.filed_jobs == []
+
+
+async def test_a_busy_computer_is_reported_and_leaves_nothing_queued(scenario, monkeypatch):
+    monkeypatch.setattr("nora.agent.computer_ctx.LIVE_WAIT_SECONDS", 0.0)
+    await scenario.item("claimed-row")
+    rig = Rig(scenario)
+    held = await rig.admission.submit(
+        scope=computer_unit_scope(UNIT), kind="native", payload={}, origin={"actor": "tag"},
+    )
+    assert held.granted
+    model = WakeModel([ScriptedTurn(tool_calls=[("computer_run", {"command": "true"})])])
+    assert await runner(scenario, model, turns=8, lookup_source=rig.source).run(
+        claim(observation("claimed-row")),
+    ) == WakeClosed()
+    (answer,) = results(model)
+    assert answer["status"] == "unavailable" and "busy" in answer["note"]
+    assert [task.status for task in rig.tasks.rows.values() if task.id != held.task.id] == [
+        "cancelled",
+    ]
+
+
+@pytest.mark.parametrize("name", sorted(PRIVATE_ACTS))
+def test_a_private_act_is_a_real_tool(name):
+    assert name in NATIVE_TOOLS and not NATIVE_TOOLS[name].read_only

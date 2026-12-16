@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import json
 import math
 import os
 import re
@@ -37,8 +38,15 @@ TIMING_TESTS = (
     "tests/integration/test_latency.py",
     "tests/unit/test_engagement_pipeline.py",
     "tests/integration/test_bridge_queue_telemetry.py",
+    "tests/infra/test_register_stored_rows.py",
+    "tests/infra/test_graph_debrief.py",
+    "tests/infra/test_debrief_obligation.py",
+    "tests/infra/test_proactive_pass.py",
+    "tests/infra/test_wake_pass.py",
     "tests/integration/subject/test_autonomous_journey_sdk.py",
     "tests/integration/test_managed_circle_cost.py",
+    "tests/infra/test_room_busy.py",
+    "tests/test_main.py",
 )
 
 
@@ -385,7 +393,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         commands = [[sys.executable, "-m", "pytest", "-q", "-n", "0", *files]]
     try:
         with host_lease(LOCK_PATH, generation, exclusive=bool(serial)) as token:
+            original = sys.orig_argv if argv is None else [sys.executable, "-m",
+                                                           "scripts.pytest_gate", *argv]
             env[_GENERATION_ENV] = token
+            env["NORA_PYTEST_GATE_ARGV"] = json.dumps(original)
             if args.testmon:
                 commands = [[*command, "--testmon"] for command in commands]
             if args.fast_class is not None:
@@ -412,7 +423,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     if rc == pytest.ExitCode.TESTS_FAILED:
                         failed = True
                     elif rc != 0 and not (rc == 5 and len(commands) > 1 and command is commands[0]):
-                        if args.fast_class is not None and rc == 5 and failed:
+                        if rc == 5 and failed:
                             return int(pytest.ExitCode.TESTS_FAILED)
                         return rc if rc > 0 else 128 - rc
             finally:

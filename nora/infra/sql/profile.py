@@ -1,23 +1,5 @@
-"""`SqlProfileStore`: Profile accounts and their lines (docs/design/cognition/graph.md).
-
-**One write path.** `write` opens one transaction, locks the account row,
-reads every line of the account, asks `nora.domain.profile.plan_write`
-whether the ops may stand, and inserts exactly the rows it returns. A write
-that any op fails inserts nothing and returns every refusal; there is no
-other way into `profile_line`, so the reasoning-mode rules hold for every
-row the tables carry.
-
-`profile_line` is append-only (`nora.infra.sql.history.APPEND_ONLY`): an
-account is its chain heads, the rows nothing supersedes. `profile` changes in
-place and keeps `row_history`.
-
-**The index (45 §1, the switch).** With `index` on (`[memory.profile] read`),
-every write projects the rows it inserted and the rows they supersede into
-the memory index in the write's own `begin()` block (25 §7). Off is the
-shadow: the write lands, no node does, and no prompt changes. Lines written
-during the shadow join the index through the flip's `nora memory rebuild`
-(45 §8) — the projector converges on the source's current row, so a rebuild
-equals live projection.
+"""Validate reasoning and evidence in the transaction that appends profile lines so every writer
+obeys the same rules.
 """
 
 from __future__ import annotations
@@ -130,12 +112,9 @@ class SqlProfileStore:
         self, engine: AsyncEngine, *, screen: Callable[[str], str | None],
         index: bool = False,
     ) -> None:
-        """`screen` is the R-18/R-28 egress screen every line's texts pass
-        (`nora.agent.dream_screen.text_offence` in production): held here so
-        every writer is screened the same way, and none can forget it.
-
-        `index` is the switch (45 §5): on, every write projects its lines
-        into the memory index; off (the shadow), no write does."""
+        """Share one disclosure screen so no writer can skip it. Set index=False for shadow
+        writes so their lines stay out of memory search.
+        """
         self._engine = engine
         self._screen = screen
         self._index = index
@@ -182,10 +161,9 @@ class SqlProfileStore:
         )
 
     async def account_state(self, *, key: str) -> tuple[int, int | None]:
-        """The account's revision (0 when it has never been written: what a
-        session's write is compared against, `profile_write`'s
-        `expected_revision`) and when its session last settled it (`None`:
-        never, so its first session is the backfill, 35 §4)."""
+        """Zero means the account has never been written. A None settlement time selects the
+        initial backfill.
+        """
         async with self._engine.connect() as conn:
             found = (await conn.execute(
                 sa.select(PROFILE.c.revision, PROFILE.c.settled_at).where(PROFILE.c.key == key)
@@ -193,10 +171,9 @@ class SqlProfileStore:
         return (0, None) if found is None else (int(found.revision), found.settled_at)
 
     async def pending_told(self, *, key: str) -> int:
-        """How many `told` lines a turn (`written_by_session = 'tag'`) wrote
-        into this account since its session last settled it
-        (`profile.settled_at`): the stimulus that wakes the session at once
-        (45 §4)."""
+        """Count new tag-authored statements since settlement because these wake the profile
+        session immediately.
+        """
         settled = (
             sa.select(PROFILE.c.settled_at).where(PROFILE.c.key == key).scalar_subquery()
         )
@@ -214,12 +191,9 @@ class SqlProfileStore:
         self, *, account: Account, disputed_by: str, claim: str, kind: str,
         message_id: int, now_ms: int,
     ) -> DisputeResult:
-        """Record a dispute of this account's line and do what 35 §2 rules at
-        once: the subject's own dispute or «forget that» HIDES the matched
-        line (a new row, state `hidden`), anyone else's marks it `disputed`
-        (awaiting weighing), and an unmatched claim lands as the row alone
-        for the next session to weigh. One transaction; a racing write to the
-        same line is a `conflict` and nothing lands."""
+        """Hide a line on the subject's own dispute and mark it disputed for others. Keep
+        unmatched claims for weighing. A racing revision aborts the whole transaction.
+        """
         claim = claim.strip()
         offence = self._screen(claim)
         if offence is not None:
@@ -295,8 +269,7 @@ class SqlProfileStore:
             return int((await conn.execute(stmt)).scalar_one())
 
     async def open_disputes(self, *, key: str, limit: int) -> tuple[ProfileDispute, ...]:
-        """The account's pending disputes, oldest first: what the session
-        weighs in its identity phase (45 §4 phase 1)."""
+        """Return unresolved disputes oldest first for the account's next session."""
         settled = (
             sa.select(PROFILE.c.settled_at).where(PROFILE.c.key == key).scalar_subquery()
         )
@@ -319,10 +292,9 @@ class SqlProfileStore:
     async def due_guesses(
         self, *, unit: str, now_ms: int, limit: int,
     ) -> tuple[ProfileLine, ...]:
-        """The unit's open guesses whose prediction window has closed, the
-        judge's docket (45 §3: the verdict is set when `prediction_window_end`
-        passes, by a judge other than the writing adaptor). Chain heads only:
-        a superseded row is judged through its successor."""
+        """Judge expired predictions only at chain heads because superseded guesses continue
+        through their successors.
+        """
         superseded = (sa.select(PROFILE_LINE.c.supersedes)
                       .where(PROFILE_LINE.c.supersedes.isnot(None)).scalar_subquery())
         stmt = (sa.select(PROFILE_LINE)
@@ -340,12 +312,9 @@ class SqlProfileStore:
     async def record_verdict(
         self, *, key: str, line_id: str, verdict: str, verdict_by: str, now_ms: int,
     ) -> Literal["ok", "conflict", "refused"]:
-        """Set one guess's verdict: a new row superseding its chain head,
-        carrying `verdict`/`verdict_by`/`verdict_at` and nothing else changed.
-        This is the judge's path, deliberately NOT a `profile_write` op — a
-        guess is never graded by its writer (45 §3). `conflict` when the
-        line moved meanwhile or was judged already; `refused` when it is not
-        an open, window-closed guess of this account."""
+        """Append a verdict independently of the writer. Reject an already judged or changed
+        head to avoid grading a stale prediction.
+        """
         if verdict not in VERDICTS or verdict == "open":
             return "refused"
         try:
@@ -401,14 +370,10 @@ class SqlProfileStore:
         apply_decay: bool, expected_revision: int | None = None,
         receipt: Callable[[AsyncConnection, Mapping[str, Any]], Awaitable[None]] | None = None,
     ) -> ProfileWriteResult:
-        """Judge and apply one write atomically (45 §4). `expected_revision`
-        is the revision the writer read its handles at; a write against a
-        newer one is a `conflict` and changes nothing.
-
-        `receipt` is the caller's idempotency receipt bound into the SAME
-        transaction (the `receipt=` register pattern): the write's result and
-        its receipt commit or roll back together, so a crash between them can
-        neither lose the receipt nor leave it behind on a refused plan."""
+        """Compare the expected revision before applying changes. Commit result and receipt
+        together because a crash must neither lose a successful receipt nor attest to a refused
+        plan.
+        """
         try:
             return await self._write(
                 account=account, ops=ops, citable=citable, now_ms=now_ms,

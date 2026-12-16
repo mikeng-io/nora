@@ -1,0 +1,131 @@
+"""Compose the graph wake on the Dreamer runtime and the shared admission."""
+
+from collections.abc import Callable, Mapping
+from datetime import datetime
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+import nora.memory as memory
+from nora.access import IdentityAccess
+from nora.agent.dreamer import (
+    TOOL_RESULT_CAPS,
+    AdaptorBudget,
+    DreamerRuntime,
+    DreamToolSource,
+)
+from nora.agent.lineage import LineagePolicy
+from nora.agent.room import Room
+from nora.app.cognition_agent_runner import CognitionAgentRunner, DreamerAgentRunner
+from nora.app.review_pass import ReviewPass
+from nora.app.startup import StartupError
+from nora.app.wake_debrief import WakeDebriefRetry
+from nora.app.wake_floor import WakeRoomFloor
+from nora.app.wake_lookups import WakeLookups
+from nora.app.wake_pass import WakePassRunner, WakeRooms
+from nora.app.wake_poller import WakePoller
+from nora.app.wake_rooms import WakeRoomSlots
+from nora.config import Config
+from nora.domain.media_join import MediaJoin
+from nora.engagement.documents_context import DocumentsContextReader
+from nora.engagement.self_presence import PresenceReader
+from nora.engagement.slots import ConversationSlots
+from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.presence import PresenceStore
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.instructions.dreamer import DreamerInstructions
+from nora.instructions.frontmatter import InstructionError
+from nora.obs.metrics import Metrics
+from nora.policy import Policy
+
+
+def build_wake(
+    cfg: Config, runtime: DreamerRuntime, instructions: DreamerInstructions,
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, policy: Policy,
+    debrief: Any, slots: ConversationSlots, audit: SqlRecordStore,
+    presence: PresenceReader, documents: DocumentsContextReader | None, document_service: Any,
+    screen: Callable[[str], str | None], graph_reads: Any,
+    metrics: Metrics, clock: Callable[[], datetime], rosters: Mapping[str, Any], registry: Any,
+    content_checks: bool, media_join: MediaJoin | None,
+    *, lookup_source: DreamToolSource, positions: PresenceStore | None = None,
+    review: tuple[CognitionAgentRunner, str] | None = None, replaying: bool = False,
+) -> WakePoller:
+    try:
+        instructions.for_objective("wake")
+    except InstructionError as exc:
+        raise StartupError(f"Wake objective error: {exc}") from exc
+
+    def room_for(platform: str, id_: str) -> Room:
+        return Room(
+            platform=platform, conversation_id=id_, roster_source=rosters.get(platform),
+            access=access, self_ids=registry.self_aliases(),
+        )
+
+    zone = ZoneInfo(cfg.cognition.timezone)
+    floor = WakeRoomFloor(
+        policy, access, room_for, SqlTranscriptHistory(engine), audit, presence, documents, screen,
+        display_name=cfg.doctrine.display_name, record_chars=cfg.cognition.record_chars,
+        prompt_window=cfg.store.effective_prompt_window, media_join=media_join,
+        positions=positions,
+    )
+    graph = graph_reads or memory.wire.graph_read_tools(engine, access, lineage, None, None)
+    surface = memory.wire.WakeToolSurface(
+        debrief.admission, graph, room_for, metrics, content_checks=content_checks,
+        offered=memory.wire.WAKE_TOOLS, allowed_operations=memory.wire.WAKE_OPERATIONS, clock=clock,
+    )
+    _, _, model = cfg.endpoint("dreamer", cfg.dreamer_model())
+    runner = build_wake_runner(
+        cfg, runtime, instructions, floor, debrief.assembler, surface, metrics,
+        revisions=debrief.revisions, clock=lambda: clock().astimezone(zone), model=model,
+        lookups=WakeLookups(
+            lookup_source, floor.shared_rooms, document_service if cfg.documents.enabled else None,
+        ),
+        replaying=replaying,
+    )
+    room_slots = WakeRoomSlots(policy, slots)
+    retry = WakeDebriefRetry(debrief, debrief.store, room_slots, slots)
+    review_pass = None
+    if review is not None:
+        judge, judge_model = review
+        review_surface = memory.wire.WakeToolSurface(
+            debrief.admission, graph, room_for, metrics, content_checks=content_checks,
+            offered=memory.wire.WAKE_HISTORY_TOOLS, allowed_operations=("create_claim",),
+            allowed_parts=memory.wire.REVIEW_PARTS, clock=clock,
+        )
+        review_pass = ReviewPass(
+            targets=memory.wire.SqlReviewTargets(engine), rooms=floor, assembler=debrief.assembler,
+            surface=review_surface, admission=debrief.admission, agent=judge,
+            instructions=instructions, budget=pass_budget(cfg),
+            model=judge_model, revisions=debrief.revisions, policy=policy, clock=clock,
+        )
+    return WakePoller(
+        memory.wire.wake_claims(engine, access, lineage), runner, retry, metrics, clock,
+        config=cfg.cognition, review=review_pass,
+    )
+
+
+def pass_budget(cfg: Config) -> AdaptorBudget:
+    """`[dreamer.budgets.cognition]`: rounds, tokens, output tokens and the wall clock."""
+    b = cfg.dreamer.budget_for("cognition")
+    return AdaptorBudget(
+        turns=b.turns, total_tokens=b.total_tokens, output_tokens=b.output_tokens,
+        timeout_seconds=b.timeout_seconds,
+    )
+
+
+def build_wake_runner(
+    cfg: Config, runtime: DreamerRuntime, instructions: DreamerInstructions, rooms: WakeRooms,
+    assembler: Any, surface: memory.wire.WakeToolSurface, metrics: Metrics, *,
+    revisions: Callable[[], Mapping[str, str | None]], model: str,
+    occasion: memory.PassName = "wake", clock: Callable[[], datetime] | None = None,
+    lookups: WakeLookups | None = None, replaying: bool = False,
+) -> WakePassRunner:
+    return WakePassRunner(
+        rooms=rooms, assembler=assembler, surface=surface, instructions=instructions,
+        agent=DreamerAgentRunner(runtime=runtime, metrics=metrics, agent_name=occasion,
+                                 result_caps=TOOL_RESULT_CAPS, bound_tool_arguments=True),
+        budget=pass_budget(cfg),
+        model=model, revisions=revisions, occasion=occasion, clock=clock,
+        lookups=lookups, replaying=replaying,
+    )

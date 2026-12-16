@@ -83,11 +83,11 @@ import subprocess
 import sys
 import time
 import unicodedata
-import urllib.parse
 import zipfile
 import zlib
 from collections import Counter
 from dataclasses import dataclass, field
+from urllib.parse import unquote_plus
 
 # A hook must not leave files behind, and must not run bytecode it did not
 # compile: importing the fold table would otherwise write scripts/__pycache__/
@@ -292,11 +292,18 @@ def _readable(txt: str) -> bool:
     return bool(txt) and sum(ch.isprintable() or ch in "\t\n\r" for ch in txt) >= 0.9 * len(txt)
 
 
-def _b64_texts(s: str) -> list[str]:
+def _decode_work(meter, chars: int) -> None:
+    if meter is not None:
+        meter.add(chars)
+
+
+def _b64_texts(s: str, meter=None) -> list[str]:
     """Readable text inside base64 / base64url segments (a JWT's payload,
     a data: URI, an opaque-looking config value), at most LAYER_SEGMENTS."""
+    _decode_work(meter, len(s))
     out, tried = [], 0
     for m in _B64_TOKEN.finditer(s):
+        _decode_work(meter, len(m.group()))
         for seg in m.group().split("."):
             seg = seg.rstrip("=")
             if len(seg) < 12:
@@ -306,6 +313,7 @@ def _b64_texts(s: str) -> list[str]:
                 return out
             raw = seg[: LAYER_BYTES * 4 // 3].replace("-", "+").replace("_", "/")
             raw = raw[: len(raw) - len(raw) % 4] if len(raw) % 4 == 1 else raw
+            _decode_work(meter, len(raw))
             try:
                 txt = base64.b64decode(raw + "=" * (-len(raw) % 4), validate=True).decode("utf-8")
             except (ValueError, UnicodeDecodeError):
@@ -315,11 +323,13 @@ def _b64_texts(s: str) -> list[str]:
     return out
 
 
-def _hex_texts(s: str) -> list[str]:
+def _hex_texts(s: str, meter=None) -> list[str]:
+    _decode_work(meter, len(s))
     out = []
     for i, m in enumerate(_HEX_TOKEN.finditer(s)):
         if i >= LAYER_SEGMENTS:
             break
+        _decode_work(meter, len(m.group()[: LAYER_BYTES * 2]))
         try:
             txt = bytes.fromhex(m.group()[: LAYER_BYTES * 2]).decode("utf-8")
         except (ValueError, UnicodeDecodeError):
@@ -333,7 +343,21 @@ def _strip_marks(s: str) -> str:
     return "".join(ch for ch in unicodedata.normalize("NFKD", s) if not unicodedata.combining(ch))
 
 
-def decoded_layers(line: str, depth: int = 2) -> list[str]:
+def _unquote_plus(cur: str, meter=None) -> str:
+    _decode_work(meter, len(cur))
+    if not cur.isascii():
+        return unquote_plus(cur, errors="replace")
+    data = cur.replace("+", " ").encode("ascii")
+    parts = data.split(b"%")
+    decoded = bytearray(parts[0])
+    for part in parts[1:]:
+        _decode_work(meter, len(part))
+        valid = len(part) >= 2 and all(chr(ch) in "0123456789abcdefABCDEF" for ch in part[:2])
+        decoded.extend(bytes.fromhex(part[:2].decode("ascii")) + part[2:] if valid else b"%" + part)
+    return bytes(decoded).decode("utf-8", errors="replace")
+
+
+def decoded_layers(line: str, depth: int = 2, meter=None) -> list[str]:
     """Every spelling of `line` an encoding would hide: JSON `\\uXXXX`
     escapes, URL percent-encoding, HTML entities (with or without the `;`),
     base64/base64url and hex segments, combining accents, and an address
@@ -349,17 +373,21 @@ def decoded_layers(line: str, depth: int = 2) -> list[str]:
         for cur in todo:
             cands = []
             if "\\u" in cur or "\\x" in cur or "\\U" in cur:
+                _decode_work(meter, len(cur))
                 cands.append(_json_unescape(cur))
             if "%" in cur:
-                cands.append(urllib.parse.unquote_plus(cur, errors="replace"))
+                cands.append(_unquote_plus(cur, meter))
             if "&" in cur:
+                _decode_work(meter, len(cur))
                 cands.append(html.unescape(cur))
             if not cur.isascii():
+                _decode_work(meter, len(cur))
                 cands.append(_strip_marks(cur))
             if re.search(r"(?i)\bat\b", cur) and re.search(r"(?i)\bdot\b", cur):
+                _decode_work(meter, len(cur))
                 cands.append(_SPELLED_DOT.sub(".", _SPELLED_AT.sub("@", cur)))
-            cands += _b64_texts(cur)
-            cands += _hex_texts(cur)
+            cands += _b64_texts(cur, meter)
+            cands += _hex_texts(cur, meter)
             for c in cands:
                 c = normalise_line(c.replace("\n", " "))[:budget]
                 if c in seen:
@@ -814,25 +842,8 @@ def breadth_probes() -> list[str]:
     def digits(n: int) -> str:
         return "".join(r.choice("0123456789") for _ in range(n))
 
-    for cc in (
-        "",
-        "1",
-        "7",
-        "33",
-        "34",
-        "39",
-        "44",
-        "49",
-        "61",
-        "65",
-        "81",
-        "82",
-        "86",
-        "91",
-        "852",
-        "853",
-        "886",
-    ):
+    for cc in ("", "1", "7", "33", "34", "39", "44", "49", "61", "65", "81", "82",
+               "86", "91", "852", "853", "886"):
         for n in range(7, 16):
             if n > len(cc) + 3:
                 _PROBES.extend(cc + digits(n - len(cc)) for _ in range(3))
@@ -894,41 +905,12 @@ def placeholder_hex(h: str) -> bool:
 _JID_DOMAINS_SET = frozenset({"s.whatsapp.net", "c.us", "g.us", "lid"})
 _PLACEHOLDER_DOMAINS = ("example.com", "example.org", "example.net", "users.noreply.github.com")
 _PLACEHOLDER_TLDS = (".example", ".test", ".invalid", ".localhost", ".local", ".internal")
-_ROLE_LOCALS = frozenset(
-    [
-        "noreply",
-        "no-reply",
-        "donotreply",
-        "support",
-        "sales",
-        "info",
-        "admin",
-        "hello",
-        "contact",
-        "security",
-        "privacy",
-        "abuse",
-        "postmaster",
-        "team",
-        "help",
-        "billing",
-        "press",
-        "notifications",
-        "git",
-        "root",
-        "webmaster",
-        "hostmaster",
-        "user",
-        "test",
-        "you",
-        "me",
-        "someone",
-        "name",
-        "first.last",
-        "jane.doe",
-        "john.doe",
-    ]
-)
+_ROLE_LOCALS = frozenset({
+    "noreply", "no-reply", "donotreply", "support", "sales", "info", "admin", "hello",
+    "contact", "security", "privacy", "abuse", "postmaster", "team", "help", "billing",
+    "press", "notifications", "git", "root", "webmaster", "hostmaster", "user", "test",
+    "you", "me", "someone", "name", "first.last", "jane.doe", "john.doe",
+})
 
 
 def placeholder_email(addr: str) -> bool:
@@ -1576,10 +1558,11 @@ def _match_tokens(t: str, toks: list, i: int, cand: tuple) -> int | None:
 
 
 class Scanner:
-    def __init__(self, deny: Denylist, allow: Allowlist, placeholders: set[str]):
+    def __init__(self, deny: Denylist, allow: Allowlist, placeholders: set[str], meter=None):
         self.deny = deny
         self.allow = allow
         self.placeholders = placeholders
+        self.meter = meter
 
     # denylist ---------------------------------------------------------------
     def denylist_hits(self, text: str) -> list[tuple[int, int, str, str]]:
@@ -1595,7 +1578,7 @@ class Scanner:
         pos = 0
         for line in text.split("\n"):
             if len(line) >= 6:
-                for layer in decoded_layers(line):
+                for layer in decoded_layers(line, meter=self.meter):
                     for _s, _e, kind, key in self._direct_hits(match_view(self.mask_keep(layer))):
                         hits.append((pos, pos + len(line), kind, key))
             pos += len(line) + 1

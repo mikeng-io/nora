@@ -1,19 +1,6 @@
-"""`SignalDiscovery` — Signal's collection-roster capability for managed
-onboarding (`identity.md` «Platform discovery and membership»).
-
-WHAT SIGNAL CAN PROVE. `listGroups` enumerates a group's member set with
-each member's `number`+`uuid` pair as ONE row — the pairing is the
-daemon's own, so those two forms bind one account, never two people.
-signal-cli streams no membership deltas (`member_events=False`: joins and
-leaves reach us through the periodic roster read, never an event). A
-group is its own member set — unlike a Discord guild it IS the room's
-audience (`room_audience=True`).
-
-Typing is never guessed: a member's kinds come from the daemon's field
-names (`number`, `uuid`), and a bare sender value is typed only by shape
-— E.164 for `phone`, RFC 4122 for `uuid` — else `None`, because an
-untypable sender must not become a person on a hunch.
-"""
+"""Poll because signal-cli emits no membership deltas. Pair number and UUID for one account. The
+group defines the audience. Accept bare senders only as E.164 or RFC 4122 because guessing a kind
+could misidentify a person."""
 
 from __future__ import annotations
 
@@ -55,15 +42,8 @@ def _sender_kind(value: str) -> str | None:
 
 
 class SignalDiscovery:
-    """`CollectionDiscovery` for Signal groups.
-
-    `fetch` is `async group_id -> ObservedRows | None`: the group's raw
-    `members[]` rows plus the instant the upstream read finished, or
-    `None` when the read cannot complete — direct mode calls
-    `directory.group_members`, bridge mode calls the bridge's
-    `/v1/reads` roster op and takes its `observed_ms`. `own_account` is
-    the service's own number so the roster never onboards Nora herself.
-    """
+    """Retain the upstream observation time and service account so the roster cannot onboard Nora
+    herself."""
 
     platform = "signal"
 

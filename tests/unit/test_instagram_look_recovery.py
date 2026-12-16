@@ -10,10 +10,14 @@ import pytest
 from nora.domain.turn_deadline import look_seconds_left
 from nora.infra.social import SocialRouter
 from nora.infra.social.readings import VIDEO_ITEM_TIMEOUT_SECONDS
-from nora.infra.social.render import POST_READ_FRAMING, POST_UNSEEN_KEPT_FRAMING
+from nora.infra.social.render import (
+    POST_READ_FRAMING,
+    POST_UNSEEN_FRAMING,
+    POST_UNSEEN_KEPT_FRAMING,
+)
 from nora.infra.vision import preprocess as _preprocess
 from nora.infra.vision.client import VisionResult
-from nora.testing import FakeMediaObjectStore, FakeSocialProvider
+from nora.testing import FakeBlobStore, FakeMediaObjectStore, FakeSocialProvider
 from tests.unit.test_instagram_read_readings import (
     _POST_LINK,
     ScriptedLook,
@@ -273,17 +277,19 @@ async def test_every_look_failing_still_hands_the_held_items_code(
         "no url was fetched again — the follow-up never depends on the CDN")
 
 
-async def test_a_look_whose_custody_failed_carries_no_bogus_code(world):
-    """When the keep could not be confirmed, NO code is served — not even a
-    hash of bytes that were here transiently. The items still read, the note
-    stays the plain unseen-else/read one, and nothing in the result names a
-    handle that might not resolve."""
-    world.reconfigure(media_store=FakeMediaObjectStore(fail=True))
+@pytest.mark.parametrize("visibility_unavailable", [False, True])
+async def test_a_look_whose_custody_failed_carries_no_bogus_code(world, visibility_unavailable):
+    """A failed keep serves no handle. A failed visibility check also withholds the reading."""
+    world.reconfigure(
+        media_store=FakeMediaObjectStore(fail=visibility_unavailable),
+        blobs=FakeBlobStore(fail_on_put=True),
+    )
 
     out = await world.make()(link=_POST_LINK)
 
     assert out["status"] == "ok"
-    assert out["note"] == POST_READ_FRAMING
+    assert out["note"] == (POST_UNSEEN_FRAMING if visibility_unavailable else POST_READ_FRAMING)
+    assert ("shows:" in out["text"]) is not visibility_unavailable
     for ref in out["items"]:
         assert "code" not in ref, (
             "unconfirmed custody serves no handle — never a hash of bytes "

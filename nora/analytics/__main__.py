@@ -1,19 +1,7 @@
-"""Entry point: python -m nora.analytics
-
-The Rollup daemon — the same codebase as `python -m nora`, a DIFFERENT
-command and a SEPARATE process. Mirrors `nora.presence.__main__`: load
-config, build the object graph through `nora.analytics.composition.
-build_rollup`, serve a metrics/health endpoint, and every tick run the whole
-Rollup on the current build to the watermark `now - grace_seconds`. On start,
-and whenever the pointer names a build of other code or parameters, it
-rebuilds first.
-
-`python -m nora.analytics rebuild` builds the Rollup again from the Record
-into a new build, switches the pointer to it, and exits.
-
-When analytics is disabled (the inert default) this exits 0 after serving
-nothing.
-"""
+"""Run analytics separately from Nora, serving health and metrics while enabled. Each tick folds the
+current build to the earliest observed input frontier. Rebuild on startup if code or parameters
+differ. The rebuild command switches to a fresh build and exits. Disabled analytics exits
+successfully without serving."""
 
 from __future__ import annotations
 
@@ -22,6 +10,7 @@ import asyncio
 import logging
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from aiohttp import web
@@ -36,14 +25,8 @@ log = logging.getLogger("nora.analytics.__main__")
 
 __all__ = ["build_parser", "main"]
 
-# When a subject's fold last completed WITHOUT raising, and when a subject was
-# first seen (this process's first tick that reached it). Both hold wall-clock
-# seconds and back `nora_analytics_rollup_age_seconds` — the same shape
-# `nora.presence.collector`'s `_last_success_ms` / `_first_seen_ms` pair uses
-# (`_publish_liveness`'s docstring): a subject that has never yet succeeded
-# still emits a CLIMBING age from when it was first attempted, rather than no
-# series at all. The wall clock here is for liveness only; it never enters a
-# Rollup row.
+# Wall seconds track liveness only, never Rollup rows. Age starts at first attempt until the first
+# successful fold, so even a subject that always fails has a rising gauge.
 _LastSuccessAt = dict[str, float]
 
 
@@ -78,27 +61,13 @@ def _metrics_app(deps: AnalyticsDependencies) -> web.Application:
 
 async def _tick(
     deps: AnalyticsDependencies, last_success: _LastSuccessAt,
-    first_seen: _LastSuccessAt,
+    first_seen: _LastSuccessAt, *, clock: Callable[[], float] | None = None,
 ) -> None:
-    """One tick: run the whole Rollup on the current build to the watermark
-    `now - grace_seconds` (`RollupRunner.run`). The wall clock chooses WHICH
-    watermark to build to, never what is computed at it: the grace keeps a
-    row whose transaction committed a moment late inside the watermark
-    rather than behind it forever.
-
-    `ensure_build` first: a rebuild started elsewhere (`python -m
-    nora.analytics rebuild`) may have switched the pointer, and a build of
-    other code or parameters is rebuilt, not extended.
-
-    Isolation: one subject's failure neither aborts
-    the sweep nor advances THAT subject's fold (its commit never happened),
-    so it retries next tick — every other subject still gets processed, and
-    the daemon (and its `/metrics` endpoint) stays up."""
+    """Recheck for an external switch; other code or parameters rebuild. Failures retry alone."""
     runner = deps.runner
     if runner is None:
         return  # `_run` only loops here once it has confirmed the runner is set
-    now_s = time.time()
-    through_ms = int((now_s - deps.grace_seconds) * 1000)
+    now_s = (clock or time.time)()
     if deps.refresh_identity is not None:
         try:
             await deps.refresh_identity()
@@ -110,9 +79,13 @@ async def _tick(
             return
     failed: set[str] = {s.subject_id for s in deps.subjects}
     try:
-        build_id = await runner.ensure_build(through_ms=through_ms)
-        report = await runner.run(build_id=build_id, through_ms=through_ms)
-        failed = set(report.failed)
+        through_ms = await runner.projection_time()
+        if through_ms is not None:
+            build_id = await runner.ensure_build(through_ms=through_ms)
+            report = await runner.run(build_id=build_id, through_ms=through_ms)
+            # Uncommitted folds cannot advance. Keep the sweep and its metrics available for other
+            # subjects.
+            failed = set(report.failed)
     except Exception:
         log.exception("analytics rollup run failed — retried next tick")
     for subject in deps.subjects:
@@ -120,10 +93,7 @@ async def _tick(
         first_seen.setdefault(sid, now_s)
         if sid not in failed:
             last_success[sid] = now_s
-        # Computed fresh every tick, success or failure — never hardcoded to
-        # 0.0, or the gauge could never climb to reveal «up but not
-        # deriving». Baseline is the last SUCCESS, falling back to
-        # first-seen for a subject that has never yet succeeded.
+        # Recompute even on failure so the gauge exposes a live daemon that stopped deriving.
         baseline = last_success.get(sid, first_seen[sid])
         deps.metrics.gauge(
             "nora_analytics_rollup_age_seconds", max(0.0, now_s - baseline), subject=sid,
@@ -136,8 +106,7 @@ async def _run(config_path: Path, *, rebuild: bool = False) -> None:
         level=cfg.obs.logging.level,
         format=cfg.obs.logging.format, secrets=cfg.redaction_values(),
     )
-    # Same observability bootstrap as the main process (ADR 0034): this
-    # process's errors and traces were never wired. Never load-bearing.
+    # Observability failures must not prevent startup.
     from nora.obs.errors import setup_errors
     from nora.obs.tracing import build_sampler
 
@@ -179,7 +148,12 @@ async def _run_built(deps: AnalyticsDependencies, *, rebuild: bool = False) -> N
         if deps.runner is None:
             log.info("analytics disabled — nothing to rebuild")
             return
-        through_ms = int((time.time() - deps.grace_seconds) * 1000)
+        if deps.refresh_identity is not None:
+            await deps.refresh_identity()
+        through_ms = await deps.runner.projection_time()
+        if through_ms is None:
+            log.info("no rollup input has reported yet")
+            return
         build_id = await deps.runner.rebuild(through_ms=through_ms)
         log.info("rebuilt the Rollup as build %d to %d and switched to it", build_id, through_ms)
         return
