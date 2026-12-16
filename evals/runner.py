@@ -1,8 +1,5 @@
 """Run one restored trial of one case through Nora's production front door.
 
-Restore the database as of the case's moment, compose the production subject
-over it with the semantic clock starting at that cut, send each stimulus through
-the journaled front door, settle it on its owner, then project, check and judge.
 Every refusal is an ERROR trial, never a skip and never a guess.
 """
 
@@ -266,6 +263,8 @@ class Runner:
             raise ValueError("trial concurrency must be positive")
         self.concurrency = concurrency
         self.prepared: PreparedCase | None = None
+        self._run_clone: Callable[[Case], Awaitable[Trial]] | None = None
+        self._on_outage: Callable[[str], None] | None = None
         self.spec = subject
         self.model = model
         self.judge_model = judge_model
@@ -361,8 +360,7 @@ class Runner:
                     return Trial(UNKNOWN, unmeasured=stopped, not_replayed=declared_skipped,
                                  case_id=evidence.case_id)
                 try:
-                    self.budget.would_admit()
-                    trial = await self._restore(case)
+                    trial = await (self._run_clone or self._restore)(case)
                     self.budget.finished()
                 except Exception as exc:  # noqa: BLE001 -- the trial is the error boundary
                     if self.model_gateway is None:
@@ -405,6 +403,7 @@ class Runner:
             active_run_budget.reset(token)
 
     async def _restore(self, case: Case) -> Trial:
+        self.budget.would_admit()
         async with AsyncExitStack() as stack:
             inputs = await self.setup(case, stack)
             return await self._compose(case, *inputs)
@@ -438,8 +437,10 @@ class Runner:
             start = self.prepared.start
             bridge.handles.update(self.prepared.handles)
             # Refuse stale index coverage if revocations changed after preparation.
+            started = time.monotonic()
             await templates.verify_trial(self.source_url, url)
-            startup: dict[str, float] = {}
+            startup = {"clone_seconds": self.prepared.clone_seconds, "gate_seconds": 0.0,
+                       "revocation_seconds": time.monotonic() - started}
         elif self.saved_database is not None:
             source = self.saved_database
             restore = (checkpoint_start(self.source_url, case)
@@ -547,7 +548,7 @@ class Runner:
         playback.bind(environment)
         bridge.environment = environment
         async with aclosing(custody) if custody is not None else nullcontext(), environment:
-            clock = moving_semantic_clock(cut)
+            clock = moving_semantic_clock(self.prepared.clock_start if self.prepared else cut)
             subject = await obtain(replace(
                 spec, environment=environment, start=None, semantic_clock=clock))
             _require(case, subject)
@@ -592,6 +593,8 @@ class Runner:
                     return measured
                 checked, judged = await dispatch(
                     case.expect, measured, judge, rubrics, url_world=playback.url_world)
+                if self._on_outage and (stop := _judge_unavailable(judged)):
+                    self._on_outage(stop)
             finally:
                 await judge.aclose()
         rows = list(measured.values())

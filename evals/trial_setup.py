@@ -16,8 +16,10 @@ from nora.subject.seed import seed_compute_job, seed_document
 @dataclass(frozen=True)
 class PreparedCase:
     start: datetime
+    clock_start: datetime
     handles: dict[str, str]
     records: tuple[dict[str, Any], ...]
+    clone_seconds: float = 0.0
 
     def replay(self) -> tuple[int, int] | None:
         """Cite the rows inherited from preparation in this trial's own stream."""
