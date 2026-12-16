@@ -147,13 +147,19 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Two changes independent of Ory are allowed only forward, from a base that predates them.
+    # Three changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
     if not _policy_mounts(old_model) and _policy_mounts(new_model):
         presence = new_model["services"]["presence"]
         presence["volumes"] = [m for m in presence["volumes"] if m not in _policy_mounts(new_model)]
+    old_nora, new_nora = old_model["services"]["nora"], new_model["services"]["nora"]
+    if any(m.get("target") == "/app/nora/dreamer" for m in old_nora["volumes"]):
+        old_nora["volumes"] = [m for m in old_nora["volumes"]
+                               if m.get("target") != "/app/nora/dreamer"]
+        new_nora["volumes"] = [m for m in new_nora["volumes"]
+                               if m.get("target") != "/app/nora/prompts/reflection"]
     assert (new_model, new_services) == (old_model, old_services)
     record_property("base_wrapper_sha", revision)
     print(f"Base wrapper {revision}: "
