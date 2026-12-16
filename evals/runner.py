@@ -9,6 +9,7 @@ import asyncio
 import logging
 import os
 import time
+import traceback
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager, nullcontext
 from copy import copy
@@ -101,6 +102,13 @@ from nora.subject.write_clock import prepare_trial_write_clock
 _LOG = logging.getLogger(__name__)
 #: Failures whose message is a fixed cause, never a private value.
 _NAMED = (EvidenceError, RunBudgetError)
+
+
+def _origin(exc: BaseException) -> str:
+    """Where `exc` was raised, without its message, which can carry prompt or account text."""
+    kind = f"{type(exc).__module__}.{type(exc).__qualname__}"
+    frames = traceback.extract_tb(exc.__traceback__)
+    return f"{kind} at {frames[-1].filename}:{frames[-1].lineno}" if frames else kind
 
 
 def _record_cadence_advance(
@@ -366,7 +374,7 @@ class Runner:
                     if self.model_gateway is None:
                         _LOG.warning("evaluation trial failed", exc_info=True)
                     else:
-                        _LOG.warning("evaluation trial failed: %s", type(exc).__name__)
+                        _LOG.warning("evaluation trial failed: %s", _origin(exc))
                     detail = f": {exc}" if isinstance(exc, _NAMED) else ""
                     trial = Trial(ERROR, error=f"{type(exc).__name__}{detail}")
                 if (stop := _judge_unavailable(trial.judgments)) is not None:
