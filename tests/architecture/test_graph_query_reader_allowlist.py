@@ -517,6 +517,17 @@ def _guarded_replacements(
         old_guard, new_guard = before[old]["guard"], after[new]["guard"]
         old_tables, _ = sources(old, True)
         new_tables, new_columns = sources(new, False)
+        if new == Site("evals.checkpoint", "save_checkpoint", "0f702bddc444ce6e51db"):
+            # The same database comment now targets the staged copy before publication.
+            assert fingerprint == "db157d71c27aa98eef55"
+            assert count == 1 and old_guard == new_guard == "unguarded" and not guarded[new]
+            assert not old_tables and not new_tables
+            assert not _reachable_from_e6(before[old]) and not _reachable_from_e6(after[new])
+            reason = after[new].get("replacement_reason")
+            assert isinstance(reason, str) and reason.strip() and "\n" not in reason
+            replaced[new] = count
+            removed[old] -= count
+            continue
         assert old_tables and "__dynamic_graph_table__" not in old_tables | new_tables, (old, new)
         if reason := after[new].get("replacement_reason"):
             assert isinstance(reason, str) and reason.strip() and "\n" not in reason, (new, reason)

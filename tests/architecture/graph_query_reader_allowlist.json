@@ -7190,13 +7190,15 @@
   {
     "module": "evals.checkpoint",
     "symbol": "save_checkpoint",
-    "fingerprint": "db157d71c27aa98eef55",
+    "fingerprint": "0f702bddc444ce6e51db",
     "count": 1,
-    "tables": "pg_stat_activity (raw SQL)",
-    "purpose": "Ends sessions on a finished trial clone before copying it to a checkpoint",
+    "tables": "Postgres database comment (raw SQL)",
+    "purpose": "Records checkpoint metadata on the staged trial copy before publication",
     "guard": "unguarded",
     "reachable_from": [],
-    "proof": "Admin statements on the eval Postgres: terminates connections to the finished trial clone and copies it; reads no graph row and returns nothing."
+    "proof": "COMMENT ON DATABASE writes only checkpoint metadata and reads no graph rows.",
+    "replaces": "db157d71c27aa98eef55",
+    "replacement_reason": "Write the checkpoint comment on the staged copy before publishing it under the target name."
   },
   {
     "module": "nora.subject.window_mark",
