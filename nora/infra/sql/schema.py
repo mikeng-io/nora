@@ -1945,9 +1945,7 @@ IDX_NOTE_ANCHOR = sa.Index(
     postgresql_where=sa.text("retired_at is null"),
 )
 
-IDX_NOTE_REVISION_NOTE_ID = sa.Index(
-    "idx_note_revision_note_id", NOTE_REVISION.c.note_id,
-)
+IDX_NOTE_REVISION_NOTE_ID = sa.Index("idx_note_revision_note_id", NOTE_REVISION.c.note_id)
 
 # Trigram GIN supports substring search without a language-specific tokenizer.
 IDX_NOTE_REVISION_BODY_TRGM = sa.Index(
@@ -2768,13 +2766,9 @@ STIMULUS_CLAIM = sa.Table(
     _recorded_at(),
 )
 
-IDX_STIMULUS_CLAIM_STIMULUS = sa.Index(
-    "idx_stimulus_claim_stimulus", STIMULUS_CLAIM.c.stimulus_id,
-)
+IDX_STIMULUS_CLAIM_STIMULUS = sa.Index("idx_stimulus_claim_stimulus", STIMULUS_CLAIM.c.stimulus_id)
 
-IDX_STIMULUS_CLAIM_WAKE = sa.Index(
-    "idx_stimulus_claim_wake", STIMULUS_CLAIM.c.wake_id,
-)
+IDX_STIMULUS_CLAIM_WAKE = sa.Index("idx_stimulus_claim_wake", STIMULUS_CLAIM.c.wake_id)
 
 # Materialize stimuli still eligible for processing so pending reads avoid consumed
 # history. A stimulus_id of 0 marks the seed, so a consumed mode does not re-seed.
