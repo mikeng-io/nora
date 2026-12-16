@@ -30,8 +30,8 @@ PINNED: dict[str, tuple[int, str]] = {
     "identity": (21, "696f13a4dd5f2b15667eea0da6e38f4eddfadb99273a43221b830b8deae9ae56"),
     "constraints": (20, "20eb6081337d747bc1b81b0fb8589a74e1c5b6e122533f9da74b308acb50f8f4"),
     "voice": (27, "817f5dc64dfc706e870187a5c88ba8936a2c47ca45a3ce1f3944066b760143f1"),
-    "conduct": (58, "c8d05fbd84b87f643429b01c8018072a9b9867036e3a5d3f80e7d99adac424c5"),
-    "room-constraints": (8, "8cedef08443cd51999404213b300c8de239ecee830358491a8b5fbccd33fdbac"),
+    "conduct": (59, "f6b68cefc90cb8ba62f85b6246a2aaf65984bcee4064bd5a2aa773f5250c903f"),
+    "room-constraints": (9, "ff5e87d6580b841f78f89a11461b83329dd6517a66c02d6c5b4c2039509a06e2"),
     "reaction": (7, "34b87ba59346fa4c99b76bf6348647153b9114171476c629474b6c612c34a836"),
     "speech-format": (3, "103e7e6c28572f48cc372fec47164ee9ff8cb8491167443134088a0e6db4d2de"),
     # The public summons files: loaded only on `applies_to="summons"`.

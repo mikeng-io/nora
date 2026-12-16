@@ -124,11 +124,11 @@ files:
     When work comes due:
       bucket: practice
       reason: Recheck whether due work still needs a reply.
-      sha: b7da03e85a1c
+      sha: db75a1011646
     Carry what you accepted:
       bucket: practice
       reason: Follow through and report progress.
-      sha: f2aa6659467c
+      sha: 151c804b3125
     When one day becomes the next:
       bucket: practice
       reason: Resolve relative dates in context.
@@ -143,7 +143,7 @@ files:
       - starts: Check facts you lack. Distinguish
         bucket: law
         reason: Respect lookup failures and the audience for checking a guess.
-        sha: 52d30b5a9984
+        sha: 683bce7f9979
       - starts: Silence neither disproves a fact
         bucket: law
         reason: Evidence, scope and outcome must support each claim.
@@ -177,7 +177,7 @@ files:
     What you can do:
       bucket: law
       reason: No promises or completion beyond capability.
-      sha: 7aec0929d21d
+      sha: 0d78ca428cc0
 
   instruments/reaction.md:
     What you are reading:
