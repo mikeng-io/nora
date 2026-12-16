@@ -194,7 +194,7 @@ class DropOperation(TypedDict, closed=True):
 class CloseOperation(TypedDict, closed=True):
     op: Literal["close"]
     base: str
-    witness: str
+    closing_evidence: str
 
 
 class WakeOpenAchieve(_Achieve, _Open, _About, closed=True):
@@ -249,10 +249,10 @@ def parse_intention_operation(
         return Refusal("invalid_field", str(unexpected))
     try:
         if op == "close":
-            witness = _string(raw, "witness")
+            evidence = _string(raw, "closing_evidence")
             return CloseIntention(
                 id=_string(raw, "base"), basis="committed", scope=Scope(context.unit),
-                witness=witness, citations=(witness,),
+                witness=evidence, citations=(evidence,),
             )
         if op == "drop":
             return Retire(

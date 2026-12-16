@@ -109,7 +109,7 @@ async def test_a_commitment_comes_full_circle(scenario):
     await wire.condition_matcher(scenario.engine).run_once()
     assert (await _rows(scenario.engine, INTENTION))[commitment["id"]]["state"] == "open"
     close = WakeModel([ScriptedTurn(tool_calls=[("graph_commit", {"operations": [{
-        "op": "close", "base": commitment["id"], "witness": "unpredicted-answer",
+        "op": "close", "base": commitment["id"], "closing_evidence": "unpredicted-answer",
     }]})])])
     assert await runner(scenario, close).run(WakeClaim(
         GROUP, (replace(observation("unpredicted-answer"), eligible_at=now),),

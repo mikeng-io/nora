@@ -28,6 +28,10 @@ def test_citation_and_about_resolve_only_handles_rendered_in_the_pass():
         resolved = resolve_operation_handles(operation)
         assert resolved == {"about": [identity], "citations": [identity]}
         assert resolve_operation_handles({"about": ["aa"]}) == {"about": ["aa"]}
+        for field in ("witness", "closing_evidence"):
+            assert resolve_operation_handles({"op": "close", field: "a"}) == {
+                "op": "close", "closing_evidence": identity,
+            }
 
 
 def test_a_graph_handle_is_never_digits_only():

@@ -422,7 +422,7 @@ async def test_a_wake_killed_after_an_intention_commit_is_a_partial(engine, op):
         await conn.execute(sa.insert(GRAPH_STIMULUS_CLAIM).values(
             unit=PASS.unit, kind="new_item", graph_id=_WITNESS, occurrence="",
             claimant="wake", state="claimed", claimed=AT, pass_id=KILLED_PASS))
-    write = ({"op": "close", "base": base, "witness": _WITNESS} if op == "close"
+    write = ({"op": "close", "base": base, "closing_evidence": _WITNESS} if op == "close"
              else _open(op="revise", base=base))
     with _as_pass(KILLED_PASS, base, _WITNESS, "item-1"):
         assert (await tool([write]))["status"] == "ok"

@@ -81,7 +81,7 @@ async def test_a_unit_wake_never_writes_past_an_exclusion_it_read(scenario, read
         _, acts = wiring(scenario)
         witness = await send(acts, replace(AUTHORITY, intention="fixture-base"), fulfils=True)
         calls.append(("graph_read", {"id": witness}))
-        operation = {"op": "close", "base": "fixture-base", "witness": witness}
+        operation = {"op": "close", "base": "fixture-base", "closing_evidence": witness}
     operations = {"operations": [operation]}
     if read == "transcript":
         await _stored_message(

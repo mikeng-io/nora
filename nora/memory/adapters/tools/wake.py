@@ -164,7 +164,7 @@ class WakeToolSurface:
             an untyped maintain needs a drop_when of form deadline.
             Condition, awaiting a person's answer (achieve, with a deadline):
             {form: identity_event, value: {identity_id, platform, room}}. Their
-            answer is the close witness.
+            answer is the closing_evidence.
             To speak at a moment, use delivery choose_moment, rooms naming one
             shown room (a condition's room is that room), and a trigger.
             Time trigger: {kind: time, at, zone}. For recurrence, give every,

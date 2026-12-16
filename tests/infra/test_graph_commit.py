@@ -246,11 +246,11 @@ async def test_close_uses_the_named_message_and_writes_one_closed_by_edge(engine
     base = await _opened(tool)
     await _witness(engine)
     with _pass(base, _WITNESS):
-        result = await tool([{"op": "close", "base": base, "witness": _WITNESS}])
+        result = await tool([{"op": "close", "base": base, "closing_evidence": _WITNESS}])
     assert result["status"] == "ok", result
     assert (await _rows(engine, INTENTION))[base]["ending"] == "achieved"
     with _pass(base, _WITNESS):
-        closed = await tool([{"op": "close", "base": base, "witness": _WITNESS}])
+        closed = await tool([{"op": "close", "base": base, "closing_evidence": _WITNESS}])
     assert closed["operations"][0]["reason"] == "not_open"
     edges = (await _rows(engine, EDGE)).values()
     assert [(r["src_id"], r["dst_id"]) for r in edges if r["type"] == "closed_by"] == [
@@ -262,7 +262,7 @@ async def test_a_close_receipt_needs_the_exact_witness(engine):
     tool = _tool(engine)
     base = await _opened(tool)
     await _witness(engine)
-    close = {"op": "close", "base": base, "witness": _WITNESS}
+    close = {"op": "close", "base": base, "closing_evidence": _WITNESS}
     proposal = parse_intention_operation(close, PASS)
     service = _service(engine)
     assert not await service.confirmed(PASS, proposal)
@@ -277,8 +277,8 @@ async def test_close_refuses_the_wrong_or_unshown_witness(engine):
     base = await _opened(tool)
     await _witness(engine)
     with _pass(base, "item-1"):
-        wrong = await tool([{"op": "close", "base": base, "witness": "item-1"}])
-        missing = await tool([{"op": "close", "base": base, "witness": _WITNESS}])
+        wrong = await tool([{"op": "close", "base": base, "closing_evidence": "item-1"}])
+        missing = await tool([{"op": "close", "base": base, "closing_evidence": _WITNESS}])
     assert wrong["operations"][0]["reason"] == "witness_not_met"
     assert missing["operations"][0]["reason"] == "citation_not_shown"
     assert (await _rows(engine, INTENTION))[base]["state"] == "open"
@@ -291,7 +291,7 @@ async def test_close_refuses_an_untyped_condition(engine):
         deadline="2029-01-01T12:00:00Z",
     )
     with _pass(base, "item-1"):
-        result = await tool([{"op": "close", "base": base, "witness": "item-1"}])
+        result = await tool([{"op": "close", "base": base, "closing_evidence": "item-1"}])
     assert result["operations"][0]["reason"] == "untyped_condition"
     assert (await _rows(engine, INTENTION))[base]["state"] == "open"
 
@@ -301,7 +301,7 @@ async def test_revise_stores_the_replacement_and_close_refuses_the_stale_base(en
     base = await _opened(tool)
     with _pass(base, "item-1"):
         revised = await tool([_open(op="revise", base=base)])
-        closed = await tool([{"op": "close", "base": base, "witness": "item-1"}])
+        closed = await tool([{"op": "close", "base": base, "closing_evidence": "item-1"}])
     assert revised["status"] == "ok", revised
     current = revised["operations"][0]["id"]
     rows = await _rows(engine, INTENTION)
@@ -494,7 +494,7 @@ async def test_an_intention_stored_without_content_can_still_end(engine, op):
     async with engine.begin() as conn:
         await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == base).values(content=None))
     raw = {
-        "close": {"op": "close", "base": base, "witness": _WITNESS},
+        "close": {"op": "close", "base": base, "closing_evidence": _WITNESS},
         "drop": {"op": "drop", "base": base, "citations": ["item-1"]},
         "revise": _open(op="revise", base=base, content="Return the updated lantern."),
     }[op]
