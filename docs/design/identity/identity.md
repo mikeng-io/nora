@@ -14,8 +14,8 @@ owns:
   - identity resolution: "mapping a platform account to its registered identity through a verified platform identifier"
   - platform account: "one provider-side registration with one or more typed identifiers, held by one identity"
   - display name: "descriptive text reported by a platform for a person, room or space"
-  - display name cache
-  - conversational nicknames
+  - display name cache: "the current platform-reported names of accounts, rooms and spaces, keyed by stable id and source scope"
+  - conversational nicknames: "names used to recognise references to a person in conversation, curated by the operator or learned as scoped claims"
   - unmapped sender: "an account no identity holds, reported as a count and never an id, so its item stays unresolved with no person behind it"
 area: identity
 links:
@@ -56,6 +56,9 @@ makes a second kind of identity nor decides permissions.
   managed mode or declared statically in `identity.toml` in file mode. The id
   is immutable and never reused, including after retirement or a backend handoff.
   Bindings attach platform accounts to that id.
+- `former_person_ids` records only [linking redirects](linking.md#after-a-link)
+  from retired ids to their approved survivor. A canonical person id cannot be
+  renamed through the identity file.
 - A sender that code cannot resolve stays unresolved on the item; she may still
   record and, where the room admits it, reply, without a person behind it.
 
@@ -75,36 +78,15 @@ Nicknames Nora learns from conversation supplement the list as scoped
 
 ## Display name cache
 
-Each bridge records available names on first sight from its platform's API or
-events and refreshes them when the platform reports a change. Reads from the
-platform can fill gaps and reconcile missed changes.
-
-| platform | observations |
-|---|---|
-| Signal | group name and profile name from group and profile updates |
-| WhatsApp | group subject and sender pushname |
-| Discord | display names and nicknames from member updates, and room and space names from channel and guild updates |
-| Instagram | thread title and account username |
-
-`SqlObservationStore` folds these observations into `platform_object_state`,
-the one cache of current platform object state. Each name belongs to the
-stable id of the account, room or space and carries its source scope. The
-Discord scheduled-event parser's `channel_name` is evidence about that event.
-Room names need their own channel observations so a rename refreshes the
-channel's name even if no scheduled event changes.
-
-A newer observation supersedes the previous value it covers, and an explicit
-clear makes the name absent. See [native observations](../platform/observations.md)
-for ordering and coverage.
+`SqlObservationStore` projects current names from
+[platform observations](../platform/observations.md#display-name-capture) into
+`platform_object_state`. Each name belongs to the stable id of its account,
+room or space and carries its source scope.
 
 The directory and member roster supply ids and any readable current name to
 [context](../cognition/context.md), which owns their presentation. Reads apply
 the current audience rules. A guild nickname remains scoped to its guild, and
 an account name reaches a person entry through its verified binding.
-
-A cutover to this contract seeds the cache from authorized platform reads and
-name observations before removing platform display fields from identity and
-policy files.
 
 ## Identifiers
 
@@ -132,6 +114,10 @@ policy files.
 | link consent | operator-maintained bindings | Nora's [bilateral link service](linking.md) |
 | [resources](resources.md) and topology | the resource registry, declared in Nora configuration | the same resource registry |
 
+- Managed identity records and account bindings store only ids as identity data.
+  The canonical person id correlates the Ory record and verified account
+  bindings. Display names come from the cache and curated nicknames from the
+  operator's reference list.
 - The file backend suits one person or a small group on any number of platforms.
   Its writes are operator edits; management in a room reports that management is
   operator-maintained and edits nothing.

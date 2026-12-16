@@ -104,13 +104,13 @@ room carries none of its own and takes its tools from the primary unit.
 |---|---|---|
 | purpose note | group room | one optional, very short operator-written line saying what the room is, supplied as context alongside its id and platform name |
 | conversation ids | group room | every platform id the room carries, of which one is primary |
-| ambient | group room, space | whether ingest records unaddressed messages for reflection ([loop](../cognition/loop.md)). A space can grant all admitted rooms or name individual rooms. Discovered rooms without the grant are mention-only. |
+| ambient | group room, space | whether ingest records unaddressed messages for reflection ([loop](../cognition/loop.md)). A Discord space can enable this for all admitted channels or select channels by id. Discovered rooms without the grant are mention-only. |
 | tools | group room, space | the tool servers a room may use |
 | location disclosure | group room, space | whether the room may hear where its people are |
 | home room, proactive | group room | the room she acts from for the unit, and whether her own unprompted rows may fire there |
 | voice | group room | this room receives what is spoken in its server's voice channels; at most one per server |
 | music channel | group room | the output-only channel its server's music announcements go to; never a room ([music](../voice/music.md)) |
-| excluded channels | space | channels never registered |
+| excluded channels | space | channels selected by channel id for exclusion from registration |
 | primary | unit | the unit that holds the direct rooms |
 | direct-room tools | primary unit | the tool servers its direct rooms may use |
 

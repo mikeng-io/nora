@@ -4,11 +4,13 @@ subject: native platform events beyond speech, captured as typed observation ite
 owns:
   - native observation: a platform event that is not an utterance, such as a reaction, poll vote, pin, membership change or shared artifact
   - coverage: the statement of what a platform, account mode and field could and could not report for an observation
+  - display name capture: "observing platform names by stable account, room or space id on first sight and on change"
 area: platform
 links:
   - {to: docs/design/platform/README.md, rel: uses}
   - {to: docs/design/cognition/observation.md, rel: uses}
   - {to: docs/design/cognition/retrieval.md, rel: uses}
+  - {to: docs/design/identity/identity.md, rel: uses}
 ---
 
 # Native observations
@@ -58,6 +60,20 @@ pinned message.
 Typing is never evidence: it is not persisted, shown or allowed to wake a
 pass. Presence, read receipts and passive social collection do not widen
 because this contract exists.
+
+## Display name capture
+
+Each bridge records available platform names on first sight and refreshes
+them on provider change events or API reads that repair gaps. Each observation
+identifies the account, room or space whose name it reports. The current head
+serves the [display name cache](../identity/identity.md#display-name-cache).
+
+| platform | observations |
+|---|---|
+| Signal | group name and profile name from group and profile updates |
+| WhatsApp | group subject and sender pushname |
+| Discord | display names and nicknames from member updates, and room and space names from channel and guild updates |
+| Instagram | thread title and account username |
 
 ## Coverage
 
