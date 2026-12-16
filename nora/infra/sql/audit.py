@@ -173,14 +173,10 @@ async def reaction_states(
                          graph_visible(MESSAGE_REACTION))
     in_obs = sa.and_(obs.c.source_kind == "reaction", obs.c.target_message_id.in_(message_ids),
                      graph_visible(obs))
-    if before_ms is not None:
-        # As of `before_ms`: sent by then and also received by then.
-        received = sa.cast(MESSAGE_REACTION.c.created_at, sa.DateTime(timezone=True))
-        in_targets = sa.and_(in_targets, MESSAGE_REACTION.c.ts <= before_ms,
-                             received <= datetime.fromtimestamp(before_ms / 1000, UTC))
-        in_obs = sa.and_(
-            in_obs, sa.func.coalesce(obs.c.occurred_ms, obs.c.received_ms) <= before_ms,
-            obs.c.received_ms <= before_ms)
+    if before_ms is not None:  # Sent by then, and also received by then.
+        in_targets &= (MESSAGE_REACTION.c.ts <= before_ms) & (sa.cast(MESSAGE_REACTION.c.created_at,
+            sa.DateTime(timezone=True)) <= datetime.fromtimestamp(before_ms / 1000, UTC))
+        in_obs &= sa.func.greatest(obs.c.occurred_ms, obs.c.received_ms) <= before_ms
     meta = (
         sa.select(
             MESSAGE_REACTION.c.message_id,

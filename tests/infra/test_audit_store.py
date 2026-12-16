@@ -15,6 +15,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.schema import MESSAGE_EDIT, PLATFORM_OBSERVATION
+from tests.fixtures.receipt import received_when_sent
 
 
 def _msg(conv="g1", body="hello", ts=1) -> NormalizedMessage:
@@ -422,15 +423,8 @@ async def _seed_window(store):
             "INSERT INTO message_reaction (message_id, sender_id, emoji, removed, ts) "
             "VALUES (:id, 's1', '👍', 0, 25)"
         ), {"id": ids[1]})
-        await _received_when_sent(conn)
+        await received_when_sent(conn)
     return ids
-
-
-async def _received_when_sent(conn) -> None:
-    for table in ("messages", "message_edit", "message_reaction"):
-        await conn.execute(sa.text(
-            f"UPDATE {table} SET created_at = to_timestamp(ts / 1000.0)::text"))  # noqa: S608
-    await conn.execute(sa.text("UPDATE message_edit SET recorded_at = to_timestamp(ts / 1000.0)"))
 
 
 async def test_a_window_read_as_of_an_instant_leaves_out_rows_received_after_it(store):
@@ -442,7 +436,7 @@ async def test_a_window_read_as_of_an_instant_leaves_out_rows_received_after_it(
         await conn.execute(sa.text(
             "INSERT INTO message_reaction (message_id, sender_id, emoji, removed, ts) "
             "VALUES (:id, 's1', '👍', 0, :ts)"), {"id": early, "ts": at - 5_000})
-        await _received_when_sent(conn)
+        await received_when_sent(conn)
         for table, row in (("messages", late), ("message_reaction", early)):
             column = "id" if table == "messages" else "message_id"
             await conn.execute(sa.text(

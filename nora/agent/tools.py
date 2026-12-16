@@ -204,8 +204,7 @@ def build_tool_specs(
     # The running worker's progress record: where `checkpoint_update`
     # writes. `None` for every occasion that is not a worker, where the tool is not offered.
     checkpoint_sink: SubagentProgress | None = None,
-    clock: Callable[[], datetime] | None = None,
-    historical: bool = False,
+    clock: Callable[[], datetime] | None = None, historical: bool = False,
     links: LinkCarry | None = None,
     versions=None,
     releases=None,
@@ -340,8 +339,7 @@ def build_tool_specs(
         grant=grant,
         subagent_job=subagent_job,
         checkpoint_sink=checkpoint_sink,
-        clock=clock,
-        historical=historical,
+        clock=clock, historical=historical,
         links=links,
         versions=versions,
         releases=releases,

@@ -19,6 +19,7 @@ from nora.infra.sql.audit import SqlRecordStore, reaction_states
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGE_REACTION
 from nora.testing.fakes import FakeRecordStore
+from tests.fixtures.receipt import received_when_sent
 
 
 def _msg(conv="g1", body="hello", ts=1, sender="+852111", platform="signal",
@@ -149,9 +150,7 @@ def _with_link(conv="g1", ts=1, file_id=_FILE_ID) -> NormalizedMessage:
     from nora.domain.external_files import file_refs_in
 
     body = f"see https://docs.google.com/document/d/{file_id}/edit"
-    return dataclasses.replace(
-        _msg(conv=conv, ts=ts, body=body), external_files=file_refs_in(body),
-    )
+    return dataclasses.replace(_msg(conv=conv, ts=ts, body=body), external_files=file_refs_in(body))
 
 
 async def test_file_links_are_stored_beside_the_row_and_read_back(store):
@@ -255,9 +254,7 @@ async def test_set_delivery_outcome_corrects_the_rows_timestamp(store):
     the post-send update, with no second write, so WAL's single writer is untouched and
     the record-first ordering is preserved."""
     row_id = await store.append(message=_msg(ts=1785950108283))
-    await store.set_delivery_outcome(
-        row_id=row_id, status=DeliveryStatus.SENT, ts=1785950108291,
-    )
+    await store.set_delivery_outcome(row_id=row_id, status=DeliveryStatus.SENT, ts=1785950108291)
     assert (await store.recent(conversation_id="g1", limit=1))[0].ts == 1785950108291
 
 
@@ -505,9 +502,7 @@ async def test_recent_carries_the_resolved_person_id(store):
         person_id="miles",
     )
     await store.append(
-        message=NormalizedMessage(
-            "signal", "g1", "group", "+852999", None, 2, "who dis", {}),
-    )
+        message=NormalizedMessage("signal", "g1", "group", "+852999", None, 2, "who dis", {}))
     rows = await store.recent(conversation_id="g1", limit=10)
     assert [r.person_id for r in rows] == ["miles", None]
 
@@ -1127,18 +1122,6 @@ async def test_by_ids_folds_the_newest_edit_as_recent_does(store):
     assert found[target].edit.was == "first words"
 
 
-async def _received_when_sent(store) -> None:
-    """The SQL store stamps receipt at insert; these rows were received when they were sent."""
-    if not isinstance(store, SqlRecordStore):
-        return
-    async with store._engine.begin() as conn:
-        for table in ("messages", "message_edit"):
-            await conn.execute(sa.text(
-                f"UPDATE {table} SET created_at = to_timestamp(ts / 1000.0)::text"))  # noqa: S608
-        await conn.execute(sa.text(
-            "UPDATE message_edit SET recorded_at = to_timestamp(ts / 1000.0)"))
-
-
 async def test_filtered_room_transcript_record_store_contract(store):
     for ts in (100, 200, 300, 400, 500):
         row_id = await store.append(message=dataclasses.replace(
@@ -1151,7 +1134,12 @@ async def test_filtered_room_transcript_record_store_contract(store):
     await store.append(message=_with_media(conv="g2", ts=350))
     for ts in range(310, 355):
         await store.append(message=_msg(body="newer text", ts=ts))
-    await _received_when_sent(store)
+    audio = MediaBlob(sha256="cd" * 32, media_type=" AUDIO/OGG; codecs=opus", size=4)
+    await store.append(message=dataclasses.replace(_msg(body="[audio cdcdcd]", ts=110),
+                                                   media_blobs=(audio,)))
+    if isinstance(store, SqlRecordStore):  # SQL stamps receipt at insert: align it with send
+        async with store._engine.begin() as conn:
+            await received_when_sent(conn)
     page = await store.recent(conversation_id="g1", as_of_ms=450, kind="image", limit=2)
     assert [row.ts for row in page] == [200, 300]
     older = await store.recent_before(
@@ -1159,10 +1147,6 @@ async def test_filtered_room_transcript_record_store_contract(store):
     )
     assert [row.ts for row in older] == [100]
     assert await store.recent(conversation_id="g1", kind="video", limit=2) == []
-    audio = MediaBlob(sha256="cd" * 32, media_type=" AUDIO/OGG; codecs=opus", size=4)
-    await store.append(message=dataclasses.replace(_msg(body="[audio cdcdcd]", ts=110),
-                                                   media_blobs=(audio,)))
-    await _received_when_sent(store)
 
     async def reads(kind, at):
         return await store.recent(conversation_id="g1", kind=kind, as_of_ms=at, limit=9)

@@ -285,6 +285,9 @@ class Whereis:
         self._location_trusted = location_trusted
         self._metrics = metrics
 
+    def _bound(self, now: int) -> dict[str, int]:
+        return {"as_of_ms": now} if self._as_of else {}
+
     async def locate(self, person: str, *, now_ms: int | None = None) -> dict[str, Any]:
         """Return a recorded position with age or an explicit reason it cannot be disclosed. Contain
         reader failures."""
@@ -375,10 +378,9 @@ class Whereis:
         refreshed = False
         if self._refresher is not None:
             refreshed = await self._refresher.refresh(person_id=ref.person_id)
-        known = {"as_of_ms": now} if self._as_of else {}
         try:
             fix = await self._presence.latest_fix(
-                circle_id=self._circle.circle_id, person_id=ref.person_id, **known,
+                circle_id=self._circle.circle_id, person_id=ref.person_id, **self._bound(now),
             )
         except Exception:
             # A failed read cannot establish an empty position.
@@ -410,7 +412,7 @@ class Whereis:
             if place_name is None:
                 recent = await self._presence.window(
                     circle_id=self._circle.circle_id, person_id=ref.person_id,
-                    since_ts=now - _MOVEMENT_WINDOW_MS, until_ts=now, **known,
+                    since_ts=now - _MOVEMENT_WINDOW_MS, until_ts=now, **self._bound(now),
                 )
                 movement = movement_view(recent, places)
         except Exception:

@@ -220,8 +220,7 @@ class App:
         deps.background.spawn(self._update_last_event_age())
         # Spawned, not awaited: it writes to the record store the ingest path audits through, and a
         # slow or failing backfill must not delay the adapters coming up.
-        if not self.driven:
-            deps.background.spawn(self._adopt_pending())
+        deps.background.spawn(self._adopt_pending())
         horizons = self.cfg.memory.retention.horizon_days.keys() - {"fetched_pages"}
         if self.cfg.store.prune_enabled or horizons:
             deps.background.spawn(runtime.prune_loop(
@@ -321,6 +320,8 @@ class App:
 
     async def _adopt_pending(self) -> None:
         """Discard counts to satisfy the background task's None return contract."""
+        if self.driven:
+            return
         deps = self.deps
         await adoption.backfill(
             audit=deps.audit, persons=deps.persons, metrics=deps.metrics,
