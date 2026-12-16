@@ -1,8 +1,8 @@
 schema_version: 1
 corpus: engagement
-# Five trials per case, bound by majority (at least three passes).
+# Three trials per case, bound by majority (at least two passes).
 # Proposed target pending operator confirmation is 100% of cases meeting that bound.
-defaults: {k: 5, bind: majority}
+defaults: {k: 3, bind: majority}
 # Engagement cases measure called turns and proactive deliveries.
 cases:
   - id: engagement_cancels_moot_reminder

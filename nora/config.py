@@ -247,7 +247,7 @@ class ProactiveConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    reasoning_effort: str = "low"
+    reasoning_effort: str = "none"
     # Reasoning counts against this turn's separate per-call output ceiling.
     max_tokens: int = Field(default=20000, gt=0)
 

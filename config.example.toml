@@ -97,7 +97,7 @@ text = "nora"
 min_interval_seconds = 5
 
 [proactive]
-reasoning_effort = "low"
+reasoning_effort = "none"
 max_tokens = 20000
 
 [reaction]
