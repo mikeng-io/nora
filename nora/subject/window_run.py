@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -337,6 +337,38 @@ async def _run_candidate(
 DEFAULT_MAX_WAKES = 100
 
 
+def _refuse_wake_step(status: str) -> None:
+    """A wake step the window cannot wait out fails closed, naming the claim."""
+    if status == "parked":
+        raise EvidenceError(
+            "window wake claim parked (graph_stimulus_claim claimant=wake state=parked)")
+    if status == "stranded":
+        raise EvidenceError(
+            "window ended with stranded released wake claim "
+            "(graph_stimulus_claim claimant=wake state=released)")
+    if status == "unplaced":
+        raise EvidenceError("window wake stimulus has unplaced room")
+
+
+def _candidate_owner(rule: str, wake_status: str) -> str:
+    """What a timeout during this step would be waiting on."""
+    if rule == "proactive_due":
+        return "graph_stimulus_claim claimant=proactive no active claim"
+    if rule == "debrief_retry":
+        return "debrief_obligation state=pending"
+    return f"graph_stimulus_claim claimant=wake last_step={wake_status}"
+
+
+def _record_wakes(unit: str, wakes: Sequence[Any]) -> None:
+    if (evidence := current()) is not None:
+        for wake in wakes:
+            evidence.record(
+                "window.wake", unit=unit, pass_id=wake.pass_id,
+                at_ms=int(wake.claimed_at.timestamp() * 1000),
+                item_count=wake.item_count, state=wake.state,
+            )
+
+
 async def run_window(
     driver: JourneyDriver, clock: SemanticClock, *, since: datetime, until: datetime,
     advance: Callable[[datetime, str], None],
@@ -380,9 +412,7 @@ async def run_window(
                 )
                 if debrief_parked:
                     raise EvidenceError(
-                        "window debrief obligation parked "
-                        "(debrief_obligation state=parked)"
-                    )
+                        "window debrief obligation parked (debrief_obligation state=parked)")
                 # Heartbeat off: nothing here claims proactive work, so none is waited on;
                 # a claim a dead process left is the backfill's finalize to settle.
                 proactive_busy, proactive_parked, proactive_due = (
@@ -401,18 +431,7 @@ async def run_window(
                 step = await poller.next_window_step(
                     unit, clock(), until, ignore_parked=opening_wake, claim_until=last_tick,
                 )
-                if step.status == "parked":
-                    raise EvidenceError(
-                        "window wake claim parked "
-                        "(graph_stimulus_claim claimant=wake state=parked)"
-                    )
-                if step.status == "stranded":
-                    raise EvidenceError(
-                        "window ended with stranded released wake claim "
-                        "(graph_stimulus_claim claimant=wake state=released)"
-                    )
-                if step.status == "unplaced":
-                    raise EvidenceError("window wake stimulus has unplaced room")
+                _refuse_wake_step(step.status)
                 if step.status == "busy":
                     owner = "graph_stimulus_claim claimant=wake state=claimed"
                     await asyncio.sleep(0.02)
@@ -433,12 +452,7 @@ async def run_window(
                     at, rule = min(
                         candidates, key=lambda v: (v[0], v[1] != "clock_publication"),
                     )
-                    if rule == "proactive_due":
-                        owner = "graph_stimulus_claim claimant=proactive no active claim"
-                    elif rule == "debrief_retry":
-                        owner = "debrief_obligation state=pending"
-                    else:
-                        owner = f"graph_stimulus_claim claimant=wake last_step={step.status}"
+                    owner = _candidate_owner(rule, step.status)
                     steps += 1
                     if steps > max_steps:
                         raise EvidenceError(f"window exceeded step bound ({owner})")
@@ -469,13 +483,7 @@ async def run_window(
     wakes = await _recorded_wakes(engine, unit, opening_passes, hist_id)
     if len(wakes) > max_wakes:
         raise EvidenceError("window exceeded wake count bound")
-    if (evidence := current()) is not None:
-        for wake in wakes:
-            evidence.record(
-                "window.wake", unit=unit, pass_id=wake.pass_id,
-                at_ms=int(wake.claimed_at.timestamp() * 1000),
-                item_count=wake.item_count, state=wake.state,
-            )
+    _record_wakes(unit, wakes)
     return WindowRun(
         unit=unit, since=since, until=until, wakes=wakes,
         unclaimed_context=unclaimed_context,
