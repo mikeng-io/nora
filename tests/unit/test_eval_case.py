@@ -495,5 +495,5 @@ def test_called_promise_starts_from_the_open_intention_before_it_falls_due():
     intention = prefix.expect[0].spec["intentions"]
     assert intention["states"] == ["open"] and intention["cites_items"] == [2680]
     assert reply.anchor.before_ms < before_due.window.until_ms < intention["due_at_ms"][0]
-    assert called.message == Replay(2708) and "text_trigger" in reply.requires
+    assert called.message == Replay(2702) and "text_trigger" not in reply.requires
     assert all(row.at == called.id for row in reply.expect)
