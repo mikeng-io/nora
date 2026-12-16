@@ -213,9 +213,12 @@ account. Agents sharing that account must leave approval to the operator.
    ([lanes](../../.agents/lanes.md#standing-authorities)) covers the decision to
    spend, never that approval; check which budget applies before spending.
 
-   A passing replay prefix saves its checkpoint the first time. Pass
-   `--resave-checkpoints` when the run is intended to replace existing
-   checkpoints with copies from passing trials.
+   The run holds the host lock through receipt creation. Repeated trials
+   share one prepared cut and search index. Each runs on a disposable clone
+   in a separate process. Use `--concurrency N` to limit simultaneous trials
+   of the same case (default 3). Trials requiring the single reserved
+   computer run one at a time. The approved caps cover the entire run.
+   Existing replay checkpoints are read-only. Runs never publish new ones.
 
 ## Durable run evidence
 
@@ -228,6 +231,9 @@ account. Agents sharing that account must leave approval to the operator.
    present. The subject's observed served models are in the trial row; the
    judge's served model is in the committed lock. A missing terminal record
    leaves the evidence incomplete.
+
+   Match the trial's `case_id` to its private `events.jsonl` stream. The
+   parent stream records shared preparation and the final run budget.
 
    For checkpoint-based trials, compare the `checkpoint` rows in both receipts.
    They identify the checkpoint by name, producing build, run, replay instant,

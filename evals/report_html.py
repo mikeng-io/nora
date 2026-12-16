@@ -137,16 +137,24 @@ def _load_run(directory: Path) -> Run:
                 errors.append(f"{path.parent.name}: unreadable event on line {number}")
                 break
             events.append(event)
-        started = started or next((row for row in events if row.get("kind") == "run_started"), {})
+        first = next((row for row in events if row.get("kind") == "run_started"), {})
+        if first and (not started or first.get("time_ns", 0) < started.get("time_ns", 0)):
+            started = first
         for trial, groups in _trial_events(events).items():
             captures[trial].extend(groups)
         errors.extend(str(row.get("message") or row.get("error_type") or "not recorded")
                       for row in events if row.get("kind") == "run_failed")
-    # The SDK name omits the corpus. Its serial execution order matches the receipt.
+    # Worker directories arrive in arbitrary order. Old serial receipts have no UUID.
+    by_id = {(name, row["case_id"]): group for name, groups in captures.items()
+             for group in groups for row in group
+             if row.get("kind") == "case_started" and row.get("case_id")}
+    trials: dict[tuple[str, str], list[Row]] = {}
     receipt_corpora: dict[str, list[str]] = defaultdict(list)
     for row in receipt.get("trials") or []:
-        receipt_corpora[row["id"]].append(row["corpus"])
-    trials: dict[tuple[str, str], list[Row]] = {}
+        if case_id := row.get("case_id"):
+            trials[row["corpus"], row["id"]] = by_id.get((row["id"], case_id), [])
+        else:
+            receipt_corpora[row["id"]].append(row["corpus"])
     for trial, corpora in receipt_corpora.items():
         groups = captures[trial]
         if len(corpora) == len(groups):

@@ -214,6 +214,8 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
         "usage": {key: trial.usage.get(key) for key in USAGE},
         "subject_served_models": list(trial.subject_served_models),
     }
+    if trial.case_id is not None:
+        row["case_id"] = trial.case_id
     if (reason := trial.subject_identity_error or trial.unmeasured) is not None:
         row["validity_reason"] = reason
     if trial.index_coverage is not None:

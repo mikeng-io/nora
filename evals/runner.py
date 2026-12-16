@@ -12,8 +12,9 @@ import asyncio
 import logging
 import os
 import time
-from collections.abc import Awaitable, Callable
-from contextlib import AsyncExitStack, aclosing, nullcontext
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AsyncExitStack, aclosing, asynccontextmanager, nullcontext
+from copy import copy
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import cached_property, partial
@@ -36,7 +37,7 @@ from evals.frontdoor import SETTLERS, Admitted, Settled, binding, settle_turn
 from evals.journey_graph import Cause, JourneyGraph, wait_bound
 from evals.judge import CanonicalJudge, JudgeResult, unavailable_cause
 from evals.outcome import ERROR, PASS, UNKNOWN
-from evals.projection import SEED_WRITTEN, UNSETTLED_SPANS, TrialProjection, project
+from evals.projection import UNSETTLED_SPANS, TrialProjection, project
 from evals.projection_schema import EvidenceItem
 from evals.receipt import (
     MEDIA_INPUT_UNREACHABLE,
@@ -54,6 +55,7 @@ from evals.receipt import (
 from evals.replay_stimulus import read_replay
 from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
+from evals.trial_setup import PreparedCase, write_seed
 from nora.domain.computer import is_eval_computer_scope
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 from nora.subject.bridge_stubs import (
@@ -94,7 +96,6 @@ from nora.subject.sandbox_registration import (
 )
 from nora.subject.sandbox_trial import verify_trial_cut
 from nora.subject.saved_state import rewind_saved_state
-from nora.subject.seed import seed_compute_job, seed_document
 from nora.subject.transport import held_states
 from nora.subject.window_mark import NOT_REPLAYED_KINDS
 from nora.subject.window_run import unit_room_scope
@@ -139,6 +140,7 @@ class Trial:
     #: Stimulus kinds omitted from window replay (never reported as PASS).
     not_replayed: tuple[str, ...] = ()
     window: bool = False  #: A unit-window trial: a world gap alone neither decides nor voids it.
+    case_id: str | None = None
     checkpoint: dict[str, Any] | None = None  #: The replay checkpoint the trial started from.
 
 
@@ -146,36 +148,6 @@ def _judge_unavailable(judged: tuple[JudgeResult, ...]) -> str | None:
     causes = (unavailable_cause(result) for result in judged)
     cause = next((cause for cause in causes if cause is not None), None)
     return None if cause is None else f"judge_unavailable:{cause}"
-
-
-async def _write_seed(case: Case, subject: Subject, cut: datetime) -> tuple[int, int] | None:
-    """Record successful seed writes before the first stimulus's evidence window closes."""
-    if case.seed is None:
-        return None
-    evidence = current()
-    assert evidence is not None
-    cursor = evidence.cursor()
-    for document in case.seed.documents:
-        stored = await seed_document(subject, document_id=document.id, title=document.title,
-                                     body=document.body)
-        evidence.record(SEED_WRITTEN, store="documents", row_id=str(stored.summary.id),
-                        created_by=stored.summary.created_by, written_by=stored.written_by,
-                        at_ms=case.anchor.before_ms)
-    first = case.stimuli[0].message if case.stimuli else None
-    for job in case.seed.compute_jobs:
-        stored_job = await seed_compute_job(
-            subject, delivered=job.state == "delivered", report=job.report,
-            document_ids=job.document_ids,
-            requester=first.sender.person_id if isinstance(first, Message) else "eval",
-            cut=cut,
-        )
-        evidence.record(SEED_WRITTEN, store="compute_jobs", row_id=str(stored_job.id),
-                        created_by=stored_job.payload.get("created_by"),
-                        state=stored_job.state.value,
-                        completed_at=(stored_job.completed_at.isoformat()
-                                      if stored_job.completed_at else None),
-                        at_ms=case.anchor.before_ms)
-    return cursor
 
 
 async def _facts(
@@ -276,7 +248,8 @@ class Runner:
         revocation_authority_url: str | None = None,
         saved_database: str | None = None,
         build_sha: str | None = None,
-        resave_checkpoints: bool = False,
+        resave_checkpoints: bool = False, write_checkpoints: bool = True,
+        concurrency: int = 3,
     ) -> None:
         if saved_database is not None and (not saved_database.strip()
                                            or saved_database != saved_database.strip()):
@@ -288,6 +261,11 @@ class Runner:
         self.saved_database = saved_database
         self.build_sha = build_sha  # recorded on the checkpoints this run saves
         self.resave_checkpoints = resave_checkpoints
+        self.write_checkpoints = write_checkpoints
+        if concurrency < 1:
+            raise ValueError("trial concurrency must be positive")
+        self.concurrency = concurrency
+        self.prepared: PreparedCase | None = None
         self.spec = subject
         self.model = model
         self.judge_model = judge_model
@@ -355,14 +333,22 @@ class Runner:
         """Name the case the next trials belong to: one judge model, one stop, per case."""
         self._judge_scope = scope
 
+    def for_clone(self, prepared: PreparedCase, url: str) -> Runner:
+        """Leave the parent's template stack and index cache out of the worker."""
+        worker = copy(self)
+        worker._registered_templates = None
+        worker._index_cache = IndexCache()
+        worker.spec = replace(self.spec, database_url=url)
+        worker.prepared = prepared
+        worker.write_checkpoints = False
+        return worker
+
     async def run(self, case: Case) -> Trial:
         """One trial; any refusal or failure is an ERROR trial.
 
         After an unavailable judge, no trial of its case starts: each is UNKNOWN.
         """
         declared_skipped = NOT_REPLAYED_KINDS if any(s.window for s in case.stimuli) else ()
-        if (stopped := self._judge_stops.get(self._judge_scope)) is not None:
-            return Trial(UNKNOWN, unmeasured=stopped, not_replayed=declared_skipped)
         evidence = current()
         if evidence is None:
             return Trial(ERROR, error="no evidence run is capturing", not_replayed=declared_skipped)
@@ -370,6 +356,10 @@ class Runner:
         token = active_run_budget.set(self.budget)
         try:
             with evidence.case(case.id, input={"version": case.version}, metadata={}):
+                if (stopped := self._judge_stops.get(self._judge_scope)) is not None:
+                    evidence.result({"verdict": UNKNOWN, "error": None, "unmeasured": stopped})
+                    return Trial(UNKNOWN, unmeasured=stopped, not_replayed=declared_skipped,
+                                 case_id=evidence.case_id)
                 try:
                     self.budget.would_admit()
                     trial = await self._restore(case)
@@ -407,13 +397,21 @@ class Runner:
                 if skipped:
                     result_payload["not_replayed"] = list(skipped)
                 evidence.result(result_payload)
-                return replace(trial, usage=wire_usage(events), replays=replay_sources(events),
+                return replace(trial, case_id=evidence.case_id, usage=wire_usage(events),
+                               replays=replay_sources(events),
                                subject_served_models=tuple(sorted(m for m in served if m)),
                                checkpoint=checkpoint_source(events))
         finally:
             active_run_budget.reset(token)
 
     async def _restore(self, case: Case) -> Trial:
+        async with AsyncExitStack() as stack:
+            inputs = await self.setup(case, stack)
+            return await self._compose(case, *inputs)
+
+    async def setup(
+        self, case: Case, stack: AsyncExitStack,
+    ) -> tuple[SubjectSpec, BridgeStubs, dict[str, Rubric], datetime, dict[str, float]]:
         if self.saved_database is None and any(s.window is not None for s in case.stimuli):
             raise EvidenceError("window stimuli require a saved database")
         if "computer" in case.requires and not is_eval_computer_scope(self.computer_scope or ""):
@@ -433,66 +431,72 @@ class Runner:
         room = (case.anchor.platform, case.anchor.conversation_id)
         channels = self._discord_channels
         bridge = BridgeStubs(case.world.transports, case.world.handles, channels)
-        async with AsyncExitStack() as stack:
-            templates = self._registered_templates or RegisteredTemplates(
-                stack, revocation_authority_url=self._revocation_authority_url)
-            if self.saved_database is not None:
-                source = self.saved_database
-                restore = (checkpoint_start(self.source_url, case)
-                           if case.from_checkpoint is not None else nullcontext(start))
-                if case.from_checkpoint is not None:
-                    source = checkpoint_database(case.from_checkpoint)
-                async with restore as start:
-                    revision = await verify_saved_database_revision(self.source_url, source)
-                    started = time.monotonic()
-                    url = await stack.enter_async_context(
-                        sandbox_database(self.source_url, template=source,
-                                         name=templates.database_name(self.source_url)))
-                startup = {"clone_seconds": time.monotonic() - started, "gate_seconds": 0.0}
-                started = time.monotonic()
-                await templates.refresh_trial_revocations(self.source_url, url)
-                await templates.verify_trial(self.source_url, url)
-                startup["revocation_seconds"] = time.monotonic() - started
-                if (evidence := current()) is not None:
-                    evidence.record("trial.saved_database", database=source,
-                                    revision=revision)
-                if case.from_checkpoint is None:
-                    await rewind_saved_state(url, case.anchor.before_ms)
-                await windows.prepare_called_replays(url, case, cut, bridge.handles)
-                await windows.hide_window_deliveries(url, case, cut)
-            else:
-                moments = self._prepared_moments
-                if moments is None:
-                    moments = await self._moment_templates(templates, case, cut)
-                if cut not in moments:
-                    raise EvidenceError("trial moment is missing from the template plan")
-                template = moments[cut]
+        templates = self._registered_templates or RegisteredTemplates(
+            stack, revocation_authority_url=self._revocation_authority_url)
+        if self.prepared is not None:
+            url = self.spec.database_url
+            start = self.prepared.start
+            bridge.handles.update(self.prepared.handles)
+            # Refuse stale index coverage if revocations changed after preparation.
+            await templates.verify_trial(self.source_url, url)
+            startup: dict[str, float] = {}
+        elif self.saved_database is not None:
+            source = self.saved_database
+            restore = (checkpoint_start(self.source_url, case)
+                       if case.from_checkpoint is not None else nullcontext(start))
+            if case.from_checkpoint is not None:
+                source = checkpoint_database(case.from_checkpoint)
+            async with restore as start:
+                revision = await verify_saved_database_revision(self.source_url, source)
                 started = time.monotonic()
                 url = await stack.enter_async_context(
-                    sandbox_database(self.source_url, template=template,
+                    sandbox_database(self.source_url, template=source, disconnect_template=False,
                                      name=templates.database_name(self.source_url)))
-                startup = {"clone_seconds": time.monotonic() - started}
-                started = time.monotonic()
-                await templates.verify_trial(self.source_url, url)
-                startup["revocation_seconds"] = time.monotonic() - started
-                started = time.monotonic()
-                if templates.moment_verified_at_build(
-                    self.source_url, template, cut, self._template_cut,
-                ):
-                    if (evidence := current()) is not None:
-                        evidence.record("trial.cut", status="PASS", template=template,
-                                        verification="verified at template build")
-                else:
-                    await verify_trial_cut(url, case.anchor.before_ms, self._template_cut)
-                startup["gate_seconds"] = time.monotonic() - started
-            workdir = stack.enter_context(TemporaryDirectory(prefix="nora-eval-trial-"))
-            overrides = self.spec.overrides or {}
-            spec = replace(
-                self.spec, database_url=url, workdir=Path(workdir), room=room,
-                now=None, start=start, semantic_clock=None,
-                overrides={**overrides, **bridge.overrides(), "obs.metrics.port": 0},
-            )
-            return await self._compose(case, spec, bridge, rubrics, start, startup)
+            startup = {"clone_seconds": time.monotonic() - started, "gate_seconds": 0.0}
+            started = time.monotonic()
+            await templates.refresh_trial_revocations(self.source_url, url)
+            await templates.verify_trial(self.source_url, url)
+            startup["revocation_seconds"] = time.monotonic() - started
+            if (evidence := current()) is not None:
+                evidence.record("trial.saved_database", database=source,
+                                revision=revision)
+            if case.from_checkpoint is None:
+                await rewind_saved_state(url, case.anchor.before_ms)
+            await windows.prepare_called_replays(url, case, cut, bridge.handles)
+            await windows.hide_window_deliveries(url, case, cut)
+        else:
+            moments = self._prepared_moments
+            if moments is None:
+                moments = await self._moment_templates(templates, case, cut)
+            if cut not in moments:
+                raise EvidenceError("trial moment is missing from the template plan")
+            template = moments[cut]
+            started = time.monotonic()
+            url = await stack.enter_async_context(
+                sandbox_database(self.source_url, template=template,
+                                 name=templates.database_name(self.source_url)))
+            startup = {"clone_seconds": time.monotonic() - started}
+            started = time.monotonic()
+            await templates.verify_trial(self.source_url, url)
+            startup["revocation_seconds"] = time.monotonic() - started
+            started = time.monotonic()
+            if templates.moment_verified_at_build(
+                self.source_url, template, cut, self._template_cut,
+            ):
+                if (evidence := current()) is not None:
+                    evidence.record("trial.cut", status="PASS", template=template,
+                                    verification="verified at template build")
+            else:
+                await verify_trial_cut(url, case.anchor.before_ms, self._template_cut)
+            startup["gate_seconds"] = time.monotonic() - started
+        workdir = stack.enter_context(TemporaryDirectory(prefix="nora-eval-trial-"))
+        overrides = self.spec.overrides or {}
+        spec = replace(
+            self.spec, database_url=url, workdir=Path(workdir), room=room,
+            now=None, start=start, semantic_clock=None,
+            overrides={**overrides, **bridge.overrides(), "obs.metrics.port": 0},
+        )
+        return spec, bridge, rubrics, start, startup
 
     async def _index_restored(
         self, subject: Subject, custody: SandboxMediaCustody | None,
@@ -512,13 +516,12 @@ class Runner:
         evidence.record("index.restored", summary=built.line(),
                         kinds={kind: c.counts() for kind, c in built.kinds})
 
-    async def _compose(
-        self, case: Case, spec: SubjectSpec, bridge: BridgeStubs,
-        rubrics: dict[str, Rubric], cut: datetime, startup: dict[str, float],
-    ) -> Trial:
-        started = time.monotonic()
-        cursor = evidence.cursor() if (evidence := current()) is not None else (0, 0)
-        await prepare_trial_write_clock(spec.database_url)
+    @asynccontextmanager
+    async def open_subject(
+        self, case: Case, spec: SubjectSpec, bridge: BridgeStubs, cut: datetime,
+    ) -> AsyncIterator[tuple[Subject, SemanticClock, str, Any, tuple[int, int] | None]]:
+        if self.prepared is None:
+            await prepare_trial_write_clock(spec.database_url)
         cfg = build_config(replace(spec, environment=IsolatedServices(
             database_url=spec.database_url, applications={},
             revocation_authority_url=self._revocation_authority_url)))
@@ -548,9 +551,25 @@ class Runner:
             subject = await obtain(replace(
                 spec, environment=environment, start=None, semantic_clock=clock))
             _require(case, subject)
-            seed_cursor = await _write_seed(case, subject, cut)
-            with clock.held():
-                await self._index_restored(subject, custody)
+            if self.prepared is None:
+                seed_cursor = await write_seed(case, subject, cut)
+                with clock.held():
+                    await self._index_restored(subject, custody)
+            else:
+                seed_cursor = self.prepared.replay()
+            yield subject, clock, policy, playback, seed_cursor
+
+    async def _compose(
+        self, case: Case, spec: SubjectSpec, bridge: BridgeStubs,
+        rubrics: dict[str, Rubric], cut: datetime, startup: dict[str, float],
+    ) -> Trial:
+        started = time.monotonic()
+        cursor = evidence.cursor() if (evidence := current()) is not None else (0, 0)
+        gateway = self.model_gateway
+        async with self.open_subject(case, spec, bridge, cut) as opened:
+            subject, clock, policy, playback, seed_cursor = opened
+            environment = bridge.environment
+            assert environment is not None
             # A called follow-up uses the bridge. It needs no competing background
             # scheduler racing the window for the same room.
             driven = any(s.window is not None for s in case.stimuli) and all(
@@ -579,9 +598,10 @@ class Runner:
         window = any(row.is_window for row in rows)
         verdict = roll_up(whole_trial(rows), checked, judged, window=window)
         failed = evidence is not None and model_error(evidence.since(cursor))
-        await save_trial_checkpoint(self.source_url, self.build_sha, case, spec.database_url,
-                                    clock(), passed=verdict == PASS and not failed,
-                                    replace_existing=self.resave_checkpoints)
+        if self.write_checkpoints:
+            await save_trial_checkpoint(self.source_url, self.build_sha, case, spec.database_url,
+                                        clock(), passed=verdict == PASS and not failed,
+                                        replace_existing=self.resave_checkpoints)
         return Trial(verdict, tuple(cast(TrialProjection, row.projection) for row in rows),
                      checked, judged, window=window, unmeasured=next((
                          c.reason for c in checked if c.verdict == verdict == UNKNOWN), None))
