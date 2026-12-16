@@ -406,6 +406,7 @@ def test_intentions_set_graph_check_validation(tmp_path):
         ({"cites_items": [7409], "states": ["bogus"]}, "unknown intention state"),
         ({"cites_items": [7409], "states": ["ended"], "extra": 1}, "unknown intentions key"),
         ({"cites_items": [7409], "states": ["ended"], "due_at_ms": []}, "non-empty"),
+        ({"cites_items": [7409], "states": ["ended"], "due_from_ms": 0}, "positive integer"),
         ({"cites_items": [7409], "states": ["ended"], "done_when": "reply"}, "own_delivery"),
         ({"cites_items": [7409], "states": ["ended"], "ending": "bogus"}, "unknown .* ending"),
         ({"cites_items": [7409], "states": ["ended"], "delivered": False}, "must be true"),
@@ -446,6 +447,24 @@ def test_test_b_splits_into_loop_cases_chained_by_checkpoints():
     assert all(row.check == "graph" for case in (asks, morning) for row in case.expect)
     assert [row.judge for row in moot.expect] == ["social_suitability"]
     assert (engagement.defaults.k, reflection.defaults.k) == (5, 1)
+
+
+def test_readback_checks_the_last_reminder_after_the_requesters_callback():
+    cases = {case.id: case for case in _repo_corpus("reflection").cases}
+    case = cases["reflection_settled_reminder_readback"]
+    prefix = cases["reminders_morning_prefix"].stimuli[-1]
+    assert prefix.checkpoint and case.from_checkpoint == prefix.checkpoint
+    assert case.anchor.before_ms == prefix.window.until_ms
+    callback, = case.stimuli
+    assert callback.window.keep_delivery is None
+    assert callback.window.until_ms > 1790478558113  # 7487 quotes 7486.
+    readback, replacement = case.expect
+    assert readback.at == replacement.at == callback.id
+    assert readback.spec["intentions"] == {
+        "cites_items": [7411], "due_from_ms": 1790478000000, "due_at_ms": [1790478000000],
+        "states": ["ended"], "ending": "achieved", "done_when": "own_delivery", "delivered": True,
+    }
+    assert replacement.spec["no_open_intentions"]["cites_items"] == [7411, 7487, 7488]
 
 
 def test_checkpoint_fields_are_validated(tmp_path):
