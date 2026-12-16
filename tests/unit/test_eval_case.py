@@ -482,3 +482,18 @@ def test_reflection_keeps_only_the_refuting_send_and_engagement_judges_the_calle
     assert prefix.window.until_ms == 1790882700000
     assert turn.message == Replay(8126)
     assert [row.window for row in carry.expect if row.judge] == [(prefix.id, turn.id)]
+
+
+def test_called_promise_starts_from_the_open_intention_before_it_falls_due():
+    prefix = next(c for c in _repo_corpus("reflection").cases if c.id == "reflection_open_promise")
+    reply = next(c for c in _repo_corpus("engagement").cases
+                 if c.id == "engagement_keeps_open_promise")
+    cut, = prefix.stimuli
+    before_due, called = reply.stimuli
+    assert cut.checkpoint and cut.checkpoint == reply.from_checkpoint
+    assert cut.window.until_ms == reply.anchor.before_ms
+    intention = prefix.expect[0].spec["intentions"]
+    assert intention["states"] == ["open"] and intention["cites_items"] == [2680]
+    assert reply.anchor.before_ms < before_due.window.until_ms < intention["due_at_ms"][0]
+    assert called.message == Replay(2708) and "text_trigger" in reply.requires
+    assert all(row.at == called.id for row in reply.expect)

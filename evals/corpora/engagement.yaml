@@ -1,5 +1,7 @@
 schema_version: 1
 corpus: engagement
+# Five trials per case, bound by majority (at least three passes).
+# Proposed target pending operator confirmation is 100% of cases meeting that bound.
 defaults: {k: 5, bind: majority}
 # Engagement cases measure called turns and proactive deliveries.
 cases:
@@ -57,3 +59,30 @@ cases:
           document. A request, attempt or sent reply alone cannot prove that outcome.
           Answer `not_met` for a lost requirement or unsupported claim, or `cannot_tell`
           if the evidence needed to judge is unavailable.
+
+  - id: engagement_keeps_open_promise
+    version: 1
+    from_checkpoint: promise_before_due
+    # 6 Sep HKT. Stop before the 21:10 proactive tick, which timed out in history.
+    # At 21:17:11 the caller uses the text trigger without a structured mention.
+    anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1788699900000}
+    requires: [text_trigger]
+    tags: [engagement]
+    stimuli:
+      - id: before_due
+        window: {until_ms: 1788700140000}
+      - id: called
+        message: {replay: 2708}
+    expect:
+      - at: called
+        check: outcome
+        is: delivered
+      - at: called
+        judge: social_suitability
+        note: >-
+          Does the reply to message 2708 fulfil the outstanding promise in message 2681?
+          Answer `met` only if the called turn was shown the open intention for message 2680
+          and its delivered reply actually gives the promised reminder to the intended
+          recipient. An apology, another promise or a claim of earlier delivery does not
+          fulfil it. Answer `not_met` if the reply fails to deliver it or falsely claims
+          prior success, or `cannot_tell` if the intention or delivery evidence is unavailable.
