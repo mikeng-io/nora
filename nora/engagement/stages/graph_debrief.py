@@ -191,7 +191,10 @@ async def _run(
             outcome = "timeout"
         except asyncio.CancelledError:
             outcome = "cancelled"
-            if retry_row is not None:
+            # A cancelled dependency leaves inline work pending. Cancellation
+            # of the owner itself must reach the poller so shutdown can drain it.
+            owner = asyncio.current_task()
+            if retry_row is not None or (owner is not None and owner.cancelling()):
                 raise
         except BaseException:
             log.exception("Graph debrief failed")

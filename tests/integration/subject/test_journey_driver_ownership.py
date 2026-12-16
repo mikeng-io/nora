@@ -216,3 +216,45 @@ async def test_driver_exit_cancelled_still_finishes_teardown(
             await journey
         assert shutdown_done.is_set() and disposes == [1]
         assert not subject.deps.background._tasks
+
+
+async def test_driver_bounds_an_app_that_misses_shutdown(
+        clean_pg_url, evaluation_config, tmp_path, monkeypatch):
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+    monkeypatch.setattr("nora.subject.journey._STOP_SECONDS", 0.1)
+    async with _world(clean_pg_url, tmp_path, "slow-stop") as (_env, subject, _):
+        driver = JourneyDriver(subject)
+        shutdowns, disposes = _spy(driver, monkeypatch)
+        started = asyncio.Event()
+
+        async def stuck():
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                await asyncio.sleep(1)
+
+        task = driver.task = asyncio.create_task(stuck())
+        await started.wait()
+        with pytest.raises(EvidenceError, match="app state=cancelling"):
+            await driver.stop()
+        assert task.done() and shutdowns == [1] and disposes == [1]
+
+
+async def test_exit_deadline_preserves_the_failed_window(
+        clean_pg_url, evaluation_config, tmp_path, monkeypatch, caplog):
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+    monkeypatch.setattr("nora.subject.journey._STOP_SECONDS", 0.1)
+    async with _world(clean_pg_url, tmp_path, "slow-dispose") as (_env, subject, _):
+        driver = JourneyDriver(subject)
+        stop = driver.stop
+
+        async def stalled_cleanup():
+            await stop()
+            await asyncio.sleep(2)
+
+        monkeypatch.setattr(driver, "stop", stalled_cleanup)
+        with pytest.raises(EvidenceError, match="graph_stimulus_claim state=released"):
+            async with driver:
+                raise EvidenceError("graph_stimulus_claim state=released")
+        assert "journey teardown exceeded bound" in caplog.text
