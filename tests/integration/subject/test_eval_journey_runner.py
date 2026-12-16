@@ -18,10 +18,10 @@ import yaml
 from strands.hooks import AfterModelCallEvent
 
 from evals.case import load_corpus
-from evals.dispatch import Measured, _window
+from evals.dispatch import _window
 from evals.leak_scan import scan_requests
 from evals.outcome import ERROR, PASS
-from evals.projection import MAX_PROJECTION_BYTES, evidence_text, projection_size
+from evals.projection import MAX_PROJECTION_BYTES, evidence_text, fit_projection, projection_size
 from evals.projection_schema import EvidenceItem
 from evals.runner import _applications
 from nora.agent import replay_capture
@@ -741,11 +741,12 @@ async def test_correction_supersedes_and_later_recall_uses_it(
     assert offsets == sorted(offsets)
     assert "part=\"facts\"" in rendered and "graph-check" in rendered
     assert trial.projections[-1].final.text == "Cedar Hall."
-    by_step = [Measured(frame, frame.outcome.at_ms) for frame in trial.projections]
+    correction = trial.projections[1].outcome
+    assert correction is not None
     fact = EvidenceItem("ref:graph-check:0", json.dumps({
         "predicate": case.expect[0].spec, "verdict": trial.checks[0].verdict,
-    }), (("type", "graph_check"),), by_step[1].now_ms)
-    size = projection_size(_window(by_step, (fact,)))
+    }), (("type", "graph_check"),), correction.at_ms)
+    size = projection_size(fit_projection(_window(trial.projections, (fact,)), {}))
     wire_size = len(json.dumps(body, ensure_ascii=False).encode())
     print(f"journey projection={size} judge_input={wire_size}")
     assert size <= MAX_PROJECTION_BYTES and wire_size <= MAX_PROJECTION_BYTES
