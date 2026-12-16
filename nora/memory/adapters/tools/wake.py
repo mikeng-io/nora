@@ -171,7 +171,7 @@ class WakeToolSurface:
             {every, count}. Trigger, when a person says something:
             {kind: condition, form: identity_event, value: {identity_id, platform,
             room, text}}, text being their exact message.
-            A reminder is done when sent: act_event {own_delivery: true}.
+            A reminder or recurring achieve is done when sent: act_event {own_delivery: true}.
             For when_it_comes_up, omit trigger and rooms. To look again yourself,
             set review_time.
             Use about to link an inferred subject, or a sibling entity by its ref.

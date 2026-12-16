@@ -29,6 +29,7 @@ _TEXT = {
     "target": "old-entity", "path": "state",
 }
 _SCALARS = {"integer": 1, "number": 1.5, "boolean": True, "null": None}
+_OWN = {"form": "act_event", "value": {"own_delivery": True}}
 
 
 @cache
@@ -87,6 +88,8 @@ def _published(surface: str) -> list[dict]:
         for raw in _variants(branch, defs):
             if raw["delivery"] == "when_it_comes_up":  # the tool text: no trigger, no rooms
                 raw = {key: value for key, value in raw.items() if key not in ("trigger", "rooms")}
+            if raw["form"] == "achieve" and raw.get("trigger", {}).get("recurrence"):
+                raw = {**raw, "condition": _OWN}  # the tool text: a recurring achieve uses it
             if raw["op"] == "revise" and raw["form"] == "maintain":
                 raw = {**raw, "base": _MAINTAIN.id}
             operations.append(raw)
@@ -162,9 +165,29 @@ def _every(unit: object = "daily", **changes: object) -> dict:
                  id="recurrence-of-none"),
     pytest.param(_operation(trigger=_every(interval=0)), "trigger.recurrence.interval",
                  id="recurrence-interval-zero"),
+    pytest.param(_operation(trigger=_every()), "condition",
+                 id="recurring-series-ends-on-an-answer"),
+    pytest.param(_operation(trigger=_every(), condition={
+        "form": "act_event", "value": {"act_id": "act-1"}}), "condition",
+                 id="recurring-series-ends-on-one-named-act"),
+    pytest.param(_operation(trigger=_every(), condition={"form": "predicate", "value": {
+        "graph_id": "aggregate", "path": ["state"], "equals": "ready"}}), "condition",
+                 id="recurring-series-ends-on-a-state"),
     pytest.param(_operation("revise", drop=("content",)), "content",
                  id="revise-without-content"),
     pytest.param(_operation("revise", rooms=["signal:group"]), "rooms", id="revise-with-rooms"),
 ))
 def test_a_refusal_names_the_leaf_to_repair(surface: str, raw: dict, field: str) -> None:
     assert _admit(surface, raw) == Refusal("invalid_field", field)
+
+
+_UNTYPED = {"form": "untyped", "value": "The room settles the open question."}
+
+
+@pytest.mark.parametrize("surface", ("wake", "engagement"))
+@pytest.mark.parametrize("condition", (_OWN, _UNTYPED), ids=("own-delivery", "untyped"))
+def test_a_recurring_achieve_admits_only_conditions_that_cannot_skip_an_occurrence(
+    surface: str, condition: dict,
+) -> None:
+    raw = _operation(trigger=_every(count=3), condition=condition)
+    assert isinstance(_admit(surface, raw), Admitted)

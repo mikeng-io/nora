@@ -1,6 +1,6 @@
 """Read in-unit witnesses and close intentions through the graph transaction."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
@@ -135,9 +135,14 @@ class SqlIntentionBatch:
     async def _act(
         self, intention: Mapping[str, Any], condition: ActEvent | OwnDelivery, *, trigger: bool,
     ) -> Evaluation:
+        if (
+            isinstance(condition, OwnDelivery) and not trigger
+            and await self._series_pending(intention, condition)
+        ):
+            return Evaluation("unknown")
         unit = intention["unit"]
         stmt = (
-            sa.select(NORA_ACT_OUTCOME, _ACT.executor, _ACT.destination, _ACT.trigger_id)
+            sa.select(NORA_ACT_OUTCOME, _ACT.executor, _ACT.destination)
             .join(NORA_ACT, sa.and_(_ACT.id == _OUTCOME.act_id, _ACT.unit == _OUTCOME.unit))
             .where(
                 _OUTCOME.unit == unit, self._sources.act_match(intention, condition),
@@ -145,15 +150,9 @@ class SqlIntentionBatch:
                 _ACT.state == "live",
                 graph_visible(NORA_ACT), graph_visible(NORA_ACT_OUTCOME),
             )
-            .order_by(_OUTCOME.id.desc())
+            .order_by(_OUTCOME.id.desc()).limit(1)
         )
-        rows = (await self._conn.execute(stmt)).mappings().all()
-        if (
-            isinstance(condition, OwnDelivery) and not trigger
-            and await self._series_pending(intention, _delivered_passes(rows))
-        ):
-            return Evaluation("unknown")
-        row = rows[0] if rows else None
+        row = (await self._conn.execute(stmt)).mappings().one_or_none()
         if row is None or row["verdict"] == "uncertain":
             return Evaluation("unknown")
         done = row["verdict"] == "done"
@@ -168,19 +167,31 @@ class SqlIntentionBatch:
             _witness(row, row["asserted_at"], source=NORA_ACT_OUTCOME.name),
         )
 
-    async def _series_pending(self, intention: Mapping[str, Any], delivered: set[str]) -> bool:
+    async def _series_pending(
+        self, intention: Mapping[str, Any], condition: OwnDelivery,
+    ) -> bool:
         """A closed claim counts only if its pass delivered; silence also closes one."""
         schedule = decode_time_trigger(intention["trigger"])
         if schedule is None or schedule.recurrence is None:
             return False
         stimulus, claim = GRAPH_STIMULUS.c, GRAPH_STIMULUS_CLAIM.c
+        # The act read's own filters, then its latest outcome: done, not uncertain or failed.
+        latest = sa.select(_OUTCOME.verdict).where(
+            _OUTCOME.unit == _ACT.unit, _OUTCOME.act_id == _ACT.id,
+            _OUTCOME.graph_id.is_not(None), _OUTCOME.state == "live",
+            graph_visible(NORA_ACT_OUTCOME),
+        ).order_by(_OUTCOME.id.desc()).limit(1).scalar_subquery()
+        delivered = sa.exists().where(
+            _ACT.unit == claim.unit, _ACT.trigger_id == claim.pass_id, _ACT.state == "live",
+            graph_visible(NORA_ACT), self._sources.act_match(intention, condition),
+            latest == "done",
+        )
         published, completed = (await self._conn.execute(sa.select(
             sa.func.count(stimulus.occurrence), sa.func.count(claim.occurrence),
         ).select_from(GRAPH_STIMULUS.outerjoin(GRAPH_STIMULUS_CLAIM, sa.and_(
             claim.unit == stimulus.unit, claim.graph_id == stimulus.graph_id,
             claim.kind == stimulus.kind, claim.occurrence == stimulus.occurrence,
-            claim.claimant == "proactive", claim.state == "closed",
-            claim.pass_id.in_(sorted(delivered)),
+            claim.claimant == "proactive", claim.state == "closed", delivered,
         ))).where(
             stimulus.unit == intention["unit"], stimulus.graph_id == intention["id"],
             stimulus.kind == "intention_due",
@@ -344,14 +355,6 @@ class SqlIntentionBatch:
             "condition_matcher", intention["origin_room"], intention["owed_to"],
             occurrence=witness.graph_id,
         ))
-
-
-def _delivered_passes(rows: Sequence[Mapping[str, Any]]) -> set[str]:
-    """The passes holding a matching act whose latest outcome is done; rows come newest first."""
-    latest: dict[str, Mapping[str, Any]] = {}
-    for row in rows:
-        latest.setdefault(row["act_id"], row)
-    return {row["trigger_id"] for row in latest.values() if row["verdict"] == "done"}
 
 
 def _covers(scope: Any, value: Any) -> sa.ColumnElement[bool]:

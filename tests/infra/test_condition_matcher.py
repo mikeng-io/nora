@@ -22,6 +22,7 @@ from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     ENTITY,
+    GRAPH_RESTORE_REVOCATION,
     GRAPH_STIMULUS_CLAIM,
     INTENTION,
     NORA_ACT,
@@ -542,6 +543,18 @@ async def _occurrence(engine, store, index, at, steps):
 _DELIVERED, _HEADS_UP, _UNCERTAIN = (True, "done"), (False, "done"), (True, "uncertain")
 
 
+async def _series(engine, occurrences):
+    first = _AT + timedelta(hours=1)
+    await _intention(engine, "series", "act_event", {"own_delivery": True}, trigger={
+        "kind": "time", "at": first.isoformat(), "zone": "UTC",
+        "recurrence": {"every": "hourly", "count": len(occurrences)},
+    })
+    await _health(engine, "signal", "up")
+    store = SqlActStore(engine, _registration())
+    for index, steps in enumerate(occurrences):
+        await _occurrence(engine, store, index, first + timedelta(hours=index), steps)
+
+
 @pytest.mark.parametrize(("occurrences", "ending"), [
     (((_DELIVERED,), (), (_DELIVERED,)), None),
     (((_UNCERTAIN,), (_DELIVERED,)), None),
@@ -552,17 +565,21 @@ _DELIVERED, _HEADS_UP, _UNCERTAIN = (True, "done"), (False, "done"), (True, "unc
 async def test_a_series_is_achieved_only_when_each_occurrence_has_its_own_delivery(
     engine, occurrences, ending,
 ):
-    first = _AT + timedelta(hours=1)
-    await _intention(engine, "series", "act_event", {"own_delivery": True}, trigger={
-        "kind": "time", "at": first.isoformat(), "zone": "UTC",
-        "recurrence": {"every": "hourly", "count": len(occurrences)},
-    })
-    await _health(engine, "signal", "up")
-    store = SqlActStore(engine, _registration())
-    for index, steps in enumerate(occurrences):
-        await _occurrence(engine, store, index, first + timedelta(hours=index), steps)
+    await _series(engine, occurrences)
     await condition_matcher(engine).run_once()
     assert await _endings(engine) == {"series": ending}
+
+
+async def test_a_revoked_delivery_outcome_leaves_its_occurrence_owed(engine):
+    await _series(engine, ((_DELIVERED,), (_DELIVERED,)))
+    async with engine.begin() as conn:
+        outcome = await conn.scalar(sa.select(NORA_ACT_OUTCOME.c.graph_id).join(
+            NORA_ACT, NORA_ACT.c.id == NORA_ACT_OUTCOME.c.act_id,
+        ).where(NORA_ACT.c.trigger_id == "series-pass-0"))
+        await conn.execute(sa.insert(GRAPH_RESTORE_REVOCATION).values(
+            unit=_UNIT, key_kind="graph", key_value=outcome))
+    await condition_matcher(engine).run_once()
+    assert await _endings(engine) == {"series": None}
 
 
 @pytest.mark.parametrize("case", [

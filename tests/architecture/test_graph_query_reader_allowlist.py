@@ -133,8 +133,6 @@ _NARROWED_PROJECTIONS = {
         _STRUCTURAL_READ_COLUMNS,
     Site("nora.infra.sql.cognitive_graph_store", "dependent_claims", "b991555c70937067daa4"):
         _STRUCTURAL_READ_COLUMNS,
-    Site("nora.memory.adapters.condition_matcher", "SqlIntentionBatch._series_pending",
-         "83a19a4e88485f9d3993"): _STRUCTURAL_READ_COLUMNS,
 }
 _HEALTH_TRANSITION = Site(
     "nora.infra.sql.source_health", "SqlSourceHealthLog.transitions", "5e57d49137b24ef1ea0b",

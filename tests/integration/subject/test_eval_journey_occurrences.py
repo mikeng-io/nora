@@ -7,7 +7,12 @@ import sqlalchemy as sa
 
 from evals.journey_graph import JourneyGraph
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM, INTENTION
+from nora.infra.sql.cognitive_graph_schema import (
+    GRAPH_RESTORE_REVOCATION,
+    GRAPH_STIMULUS_CLAIM,
+    INTENTION,
+    NORA_ACT_OUTCOME,
+)
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.memory import Act, ActAuthority, Outcome
 from nora.memory.domain.acts import ActIdentity
@@ -40,6 +45,9 @@ async def _send(scenario, pass_id, *, fulfils=True):
     _, store = wiring(scenario)
     assert await store.reserve(act)
     await store.observe(act, Outcome("done"))
+    async with scenario.engine.connect() as conn:
+        return await conn.scalar(sa.select(NORA_ACT_OUTCOME.c.graph_id).where(
+            NORA_ACT_OUTCOME.c.act_id == act.identity.id))
 
 
 async def _close_claim(scenario, pass_id, hours):
@@ -102,3 +110,48 @@ async def test_a_heads_up_never_delivers_an_occurrence_and_each_keeps_its_own_en
     assert not await graph.matches("intentions", {**dropped, "delivered": True})
     await _end_series(scenario, "achieved")
     assert not await graph.matches("intentions", {**dropped, "ending": "achieved"})
+
+
+async def test_the_last_occurrence_takes_its_own_ending_like_every_other(scenario):
+    spec, due = await _series(scenario)
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM, rooms=(_ROOM,))
+    for hours, pass_id, sends in ((0, "fire-1", True), (1, "fire-2", False),
+                                  (2, "fire-3", True)):
+        if sends:
+            await _send(scenario, pass_id)
+        await _close_claim(scenario, pass_id, hours)  # the second closed in silence
+    ended = {**spec, "states": ["ended"]}
+
+    await _end_series(scenario, "leaked")
+    assert await graph.matches("intentions", {**ended, "ending": "achieved",
+                                              "due_from_ms": due[2]})
+    assert await graph.matches("intentions", {**ended, "ending": "leaked",
+                                              "due_from_ms": due[1], "due_by_ms": due[1]})
+
+
+async def test_an_achieved_head_does_not_achieve_an_owed_last_occurrence(scenario):
+    spec, due = await _series(scenario)
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM, rooms=(_ROOM,))
+    for hours, pass_id in ((0, "fire-1"), (1, "fire-2")):
+        await _send(scenario, pass_id)
+        await _close_claim(scenario, pass_id, hours)
+    await _end_series(scenario, "achieved")
+    achieved = {**spec, "states": ["ended"], "ending": "achieved"}
+
+    assert await graph.matches("intentions", {**achieved, "due_by_ms": due[1]})
+    assert not await graph.matches("intentions", {**achieved, "due_from_ms": due[2]})
+
+
+async def test_a_revoked_delivery_outcome_does_not_deliver_its_occurrence(scenario):
+    spec, due = await _series(scenario)
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM, rooms=(_ROOM,))
+    outcome = await _send(scenario, "fire-1")
+    await _close_claim(scenario, "fire-1", 0)
+    first = {**spec, "states": ["ended"], "ending": "achieved", "due_by_ms": due[0]}
+    assert await graph.matches("intentions", first)
+
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(GRAPH_RESTORE_REVOCATION).values(
+            unit=UNIT, key_kind="graph", key_value=outcome))
+    assert not await graph.matches("intentions", first)
+    assert await graph.matches("intentions", {**spec, "due_by_ms": due[0]})

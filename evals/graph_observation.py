@@ -81,7 +81,7 @@ def intentions(heads: list[Row], spec: Row, *, no_open: bool) -> GraphObservatio
 
 
 def _occurrences(row: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """One row per due time; an earlier occurrence is achieved only by its own delivery."""
+    """One row per due time; each is achieved only by its own delivery."""
     trigger = decode_time_trigger(row["trigger"])
     if trigger is None or trigger.recurrence is None:
         return [row]
@@ -89,11 +89,9 @@ def _occurrences(row: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     delivered = set(row["delivered_occurrences"] or ())
     rows = []
     for index, at in enumerate(instants):
-        own = at.astimezone(UTC).isoformat() in delivered
-        if index == len(instants) - 1:
-            state, ending, sent = row["state"], row["ending"], own and row["delivered"]
-        elif own:
-            state, ending, sent = "ended", "achieved", True
+        if at.astimezone(UTC).isoformat() in delivered:
+            last = index == len(instants) - 1
+            state, ending, sent = "ended", "achieved", row["delivered"] or not last
         else:
             state, sent = row["state"], False
             ending = row["ending"] if row["ending"] != "achieved" else None
