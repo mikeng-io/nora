@@ -6,13 +6,15 @@ holds what must not render: a later claim, an unlisted person, the same person i
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import re
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
 
 from nora.domain.models import NormalizedMessage
+from nora.domain.prompt import evidence_time
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
@@ -183,13 +185,18 @@ async def test_an_eval_turn_carries_the_unit_and_person_accounts_as_of_then(
     ):
         blocks = await render_tag_blocks(restored, message=tag, now=NOW, row_id=row_id)
 
-    for entity, body, age in (
-        (UNIT_ENTITY, "a close group of cyclists", "(5h ago)"),
-        (NORA_ENTITY, "she answers short and dry", "(3h ago)"),
-        (MILES_ENTITY, "Miles plans, then waits", "(2h ago)"),
+    handles = re.findall(r'<profile of="([^"]+)"', blocks["profiles"])
+    assert len(handles) == len(set(handles)), blocks["profiles"]
+    for kind, body, hours in (
+        ("unit", "a close group of cyclists", 5),
+        ("you", "she answers short and dry", 3),
+        ("person", "Miles plans, then waits", 2),
     ):
-        profile = blocks["profiles"].split(f'<profile of="{entity}"', 1)[1].split("</profile>")[0]
-        assert body in profile and age in profile, profile
+        profile = re.search(rf'<profile of="[^"]+" kind="{kind}"[^>]*>(.*?)</profile>',
+                            blocks["profiles"], re.S)
+        assert profile is not None, blocks["profiles"]
+        dated = evidence_time(NOW - timedelta(hours=hours), NOW)
+        assert body in profile[1] and f"| {dated} | exposure=" in profile[1], profile[1]
     rendered = "\n".join(blocks.values())
     for absent in ("AFTER:", "UNLISTED:", "OTHER UNIT:"):
         assert absent not in rendered, absent
