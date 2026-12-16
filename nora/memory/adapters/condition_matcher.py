@@ -83,7 +83,6 @@ class SqlIntentionBatch:
     async def open(self) -> list[Mapping[str, object]]:
         table = INTENTION
         stmt = sa.select(table).where(
-            *((_INTENT.unit == self._unit,) if self._unit is not None else ()),
             _INTENT.state == "open",
             sa.or_(sa.and_(
                 _INTENT.delivery_mode == "choose_moment",
@@ -93,6 +92,8 @@ class SqlIntentionBatch:
                 for role in ("done_when", "holds_while", "drop_when")
             )),
         ).order_by(_INTENT.unit, _INTENT.id).with_for_update(skip_locked=True)
+        if self._unit is not None:
+            stmt = stmt.where(_INTENT.unit == self._unit)
         return [dict(row) for row in (await self._conn.execute(stmt)).mappings()]
 
     async def evaluate(

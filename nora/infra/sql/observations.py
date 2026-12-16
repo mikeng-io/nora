@@ -578,12 +578,12 @@ class SqlObservationStore:
             return union_head(
                 tr, object_ref=object_ref, account_key=account_key,
                 thread=thread), more
+        through = () if through_id is None else (OBS.c.id <= through_id,)
         async with self._engine.connect() as conn:
             kept_rows = (await conn.execute(
                 sa.select(OBS).where(
                     self._observation_scope(scope), OBS.c.source_kind == kind,
-                    OBS.c.object_ref == object_ref, *_known_by(before_ms),
-                    *(() if through_id is None else (OBS.c.id <= through_id,)))
+                    OBS.c.object_ref == object_ref, *_known_by(before_ms), *through)
                 .order_by(OBS.c.id).limit(
                     max(limit, 0) + 1))).mappings().all()
         more = len(kept_rows) > max(limit, 0)
