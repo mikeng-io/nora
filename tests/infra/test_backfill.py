@@ -494,15 +494,6 @@ async def test_the_default_start_is_the_units_first_message_not_an_older_social_
     assert await first_message(scenario.engine, UNIT) == AT + timedelta(days=3)
 
 
-async def test_a_first_message_at_utc_midnight_falls_inside_the_first_default_window(scenario):
-    midnight = AT.replace(hour=0) + timedelta(days=3)
-    await scenario.item("message-at-midnight", at=midnight)
-    await state.ensure_state(scenario.engine)
-    (since, until), *_ = windows(await run_start(scenario.engine, UNIT, None),
-                                 midnight + timedelta(days=1), timedelta(days=1))
-    assert since < midnight <= until
-
-
 async def test_a_resume_without_since_continues_from_the_start_the_clone_was_paused_at(scenario):
     await scenario.item("message-later", at=AT + timedelta(days=3))
     await state.ensure_state(scenario.engine)

@@ -92,16 +92,17 @@ async def first_message(engine: AsyncEngine, unit: str) -> datetime | None:
 
 
 async def run_start(engine: AsyncEngine, unit: str, since: datetime | None) -> datetime:
-    """`--since`, else the start the clone's cursor was written for, else the UTC midnight
-    whose `(since, ...]` grid holds the first message, even one stamped exactly at midnight."""
+    """`--since`, else the start the clone's cursor was written for, else the first message's
+    UTC midnight. Windows are `(since, until]`, so a first message stamped exactly at midnight
+    starts 1 µs earlier: timestamps are whole microseconds, so the day before stays out."""
     if since is not None:
         return since
     if (saved := await state.saved_since(engine, unit)) is not None:
         return saved
     if (first := await first_message(engine, unit)) is None:
         raise SystemExit(f"unit {unit!r} has no stored message; pass --since")
-    before = (first - timedelta(microseconds=1)).astimezone(UTC)
-    return before.replace(hour=0, minute=0, second=0, microsecond=0)
+    midnight = first.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    return min(midnight, first - timedelta(microseconds=1))
 
 
 @asynccontextmanager
