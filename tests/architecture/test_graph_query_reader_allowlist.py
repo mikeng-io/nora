@@ -17,6 +17,7 @@ import pytest
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.surface import ToolScope
 from nora.memory.adapters.tools.wake import WAKE_HISTORY_TOOLS, WAKE_TOOLS
+from tests.architecture import graph_reader_backfill as backfill
 from tests.architecture.graph_preparation_reads import PREPARATION_SITES, prove_preparation_columns
 from tests.architecture.graph_reader_composed_guards import (
     _symbols_at,
@@ -52,10 +53,7 @@ from tests.architecture.graph_reader_sql_owners import (
     UNCHANGED_SIBLING_SITES,
     WRITE_SQL_OWNERS,
 )
-from tests.architecture.graph_revocation_capture import (
-    CAPTURE_SITES,
-    prove_revocation_capture,
-)
+from tests.architecture.graph_revocation_capture import CAPTURE_SITES, prove_revocation_capture
 from tests.architecture.test_graph_blob_custody import (
     BLOB_CUSTODY_SITES,
     require_blob_custody_boundary,
@@ -64,6 +62,7 @@ from tests.architecture.test_graph_reader_physical_metrics import require_physic
 from tests.architecture.test_graph_reader_structural_proofs import (
     DELIVERY_PROJECTIONS,
     HELD_BUILD_IMAGE,
+    JOURNAL_READS,
     MOBILITY_COVERAGE,
     PORTAL_DELETE_SITES,
     computed_registration_writes,
@@ -96,7 +95,7 @@ _METADATA_REVIEW = "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84"
 _EXCUSES = {
     "write-lock", "write-base", "unregistered-intake", "operational-metadata",
     "trusted-restore-copy", "trusted-trial-cut", "blob-custody", "revocation-capture-keys",
-}
+} | {backfill.BACKFILL_EXCUSE}
 _REVOCATION_TABLES = {
     "forget_request", "graph_restore_revocation", "graph_claim_revocation",
     "graph_aggregate_revocation",
@@ -337,6 +336,7 @@ def _scanner_discoveries(current: str, prior: str, ref: str) -> Counter[Site]:
         prove_spike_scope_discovery(spike, load)
     scope = spike | snapshot_launch_discoveries(rows, old, load)
     scope |= trial_cut_discoveries(rows, old, _current_module)
+    scope |= backfill.reviewed_discoveries(rows, old, _current_module)
     scope |= computed_registration_writes(rows, old, _current_module)
     scope |= keyed_write_bases(rows, old, _current_module)
     if any(row.get("scanner_discovery") == _METADATA_REVIEW for row in old.values()):
@@ -389,6 +389,7 @@ def test_e6_direct_readers_apply_current_revocations(reader_sites):
     for entry in json.loads(raw):
         site = Site(entry["module"], entry["symbol"], entry["fingerprint"])
         classification = entry["guard"]
+        backfill.require_entry(site, entry, _current_module)
         if proof := entry.get("reclassification"):
             _require_reclassification(site, entry, proof, guarded)
         if classification == "guarded":
@@ -493,6 +494,9 @@ def _checked_narrowed_projection(old: Site, new: Site, columns: frozenset[str]) 
     if old == _HEALTH_TRANSITION:
         require_typed_health_projection(new, _current_module)
         return True
+    if new in JOURNAL_READS and old.fingerprint == JOURNAL_READS[new]:
+        require_bound_structural_statement(new, _current_module)
+        return True
     if old == HELD_BUILD_IMAGE:
         require_held_build_key(new, _current_module)
         return True
@@ -577,12 +581,9 @@ def _require_same_classifications(
             Site("nora.memory.adapters.wake_claims", "_history", "08be5c9fd2cb6563929c"),
             Site("nora.memory.adapters.wake_claims", "SqlWakeClaims.advance_to_admission",
                  "47d5efbe207bd8ad8647"),
-            # Its owner's fix read now calls the one admitted-fix predicate; this poll read
-            # is unchanged.
-            Site(
-                "nora.infra.sql.mobility", "SqlMobilityStore.events_since",
-                "4e70ea999bf9d785dc2c",
-            ),
+            # The admitted-fix predicate changed the owner's fix read but left this poll intact.
+            Site("nora.infra.sql.mobility", "SqlMobilityStore.events_since",
+                 "4e70ea999bf9d785dc2c"),
             # The comment trims changed only these owners' and consumer's docstrings.
             Site("nora.infra.sql.observations", "_rx_union_stmt", "636ed50d3aeec66905a0"),
             Site("nora.infra.sql.observations", "_rx_union_stmt", "66b876c46e42aa7f3a1b"),
@@ -590,7 +591,7 @@ def _require_same_classifications(
             Site("nora.infra.sql.snapshot_at", "seed", "df74ea054ba4b3ebdd16"),
             Site("nora.infra.sql.revisions", "SqlRevisionStore.history_sizes",
                  "60ef0716c3b7416b7be6"),
-            *(Site(*entry) for entry in UNCHANGED_SIBLING_SITES),
+            *(Site(*entry) for entry in UNCHANGED_SIBLING_SITES), *backfill.REVIEWED_OWNER_CHANGES,
         }:
             proof, held = previous["reclassification"], entry["reclassification"]
             kept = {"owner": proof["owner"]} if "owner" in proof else {"consumer": {

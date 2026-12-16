@@ -22,6 +22,8 @@ CENSUS = {
     "computer/wire.py": {"browse": 1},
     "conversation/wire.py": {"reactions": 3},
     "media/wire.py": {"describers": 2},
+    # The census itself: its two `endpoint` calls enumerate the routes, they dispatch nothing.
+    "subject/model_gateway.py": {"subject_model_names": 2},
     "subject/obtain.py": {"model_endpoint": 1},
     "subject/public_summons.py": {"turn": 2},
     "testing/causal_protocol.py": {
@@ -57,4 +59,4 @@ def test_live_plan_censuses_model_route_call_sites():
                 calls[_scope(node, parents)] += 1
         if calls:
             observed[path.relative_to(NORA).as_posix()] = dict(calls)
-    assert observed == CENSUS, "reconcile the route changes with evals.plan.live_model_names"
+    assert observed == CENSUS, "reconcile the route changes with subject_model_names"

@@ -406,6 +406,7 @@ def test_intentions_set_graph_check_validation(tmp_path):
         ({"cites_items": [7409], "states": ["bogus"]}, "unknown intention state"),
         ({"cites_items": [7409], "states": ["ended"], "extra": 1}, "unknown intentions key"),
         ({"cites_items": [7409], "states": ["ended"], "due_at_ms": []}, "non-empty"),
+        ({"cites_items": [7409], "states": ["ended"], "due_from_ms": 0}, "positive integer"),
         ({"cites_items": [7409], "states": ["ended"], "done_when": "reply"}, "own_delivery"),
         ({"cites_items": [7409], "states": ["ended"], "ending": "bogus"}, "unknown .* ending"),
         ({"cites_items": [7409], "states": ["ended"], "delivered": False}, "must be true"),
@@ -448,6 +449,24 @@ def test_test_b_splits_into_loop_cases_chained_by_checkpoints():
     assert (engagement.defaults.k, reflection.defaults.k) == (5, 1)
 
 
+def test_readback_checks_the_last_reminder_after_the_requesters_callback():
+    cases = {case.id: case for case in _repo_corpus("reflection").cases}
+    case = cases["reflection_settled_reminder_readback"]
+    prefix = cases["reminders_morning_prefix"].stimuli[-1]
+    assert prefix.checkpoint and case.from_checkpoint == prefix.checkpoint
+    assert case.anchor.before_ms == prefix.window.until_ms
+    callback, = case.stimuli
+    assert callback.window.keep_delivery is None
+    assert callback.window.until_ms > 1790478558113  # 7487 quotes 7486.
+    readback, replacement = case.expect
+    assert readback.at == replacement.at == callback.id
+    assert readback.spec["intentions"] == {
+        "cites_items": [7411], "due_from_ms": 1790478000000, "due_at_ms": [1790478000000],
+        "states": ["ended"], "ending": "achieved", "done_when": "own_delivery", "delivered": True,
+    }
+    assert replacement.spec["no_open_intentions"]["cites_items"] == [7411, 7487]
+
+
 def test_checkpoint_fields_are_validated(tmp_path):
     window = {"id": "w", "window": {"until_ms": 5000}, "checkpoint": "generated_cut"}
     valid = _case("generated.cut", 1, [])
@@ -482,3 +501,21 @@ def test_reflection_keeps_only_the_refuting_send_and_engagement_judges_the_calle
     assert prefix.window.until_ms == 1790882700000
     assert turn.message == Replay(8126)
     assert [row.window for row in carry.expect if row.judge] == [(prefix.id, turn.id)]
+
+
+def test_called_promise_starts_from_the_open_intention_before_it_falls_due():
+    prefix = next(c for c in _repo_corpus("reflection").cases if c.id == "reflection_open_promise")
+    reply = next(c for c in _repo_corpus("engagement").cases
+                 if c.id == "engagement_keeps_open_promise")
+    cut, = prefix.stimuli
+    before_due, called = reply.stimuli
+    assert cut.checkpoint and cut.checkpoint == reply.from_checkpoint
+    assert cut.window.until_ms == reply.anchor.before_ms
+    intention = prefix.expect[0].spec["intentions"]
+    assert intention["states"] == ["open"] and intention["cites_items"] == [2680]
+    # The checkpoint must carry every ten-minute update through 23:00 HKT.
+    assert intention["due_at_ms"] == list(range(1788700200000, 1788706800001, 600_000))
+    assert "done_when" not in intention
+    assert reply.anchor.before_ms < before_due.window.until_ms < intention["due_at_ms"][0]
+    assert called.message == Replay(2702) and "text_trigger" not in reply.requires
+    assert all(row.at == called.id for row in reply.expect)

@@ -25,21 +25,25 @@ class SqlIntentionVerification:
         self._graph = graph
 
     @asynccontextmanager
-    async def batch(self) -> AsyncIterator[_Batch]:
+    async def batch(self, unit: str | None = None) -> AsyncIterator[_Batch]:
         async with self._engine.begin() as conn:
-            yield _Batch(conn, self._graph)
+            yield _Batch(conn, self._graph, unit)
 
 
 class _Batch:
-    def __init__(self, conn: AsyncConnection, graph: SqlCognitiveGraph) -> None:
+    def __init__(
+        self, conn: AsyncConnection, graph: SqlCognitiveGraph, unit: str | None = None,
+    ) -> None:
         self._conn = conn
         self._graph = graph
+        self._unit = unit
         self._sources = ConditionSources(conn)
         self._intentions: dict[tuple[str, str], RowData] = {}
 
     async def due_intention_heads(self, now: datetime) -> list[DueIntention]:
         i = INTENTION.c
         stmt = sa.select(INTENTION).where(
+            *((i.unit == self._unit,) if self._unit is not None else ()),
             i.state == "open",
             ~sa.func.nora_graph_revoked(i.unit, i.id),
             sa.or_(i.deadline <= now, i.drop_when_form == "deadline"),
@@ -90,4 +94,4 @@ class _Batch:
         )
 
     async def record_verdicts(self, clock: Callable[[], datetime]) -> None:
-        await record_intention_verdicts(self._conn, self._graph, clock)
+        await record_intention_verdicts(self._conn, self._graph, clock, unit=self._unit)

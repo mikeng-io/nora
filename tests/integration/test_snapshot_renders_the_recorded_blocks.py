@@ -423,7 +423,7 @@ async def test_the_snapshot_render_forwards_the_row_and_a_recorded_roster(
                             store=SimpleNamespace(context_window=50)),
         deps=SimpleNamespace(
             assembler=SimpleNamespace(assemble=AsyncMock(return_value=ctx)),
-            access=None,
+            access=None, audit=None,
             registry=SimpleNamespace(
                 identity_for=lambda _p: SimpleNamespace(aliases=())),
             engagement=SimpleNamespace(called_pass_prompt=prompt)))

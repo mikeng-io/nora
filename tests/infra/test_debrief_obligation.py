@@ -213,6 +213,26 @@ async def pending(scenario, pass_id=CONTEXT.pass_id, room=KEY, *,
         ))
 
 
+async def test_wake_retries_a_malformed_proactive_debrief_without_another_turn(scenario):
+    from tests.infra.test_proactive_claims import seed_due
+    from tests.infra.test_proactive_pass import ScriptedRunner, setup
+
+    await seed_due(scenario)
+    runner = ScriptedRunner((("message_send", {"text": "Generated reminder"}),))
+    proactive, sender, debrief = setup(scenario, runner, None, [])
+    await proactive.poll()
+    assert debrief.metrics.get("nora_debrief_total", outcome="malformed") == 1
+    async with scenario.engine.connect() as conn:
+        row = (await conn.execute(sa.select(JOURNAL))).mappings().one()
+    assert (row["state"], row["attempts"]) == ("pending", 1)
+
+    poller, _ = worker(scenario, {}, debrief_wiring=debrief)
+    await tick(poller)
+    assert (await journal(scenario, row["pass_id"]))["state"] == "settled"
+    assert len(debrief.client.prompts) == 2
+    assert sender.texts == ["Generated reminder"]
+
+
 async def test_the_wake_retries_only_the_oldest_pending_debrief_in_a_room(scenario):
     await pending(scenario)
     await pending(scenario, "later-pass", at=AT + timedelta(seconds=1))
@@ -262,17 +282,18 @@ async def test_an_unresolved_room_counts_towards_parking(scenario):
 
 
 async def test_repeated_debrief_failure_parks_the_obligation(scenario):
-    await pending(scenario)
-    w, _ = wiring(scenario, TimeoutError(), RuntimeError("fixture failure"), TimeoutError())
+    await pending(scenario, attempts=1)
+    w, _ = wiring(scenario, TimeoutError(), RuntimeError("fixture failure"), TimeoutError(),
+                  TimeoutError(), TimeoutError())
     poller, _ = worker(scenario, {}, debrief_wiring=w)
 
-    for attempts in (4, 5, 6):
+    for attempts in range(2, 7):
         await tick(poller)
         row = await journal(scenario)
         assert (row["state"], row["attempts"]) == (
             "pending" if attempts < 6 else "parked", attempts,
         )
-    assert len(w.client.prompts) == 3
+    assert len(w.client.prompts) == 5
 
 
 async def test_a_parked_debrief_is_never_taken_again(scenario):
@@ -297,8 +318,8 @@ async def test_a_debrief_settled_after_selection_is_not_repeated(scenario):
     w, acts = wiring(scenario, [])
 
     class ConcurrentSettlement(SqlDebriefStore):
-        async def pending_retries(self):
-            selected = await super().pending_retries()
+        async def pending_retries(self, unit=None, before=None):
+            selected = await super().pending_retries(unit, before)
             finished = next(row for row in selected if row.pass_id == CONTEXT.pass_id)
             await self.settle(finished, AT)
             return selected
@@ -309,3 +330,61 @@ async def test_a_debrief_settled_after_selection_is_not_repeated(scenario):
     assert (await journal(scenario, "other-pass"))["state"] == "settled"
     assert len(w.client.prompts) == 1
     assert OTHER_ROOM in w.client.prompts[0]
+
+
+async def test_a_replayed_retry_leaves_a_debrief_from_its_own_future(scenario):
+    """A replay at AT reading a debrief created 45 days later would settle it with later
+    evidence and write an intention dated AT; under its ceiling it is not taken."""
+    from nora.app.wake_debrief import WakeDebriefRetry
+    from nora.app.wake_rooms import WakeRoomSlots
+
+    await pending(scenario, at=AT + timedelta(days=45))
+    w, _ = wiring(scenario, [opening()])
+    slots = ConversationSlots(maxlen=2, spawn=asyncio.create_task, policy=scenario.policy)
+
+    def retry(ceiling):
+        return WakeDebriefRetry(w, w.store, WakeRoomSlots(scenario.policy, slots), slots,
+                                ceiling=ceiling)
+
+    await retry(lambda: AT).poll(UNIT)
+    assert ((await journal(scenario))["state"], w.client.prompts) == ("pending", [])
+    assert not await _rows(scenario.engine, INTENTION)
+    await retry(None).poll(UNIT)
+    assert (await journal(scenario))["state"] == "settled" and len(w.client.prompts) == 1
+    assert await _rows(scenario.engine, INTENTION)  # live: the debrief opened its intention
+
+
+async def test_shutdown_during_proactive_debrief_stops_the_poller(scenario, monkeypatch):
+    from tests.infra.test_proactive_claims import seed_due
+    from tests.infra.test_proactive_pass import ScriptedRunner, setup
+
+    await seed_due(scenario)
+    poller, _, debrief = setup(scenario, ScriptedRunner(()), [])
+    entered = asyncio.Event()
+    take = debrief.store.take_oldest
+
+    async def pause_finished(unit, room, *, pass_id=None):
+        if pass_id is not None:
+            entered.set()
+            await asyncio.Event().wait()
+        return await take(unit, room, pass_id=pass_id)
+
+    monkeypatch.setattr(debrief.store, "take_oldest", pause_finished)
+    task = asyncio.create_task(poller.run())
+    try:
+        await asyncio.wait_for(entered.wait(), 10)
+        task.cancel()
+        done, _ = await asyncio.wait({task}, timeout=0.5)
+        assert task in done and task.cancelled()
+        assert debrief.metrics.get("nora_debrief_total", outcome="cancelled") == 1
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_a_cancelled_debrief_dependency_leaves_the_owner_running(scenario):
+    w, acts = wiring(scenario, asyncio.CancelledError())
+    await send(acts)
+    await run(w)
+    assert (await journal(scenario))["state"] == "pending"
+    assert w.metrics.get("nora_debrief_total", outcome="cancelled") == 1

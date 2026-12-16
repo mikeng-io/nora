@@ -877,16 +877,45 @@ A restore rehearsal on isolated storage is the verification that the set works.
 
 **Restore:** stop the stack and use the matching image/configuration revision.
 Keep the current data until the restore is verified. Restore the archive in the
-installation directory, then copy the RustFS contents into its stopped service
-and restore the database (containers/volumes must already exist):
+installation directory, then copy the RustFS contents into its stopped service.
+Restore the database with `scripts/restore_database.sh`. It restores into a fresh
+`nora` and renames any current one aside. It never uses `pg_restore --clean`: when
+the database has been migrated past the dump, `--clean` fails on objects that
+migrations renamed and leaves the newer tables beside an `alembic_version` that
+names the old revision. The script has two modes, named on the command line:
+
+- **`rehearsal --container NAME`** restores into another Postgres container. Before
+  touching anything it refuses when NAME is the production container, or serves
+  the same Postgres server (a physical copy included), or when production cannot
+  be identified.
+- **`production --confirm-production CONTAINER_ID`** is this rollback. It refuses
+  unless CONTAINER_ID is the production container's full Docker ID. Nothing else
+  reaches production, so the rehearsal steps cannot replace the live database.
+
+Production is the one container labelled Compose project `nora`, service `db`. The
+script fixes those labels itself, so no Compose file, project setting or inherited
+environment can point it elsewhere. It refuses unless exactly one container, in
+any state, carries them, and that one is running. It resolves production and the
+target again right before its first write and refuses if either changed. Any read
+that exits non-zero refuses the run, whatever it printed.
+
+Every writer must be stopped first: a lingering connection makes the rename fail.
+The containers and volumes must already exist:
 
 ```bash
 tar xzf "$BACKUP/config-state-data.tar.gz"
 docker compose cp "$BACKUP/rustfs/." rustfs:/data
 # If saved: docker compose cp "$BACKUP/audio-controller/." voice-sidecar:/var/lib/audio-controller
 docker compose start db
-python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/nora --compose-exec -T db pg_restore -U nora -d nora --clean --if-exists --no-owner < "$BACKUP/postgres.dump"
+~/workspace/nora/scripts/restore_database.sh production \
+  --confirm-production "$(docker inspect -f '{{.Id}}' nora-db-1)" --dump "$BACKUP/postgres.dump"
 ```
+
+Both modes stop at the first failure and exit non-zero, never restore into a
+database that still exists, and compare the restored `alembic_version` with the
+dump's. Resume only after the script prints `RESTORED` with the dump's revision.
+The renamed database is the evidence of what was replaced; drop it once the
+restore is verified.
 
 For an ordinary config rollback, keep the current OAuth rotating state; restoring
 an older chain can replay a spent token. Follow [credential recovery](configuration.md#secret-free-functional-readback-and-recovery).

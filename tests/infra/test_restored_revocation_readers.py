@@ -17,6 +17,7 @@ from nora.infra.sql.schema import METADATA
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.memory.adapters.act_store import SqlActStore
 from nora.testing import FakeSandboxRuntime
+from tests.fixtures.receipt import received_when_sent
 from tests.infra.test_item_registration import _registration
 from tests.integration.snapshot_rows import APPEND, MS0, ROWS
 from tests.unit import test_computer_sessions_tools as computer_tools
@@ -129,6 +130,7 @@ async def test_transcript_kind_ignores_a_revoked_attachment(engine, persons, kin
     async with engine.begin() as conn:
         await _insert(conn, "messages", target)
         await _insert(conn, "messages", control)
+        await received_when_sent(conn)  # the tool reads as of its fixed clock
     tool = transcript_tools._transcript_read(persons, store)
     before = await transcript_tools._call(tool, kind=kind)
     assert [row["body"] for row in before["messages"]] == [target["body"], control["body"]]

@@ -24,7 +24,12 @@ from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.app.acts import PassItem
 from nora.memory.domain.admission_proposals import Occasion
 from nora.memory.domain.authored_output import without_reasoning
-from nora.memory.domain.debrief import MAX_SLOT_ATTEMPTS, DebriefObligation, ProposalId
+from nora.memory.domain.debrief import (
+    MAX_DEBRIEF_ATTEMPTS,
+    MAX_SLOT_ATTEMPTS,
+    DebriefObligation,
+    ProposalId,
+)
 
 JOURNAL = DEBRIEF_OBLIGATION
 _C = JOURNAL.c
@@ -67,10 +72,18 @@ class SqlDebriefStore:
             return None
         return _obligation(row)
 
-    async def pending_retries(self) -> tuple[DebriefObligation, ...]:
-        oldest = (sa.select(*_C).where(_C.state == "pending", _C.attempts >= MAX_SLOT_ATTEMPTS)
+    async def pending_retries(
+        self, unit: str | None = None, before: datetime | None = None,
+    ) -> tuple[DebriefObligation, ...]:
+        # A failed inline attempt is retryable even if the room never speaks again.
+        # Zero attempts can still belong to a proactive pass staging its delivery.
+        oldest = (sa.select(*_C).where(_C.state == "pending", _C.attempts > 0)
                   .ext(distinct_on(_C.unit, _C.room))
                   .order_by(_C.unit, _C.room, _C.created, _C.pass_id))
+        if unit is not None:
+            oldest = oldest.where(_C.unit == unit)
+        if before is not None:  # a replay never retries an obligation from its own future
+            oldest = oldest.where(_C.created <= before)
         async with self._engine.connect() as conn:
             return tuple(_obligation(row) for row in (await conn.execute(oldest)).mappings())
 
@@ -78,7 +91,7 @@ class SqlDebriefStore:
         async with self._engine.connect() as conn:
             current = (await conn.execute(sa.select(*_C).where(
                 _C.unit == row.unit, _C.pass_id == row.pass_id, _C.state == "pending",
-                _C.attempts >= MAX_SLOT_ATTEMPTS,
+                _C.attempts > 0,
             ))).mappings().one_or_none()
         return _obligation(current) if current is not None else None
 
@@ -87,10 +100,10 @@ class SqlDebriefStore:
         async with self._engine.begin() as conn:
             await conn.execute(sa.update(JOURNAL).where(
                 _C.unit == row.unit, _C.pass_id == row.pass_id, _C.state == "pending",
-                _C.attempts >= MAX_SLOT_ATTEMPTS,
+                _C.attempts > 0,
             ).values(
                 attempts=attempts,
-                state=sa.case((attempts >= 2 * MAX_SLOT_ATTEMPTS, "parked"), else_="pending"),
+                state=sa.case((attempts >= MAX_DEBRIEF_ATTEMPTS, "parked"), else_="pending"),
             ))
 
     async def record_proposal_ids(

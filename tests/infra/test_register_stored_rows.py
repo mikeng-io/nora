@@ -1,5 +1,6 @@
 """Stored Record and Rollup registration on generated Postgres data."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 
@@ -206,6 +207,76 @@ async def test_registration_skips_revoked_unregistered_probe(engine):
     async with engine.connect() as conn:
         registered = await conn.scalars(sa.select(row.at_ms).where(row.graph_id.is_not(None)))
         assert registered.all() == [2]
+
+
+async def test_parallel_workers_register_every_probe_once_and_count_unscoped_once(engine):
+    await _probes(engine, 25)
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(SOURCE_HEALTH).values(
+            source="presence", scope="generated-unplaced-circle", event="poll", outcome="ok",
+            at_ms=99, recorded_at=AT,
+        ))
+    store = SqlStoredRows(engine, _rollup_registration().scope)
+    report = await RegisterStoredRows(store, batch_size=2, workers=3).run()
+    assert (report["source_health"].registered, report["source_health"].unscoped) == (25, 1)
+    async with engine.connect() as conn:
+        rows = (await conn.execute(sa.select(
+            SOURCE_HEALTH.c.at_ms, SOURCE_HEALTH.c.graph_id,
+        ).where(SOURCE_HEALTH.c.scope == _CIRCLE))).all()
+        registry = await conn.scalar(sa.select(sa.func.count()).select_from(REGISTRY).where(
+            REGISTRY.c.table_name == "source_health",
+        ))
+    assert sorted(at for at, _ in rows) == list(range(1, 26))
+    assert all(graph_id is not None for _, graph_id in rows)
+    assert registry == 25
+
+
+async def test_a_failed_worker_still_gets_the_sweep_before_its_error_is_raised(engine):
+    await _probes(engine, 10)
+    scope = _rollup_registration().scope
+    placed = scope.health_units
+    calls = 0
+
+    class WorkerFailed(Exception):
+        pass
+
+    async def first_page_fails(source, circle):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            # The other workers take their pages while this one is still locked.
+            await asyncio.sleep(0.5)
+            raise WorkerFailed
+        return await placed(source, circle)
+
+    scope.health_units = first_page_fails
+    with pytest.raises(WorkerFailed):
+        await RegisterStoredRows(SqlStoredRows(engine, scope), batch_size=2, workers=3).run()
+    await asyncio.sleep(1)
+    async with engine.connect() as conn:
+        left = await conn.scalar(sa.select(sa.func.count()).select_from(SOURCE_HEALTH).where(
+            SOURCE_HEALTH.c.graph_id.is_(None),
+        ))
+    assert left == 0
+
+
+async def test_a_page_held_elsewhere_is_left_to_the_plain_pass(engine):
+    await _probes(engine, 3)
+    store = SqlStoredRows(engine, _rollup_registration().scope)
+    async with engine.connect() as holder:
+        await holder.begin()
+        await holder.execute(sa.select(SOURCE_HEALTH.c.id).where(
+            SOURCE_HEALTH.c.at_ms == 2,
+        ).with_for_update())
+        skipping = await store.register_table("source_health", batch_size=2, skip_locked=True)
+        await holder.rollback()
+    assert skipping.registered == 2
+    plain = await store.register_table("source_health", batch_size=2)
+    assert plain.registered == 1
+    async with engine.connect() as conn:
+        assert await conn.scalar(sa.select(sa.func.count()).select_from(SOURCE_HEALTH).where(
+            SOURCE_HEALTH.c.graph_id.is_(None),
+        )) == 0
 
 
 async def test_interrupted_batch_rolls_back_and_rerun_finishes(engine):

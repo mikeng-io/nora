@@ -37,8 +37,13 @@ def _checks(*, include_location: bool) -> None:
 
 def _move(table: str, source: str, target: str) -> None:
     rows = sa.table(table, sa.column("exposure", sa.Text))
-    op.execute(rows.update().where(rows.c.exposure == op.inline_literal(source))
-               .values(exposure=op.inline_literal(target)))
+    moved = rows.c.exposure == op.inline_literal(source)
+    if table in _GRAPH:
+        # A stored row awaiting registration has a unit and no graph_id. Its NOT VALID graph-pair
+        # check still applies to an UPDATE, so it is left for registration to classify.
+        unit, graph_id = sa.column("unit", sa.Text), sa.column("graph_id", sa.Text)
+        moved = moved & (unit.is_(None) == graph_id.is_(None))
+    op.execute(rows.update().where(moved).values(exposure=op.inline_literal(target)))
 
 
 def upgrade() -> None:

@@ -42,9 +42,11 @@ DELIVERY_PROJECTIONS = {
 HELD_BUILD_IMAGE = Site("nora.subject.evidence", "_current_build", "7ada7aea428178ac338f")
 
 _DEBRIEF = "nora.memory.adapters.debrief_store"
-_JOURNAL_READS = {
-    Site(_DEBRIEF, "SqlDebriefStore.pending_retries", "a5f3b153602f8bfd0555"),
-    Site(_DEBRIEF, "SqlDebriefStore.pending_retry", "c3b2862696a9cd3fd427"),
+JOURNAL_READS = {
+    Site(_DEBRIEF, "SqlDebriefStore.pending_retries", "ebda4280a7b67d009c86"):
+        "a5f3b153602f8bfd0555",
+    Site(_DEBRIEF, "SqlDebriefStore.pending_retry", "43837c45f8495c849585"):
+        "c3b2862696a9cd3fd427",
 }
 _JOURNAL_FIELDS = {
     "unit", "pass_id", "room", "occasion", "intention", "state", "attempts", "created", "settled",
@@ -375,7 +377,7 @@ def require_bound_structural_statement(site: Site, load: Callable[[str], str | N
         require_trusted_restore_copy_boundary()
         assert node_fingerprint(site.module, "copied_tables", load) == "411af0c46ab8a52fc857"
         return
-    if site in _JOURNAL_READS:
+    if site in JOURNAL_READS:
         assert set(DEBRIEF_OBLIGATION.c.keys()) == _JOURNAL_FIELDS, site
         bindings = {
             "_C": "48c3996fb3009f742487",

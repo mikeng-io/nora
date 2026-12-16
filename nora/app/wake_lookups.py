@@ -29,6 +29,15 @@ NOT_OFFERED = frozenset({
     "graph_search", "graph_read", "tool_load", "document_list", "document_read",
     "gif_search", "linkedin_read", "linkedin_search", "subagent_list", "subagent_read",
 })
+#: Reads a replayed pass is not given, each with no as-of path: the live world (a call would
+#: leave the network guard), the current mobility build, saved places (bounded by last sighting,
+#: so a past instant sees none), current-state social items and media bytes custody cannot date.
+NOT_REPLAYED = frozenset({
+    "web_browse", "web_search", "web_fetch", "x_read", "x_search", "instagram_read",
+    "instagram_search", "weather_read", "parking_read", "parking_search", "transit_read",
+    "route_search", "place_read", "activity_read", "file_fetch", "music_read",
+    "location_query", "routine_read", "place_list", "social_read", "media_fetch",
+})
 #: Answers that are the same from every room of the unit.
 SAME_FROM_ANY_ROOM = frozenset({
     "web_search", "x_read", "x_search", "instagram_search", "weather_read", "parking_read",
@@ -41,10 +50,13 @@ class WakeLookups:
     def __init__(
         self, source: DreamToolSource,
         rooms: Callable[[str], Awaitable[Mapping[str, Conversation]]], documents: Any = None,
+        *, replaying: bool = False,
     ) -> None:
         self._source = source
         self._rooms = rooms
         self._documents = documents
+        self._replaying = replaying
+        self._withheld = NOT_OFFERED | (NOT_REPLAYED if replaying else frozenset())
 
     async def bind(self, scope: PassScope, now: datetime) -> list[Any]:
         """The tools for this pass. A direct room's reflection gets none: that design is open."""
@@ -53,17 +65,20 @@ class WakeLookups:
         rooms = await self._rooms(scope.unit)
         if not rooms:
             return []
-        names = (self._source.read_only() | PRIVATE_ACTS) - NOT_OFFERED
-        shared = self._build(next(iter(rooms.values())), names & SAME_FROM_ANY_ROOM)
+        names = (self._source.read_only() | PRIVATE_ACTS) - self._withheld
+        shared = self._build(next(iter(rooms.values())), names & SAME_FROM_ANY_ROOM, now)
         return [*shared, *route_by_room({
-            label: [*self._build(room, names - SAME_FROM_ANY_ROOM), *self._document_read(room, now)]
+            label: [*self._build(room, names - SAME_FROM_ANY_ROOM, now),
+                    *self._document_read(room, now)]
             for label, room in rooms.items()
         })]
 
-    def _build(self, room: Conversation, names: frozenset[str]) -> list[Any]:
+    def _build(self, room: Conversation, names: frozenset[str], now: datetime) -> list[Any]:
+        # A replayed pass reads as of its own instant; a live one reads the running clock.
         return self._source.build(
             key=room.primary_id, names=names, adaptor=COGNITION_ADAPTOR,
             grant=AdaptorGrant(home_room=True, acts=PRIVATE_ACTS),
+            clock=(lambda: now) if self._replaying else None,
         )
 
     def _document_read(self, room: Conversation, now: datetime) -> list[Any]:

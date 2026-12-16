@@ -209,8 +209,8 @@ async def test_lesson_check_requires_the_source_citation_and_the_later_pass_depe
     await graph.record("different", Cause(passes=("different-pass",)), {}, 1)
     spec = {"ref": "lesson", "cites": "correction", "used_by": "question"}
     assert await graph.matches("lesson", spec)
-    assert not await graph.matches("lesson", {**spec, "cites": "unrelated"})
-    assert not await graph.matches("lesson", {**spec, "used_by": "different"})
+    for key, value in (("cites", "unrelated"), ("used_by", "different")):
+        assert (await graph.measure("lesson", {**spec, key: value})).failed_predicate == key
 
 
 @pytest.mark.parametrize("mode", ["live", "restored"])
@@ -603,7 +603,6 @@ async def test_intentions_set_check_handles_many_to_many_and_revisions(scenario)
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM, rooms=(_ROOM,))
     spec = {"cites_items": [id_a, id_b], "states": ["ended"]}
 
-    # No matching intention yet -> must fail, never vacuously pass.
     assert not await graph.matches("intentions", spec)
 
     # Open two intentions across the two ask items, plus a revision chain on the second.
@@ -621,10 +620,11 @@ async def test_intentions_set_check_handles_many_to_many_and_revisions(scenario)
         assert (await graph_check(graph, ended, "after", receipt)).verdict == "PASS"
     assert not await graph.matches("intentions", {"cites": "ask", "states": ["open"]})
 
-    # Head of rem-b1's chain (rem-b2) is still open -> fails even though rem-b1 is superseded.
     assert not await graph.matches("intentions", spec)
+    result = await graph.measure("no_open_intentions", {"cites_items": [id_b]})
+    assert result.failed_predicate == "no_open_intentions"
+    assert result.rows[0]["id"] == "rem-b2" and result.rows[0]["replaces"] == "rem-b1"
 
-    # Ending rem-b2 closes every head intention citing {id_a, id_b} -> passes.
     async with scenario.engine.begin() as conn:
         await conn.execute(
             sa.update(INTENTION).where(INTENTION.c.unit == UNIT, INTENTION.c.id == "rem-b2")
@@ -632,7 +632,6 @@ async def test_intentions_set_check_handles_many_to_many_and_revisions(scenario)
         )
     assert await graph.matches("intentions", spec)
 
-    # Opening another intention citing id_a turns the set check back to False.
     await seed_due(scenario, "rem-a2", state="open", **{"pass": "w3"})
     await write_edge(scenario, "rem-a2", "ask-a", "cites")
     assert not await graph.matches("intentions", spec)
@@ -700,8 +699,17 @@ async def test_intentions_set_check_reads_due_times_done_condition_ending_and_de
         witness = await conn.scalar(sa.select(NORA_ACT_OUTCOME.c.graph_id).where(
             NORA_ACT_OUTCOME.c.act_id == act.identity.id))
     await write_edge(scenario, "first", witness, "closed_by")
-    assert await graph.matches("intentions", first)
-    assert not await graph.matches("intentions", {**ended, "delivered": True})
+    result = await graph.measure("intentions", first)
+    assert result.failed_predicate is None
+    row, = result.rows
+    assert (row["id"], row["witness"], row["delivered"]) == ("first", witness, True)
+    failure = await graph.measure("intentions", {**ended, "delivered": True})
+    assert failure.failed_predicate == "delivered"
+    # An earlier delivery cannot witness a later reminder from the same ask.
+    last = {**ended, "due_from_ms": due[1], "due_at_ms": due[1:]}
+    assert await graph.matches("intentions", last)
+    assert not await graph.matches("intentions", {**last, "delivered": True})
+    assert not await graph.matches("intentions", {**ended, "due_from_ms": due[1] + 1})
 
     # A reminder that closes on something other than its own delivery fails done_when.
     async with scenario.engine.begin() as conn:
@@ -744,6 +752,8 @@ async def test_intentions_set_check_reads_each_occurrence_of_a_recurring_reminde
             claimant="proactive", pass_id=fire, state="closed", claimed=DUE, settled=DUE))
     assert await graph.matches("intentions", {**first, "due_by_ms": due[0]})
     assert not await graph.matches("intentions", {**first, "due_by_ms": due[1]})
+    assert await graph.matches("intentions", {
+        **spec, "due_from_ms": due[1], "due_at_ms": due[1:]})
 
 
 async def test_callback_rejects_even_a_later_duplicate_but_allows_no_new_intention(scenario):

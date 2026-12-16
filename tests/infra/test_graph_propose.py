@@ -11,8 +11,8 @@ from alembic.operations import Operations
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_SEARCH
-from nora.memory import ActAuthority, act_pass, wire
+from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_SEARCH, INTENTION
+from nora.memory import ActAuthority, act_pass, graph_handles, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.app.act_scope import pass_shown, resolve_graph_handle
 from nora.obs.metrics import Metrics
@@ -426,6 +426,51 @@ async def test_wake_links_a_new_claim_in_rests_on_in_the_same_pass(scenario, mod
         assert occurred == claimed
 
 
+async def test_wake_commit_resolves_shown_people_to_stored_identities(scenario):
+    from tests.infra.test_graph_debrief import opening
+
+    await scenario.item("observed-source")
+    person = f"{UNIT}:identity:{PERSON}"
+    await scenario.entity(person, pointer_kind="identity", pointer_ref=PERSON)
+    tools = {tool.tool_name: tool for tool in surface(scenario).bind(SCOPE, NOW, lambda: None)}
+    with wake_scope("observed-source", person):
+        handle = graph_handles({person})[person]
+        assert handle not in (PERSON, person)
+        result = await _call(tools["graph_commit"], operations=[opening(
+            owner=person, owed_to=handle, citations=["observed-source"],
+        )])
+    assert result["status"] == "ok", result
+    async with scenario.engine.connect() as conn:
+        row = (await conn.execute(sa.select(INTENTION).where(
+            INTENTION.c.id == result["operations"][0]["id"],
+        ))).one()
+    assert (row.owner, row.owed_to, row.identities) == (PERSON, PERSON, [PERSON])
+
+
+async def test_wake_commit_refuses_non_person_unshown_and_unknown_principals(scenario):
+    from tests.infra.test_graph_debrief import opening
+
+    await scenario.item("observed-source")
+    room = f"{UNIT}:room:generated"
+    hidden = f"{UNIT}:identity:{PERSON}"
+    stale = f"{UNIT}:identity:unknown"
+    await scenario.entity(room, pointer_kind="room", pointer_ref=PERSON)
+    await scenario.entity(hidden, pointer_kind="identity", pointer_ref=PERSON)
+    await scenario.entity(stale, pointer_kind="identity", pointer_ref="unknown")
+    tools = {tool.tool_name: tool for tool in surface(scenario).bind(SCOPE, NOW, lambda: None)}
+    with wake_scope("observed-source", room, stale):
+        handle = graph_handles({room})[room]
+        result = await _call(tools["graph_commit"], operations=[
+            opening(citations=["observed-source"], **fields)
+            for fields in ({"owner": handle}, {"owed_to": hidden}, {"owed_to": stale},
+                           {"owed_to": "unknown"})
+        ])
+    assert [(op["reason"], op["field"]) for op in result["operations"]] == [
+        ("unresolved_identity", "owner"), ("unresolved_identity", "owed_to"),
+        ("unresolved_identity", "owed_to"), ("unresolved_identity", "owed_to"),
+    ]
+
+
 async def test_wake_commit_explains_rests_on_and_refuses_item_target(scenario):
     from tests.infra.test_graph_debrief import opening
 
@@ -442,6 +487,8 @@ async def test_wake_commit_explains_rests_on_and_refuses_item_target(scenario):
         refused = await _call(tools["graph_commit"], operations=[opening(
             content="Follow up on the observed item.",
             rests_on=["observed-source"], citations=["observed-source"],
+        ), opening(
+            serves=["nora"], rests_on=[claim_handle], citations=["observed-source"],
         )])
         admitted = await _call(tools["graph_commit"], operations=[opening(
             content="Follow up on the proposed claim.",
@@ -453,5 +500,8 @@ async def test_wake_commit_explains_rests_on_and_refuses_item_target(scenario):
     note = refusal["note"]
     assert "rests_on" in note and "claim" in note and "citations" in note
     assert "handle" in note and "full ID" in note
+    parent = refused["operations"][1]
+    assert (parent["reason"], parent["field"]) == ("illegal_endpoints", "target")
+    assert "serves" in parent["note"] and "parent intention" in parent["note"]
     assert admitted["status"] == "ok", admitted
     assert admitted["operations"][0]["status"] == "admitted"

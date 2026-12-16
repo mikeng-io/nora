@@ -391,6 +391,7 @@ async def test_restart_makes_only_completed_claims_ready_for_debrief(scenario, r
                                    DUE, None, None)
     assert await claims.stage_debrief(claim, obligation)
     assert await debrief.store.take_oldest(UNIT, room) is None
+    assert not await debrief.store.pending_retries(UNIT)
 
     if recorded:
         ctx = replace(CONTEXT, pass_id=claim.pass_id, occasion="proactive")
@@ -629,9 +630,7 @@ async def test_a_withhold_recheck_records_silence_and_closes_the_claim(scenario)
     assert not await _rows(scenario.engine, NORA_ACT)
     [output] = (await _rows(scenario.engine, NORA_PASS_OUTPUT)).values()
     assert (output["output_kind"], output["silence_reason"], output["recheck_reason"],
-            output["pass"]) == (
-        "silence", "room_not_allowed", None, claim["pass_id"],
-    )
+            output["pass"]) == ("silence", "room_not_allowed", None, claim["pass_id"])
     assert len(debrief.client.prompts) == 1
 
 
@@ -653,9 +652,7 @@ async def test_an_unavailable_recheck_releases_without_sending_and_records_why(s
     assert not await _rows(scenario.engine, NORA_ACT)
     [output] = (await _rows(scenario.engine, NORA_PASS_OUTPUT)).values()
     assert (output["output_kind"], output["silence_reason"], output["recheck_reason"],
-            output["pass"]) == (
-        "silence", "recheck_unavailable", "read_failed", claim["pass_id"],
-    )
+            output["pass"]) == ("silence", "recheck_unavailable", "read_failed", claim["pass_id"])
     assert debrief.client.prompts == []
 
 

@@ -149,7 +149,8 @@ async def test_running_wakes_never_block_the_next_tick_or_exceed_capacity(scenar
         await asyncio.wait_for(poller.poll(), 5)
         rows = await claim_rows(scenario)
         assert len(rows) == len(runner.seen) == 2
-        assert {row["state"] for row in rows} == {"released"}
+        # Past the bound by clock only: a pass this poller still runs keeps its claim.
+        assert {row["state"] for row in rows} == {"claimed"}
     finally:
         finish.set()
         await poller.drain()

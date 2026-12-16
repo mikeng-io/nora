@@ -5,7 +5,6 @@ signals while cases own external models and services."""
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import logging
 import time
@@ -43,6 +42,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 # Bound on the census read that explains a claim-wait timeout; it must not hang the timeout.
 _DIAGNOSTIC_SECONDS = 5.0
+_STOP_SECONDS = 30.0
 
 #: The typed `outcome` a declared input's event carries when admission itself
 #: declined it (`bridge_event.state == "intentional_skip"`).
@@ -195,7 +195,8 @@ async def settled_event(
 class JourneyDriver:
     """Owns `App.run` and the journey's SQL-visible completion signals."""
 
-    def __init__(self, subject: Any) -> None:
+    def __init__(self, subject: Any, *, driven: bool = False) -> None:
+        """`driven`: the caller schedules every wake and observe tick itself (`run_window`)."""
         from nora.__main__ import App
 
         self.subject = subject
@@ -203,7 +204,7 @@ class JourneyDriver:
         if runtime is None:
             raise EvidenceError("the subject composed no bridge runtime")
         self.runtime = runtime
-        self.app = App(cfg=subject.cfg, deps=subject.deps)
+        self.app = App(cfg=subject.cfg, deps=subject.deps, driven=driven)
         self.engine = create_sql_engine(subject.database_url)
         bind_sql_clock(self.engine, subject.deps.clock)
         self.task: asyncio.Task | None = None
@@ -453,12 +454,20 @@ class JourneyDriver:
             if self.task is not None:
                 task, self.task = self.task, None
                 task.cancel()
-                # The app task's own failure is the drive's named error
-                # (`_require_running`); awaiting it here retrieves it so it
-                # can neither skip the shutdown nor report as unretrieved.
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await task
-                await self.app.shutdown()
+                # wait_for can itself wait forever for a swallowed cancellation.
+                done, _ = await asyncio.wait({task}, timeout=_STOP_SECONDS)
+                if not done:
+                    task.cancel()
+                elif not task.cancelled():
+                    task.exception()  # _require_running reports the drive failure.
+                try:
+                    async with asyncio.timeout(_STOP_SECONDS):
+                        await self.app.shutdown()
+                except TimeoutError as exc:
+                    raise EvidenceError(
+                        "journey shutdown exceeded bound (app state=closing)") from exc
+                if not done:
+                    raise EvidenceError("journey stop exceeded bound (app state=cancelling)")
         finally:
             await self.engine.dispose()
 
@@ -483,13 +492,23 @@ class JourneyDriver:
         # `asyncio.wait` never cancels the cleanup task.
         cleanup = asyncio.create_task(self.stop())
         cancelled: asyncio.CancelledError | None = None
+        # Stop waits on the app, then on its shutdown, then disposes the engine:
+        # one interval each. A caller's cancellation cannot restart the deadline.
+        deadline = time.monotonic() + 3 * _STOP_SECONDS
         while not cleanup.done():
             try:
-                await asyncio.wait({cleanup})
+                await asyncio.wait({cleanup}, timeout=deadline - time.monotonic())
             except asyncio.CancelledError as caught:
                 cancelled = caught
-        teardown = (asyncio.CancelledError() if cleanup.cancelled()
-                    else cleanup.exception())
+                continue
+            if not cleanup.done():
+                cleanup.cancel()
+                teardown: BaseException | None = EvidenceError(
+                    "journey teardown exceeded bound (app state=closing)")
+                break
+        else:
+            teardown = (asyncio.CancelledError() if cleanup.cancelled()
+                        else cleanup.exception())
         if cancelled is not None:
             if teardown is not None:
                 log.error("journey teardown failed during cancellation: %r",
@@ -500,4 +519,4 @@ class JourneyDriver:
             # failure beside it is reported, never substituted for it.
             if exc is None:
                 raise teardown
-            log.exception("journey teardown failed beside the drive failure")
+            log.error("journey teardown failed beside the drive failure: %r", teardown)

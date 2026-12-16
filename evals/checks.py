@@ -10,11 +10,12 @@ from typing import Any
 
 from evals.backbone import states_the_date, this_weekday
 from evals.case import FETCHED_KEYS
+from evals.graph_observation import GraphObservation
 from evals.journey_graph import JourneyGraph
 from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
 from evals.projection import evidence_text
 from evals.projection_schema import EvidenceItem, Projection
-from nora.subject.eval_evidence import EvidenceError
+from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.url_world import WORLD_FETCH, UrlWorld, http_url
 
 _ROUTE_KEYS = frozenset({"any", "all", "forbid", "before"})
@@ -33,13 +34,27 @@ EMPTY_GRAPH_WINDOW = "window_without_wakes_or_turns"
 
 async def graph(
     reader: JourneyGraph, spec: Mapping[str, Any], at: str, receipt: Mapping[str, Any],
+    *, index: int = 0,
 ) -> CheckResult:
     """Measure one canonical predicate at the declared stimulus's settlement."""
-    if receipt.get("wakes") == [] and receipt.get("turns") == 0:
-        return CheckResult(UNKNOWN, EMPTY_GRAPH_WINDOW)
     kind, predicate = next(iter(spec.items()))
-    passed = await reader.matches(kind, predicate, at=at)
-    return CheckResult(PASS if passed else FAIL, f"graph {kind}: {'met' if passed else 'not met'}")
+    evidence = current()
+    verdict = ERROR
+    observation = GraphObservation("measurement_error")
+    try:
+        if receipt.get("wakes") == [] and receipt.get("turns") == 0:
+            observation = GraphObservation(EMPTY_GRAPH_WINDOW)
+            verdict = UNKNOWN
+            return CheckResult(verdict, EMPTY_GRAPH_WINDOW)
+        observation = await reader.measure(kind, predicate, at=at)
+        passed = observation.failed_predicate is None
+        verdict = PASS if passed else FAIL
+        return CheckResult(verdict, f"graph {kind}: {'met' if passed else 'not met'}")
+    finally:
+        if evidence is not None:
+            evidence.record("graph.check", stimulus_id=at, index=index, predicate=kind,
+                            verdict=verdict, failed_predicate=observation.failed_predicate,
+                            rows=observation.rows, rows_omitted=observation.rows_omitted)
 
 
 def _arguments_in(obj: Any) -> Iterator[dict[str, Any]]:

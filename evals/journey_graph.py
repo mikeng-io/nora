@@ -6,17 +6,16 @@ import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from itertools import count, takewhile
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from evals.frontdoor import Admitted, Settled
+from evals.graph_observation import GraphObservation, intentions, observed
 from nora.app.wake_debrief import debrief_wait_bound
 from nora.domain.rollup import room_key
 from nora.domain.ticks import TICK_SECONDS, due_tick_of_at, tick_start_ms
-from nora.memory import decode_time_trigger
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import JourneyDriver, message_from_dict
 from nora.subject.obtain import SemanticClock, Subject
@@ -488,6 +487,11 @@ class JourneyGraph:
     async def matches(
         self, kind: str, spec: Mapping[str, Any], *, at: str = "",
     ) -> bool:
+        return (await self.measure(kind, spec, at=at)).failed_predicate is None
+
+    async def measure(
+        self, kind: str, spec: Mapping[str, Any], *, at: str = "",
+    ) -> GraphObservation:
         if kind in {"intentions", "no_open_intentions", "window_claim"}:
             async with self.engine.connect() as conn:
                 conn = await conn.execution_options(isolation_level="REPEATABLE READ")
@@ -509,7 +513,7 @@ class JourneyGraph:
 
     async def _window_claim(
         self, conn: AsyncConnection, cause: Cause, items: list[int],
-    ) -> bool:
+    ) -> GraphObservation:
         if cause.since is None or cause.until is None:
             raise EvidenceError("window claim requires a window stimulus")
         targets = set()
@@ -531,11 +535,11 @@ class JourneyGraph:
             """, unit=self.unit, passes=list(cause.passes), items=list(targets), total=len(targets),
             direct_scope=self._direct_scope, direct_refs=list(self._direct_refs),
             excluded_direct=list(self._excluded_direct))
-        return bool(rows)
+        return observed(rows, None if rows else "cites_items")
 
     async def _intentions(
         self, conn: AsyncConnection, spec: Mapping[str, Any], *, no_open: bool,
-    ) -> bool:
+    ) -> GraphObservation:
         item_ids: list[str] = []
         if "cites" in spec:
             admitted = await self.message_id(conn, self.cause(spec["cites"]))
@@ -572,7 +576,13 @@ class JourneyGraph:
                 WHERE nxt.unit = :unit
                   AND NOT nora_graph_revoked(nxt.unit, nxt.id)
             )
-            SELECT DISTINCT head.id, head.state, i.trigger, i.done_when_form, i.done_when,
+            SELECT DISTINCT head.id, head.state, head.replaces, i.trigger, i.done_when_form,
+                   i.done_when, (
+                       SELECT min(w.dst_id) FROM edge w
+                       WHERE w.unit = :unit AND w.src_id = head.id AND w.type = 'closed_by'
+                         AND w.state = 'live' AND NOT nora_graph_revoked(w.unit, w.id)
+                         AND NOT nora_graph_revoked(w.unit, w.dst_id)
+                   ) AS witness,
                    i.ending, EXISTS (
                        SELECT 1 FROM nora_act AS act
                        JOIN LATERAL (
@@ -615,27 +625,11 @@ class JourneyGraph:
             """, unit=self.unit, items=item_ids, direct_scope=self._direct_scope,
             require_witness=("done_when" in spec and spec.get("ending") == "achieved"),
             direct_refs=list(self._direct_refs), excluded_direct=list(self._excluded_direct))
-        if no_open:
-            return all(row["state"] != "open" for row in rows)
-        rows = [occurrence for row in rows for occurrence in _occurrences(row)]
-        if (due_by_ms := spec.get("due_by_ms")) is not None:
-            # A bound keeps only time-triggered heads due by it: later follow-ups stay out.
-            rows = [row for row in rows if _due_ms(row["trigger"]) <= due_by_ms]
-        if not rows or any(row["state"] not in spec["states"] for row in rows):
-            return False
-        # Due instants match as a set: one reminder may serve both asks at the same time.
-        if "due_at_ms" in spec and (
-                {_due_ms(row["trigger"]) for row in rows} != set(map(float, spec["due_at_ms"]))):
-            return False
-        if "done_when" in spec and any(
-                (row["done_when_form"], row["done_when"]) != ("act_event", {"own_delivery": True})
-                for row in rows):
-            return False
-        if "ending" in spec and any(row["ending"] != spec["ending"] for row in rows):
-            return False
-        return not spec.get("delivered") or all(row["delivered"] for row in rows)
+        return intentions(rows, spec, no_open=no_open)
 
-    async def _act(self, conn: AsyncConnection, act_id: str, outcome: str) -> bool:
+    async def _act(
+        self, conn: AsyncConnection, act_id: str, outcome: str,
+    ) -> GraphObservation:
         row = _unique(await _rows(conn, """
             SELECT outcome.verdict, intention.state FROM nora_act AS act
             JOIN LATERAL (
@@ -646,12 +640,16 @@ class JourneyGraph:
               AND intention.unit = act.unit
             WHERE act.unit = :unit AND act.id = :id
             """, unit=self.unit, id=act_id), "act outcome")
-        return bool(row and row["verdict"] == outcome
-                    and (outcome != "failed" or row["state"] == "open"))
+        if row is None:
+            return GraphObservation("nonempty")
+        rows = [{"id": act_id, **row}]
+        if row["verdict"] != outcome:
+            return observed(rows, "outcome")
+        return observed(rows, "state" if outcome == "failed" and row["state"] != "open" else None)
 
     async def _intention(
         self, conn: AsyncConnection, intention_id: str, spec: Mapping[str, str],
-    ) -> bool:
+    ) -> GraphObservation:
         witness = (self.ref(spec["witness"], "witness", "message", "stimulus").id
                    if "witness" in spec else None)
         row = _unique(await _rows(conn, """
@@ -671,21 +669,29 @@ class JourneyGraph:
             """, unit=self.unit, id=intention_id,
             compare_trigger=spec["state"] == "rescheduled"), "intention state")
         if row is None:
-            return False
+            return GraphObservation("nonempty")
+        rows = [{"id": intention_id, **row}]
         state = spec["state"]
+        if row["state"] != ("superseded" if state == "rescheduled" else state):
+            return observed(rows, "state")
         if state == "rescheduled":
-            if row["state"] != "superseded" or row["replacement_state"] != "open":
-                return False
+            if row["replacement_state"] != "open":
+                return observed(rows, "replacement_state")
             if row["trigger_changed"] is None:
                 raise EvidenceError("reschedule evidence is unavailable")
-            return row["trigger_changed"] is True
+            return observed(rows, None if row["trigger_changed"] is True else "trigger_changed")
         ending = spec.get("ending")
-        ending_matches = (row["witness"] is not None if ending == "closed_by"
-                          else ending is None or row["ending"] == ending)
-        return (row["state"] == state and ending_matches
-                and (witness is None or row["witness"] == witness))
+        if ending == "closed_by":
+            if row["witness"] is None:
+                return observed(rows, "closed_by")
+        elif ending is not None and row["ending"] != ending:
+            return observed(rows, "ending")
+        return observed(rows, "witness" if witness is not None and row["witness"] != witness
+                        else None)
 
-    async def _claim(self, conn: AsyncConnection, claim_id: str, item: str | None) -> bool:
+    async def _claim(
+        self, conn: AsyncConnection, claim_id: str, item: str | None,
+    ) -> GraphObservation:
         row = _unique(await _rows(conn, """
             WITH RECURSIVE revisions AS (
                 SELECT id, state, replaces FROM claim WHERE unit = :unit AND id = :id
@@ -704,58 +710,27 @@ class JourneyGraph:
                     AND NOT nora_graph_revoked(unit, id)
               )
             """, unit=self.unit, id=claim_id, item=item), "current claim")
-        return row is not None
+        return observed([row]) if row else GraphObservation("current_cites")
 
     async def _lesson(
         self, conn: AsyncConnection, lesson_id: str, item: str | None, passes: tuple[str, ...],
-    ) -> bool:
+    ) -> GraphObservation:
         row = _unique(await _rows(conn, """
-            SELECT lesson.id FROM claim AS lesson
-            WHERE lesson.unit = :unit AND lesson.id = :id AND lesson.part = 'lesson'
-              AND NOT nora_graph_revoked(lesson.unit, lesson.id)
-              AND EXISTS (
+            SELECT lesson.id, EXISTS (
                   SELECT 1 FROM edge WHERE unit = :unit AND src_id = lesson.id
                     AND dst_id = :item AND type = 'cites' AND state = 'live'
                     AND NOT nora_graph_revoked(unit, id)
-              )
-              AND EXISTS (
+              ) AS cites, EXISTS (
                   SELECT 1 FROM edge WHERE unit = :unit AND dst_id = lesson.id
                     AND pass = ANY(:passes) AND type IN ('draws_on', 'rests_on')
                     AND state = 'live'
                     AND NOT nora_graph_revoked(unit, id)
                     AND NOT nora_graph_revoked(unit, src_id)
-              )
+              ) AS used_by
+            FROM claim AS lesson
+            WHERE lesson.unit = :unit AND lesson.id = :id AND lesson.part = 'lesson'
+              AND NOT nora_graph_revoked(lesson.unit, lesson.id)
             """, unit=self.unit, id=lesson_id, item=item, passes=list(passes)), "lesson")
-        return row is not None
-
-
-def _occurrences(row: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """One row per due time; an earlier occurrence ends achieved by its own recorded delivery."""
-    trigger = decode_time_trigger(row["trigger"])
-    if trigger is None or trigger.recurrence is None:
-        return [row]
-    instants = list(takewhile(bool, map(trigger.occurrence, count())))
-    delivered = set(row["delivered_occurrences"] or ())
-    rows = []
-    for index, at in enumerate(instants):
-        own = at.astimezone(UTC).isoformat() in delivered
-        last = index == len(instants) - 1
-        head = row["state"] != "open" or last
-        rows.append({
-            **row, "trigger": {**row["trigger"], "at": at.isoformat()},
-            "state": row["state"] if head else ("ended" if own else "open"),
-            "ending": row["ending"] if head else ("achieved" if own else None),
-            "delivered": own and (row["delivered"] or not last),
-        })
-    return rows
-
-
-def _due_ms(trigger: Any) -> float:
-    """A time trigger's due instant in ms; anything else is never due by a bound."""
-    if not isinstance(trigger, dict) or trigger.get("kind") != "time":
-        return float("inf")
-    try:
-        at = datetime.fromisoformat(trigger["at"])
-    except (KeyError, TypeError, ValueError):
-        return float("inf")
-    return at.timestamp() * 1000 if at.utcoffset() is not None else float("inf")
+        if row is None:
+            return GraphObservation("nonempty")
+        return observed([row], next((key for key in ("cites", "used_by") if not row[key]), None))

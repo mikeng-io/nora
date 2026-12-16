@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -35,6 +35,18 @@ from nora.subject.window_mark import chat_stimuli
 def connection_clock(conn: AsyncConnection) -> datetime | None:
     """Return the semantic clock bound to `conn`, or `None` when unclocked."""
     return sql_clock(conn, None)
+
+
+class WindowStopped(Exception):  # noqa: N818 -- a requested stop, not a failure
+    """The caller asked the window to stop; every wake it started has settled."""
+
+
+class WindowFailedError(EvidenceError):
+    """A window stop callers classify by `reason`; the message adds what held it."""
+
+    def __init__(self, reason: str, held_by: str) -> None:
+        super().__init__(f"{reason} ({held_by})")
+        self.reason = reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,7 +208,8 @@ async def _recorded_wakes(
 async def _tick_observe(driver: JourneyDriver) -> None:
     observe = getattr(driver.subject.deps, "graph_observe", None)
     if observe is not None:
-        await observe.tick()
+        # The driven unit only: a window never publishes, matches or verifies another's work.
+        await observe.tick(driver.subject.unit)
 
 
 async def _drain_poller(driver: JourneyDriver, poller: Any) -> None:
@@ -323,7 +336,7 @@ async def _run_candidate(
             await asyncio.sleep(min(driver.subject.cfg.heartbeat.tick_seconds, 0.05))
         await _tick_observe(driver)
         return False
-    await poller.poll()
+    await poller.poll(driver.subject.unit)
     await _drain_poller(driver, poller)
     await _tick_observe(driver)
     return True
@@ -332,12 +345,48 @@ async def _run_candidate(
 DEFAULT_MAX_WAKES = 100
 
 
+def _refuse_wake_step(status: str) -> None:
+    """A wake step the window cannot wait out fails closed, naming the claim."""
+    if status == "parked":
+        raise WindowFailedError(
+            "window wake claim parked", "graph_stimulus_claim claimant=wake state=parked")
+    if status == "stranded":
+        raise WindowFailedError("window ended with stranded released wake claim",
+                            "graph_stimulus_claim claimant=wake state=released")
+    if status == "unplaced":
+        raise EvidenceError("window wake stimulus has unplaced room")
+
+
+def _candidate_owner(rule: str, wake_status: str) -> str:
+    """What a timeout during this step would be waiting on."""
+    if rule == "proactive_due":
+        return "graph_stimulus_claim claimant=proactive no active claim"
+    if rule == "debrief_retry":
+        return "debrief_obligation state=pending"
+    return f"graph_stimulus_claim claimant=wake last_step={wake_status}"
+
+
+def _record_wakes(unit: str, wakes: Sequence[Any]) -> None:
+    if (evidence := current()) is not None:
+        for wake in wakes:
+            evidence.record(
+                "window.wake", unit=unit, pass_id=wake.pass_id,
+                at_ms=int(wake.claimed_at.timestamp() * 1000),
+                item_count=wake.item_count, state=wake.state,
+            )
+
+
 async def run_window(
     driver: JourneyDriver, clock: SemanticClock, *, since: datetime, until: datetime,
     advance: Callable[[datetime, str], None],
     timeout_seconds: float = 300.0, max_steps: int = 200, max_wakes: int = DEFAULT_MAX_WAKES,
+    stop: Callable[[], bool] | None = None,
 ) -> WindowRun:
-    """Advance `(since, until]` admission-by-admission through the real wake poller."""
+    """Advance `(since, until]` admission-by-admission through the real wake poller.
+
+    `stop` is read after every drain: when it returns True the window raises
+    `WindowStopped` with no wake of its own in flight.
+    """
     if since.utcoffset() is None or until.utcoffset() is None or until <= since:
         raise EvidenceError("window requires aware instants with since < until")
     poller = driver.subject.deps.wake_poller
@@ -357,34 +406,39 @@ async def run_window(
     steps = 0
     unclaimed_context = 0
     last_polled_tick: datetime | None = None
+    owner = "graph_stimulus_claim no read completed"
     try:
         async with asyncio.timeout(timeout_seconds):
             while True:
                 driver._require_running()
                 await _drain_poller(driver, poller)
+                if stop is not None and stop():
+                    raise WindowStopped
                 debrief_pending, debrief_parked = await _debrief_state(
                     engine, unit, opening_debrief,
                 )
                 if debrief_parked:
-                    raise EvidenceError("window debrief obligation parked")
-                proactive_busy, proactive_parked, proactive_due = await _proactive_state(
-                    engine, unit, until, opening_proactive,
+                    raise WindowFailedError(
+                        "window debrief obligation parked", "debrief_obligation state=parked")
+                # Heartbeat off: nothing here claims proactive work, so none is waited on;
+                # a claim a dead process left is the backfill's finalize to settle.
+                proactive_busy, proactive_parked, proactive_due = (
+                    await _proactive_state(engine, unit, until, opening_proactive)
+                    if heartbeat_on else (False, False, None)
                 )
                 if proactive_parked:
-                    raise EvidenceError("window proactive claim parked")
+                    raise WindowFailedError("window proactive claim parked",
+                                        "graph_stimulus_claim claimant=proactive state=parked")
                 if proactive_busy:
+                    owner = "graph_stimulus_claim claimant=proactive state=claimed"
                     await asyncio.sleep(0.02)
                     continue
                 step = await poller.next_window_step(
                     unit, clock(), until, ignore_parked=opening_wake, claim_until=last_tick,
                 )
-                if step.status == "parked":
-                    raise EvidenceError("window wake claim parked")
-                if step.status == "stranded":
-                    raise EvidenceError("window ended with stranded released wake claim")
-                if step.status == "unplaced":
-                    raise EvidenceError("window wake stimulus has unplaced room")
+                _refuse_wake_step(step.status)
                 if step.status == "busy":
+                    owner = "graph_stimulus_claim claimant=wake state=claimed"
                     await asyncio.sleep(0.02)
                     continue
                 review_step = await poller.next_review_step(unit, clock(), last_tick)
@@ -400,12 +454,13 @@ async def run_window(
                     since=since, until=until, last_tick=last_tick, tick_seconds=tick_seconds,
                 )
                 if candidates:
-                    steps += 1
-                    if steps > max_steps:
-                        raise EvidenceError("window exceeded step bound")
                     at, rule = min(
                         candidates, key=lambda v: (v[0], v[1] != "clock_publication"),
                     )
+                    owner = _candidate_owner(rule, step.status)
+                    steps += 1
+                    if steps > max_steps:
+                        raise WindowFailedError("window exceeded step bound", owner)
                     if await _run_candidate(
                         driver, poller, clock, advance, at, rule,
                         poll_on_clock=_is_poller_tick(since, at, tick_seconds),
@@ -413,12 +468,13 @@ async def run_window(
                         last_polled_tick = at
                     continue
                 if debrief_pending:
-                    raise EvidenceError("window ended with pending debrief obligation")
+                    raise WindowFailedError("window ended with pending debrief obligation",
+                                        "debrief_obligation state=pending")
                 if clock() < until:
                     advance(until, "window_end")
                     await _tick_observe(driver)
                     if until == last_tick and last_polled_tick != until:
-                        await poller.poll()
+                        await poller.poll(unit)
                         last_polled_tick = until
                         await _drain_poller(driver, poller)
                         await _tick_observe(driver)
@@ -426,17 +482,11 @@ async def run_window(
                 unclaimed_context = step.unclaimed_context
                 break
     except TimeoutError:
-        raise EvidenceError("window exceeded wall-clock bound") from None
+        raise WindowFailedError("window exceeded wall-clock bound", owner) from None
     wakes = await _recorded_wakes(engine, unit, opening_passes, hist_id)
     if len(wakes) > max_wakes:
         raise EvidenceError("window exceeded wake count bound")
-    if (evidence := current()) is not None:
-        for wake in wakes:
-            evidence.record(
-                "window.wake", unit=unit, pass_id=wake.pass_id,
-                at_ms=int(wake.claimed_at.timestamp() * 1000),
-                item_count=wake.item_count, state=wake.state,
-            )
+    _record_wakes(unit, wakes)
     return WindowRun(
         unit=unit, since=since, until=until, wakes=wakes,
         unclaimed_context=unclaimed_context,

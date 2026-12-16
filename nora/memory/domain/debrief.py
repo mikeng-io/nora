@@ -7,6 +7,7 @@ from typing import TypedDict
 from nora.memory.domain.admission_proposals import Occasion
 
 MAX_SLOT_ATTEMPTS = 3
+MAX_DEBRIEF_ATTEMPTS = 2 * MAX_SLOT_ATTEMPTS
 
 
 class ProposalId(TypedDict):

@@ -668,10 +668,12 @@ def projection_budget(projection: Projection) -> int:
     return base + min(len(encoded.encode()), _MAX_TOOL_EVIDENCE_BYTES * turns)
 
 
-def fit_projection(projection: Projection, sources: dict[str, Source]) -> Projection:
+def fit_projection(
+    projection: Projection, sources: dict[str, Source], *, max_input_bytes: int | None = None,
+) -> Projection:
     """Factor repeated components and enforce the canonical evidence limit."""
     projection = _factor(projection, sources)
-    limit = projection_budget(projection)
+    limit = projection_budget(projection) if max_input_bytes is None else max_input_bytes
     parts = _projection_parts(projection)
     size = len(_payload(parts).encode())
     if size > limit:
