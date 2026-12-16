@@ -20,7 +20,7 @@ room may read it; a wildcard room names nobody, so only the creator reads.
 Policy revocation takes effect without a process restart.
 
 An unknown document, a document in another room and a document the viewer may
-not read share one not-found answer. Room labels are shown only to viewers who
+not read share one not-found answer. Room names are shown only to viewers who
 belong to the room; platform conversation ids never appear in payloads.
 
 Revisions are append-only snapshots. A revision names the base it read and a

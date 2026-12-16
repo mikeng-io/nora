@@ -39,8 +39,7 @@ bounds. Passes differ only in those.
 | **lessons** | the claims about Nora's practice in the unit |
 | **connected_records** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance |
 
-**One renderer per kind.** The graph row renderer in
-`memory/adapters/graph_row_render.py` gives the same record the same reading
+**One renderer per kind.** Each record has the same reading
 in every block and read tool result. It renders messages and other items,
 claims (facts, traits, guesses, situations and lessons), intentions, outcomes
 that close them, aggregates including exchanges, entities and relationships.
@@ -57,20 +56,19 @@ and documents use compact tags and attributes because the same labels recur
 on every entry. Each block defines its short names once in a single
 `legend` attribute, including any delivery and edit details it shows.
 
-**Identity appears once.** Only `members` supplies people's names and aliases.
-Engagement lists the people in its room. Reflection lists every room in the
-unit and who belongs to it, including rooms with no claimed change. Each person
-appears once, with their unit-wide last sighting when known. Room rosters,
-message senders and all other references use IDs, so a person present in two
-rooms still has one identity.
+**People and rooms appear by ID.** Only `members` supplies names and aliases
+from the display-name cache, with the person ID as fallback. Engagement lists
+the people in its room. Reflection lists every shared room in the unit and
+its members, including rooms with no claimed change. Each person appears once,
+with their unit-wide last sighting when known. Speakers and resolved mentions
+use canonical person IDs. Distinct unmapped senders keep separate opaque
+references without exposing their accounts.
 
-**Room references survive a rename.** Every room shown has a stable ID
-derived from the platform's identity for it, never from a display label.
-A server without a conversation ID takes its ID from the platform's server
-identifier. Its channels retain their own IDs. Only `rooms` gives room names
-and descriptions, keyed by ID. All other blocks, rendered records and tool
-arguments refer to rooms by ID. A directory entry grants no authority to
-read a conversation or deliver a message.
+Only `rooms` supplies room names and descriptions. Every block, record and
+tool uses a stable reference derived from the room id, never the native conversation id
+or a label. A server takes its reference from its platform
+server ID and its channels retain distinct references. Tools resolve references
+only within the permitted directory. A reference grants no access by itself.
 
 **Order within a block** is computed, never a model-made score: derived rows
 before the items they cite ([retrieval](retrieval.md#rules)), then distance

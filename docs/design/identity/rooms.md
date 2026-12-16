@@ -5,7 +5,7 @@ owns:
   - room: "one conversation within a unit, with its own transcript and culture: a group room keyed on platform and primary conversation id, or a direct room keyed on its identity"
   - conversation id: "one platform thread identifier, what arrived, which a platform may change; a group room may hold several and a conversation id belongs to at most one group room"
   - group room: "a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id"
-  - room name
+  - room id: "the stable key for room lookup, admission and delivery"
   - room resolution and relay
   - room directory
   - home room: "a unit's one designated room, through whose roster a unit-wide room-scoped read resolves"
@@ -16,6 +16,7 @@ links:
   - {to: docs/design/identity/access.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
   - {to: docs/design/cognition/graph.md, rel: uses}
+  - {to: docs/design/cognition/context.md, rel: uses}
 ---
 
 # Rooms
@@ -35,13 +36,15 @@ the message; another identity's direct room is a different room. A conversation
 between two people that does not include Nora is no room of hers. A platform may
 change the id that arrives in a group room (a group upgrade).
 
-- A conversation id belongs to at most one group room. A group room may carry the
-  old and new ids of a migrated chat, so the room does not go silent.
-- **Names, addressing, relay and the room directory cover group rooms only.** A
-  direct room has no name and is never listed, read or addressed from another room.
-- **Room names are unique within a unit**, after case and spacing are folded. Every
-  registered group room has a name, and a name never equals a network's name when
-  that would make the network word resolve to one room by name rather than ask.
+- Each room has a stable **room id**. A group room uses its platform-scoped
+  primary conversation id. A group room without a native conversation id
+  receives a stable key at registration. Container keys are defined by
+  [resources](resources.md#topology).
+- A platform conversation id belongs to at most one group room on that platform.
+  A migrated chat can carry both its old and new conversation ids under the
+  same room id.
+- Addressing, relay and the directory cover group rooms. A direct room has no
+  display name and is never listed, read or addressed from another room.
 - A unit holds as many rooms as its people use, on any platforms, including several
   on one platform. Shared state across its rooms is the unit's own, rendered through
   the guards ([boundaries](../cognition/boundaries.md)); a room's transcript is never
@@ -60,29 +63,21 @@ unit, and nothing infers one.
 
 ## Addressing and relay
 
-Sending to another room names **the room**. The name resolves over this unit's
-group rooms only:
+Sending to another room takes its **room id** and resolves it within this unit's
+group rooms. An unknown id and an id in another unit receive the same refusal.
 
-1. a room whose name matches;
-2. else a network, when exactly one room of this unit is on it;
-3. else, for a network with several of this unit's rooms, the answer is **ambiguous**;
-4. else unknown, the same refusal for no such name and for another unit's room, so
-   the answer reveals nothing.
-
-- **She chooses from what each room is for.** The room list gives each room its
-  operator description, the first line of its culture where that account is cited,
-  and its recent topics, as data about the room, never as instructions. Which rooms
-  exist and are reachable stays code's; which one fits is her judgement.
-- **When two fit, she asks.** Ambiguity returns the unit's own room names, which the
-  list already shows, and she asks the person which. She also asks when the list
-  alone leaves two plausible.
-- **The same room is decided by identity**, not by network, so a relay between two
-  rooms on one platform is allowed and a relay to its own source room is not.
+- The directory supplies destination choices. Names from the
+  [display name cache](identity.md#display-name-cache), any
+  [purpose note](resources.md#settings), and the room's scoped culture and
+  recent topics help Nora interpret a person's request. When several rooms
+  fit, she asks which one the person intended.
+- The source and destination must have distinct room ids. Two rooms on the
+  same platform can relay between each other.
 - **The trust boundary does not move.** The sender must resolve to an identity, both
   rooms must share a unit, the asker must be admitted in the destination and the
   text passes the egress guards. Choosing among the unit's rooms changes which
-  admitted room receives it, never whether a room is admitted. The reply names the
-  room it went to, so a wrong pick is visible at once.
+  admitted room receives it, never whether a room is admitted. The reply
+  identifies the destination of a confirmed send.
 - A relay into a destination that is not up refuses before it fires. A reconnecting
   transport may recover; a degraded or unknown one carries no such promise. No
   wording turns a failed send into a claimed one.
@@ -93,20 +88,20 @@ One directory resolves the current room, the unit's other group rooms and each
 transport's health, and feeds both the situation shown to a pass and the room tools,
 so the prompt and the tools cannot disagree about which rooms exist.
 
-- **Situation is generated, not authored.** It names the current room, the unit's
-  other rooms with their transport state, and that other groups exist. It never
-  gives room ids, another unit's label or another room's members. It does not
-  volunteer itself as a topic and states no capabilities; the tool catalogue is the
-  capability list.
+- The directory supplies the current room and visible group rooms keyed by
+  room id. [Context](../cognition/context.md) owns how the pass presents them.
+- The model sees a room as a scoped reference derived from its room id, never
+  the native conversation id, which stays private evidence
+  ([observations](../platform/observations.md)).
 - **Health is read when she speaks**, not cached. Up, reconnecting, needs a person,
   not running and unknown are distinct; an exception while reading health is
   unknown, never up. An unreadable directory, roster or record is unavailable,
   never zero members, zero activity or an empty history.
 - **Listing and reading are two disclosure levels.** Listing returns each room's
-  name, network, transport state, roster count where readable, and human activity,
-  with no message text or member names. Reading returns what people said in one of
-  this unit's rooms, as other people's words under the same scope as the current
-  transcript, through the same transcript read with the room named. Another unit's room and an unknown one read the same.
+  id, network, transport state, roster count where readable, and human activity,
+  with no message text or member names. Reading takes a room id and returns what
+  people said there under the same disclosure rules as the current transcript.
+  Another unit's room and an unknown one read the same.
 - Activity comes from the record, not from a capped transcript, and counts human
   rows and distinct resolved speakers over the window, excluding Nora; a message
   count is never presented as a speaker count.

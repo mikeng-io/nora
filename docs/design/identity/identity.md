@@ -10,15 +10,20 @@ owns:
   - identity suspension
   - Nora's own accounts
   - identity: "the stable registered subject Nora recognises across every platform, room and unit, to which admitted accounts resolve; humans, agents and bots share one model"
-  - identity resolution: "mapping a platform account to the identity it belongs to by an operator-registered identifier, never by a name or alias"
+  - canonical person id: "the permanent identifier assigned to a registered identity at creation"
+  - identity resolution: "mapping a platform account to its registered identity through a verified platform identifier"
   - platform account: "one provider-side registration with one or more typed identifiers, held by one identity"
-  - alias: "a nickname the operator wrote for an identity, trusted because a human authored it, which resolves a lookup target and never a sender"
-  - display name: "what an account's holder set on their own profile: descriptive and untrusted, shown but never matched, indexed or taken as proof of ownership"
+  - display name: "descriptive text reported by a platform for a person, room or space"
+  - display name cache: "the current platform-reported names of accounts, rooms and spaces, keyed by stable id and source scope"
+  - conversational nicknames: "names used to recognise references to a person in conversation, curated by the operator or learned as scoped claims"
   - unmapped sender: "an account no identity holds, reported as a count and never an id, so its item stays unresolved with no person behind it"
 area: identity
 links:
   - {to: docs/design/identity/README.md, rel: uses}
   - {to: docs/design/cognition/graph.md, rel: uses}
+  - {to: docs/design/cognition/context.md, rel: uses}
+  - {to: docs/design/cognition/claims.md, rel: uses}
+  - {to: docs/design/platform/observations.md, rel: uses}
 ---
 
 # Identity
@@ -47,16 +52,41 @@ makes a second kind of identity nor decides permissions.
 - A controller who operates an agent's account and their own does not make those
   one identity; delegation never merges.
 - Rooms and units refer to the same identity. Joining one allocates nothing.
+- Each identity receives one **canonical person id**, assigned at registration in
+  managed mode or declared statically in `identity.toml` in file mode. The id
+  is immutable and never reused, including after retirement or a backend handoff.
+  Bindings attach platform accounts to that id.
+- `former_person_ids` records only [linking redirects](linking.md#after-a-link)
+  from retired ids to their approved survivor. A canonical person id cannot be
+  renamed through the identity file.
 - A sender that code cannot resolve stays unresolved on the item; she may still
   record and, where the room admits it, reply, without a person behind it.
 
 ## A display name never authenticates
 
-A display name, profile name, handle or local nickname is descriptive. It may be
-shown and rendered in a transcript. It is never matched, never indexed to resolve
-a sender and never evidence of ownership. A handle is re-assignable: its owner
-renames at will and the next holder of the freed name would otherwise resolve as
-them, while everything downstream trusts the identity completely.
+Names, nicknames and handles are descriptive text. People can rename
+themselves and another account can take a freed handle. Nora resolves
+identities and rooms by id, and checks ownership, admission and delivery by id.
+
+## Conversational nicknames
+
+The operator maintains a reference list of well-known nicknames in
+`identity.toml`, keyed by canonical person id. This list seeds Nora's
+recognition of conversational references within the current audience.
+Nicknames Nora learns from conversation supplement the list as scoped
+[Cognitive Graph claims](../cognition/claims.md).
+
+## Display name cache
+
+`SqlObservationStore` projects current names from
+[platform observations](../platform/observations.md#display-name-capture) into
+`platform_object_state`. Each name belongs to the stable id of its account,
+room or space and carries its source scope.
+
+The directory and member roster supply ids and any readable current name to
+[context](../cognition/context.md), which owns their presentation. Reads apply
+the current audience rules. A guild nickname remains scoped to its guild, and
+an account name reaches a person entry through its verified binding.
 
 ## Identifiers
 
@@ -78,12 +108,17 @@ them, while everything downstream trusts the identity completely.
 
 | responsibility | file backend | managed backend |
 |---|---|---|
-| identity roster and descriptive profile | the authored identity file | a managed identity record, correlated to the canonical identity |
+| identity roster | canonical person ids declared in the identity file | Ory identity records created with the canonical person id as their fixed correlation key |
 | account ownership | the validated identity file | Nora's verified binding store |
 | [access](access.md) | simple access control: two roles in the authored policy file | fine-grained statements in a scoped grant store |
 | link consent | operator-maintained bindings | Nora's [bilateral link service](linking.md) |
 | [resources](resources.md) and topology | the resource registry, declared in Nora configuration | the same resource registry |
 
+- Managed identity records and account bindings store ids, never names; besides
+  ids they keep only consent state such as the social opt-out.
+  The canonical person id correlates the Ory record and verified account
+  bindings. Display names come from the cache and curated nicknames from the
+  operator's reference list.
 - The file backend suits one person or a small group on any number of platforms.
   Its writes are operator edits; management in a room reports that management is
   operator-maintained and edits nothing.
@@ -91,22 +126,25 @@ them, while everything downstream trusts the identity completely.
   with file allowlists, and a failed managed service never falls back to a
   permissive or stale file. Moving either way is an explicit validated handoff
   ([access](access.md#one-contract-two-stores)).
-- The canonical identity is stable under either backend. The managed record is
-  correlated to it, and historical references keep their original identity.
 - Each admitted identity is protected from its first durable publication; it is
-  unavailable to dependent access until the import that created it is complete.
-- Read projections, such as a unit's roster of names, are never independent
-  writable authorities. A failed refresh invalidates the projection and reuses no
-  earlier one.
+  unavailable to dependent access until its registration is complete.
 
-## Descriptive traits
+## Configuration ownership
 
-An identity carries descriptive traits only: a display name, non-matchable labels
-and the social opt-out. The opt-out is set explicitly at registration and read
-across the identity and every retired identity it absorbed, so an opt-out recorded
-on either applies after linking. A missing or malformed trait is unavailable to the
-reader, never inferred as enabled, and a changed preference stops later input from
-reaching a model. No path lets anyone clear another holder's preference.
+- `identity.toml` holds each person's canonical id, platform account ids and
+  operator-curated nicknames.
+- `policy.toml` holds room ids, unit membership, admission and trust, plus at
+  most one [short purpose note](resources.md#settings) per room. Policy
+  refers to people solely by canonical person id.
+- The [display name cache](#display-name-cache) holds current platform names.
+
+## Social consent
+
+The social opt-out is a consent decision. It is set explicitly at registration
+and read across the identity and every retired identity it absorbed, so an
+opt-out recorded on either applies after linking. A missing or malformed
+preference is unavailable to the reader, and a changed preference stops later
+input from reaching a model. Only the holder may clear their preference.
 
 ## Lifecycle
 

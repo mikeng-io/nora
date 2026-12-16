@@ -50,11 +50,10 @@ platform adapter   transport for a network: receives, sends, reports health.
 | space | a platform's container of channels; a grant scope, never a read boundary | platform and container id | declared |
 | room | one conversation, of one of two kinds ([rooms](rooms.md)) | a group room: platform and primary conversation id; a direct room: its identity | a group room is declared or discovered in a space; a direct room is held for each identity allowed `direct` |
 
-- **An address is a kind and a stable key**, never a display name: workspaces and
-  units carry the key the operator declared, spaces and group rooms their
-  platform's own ids, a direct room its identity. A group room's address is its
-  primary conversation id; its other conversation ids are held with it
-  ([rooms](rooms.md)).
+- **An address is a kind and a stable key.** Workspaces and units carry the
+  key the operator declared. Spaces carry a platform-scoped container id,
+  such as `discord:<guild_id>` for a Discord server entry. Room keys follow
+  the [room identity rules](rooms.md).
 - **Every resource below a workspace has exactly one parent**, so the reach of a
   statement is never ambiguous. With no workspace declared, the installation has one
   default workspace holding every unit.
@@ -71,8 +70,8 @@ platform adapter   transport for a network: receives, sends, reports health.
 
 Workspaces, units, spaces and individually listed rooms are **declared** by the
 operator. A space's rooms are **discovered**: its platform adapter reports the
-channels the container holds, and each becomes a room of the space, named by its
-channel.
+channels the container holds, and each becomes a room of the space keyed by its
+channel id.
 
 - **Discovery registers; it never grants.** A discovered room is reachable only
   through what [access](access.md) allows on it or on an ancestor. It is recorded
@@ -88,8 +87,8 @@ channel.
 - **A retired resource keeps its statements, inert.** They match nothing while it is
   retired and apply again if the same address returns; a retired room's history
   stays where it was.
-- In a Discord space, text, announcement and forum channels are rooms. A collision of
-  channel names fails closed for that channel.
+- In a Discord space, text, announcement and forum channels are rooms. Channels
+  with the same display name have independent room ids.
 - A thread, including a forum post, is never a resource. Its messages belong to the
   parent channel's room and carry the thread's id, so a reply goes back into it.
 
@@ -103,15 +102,15 @@ room carries none of its own and takes its tools from the primary unit.
 
 | setting | on | means |
 |---|---|---|
-| label and description | group room, space | the room's address within its unit, and what it is for |
+| purpose note | group room | one optional, very short operator-written line saying what the room is, supplied as context alongside its id and platform name |
 | conversation ids | group room | every platform id the room carries, of which one is primary |
-| ambient | group room, space | whether ingest records unaddressed messages for reflection ([loop](../cognition/loop.md)). A space can grant all admitted rooms or name individual rooms. Discovered rooms without the grant are mention-only. |
+| ambient | group room, space | whether ingest records unaddressed messages for reflection ([loop](../cognition/loop.md)). A Discord space can enable this for all admitted channels or select channels by id. Discovered rooms without the grant are mention-only. |
 | tools | group room, space | the tool servers a room may use |
 | location disclosure | group room, space | whether the room may hear where its people are |
 | home room, proactive | group room | the room she acts from for the unit, and whether her own unprompted rows may fire there |
 | voice | group room | this room receives what is spoken in its server's voice channels; at most one per server |
 | music channel | group room | the output-only channel its server's music announcements go to; never a room ([music](../voice/music.md)) |
-| excluded channels | space | channels never registered |
+| excluded channels | space | channels selected by channel id for exclusion from registration |
 | primary | unit | the unit that holds the direct rooms |
 | direct-room tools | primary unit | the tool servers its direct rooms may use |
 
