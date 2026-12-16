@@ -61,7 +61,7 @@ from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_retrieval_scope import AT, READ, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 
-_STATEMENT_CEILINGS = {"called": 20, "debrief": 10}
+_STATEMENT_CEILINGS = {"called": 20}
 _VECTOR_PATHS = {f"vector_{label}": label for label in _ROOMS}
 _FIXED_VECTOR_SCOPES = {
     "vector_restricted_derived_681": 681, "vector_exact_3000": 3_000, "vector_exact_7655": 7_655,

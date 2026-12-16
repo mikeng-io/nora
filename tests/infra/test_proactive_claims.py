@@ -19,7 +19,7 @@ from nora.memory import Act, ActAuthority, ActEnvelope, Outcome
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.domain.acts import ActIdentity
 from tests.fakes import SinkSender
-from tests.infra.test_graph_debrief import CONTEXT, wiring
+from tests.infra.test_pass_leftovers import CONTEXT, wiring
 from tests.infra.test_retrieval_scope import AT, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_situation_staleness import intention
@@ -57,20 +57,15 @@ def slots():
 
 
 class Delivery:
-    def __init__(self, store, acts, *, fails_first=False, together=None):
+    def __init__(self, store, acts, *, fails_first=False):
         self.store = store
-        self.together = together
         self.acts = ActEnvelope(acts)
         self.fails_first = fails_first
         self.seen = []
         self.sender = SinkSender()
 
-    async def retry_pending(self, unit, target):
-        assert unit == UNIT and target.conversation_id == ROOM
-        if self.together is not None:
-            await self.together.wait()
-
     async def run(self, claim, target):
+        assert target.conversation_id == ROOM
         self.seen.append(claim.pass_id)
         try:
             if self.fails_first and len(self.seen) == 1:
@@ -96,10 +91,16 @@ def poller(scenario, store, delivery, room_slots):
 
 async def test_two_pollers_claim_one_occurrence_once(scenario):
     await seed_due(scenario)
-    store = SqlProactiveClaims(scenario.engine)
-    _, acts = wiring(scenario)
     together = asyncio.Barrier(2)
-    first, second = (Delivery(store, acts, together=together) for _ in range(2))
+
+    class RacingClaims(SqlProactiveClaims):
+        async def claim(self, due, now):
+            await together.wait()
+            return await super().claim(due, now)
+
+    store = RacingClaims(scenario.engine)
+    _, acts = wiring(scenario)
+    first, second = (Delivery(store, acts) for _ in range(2))
     await asyncio.gather(*(poller(scenario, store, turn, slots()).poll()
                            for turn in (first, second)))
     assert len(first.seen + second.seen) == 1

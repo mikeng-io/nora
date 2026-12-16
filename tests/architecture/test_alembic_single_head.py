@@ -29,12 +29,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS_DIR = ROOT / "nora" / "infra" / "sql" / "migrations" / "versions"
 
-# The floor is "just under" the real revision count, not a round number far
-# below it (CLAUDE.md's own rule for a positive control) — a walk that stopped
-# reading revision modules must fail loud, not report a suspiciously-empty-but-
-# technically-single head set.
-_MIN_REVISIONS = 50
-
 
 def _parent_ids(value: ast.expr | None) -> list[str]:
     """The parent revision id(s) named in a `down_revision` assignment's RHS:
@@ -97,16 +91,9 @@ def heads(graph: dict[str, list[str]]) -> set[str]:
 def test_the_migration_chain_resolves_to_exactly_one_head() -> None:
     graph = revision_graph(MIGRATIONS_DIR)
 
-    # Positive control: a walk that stopped reading files would report an
-    # empty graph, and an empty graph has zero heads — which is NOT one, so it
-    # would already fail the assertion below. This makes the "we actually read
-    # the tree" check explicit instead of relying on that coincidence.
-    assert len(graph) >= _MIN_REVISIONS, (
-        f"only read {len(graph)} revision(s) from "
-        f"{MIGRATIONS_DIR.relative_to(ROOT)} — the AST walk likely stopped "
-        "recognising the revision/down_revision assignments; fix the walk "
-        "before trusting a green head count"
-    )
+    assert graph["0164_resource_registry"] == ["0163_managed_history"]
+    assert graph["0165_cognitive_graph_cutover"] == ["0164_resource_registry"]
+    assert set(graph) == {path.stem for path in MIGRATIONS_DIR.glob("[0-9]*.py")}
 
     found = heads(graph)
     assert len(found) == 1, (

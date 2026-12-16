@@ -167,7 +167,6 @@ def obs_stores(engine: Any)-> ObsStoresWiring:
 
     # Reuse the existing engine for durable reasoning observations.
     reasoning_strip_store = SqlReasoningStripStore(engine)
-    # Debrief configuration gates folding while raw reasoning retention remains active.
     tag_trace_store = SqlTagTraceStore(engine)
     return ObsStoresWiring(
         reasoning_strip_store=reasoning_strip_store, tag_trace_store=tag_trace_store

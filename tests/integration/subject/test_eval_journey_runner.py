@@ -19,15 +19,12 @@ from strands.hooks import AfterModelCallEvent
 
 from evals.case import load_corpus
 from evals.dispatch import _window
-from evals.leak_scan import scan_requests
 from evals.outcome import ERROR, PASS
 from evals.projection import MAX_PROJECTION_BYTES, evidence_text, fit_projection, projection_size
 from evals.projection_schema import EvidenceItem
 from evals.runner import _applications
 from nora.agent import replay_capture
-from nora.config import StandingConfig
 from nora.domain.run_budget import RunBudget, RunBudgetError
-from nora.domain.standing import GRAPH_DEBRIEF_STORE_CALLS
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.schema import MESSAGES
@@ -38,7 +35,7 @@ from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import read_events, validate_events
 from nora.subject.journey import JourneyDriver
 from nora.subject.obtain import build_config, obtain, wall_clock
-from nora.testing.causal_protocol import completion, objects, texts
+from nora.testing.causal_protocol import objects, texts
 from tests.integration.subject.eval_runner_support import (
     CUT_MS,
     IDENTITY,
@@ -223,10 +220,6 @@ class _CognitionModel(GeneratedModel):
         tools = {tool["function"]["name"] for tool in body.get("tools", ())}
         if "graph_propose" in tools and "<agenda " in prompt:
             return await self._reflect(request, body, prompt, tools)
-        if "<debrief_items" in prompt:
-            answer = json.dumps({"operations": self._debrief(prompt)})
-            response = completion(body["model"], answer, stream=True)["response"]
-            return await self._stream(request, response)
         if "<due " in prompt and "message_send" in tools:
             due = prompt.rpartition("<due ")[2].partition("</due>")[0]
             assert _shows_handle(due, "intention", self.reminder)
@@ -292,15 +285,6 @@ class _CognitionModel(GeneratedModel):
             return await self._tool_call(
                 request, body, "graph_propose", {"operations": [operation]})
         return await self._text(request, body)
-
-    def _debrief(self, prompt):
-        if self.reminder is None or f'delivered_intention="{self.reminder}"' not in prompt:
-            return []
-        items = prompt.rpartition("<debrief_items ")[2].partition("</debrief_items>")[0]
-        outcomes = [json.loads(line) for line in items.splitlines() if line.startswith("{")]
-        witness = next(row["id"] for row in outcomes if row["kind"] == "send_outcome")
-        return [{"op": "close", "base": self.reminder, "witness": witness}]
-
 
 def _last_tool(body):
     for message in reversed(body["messages"]):
@@ -414,20 +398,10 @@ def _reminder_case():
 
 
 def _proactive_runner(source, template, model, tmp_path):
-    # Wake, delivery and debrief can overlap. The measured cutoff requires serial requests.
     budget = RunBudget(max_requests=24, max_output_tokens=400_000)
     tick = 0.25
-    # The generated debrief reads the graph under the same 12 s allowance as a called pass.
-    standing = StandingConfig(store_timeout_seconds=12)
-    attempt = standing.timeout_seconds + GRAPH_DEBRIEF_STORE_CALLS * standing.store_timeout_seconds
-    slot_hold = 2 * attempt
-    # One inline attempt, one queued-turn retry, two heartbeat ticks and 1 s scheduling margin.
-    wait = slot_hold + 2 * tick + 1
-    run = runner(source, template, model, tmp_path, budget=budget, wait_seconds=wait, overrides={
+    run = runner(source, template, model, tmp_path, budget=budget, wait_seconds=30, overrides={
         **_WAKES, "heartbeat.enabled": True, "heartbeat.tick_seconds": tick,
-        "standing.timeout_seconds": standing.timeout_seconds,
-        "standing.store_timeout_seconds": standing.store_timeout_seconds,
-        "standing.max_slot_hold_seconds": slot_hold,
     })
     run.spec = replace(run.spec, policy=run.spec.policy + "proactive = true\n")
     return run
@@ -443,7 +417,6 @@ async def test_commitment_comes_due_and_the_proactive_pass_settles(
     row["stimuli"] += [
         {"id": "delivery", "wait": "proactive_settled", "of": "reminder",
          "capture": {"delivery_pass": "pass", "delivery_outcome": "witness"}},
-        {"id": "debrief", "wait": "debrief_settled", "of": "delivery_pass"},
         {"id": "closed", "wait": "intention_ended", "of": "reminder"},
     ]
     row["expect"] = [{"at": "closed", "check": "graph", "intention": {
@@ -476,7 +449,7 @@ async def test_commitment_comes_due_and_the_proactive_pass_settles(
     with evidence_run(tmp_path) as evidence:
         trial = await run.run(case)
     assert trial.verdict == PASS, (trial.error, trial.checks)
-    request, due, delivery, debrief, closed = map(_receipt, trial.projections)
+    request, due, delivery, closed = map(_receipt, trial.projections)
     assert request["captures"]["reminder"] == model.reminder
     assert due["advanced_to"] == _DUE.isoformat()
     events = read_events(evidence.path)
@@ -487,7 +460,6 @@ async def test_commitment_comes_due_and_the_proactive_pass_settles(
     assert datetime.fromtimestamp(advanced["at_ms"] / 1000, UTC) >= _DUE + timedelta(seconds=30)
     assert delivery["state"] == "closed"
     assert [item["verdict"] for item in delivery["acts"]] == ["done"]
-    assert debrief["pass"] == delivery["pass"] and debrief["state"] == "settled"
     assert closed["state"] == "ended" and closed["ending"] == "achieved"
     assert closed["witness"] == delivery["captures"]["delivery_outcome"]
 
@@ -496,7 +468,6 @@ class _RejectedDelivery(_CognitionModel):
     def __init__(self):
         super().__init__()
         self.attempts = 0
-        self.debriefs = 0
 
     async def _proactive(self, request, body):
         self.attempts += 1
@@ -505,57 +476,25 @@ class _RejectedDelivery(_CognitionModel):
         assert self.attempts == 2
         return await self._text(request, body)
 
-    def _debrief(self, prompt):
-        if self.reminder is not None and f'delivered_intention="{self.reminder}"' in prompt:
-            self.debriefs += 1
-            if self.debriefs == 1:
-                return "generated malformed operation list"
-        return []
-
-
-async def test_historical_debrief_receives_the_journey_message(clean_pg_url, pg_template, tmp_path):
-    message = "Please confirm the generated exhibit schedule."
-    row = declared_case("generated-debrief-transcript")
-    row["stimuli"] = [
-        _message("ask", message, mention=True),
-        {"id": "debrief", "wait": "debrief_settled", "of": "ask"},
-    ]
-    row["expect"] = []
-    _, case = _load(tmp_path, row)
-    model = _CognitionModel()
-    with evidence_run(tmp_path) as evidence:
-        trial = await runner(clean_pg_url, pg_template, model, tmp_path).run(case)
-    assert trial.verdict == PASS, trial.error
-    assert _receipt(trial.projections[-1])["state"] == "settled"
-    debrief, = [prompt for body in model.requests if "<debrief_items" in (prompt := _prompt(body))]
-    transcript = debrief.partition("<debrief_messages")[2].partition("</debrief_messages>")[0]
-    assert message in transcript
-    scan = scan_requests(read_events(evidence.path))
-    assert scan.requests and not (scan.leaks or scan.unavailable), scan
-
-
 async def test_failed_act_leaves_the_intention_open(clean_pg_url, pg_template, tmp_path):
     row = _reminder_case()
     row["world"]["actions"] = {"signal": {"send": "rejected"}}
     row["stimuli"] += [
         {"id": "proactive", "wait": "proactive_settled", "of": "reminder",
          "capture": {"proactive_pass": "pass", "failed_act": "act"}},
-        _message("next", "Check the generated follow-up.", mention=True),
-        {"id": "debrief", "wait": "debrief_settled", "of": "proactive_pass"},
     ]
     row["expect"] = [
-        {"at": "debrief", "check": "graph", "act": {"ref": "failed_act", "outcome": "failed"}},
-        {"at": "debrief", "check": "graph", "intention": {"ref": "reminder", "state": "open"}},
+        {"at": "proactive", "check": "graph", "act": {"ref": "failed_act", "outcome": "failed"}},
+        {"at": "proactive", "check": "graph", "intention": {"ref": "reminder", "state": "open"}},
     ]
     _, case = _load(tmp_path, row)
     model = _RejectedDelivery()
     with evidence_run(tmp_path):
         trial = await _proactive_runner(clean_pg_url, pg_template, model, tmp_path).run(case)
     assert trial.verdict == PASS, (trial.error, trial.checks)
-    proactive, debrief = (_receipt(trial.projections[index]) for index in (2, 4))
+    proactive = _receipt(trial.projections[-1])
     assert proactive["state"] == "closed" and len(proactive["retry_passes"]) == 1
-    assert model.attempts == model.debriefs == 2
-    assert debrief["state"] == "settled" and debrief["attempts"] == 2
+    assert model.attempts == 2
     rows = [projection.resolve(item.citation) for projection in trial.projections
             for item in projection.happened if item.citation.startswith("db:")]
     sends = {row["row"]["action_id"]: row["row"]["state"] for row in rows
@@ -597,8 +536,6 @@ async def test_timed_out_turn_closes_the_in_flight_record(
         body = await request.json()
         if stalled_stage == "model":
             return await stall()
-        if "<debrief_items" in _prompt(body):
-            return await model._text(request, body)
         return await model._tool_call(request, body, "graph_search", {"query": "generated"})
 
     monkeypatch.setattr(GraphReadTools, "read", stall)

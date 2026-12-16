@@ -77,22 +77,7 @@ def _gate_client(client):
 
 
 async def test_the_gate_client_annotates_what_the_provider_returned(monkeypatch):
-    """The wiring, not just the wrapper: a client that computed the counts
-    and never handed them to `end_raw_model_span` would pass no test at all
-    if this one did not exist.
-
-    Patches `nora.app.composition`'s own imported names — the same way
-    `tests/unit/test_debrief.py`'s `_Client.trace_attributes` verifies
-    `_complete`'s delegation without needing a real Strands span — rather
-    than reading back a real Strands-produced span: `tests/conftest.py`'s
-    `exported_spans` fixture patches `nora.obs.tracing.trace.get_tracer`,
-    which Strands' own `Tracer` never calls (it reads
-    `trace_api.get_tracer_provider()` directly), so it cannot see spans
-    `start_raw_model_span`/`end_raw_model_span` open. See
-    `tests/architecture/test_raw_model_calls_use_strands_telemetry.py` for
-    the test that DOES read back a real Strands span, against a patched
-    provider.
-    """
+    """Verify the provider counts reach the SDK span even when the local tracer differs."""
     captured: dict = {}
 
     def _fake_start(**kwargs):

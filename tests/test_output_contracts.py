@@ -57,11 +57,7 @@ def test_every_declared_extension_is_named_and_documented() -> None:
         # broken. What separates it from both is that calling again cannot help, because
         # the hold is not about the text.
         "held_for_review",
-        # R-99: a call naming an argument the tool does not take. Deliberately NOT
-        # `unavailable` — that stays true of the whole turn afterwards (conduct.md) and
-        # this veto text reaches the debrief/Standing fold unfiltered — and NOT `refused`,
-        # since nothing vetoed disclosure. This one names a mistake in the CALL,
-        # correctable on the very next turn.
+        # A mistaken argument can be corrected on the next call.
         "bad_arguments",
         # DEC-283: a background job was launched and has no result yet. Not `ok` (that
         # reads as done) and not `unavailable` (it did start).

@@ -84,16 +84,13 @@ async def test_wake_lifecycle_uses_semantic_time(clean_pg_url, tmp_path):
                 self.claims.append(claim)
                 return WakeClosed()
 
-        class Debrief:
-            async def poll(self, unit=None): pass
-
         runner = Pass()
         config = SimpleNamespace(tick_seconds=.1, session_timeout_seconds=100,
             quiet_seconds=0, cue_quiet_seconds=0, batch_max=10,
             max_age_seconds=3600, cooldown_seconds=100,
             max_concurrent_sessions=2, backoff_max_seconds=1000,
             batch_min=1, sweep_seconds=86_400)
-        poller = WakePoller(store, runner, Debrief(), Metrics(), clock, config=config)
+        poller = WakePoller(store, runner, Metrics(), clock, config=config)
 
         await poller.poll()
         assert runner.claims == []
@@ -131,7 +128,7 @@ async def test_wake_lifecycle_uses_semantic_time(clean_pg_url, tmp_path):
 
         # Recovery belongs to a process that is not running the pass: the poller that runs
         # it never releases it, or a moved semantic clock would let a second pass claim it.
-        restarted = WakePoller(store, Hanging(), Debrief(), Metrics(), clock, config=config)
+        restarted = WakePoller(store, Hanging(), Metrics(), clock, config=config)
         clock.advance(50)
         await restarted.recover()
         fresh = max(await _claims(engine), key=lambda row: row["claimed"])

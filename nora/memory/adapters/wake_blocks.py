@@ -26,6 +26,7 @@ def wake_blocks(
 
     stimuli = tuple(
         stimulus for stimulus in data.stimuli if head_id(stimulus) in rows
+        and all(ref in rows for ref in stimulus.item_refs)
         and (stimulus.source != "lesson_tally"
              or rows[head_id(stimulus)].lesson_tally is not None)
     )
@@ -34,7 +35,9 @@ def wake_blocks(
                             and rows[id_].state == "open")
 
     def stimulus_rows(stimulus: GraphStimulus) -> str:
-        return builder.graph_rows((rows[head_id(stimulus)],))
+        return builder.graph_rows(tuple(
+            rows[key] for key in (head_id(stimulus), *stimulus.item_refs)
+        ))
 
     def stimulus_attrs(stimulus: GraphStimulus, _: int) -> tuple[tuple[str, str], ...]:
         return (
@@ -101,6 +104,7 @@ def wake_blocks(
         ),
     )
     shown = {head_id(s) for s in stimuli} | {row.graph_id for row in open_intentions}
-    shown.update(key for s in stimuli for key in rows[head_id(s)].shown_ids())
+    shown.update(key for s in stimuli for ref in (head_id(s), *s.item_refs)
+                 for key in rows[ref].shown_ids())
     shown.update(key for row in previous for key in row.shown_ids())
     return blocks, frozenset(shown), tuple(s.graph_id for s in stimuli)

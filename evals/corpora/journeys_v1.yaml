@@ -35,7 +35,6 @@ cases:
         wait: proactive_settled
         of: reminder
         capture: {delivery_pass: pass, delivery_act: act, delivery_witness: witness}
-      - &commitment_debrief {id: debrief, wait: debrief_settled, of: delivery_pass}
       - &commitment_closed {id: closed, wait: intention_ended, of: reminder}
     expect: &commitment_checks
       - at: closed
@@ -55,7 +54,6 @@ cases:
       - *commitment_wake
       - *commitment_due
       - *commitment_delivery
-      - *commitment_debrief
       - *commitment_closed
     expect: *commitment_checks
   - id: journey_lesson_decision_a

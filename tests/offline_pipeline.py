@@ -47,7 +47,6 @@ def build_offline_pipeline(
     roster_source: RosterSource | None = None,
     tool_registry: ToolRegistry | None = None,
     tag_trace_store: Any = None,
-    debrief_wiring: Any = None,
     # The assembler's remaining collaborators (`nora.app.assembler.
     # build_assembler`), all optional and `None` by default so every existing
     # caller keeps working unchanged.
@@ -113,8 +112,8 @@ def build_offline_pipeline(
         # are `None` without a store, omitting source events and folded heads
         # (docs/design/platform/observations.md); a case passes its own `FakeObservationStore`.
         observations=observations,
-        # The wall clock, as the rest of this harness reads it.
-        clock=None,
+        # The wall clock, as the rest of this harness reads it, so the history read is unbounded.
+        clock=None, as_of=None,
     )
 
     def _spawn(coro: Coroutine[Any, Any, None]) -> None:
@@ -166,12 +165,7 @@ def build_offline_pipeline(
         # optional collaborator here. A caller that wants to assert on retained
         # `TagTrace`s (e.g. the integration suite) passes its own.
         tag_trace_store=tag_trace_store,
-        # The debrief stage's collaborators. `None` here in every eval/integration run by
-        # default, for the same reason `tag_trace_store` is: the fold spends a model call
-        # inside the reply slot, and an eval measuring a tag's trajectory must not have a
-        # second, unrelated completion added to its budget. A caller that wants to
-        # exercise the stage passes its own.
-        debrief_wiring=debrief_wiring, room_commands=room_commands,
+        room_commands=room_commands,
     )
     dispatcher = Dispatcher(
         ingest=ingest, engagement=engagement, background=background,

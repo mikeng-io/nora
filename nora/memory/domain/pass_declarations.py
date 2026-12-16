@@ -6,7 +6,6 @@ from typing import Literal
 
 from nora.memory.domain.pass_inputs import (
     CalledInput,
-    DebriefInput,
     PassInput,
     ProactiveInput,
     ReviewInput,
@@ -14,7 +13,7 @@ from nora.memory.domain.pass_inputs import (
 )
 from nora.memory.domain.retrieval import RetrievalBounds
 
-PassName = Literal["called", "proactive", "debrief", "wake", "wake_history", "review"]
+PassName = Literal["called", "proactive", "wake", "wake_history", "review"]
 Presentation = Literal["profile", "standing", "lessons", "related"]
 
 
@@ -32,7 +31,7 @@ class PassDeclaration:
         at = clock if clock is not None else at
         since = at - age
         if isinstance(data, WakeInput) and data.stimuli:
-            rows += len(data.stimuli)
+            rows += sum(1 + len(s.item_refs) for s in data.stimuli)
             if clock is not None:
                 since = min(since, min(stimulus.eligible_at for stimulus in data.stimuli))
         return RetrievalBounds(depth, fan_out, rows, since, at, ceiling=clock)
@@ -40,7 +39,6 @@ class PassDeclaration:
 
 # Provisional bounds.
 _ENGAGEMENT = (2, 8, 40, timedelta(days=180))
-_DEBRIEF = (1, 8, 30, timedelta(days=30))
 _WAKE = (3, 10, 80, timedelta(days=365))
 _REVIEW = (1, 10, 60, timedelta(days=365))
 
@@ -50,7 +48,6 @@ _PRESENTATIONS: tuple[Presentation, ...] = (
 _DECLARATIONS: dict[PassName, PassDeclaration] = {
     "called": PassDeclaration(CalledInput, _PRESENTATIONS, ("read",), _ENGAGEMENT),
     "proactive": PassDeclaration(ProactiveInput, _PRESENTATIONS, ("read",), _ENGAGEMENT),
-    "debrief": PassDeclaration(DebriefInput, ("standing",), (), _DEBRIEF),
     "wake": PassDeclaration(WakeInput, _PRESENTATIONS, ("read",), _WAKE),
     "wake_history": PassDeclaration(WakeInput, _PRESENTATIONS, ("read",), _WAKE),
     "review": PassDeclaration(ReviewInput, (), ("read",), _REVIEW),

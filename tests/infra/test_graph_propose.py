@@ -1,12 +1,9 @@
 """Run reflection proposals through production admission and scoped retrieval."""
 
 from dataclasses import replace
-from importlib import import_module
 
 import pytest
 import sqlalchemy as sa
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
@@ -16,9 +13,9 @@ from nora.memory import ActAuthority, act_pass, graph_handles, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.app.act_scope import pass_shown, resolve_graph_handle
 from nora.obs.metrics import Metrics
-from tests.infra.test_graph_debrief import CONTEXT
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import NOW, SCOPE
+from tests.infra.test_pass_leftovers import CONTEXT
 from tests.infra.test_retrieval_scope import AT, PERSON, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_room_busy import service, slots
@@ -161,25 +158,29 @@ async def test_graph_propose_indexes_the_about_person_for_search_and_profile(sce
     assert [row.graph_id for row in facts] == [own["id"], peer["id"]]
 
 
+def _wake_claim_backfill():
+    from pathlib import Path
+
+    cutover = (Path(__file__).resolve().parents[2] / "nora/infra/sql/migrations/versions"
+               / "0165_cognitive_graph_cutover.sql")
+    backfill = cutover.read_text().split("-- Backfill wake claim subjects", 1)[1]
+    return backfill.split("\n", 1)[1].split(";", 1)[0]
+
+
 async def test_wake_claim_subject_backfill_refreshes_search_planes(scenario):
     await scenario.entity("person-here", pointer_kind="identity", pointer_ref=PERSON)
     await scenario.claim("older-claim", occasion="wake")
     from tests.infra.test_retrieval_scope import write_edge
 
     await write_edge(scenario, "older-claim", "person-here", "about")
-    migration = import_module("nora.infra.sql.migrations.versions.0223_wake_claim_identities")
-
-    def upgrade(conn):
-        with Operations.context(MigrationContext.configure(conn)):
-            migration.upgrade()
-
+    statement = _wake_claim_backfill()
     async with scenario.engine.begin() as conn:
         index_subjects = sa.select(GRAPH_SEARCH.c.identities).where(
             GRAPH_SEARCH.c.unit == UNIT, GRAPH_SEARCH.c.graph_id == "older-claim",
         )
         assert await conn.scalar(index_subjects) == []
-        await conn.run_sync(upgrade)
-        await conn.run_sync(upgrade)
+        await conn.exec_driver_sql(statement)
+        await conn.exec_driver_sql(statement)
         assert await conn.scalar(index_subjects) == [PERSON]
         assert await conn.scalar(sa.select(CLAIM.c.identities).where(
             CLAIM.c.unit == UNIT, CLAIM.c.id == "older-claim",
@@ -339,8 +340,8 @@ async def test_wake_links_a_new_claim_in_rests_on_in_the_same_pass(scenario, mod
     from nora.memory import WakeClaim, WakeClosed
     from nora.testing.scripted_agent import ScriptedTurn
     from tests.fixtures.dreamer_calls import _tool_results
-    from tests.infra.test_graph_debrief import opening
     from tests.infra.test_pass_anchors import pointers
+    from tests.infra.test_pass_leftovers import opening
     from tests.infra.test_wake_claims import GROUP
     from tests.infra.test_wake_runner import WakeModel, _stored_message, observation, runner
 
@@ -427,7 +428,7 @@ async def test_wake_links_a_new_claim_in_rests_on_in_the_same_pass(scenario, mod
 
 
 async def test_wake_commit_resolves_shown_people_to_stored_identities(scenario):
-    from tests.infra.test_graph_debrief import opening
+    from tests.infra.test_pass_leftovers import opening
 
     await scenario.item("observed-source")
     person = f"{UNIT}:identity:{PERSON}"
@@ -448,7 +449,7 @@ async def test_wake_commit_resolves_shown_people_to_stored_identities(scenario):
 
 
 async def test_wake_commit_refuses_non_person_unshown_and_unknown_principals(scenario):
-    from tests.infra.test_graph_debrief import opening
+    from tests.infra.test_pass_leftovers import opening
 
     await scenario.item("observed-source")
     room = f"{UNIT}:room:generated"
@@ -472,7 +473,7 @@ async def test_wake_commit_refuses_non_person_unshown_and_unknown_principals(sce
 
 
 async def test_wake_commit_explains_rests_on_and_refuses_item_target(scenario):
-    from tests.infra.test_graph_debrief import opening
+    from tests.infra.test_pass_leftovers import opening
 
     await scenario.item("observed-source")
     tools = {tool.tool_name: tool for tool in surface(scenario).bind(SCOPE, NOW, lambda: None)}

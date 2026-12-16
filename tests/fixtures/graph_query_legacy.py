@@ -31,10 +31,10 @@ _SAMPLES = 30
 _BOUND_SAMPLES = 5
 _DIRECT_SAMPLES = 10
 WALL_STABILITY_SAMPLES = 200
-REQUEST_STABILITY_PATHS = frozenset({"debrief", "retrieval", "sparse_visibility", "wake"})
+REQUEST_STABILITY_PATHS = frozenset({"retrieval", "sparse_visibility", "wake"})
 REQUEST_CEILINGS_MS = {
     "anchors": 100, "exact": 75, "lexical": 200, "walk": 250, "later": 150, "load": 200,
-    "retrieval": 1000, "called": 1500, "debrief": 1500, "wake": 1500, "review": 1500,
+    "retrieval": 1000, "called": 1500, "wake": 1500, "review": 1500,
     "system_as_of": 1000, "sparse_visibility": 500, "common_term": 500,
 }
 _LEGACY_GRAPH_TABLES = (
@@ -262,7 +262,6 @@ async def _read_legacy_requests():
 
 
 async def _legacy_consumer_cases(world):
-    from datetime import timedelta
 
     import sqlalchemy as sa
 
@@ -275,15 +274,14 @@ async def _legacy_consumer_cases(world):
     from nora.infra.sql.audit import SqlRecordStore
     from nora.infra.sql.schema import MESSAGES
     from nora.memory import ActAuthority, act_pass, wire
-    from nora.memory.domain.debrief import DebriefObligation
     from nora.memory.domain.pass_declarations import declaration
     from nora.memory.domain.pass_inputs import AnchorItem, CalledInput, ReviewInput, WakeInput
     from nora.obs.metrics import Metrics
     from nora.testing.memory_index import FakeQueryEmbedder
     from tests.infra import test_called_pass_context as called_path
-    from tests.infra import test_graph_debrief as debrief_path
     from tests.infra.test_cognitive_graph_admission import PASS
     from tests.infra.test_pass_anchors import NOW, SCOPE, reader
+    from tests.infra.test_pass_assembly import _assembler
     from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT
 
     inputs = json.loads(os.environ["NORA_GRAPH_PROBE_INPUTS"])
@@ -307,7 +305,7 @@ async def _legacy_consumer_cases(world):
     )
     ctx = await context_reader.assemble(request=called_path._request(incoming))
     anchors = reader(world)
-    assembler = debrief_path._assembler(world)
+    assembler = _assembler(world)
     vector = [1.0, *([0.0] * 2047)]
     lineage = LineagePolicy.from_policy(world.policy, access=access)
     called_assembler = wire.pass_assembler(
@@ -315,12 +313,6 @@ async def _legacy_consumer_cases(world):
         "fixture-model" if current else "fixture-called-model",
     )
     graph = EngagementGraph(access, wire.message_graph_ids(world.engine), called_assembler)
-    wiring, acts = debrief_path.wiring(world, clock=lambda: now + timedelta(hours=1))
-    obligation = DebriefObligation(
-        UNIT, f"signal:{ROOM}", debrief_path.CONTEXT.pass_id, "called", None, now, native, native,
-    )
-    item = next(item.id for item in await acts.read_pass_items(UNIT, debrief_path.CONTEXT.pass_id)
-                if item.kind == "send_outcome")
     root = "measure-wake"
     wake_ids = frozenset((root, *(f"measure-wake:{i}" for i in range(1, 80))))
     wake = WakeInput((GraphStimulus(UNIT, "new_item", root, AT, "messages", ROOM),))
@@ -343,13 +335,6 @@ async def _legacy_consumer_cases(world):
             _, _, shown = await called_path._prompt(graph, ctx, native, now)
         return {"sender-claim", "room-claim"} <= shown
 
-    async def debrief_read():
-        data, assembled = await debrief_path.graph_debrief._input(
-            wiring, obligation, wiring.clock(),
-        )
-        floor = next(block for block in assembled.blocks if block.name == "debrief_messages")
-        return item in data.items and "An addressing message" in str(floor.body)
-
     async def wake_read():
         result = await assembler.assemble("wake", wake, (), SCOPE, NOW)
         return root in result.shown and len(wake_ids & result.shown) >= 75
@@ -358,7 +343,7 @@ async def _legacy_consumer_cases(world):
         result = await assembler.assemble("review", ReviewInput(guesses=guesses), (), SCOPE, NOW)
         return {key for key, _ in result.review_due} == set(guesses)
 
-    return {"anchors": anchor_path, "called": called_read, "debrief": debrief_read,
+    return {"anchors": anchor_path, "called": called_read,
             "wake": wake_read, "review": review_read}
 
 

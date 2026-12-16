@@ -189,8 +189,6 @@ def test_affected_target_renders_links_before_its_text_cap():
 #: call `render_file_links` (or the tools' `_file_handles` wrapper) INSIDE
 #: that function, because it builds text without `render_elements`.
 HAND_BUILT = {
-    ("nora/engagement/stages/graph_debrief.py", "_evidence_body"):
-        "graph debrief evidence and room messages",
     ("nora/agent/prefill.py", "_tag_block"): "<tag_message>, the message she answers",
     ("nora/agent/prefill.py", "_replying_to_block"): "<replying_to>, the quoted parent",
     ("nora/agent/reaction.py", "render_recent"): "the GIF picker's recent lines",
@@ -249,7 +247,6 @@ BUILDERS: dict[str, str | tuple[str, ...]] = {
     "nora/app/fire.py": "blocks: prefill.render_transcript (render_messages)",
     "nora/engagement/context.py": "blocks: prefill.render_transcript (render_messages)",
     "nora/app/wake_floor.py": "blocks: shared context_render through render_messages",
-    "nora/memory/adapters/debrief_store.py": "graph_debrief._evidence_body (HAND_BUILT)",
     "nora/subject/sandbox.py": "blocks: prefill.render_transcript (render_messages)",
     "nora/infra/sql/snapshot.py": "blocks: the snapshot's rows reach the eval subject's renderers",
     "nora/infra/sql/graph_exchanges.py": "blocks: exchange rows go through render_graph_row",

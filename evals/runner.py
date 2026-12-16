@@ -609,11 +609,6 @@ class Runner:
                 with tracer.start_as_current_span("eval.stimulus") as span:
                     owner, settled = await self._stimulus(
                         case, driver, stimulus, index, admitted, graph, clock, seconds)
-                    if stimulus.wait in OWNER_WAITS and settled.state == "declined_at_admission":
-                        settled.record(driver, stimulus.id)
-                        why = f"{stimulus.wait} blocked by admission: {settled.reason}"
-                        return Trial(UNKNOWN, tuple(cast(TrialProjection, m.projection)
-                                                    for m in measured.values()), unmeasured=why)
                     if owner is not None:
                         admitted = owner
                     cause = Cause.from_receipt(owner, settled)
@@ -623,9 +618,10 @@ class Runner:
                         settled = replace(
                             settled, receipt={**settled.receipt, "captures": captured})
                     settled.record(driver, stimulus.id)
-                    checks = {number: await graph_check(graph, row.spec, row.at, settled.receipt)
-                              for number, row in enumerate(case.expect)
-                              if row.at == stimulus.id and row.check == "graph"}
+                    checks = {number: await graph_check(
+                        graph, row.spec, row.at, settled.receipt, index=number)
+                        for number, row in enumerate(case.expect)
+                        if row.at == stimulus.id and row.check == "graph"}
                 tags = binding(owner, settled)
                 if captured_passes:
                     tags["nora.tag_id"] = tags["wake.pass_id"] = captured_passes

@@ -2,16 +2,12 @@
 
 import pytest
 import sqlalchemy as sa
-from alembic import command
 
-from nora.infra.sql.migrations_runner import alembic_config, sync_url_for
+from nora.infra.sql.migrations_runner import sync_url_for
 
 
 @pytest.mark.fresh_database
-def test_intention_content_migration_round_trips_an_older_row(clean_pg_url):
-    cfg = alembic_config(clean_pg_url)
-    prior = "0221_media_reading_summary"
-    command.downgrade(cfg, prior)
+def test_an_intention_without_content_can_be_ended_and_indexed(clean_pg_url):
     with sa.create_engine(sync_url_for(clean_pg_url)).connect() as conn:
         with conn.begin():
             conn.execute(sa.text("""
@@ -26,24 +22,14 @@ def test_intention_content_migration_round_trips_an_older_row(clean_pg_url):
                         'internal', 'fixture', 'nora', 'nora', 'achieve', 'untyped',
                         '"A generated condition"'::jsonb, 'when_it_comes_up', now())
             """))
-        command.upgrade(cfg, "head")
         with conn.begin():
             row = conn.execute(sa.text("SELECT content, state FROM intention")).one()
             assert row == (None, "open")
             search = sa.text("SELECT text FROM graph_search WHERE graph_id = 'older-intention'")
-            legacy_index = conn.execute(search).scalar_one()
+            assert "Return the generated lantern." not in conn.execute(search).scalar_one()
             conn.execute(sa.text("""
                 UPDATE intention SET state = 'ended', ending = 'leaked', ended_at = now(),
                     content = 'Return the generated lantern.'
                 WHERE id = 'older-intention'
             """))
             assert "Return the generated lantern." in conn.execute(search).scalar_one()
-        command.downgrade(cfg, prior)
-        with conn.begin():
-            columns = sa.inspect(conn).get_columns("intention")
-            assert "content" not in {column["name"] for column in columns}
-            assert conn.execute(sa.text("SELECT state, ending FROM intention")).one() == (
-                "ended", "leaked",
-            )
-            assert conn.execute(search).scalar_one() == legacy_index
-    command.upgrade(cfg, "head")

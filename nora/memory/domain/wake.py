@@ -107,7 +107,7 @@ def decide_wake(
             backoff = _backoff(policy, attempts)
             if elapsed.total_seconds() < backoff:
                 return WakeDecision(brake="backoff")
-    if any(s.kind == "strong_cue" and age >= policy.cue_quiet_seconds
+    if any(s.urgent and age >= policy.cue_quiet_seconds
            for s, age in zip(eligible, ages, strict=True)):
         return WakeDecision(reason="strong_cue")
     enough = len(eligible) >= policy.batch_min or max(ages) > policy.sweep_seconds
@@ -143,7 +143,7 @@ def next_wake(
         delays: tuple[float, ...] = (
             policy.quiet_seconds, policy.max_age_seconds, policy.sweep_seconds,
         )
-        if stimulus.kind == "strong_cue":
+        if stimulus.urgent:
             quiet = timedelta(seconds=policy.cue_quiet_seconds)
             if quiet.total_seconds() < policy.cue_quiet_seconds:
                 quiet += quantum

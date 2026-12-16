@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 import pytest
 
 from evals.checks import CheckResult, outcome, tools
+from evals.graph_observation import intentions
 from evals.judge import JudgeResult
 from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
 from evals.projection_schema import EvidenceItem, Projection
@@ -197,8 +198,8 @@ def test_multiview_graph_result_fits_without_losing_the_original_evidence(projec
         item.text for item in original.did)
     rendered = render_user_input("Generated evidence criterion.", fitted)
     assert len(rendered.message.encode()) < projection_budget(fitted)
-    assert "tool result quoted in the debrief" in rendered.message
-    assert ',"debrief_json"]' not in rendered.message
+    assert "tool result quoted in nested JSON and XML" in rendered.message
+    assert ',"nested_json"]' not in rendered.message
     assert all(sum(result in item.text for item in fitted.earlier) == 1 for result in results)
 
 
@@ -386,3 +387,24 @@ def test_projection_budget_counts_only_turns_of_closed_reflections_with_requests
         did=(rel_turn[1], closed_turn_a[1], closed_turn_b[1], closed_second[1]),
     )
     assert projection_budget(two_closed) == 3 * MAX_PROJECTION_BYTES
+
+
+def test_graph_evidence_keeps_a_late_counterexample_and_omits_free_text():
+    head = {
+        "state": "ended", "ending": "achieved", "trigger": {"kind": "time",
+            "at": "2026-09-28T12:00:00+00:00", "zone": "UTC", "description": "private"},
+        "done_when_form": "act_event", "done_when": {"own_delivery": True},
+        "witness": "delivery", "delivered": True, "body": "private",
+    }
+    rows = [{**head, "id": str(i)} for i in range(80)]
+    rows[-1].update(ending="dropped", witness=None, delivered=False,
+                    done_when={"condition": "private"})
+    spec = {"states": ["ended"], "ending": "achieved", "delivered": True}
+    result = intentions(rows, spec, no_open=False)
+    assert result.failed_predicate == "ending"
+    assert len(result.rows) == 64 and result.rows_omitted == 16
+    assert result.rows[-1] == {
+        "id": "79", "state": "ended", "ending": "dropped", "due_at_ms": NOW,
+        "own_delivery": False, "witness": None, "delivered": False,
+    }
+    assert "private" not in json.dumps(result.rows)

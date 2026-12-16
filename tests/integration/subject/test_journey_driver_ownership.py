@@ -244,17 +244,24 @@ async def test_driver_bounds_an_app_that_misses_shutdown(
 async def test_exit_deadline_preserves_the_failed_window(
         clean_pg_url, evaluation_config, tmp_path, monkeypatch, caplog):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
-    monkeypatch.setattr("nora.subject.journey._STOP_SECONDS", 0.1)
     async with _world(clean_pg_url, tmp_path, "slow-dispose") as (_env, subject, _):
         driver = JourneyDriver(subject)
-        stop = driver.stop
+        cancelled = asyncio.Event()
 
         async def stalled_cleanup():
-            await stop()
-            await asyncio.sleep(2)
+            try:
+                async with asyncio.timeout(5):
+                    await asyncio.Future()
+            finally:
+                cancelled.set()
 
-        monkeypatch.setattr(driver, "stop", stalled_cleanup)
         with pytest.raises(EvidenceError, match="graph_stimulus_claim state=released"):
             async with driver:
+                # Drain the real app at its normal bound before forcing the exit deadline.
+                await driver.stop()
+                monkeypatch.setattr("nora.subject.journey._STOP_SECONDS", 0)
+                monkeypatch.setattr(driver, "stop", stalled_cleanup)
                 raise EvidenceError("graph_stimulus_claim state=released")
         assert "journey teardown exceeded bound" in caplog.text
+        async with asyncio.timeout(5):
+            await cancelled.wait()

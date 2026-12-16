@@ -39,8 +39,6 @@ TIMING_TESTS = (
     "tests/unit/test_engagement_pipeline.py",
     "tests/integration/test_bridge_queue_telemetry.py",
     "tests/infra/test_register_stored_rows.py",
-    "tests/infra/test_graph_debrief.py",
-    "tests/infra/test_debrief_obligation.py",
     "tests/infra/test_proactive_pass.py",
     "tests/infra/test_wake_pass.py",
     "tests/integration/subject/test_autonomous_journey_sdk.py",

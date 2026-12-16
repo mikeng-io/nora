@@ -37,7 +37,7 @@ CAPTURE_SETTING = "nora.row_history"
 #: trigger's arguments). Includes `sticker_index` (an in-place cache) and
 #: `message_edit` (deleted by cascade when a message is pruned).
 HISTORY_TABLES: dict[str, tuple[str, ...]] = {
-    "debrief_obligation": ("unit", "pass_id"),
+    "pending_pass_stimulus": ("unit", "pass_id"),
     "graph_stimulus_claim": ("unit", "kind", "graph_id", "occurrence", "claimant"),
     "resource_channel_observation": ("guild_id", "channel_id"),
     "managed_person": ("person_id",),
@@ -54,7 +54,7 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "managed_scoped_name": ("person_id", "scope_kind", "scope_id"),
     "legacy_graph_arrival": ("unit", "message_id", "revision"),
     # Legacy graph truth and retained work participate in the existing as-of
-    # history; 0164 renamed them legacy_* and created the Cognitive Graph's
+    # history; the graph cutover renamed them legacy_* and created the Cognitive Graph's
     # registry/entity/claim/intention/edge over the same identity history.
     "legacy_entity": ("id",),
     "legacy_relation": ("id",),
@@ -116,7 +116,7 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     # `message_edit`'s case exactly (0069).
     "message_reaction": ("id",),
     "message_delete": ("id",),
-    # 0215: a visual attachment's item, derived from its message and deleted
+    # A visual attachment's item, derived from its message and deleted
     # by the same cascade. A restore copies the versions held at T and
     # `snapshot_at.seed` derives the rest from the messages it restored.
     "media_item": ("message_id", "sha256"),
@@ -213,7 +213,7 @@ APPEND_ONLY: dict[str, str] = {
     "doctrine_revision": "recorded_at",
     "config_revision": "recorded_at",
     "deploy_revision": "recorded_at",
-    # 0220_room_roster: a room's membership as seen, one row per change; the
+    # A room's membership as seen, one row per change; the
     # roster at T is the room's newest row observed at or before T.
     "room_roster": "recorded_at",
     # The newest wake identifies the unit's watermark.

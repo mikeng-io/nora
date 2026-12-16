@@ -119,7 +119,6 @@ _CREATE_BASIS = {"claim": "inferred", "entity": "inferred", "intention": "commit
 _OCCASIONS = {
     "called": ("committed",),
     "proactive": ("committed",),
-    "debrief": ("committed",),
     "wake": ("committed", "inferred"),
     "operator": ("inferred",),
     "wake_history": ("inferred",), "review": ("inferred",),

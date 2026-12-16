@@ -47,7 +47,6 @@ from tests.integration.subject.test_eval_journey_runner import (
     _FACT,
     _WAKES,
     _CognitionModel,
-    _receipt,
     _source_message,
 )
 from tests.integration.subject.test_eval_saved_database import _saved_runner
@@ -213,9 +212,16 @@ async def test_a_prefix_trial_that_does_not_pass_saves_no_checkpoint(
     runner = _runner(clean_pg_url, saved_name, _CognitionModel(), tmp_path, "generated-build-a")
     # The generated model writes a claim, never an intention, so this graph check fails.
     failing = replace(_prefix(name, item), expect=(
+        check("prefix", "graph", window_claim={"cites_items": [item]}),
         check("prefix", "graph", intentions={"cites_items": [item], "states": ["open"]}),))
-    with evidence_run(tmp_path / "run"):
-        assert (await runner.run(failing)).verdict != PASS
+    with evidence_run(tmp_path / "run") as evidence:
+        assert (await runner.run(failing)).verdict == FAIL
+    claim, event = (e for e in read_events(evidence.path) if e["kind"] == "graph.check")
+    assert claim["verdict"] == PASS and claim["failed_predicate"] is None
+    row, = claim["rows"]
+    assert set(row) == {"id"}
+    assert (event["stimulus_id"], event["index"], event["predicate"]) == ("prefix", 1, "intentions")
+    assert (event["verdict"], event["failed_predicate"], event["rows"]) == (FAIL, "nonempty", [])
     with pytest.raises(EvidenceError, match="not found"):
         await read_checkpoint(clean_pg_url, name)
 
@@ -229,8 +235,11 @@ async def test_window_without_wakes_or_turns_measures_neither_graph_success_nor_
         check("quiet", "graph", intentions={"cites_items": [item], "states": ["open"]}),
         check("quiet", "graph", no_open_intentions={"cites_items": [item]}),
     ))
-    with evidence_run(tmp_path / "run"):
+    with evidence_run(tmp_path / "run") as evidence:
         trial = await runner.run(short)
+    events = [e for e in read_events(evidence.path) if e["kind"] == "graph.check"]
+    assert [(e["index"], e["verdict"], e["rows"]) for e in events] == [
+        (0, UNKNOWN, []), (1, UNKNOWN, [])]
     assert [row.verdict for row in trial.checks] == [UNKNOWN, UNKNOWN]
     assert trial.verdict == UNKNOWN
     assert unmeasured(trial.unmeasured)
@@ -267,14 +276,11 @@ async def test_called_replay_replaces_recorded_pair_and_binds_new_message(
     runner = _saved_runner(clean_pg_url, saved_name, model, tmp_path)
     replay = case((
         Stimulus("ask", message=Replay(item, replace_reply=reply)),
-        Stimulus("debrief", wait="debrief_settled", of="ask"),
-    ), (check("debrief", "graph", intentions={"cites": "ask", "states": ["open"]}),),
+    ), (check("ask", "graph", intentions={"cites": "ask", "states": ["open"]}),),
         world=World({}, {}, {}, {}))
     with evidence_run(tmp_path / "run"):
         trial = await runner.run(replay)
-    # The generated debrief makes no intention. A missing or ambiguous citation would error.
     assert trial.verdict == FAIL, trial.error
-    assert _receipt(trial.projections[-1])["state"] == "settled"
     assert await _scalar(url, sa.select(sa.func.count()).select_from(MESSAGES)) == 2
 
 
@@ -328,16 +334,17 @@ async def test_plan_refuses_before_first_poll_and_accepts_at_the_tick(
     assert inputs.plan.exists()
 
 
-async def test_called_replay_can_use_the_configured_turn_and_slot_budget(
+async def test_called_replay_has_the_configured_turn_budget(
     clean_pg_url, pg_template, tmp_path, monkeypatch,
 ):
     source = await _source_message(clean_pg_url)
-    invocation, slot = 370, 155
+    invocation = 370
     deadlines = []
+    turn_budgets = []
 
     def deadline(seconds):
         timer = asyncio.timeout(seconds)
-        deadlines.append(timer)
+        deadlines.append((seconds, timer))
         return timer
 
     # Advance only the harness clock while the real bridge is waiting for a reply.
@@ -347,17 +354,19 @@ async def test_called_replay_can_use_the_configured_turn_and_slot_budget(
 
     async def respond(request):
         if not model.requests:
-            timer = deadlines[-1]
-            timer.reschedule(timer.when() - invocation - slot)
+            seconds, timer = deadlines[-1]
+            turn_budgets.append(seconds)
+            timer.reschedule(timer.when() - invocation)
         return await model(request)
 
     run = generated_runner(clean_pg_url, pg_template, respond, tmp_path, overrides={
-        "llm.timeout_seconds": invocation, "standing.max_slot_hold_seconds": slot,
+        "llm.timeout_seconds": invocation,
     })
     replay = case((Stimulus("ask", message=Replay(source)),), (
         check("ask", "tools", all=["message_send"]),))
     with evidence_run(tmp_path):
         trial = await run.run(replay)
+    assert turn_budgets == [invocation + 60]
     assert trial.verdict == PASS, trial.error
 
 

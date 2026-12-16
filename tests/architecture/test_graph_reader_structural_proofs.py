@@ -8,9 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from nora.infra.sql.cognitive_graph_schema import DEBRIEF_OBLIGATION
 from tests.architecture.graph_reader_composed_guards import (
-    debrief_bounds_stay_internal,
     node_fingerprint,
 )
 from tests.architecture.graph_reader_scan import (
@@ -41,18 +39,6 @@ DELIVERY_PROJECTIONS = {
 
 HELD_BUILD_IMAGE = Site("nora.subject.evidence", "_current_build", "7ada7aea428178ac338f")
 
-_DEBRIEF = "nora.memory.adapters.debrief_store"
-JOURNAL_READS = {
-    Site(_DEBRIEF, "SqlDebriefStore.pending_retries", "ebda4280a7b67d009c86"):
-        "a5f3b153602f8bfd0555",
-    Site(_DEBRIEF, "SqlDebriefStore.pending_retry", "43837c45f8495c849585"):
-        "c3b2862696a9cd3fd427",
-}
-_JOURNAL_FIELDS = {
-    "unit", "pass_id", "room", "occasion", "intention", "state", "attempts", "created", "settled",
-    "first_message_id", "last_message_id", "proposal_ids",
-}
-_DEBRIEF_BOUND = Site(_DEBRIEF, "_room_transcript", "079511f76b746022b3eb")
 _EFFECT_BOUNDARY = Site("nora.subject.effects", "effect_boundary", "b607eb1b4cd6eddfbf02")
 _GRADE_EXISTS = Site("nora.memory.adapters.review_grades", "check_grade", "9d829b6a1a03017a859f")
 _REACTION_PLACEMENT = Site("nora.infra.sql.audit", "SqlRecordStore.append_reaction",
@@ -118,8 +104,6 @@ _SCOPED_COLUMNS = {
     ("nora.memory.adapters.delivery_arbitration", "_identities"): {
         "child", "edge_id", "parent", "pointer_kind", "target",
     },
-    ("nora.memory.adapters.debrief_store", "SqlDebriefStore.confirmed"): {"occasion"},
-    ("nora.memory.adapters.debrief_store", "SqlDebriefStore.take_oldest"): {"attempts", "occasion"},
     ("nora.memory.adapters.delivery_arbitration", "_include_authorities"): {"owed_to"},
     ("nora.memory.adapters.intention_lineage", "intention_lineages"): {"head"},
     ("nora.memory.adapters.proactive_claims", "_reply_recorded"): {"act_id", "fulfils"},
@@ -361,9 +345,6 @@ def require_bound_structural_statement(site: Site, load: Callable[[str], str | N
     if site == MOBILITY_COVERAGE:
         require_mobility_overlap_proof(load)
         return
-    if site == _DEBRIEF_BOUND:
-        assert debrief_bounds_stay_internal(load), site
-        return
     if site == _REACTION_PLACEMENT:
         owner, = (node for node, name in _symbols(ast.parse(load(site.module) or ""))
                   if name == site.symbol)
@@ -377,15 +358,7 @@ def require_bound_structural_statement(site: Site, load: Callable[[str], str | N
         require_trusted_restore_copy_boundary()
         assert node_fingerprint(site.module, "copied_tables", load) == "411af0c46ab8a52fc857"
         return
-    if site in JOURNAL_READS:
-        assert set(DEBRIEF_OBLIGATION.c.keys()) == _JOURNAL_FIELDS, site
-        bindings = {
-            "_C": "48c3996fb3009f742487",
-            "JOURNAL": "f507f66acb9cf23f9b72",
-            "_obligation": "5d190abf207db56e796c",
-            "SqlDebriefStore.record_proposal_ids": "8eba5870dd05cb3f6f03",
-        }
-    elif site == _EFFECT_BOUNDARY:
+    if site == _EFFECT_BOUNDARY:
         bindings = {"_numeric": "2bb7072fe501e41fb5b9", "SOURCES": "1cf1d86fd30283aa7e9a"}
     elif site == _GRADE_EXISTS:
         bindings = {"current_grade": "c6ff7a04fcb7b1254d60"}
@@ -393,25 +366,6 @@ def require_bound_structural_statement(site: Site, load: Callable[[str], str | N
         return
     for name, digest in bindings.items():
         assert node_fingerprint(site.module, name, load) == digest, (site, name)
-
-
-def test_debrief_bounds_cannot_be_projected_from_the_fused_floor():
-    root = Path(__file__).resolve().parents[2]
-
-    def load(module: str) -> str:
-        return (root / (module.replace(".", "/") + ".py")).read_text()
-
-    require_bound_structural_statement(_DEBRIEF_BOUND, load)
-    original = load(_DEBRIEF)
-    widened = original.replace(
-        "sa.select(missing, *floor.c, revoked)",
-        "sa.select(missing, *floor.c, revoked, ends.c.ids, ends.c.times)",
-    )
-    assert widened != original
-    with pytest.raises(AssertionError):
-        require_bound_structural_statement(
-            _DEBRIEF_BOUND, lambda module: widened if module == _DEBRIEF else load(module),
-        )
 
 
 def _require_portal_delete_boundary(source: str) -> None:

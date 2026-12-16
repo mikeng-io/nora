@@ -12,9 +12,9 @@ from nora.memory.adapters.graph_clock import SqlDueSchedules
 from nora.testing.scripted_agent import ScriptedTurn
 from tests.fixtures.dreamer_calls import _tool_results
 from tests.infra.test_cognitive_graph_admission import _rows
-from tests.infra.test_graph_debrief import opening
 from tests.infra.test_pass_anchors import pointers
 from tests.infra.test_pass_assembly import _assembler
+from tests.infra.test_pass_leftovers import opening
 from tests.infra.test_proactive_pass import ScriptedRunner, setup
 from tests.infra.test_retrieval_scope import AT, PERSON, ROOM
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -99,7 +99,7 @@ async def test_a_commitment_comes_full_circle(scenario):
     now = due + timedelta(seconds=1)
     await SqlDueSchedules(scenario.engine).publish_due(tick_of_at(now))
     speaker = ScriptedRunner((("message_send", {"text": _QUESTION}),))
-    poller, sender, _ = setup(scenario, speaker, [], now=now)
+    poller, sender, _ = setup(scenario, speaker, now=now)
     await poller.poll()
     assert sender.texts == [_QUESTION]
     assert _CONTENT in speaker.calls[0]["tag_message"]

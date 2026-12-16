@@ -52,11 +52,6 @@ class WakeInput:
 
 
 @dataclass(frozen=True, slots=True)
-class DebriefInput:
-    items: tuple[str, ...]
-
-
-@dataclass(frozen=True, slots=True)
 class ReviewTarget:
     graph_id: str
     revision: datetime
@@ -76,7 +71,7 @@ class ReviewInput:
     guesses: tuple[str, ...] | None = None
 
 
-PassInput = CalledInput | ProactiveInput | WakeInput | DebriefInput | ReviewInput
+PassInput = CalledInput | ProactiveInput | WakeInput | ReviewInput
 
 
 @dataclass(frozen=True, slots=True)

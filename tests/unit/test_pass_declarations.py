@@ -18,7 +18,6 @@ def test_the_passes_declare_their_presentations_bounds_and_pull() -> None:
     cases = {
         "called": (ALL, ("read",), 2, 8, 40, 180),
         "proactive": (ALL, ("read",), 2, 8, 40, 180),
-        "debrief": (("standing",), (), 1, 8, 30, 30),
         "wake": (ALL, ("read",), 3, 10, 80, 365),
         "wake_history": (ALL, ("read",), 3, 10, 80, 365),
         "review": ((), ("read",), 1, 10, 60, 365),

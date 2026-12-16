@@ -301,7 +301,7 @@ async def source_coverage(
             if not await _has_vectors(conn):
                 raise GraphIndexRefusedError(
                     "the eval source holds no Cognitive Graph search index with vectors "
-                    "(it predates migration 0175_graph_search); refresh it with "
+                    "(it predates the graph cutover); refresh it with "
                     "`make eval-source`"
                 )
             coverage = _total(await _coverage(conn, model))

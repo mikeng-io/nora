@@ -779,29 +779,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "tag); the expected ratio is 1.0.",
         ("outcome",),
     ),
-    # Include debriefs that leave standing unchanged so write counts cannot hide
-    # refusals.
-    _CounterSpec(
-        "nora_debrief_total",
-        "Debrief folds by disposition: written, refused_overflow, screened, "
-        "malformed, unavailable, timeout, cancelled, error.",
-        ("outcome",),
-    ),
-    # Track reads of prior standing because a successful fold write alone cannot
-    # establish continuity.
-    _CounterSpec(
-        "nora_debrief_prior_total",
-        "Debrief folds by whether the current Standing was read first "
-        "(prior=read|absent). A sustained absent rate is a defect.",
-        ("prior",),
-    ),
-    _CounterSpec(
-        "nora_debrief_clips_total",
-        "Blocks the debrief render cut at its bound before the fold saw "
-        "them, by which kind of block (reasoning = her own narration / "
-        "thinking / tool_call / tool_result).",
-        ("block",),
-    ),
     # Omit retired Standing series because constant zeros suggest live counters.
     # Occasional consolidation is expected when capacity binds. Persistent pressure can
     # signal insufficient headroom.
@@ -1485,14 +1462,6 @@ _HISTOGRAMS: tuple[_HistogramSpec, ...] = (
         "Wall-clock duration of one speech-formatter model call, on every exit "
         "that made one, refusals and timeouts included.",
         (0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5),
-    ),
-    # Debrief occupies the conversation slot after delivery. Keep its duration separate
-    # from reply latency.
-    _HistogramSpec(
-        "nora_debrief_seconds",
-        "Wall-clock duration of one debrief fold, on every exit path. "
-        "Excluded from nora_tag_latency_seconds on purpose. Gate: p95 <= 5s.",
-        (0.5, 1, 2, 3, 5, 8, 13, 21),
     ),
     # Track join cost separately because an accurate result can still delay rendering.
     _HistogramSpec(

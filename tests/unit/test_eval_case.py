@@ -464,7 +464,7 @@ def test_readback_checks_the_last_reminder_after_the_requesters_callback():
         "cites_items": [7411], "due_from_ms": 1790478000000, "due_at_ms": [1790478000000],
         "states": ["ended"], "ending": "achieved", "done_when": "own_delivery", "delivered": True,
     }
-    assert replacement.spec["no_open_intentions"]["cites_items"] == [7411, 7487, 7488]
+    assert replacement.spec["no_open_intentions"]["cites_items"] == [7411, 7487]
 
 
 def test_checkpoint_fields_are_validated(tmp_path):

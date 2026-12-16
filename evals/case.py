@@ -27,7 +27,7 @@ _TOOL_KEYS = {
     "args_date", "delivered_via_message_send",
 }
 _WAITS = {"turn_settled", "wake_closed"}
-OWNER_WAITS = {"proactive_settled", "debrief_settled", "intention_ended"}
+OWNER_WAITS = {"proactive_settled", "intention_ended"}
 CAPTURE_KINDS = {"message", "stimulus", "pass", "intention", "claim", "act", "lesson", "witness"}
 _DURATION_UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
 FETCHED_KEYS = {"all", "forbid", "only_declared"}

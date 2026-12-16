@@ -24,6 +24,7 @@ from nora.domain.playback_liveness import (
     judge_playback,
 )
 from nora.domain.ports import TrackSource
+from nora.domain.prompt import one_line
 from nora.platform.discord import music_messages as m
 from nora.platform.discord.music_notify import notice_event
 from nora.platform.discord.music_player import (
@@ -585,12 +586,12 @@ class MusicPlayerManager:
             log.warning(
                 "notify_now_playing: no notify closure registered for guild %s — "
                 "auto-advance notification will NOT be sent (track: %s)",
-                guild_id, now_playing.title,
+                guild_id, one_line(now_playing.title),
             )
             return
         log.info(
             "notify_now_playing: sending notification for guild %s (track: %s)",
-            guild_id, now_playing.title,
+            guild_id, one_line(now_playing.title),
         )
         # The announcement identifies autoplay tracks that nobody requested.
         is_autoplay = now_playing.added_by_person_id == AUTOPLAY_PERSON_ID

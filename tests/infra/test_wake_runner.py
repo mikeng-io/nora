@@ -20,7 +20,6 @@ from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
 from nora.agent.whereis import circles_from_persons
 from nora.app.cognition_agent_runner import DreamerAgentRunner
-from nora.app.wake_debrief import WakeDebriefRetry
 from nora.app.wake_floor import WakeRoomFloor
 from nora.app.wake_lookups import WakeLookups
 from nora.app.wake_pass import WakePassRunner
@@ -65,9 +64,9 @@ from nora.testing.fakes import FakeRosterSource
 from nora.testing.scripted_agent import ScriptedTurn
 from tests.fakes import dreamer_runtime_for
 from tests.fixtures.dreamer_calls import _ScriptedModel
-from tests.infra.test_graph_debrief import opening, wiring
 from tests.infra.test_media_items import blob, visual_message
 from tests.infra.test_pass_anchors import NOW, pointers
+from tests.infra.test_pass_leftovers import opening
 from tests.infra.test_proactive_claims import claim_rows
 from tests.infra.test_retrieval_scope import (
     AT,
@@ -360,14 +359,9 @@ async def test_an_unreadable_claim_releases_then_parks_in_a_live_wake(scenario):
     await SqlGraphStimuli(scenario.engine).append(hidden)
     now = AT + timedelta(seconds=2)
     model = WakeModel([])
-    room_slots = slots(scenario)
-    debrief, _ = wiring(scenario)
-    retry = WakeDebriefRetry(
-        debrief, debrief.store, WakeRoomSlots(scenario.policy, room_slots), room_slots,
-    )
     metrics = Metrics()
     poller = WakePoller(
-        claim_store(scenario), runner(scenario, model), retry,
+        claim_store(scenario), runner(scenario, model),
         metrics, lambda: now,
         config=CognitionConfig(quiet_seconds=1, cooldown_seconds=0, batch_min=1),
     )

@@ -468,7 +468,7 @@ def _result_encodings(text: str) -> dict[str, str]:
     return {
         "json": once,
         "json_twice": twice,
-        "debrief_json": _json_string_contents(xml_escape(twice)),
+        "nested_json": _json_string_contents(xml_escape(twice)),
     }
 
 
@@ -501,7 +501,7 @@ _ResultRange = tuple[int, int, str, str]
 
 
 def _result_ranges(projection: Projection) -> dict[str, list[_ResultRange]]:
-    """Find exact repeats across the wire, SDK choice and debrief encodings."""
+    """Find exact repeats across the wire, SDK choice and nested encodings."""
     items = (*projection.shown, *projection.did)
     candidates = dict.fromkeys(text for text in _tool_result_texts(projection)
                                if len(text) > _MIN_RETAINED_CHARS)
@@ -712,7 +712,7 @@ def evidence_text(item: EvidenceItem, projection: Projection) -> str:
 _RESULT_LABELS = {
     "json": "tool result quoted in JSON",
     "json_twice": "tool result quoted in a JSON string inside JSON",
-    "debrief_json": "tool result quoted in the debrief's JSON and XML",
+    "nested_json": "tool result quoted in nested JSON and XML",
 }
 
 

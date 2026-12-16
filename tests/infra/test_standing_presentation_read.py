@@ -204,7 +204,6 @@ async def test_the_newest_settled_intentions_come_back(scenario):
     from nora.memory.domain.pass_inputs import (
         AnchorItem,
         CalledInput,
-        DebriefInput,
         ProactiveInput,
         WakeInput,
     )
@@ -229,16 +228,12 @@ async def test_the_newest_settled_intentions_come_back(scenario):
         ("proactive", ProactiveInput("open-00")),
         ("wake", WakeInput(())),
         ("wake_history", WakeInput(())),
-        ("debrief", DebriefInput(())),
     ):
         result = await assembler.assemble(name, data, (), SCOPE, NOW)
         block, = (b for b in result.blocks if b.name == "standing")
         body = str(block.body)
         expected_open = {f"open-{i:02d}" for i in range(declaration(name).window[2])}
         assert {key for key in result.shown if key.startswith("open-")} == expected_open
-        if name == "debrief":
-            assert "settlement-" not in body
-            continue
         assert "settlement-10" not in body
         assert all(f"settlement-{i:02d}" in body for i in range(10)), (
             name, result.status, result.cause, sorted(k for k in result.shown if "settlement" in k),

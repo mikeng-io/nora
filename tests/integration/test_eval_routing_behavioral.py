@@ -65,7 +65,7 @@ def _completion(body, tool=None, args=None):
         message = {"role": "assistant", "tool_calls": [call]}
         finish = "tool_calls"
     else:
-        message = {"role": "assistant", "content": "<debrief />"}
+        message = {"role": "assistant", "content": "<response />"}
         finish = "stop"
     if body.get("stream"):
         delta = dict(message)

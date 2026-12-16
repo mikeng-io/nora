@@ -3,13 +3,10 @@
 import hashlib
 from datetime import UTC, datetime, timedelta
 
-import pytest
 import sqlalchemy as sa
-from alembic import command
 
 from nora.agent.social_read import render_items
 from nora.infra.sql.history import CAPTURE_SETTING
-from nora.infra.sql.migrations_runner import alembic_config
 from nora.infra.sql.schema import MEDIA_OBJECTS, ROW_HISTORY
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.memory.domain.pass_declarations import declaration
@@ -289,26 +286,3 @@ async def test_exactly_a_thousand_characters_of_media_content_are_not_marked_cut
             **_object(sha256, ""), "media_type": "video/mp4", "description": "", "content": content,
         }))
     assert await _indexed_text(scenario.engine, graph_id) == content
-
-
-@pytest.mark.fresh_database
-async def test_the_media_reading_migration_refreshes_an_existing_video_both_ways(
-    scenario, clean_pg_url,
-):
-    cfg = alembic_config(clean_pg_url)
-    command.downgrade(cfg, "0220_room_roster")
-    sha256 = _digest("existing video")
-    graph_id = await _visual(scenario, "existing video", media_type="video/mp4")
-    async with scenario.engine.begin() as conn:
-        await conn.execute(sa.insert(MEDIA_OBJECTS).values({
-            **_object(sha256, "Existing video"), "media_type": "video/mp4", "description": "",
-            "content": "A visible pier", "provenance": {"media_caveat": "One window missing"},
-        }))
-    assert await _indexed_text(scenario.engine, graph_id) == "Existing video"
-
-    command.upgrade(cfg, "head")
-    assert await _indexed_text(scenario.engine, graph_id) == (
-        "Existing video A visible pier\nOne window missing"
-    )
-    command.downgrade(cfg, "0220_room_roster")
-    assert await _indexed_text(scenario.engine, graph_id) == "Existing video"

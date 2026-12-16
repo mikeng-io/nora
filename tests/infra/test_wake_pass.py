@@ -5,39 +5,25 @@ from datetime import timedelta
 
 import pytest
 
-from nora.app.wake_debrief import WakeDebriefRetry
 from nora.app.wake_poller import WakePoller
-from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import CognitionConfig
-from nora.engagement.slots import ConversationSlots
 from nora.memory import WakeClosed, WakeFailed
 from nora.obs.metrics import Metrics
 from nora.testing.scripted_wake_pass import ScriptedWakePass
-from tests.infra.test_graph_debrief import wiring
 from tests.infra.test_proactive_claims import claim_rows
 from tests.infra.test_retrieval_scope import AT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_claims import GROUP, POLICY, claim_store, stimulus
 
 
-def worker(scenario, script, *, room_slots=None, debrief_wiring=None, clock=lambda: AT, **settings):
-    if room_slots is None:
-        room_slots = ConversationSlots(
-            maxlen=2, spawn=asyncio.create_task, policy=scenario.policy,
-        )
-    if debrief_wiring is None:
-        debrief_wiring, _ = wiring(scenario)
-    retry = WakeDebriefRetry(
-        debrief_wiring, debrief_wiring.store,
-        WakeRoomSlots(scenario.policy, room_slots), room_slots,
-    )
+def worker(scenario, script, *, clock=lambda: AT, **settings):
     runner = ScriptedWakePass(script)
     metrics = Metrics()
     store = claim_store(scenario)
     config = CognitionConfig(**{
         "quiet_seconds": 1, "cooldown_seconds": 0, "batch_min": 1, **settings,
     })
-    return WakePoller(store, runner, retry, metrics, clock, config=config), (
+    return WakePoller(store, runner, metrics, clock, config=config), (
         runner, metrics,
     )
 

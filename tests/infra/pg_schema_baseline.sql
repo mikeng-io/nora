@@ -416,7 +416,6 @@ ADD CONSTRAINT consolidation_watermark_pkey PRIMARY KEY (consolidator_name, scop
 ADD CONSTRAINT culture_head_revision_id_fkey FOREIGN KEY (head_revision_id) REFERENCES public.culture_revision(id);
 ADD CONSTRAINT culture_pkey PRIMARY KEY (key);
 ADD CONSTRAINT culture_revision_pkey PRIMARY KEY (id);
-ADD CONSTRAINT debrief_obligation_pkey PRIMARY KEY (unit, pass_id);
 ADD CONSTRAINT decision_log_pkey PRIMARY KEY (id);
 ADD CONSTRAINT deploy_revision_pkey PRIMARY KEY (id);
 ADD CONSTRAINT dispute_pkey PRIMARY KEY (id);
@@ -635,6 +634,7 @@ ADD CONSTRAINT notebook_entry_revision_entry_id_fkey FOREIGN KEY (entry_id) REFE
 ADD CONSTRAINT notebook_entry_revision_pkey PRIMARY KEY (id);
 ADD CONSTRAINT otp_attempt_pkey PRIMARY KEY (id);
 ADD CONSTRAINT otp_challenge_pkey PRIMARY KEY (challenge_id);
+ADD CONSTRAINT pending_pass_stimulus_pkey PRIMARY KEY (unit, pass_id);
 ADD CONSTRAINT pk_claim PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_document_revision PRIMARY KEY (document_id, revision);
 ADD CONSTRAINT pk_edge PRIMARY KEY (id, unit);
@@ -833,7 +833,6 @@ ALTER TABLE ONLY public.consolidation_watermark
 ALTER TABLE ONLY public.culture
 ALTER TABLE ONLY public.culture
 ALTER TABLE ONLY public.culture_revision
-ALTER TABLE ONLY public.debrief_obligation
 ALTER TABLE ONLY public.decision_log
 ALTER TABLE ONLY public.deploy_revision
 ALTER TABLE ONLY public.dispute
@@ -1047,6 +1046,7 @@ ALTER TABLE ONLY public.notebook_entry_revision
 ALTER TABLE ONLY public.notebook_entry_revision
 ALTER TABLE ONLY public.otp_attempt
 ALTER TABLE ONLY public.otp_challenge
+ALTER TABLE ONLY public.pending_pass_stimulus
 ALTER TABLE ONLY public.platform_object_state
 ALTER TABLE ONLY public.platform_object_state
 ALTER TABLE ONLY public.platform_object_state
@@ -1517,10 +1517,6 @@ CONSTRAINT ck_computer_sessions_status CHECK ((status = ANY (ARRAY['expired'::te
 CONSTRAINT ck_computer_tasks_kind CHECK ((kind = ANY (ARRAY['browse'::text, 'capture'::text, 'maintenance'::text, 'native'::text, 'worker'::text]))),
 CONSTRAINT ck_computer_tasks_status CHECK ((status = ANY (ARRAY['cancelled'::text, 'done'::text, 'failed'::text, 'interrupted'::text, 'queued'::text, 'running'::text, 'unavailable'::text])))
 CONSTRAINT ck_corridor_speed_how CHECK (((hour_of_week >= 0) AND (hour_of_week < 168)))
-CONSTRAINT ck_debrief_obligation_attempts CHECK ((attempts >= 0)),
-CONSTRAINT ck_debrief_obligation_settled CHECK (((state = 'settled'::text) = (settled IS NOT NULL))),
-CONSTRAINT ck_debrief_obligation_state CHECK ((state = ANY (ARRAY['pending'::text, 'settled'::text, 'parked'::text]))),
-CONSTRAINT ck_debrief_obligation_window CHECK (((first_message_id IS NULL) = (last_message_id IS NULL)))
 CONSTRAINT ck_derived_places_kind CHECK ((source_kind = ANY (ARRAY['home'::text, 'work'::text, 'unlabeled'::text]))),
 CONSTRAINT ck_dispute_graph_basis CHECK ((basis = 'observed'::text)),
 CONSTRAINT ck_dispute_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
@@ -1603,7 +1599,7 @@ CONSTRAINT ck_graph_search_embed_input CHECK (((embed_input IS NULL) OR (embed_i
 CONSTRAINT ck_graph_search_lineage_room CHECK (((lineage_room IS NOT NULL) AND (lineage_room = public.nora_graph_lineage_room(lineage))))
 CONSTRAINT ck_graph_stimulus_claim_settled CHECK (((state = 'claimed'::text) = (settled IS NULL))),
 CONSTRAINT ck_graph_stimulus_claim_state CHECK ((state = ANY (ARRAY['claimed'::text, 'closed'::text, 'released'::text, 'parked'::text])))
-CONSTRAINT ck_graph_stimulus_kind CHECK ((kind = ANY (ARRAY['new_item'::text, 'strong_cue'::text, 'failed_act'::text, 'dependency'::text, 'aggregate_crossing'::text, 'intention_due'::text, 'review_time'::text, 'valid_to'::text, 'deadline'::text, 'watched_source_changed'::text, 'absence'::text, 'verdict'::text, 'presence_change'::text])))
+CONSTRAINT ck_graph_stimulus_kind CHECK ((kind = ANY (ARRAY['new_item'::text, 'strong_cue'::text, 'failed_act'::text, 'dependency'::text, 'aggregate_crossing'::text, 'intention_due'::text, 'review_time'::text, 'valid_to'::text, 'deadline'::text, 'watched_source_changed'::text, 'absence'::text, 'verdict'::text, 'presence_change'::text, 'leftovers'::text])))
 CONSTRAINT ck_instagram_summons_mode CHECK ((mode = ANY (ARRAY['dry_run'::text, 'live'::text]))),
 CONSTRAINT ck_instagram_summons_state CHECK ((state = ANY (ARRAY['claimed'::text, 'unresolved'::text, 'ignored_summoner'::text, 'stale'::text, 'unreadable'::text, 'silent'::text, 'staged'::text, 'flushing'::text, 'published'::text, 'refused'::text, 'capped'::text, 'duplicate'::text, 'ambiguous'::text, 'failed'::text])))
 CONSTRAINT ck_intention_achieve_ending CHECK (((form <> 'achieve'::text) OR (ending IS NULL) OR (ending = ANY (ARRAY['achieved'::text, 'dropped'::text, 'leaked'::text, 'unknown'::text])))),
@@ -1755,7 +1751,7 @@ CONSTRAINT ck_nora_pass_output_graph_kind CHECK ((kind = 'item'::text)),
 CONSTRAINT ck_nora_pass_output_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))),
 CONSTRAINT ck_nora_pass_output_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_nora_pass_output_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
-CONSTRAINT ck_nora_pass_output_kind CHECK ((output_kind = ANY (ARRAY['expression'::text, 'silence'::text, 'tool_call'::text])))
+CONSTRAINT ck_nora_pass_output_kind CHECK ((output_kind = ANY (ARRAY['expression'::text, 'silence'::text, 'tool_call'::text, 'failure'::text])))
 CONSTRAINT ck_occupancy_how CHECK (((hour_of_week >= 0) AND (hour_of_week < 168))),
 CONSTRAINT ck_otp_challenge_code_hash CHECK ((code_hash ~ '^[0-9a-f]{64}$'::text)),
 CONSTRAINT ck_otp_challenge_expiry CHECK ((expires_at > issued_at)),
@@ -2238,7 +2234,6 @@ CREATE INDEX idx_computer_sessions_room ON public.computer_sessions USING btree 
 CREATE INDEX idx_computer_tasks_scope_open ON public.computer_tasks USING btree (scope, created_at) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]));
 CREATE INDEX idx_config_revision_file_loaded ON public.config_revision USING btree (file, loaded_at);
 CREATE INDEX idx_culture_revision_key_written ON public.culture_revision USING btree (culture_key, written_at DESC, id DESC);
-CREATE INDEX idx_debrief_obligation_room ON public.debrief_obligation USING btree (unit, room, created);
 CREATE INDEX idx_decision_log_conv_ts ON public.decision_log USING btree (conversation_id, ts DESC, id DESC);
 CREATE INDEX idx_decision_log_unit_ts ON public.decision_log USING btree (unit, ts DESC, id DESC);
 CREATE INDEX idx_doctrine_revision_corpus_loaded ON public.doctrine_revision USING btree (corpus, loaded_at);
@@ -2456,7 +2451,6 @@ CREATE TABLE public.config_revision (
 CREATE TABLE public.consolidation_watermark (
 CREATE TABLE public.culture (
 CREATE TABLE public.culture_revision (
-CREATE TABLE public.debrief_obligation (
 CREATE TABLE public.decision_log (
 CREATE TABLE public.deploy_revision (
 CREATE TABLE public.dispute (
@@ -2550,6 +2544,7 @@ CREATE TABLE public.notebook_entry (
 CREATE TABLE public.notebook_entry_revision (
 CREATE TABLE public.otp_attempt (
 CREATE TABLE public.otp_challenge (
+CREATE TABLE public.pending_pass_stimulus (
 CREATE TABLE public.platform_object_state (
 CREATE TABLE public.platform_observation (
 CREATE TABLE public.presence_corridor_speed (
@@ -2654,7 +2649,6 @@ CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.compu
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.computer_sessions FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.consolidation_watermark FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('consolidator_name', 'scope_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.culture FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('key');
-CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.debrief_obligation FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('unit', 'pass_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.dispute FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.dream_schedule_state FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('adaptor_name', 'scope_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.edge FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id', 'unit');
@@ -2702,6 +2696,7 @@ CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.music
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.note FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.note_candidate FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.notebook_entry FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.pending_pass_stimulus FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('unit', 'pass_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.platform_object_state FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.platform_observation FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.presence_corridors FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
@@ -2746,7 +2741,6 @@ CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.compute_jobs 
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.computer_sessions FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.consolidation_watermark FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.culture FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
-CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.debrief_obligation FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.dispute FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.dream_schedule_state FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.edge FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
@@ -2794,6 +2788,7 @@ CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.music_session
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.note FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.note_candidate FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.notebook_entry FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
+CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.pending_pass_stimulus FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.platform_object_state FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.platform_observation FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.presence_corridors FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
@@ -2842,6 +2837,7 @@ CREATE UNIQUE INDEX uq_cognition_wake_outcome_wake ON public.cognition_wake_outc
 CREATE UNIQUE INDEX uq_computer_sessions_open_scope ON public.computer_sessions USING btree (scope) WHERE (status = 'open'::text);
 CREATE UNIQUE INDEX uq_entry_live_subject ON public.notebook_entry USING btree (unit, subject) WHERE (NOT retired);
 CREATE UNIQUE INDEX uq_entry_revision_seq ON public.notebook_entry_revision USING btree (entry_id, seq);
+CREATE UNIQUE INDEX uq_leftovers_pass ON public.graph_stimulus USING btree (unit, occurrence) WHERE (kind = 'leftovers'::text);
 CREATE UNIQUE INDEX uq_lesson_revision_seq ON public.lesson_revision USING btree (lesson_id, seq);
 CREATE UNIQUE INDEX uq_memo_revision_seq ON public.memo_revision USING btree (memo_id, seq);
 CREATE UNIQUE INDEX uq_nora_act_executor_key ON public.nora_act USING btree (executor, idempotency_key);
@@ -3898,7 +3894,6 @@ attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
-attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 1 NOT NULL,
 attribute text,
 attributes jsonb DEFAULT '{}'::jsonb CONSTRAINT entity_attributes_not_null NOT NULL,
@@ -4192,7 +4187,6 @@ corridor_id integer NOT NULL,
 corridor_id integer,
 coverage jsonb DEFAULT '{}'::jsonb,
 coverage jsonb,
-created timestamp with time zone NOT NULL,
 created_at bigint NOT NULL
 created_at bigint NOT NULL,
 created_at bigint NOT NULL,
@@ -4325,6 +4319,7 @@ e.unit, e.graph_id, p_source, to_jsonb(e), ARRAY['text']
 edits integer,
 effect text NOT NULL,
 effect_id text NOT NULL,
+eligible_at timestamp with time zone NOT NULL
 eligible_at timestamp with time zone NOT NULL,
 eligible_count integer NOT NULL,
 embed_attempts = CASE WHEN graph_search.embed_input = 'bytes'
@@ -4528,7 +4523,6 @@ finished_at timestamp with time zone,
 fired_at timestamp with time zone,
 first_failed_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 first_id bigint NOT NULL,
-first_message_id bigint,
 first_seen timestamp with time zone DEFAULT now() NOT NULL,
 first_seen_at bigint NOT NULL,
 first_seen_at bigint NOT NULL,
@@ -4810,7 +4804,6 @@ instruction_sha256 text,
 instruction_sha256 text,
 instruction_sha256 text,
 intent text,
-intention text,
 intention_id text NOT NULL,
 is_driving integer,
 is_nora integer DEFAULT 0 NOT NULL,
@@ -4913,7 +4906,6 @@ last_folded_row_id bigint,
 last_folded_row_id bigint,
 last_id bigint NOT NULL,
 last_message_id bigint DEFAULT 0 NOT NULL,
-last_message_id bigint,
 last_moved_at bigint,
 last_moved_at bigint,
 last_played_locator text,
@@ -5198,7 +5190,6 @@ observed_in text[] DEFAULT '{}'::text[] NOT NULL,
 observed_ms bigint NOT NULL,
 observed_ms bigint,
 occasion text DEFAULT 'tag'::text NOT NULL,
-occasion text NOT NULL,
 occasion text,
 occasion text,
 occasion text,
@@ -5602,6 +5593,7 @@ prediction_window_end bigint,
 premise_fact_id uuid NOT NULL,
 previous := OLD.targets;
 previous text[];
+proactive boolean NOT NULL,
 probe text,
 profile_key text NOT NULL,
 profile_key text NOT NULL,
@@ -5609,7 +5601,6 @@ projected_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 projection_rev integer DEFAULT 1 NOT NULL,
 proof_from_ts bigint NOT NULL,
 proof_to_ts bigint NOT NULL,
-proposal_ids jsonb,
 provenance jsonb DEFAULT '{}'::jsonb NOT NULL,
 provenance jsonb DEFAULT '{}'::jsonb,
 provenance text NOT NULL,
@@ -6154,7 +6145,6 @@ revoked_at timestamp with time zone,
 role text CONSTRAINT relation_evidence_role_not_null NOT NULL,
 role text DEFAULT ''::text NOT NULL,
 room text CONSTRAINT graph_arrival_room_not_null NOT NULL,
-room text NOT NULL,
 room text,
 rooms jsonb,
 row record;
@@ -6225,7 +6215,6 @@ session_id bigint,
 session_id uuid,
 session_id uuid,
 set_by text NOT NULL,
-settled timestamp with time zone,
 settled timestamp with time zone,
 settled_at bigint,
 settled_at timestamp with time zone,
@@ -6368,7 +6357,6 @@ state text DEFAULT 'live'::text NOT NULL,
 state text DEFAULT 'live'::text NOT NULL,
 state text DEFAULT 'open'::text NOT NULL,
 state text DEFAULT 'pending'::text CONSTRAINT memory_work_item_state_not_null NOT NULL,
-state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,

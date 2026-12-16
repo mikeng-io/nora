@@ -15,7 +15,7 @@ STANDING_BODY_CEILING_CHARS = 4000
 #: Refuse overflow because silent truncation can drop the oldest unresolved position.
 DEFAULT_STANDING_MAX_CHARS = 1200
 
-#: The default bound on the debrief's store calls, each bounded by it. It
+#: The default bound on Standing store calls, each bounded by it. It
 #: lives here, beside the caps, so `StandingConfig` and `FirePath` share one
 #: number: a number asserted in two places without a cross-check drifts.
 DEFAULT_STANDING_STORE_TIMEOUT_SECONDS = 5.0
@@ -23,8 +23,6 @@ DEFAULT_STANDING_STORE_TIMEOUT_SECONDS = 5.0
 #: Retired; no reader.
 STANDING_STORE_CALLS_PER_FOLD = 4
 
-#: Begin or claim, assemble, remember, admit, and settle or retain unresolved IDs.
-GRAPH_DEBRIEF_STORE_CALLS = 5
 
 #: Use a higher fixed ceiling to catch configuration errors without constraining normal tuning.
 WORKING_SET_CEILING_ITEMS = 20

@@ -1,6 +1,7 @@
 """Exact shared-guard compositions outside the single-statement SQL scan."""
 
 import ast
+import hashlib
 import json
 from collections import Counter
 from collections.abc import Callable
@@ -8,12 +9,11 @@ from functools import cache
 from importlib.util import resolve_name
 from pathlib import Path
 
+from tests.architecture.graph_preparation_reads import CUTOVER_SQL
 from tests.architecture.graph_reader_scan import (
     Site,
     _fingerprint,
-    _guarded_builders,
     _scoped_nodes,
-    _summaries,
     _symbols,
     owner_fingerprint,
 )
@@ -34,7 +34,6 @@ _REACTIONS = "nora.infra.sql.observations"
 _SEARCH = "nora.memory.adapters.graph_search"
 _EFFECTS = "nora.subject.effects"
 _INDEX = "nora.subject.sandbox_index"
-_DEBRIEF = "nora.memory.adapters.debrief_store"
 _WAKE = "nora.subject.wake_census"
 _AUDIT = "nora.infra.sql.audit"
 _SOURCE_CUT = "nora.subject.source_cut"
@@ -42,7 +41,7 @@ SOURCE_WATERMARK = Site(_SOURCE_CUT, "source_snapshot", "7b37c2a1b745035135a9")
 WAKE_CENSUS = Site(_WAKE, "wake_census_read", "14e3124c0d575b4ee154")
 _JOURNEY = "evals.journey_graph"
 _WINDOW = "evals.window_stimulus"
-JOURNEY_ROWS = Site(_JOURNEY, "_rows", "ca6d540d90dcd546d5ca")
+JOURNEY_ROWS = Site(_JOURNEY, "_rows", "1143bc197abec0ef88ed")
 _PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")
 
 # Each section pins the projection, its shared guard and the intervening
@@ -50,8 +49,8 @@ _PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")
 _COMPOSITIONS = (
     (
         {SOURCE_WATERMARK},
-        _nodes(_SOURCE_CUT, source_snapshot="d120786a8dba8c2a3237",
-               _VISIBLE="d3e9c00acef47f2c5c61", _BEFORE_OVERLAY="c8b3a4e001d3add9a199",
+        _nodes(_SOURCE_CUT, source_snapshot="0b52fb6b55b885db0e03",
+               _VISIBLE="d3e9c00acef47f2c5c61",
                _BEFORE_GRAPH_FORGET="423466ec52c3cff351b8"),
     ),
     (
@@ -79,9 +78,7 @@ _COMPOSITIONS = (
                _media_projection="a3afd6a24cd592fa955c",
                projected_graph_search_rows="e0e9025e9cf5ffc49093")
         | _nodes("nora.memory.adapters.query_engine_rows", media_reading="ed810a3fdb5d400e33b5",
-                 _held_media="836295e15c7e8e527840")
-        | _nodes("nora.infra.sql.migrations.versions.0188_graph_search_scope",
-                 _projection="a56819cb25a8b64c8317"),
+                 _held_media="836295e15c7e8e527840"),
     ),
     (
         _sites(_EFFECTS, ("journey_receipts", "4bf04d400d25bf6a4a1c"),
@@ -128,42 +125,6 @@ _COMPOSITIONS = (
 )
 
 
-def debrief_media_is_guarded(load: Callable[[str], str | None]) -> bool:
-    # The guard on the lateral payload is independent of the two bounds.
-    floor = _symbols_at(_DEBRIEF, load).get("_room_transcript")
-    if floor is None or not any(
-        isinstance(node, ast.Assign) and _fingerprint(node.value) == "a735f6a5b8c1342d4962"
-        for node in _scoped_nodes(floor)
-    ):
-        return False
-    audit = "nora.infra.sql.audit"
-    source = ast.parse(load(audit) or "")
-    readers = _summaries(audit, source, set())
-    if not {f"{audit}.transcript_select", f"{audit}._latest_edit"} <= _guarded_builders(
-        audit, source, readers,
-    ):
-        return False
-    return all(node_fingerprint(module, name, load) == digest for module, name, digest in (
-        (_DEBRIEF, "SqlDebriefStore.room_messages", "2e17e4a31d68b0de1990"),
-        (_REVOCATIONS, "revoked_media_in", "f635232f4579f3f3597b"),
-        (_REVOCATIONS, "_media_revoked", "f00ed5f8e4eff35cbe28"),
-        ("nora.domain.media", "without_media_markers", "cc64f3d2ffa7cb7c9222"),
-    ))
-
-
-def debrief_bounds_stay_internal(load: Callable[[str], str | None]) -> bool:
-    floor = _symbols_at(_DEBRIEF, load).get("_room_transcript")
-    if floor is None or not debrief_media_is_guarded(load):
-        return False
-    returned = [node.value for node in _scoped_nodes(floor) if isinstance(node, ast.Return)]
-    if len(returned) != 1 or returned[0] is None:
-        return False
-    projections = [node for node in ast.walk(returned[0]) if isinstance(node, ast.Call)
-                   and isinstance(node.func, ast.Attribute) and node.func.attr == "select"]
-    expected = ast.parse("sa.select(missing, *floor.c, revoked)", mode="eval").body
-    return len(projections) == 1 and _fingerprint(projections[0]) == _fingerprint(expected)
-
-
 @cache
 def _symbols_at(module: str, load: Callable[[str], str | None]) -> dict[str, ast.AST]:
     tree = ast.parse(load(module) or "")
@@ -181,6 +142,12 @@ def node_fingerprint(module: str, symbol: str, load: Callable[[str], str | None]
 
 
 def composed_guard_sites(load: Callable[[str], str | None]) -> set[Site]:
+    # The former projection builder now lives in the SQL companion.
+    projection = CUTOVER_SQL.read_text().split("-- Synchronize graph search scope", 1)[1]
+    projection = projection.split("-- Index search scope", 1)[0]
+    assert hashlib.sha256(projection.encode()).hexdigest() == (
+        "9775e140bf5e65c7d2d2ee081caa2c0d79d8da3d7485f6cc40c8d99c255c0c46"
+    )
     proven = set()
     for sites, proof in _COMPOSITIONS:
         if all(node_fingerprint(*name.split(":"), load) == expected
@@ -258,10 +225,6 @@ def apply_composed_guards(
     for site in composed_guard_sites(load):
         assert direct[site] == 1, site
         guarded[site] = 1
-    if debrief_media_is_guarded(load):
-        for site in _sites(_DEBRIEF, ("SqlDebriefStore.room_messages", "8db0df5405291a54d4e1"),
-                           ("_room_transcript", "184e4f82d27a4555e4d5")):
-            guarded[site] = direct[site]
     if pass_through_is_closed(direct, guarded, load, production_modules(("_rows",)),
                               _structural_pins()):
         guarded[JOURNEY_ROWS] = 1

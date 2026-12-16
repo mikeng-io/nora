@@ -1,4 +1,6 @@
-"""Run the online graph query migration phases against DATABASE_URL."""
+"""Install graph storage and prepare the query indexes against DATABASE_URL.
+
+Stop writers for the initial cutover. Subsequent repairs can run online."""
 
 import argparse
 import json

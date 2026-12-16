@@ -52,6 +52,7 @@ def build_assembler(
     documents: DocumentsContextReader | None = None,
     subagents: SubagentsContextReader | None = None,
     clock: Callable[[], datetime] | None = None,
+    as_of: Callable[[], datetime] | None = None,
     rosters: Mapping[str, RosterSource] | None = None,
     self_ids: Set[str] = frozenset(),
     observations: object = None,
@@ -89,6 +90,8 @@ def build_assembler(
         # The graph's one clock, so the pre-fetch dates and ranks its items
         # at the instant every other component reads.
         clock=clock,
+        # A past-time subject's clock bounds the history read; `None` in production.
+        as_of=as_of,
         rosters=rosters, self_ids=self_ids,
         # The typed platform-observation Record: the room's source events
         # (transcript) and folded object heads (standing slot). `None` in

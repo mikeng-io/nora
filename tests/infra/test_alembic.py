@@ -58,37 +58,6 @@ def test_upgrade_is_idempotent(clean_pg_url):
     assert current_revision(clean_pg_url) == head_revision()
 
 
-@pytest.mark.fresh_database
-def test_0177_downgrade_deletes_tool_call_rows_on_a_populated_database(clean_pg_url):
-    """The append-only trigger is row-level: an empty round trip cannot prove
-    rollback. One tool-call row must survive upgrade and be removed by it."""
-    cfg = alembic_config(clean_pg_url)
-    command.upgrade(cfg, "0177_debrief_obligation")
-    engine = sa.create_engine(sync_url_for(clean_pg_url))
-    try:
-        with engine.begin() as conn:
-            conn.execute(sa.text(
-                "INSERT INTO nora_pass_output (id, output_kind, content) "
-                "VALUES ('generated-output', 'tool_call', '{}'::jsonb)"
-            ))
-            assert conn.execute(sa.text(
-                "SELECT count(*) FROM nora_pass_output WHERE output_kind = 'tool_call'"
-            )).scalar_one() == 1
-        command.downgrade(cfg, "0176_claim_parts")
-        with engine.connect() as conn:
-            assert conn.execute(sa.text(
-                "SELECT count(*) FROM nora_pass_output WHERE output_kind = 'tool_call'"
-            )).scalar_one() == 0
-            trigger_enabled = conn.execute(sa.text(
-                "SELECT tgenabled FROM pg_trigger "
-                "WHERE tgname = 'nora_pass_output_append_only'"
-            )).scalar_one()
-            assert trigger_enabled == "O"
-        command.upgrade(cfg, "head")
-        assert current_revision(clean_pg_url) == head_revision()
-    finally:
-        engine.dispose()
-
 def test_a_migrated_database_passes_alembic_check(clean_pg_url):
     """Also the proof that `include_object` suppresses the phantom index pair:
     without the hook this raises on every run because `idx_messages_conv_ts`'s
@@ -292,3 +261,43 @@ def test_0087_builds_document_state_on_a_clean_database(clean_pg_url):
     assert "(document_id, id)" in index
 
 
+@pytest.mark.fresh_database
+def test_unfinished_passes_move_to_the_wake_queue_at_cutover(clean_pg_url):
+    cfg = alembic_config(clean_pg_url)
+    command.downgrade(cfg, "0165_cognitive_graph_cutover")
+    engine = sa.create_engine(sync_url_for(clean_pg_url))
+    try:
+        with engine.begin() as conn:
+            conn.exec_driver_sql("""
+                INSERT INTO debrief_obligation
+                (unit, pass_id, room, occasion, state, created, settled) VALUES
+                ('u', 'a', 'signal:r', 'called', 'pending', now(), NULL),
+                ('u', 'b', 'signal:r', 'proactive', 'parked', now(), NULL),
+                ('u', 'c', 'signal:r', 'called', 'settled', now(), now()),
+                ('u', 'd', 'signal:r', 'proactive', 'pending', now(), NULL)
+            """)
+            conn.exec_driver_sql("""
+                INSERT INTO registry (unit, id, kind, table_name)
+                SELECT 'u', id, 'item', 'nora_pass_output' FROM unnest(ARRAY['x','y','z']) AS id
+            """)
+            conn.exec_driver_sql("""
+                INSERT INTO nora_pass_output
+                (id, graph_id, unit, pass, output_kind, content, silence_reason) VALUES
+                ('x', 'x', 'u', 'a', 'expression', '[]', NULL),
+                ('y', 'y', 'u', 'a', 'tool_call', '[]', NULL),
+                ('z', 'z', 'u', 'b', 'silence', NULL, 'egress_block')
+            """)
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            assert not sa.inspect(conn).has_table("debrief_obligation")
+            rows = conn.exec_driver_sql("""
+                SELECT occurrence, graph_id, dependents, cues FROM graph_stimulus
+                WHERE kind='leftovers' ORDER BY occurrence
+            """).all()
+            assert len(rows) == 3
+            a, b, d = rows
+            assert tuple(a) == ("a", "x", ["y"], [])
+            assert tuple(b) == ("b", "z", [], ["unresolved"])
+            assert d.occurrence == "d" and d.graph_id.startswith("cutover:") and not d.cues
+    finally:
+        engine.dispose()

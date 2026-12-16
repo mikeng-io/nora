@@ -41,7 +41,7 @@ Screen = Callable[[str], str | None]
 
 #: Check payer labels at runtime because some callers lack static checks.
 JoinPath = Literal[
-    "tag", "fire", "debrief", "dreamer", "cognition", "wake",
+    "tag", "fire", "dreamer", "cognition", "wake",
     "transcript_read",
     "judge_source",
     "unknown",

@@ -19,15 +19,15 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES
-from nora.memory import Act, ActAuthority, ActEnvelope, DebriefObligation, Outcome
+from nora.memory import Act, ActAuthority, ActEnvelope, Outcome
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.domain.acts import ActIdentity
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import envelope
 from nora.subject.sandbox import sandbox_as_of
-from tests.infra.test_graph_debrief import CONTEXT, wiring
 from tests.infra.test_item_registration import _registration
+from tests.infra.test_pass_leftovers import CONTEXT, wiring
 from tests.infra.test_proactive_claims import DUE, seed_due
 from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT, claim_values, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -58,29 +58,6 @@ async def test_released_proactive_claim_keeps_waiting(scenario):
     settled = await graph.wait(_DRIVER, "proactive_settled", "due", 1)
     assert settled.state == "silent" and settled.reason == "deliberate"
     assert settled.receipt["retry_passes"] == [first.pass_id]
-
-
-async def test_pending_debrief_waits_for_its_exact_obligation(scenario):
-    graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
-    identity = "generated-pass"
-    await graph.record("message", Cause(passes=(identity,)), {"pass": "pass"}, 1)
-    debrief, _ = wiring(scenario)
-    other = DebriefObligation(UNIT, f"signal:{ROOM}", "other-pass", "called", None, AT, None, None)
-    target = replace(other, pass_id=identity)
-    assert await debrief.store.begin(other)
-    await debrief.store.settle(other, AT)
-    with pytest.raises(EvidenceError, match="debrief_obligation no matching row"):
-        await graph.wait(_DRIVER, "debrief_settled", "pass", 0.15)
-    assert await debrief.store.begin(target)
-    with pytest.raises(EvidenceError, match="debrief_settled did not settle") as fault:
-        await graph.wait(_DRIVER, "debrief_settled", "pass", 0.15)
-    detail = str(fault.value)
-    assert "debrief_obligation state=pending" in detail
-    assert "attempts=1" in detail and "settled=None" in detail
-    assert f"created={AT.isoformat()}" in detail
-    await debrief.store.settle(target, AT)
-    settled = await graph.wait(_DRIVER, "debrief_settled", "pass", 1)
-    assert settled.receipt == {"pass": target.pass_id, "state": "settled", "attempts": 1}
 
 
 async def test_open_intention_is_not_a_terminal_ending(scenario):
@@ -209,8 +186,8 @@ async def test_lesson_check_requires_the_source_citation_and_the_later_pass_depe
     await graph.record("different", Cause(passes=("different-pass",)), {}, 1)
     spec = {"ref": "lesson", "cites": "correction", "used_by": "question"}
     assert await graph.matches("lesson", spec)
-    assert not await graph.matches("lesson", {**spec, "cites": "unrelated"})
-    assert not await graph.matches("lesson", {**spec, "used_by": "different"})
+    for key, value in (("cites", "unrelated"), ("used_by", "different")):
+        assert (await graph.measure("lesson", {**spec, key: value})).failed_predicate == key
 
 
 @pytest.mark.parametrize("mode", ["live", "restored"])
@@ -416,18 +393,6 @@ async def test_unit_scope_reads_shared_rooms_and_isolates_direct_rooms(scenario)
     id_shared = await _message_source_id(scenario, "in-shared-b")
     id_direct = await _message_source_id(scenario, "in-direct")
 
-    debrief, _ = wiring(scenario)
-    ob_shared = DebriefObligation(
-        UNIT, "discord:shared-b", "pass-shared", "proactive", None, AT, None, None,
-    )
-    ob_direct = DebriefObligation(
-        UNIT, "signal:dm-only", "pass-direct", "proactive", None, AT, None, None,
-    )
-    assert await debrief.store.begin(ob_shared)
-    await debrief.store.settle(ob_shared, AT)
-    assert await debrief.store.begin(ob_direct)
-    await debrief.store.settle(ob_direct, AT)
-
     all_rooms = (_ROOM, shared_b, direct)
     direct_refs = frozenset({"signal:dm-only", "dm-only"})
 
@@ -437,12 +402,6 @@ async def test_unit_scope_reads_shared_rooms_and_isolates_direct_rooms(scenario)
     async with scenario.engine.connect() as conn:
         assert await shared_graph.message_id(conn, Cause(source_id=id_shared)) == "in-shared-b"
         assert await shared_graph.message_id(conn, Cause(source_id=id_direct)) is None
-    await shared_graph.record("shared-p", Cause(passes=("pass-shared",)), {"sp": "pass"}, 1)
-    await shared_graph.record("direct-p", Cause(passes=("pass-direct",)), {"dp": "pass"}, 1)
-    settled = await shared_graph.wait(_DRIVER, "debrief_settled", "sp", 1)
-    assert settled.receipt["pass"] == ob_shared.pass_id
-    with pytest.raises(EvidenceError, match="debrief_obligation no matching row"):
-        await shared_graph.wait(_DRIVER, "debrief_settled", "dp", 0.15)
 
     direct_graph = JourneyGraph(
         scenario.engine, UNIT, direct, rooms=all_rooms, direct_rooms=direct_refs,
@@ -450,12 +409,6 @@ async def test_unit_scope_reads_shared_rooms_and_isolates_direct_rooms(scenario)
     async with scenario.engine.connect() as conn:
         assert await direct_graph.message_id(conn, Cause(source_id=id_direct)) == "in-direct"
         assert await direct_graph.message_id(conn, Cause(source_id=id_shared)) is None
-    await direct_graph.record("direct-p", Cause(passes=("pass-direct",)), {"dp": "pass"}, 1)
-    await direct_graph.record("shared-p", Cause(passes=("pass-shared",)), {"sp": "pass"}, 1)
-    settled_dm = await direct_graph.wait(_DRIVER, "debrief_settled", "dp", 1)
-    assert settled_dm.receipt["pass"] == ob_direct.pass_id
-    with pytest.raises(EvidenceError, match="debrief_obligation no matching row"):
-        await direct_graph.wait(_DRIVER, "debrief_settled", "sp", 0.15)
 
 
 async def test_capture_binds_to_causing_item_and_owning_pass_and_errors_when_ambiguous(scenario):
@@ -603,7 +556,6 @@ async def test_intentions_set_check_handles_many_to_many_and_revisions(scenario)
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM, rooms=(_ROOM,))
     spec = {"cites_items": [id_a, id_b], "states": ["ended"]}
 
-    # No matching intention yet -> must fail, never vacuously pass.
     assert not await graph.matches("intentions", spec)
 
     # Open two intentions across the two ask items, plus a revision chain on the second.
@@ -621,10 +573,11 @@ async def test_intentions_set_check_handles_many_to_many_and_revisions(scenario)
         assert (await graph_check(graph, ended, "after", receipt)).verdict == "PASS"
     assert not await graph.matches("intentions", {"cites": "ask", "states": ["open"]})
 
-    # Head of rem-b1's chain (rem-b2) is still open -> fails even though rem-b1 is superseded.
     assert not await graph.matches("intentions", spec)
+    result = await graph.measure("no_open_intentions", {"cites_items": [id_b]})
+    assert result.failed_predicate == "no_open_intentions"
+    assert result.rows[0]["id"] == "rem-b2" and result.rows[0]["replaces"] == "rem-b1"
 
-    # Ending rem-b2 closes every head intention citing {id_a, id_b} -> passes.
     async with scenario.engine.begin() as conn:
         await conn.execute(
             sa.update(INTENTION).where(INTENTION.c.unit == UNIT, INTENTION.c.id == "rem-b2")
@@ -632,7 +585,6 @@ async def test_intentions_set_check_handles_many_to_many_and_revisions(scenario)
         )
     assert await graph.matches("intentions", spec)
 
-    # Opening another intention citing id_a turns the set check back to False.
     await seed_due(scenario, "rem-a2", state="open", **{"pass": "w3"})
     await write_edge(scenario, "rem-a2", "ask-a", "cites")
     assert not await graph.matches("intentions", spec)
@@ -700,8 +652,12 @@ async def test_intentions_set_check_reads_due_times_done_condition_ending_and_de
         witness = await conn.scalar(sa.select(NORA_ACT_OUTCOME.c.graph_id).where(
             NORA_ACT_OUTCOME.c.act_id == act.identity.id))
     await write_edge(scenario, "first", witness, "closed_by")
-    assert await graph.matches("intentions", first)
-    assert not await graph.matches("intentions", {**ended, "delivered": True})
+    result = await graph.measure("intentions", first)
+    assert result.failed_predicate is None
+    row, = result.rows
+    assert (row["id"], row["witness"], row["delivered"]) == ("first", witness, True)
+    failure = await graph.measure("intentions", {**ended, "delivered": True})
+    assert failure.failed_predicate == "delivered"
     # An earlier delivery cannot witness a later reminder from the same ask.
     last = {**ended, "due_from_ms": due[1], "due_at_ms": due[1:]}
     assert await graph.matches("intentions", last)

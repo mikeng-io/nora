@@ -41,7 +41,7 @@ from nora.app.composition_onboarding import onboarding
 from nora.app.composition_pipelines import (
     build_dispatcher,
     build_engagement,
-    build_graph_debrief,
+    build_graph_admission,
     build_ingest,
     build_shared,
 )
@@ -491,6 +491,7 @@ async def _compose_dependencies(
         background=background,
         cfg=cfg,
         clock=clock,
+        as_of=None if clock is wall_clock else clock,
         computer_context=computer_context,
         documents_context=documents_context,
         engine=engine,
@@ -647,9 +648,10 @@ async def _compose_dependencies(
     graph_assembler, graph_reads = _memory_wire.configured_graph_context(
         engine, access, lineage, embed=cfg.memory.index.embed,
         embedder_url=cfg.memory.index.embedder_url, embedder_model=cfg.memory.index.embedder_model)
-    graph_debrief = build_graph_debrief(
-        _memory_wire, dreamer_instructions, cfg, engine, access, graph_assembler, persons_view,
-        allowlist, doctrine_store, content_checks, clock, metrics, slots, model_client_for,
+    revisions = engine.get_execution_options()["item_registration"].revisions
+    graph_admission = build_graph_admission(
+        _memory_wire, dreamer_instructions, cfg, engine, access, persons_view,
+        allowlist, doctrine_store, content_checks, metrics, slots, model_client_for,
     )
     engagement_graph = EngagementGraph(
         access, _memory_wire.message_graph_ids(engine, access, lineage), graph_assembler,
@@ -676,7 +678,7 @@ async def _compose_dependencies(
         media_objects=media_objects,
         graph_retrieval=graph_reads,
         engagement_graph_retrieval=graph_reads,
-        intention_admission=graph_debrief.admission,
+        intention_admission=graph_admission,
         metrics=metrics,
         mobility=mobility,
         music_bridge=music_bridge,
@@ -762,7 +764,6 @@ async def _compose_dependencies(
         cfg=cfg,
         clock=clock,
         debounce=debounce,
-        debrief_wiring=graph_debrief,
         graph=engagement_graph,
         decision_log=decision_log,
         doctrine_store=doctrine_store,
@@ -828,8 +829,8 @@ async def _compose_dependencies(
         FireAgent(proactive_runner, tool_registry, doctrine_store, cfg.doctrine.canary,
                   cfg.doctrine.display_name, cfg.store.context_window, limits,
                   cfg.llm.defer_tools, cfg.heartbeat.timeout_seconds, metrics,
-                  graph_debrief.revisions, tool_call_log_store, reasoning_strip_store),
-        graph_debrief, graph_assembler,
+                  revisions, tool_call_log_store, reasoning_strip_store),
+        graph_assembler,
     )
     _fire_compute_poller = compute_poller(
         allowlist=allowlist,
@@ -926,7 +927,8 @@ async def _compose_dependencies(
     dreamer_runtime = _dreamer_wiring.dreamer_runtime
     wake_poller = build_wake(
         cfg, dreamer_runtime, dreamer_instructions, engine, access, lineage, allowlist,
-        graph_debrief, slots, audit, presence_reader, documents_context, document_service,
+        graph_admission, graph_assembler, audit, presence_reader, documents_context,
+        document_service,
         cognition_context_screen, graph_reads, metrics, clock, rosters, registry, content_checks,
         media_join, review=_dreamer_wiring.review, lookup_source=_dreamer_wiring.dream_tools,
         replaying=clock is not wall_clock, positions=presence_store,

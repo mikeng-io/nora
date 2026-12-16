@@ -341,8 +341,8 @@ async def _inferred_topics(scenario, row_id):
 
 
 async def test_wake_open_links_a_new_topic_and_rediscover_returns_it(scenario):
-    from tests.infra.test_graph_debrief import opening
     from tests.infra.test_graph_propose import about, topic
+    from tests.infra.test_pass_leftovers import opening
 
     await scenario.item("observed-source")
     result = await _wake_tools(
@@ -359,8 +359,8 @@ async def test_wake_open_links_a_new_topic_and_rediscover_returns_it(scenario):
 
 
 async def test_decide_writes_committed_rows_and_indexes_about_by_derivation(scenario):
-    from tests.infra.test_graph_debrief import CONTEXT, opening
     from tests.infra.test_graph_propose import about, topic
+    from tests.infra.test_pass_leftovers import CONTEXT, opening
     from tests.infra.test_retrieval_scope import PERSON as MEMBER
     from tests.infra.test_room_busy import service, slots
 
@@ -427,8 +427,8 @@ async def test_graph_propose_claim_revision_carries_subject_unless_explicitly_re
 
 
 async def test_scheduled_deliveries_with_the_same_topic_and_recipient_are_arbitrated(scenario):
-    from tests.infra.test_graph_debrief import opening
     from tests.infra.test_graph_propose import about
+    from tests.infra.test_pass_leftovers import opening
     from tests.infra.test_retrieval_scope import PERSON as MEMBER
 
     await scenario.item("observed-source")
@@ -458,8 +458,6 @@ async def test_a_called_pass_refuses_the_valid_wake_about_shape(engine):
 
 @pytest.mark.parametrize("content", [None, "   "])
 async def test_an_intention_without_content_is_refused(engine, content):
-    from nora.engagement.stages import graph_debrief
-
     operation = _open()
     del operation["content"]
     if content is not None:
@@ -468,10 +466,6 @@ async def test_an_intention_without_content_is_refused(engine, content):
         result = await _tool(engine)([operation])
     refusal = result["operations"][0]
     assert (refusal.get("reason"), refusal.get("field")) == ("invalid_field", "content")
-    decision = graph_debrief.operation(
-        operation, replace(_CONTEXT, occasion="debrief"), frozenset({"item-1"}), frozenset(), None,
-    )
-    assert (decision.reason, decision.field) == ("invalid_field", "content")
 
 
 async def test_an_intention_shows_what_it_is_for(engine):

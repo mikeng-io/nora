@@ -7,14 +7,10 @@ from typing import Any
 from nora.agent.egress import LeakGuard
 from nora.agent.shared_state import shared_reader
 from nora.app.assembler import build_assembler
-from nora.app.composition_helpers import _reasoning_effort
 from nora.app.composition_lesson_check import build_graph_lesson_check
 from nora.app.dispatch import Dispatcher
-from nora.app.raw_clients import _DebriefModelClient
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.engagement.pipeline import EngagementPipeline
-from nora.engagement.stages.graph_debrief import Assembler as DebriefAssembler
-from nora.engagement.stages.graph_debrief import Wiring as GraphDebriefWiring
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.ingest.pipeline import IngestPipeline
 
@@ -30,7 +26,7 @@ class SharedWiring:
 
 def build_shared(
     access: Any, allowlist: Any, audit: Any, background: Any, cfg: Any,
-    clock: Any, computer_context: Any, documents_context: Any,
+    clock: Any, as_of: Any, computer_context: Any, documents_context: Any,
     engine: Any, media_join: Any,
     metrics: Any,
     observation_store: Any, persons: Any, presence_reader: Any,
@@ -49,6 +45,7 @@ def build_shared(
         persons=persons,
         metrics=metrics,
         clock=clock,
+        as_of=as_of,
         rosters=rosters,
         self_ids=registry.self_aliases(),
         policy=allowlist,
@@ -110,49 +107,20 @@ def build_ingest(
     return IngestWiring(ingest=ingest)
 
 
-def _debrief_client(cfg: Any) -> _DebriefModelClient:
-    return _DebriefModelClient(
-        base_url=cfg.endpoint("standing")[0],
-        api_key=cfg.endpoint("standing")[1],
-        max_tokens=cfg.llm.max_tokens,
-        temperature=cfg.llm.temperature,
-        model=cfg.endpoint("standing", cfg.standing.model or cfg.llm.model)[2],
-        timeout_seconds=cfg.standing.timeout_seconds,
-        # Empty means inherit `[llm] reasoning_effort` — the same
-        # defaulting `model` above uses.
-        reasoning_effort=_reasoning_effort(
-            cfg.standing.reasoning_effort or cfg.llm.reasoning_effort,
-            source=(
-                "[standing] reasoning_effort"
-                if cfg.standing.reasoning_effort
-                else "[llm] reasoning_effort (inherited)"
-            ),
-        ),
-    )
-
-
-def build_graph_debrief(
+def build_graph_admission(
     memory_wire: Any, objective: Any, cfg: Any, engine: Any,
-    access: Any, assembler: DebriefAssembler,
-    persons: Any, policy: Any, doctrine_store: Any, content_checks: bool, clock: Any,
+    access: Any,
+    persons: Any, policy: Any, doctrine_store: Any, content_checks: bool,
     metrics: Any, slots: Any, model_client_for: Any,
-) -> GraphDebriefWiring:
-    return GraphDebriefWiring(
-        store=memory_wire.debrief_store(engine),
-        admission=memory_wire.admission(
-            engine, persons, policy,
-            LeakGuard(doctrine_store.get(applies_to="tag"), cfg.doctrine.canary),
-            content_checks=content_checks, access=access, room_slots=WakeRoomSlots(policy, slots),
-            timezone=cfg.cognition.timezone,
-            lesson_checker=build_graph_lesson_check(
-                cfg, doctrine_store, objective, model_client_for, metrics,
-            ),
+) -> Any:
+    return memory_wire.admission(
+        engine, persons, policy,
+        LeakGuard(doctrine_store.get(applies_to="tag"), cfg.doctrine.canary),
+        content_checks=content_checks, access=access, room_slots=WakeRoomSlots(policy, slots),
+        timezone=cfg.cognition.timezone,
+        lesson_checker=build_graph_lesson_check(
+            cfg, doctrine_store, objective, model_client_for, metrics,
         ),
-        assembler=assembler,
-        client=_debrief_client(cfg), objective=objective, clock=clock,
-        revisions=engine.get_execution_options()["item_registration"].revisions,
-        metrics=metrics, timeout_seconds=cfg.standing.timeout_seconds,
-        store_timeout_seconds=cfg.standing.store_timeout_seconds,
     )
 
 
@@ -163,7 +131,7 @@ class EngagementWiring:
 
 def build_engagement(
     access: Any, allowlist: Any, assembler: Any, audit: Any, background: Any,
-    cfg: Any, clock: Any, debounce: Any, debrief_wiring: GraphDebriefWiring | None,
+    cfg: Any, clock: Any, debounce: Any,
     decision_log: Any, doctrine_store: Any, limits: Any, llm_state: Any,
     metrics: Any, persons: Any, preview_source: Any,
     reasoning_strip_store: Any, registry: Any, room_commands: Any,
@@ -205,7 +173,6 @@ def build_engagement(
         tool_call_log_store=tool_call_log_store,
         reasoning_strip_store=reasoning_strip_store,
         tag_trace_store=tag_trace_store,
-        debrief_wiring=debrief_wiring,
         # The shared decision log. The tag path only WRITES: somebody addressed her, so it is
         # never in doubt about whether to speak. What it writes is what the other two deciders
         # could not see.

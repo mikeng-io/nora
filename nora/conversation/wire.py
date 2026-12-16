@@ -5,7 +5,7 @@ from typing import Any
 from nora.agent.relay import Relay
 from nora.app.composition_helpers import _reasoning_effort
 from nora.app.fire import relay_occasion
-from nora.app.raw_clients import _DebriefModelClient
+from nora.app.raw_clients import _AgentCompletionClient
 from nora.conversation.adapters.tools import build as _build
 from nora.domain.quote_window import QuoteWindow
 
@@ -52,7 +52,7 @@ def reactions(cfg, content_checks, doctrine_store, metrics) -> ReactionsWiring:
         from nora.agent.reaction import ReactionPicker
 
         reaction_picker = ReactionPicker(
-            client=_DebriefModelClient(
+            client=_AgentCompletionClient(
                 base_url=cfg.endpoint("reaction")[0],
                 api_key=cfg.endpoint("reaction")[1],
                 max_tokens=cfg.reaction.max_tokens,

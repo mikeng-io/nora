@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -79,6 +81,8 @@ class ActPass:
     created_intentions: set[str] = field(default_factory=set)
     wake_writes: WakeWrites | None = None
     internal: set[str] = field(default_factory=set)
+    commit_refused: bool = False
+    vetoed: bool = False
     running_tools: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
@@ -213,6 +217,12 @@ def pass_exclusions(context: PassContext) -> tuple[str, ...]:
     return tuple(sorted(active.shown_exclusions))
 
 
+def record_commit_status(status: str) -> None:
+    active = _active_pass.get()
+    if active is not None:
+        active.commit_refused = status == "refused"
+
+
 def begin_pass_tool(tool_use: dict[str, Any]) -> None:
     active = _active_pass.get()
     if active is not None and active.envelope is not None:
@@ -225,6 +235,7 @@ async def record_pass_tool(
     active = _active_pass.get()
     if active is None or active.envelope is None:
         return
+    active.vetoed = status == "cancelled"
     active.running_tools.pop(tool_use.get("toolUseId", ""), None)
     ordinal = active.ordinals["tool_call"]
     active.ordinals["tool_call"] += 1
@@ -242,6 +253,31 @@ async def record_pass_expression(raw: object) -> None:
     active = _active_pass.get()
     if active is not None and active.envelope is not None:
         await active.envelope.record_expression(active.authority, raw)
+
+
+async def record_pass_failure(*, timed_out: bool, veto: bool = False) -> None:
+    active = _active_pass.get()
+    if active is None or active.envelope is None:
+        return
+    if timed_out:
+        reason = "timeout"
+    elif active.commit_refused:
+        reason = "refused_commit"
+    elif active.vetoed or veto:
+        reason = "veto"
+    else:
+        return
+    await active.envelope.record_failure(active.authority, reason)
+
+
+async def settle_pass() -> None:
+    active = _active_pass.get()
+    if active is None or active.envelope is None:
+        return
+    try:
+        await active.envelope.settle_pass(active.authority)
+    except (Exception, asyncio.CancelledError):
+        logging.getLogger(__name__).exception("Pass stimulus settlement unavailable")
 
 
 async def record_pass_silence() -> None:
@@ -266,7 +302,7 @@ def declare_act(
         authority = active.authority
         context = authority.pass_context
         if context is not None and context.occasion in {
-            "debrief", "wake", "wake_history", "review",
+            "wake", "wake_history", "review",
         } and not (context.occasion == "wake" and executor in _PRIVATE_EFFECTS):
             raise ActRefused("non_engagement_pass")
         event = active.trigger_id

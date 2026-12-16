@@ -29,8 +29,8 @@ from nora.memory.app.admission import AdmissionService
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.obs.metrics import Metrics
 from nora.testing.scripted_agent import ScriptedTurn
-from tests.infra.test_graph_debrief import opening
 from tests.infra.test_graph_propose import claim_payload
+from tests.infra.test_pass_leftovers import opening
 from tests.infra.test_proactive_claims import claim_rows
 from tests.infra.test_retrieval_scope import (
     AT,

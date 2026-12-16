@@ -1,4 +1,4 @@
-"""Preserve the complete turn for debrief without semantic filtering. Keep prior Standing
+"""Preserve the complete turn without semantic filtering. Keep prior Standing
 separate from the trace.
 """
 

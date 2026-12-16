@@ -86,7 +86,7 @@ _COMPREHEND_KINDS = frozenset({
     # still claims here and ends `failed_retained` at `_dispatch`'s unhandled-kind branch.
     "ingest", "stimulus", "memory_feed", "receipt",
 })
-_SPEAK_KINDS = frozenset({"turn", "trace_debrief"})
+_SPEAK_KINDS = frozenset({"turn"})
 
 #: (kinds, workers): two of each — one suspended turn can occupy at most one
 #: speak worker, and one slow ingest at most one comprehend worker.
@@ -352,7 +352,6 @@ class WorkRunner:
                  ingest: Any, engagement: Any, slots: Any,
                  db_locks: DbSpeakingLocks,
                  adapters: dict[str, Any], metrics: Any = None,
-                 debrief: Any = None,
                  instance: str | None = None, lease_seconds: int = 300,
                  allowlist: Any = None, persons: Any = None,
                  observations: Any = None,
@@ -368,7 +367,6 @@ class WorkRunner:
         self._db_locks = db_locks      # the cross-process speaking half
         self._adapters = adapters
         self._metrics = metrics
-        self._debrief = debrief              # Callable(trace_payload) | None
         # The CURRENT policy + identity truth, consulted by deferred effects:
         # an obligation enqueued under a policy that has since moved must fail
         # closed, never run under the snapshot's stale permission alone.
@@ -551,8 +549,6 @@ class WorkRunner:
             await self._run_stimulus(work)
         elif work.kind == "receipt":
             await self._run_receipt(work)
-        elif work.kind == "trace_debrief":
-            await self._run_debrief(work)
         else:
             await self._finish(work, "failed_retained",
                                {"reason": f"unhandled kind {work.kind}"})
@@ -1131,17 +1127,6 @@ class WorkRunner:
         """Handle legacy rows only because the bridge owns queued receipts at enqueue."""
         await self._finish(work, "intentional_skip",
                            {"reason": "receipt is bridge-owned"})
-
-    async def _run_debrief(self, work: Any) -> None:
-        if self._debrief is None:
-            # A persisted obligation means debrief was ENABLED at enqueue time
-            # — "off" here is a missing collaborator, a failure to surface,
-            # not a silence to bless.
-            await self._finish(work, "failed_retained",
-                               {"reason": "debrief collaborator missing"})
-            return
-        await self._debrief(work.payload)
-        await self._finish(work, "done", {})
 
     def stop(self) -> None:
         self._stop.set()
