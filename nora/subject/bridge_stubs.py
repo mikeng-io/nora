@@ -123,6 +123,10 @@ class BridgeStubs:
             {"available": True, "value": {"channels": dict(channels), "threads": {}}})
 
     @staticmethod
+    async def _music_unavailable(_request: web.Request) -> web.Response:
+        return web.Response(status=503, text="music session unavailable")
+
+    @staticmethod
     def _cache_unavailable() -> web.Response:
         return web.json_response(
             {"available": False, "value": None, "reason": "cache_unavailable"})
@@ -211,6 +215,8 @@ class BridgeStubs:
             app.router.add_get("/v1/self", identity)
         if platform == "discord" and not recorded:
             app.router.add_post("/v1/reads", self._discord_reads)
+            # No voice session exists in a replayed world, so its state is unknown.
+            app.router.add_post("/v1/music/{op}", self._music_unavailable)
         if platform == "signal" or not direct:
             app.router.add_post("/v1/actions", partial(self._action, platform))
             app.router.add_get("/v1/actions/{action_id}", partial(self._action_status, platform))
