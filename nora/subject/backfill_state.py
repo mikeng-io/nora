@@ -67,6 +67,12 @@ async def unsettled_units(engine: AsyncEngine, unit: str) -> list[str]:
     return sorted(found)
 
 
+async def saved_since(engine: AsyncEngine, unit: str) -> datetime | None:
+    """The `--since` the unit's cursor was written for, so a resume needs no repeat of it."""
+    async with engine.connect() as conn:
+        return await conn.scalar(sa.select(CURSOR.c.since).where(CURSOR.c.unit == unit))
+
+
 async def resume_at(
     engine: AsyncEngine, unit: str, since: datetime,
 ) -> tuple[datetime, datetime]:
