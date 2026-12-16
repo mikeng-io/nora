@@ -53,10 +53,7 @@ from tests.architecture.graph_reader_sql_owners import (
     UNCHANGED_SIBLING_SITES,
     WRITE_SQL_OWNERS,
 )
-from tests.architecture.graph_revocation_capture import (
-    CAPTURE_SITES,
-    prove_revocation_capture,
-)
+from tests.architecture.graph_revocation_capture import CAPTURE_SITES, prove_revocation_capture
 from tests.architecture.test_graph_blob_custody import (
     BLOB_CUSTODY_SITES,
     require_blob_custody_boundary,
@@ -584,12 +581,9 @@ def _require_same_classifications(
             Site("nora.memory.adapters.wake_claims", "_history", "08be5c9fd2cb6563929c"),
             Site("nora.memory.adapters.wake_claims", "SqlWakeClaims.advance_to_admission",
                  "47d5efbe207bd8ad8647"),
-            # Its owner's fix read now calls the one admitted-fix predicate; this poll read
-            # is unchanged.
-            Site(
-                "nora.infra.sql.mobility", "SqlMobilityStore.events_since",
-                "4e70ea999bf9d785dc2c",
-            ),
+            # The admitted-fix predicate changed the owner's fix read but left this poll intact.
+            Site("nora.infra.sql.mobility", "SqlMobilityStore.events_since",
+                 "4e70ea999bf9d785dc2c"),
             # The comment trims changed only these owners' and consumer's docstrings.
             Site("nora.infra.sql.observations", "_rx_union_stmt", "636ed50d3aeec66905a0"),
             Site("nora.infra.sql.observations", "_rx_union_stmt", "66b876c46e42aa7f3a1b"),

@@ -630,9 +630,7 @@ async def test_a_withhold_recheck_records_silence_and_closes_the_claim(scenario)
     assert not await _rows(scenario.engine, NORA_ACT)
     [output] = (await _rows(scenario.engine, NORA_PASS_OUTPUT)).values()
     assert (output["output_kind"], output["silence_reason"], output["recheck_reason"],
-            output["pass"]) == (
-        "silence", "room_not_allowed", None, claim["pass_id"],
-    )
+            output["pass"]) == ("silence", "room_not_allowed", None, claim["pass_id"])
     assert len(debrief.client.prompts) == 1
 
 
@@ -654,9 +652,7 @@ async def test_an_unavailable_recheck_releases_without_sending_and_records_why(s
     assert not await _rows(scenario.engine, NORA_ACT)
     [output] = (await _rows(scenario.engine, NORA_PASS_OUTPUT)).values()
     assert (output["output_kind"], output["silence_reason"], output["recheck_reason"],
-            output["pass"]) == (
-        "silence", "recheck_unavailable", "read_failed", claim["pass_id"],
-    )
+            output["pass"]) == ("silence", "recheck_unavailable", "read_failed", claim["pass_id"])
     assert debrief.client.prompts == []
 
 
