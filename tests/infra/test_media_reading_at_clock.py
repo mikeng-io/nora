@@ -68,7 +68,7 @@ async def _visual(scenario, name: str, *, media_type: str = "image/png") -> str:
 async def _title(scenario, graph_id: str, at: datetime | None) -> str:
     bounds = (
         declaration("wake").bounds(AT) if at is None
-        else declaration("wake_history").bounds(at, clock=at)
+        else declaration("wake").bounds(at, clock=at)
     )
     result = await scenario.service().retrieve(
         READ, RetrievalAnchors(graph_ids=(graph_id,)), bounds,
@@ -257,8 +257,8 @@ async def test_a_videos_reading_shows_everywhere(scenario):
 
     for bounds, description in (
         (declaration("wake").bounds(after), expected),
-        (declaration("wake_history").bounds(after, clock=after), expected),
-        (declaration("wake_history").bounds(before, clock=before), "First window"),
+        (declaration("wake").bounds(after, clock=after), expected),
+        (declaration("wake").bounds(before, clock=before), "First window"),
     ):
         result = await scenario.service().retrieve(READ, RetrievalAnchors(graph_ids=(graph_id,)),
                                                    bounds)

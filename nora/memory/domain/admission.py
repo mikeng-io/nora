@@ -121,11 +121,10 @@ _OCCASIONS = {
     "proactive": ("committed",),
     "wake": ("committed", "inferred"),
     "operator": ("inferred",),
-    "wake_history": ("inferred",), "review": ("inferred",),
+    "review": ("inferred",),
 }
 _OCCASION_PARTS = {
     "operator": frozenset({"lesson"}), "review": frozenset({"grade"}),
-    "wake_history": frozenset({"fact", "trait", "guess", "situation"}),
 }
 _REVISION_STATES = {
     "claim": ("live", "superseded", "awaiting_weighing"),

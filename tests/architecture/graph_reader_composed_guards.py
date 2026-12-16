@@ -41,7 +41,7 @@ SOURCE_WATERMARK = Site(_SOURCE_CUT, "source_snapshot", "7b37c2a1b745035135a9")
 WAKE_CENSUS = Site(_WAKE, "wake_census_read", "14e3124c0d575b4ee154")
 _JOURNEY = "evals.journey_graph"
 _WINDOW = "evals.window_stimulus"
-JOURNEY_ROWS = Site(_JOURNEY, "_rows", "c1d3df40c35d43f58135")
+JOURNEY_ROWS = Site(_JOURNEY, "_rows", "3e85d233f6e8209f1a72")
 _PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")
 
 # Each section pins the projection, its shared guard and the intervening

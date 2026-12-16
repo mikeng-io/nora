@@ -3,19 +3,45 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Mapping
+from contextlib import AsyncExitStack
 from typing import Any
 
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from nora.access import IdentityAccess
 from nora.agent.dreamer import HomeRoom
 from nora.app.area_screen import screened_area
 from nora.app.startup import StartupError
 from nora.config import Config
 from nora.domain.ports import ExternalFilesSource, ReverseGeocoder, SearchProvider
 from nora.infra.google.auth import GoogleCredentials
+from nora.infra.sql import create_sql_engine
+from nora.persons import Persons
+from nora.policy import Policy
 
 """Policy- and persons-derived readers for the composition root."""
 
 
 log = logging.getLogger("nora.app.composition")
+
+
+async def graph_read_dependencies(
+    stack: AsyncExitStack, cfg: Config,
+) -> tuple[Policy, Persons | None, AsyncEngine, IdentityAccess]:
+    """Open the graph database with its configured, policy-scoped identity access."""
+    from nora.app.cli import _database_url, _persons, _policy
+    from nora.app.composition_stores import managed_identity
+
+    policy = _policy(cfg)
+    persons = _persons(cfg) if cfg.identity.backend == "file" else None
+    engine = create_sql_engine(_database_url(cfg))
+    stack.push_async_callback(engine.dispose)
+    managed = await managed_identity(cfg, persons, policy, engine)
+    if managed.session is not None:
+        stack.push_async_callback(managed.session.close)
+    access: IdentityAccess = managed.services.access
+    await access.refresh_aliases(ttl_seconds=0)
+    return policy, persons, engine, access
 
 
 def search_provider(cfg: Config)-> SearchProvider | None:

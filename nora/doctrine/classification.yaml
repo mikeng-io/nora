@@ -124,11 +124,11 @@ files:
     When work comes due:
       bucket: practice
       reason: Recheck whether due work still needs a reply.
-      sha: db75a1011646
+      sha: 7193b2d5f586
     Carry what you accepted:
       bucket: practice
       reason: Follow through and report progress.
-      sha: 151c804b3125
+      sha: df2726d002d5
     When one day becomes the next:
       bucket: practice
       reason: Resolve relative dates in context.

@@ -16,7 +16,7 @@ import pytest
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.surface import ToolScope
-from nora.memory.adapters.tools.wake import WAKE_HISTORY_TOOLS, WAKE_TOOLS
+from nora.memory.adapters.tools.wake import WAKE_TOOLS
 from tests.architecture import graph_reader_backfill as backfill
 from tests.architecture.graph_preparation_reads import PREPARATION_SITES, prove_preparation_columns
 from tests.architecture.graph_reader_composed_guards import (
@@ -446,7 +446,7 @@ def _reachable_from_e6(entry: dict) -> bool:
                 return True
         elif occasion == "wake-tool":
             assert tool in NATIVE_TOOLS, (path, entry)
-            if tool in WAKE_TOOLS | WAKE_HISTORY_TOOLS:
+            if tool in WAKE_TOOLS:
                 return True
         else:
             assert path in {"pass", "replay", "review", "eval-evidence"}, path

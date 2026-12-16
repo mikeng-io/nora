@@ -326,7 +326,7 @@ def _graph_spec(spec: dict[str, Any]) -> None:
         allowed = {"cites_items"}
         if kind == "intentions":
             allowed.update({"cites", "states", "due_from_ms", "due_by_ms", "due_at_ms",
-                            "done_when", "ending", "delivered"})
+                            "done_when", "ending", "delivered", "sent_cites_by_due_ms"})
         row = _mapping(value, kind, allowed=allowed)
         if "cites" in row:
             _name(row["cites"], "graph.cites")
@@ -349,6 +349,15 @@ def _graph_spec(spec: dict[str, Any]) -> None:
                 raise ValueError("graph.due_at_ms must be non-empty")
             for instant in due_at:
                 _positive_int(instant, "graph.due_at_ms")
+        if "sent_cites_by_due_ms" in row:
+            sent_cites = row["sent_cites_by_due_ms"]
+            if not isinstance(sent_cites, dict) or not sent_cites:
+                raise ValueError("graph.sent_cites_by_due_ms must map due instants to item ids")
+            for instant, item in sent_cites.items():
+                _positive_int(instant, "graph.sent_cites_by_due_ms due instant")
+                _positive_int(item, "graph.sent_cites_by_due_ms item id")
+                if instant not in row.get("due_at_ms", ()):
+                    raise ValueError("graph.sent_cites_by_due_ms must name an expected due instant")
         if row.get("done_when", "own_delivery") != "own_delivery":
             raise ValueError("graph.done_when supports only own_delivery")
         if row.get("ending", "achieved") not in {"achieved", "dropped", "ceased"}:

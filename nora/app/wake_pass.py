@@ -87,7 +87,7 @@ class WakePassRunner:
         self, *, rooms: WakeRooms, assembler: WakeAssembler, surface: WakeSurface,
         agent: CognitionAgentRunner, instructions: DreamerInstructions, budget: AdaptorBudget,
         model: str, revisions: Callable[[], Mapping[str, str | None]],
-        occasion: PassName = "wake", clock: Callable[[], datetime] | None = None,
+        clock: Callable[[], datetime] | None = None,
         lookups: WakeLookupTools | None = None, replaying: bool = False,
     ) -> None:
         self._rooms = rooms
@@ -98,7 +98,6 @@ class WakePassRunner:
         self._budget = budget
         self._model = model
         self._revisions = revisions
-        self._occasion = occasion
         self._clock = clock
         self._lookups = lookups
         self._replaying = replaying  # a replay clock: the store holds rows after it
@@ -117,17 +116,16 @@ class WakePassRunner:
         if self._clock is not None:
             now = now.astimezone(self._clock().tzinfo)
         scope, direct = await self._rooms.scope(claimed)
-        instruction = self._instructions.for_objective(self._occasion.replace("_", "-"))
+        instruction = self._instructions.for_objective("wake")
         revs = self._revisions()
         reading = scope.room
         room = None if reading.whole_unit else room_key(reading.platform, reading.conversation_id)
         context = PassContext(
-            scope.unit, room, direct, self._occasion, "reflection", claimed.pass_id,
+            scope.unit, room, direct, "wake", "reflection", claimed.pass_id,
             current_trace_id() or "", self._model, revs.get("rev_code") or "",
             instruction.sha256, revs.get("rev_skill") or "", revs.get("rev_config") or "",
             revs.get("rev_identity") or "", revs.get("rev_policy") or "",
-            clock=now if self._occasion == "wake_history" else None,
-            ceiling=now if self._replaying or self._occasion == "wake_history" else None,
+            ceiling=now if self._replaying else None,
         )
         authority = ActAuthority(context.unit, room=context.room, pass_context=context)
         busy = False
@@ -141,7 +139,7 @@ class WakePassRunner:
             room_inputs = {block.name: block for block in room_blocks}
             floor = tuple(room_inputs[spec.name] for spec in _BLOCKS if spec.name in room_inputs)
             assembled = await self._assembler.assemble(
-                self._occasion, WakeInput(claimed.stimuli, transcript_claims), floor, scope, now,
+                "wake", WakeInput(claimed.stimuli, transcript_claims), floor, scope, now,
             )
             if assembled.status == "unavailable":
                 log.warning("Wake context unavailable: %s", assembled.cause)
@@ -156,12 +154,6 @@ class WakePassRunner:
                             len(left_out), len(claimed_ids), ", ".join(left_out),
                             assembled.status)
                 return WakeFailed("error")
-            if context.clock is not None:
-                observed_ids = tuple(id_ for id_, _ in assembled.observed)
-                if observed_ids != claimed_ids:
-                    log.warning("Wake observed %d of %d claimed stimuli",
-                                len(observed_ids), len(claimed_ids))
-                    return WakeFailed("error")
             seed_pass_shown(assembled.shown, assembled.shown_exclusions)
             tools = as_strands_tools(self._surface.bind(scope, now, room_busy))
             lookups = await self._lookups.bind(scope, now) if self._lookups is not None else ()

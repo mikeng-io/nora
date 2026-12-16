@@ -13,7 +13,7 @@ from nora.memory.domain.graph import Kind
 
 ExposureOrder = EXPOSURE_ORDER
 Occasion = Literal[
-    "called", "proactive", "wake", "wake_history", "review", "operator",
+    "called", "proactive", "wake", "review", "operator",
 ]
 
 

@@ -361,7 +361,6 @@ def test_no_shipped_description_reaches_the_model():
 NATIVELY_AUTHORED = {
     "review",
     "wake",
-    "wake-history",
     # The doctrine check: an instrument's instruction, read through
     # `objective_body`.
     "doctrine-check",
