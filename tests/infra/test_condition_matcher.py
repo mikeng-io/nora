@@ -9,6 +9,7 @@ from typing import cast
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import ROW, Lineage, LineageEntry
 from nora.domain.observations import (
     Observation,
@@ -21,6 +22,7 @@ from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     ENTITY,
+    GRAPH_STIMULUS_CLAIM,
     INTENTION,
     NORA_ACT,
     NORA_ACT_OUTCOME,
@@ -515,6 +517,52 @@ async def test_own_delivery_uses_the_latest_live_outcome_across_acts(engine):
     await condition_matcher(engine).run_once()
     assert await _endings(engine) == {"waiting": None}
     assert await _edges(engine) == {}
+
+
+async def _occurrence(engine, store, index, at, steps):
+    """One owed occurrence of a series: its due row, its closed claim and its pass's sends."""
+    pass_id = f"series-pass-{index}"
+    async with engine.begin() as conn:
+        await SqlGraphStimuli.append_in(conn, GraphStimulus(
+            _UNIT, "intention_due", "series", at, "clock", occurrence=at.isoformat(),
+        ))
+        await conn.execute(sa.insert(GRAPH_STIMULUS_CLAIM).values(
+            unit=_UNIT, kind="intention_due", graph_id="series", occurrence=at.isoformat(),
+            claimant="proactive", pass_id=pass_id, state="closed", claimed=at, settled=at,
+        ))
+    base = _platform_act()
+    for ordinal, (fulfils, verdict) in enumerate(steps):
+        act = replace(base, identity=replace(base.identity, trigger_id=pass_id, ordinal=ordinal),
+                      authority=replace(base.authority, unit=_UNIT, intention="series"),
+                      fulfils=fulfils)
+        assert await store.reserve(act)
+        await store.observe(act, Outcome(verdict))
+
+
+_DELIVERED, _HEADS_UP, _UNCERTAIN = (True, "done"), (False, "done"), (True, "uncertain")
+
+
+@pytest.mark.parametrize(("occurrences", "ending"), [
+    (((_DELIVERED,), (), (_DELIVERED,)), None),
+    (((_UNCERTAIN,), (_DELIVERED,)), None),
+    (((_HEADS_UP,), (_DELIVERED,)), None),
+    (((_DELIVERED,), (_DELIVERED,), (_DELIVERED,)), "achieved"),
+], ids=["delivered-silent-delivered", "uncertain-delivered", "heads-up-then-silence",
+        "all-delivered"])
+async def test_a_series_is_achieved_only_when_each_occurrence_has_its_own_delivery(
+    engine, occurrences, ending,
+):
+    first = _AT + timedelta(hours=1)
+    await _intention(engine, "series", "act_event", {"own_delivery": True}, trigger={
+        "kind": "time", "at": first.isoformat(), "zone": "UTC",
+        "recurrence": {"every": "hourly", "count": len(occurrences)},
+    })
+    await _health(engine, "signal", "up")
+    store = SqlActStore(engine, _registration())
+    for index, steps in enumerate(occurrences):
+        await _occurrence(engine, store, index, first + timedelta(hours=index), steps)
+    await condition_matcher(engine).run_once()
+    assert await _endings(engine) == {"series": ending}
 
 
 @pytest.mark.parametrize("case", [

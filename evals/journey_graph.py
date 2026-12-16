@@ -565,8 +565,8 @@ class JourneyGraph:
                            ORDER BY id DESC LIMIT 1
                        ) AS outcome ON true
                        WHERE act.unit = :unit AND act.authority_intention = head.id
-                         AND act.act_kind = 'delivery' AND act.state = 'live'
-                         AND outcome.verdict = 'done'
+                         AND act.act_kind = 'delivery' AND act.fulfils IS TRUE
+                         AND act.state = 'live' AND outcome.verdict = 'done'
                          AND (NOT :require_witness OR EXISTS (
                              SELECT 1 FROM edge AS witness
                              WHERE witness.unit = act.unit AND witness.src_id = head.id
@@ -587,8 +587,8 @@ class JourneyGraph:
                        WHERE claim.unit = :unit AND claim.graph_id = head.id
                          AND claim.claimant = 'proactive' AND claim.kind = 'intention_due'
                          AND claim.state = 'closed' AND act.authority_intention = head.id
-                         AND act.act_kind = 'delivery' AND act.state = 'live'
-                         AND outcome.verdict = 'done'
+                         AND act.act_kind = 'delivery' AND act.fulfils IS TRUE
+                         AND act.state = 'live' AND outcome.verdict = 'done'
                    ) AS delivered_occurrences
             FROM chain AS head JOIN intention AS i ON i.unit = :unit AND i.id = head.id
             WHERE NOT EXISTS (
