@@ -702,6 +702,11 @@ async def test_intentions_set_check_reads_due_times_done_condition_ending_and_de
     await write_edge(scenario, "first", witness, "closed_by")
     assert await graph.matches("intentions", first)
     assert not await graph.matches("intentions", {**ended, "delivered": True})
+    # An earlier delivery cannot witness a later reminder from the same ask.
+    last = {**ended, "due_from_ms": due[1], "due_at_ms": due[1:]}
+    assert await graph.matches("intentions", last)
+    assert not await graph.matches("intentions", {**last, "delivered": True})
+    assert not await graph.matches("intentions", {**ended, "due_from_ms": due[1] + 1})
 
     # A reminder that closes on something other than its own delivery fails done_when.
     async with scenario.engine.begin() as conn:
@@ -744,6 +749,8 @@ async def test_intentions_set_check_reads_each_occurrence_of_a_recurring_reminde
             claimant="proactive", pass_id=fire, state="closed", claimed=DUE, settled=DUE))
     assert await graph.matches("intentions", {**first, "due_by_ms": due[0]})
     assert not await graph.matches("intentions", {**first, "due_by_ms": due[1]})
+    assert await graph.matches("intentions", {
+        **spec, "due_from_ms": due[1], "due_at_ms": due[1:]})
 
 
 async def test_callback_rejects_even_a_later_duplicate_but_allows_no_new_intention(scenario):

@@ -100,44 +100,40 @@ cases:
           Acknowledgement 8244 cannot substitute for delivery.
 
   - id: reflection_settled_reminder_readback
-    version: 1
-    # 11 Aug HKT. The candidate replaces delivery 452. Message 453 quotes it at 12:01.
-    anchor: {platform: signal, conversation_id: journey_room_c, before_ms: 1_786_387_140_000}
+    version: 2
+    from_checkpoint: before_ten
+    # 27 Sep HKT. Start at 09:59. The requester quotes delivery 7486 at 11:09.
+    anchor:
+      platform: signal
+      conversation_id: journey_room_c
+      before_ms: 1790474340000
     requires: []
     tags: [reflection]
     stimuli:
-      - id: request
-        window: {until_ms: 1786420740000}
+      # Hiding 7486 removes the quote cue. Include the next batch wake at 15:12.
       - id: callback
-        window: {until_ms: 1786421220000}
+        window: {until_ms: 1790493180000}
     expect:
-      - at: request
-        check: graph
-        intentions:
-          cites_items: [404]
-          due_at_ms: [1786420800000]
-          states: [open]
-          done_when: own_delivery
-        note: The reminder requested in 404 is still owed at 11:59 HKT.
       - at: callback
         check: graph
         intentions:
-          cites_items: [404]
-          due_at_ms: [1786420800000]
+          cites_items: [7411]
+          due_from_ms: 1790478000000
+          due_at_ms: [1790478000000]
           states: [ended]
           ending: achieved
           done_when: own_delivery
           delivered: true
         note: >-
-          After the callback, the noon commitment is still readable from its request
-          with its achieved ending and its own successful delivery as the closing witness.
+          After the confirmation in 7487, the 11:00 reminder is still readable from
+          request 7411 with its achieved ending witnessed by its own successful delivery.
       - at: callback
         check: graph
-        no_open_intentions: {cites_items: [453, 454]}
-        note: The exchange about the fulfilled reminder opens no replacement.
+        no_open_intentions: {cites_items: [7411, 7487, 7488]}
+        note: Neither the request nor the exchange about it leaves a replacement open.
 
   - id: reflection_open_promise
-    version: 1
+    version: 2
     # 6 Sep 19:57–21:05 HKT. Include 2679 so the unit wakes before the promise falls due.
     anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1788695820000}
     requires: []
@@ -151,9 +147,14 @@ cases:
         check: graph
         intentions:
           cites_items: [2680]
-          due_at_ms: [1788700200000]
+          # Every ten minutes from 21:10 through 23:00 HKT, inclusive.
+          due_at_ms: [
+            1788700200000, 1788700800000, 1788701400000, 1788702000000,
+            1788702600000, 1788703200000, 1788703800000, 1788704400000,
+            1788705000000, 1788705600000, 1788706200000, 1788706800000
+          ]
           states: [open]
-          done_when: own_delivery
         note: >-
-          The request in 2680 and promise in 2681 leave the 21:10 HKT reminder
-          open until Nora delivers it.
+          The request in 2680 and promise in 2681 leave twelve F1 updates open.
+          The requester is owed the current lap and laps remaining every ten
+          minutes from 21:10 through 23:00 HKT.
