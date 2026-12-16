@@ -114,6 +114,10 @@ def test_rendered_ory_config_uses_the_committed_schema_and_opl(release, tmp_path
             (ROOT / "deploy/ory" / source).read_bytes()).digest()
 
 
+def _policy_mounts(model: dict) -> list[dict]:
+    return [mount for mount in model["services"]["presence"]["volumes"]
+            if mount.get("target") == "/app/policy.toml"]
+
 @DOCKER_CLI
 def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_property):
     path, manifest, runtime, variables = release
@@ -143,14 +147,13 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    for model in (old_model, new_model):
-        # Changes independent of Ory, either side of the base: the graph cutover drops the
-        # legacy memory network and the presence collector reads policy (d5688b3c3).
-        model["networks"].pop("honcho", None)
-        model["services"]["nora"]["networks"].pop("honcho", None)
-        presence = model["services"]["presence"]
-        presence["volumes"] = [mount for mount in presence["volumes"]
-                               if mount.get("target") != "/app/policy.toml"]
+    # Two changes independent of Ory are allowed only forward, from a base that predates them.
+    if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
+        old_model["networks"].pop("honcho")
+        old_model["services"]["nora"]["networks"].pop("honcho", None)
+    if not _policy_mounts(old_model) and _policy_mounts(new_model):
+        presence = new_model["services"]["presence"]
+        presence["volumes"] = [m for m in presence["volumes"] if m not in _policy_mounts(new_model)]
     assert (new_model, new_services) == (old_model, old_services)
     record_property("base_wrapper_sha", revision)
     print(f"Base wrapper {revision}: "
