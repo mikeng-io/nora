@@ -40,23 +40,26 @@ def test_the_block_type_keeps_the_sentence_a_reader_needs(name, phrase):
 
 @pytest.mark.parametrize(("source", "body", "addressed", "label"), [
     ("messages", "Where is the park?", False, "new_record"),
-    ("messages", "Where is the park?", True, "record_flagged_for_review"),
-    ("messages", "I live near the park.", False, "record_flagged_for_review"),
-    ("social_item", "I live near the park.", False, "record_flagged_for_review"),
+    ("messages", "Where is the park?", True, "new_record_addressed_to_you"),
+    ("messages", "I live near the park.", False, "new_record_about_the_sender"),
+    ("social_item", "I live near the park.", False, "new_record_about_the_sender"),
+    ("messages", "I live near the park.", True,
+     "new_record_addressed_to_you new_record_about_the_sender"),
 ])
 def test_agenda_glosses_match_the_rendered_item_attributes(source, body, addressed, label):
     stimulus = item_stimulus(
-        source, unit="unit", graph_id=ITEM.graph_id, at=NOW,
+        source, unit="unit", graph_id=ITEM.graph_id, at=NOW, identity="sender",
         cues=graph_item_cues(body, addressed=addressed),
     )
     assert stimulus is not None
     builder = GraphPresentationBlocks(NOW, GROUP, frozenset())
     bounds = RetrievalBounds(0, 1, 1, NOW - timedelta(days=1), NOW)
     result = RetrievalResult("ok", bounds, (ITEM,))
-    (agenda, _), _, _ = wake_blocks(WakeInput((stimulus,)), result, builder, ())
+    (agenda, outcomes), _, _ = wake_blocks(WakeInput((stimulus,)), result, builder, ())
     opening = re.search(r"<item ([^>]+)>", str(agenda.body))
     assert opening is not None
     assert f'kind="{label}"' in opening[1]
+    assert ('kind="addressed_to_you"' in str(outcomes.body)) is addressed
     attrs = set(re.findall(r'(\w+)="[^"]*"', opening[1]))
     assert attrs == dict(BLOCK_TYPES["changes"].annotations).keys() == {"kind", "time", "room"}
     assert "when this change became eligible for review" in _text("changes")

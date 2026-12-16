@@ -13,7 +13,6 @@ from nora.memory.domain.retrieval import RetrievalResult
 
 _ITEM_LABELS: dict[StimulusKind, str] = {
     "new_item": "new_record",
-    "strong_cue": "record_flagged_for_review",
     "failed_act": "failed_action",
     "dependency": "supporting_record_changed",
     "aggregate_crossing": "summary_crossed_threshold",
@@ -27,6 +26,18 @@ _ITEM_LABELS: dict[StimulusKind, str] = {
     "presence_change": "presence_change",
     "leftovers": "conversation_actions_to_review",
 }
+
+
+_CUE_LABELS = (
+    ("addresses_nora", "new_record_addressed_to_you"),
+    ("self_reference", "new_record_about_the_sender"),
+)
+
+
+def _change_kind(stimulus: GraphStimulus) -> str:
+    if stimulus.kind == "strong_cue":
+        return " ".join(label for cue, label in _CUE_LABELS if cue in stimulus.cues) or "new_record"
+    return _ITEM_LABELS[stimulus.kind]
 
 
 def wake_blocks(
@@ -56,9 +67,11 @@ def wake_blocks(
             rows[key] for key in (head_id(stimulus), *stimulus.item_refs)
         ))
 
-    def stimulus_attrs(stimulus: GraphStimulus, _: int) -> tuple[tuple[str, str], ...]:
+    def stimulus_attrs(
+        stimulus: GraphStimulus, _: int, *, kind: str | None = None,
+    ) -> tuple[tuple[str, str], ...]:
         return (
-            ("kind", _ITEM_LABELS[stimulus.kind]), ("time", builder.when(stimulus.eligible_at)),
+            ("kind", kind or _change_kind(stimulus)), ("time", builder.when(stimulus.eligible_at)),
             ("room", builder.room_label(stimulus.room or rows[head_id(stimulus)].origin_room)),
         )
 
@@ -102,7 +115,11 @@ def wake_blocks(
         if s.kind == "verdict" and rows[head_id(s)].source == "intention_verdict"
     )
     evidence = render_elements(
-        (*verdicts, *corrections), tag="item", attrs=stimulus_attrs, body=stimulus_rows,
+        (*verdicts, *corrections), tag="item",
+        attrs=lambda stimulus, i: stimulus_attrs(
+            stimulus, i, kind="addressed_to_you" if stimulus.kind == "strong_cue" else None,
+        ),
+        body=stimulus_rows,
     )
     claimed_verdict_ids = {s.graph_id for s in verdicts}
     previous = tuple(rows[id_] for id_ in anchors
