@@ -91,9 +91,11 @@ AS_OF_SITES: dict[Site, tuple[str, str]] = {
         "instant, under the same scope guard, then folds it as of that instant.",
     ),
 }
-#: Owners whose pinned statements are unchanged; each function only gained narrowing filters
-#: (the debrief retry: its unit, and a replay's ceiling on when an obligation was created).
+#: Unchanged SQL with reviewed owner changes: narrower retry filters or recording the verdict
+#: and authority state already used by the act check.
 REVIEWED_OWNER_CHANGES: dict[Site, str] = {
+    Site("evals.journey_graph", "JourneyGraph._act",
+         "c88d066ee3f1f6cb7ef1"): "cf98ccd6b18467a2d719",
     Site("nora.memory.adapters.debrief_store", "SqlDebriefStore.pending_retries",
          "a5f3b153602f8bfd0555"): "2e0cdee515ac523c9314",
 }
