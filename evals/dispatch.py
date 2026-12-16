@@ -13,7 +13,7 @@ from evals.outcome import PASS
 from evals.projection import evidence_text, fit_projection, projection_budget
 from evals.projection_schema import EvidenceItem, Projection
 from evals.rubrics import Rubric, rubric_for
-from nora.subject.eval_evidence import EvidenceError
+from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.url_world import UrlWorld
 
 _CHECKS: Mapping[str, Callable[..., checks.CheckResult]] = {
@@ -252,6 +252,12 @@ async def dispatch(
             if budget is None
             else await judge.judge(criterion, projection, max_input_bytes=budget)
         )
+        if (evidence := current()) is not None:
+            evidence.record(
+                "judge_result", index=index, stimulus_id=row.at, rubric=row.judge,
+                verdict=answer.verdict, reasoning=answer.reasoning, citations=answer.citations,
+                served_model=answer.served_model, error=answer.error,
+            )
         judged.append(answer)
         if unavailable_cause(answer) is not None:
             break  # the locked judge is out: no later row is sent
