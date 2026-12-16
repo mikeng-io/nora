@@ -297,8 +297,8 @@ async def test_a_debrief_settled_after_selection_is_not_repeated(scenario):
     w, acts = wiring(scenario, [])
 
     class ConcurrentSettlement(SqlDebriefStore):
-        async def pending_retries(self):
-            selected = await super().pending_retries()
+        async def pending_retries(self, unit=None, before=None):
+            selected = await super().pending_retries(unit, before)
             finished = next(row for row in selected if row.pass_id == CONTEXT.pass_id)
             await self.settle(finished, AT)
             return selected
@@ -309,3 +309,25 @@ async def test_a_debrief_settled_after_selection_is_not_repeated(scenario):
     assert (await journal(scenario, "other-pass"))["state"] == "settled"
     assert len(w.client.prompts) == 1
     assert OTHER_ROOM in w.client.prompts[0]
+
+
+async def test_a_replayed_retry_leaves_a_debrief_from_its_own_future(scenario):
+    """A replay at AT reading a debrief created 45 days later would settle it with later
+    evidence and write an intention dated AT; under its ceiling it is not taken."""
+    from nora.app.wake_debrief import WakeDebriefRetry
+    from nora.app.wake_rooms import WakeRoomSlots
+
+    await pending(scenario, at=AT + timedelta(days=45))
+    w, _ = wiring(scenario, [opening()])
+    slots = ConversationSlots(maxlen=2, spawn=asyncio.create_task, policy=scenario.policy)
+
+    def retry(ceiling):
+        return WakeDebriefRetry(w, w.store, WakeRoomSlots(scenario.policy, slots), slots,
+                                ceiling=ceiling)
+
+    await retry(lambda: AT).poll(UNIT)
+    assert ((await journal(scenario))["state"], w.client.prompts) == ("pending", [])
+    assert not await _rows(scenario.engine, INTENTION)
+    await retry(None).poll(UNIT)
+    assert (await journal(scenario))["state"] == "settled" and len(w.client.prompts) == 1
+    assert await _rows(scenario.engine, INTENTION)  # live: the debrief opened its intention

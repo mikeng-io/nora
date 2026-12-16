@@ -12,7 +12,7 @@ from nora.agent.registry import ToolRegistry
 from nora.app.composition_readers import scope_home_rooms
 from nora.app.computer_queue import ComputerAdmission, deliver_computer_task
 from nora.app.computer_task_acts import ComputerTaskActs
-from nora.app.wake_lookups import NOT_OFFERED, PRIVATE_ACTS, WakeLookups
+from nora.app.wake_lookups import NOT_OFFERED, NOT_REPLAYED, PRIVATE_ACTS, WakeLookups
 from nora.domain.computer import ComputerToolSettings, computer_unit_scope
 from nora.domain.computer_leases import ComputerLeases
 from nora.infra.sql.item_registration import (
@@ -97,12 +97,12 @@ def results(model) -> list[dict]:
     ]
 
 
-async def bound(scenario, scope: PassScope) -> dict[str, dict]:
+async def bound(scenario, scope: PassScope, *, replaying: bool = False) -> dict[str, dict]:
     rooms = {room.label or f"signal:{room.primary_id}": room
              for room in scenario.policy.rooms() if room.primary_id in (ROOM, OTHER_ROOM)}
     tools = await WakeLookups(
         Rig(scenario).source, lambda unit: asyncio.sleep(0, dict(sorted(rooms.items()))),
-        documents=object(),
+        documents=object(), replaying=replaying,
     ).bind(scope, NOW)
     names = [tool.tool_name for tool in tools]
     assert len(names) == len(set(names))
@@ -124,6 +124,15 @@ async def test_a_unit_reflection_holds_every_lookup_and_her_private_tools(scenar
     for name in ("member_list", "transcript_read", "document_read"):
         assert tools[name]["properties"]["room"]["enum"] == [FIRST, SECOND]
         assert tools[name]["required"].count("room") == 1
+
+
+async def test_a_replayed_reflection_is_not_given_reads_past_its_instant_or_live(scenario):
+    unit = PassScope(ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), UNIT)
+    live = await bound(scenario, unit)
+    replayed = await bound(scenario, unit, replaying=True)
+    assert live.keys() & NOT_REPLAYED >= {"web_search", "web_fetch"}
+    assert not replayed.keys() & NOT_REPLAYED
+    assert replayed.keys() == live.keys() - NOT_REPLAYED
 
 
 async def test_a_direct_rooms_reflection_keeps_its_graph_tools_alone(scenario):

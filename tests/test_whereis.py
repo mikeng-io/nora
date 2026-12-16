@@ -7,6 +7,7 @@ the real `PresenceStore`: a room with an outsider receives a refusal.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 
 import pytest
 
@@ -478,14 +479,14 @@ from nora.agent.whereis import circles_from_persons  # noqa: E402
 
 
 def _whereis_tool(persons, *, room, presence_source=None, presence_circles=(),
-                  metrics=None, location_trusted=False):
+                  metrics=None, location_trusted=False, **extra):
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None,
         metrics=metrics if metrics is not None else Metrics(),
         room=room, transit_source=None,
         presence_source=presence_source, presence_circles=presence_circles,
-        location_trusted=location_trusted, supplied_unit=PLACE_UNIT,
+        location_trusted=location_trusted, supplied_unit=PLACE_UNIT, **extra,
     )
     return next(s for s in specs if s.name == "location_read")
 
@@ -497,6 +498,26 @@ async def test_the_whereis_tool_is_unavailable_when_presence_is_not_wired(person
     spec = _whereis_tool(persons, room=_room(persons, members=(MILES, NORA)))
     out = await spec.call("Miles")
     assert out["status"] == "unavailable"
+
+
+async def test_a_replayed_location_read_reads_as_of_its_instant_and_never_refreshes(
+    persons, store,
+):
+    await _record(store, person="miles_novak", ts=NOW - 20 * 60_000)
+    # Taken a minute before the instant but recorded a minute after it.
+    await store.record_fix(fix=PresenceFix(
+        circle_id=CIRCLE_ID, person_id="miles_novak", ts=NOW - 60_000, lat=22.5, lng=114.1,
+        wire_state=WireState.LIVE, recorded_at=NOW + 60_000,
+    ))
+    refresher = _FakeRefresher()
+    spec = _whereis_tool(
+        persons, room=_room(persons, members=(MILES, GRANT, NORA)),
+        presence_source=store, presence_circles=(CIRCLE,), refresher=refresher,
+        clock=lambda: datetime.fromtimestamp(NOW / 1000, UTC), historical=True,
+    )
+    out = await spec.call("Miles")
+    assert (out["status"], out["lat"], out["age_seconds"]) == ("ok", 22.44, 20 * 60)
+    assert refresher.calls == []
 
 
 async def test_the_whereis_tool_answers_through_the_wired_seam(persons, store):

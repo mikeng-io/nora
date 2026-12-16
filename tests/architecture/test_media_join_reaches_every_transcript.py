@@ -42,6 +42,9 @@ _TRANSCRIPT_READS = (
 #: Inverted, a new module reading the record store appears in the discovered
 #: set and has to be classified — joined, or exempted here with a sentence.
 _NOT_A_BUILDER = {
+    # Its `recent`/`by_ids` are the observation store's, bounded to a replayed pass's
+    # instant: room objects (polls, pins, members), never transcript rows.
+    "nora/agent/toolkit/observations_as_of.py": "reads room observations, not the transcript",
     "nora/conversation/adapters/tools/query.py": (
         "reads source events and individual affected message references"
     ),

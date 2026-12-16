@@ -110,7 +110,7 @@ class SqlAdmissionStore:
         committing = False
         try:
             async with self._engine.begin() as conn:
-                batch = SqlIntentionBatch(conn, self._graph)
+                batch = SqlIntentionBatch(conn, self._graph, pass_id=context.pass_id)
                 row = await batch.one(context.unit, intention)
                 if row is None:
                     return Refusal("stale_base", "base")

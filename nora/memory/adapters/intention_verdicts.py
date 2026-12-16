@@ -16,9 +16,11 @@ from nora.memory.adapters.lesson_tally import rebuild_lessons_for_verdict
 
 async def record_intention_verdicts(
     conn: AsyncConnection, graph: SqlCognitiveGraph, clock: Callable[[], datetime],
+    *, unit: str | None = None,
 ) -> None:
     i, v = INTENTION.c, INTENTION_VERDICT.c
     stmt = sa.select(INTENTION).where(
+        *((i.unit == unit,) if unit is not None else ()),
         i.form == "achieve", i.state == "ended", visible_to_reads(INTENTION),
         ~sa.exists().where(v.unit == i.unit, v.intention_id == i.id),
     ).order_by(i.unit, i.id).with_for_update(skip_locked=True)

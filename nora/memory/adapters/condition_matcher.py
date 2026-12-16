@@ -55,15 +55,22 @@ class SqlConditionMatcher:
         self._graph = graph
         self._matcher = ConditionMatcher()
 
-    async def run_once(self) -> None:
+    async def run_once(self, *, unit: str | None = None) -> None:
         async with self._engine.begin() as conn:
-            await self._matcher.observe(batch=SqlIntentionBatch(conn, self._graph))
+            await self._matcher.observe(batch=SqlIntentionBatch(conn, self._graph, unit=unit))
 
 
 class SqlIntentionBatch:
-    def __init__(self, conn: AsyncConnection, graph: SqlCognitiveGraph) -> None:
+    def __init__(
+        self, conn: AsyncConnection, graph: SqlCognitiveGraph, *, pass_id: str | None = None,
+        unit: str | None = None,
+    ) -> None:
         self._conn = conn
         self._graph = graph
+        # Observe one unit only: its open intentions are the only ones this batch matches.
+        self._unit = unit
+        # The pass closing intentions in this batch, if a pass is: its edges carry the id.
+        self._pass_id = pass_id
         self._sources = ConditionSources(conn)
         self._health: dict[tuple[str, Source], bool] = {}
 
@@ -85,6 +92,8 @@ class SqlIntentionBatch:
                 for role in ("done_when", "holds_while", "drop_when")
             )),
         ).order_by(_INTENT.unit, _INTENT.id).with_for_update(skip_locked=True)
+        if self._unit is not None:
+            stmt = stmt.where(_INTENT.unit == self._unit)
         return [dict(row) for row in (await self._conn.execute(stmt)).mappings()]
 
     async def evaluate(
@@ -323,7 +332,7 @@ class SqlIntentionBatch:
         await self._graph.end_intention_in(
             self._conn, intention, ending,
             witness_id=witness.graph_id, witness_at=witness.recorded_at,
-            witness_scope=witness.scope, witness_source=witness.source,
+            witness_scope=witness.scope, witness_source=witness.source, pass_id=self._pass_id,
         )
 
     async def publish_due(self, intention: Mapping[str, Any], witness: Witness) -> None:

@@ -15,6 +15,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.schema import MESSAGE_EDIT, PLATFORM_OBSERVATION
+from tests.fixtures.receipt import received_when_sent
 
 
 def _msg(conv="g1", body="hello", ts=1) -> NormalizedMessage:
@@ -422,7 +423,32 @@ async def _seed_window(store):
             "INSERT INTO message_reaction (message_id, sender_id, emoji, removed, ts) "
             "VALUES (:id, 's1', '👍', 0, 25)"
         ), {"id": ids[1]})
+        await received_when_sent(conn)
     return ids
+
+
+async def test_a_window_read_as_of_an_instant_leaves_out_rows_received_after_it(store):
+    """A message and a reaction sent 5 s before the instant but recorded 5 s after it."""
+    at = 1_800_000_000_000
+    early = await store.append(message=_msg(body="on time", ts=at - 5_000))
+    late = await store.append(message=_msg(body="late", ts=at - 5_000))
+    async with store._engine.begin() as conn:
+        await conn.execute(sa.text(
+            "INSERT INTO message_reaction (message_id, sender_id, emoji, removed, ts) "
+            "VALUES (:id, 's1', '👍', 0, :ts)"), {"id": early, "ts": at - 5_000})
+        await received_when_sent(conn)
+        for table, row in (("messages", late), ("message_reaction", early)):
+            column = "id" if table == "messages" else "message_id"
+            await conn.execute(sa.text(
+                f"UPDATE {table} SET created_at = to_timestamp(:ms / 1000.0)::text "  # noqa: S608
+                f"WHERE {column} = :id"), {"ms": at + 5_000, "id": row})
+    rows = await store.recent_before(
+        conversation_id="g1", before_ts=at + 60_000, limit=10, as_of_ms=at)
+    assert [r.body for r in rows] == ["on time"]
+    assert not (rows[0].reactions and rows[0].reactions.label)
+    found, _gone = await store.by_ids(
+        platform="signal", conversation_id="g1", ids=[early, late], as_of_ms=at)
+    assert list(found) == [early]
 
 
 async def test_a_window_read_as_of_an_instant_ends_at_it(store):

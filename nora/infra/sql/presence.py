@@ -158,7 +158,8 @@ class PresenceStore:
         return _row_to_fix(row) if row is not None else None
 
     async def window(
-        self, *, circle_id: str, person_id: str, since_ts: int, until_ts: int
+        self, *, circle_id: str, person_id: str, since_ts: int, until_ts: int,
+        as_of_ms: int | None = None,
     ) -> list[PresenceFix]:
         """Read the inclusive interval oldest first so movement history follows the order of
         fixes.
@@ -174,6 +175,8 @@ class PresenceStore:
             .ext(distinct_on(PRESENCE_FIXES.c.ts))
             .order_by(PRESENCE_FIXES.c.ts.asc(), PRESENCE_FIXES.c.id.asc())
         )
+        if as_of_ms is not None:
+            stmt = stmt.where(PRESENCE_FIXES.c.recorded_at <= as_of_ms)
         async with self._engine.connect() as conn:
             rows = (await conn.execute(stmt.where(fixes_at_clock(conn)))).all()
         return [_row_to_fix(r) for r in rows]
