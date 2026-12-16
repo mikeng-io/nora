@@ -166,11 +166,11 @@ async def test_called_renders_steady_blocks_floor_people_standing_and_related_in
     floor = _floor()
     context = await _assembler(scenario).assemble("called", data, floor, SCOPE, NOW)
     elements = _elements(context)
-    assert [(element.tag, element.get("of")) for element in elements] == [
+    assert [(element.tag, element.get("subject_id")) for element in elements] == [
         ("members", None), ("lessons", None), ("profiles", None),
         ("commitments", None), ("connected_records", None), ("transcript", None),
     ]
-    assert [profile.get("of") for profile in elements.find("profiles")] == [
+    assert [profile.get("subject_id") for profile in elements.find("profiles")] == [
         "nora-pointer", "room-here", "unit-pointer", "person-other", "person-here",
     ]
     assert "called-item" in elements.find("connected_records").text
@@ -487,17 +487,17 @@ async def test_fire_prefill_uses_the_room_unit_person_and_nora_profiles(
         ("room-here", "Room observation"), ("unit-pointer", "Unit observation"),
         ("person-here", "Person observation"),
     ):
-        opening = f'<profile of="{pointer}"'
+        opening = f'<profile subject_id="{pointer}"'
         assert opening in prefill
         fragment = prefill.split(opening, 1)[1]
         assert body in fragment.split("</profile>", 1)[0]
-    assert ('<profile of="nora-pointer"' in prefill) is show_nora
+    assert ('<profile subject_id="nora-pointer"' in prefill) is show_nora
     assert ("Nora observation" in prefill) is show_nora
     lesson = prefill.index("<lessons")
     assert "</lessons>" in prefill[lesson:]
     assert "fixture-lesson" in prefill[lesson:].split("</lessons>", 1)[0]
-    assert lesson < prefill.index('<profile of="room-here"') < prefill.index(
-        '<profile of="unit-pointer"'
+    assert lesson < prefill.index('<profile subject_id="room-here"') < prefill.index(
+        '<profile subject_id="unit-pointer"'
     )
     assert "Unrelated person observation" not in prefill
     assert "<culture" not in prefill

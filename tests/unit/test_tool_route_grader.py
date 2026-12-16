@@ -587,12 +587,9 @@ def test_shown_transcript_decodes_the_real_strands_serialized_span():
     prompt = f"<static_head>a head</static_head>\n{block}\n<self_card>a card</self_card>"
 
     raw = serialize([{"text": prompt}])
-    # The fixture really is escaped JSON — a real newline right before an
-    # `<m n=` row reads as the TWO characters `\`/`n`, not one — so this is
-    # not accidentally exercising the plain-text fallback `_texts_in` keeps
-    # for a non-JSON value.
-    assert "\\n<m n=" in raw
-    assert "\n<m n=" not in raw
+    # The exporter must exercise escaped JSON, not the plain-text fallback.
+    assert "\\n<message message_number=" in raw
+    assert "\n<message message_number=" not in raw
 
     class _Exporter:
         def get_finished_spans(self):

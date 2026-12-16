@@ -170,7 +170,7 @@ async def test_two_review_ticks_page_guesses_and_show_the_lesson_with_its_tally(
     assert len(model.seen) == 2
     dockets = [re.findall(r"<item [^>]+>.*?</item>", call[0]["content"][0]["text"], re.DOTALL)
                for call in model.seen]
-    assert any('role="due"' in item and "claim: lesson" in item for item in dockets[0])
+    assert any('role="claim_to_review"' in item and "claim: lesson" in item for item in dockets[0])
     assert any(
         re.search(r"aggregate: [0-9a-f]+ \|", item) and '"contradiction": 1' in item
         for item in dockets[0]
@@ -178,7 +178,7 @@ async def test_two_review_ticks_page_guesses_and_show_the_lesson_with_its_tally(
     assert all(tally["graph_id"] not in item for item in dockets[0])
     pages = []
     for items in dockets:
-        guesses = {id_ for item in items if 'role="due"' in item
+        guesses = {id_ for item in items if 'role="claim_to_review"' in item
                    for id_ in re.findall(r"\bguess-\d\d\b", item)}
         assert guesses and any("in-window" in item
                                and set(re.findall(r"\bguess-\d\d\b", item)) == guesses
@@ -227,7 +227,8 @@ async def test_one_review_covers_the_unit(scenario, has_home):
     await review(await scenario.now())
 
     assert model.turn == 1
-    assert set(re.findall(r'role="due"[^>]*>claim: ([\w-]+)', model.prompt())) == expected
+    targets = re.findall(r'role="claim_to_review"[^>]*>claim: ([\w-]+)', model.prompt())
+    assert set(targets) == expected
 
 
 @pytest.mark.parametrize("direct_origin", [DM, f"signal:{DM}"])

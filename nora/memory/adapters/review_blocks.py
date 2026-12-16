@@ -32,17 +32,17 @@ def review_block(
 
     def attrs(row: RetrievedRow, _: int) -> tuple[tuple[str, str | None], ...]:
         return (
-            ("role", "due" if row.graph_id in due else "evidence"),
-            ("asserted_at", row.asserted_at.isoformat()),
+            ("role", "claim_to_review" if row.graph_id in due else "evidence"),
+            ("recorded_at", row.asserted_at.isoformat()),
             ("event_time", (row.occurred_at or row.asserted_at).isoformat()),
-            ("targets", ", ".join(targets[row.graph_id]) if row.graph_id in targets else None),
+            ("evidence_for", ", ".join(targets[row.graph_id]) if row.graph_id in targets else None),
         )
 
     def body(row: RetrievedRow) -> str:
         text = builder.graph_rows((row,))
         if row.graph_id in due and row.prediction is not None:
             text += "\n" + escape(mask_coordinates(
-                f"Prediction {row.prediction}\nWindow ends {row.close_when.get('window_end')}",
+                f"Prediction {row.prediction}\nPrediction ends {row.close_when.get('window_end')}",
             ))
         return text
 

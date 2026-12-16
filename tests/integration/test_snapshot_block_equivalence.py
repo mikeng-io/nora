@@ -258,7 +258,7 @@ async def _run_block_gate(
                 engine = create_sql_engine(url)
                 try:
                     # The room's open position is a graph claim now — what the
-                    # turn’s `commitments` carries (design/cognition/
+                    # turn's `commitments` carries (design/cognition/
                     # context.md's migration table).
                     await _graph_seed(engine, live.unit, ROOM[1], at_ms=before_ms)
                     # The deployment's own start records what it loaded; a

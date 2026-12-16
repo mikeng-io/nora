@@ -176,7 +176,9 @@ class CausalProtocol:
         return result
 
     def source(self, text, words):
-        matches = re.findall(r'<m n="(\d+)"[^>]*>(.*?)</m>', html.unescape(text), re.DOTALL)
+        matches = re.findall(
+            r'<message message_number="(\d+)"[^>]*>(.*?)</message>', html.unescape(text), re.DOTALL,
+        )
         return next(int(mid) for mid, body in matches if words in html.unescape(body))
 
     def _fold(self, request, text):
@@ -302,7 +304,10 @@ class CausalProtocol:
             if (
                 model == endpoint("proactive", self.cfg.llm.model)[2]
                 and "message_send" in tools
-                and re.search(r'<due\b[^>]* at="[^"]+"[^>]*>.+?</due>\s*$', user, re.S)
+                and re.search(
+                    r'<intention_due_now\b[^>]* at="[^"]+"[^>]*>.+?</intention_due_now>\s*$',
+                    user, re.S,
+                )
             ):
                 return "proactive", completion(model, "", stream=True)["response"]
             if (

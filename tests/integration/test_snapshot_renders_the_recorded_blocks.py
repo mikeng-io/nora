@@ -329,7 +329,7 @@ async def test_a_restore_renders_the_blocks_the_turn_was_handed(
 def test_blocks_of_cuts_a_prefill_into_its_blocks() -> None:
     text = (
         "Right now it is noon.\n"
-        '<profiles>\n<profile of="a:room:b">\na &lt;/profiles&gt; line\n'
+        '<profiles>\n<profile subject_id="a:room:b">\na &lt;/profiles&gt; line\n'
         '</profile>\n</profiles>\n'
         '<transcript description="y">\n<m id="1">hi</m>\n</transcript>\n'
     )
@@ -416,7 +416,8 @@ async def test_the_snapshot_render_forwards_the_row_and_a_recorded_roster(
     monkeypatch.setattr("nora.subject.as_of.engagement_floor",
                         lambda *a, **k: ())
     context = {"role": "user", "content": [{"text": "<transcript>\nx\n</transcript>"}]}
-    prompt = AsyncMock(return_value=([context], "<message_to_consider>\ny\n</message_to_consider>", frozenset()))
+    message = "<message_to_consider>\ny\n</message_to_consider>"
+    prompt = AsyncMock(return_value=([context], message, frozenset()))
     subject = SimpleNamespace(
         database_url="postgresql:///snap",
         cfg=SimpleNamespace(doctrine=SimpleNamespace(display_name="nora"),

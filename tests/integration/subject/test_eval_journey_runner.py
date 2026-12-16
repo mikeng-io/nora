@@ -191,7 +191,9 @@ def _wake_observations(prompt):
     transcript = prompt.rpartition("<transcript ")[2].partition("</transcript>")[0]
     return {
         value: handle
-        for handle, value in re.findall(r'<m [^>]* item="([^"]+)"[^>]*>(.*?)</m>', transcript, re.S)
+        for handle, value in re.findall(
+            r'<message [^>]* record_to_cite="([^"]+)"[^>]*>(.*?)</message>', transcript, re.S,
+        )
     }
 
 
@@ -220,8 +222,8 @@ class _CognitionModel(GeneratedModel):
         tools = {tool["function"]["name"] for tool in body.get("tools", ())}
         if "graph_propose" in tools and "<changes " in prompt:
             return await self._reflect(request, body, prompt, tools)
-        if "<due " in prompt and "message_send" in tools:
-            due = prompt.rpartition("<due ")[2].partition("</due>")[0]
+        if "<intention_due_now " in prompt and "message_send" in tools:
+            due = prompt.rpartition("<intention_due_now ")[2].partition("</intention_due_now>")[0]
             assert _shows_handle(due, "intention", self.reminder)
             assert f"{_DUE.astimezone():%Y-%m-%d %a %H:%M}" in due
             if _last_tool(body) is not None:
@@ -384,7 +386,7 @@ async def test_wake_wait_runs_clock_wake_before_configured_quiet(
     clock_wake, = [e for e in events if e["kind"] == "span_finished" and e["name"] == "wake"
                    and clock_step["order"] < e["order"]]
     assert clock_wake["attributes"]["nora.outcome"] == "closed"
-    assert any('kind="review_time"' in _prompt(body) for body in model.requests)
+    assert any('kind="intention_review_due"' in _prompt(body) for body in model.requests)
 
 
 def _reminder_case():

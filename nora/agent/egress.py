@@ -201,7 +201,7 @@ def scan_outside(text: str, *, content_checks: bool = True) -> str | None:
 
 
 # Member text is XML-escaped, so literal transcript tags indicate leaked prompt markup.
-_TRANSCRIPT_TAG = re.compile(r"<m\s+n\s*=")
+_TRANSCRIPT_TAG = re.compile(r"<(?:m\s+n|message\s+message_number)\s*=")
 
 
 class LeakGuard:

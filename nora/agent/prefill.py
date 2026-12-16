@@ -58,10 +58,10 @@ def _now_line(now: datetime | None, view: ComputerView | None = None) -> str:
 
 # Order and scope for blocks stamped by this module.
 _BLOCKS: tuple[tuple[str, int, BlockKey], ...] = (
-    ("context_header", 0, "turn"),
+    ("why_you_are_here", 0, "turn"),
     ("members", 4, "room"),
     ("transcript", 70, "room"),
-    ("spoken_turn", 75, "turn"),
+    ("voice_and_text", 75, "turn"),
 )
 
 #: `name -> (order, key)`, derived from the table above so a block function
@@ -85,7 +85,7 @@ def _block(
 
 def _context_header(header: str = TAG_HEADER) -> str:
     """Frame the occasion immediately before the closing line and stimulus."""
-    block = _block("context_header", body=legacy_composed(ContextHeader(header).render()))
+    block = _block("why_you_are_here", body=legacy_composed(ContextHeader(header).render()))
     return assemble((block,), sep="")
 
 
@@ -127,7 +127,7 @@ def _transcript_block(
     ctx: TagContext, display_name: str, now: datetime, context_window: int, *, due: bool = False,
 ) -> ContextBlock:
     """Use per-render indices so replies cannot name unseen rows or expose storage IDs."""
-    # Each message is its own `<m>` element so a body keeps its newlines yet cannot forge a row;
+    # Each message element keeps body newlines without letting them forge a row;
     # never collapse the body with `one_line`.
     rows = render_transcript(ctx.transcript, display_name=display_name, now=now, stable=True)
     # Interleave events by time. Give them no reply handles because they are not messages.
@@ -176,10 +176,10 @@ def _transcript_block(
 
     events = sorted(ctx.source_events, key=lambda e: e.at_ms)
     if events:
-        # The `<m>` elements correspond 1:1 to `ctx.transcript` in order;
+        # The `<message>` elements correspond 1:1 to `ctx.transcript` in order;
         # split at element boundaries — an element body cannot contain
-        # `\n<m ` (escape keeps `<` out of every body and attribute).
-        chunks = re.split(r"(?=\n<m )", rows) if rows else []
+        # `\n<message ` (escape keeps `<` out of every body and attribute).
+        chunks = re.split(r"(?=\n<message )", rows) if rows else []
         merged: list[str] = []
         pending = iter(zip(ctx.transcript, chunks, strict=False))
         row, chunk = next(pending, (None, ""))
@@ -226,7 +226,7 @@ def _spoken_turn_block(ctx: TagContext) -> ContextBlock | None:
     """Mark spoken turns from the adapter's typed voice flag."""
     if not ctx.message.voice:
         return None
-    return _block("spoken_turn", body=compose_body(SPOKEN_TURN))
+    return _block("voice_and_text", body=compose_body(SPOKEN_TURN))
 
 
 def _replying_to_block(ctx: TagContext, display_name: str) -> ContextBlock | None:
@@ -235,7 +235,7 @@ def _replying_to_block(ctx: TagContext, display_name: str) -> ContextBlock | Non
     if quote is None:
         return None
     # The SAME resolver `_transcript_block` uses, so the quoted text and the
-    # `replying_to="n"` pointer name one message rather than two (`_by_ts`).
+    # `reply_to_number` pointer name one message rather than two (`_by_ts`).
     parent = _by_ts(ctx.transcript).get(quote.quoted_ts)
     if parent is None:
         return None
@@ -250,7 +250,7 @@ def _tag_block(ctx: TagContext, tagger_name: str, quote: str = "") -> ContextBlo
     # Tags and proactive events share this block. Its contents do not establish a
     # direct call; the occasion header says why the turn opened.
     attrs: tuple[tuple[str, str], ...] = (
-        ("from", tagger_name), ("author_id", tagger.person_id if tagger else "unknown"),
+        ("sender", tagger_name), ("author_id", tagger.person_id if tagger else "unknown"),
     )
     if tagger is not None and tagger.aliases:
         attrs += (("also_known_as", ", ".join(sorted(tagger.aliases))),)

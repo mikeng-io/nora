@@ -1,44 +1,4 @@
-"""Every prompt builder's WHOLE output, parsed as a document.
-
-**The gap this fills is a level, not a case.** `tests/unit/test_blocks.py` tests
-one renderer; `tests/architecture/test_one_block_injector.py` reads the SOURCE
-and answers «was a block forgotten»; `tests/test_prefill.py` reads ONE builder's
-render with `str.index` and `in`. Nothing reads what the other builders
-actually emit, and nothing anywhere PARSES a prompt — every existing check is a
-substring against a hand-cut window of the text.
-
-A substring cannot see nesting. `'untrusted="true"' in tag` is true of a block
-whose marker sits on its own opening tag AND of one where the marker is on some
-element that happens to precede it in the same slice; `"</m>" in text` is true
-whether the transcript closed one element or seven. The failures this guards against
-are structural — a body that closes its container, an element opened
-and never closed, a marker that lands on the wrong element — and structure is
-what a parser reads and a substring does not.
-
-**Not a single rooted document, so every builder's output is wrapped.** A prompt
-is a SEQUENCE of sibling blocks with prose between some of them (`assemble`
-concatenates; an adaptor prepends lines; `prefill` writes a clock line). That
-is well-formed XML *content*, not a well-formed XML *document*, so `_outline`
-wraps it in one synthetic root before parsing. A `ParseError` after that wrap is
-a real malformation of the builder's own bytes.
-
-**What the outline is and what it deliberately is not.** It carries element
-names, nesting, the `untrusted` marker, whether a framing `note=` is present,
-and attribute NAMES — never attribute values and never prose. `test_blocks.py`'s
-own warning applies («a table of expected strings goes stale»), and it is
-answered by holding no strings: the prose in these prompts is graded by the eval
-suites and changes without this file having an opinion, while the shape is the
-thing that is a property of one type.
-
-**The two classes, read off the render rather than off the source.** Class 1 is
-member-authored and carries `untrusted="true"`; class 2 is Nora's own framing
-and carries no marker at all. `test_one_block_injector`'s census asserts that
-distinction exists in the SOURCE of the modules. These outlines assert which
-side each element actually lands on in the bytes a model receives — including
-the container that carries no marker while wrapping one that does
-(`<turn>`), which is a shape no source-level census can tell apart from a
-forgotten marker.
-"""
+"""Parse each whole prompt to check nesting, block framing and attribute declarations."""
 
 from __future__ import annotations
 
@@ -300,15 +260,15 @@ SHAPES = {
     "arrivals": """
 <transit_remark description fields source>""",
     "prefill.header": """
-<context_header description>""",
+<why_you_are_here description>""",
     "prefill.message_to_consider": """
 <quoted_message author description fields>
-<message_to_consider also_known_as author_id description fields from>""",
+<message_to_consider also_known_as author_id description fields sender>""",
     "prefill.volatile": """
 <members description fields room source>
 <presence description>
 <transcript description fields window>
-  <m at author_id from n>
+  <message at author_id message_number sender>
 <clock as_of description fields>""",
     "skills": """
 <available_skills description fields>
@@ -369,14 +329,7 @@ async def test_every_block_says_what_it_is(name: str):
 
 @pytest.mark.parametrize("name", sorted(BUILDERS))
 async def test_every_row_element_sits_inside_a_framed_block(name: str):
-    """No record is ever handed to a model bare.
-
-    A row — `<m>`, a `<note>` index line, `<skill>`, `<person>` — says nothing
-    about what it is, by design: it is a field-bearing record, and what it is
-    is its container's `description=`. That only holds while it HAS a
-    container. A renderer whose block wrapper was dropped leaves rows sitting
-    at the top level of a prompt with nothing saying what they are.
-    """
+    """Every row inherits the description of its enclosing block."""
     root = parse(await render(name))
     parents = {id(child): parent for parent in root.iter() for child in parent}
     for element in root.iter():
@@ -425,27 +378,7 @@ async def test_a_prompt_never_serves_the_same_block_twice(name: str):
 
 @pytest.mark.parametrize("name", sorted(BUILDERS))
 async def test_every_attribute_a_render_emits_is_annotated_by_its_type(name: str):
-    """A field with no gloss is a token the model gets to invent a meaning for.
-
-    **An unglossed attribute is easy to miss by eye.** A bare `reply_to=`
-    TIMESTAMP rendered beside an `at` glossed as «when it was sent» reads as a
-    second send time.
-
-    Derived from the RENDER, which is the half the registry cannot do on its
-    own: `BLOCK_TYPES` knows what a type declares and not what a renderer
-    emits, and the gap between those two is where an unglossed attribute lives.
-
-    `description` and `fields` are excluded because they ARE the annotation.
-
-    **What it does NOT cover, stated because the fixture is the bound.** It can
-    only see attributes these fixtures actually produce. An `<m>`'s `replying_to`
-    needs a row whose `quoted_ts` resolves to another row in the window, which
-    no fixture here has (`row()` sets none) — so a missing gloss on that field
-    would go unseen. A census over the registry cannot replace it either (that
-    direction is `test_every_declared_type_is_actually_rendered`, one file
-    over); what closes the gap is a richer fixture, and until there is one this
-    gate is a floor rather than a proof.
-    """
+    """Attributes emitted by the fixtures must be declared by their block type."""
     root = parse(await render(name))
     parents = {id(child): parent for parent in root.iter() for child in parent}
     missing: list[str] = []

@@ -44,9 +44,13 @@ _QUOTED_SAMPLES: dict[str, dict[str, frozenset[str]]] = {
 #: whose PATTERN argument may name the tag without the module counting as
 #: its builder.
 _RE_READERS = {
-    ("nora/testing/causal_protocol.py", "m"):
-        "re.findall('<m n=\"(\\\\d+)\"[^>]*>(.*?)</m>', "
-        "html.unescape(text), re.DOTALL)",
+    ('nora/testing/causal_protocol.py', 'message'):
+        're.findall(\'<message message_number="(\\\\d+)"[^>]*>(.*?)</message>\', '
+        'html.unescape(text), re.DOTALL)',
+    ('nora/testing/causal_protocol.py', 'intention_due_now'):
+        're.search(\'<intention_due_now\\\\b[^>]* at="[^"]+"[^>]*>'
+        '.+?</intention_due_now>\\\\s*$\', '
+        'user, re.S)',
 }
 
 #: No shape analysis: any edit to the pinned call — a different pattern, an
@@ -250,31 +254,27 @@ def test_a_quoted_sample_constant_exempts_only_itself():
 
 
 def test_a_regex_reader_occurrence_exempts_only_that_call() -> None:
-    """The (module, tag) `_RE_READERS` pin exempts the pattern argument of
-    the one pinned `re.*` call and nothing else: a replacement-argument or
-    f-string occurrence in the same module, the same call under another
-    module, the call with any argument changed, and every other tag are all
-    still caught."""
+    """Only the pinned regex call at its own module is exempt."""
     rel = "nora/testing/causal_protocol.py"
     reader = (
         "import re\n"
         "def source(text):\n"
-        "    return re.findall('<m n=\"(\\\\d+)\"[^>]*>(.*?)</m>', "
+        "    return re.findall('<message message_number=\"(\\\\d+)\"[^>]*>(.*?)</message>', "
         "html.unescape(text), re.DOTALL)\n"
     )
     assert _built(ast.parse(reader), rel) == ()
 
-    emitted = reader + "def build(v):\n    return f'<m n=\"9\">{v}</m>'\n"
-    assert "m" in _built(ast.parse(emitted), rel)
+    emitted = reader + "def build(v):\n    return f'<message message_number=\"9\">{v}</message>'\n"
+    assert "message" in _built(ast.parse(emitted), rel)
 
     replacement = reader + (
-        "def p(t):\n    return re.sub('x', '<m>value</m>', t)\n"
+        "def p(t):\n    return re.sub('x', '<message>value</message>', t)\n"
     )
-    assert "m" in _built(ast.parse(replacement), rel)
+    assert "message" in _built(ast.parse(replacement), rel)
 
     changed_arg = reader.replace("re.DOTALL", "0")
     assert changed_arg != reader
-    assert "m" in _built(ast.parse(changed_arg), rel)
+    assert "message" in _built(ast.parse(changed_arg), rel)
 
     other_tag = (
         "import re\n"
@@ -283,7 +283,7 @@ def test_a_regex_reader_occurrence_exempts_only_that_call() -> None:
     )
     assert "facts" in _built(ast.parse(other_tag), rel)
 
-    assert _built(ast.parse(reader), "nora/scratch.py") == ("m",)
+    assert _built(ast.parse(reader), "nora/scratch.py") == ("message",)
 
 
 def test_a_module_that_writes_a_tag_by_hand_is_caught():

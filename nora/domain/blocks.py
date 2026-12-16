@@ -50,7 +50,7 @@ class RowStyle:
     #: delimits the head of the line.
     bracket_speaker: bool = False
     #: What HER OWN rows are called. The tag prompt uses her display name so the
-    #: transcript and `message_to_consider from=` agree; an own-sends block
+    #: transcript and `message_to_consider sender=` agree; an own-sends block
     #: uses "you" because the surrounding sentence is addressed to her.
     self_name: str = ""
 
@@ -187,7 +187,7 @@ def assemble(blocks: Sequence[ContextBlock], *, sep: str | None = None) -> str:
     joining."""
     chosen = sorted((b for b in blocks if b.body or b.when_empty != "drop"), key=lambda b: b.order)
     legend = any(b.name == "lessons" for b in chosen)
-    shared_types = {"profiles", "commitments", "connected_records", "due"}
+    shared_types = {"profiles", "commitments", "connected_records", "intention_due_now"}
     rendered = (b.render(shared=legend and b.name in shared_types) for b in chosen)
     if sep is None:
         return "".join(text + "\n" for text in rendered)
@@ -196,7 +196,9 @@ def assemble(blocks: Sequence[ContextBlock], *, sep: str | None = None) -> str:
 
 def engagement_order(blocks: Sequence[ContextBlock]) -> tuple[ContextBlock, ...]:
     """Place graph evidence before the volatile floor, including when reads fail."""
-    prefix = ("tool_catalogue", "members", "lessons", "profiles", "commitments", "connected_records")
+    prefix = (
+        "tool_catalogue", "members", "lessons", "profiles", "commitments", "connected_records",
+    )
     return tuple(sorted(blocks, key=lambda b: (
         prefix.index(b.name) if b.name in prefix else len(prefix)
     )))
@@ -373,7 +375,7 @@ def render_messages(
     body: Callable[[Row], str | None],
     timestamp: Callable[[Row], int | None],
     replying_to: Callable[[Row], int | None] = lambda _: None,
-    tag: str = "m",
+    tag: str = "message",
     now: datetime | None = None,
     edited: Callable[[Row], int | None] = lambda _: None,
     was: Callable[[Row], str | None] = lambda _: None,
@@ -402,11 +404,11 @@ def render_messages(
         parent = replying_to(row)
         changed = edited(row)
         return (
-            ("n", str(i)),
+            ("message_number", str(i)),
             ("at", sent_at(ts, clock) if ts is not None else None),
-            ("from", one_line(speaker(row))),
+            ("sender", one_line(speaker(row))),
             ("turn", turn(row)),
-            ("replying_to", None if parent is None else str(parent)),
+            ("reply_to_number", None if parent is None else str(parent)),
             ("edited", edited_at(changed, clock) if changed is not None else None),
             ("edited_after", _edited_after(i, changed) if changed is not None else None),
             ("was", was(row) if changed is not None else None),

@@ -532,10 +532,10 @@ class Sandboxed:
     transcript: tuple[str, ...]
 
 
-#: Where one `<m>` element ends and the next begins in `render_transcript`'s
+#: Where one `<message>` element ends and the next begins in `render_transcript`'s
 #: output. Only there: a body is `escape`d, so a `<` inside one is `&lt;` and a
-#: body's own newlines can never be followed by `<m `.
-_NEXT_MESSAGE = re.compile(r"\n(?=<m )")
+#: body's own newlines can never be followed by `<message `.
+_NEXT_MESSAGE = re.compile(r"\n(?=<message )")
 
 
 def judge_source(

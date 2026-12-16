@@ -51,7 +51,9 @@ async def test_a_wake_cites_her_delivered_sends_and_only_those_it_shows(scenario
     assert await runner(scenario, model).run(claim(*stimuli)) == WakeClosed()
 
     prompt = _prompt_blocks(model)
-    items = {line.text: line.get("item") for line in prompt.findall("transcript/room/m")}
+    items = {
+        line.text: line.get("record_to_cite") for line in prompt.findall("transcript/room/message")
+    }
     assert items == {
         "Please tell the other room the venue moved.": "relay-ask",
         "I will pass it on.": "same-room-ack",

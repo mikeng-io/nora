@@ -63,7 +63,7 @@ connects to; what she can use.
 
 | | called | proactive | wake | review |
 |---|---|---|---|---|
-| floor | doctrine; the message and what it quotes; transcript; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; transcript; members; clock and presence; the tool catalogue | doctrine; `changes`; clock; the members and presence of each room with a claimed change; the transcript; rooms; read scope; the affected rooms' document index; outcomes and corrections: corrections and closed response episodes past the lessons cursor | the rows due for verification or grading, their current revisions, later evidence and source health |
+| floor | doctrine; the message and what it quotes; transcript; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; transcript; members; clock and presence; the tool catalogue | doctrine; `changes`; clock; the members and presence of each room with a claimed change; the transcript; rooms; read scope; the affected rooms' document index; outcomes and corrections: corrections and closed response episodes past the lessons cursor | `due_for_review`, their current revisions, later evidence and source health |
 | presentations | profiles, commitments, lessons, connected records | profiles, commitments, lessons, connected records | profiles, commitments, lessons with their handles, connected records | none |
 | pull | read tools | read tools | read tools | read tools |
 | settles on | its reply outcome | its reply outcome | its own commits | its grades and verdicts |
@@ -132,8 +132,8 @@ was wrong.
 | `lessons` | lessons |
 | `recalled`, `peer_history` | connected records |
 | `people_in_window` | profile and connected records for each speaker in the window: what is remembered about them, not who they are |
-| `members`, `presence`, `transcript`, `spoken_turn`, `quoted_message`, `message_to_consider` | floor |
+| `members`, `presence`, `transcript`, `voice_and_text`, `quoted_message`, `message_to_consider` | floor |
 | `computer`, `documents`, `subagents`, `tool_catalogue` | floor, owned by their own subjects |
-| Cognition's `members`, `changes`, `transcript`, `rooms`, `clock`, `reads`, `documents`, `lesson_corrections`, `lesson_episodes` | floor of the wake pass |
+| Cognition's `members`, `changes`, `transcript`, `rooms`, `clock`, `what_you_can_read`, `documents`, `lesson_corrections`, `lesson_episodes` | floor of the wake pass |
 | Cognition's `commitments`, `lessons`, `held_lessons` | commitments; lessons with their handles |
 | Cognition's `profile`, `graph`, `notes`, `memos`, `topics`, `events` | profiles, connected records and commitments |

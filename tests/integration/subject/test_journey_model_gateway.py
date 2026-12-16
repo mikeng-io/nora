@@ -72,7 +72,8 @@ def _foreground_declarations(cfg, request, tool_spec):
                 request(
                     "proactive",
                     cfg.llm.model,
-                    '<due at="2099-01-01 Thu 20:00 (just now)">Generated intention</due>',
+                    '<intention_due_now at="2099-01-01 Thu 20:00 (just now)">'
+                    'Generated intention</intention_due_now>',
                     tools=(tool_spec("message_send", "text", "string"),),
                 ),
                 "proactive",

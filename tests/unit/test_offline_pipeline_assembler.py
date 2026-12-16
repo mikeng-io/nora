@@ -1,4 +1,4 @@
-"""`build_offline_pipeline`'s called pass renders the graph floor: `<commitments>` unavailable and no
+"""The offline called pass reports unavailable commitments and avoids legacy memory.
 legacy notes, as the model-visible prompt.
 
 Drives one real message through a real `Dispatcher` with in-memory doubles and reads the

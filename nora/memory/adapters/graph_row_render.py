@@ -191,16 +191,17 @@ def _line(
     details = _DETAILS[row.kind](row, now)
     references = []
     for ref in sorted(row.references, key=lambda r: (r.label, r.graph_id or "")):
+        label = "closing_evidence" if ref.label == "witness" else ref.label
         if ref.withheld:
-            references.append(f"{ref.label}=withheld")
+            references.append(f"{label}=withheld")
         elif ref.graph_id is None:
-            references.append("no witness closed it")
+            references.append("no record closed this intention")
         else:
             value = render_graph_content(ref.content)
             if value and not may_disclose(ref.exposure, room.location):
                 for text in (*text_fragments(ref.content), value):
                     remember_internal(mask_coordinates(text))
-            reference = f"{ref.label}={handles[ref.graph_id]}"
+            reference = f"{label}={handles[ref.graph_id]}"
             if value or ref.label == "intention":
                 reference += f" ({value or 'content unknown'})"
             references.append(reference)

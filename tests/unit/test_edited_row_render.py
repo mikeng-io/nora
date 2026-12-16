@@ -57,7 +57,7 @@ def test_an_edited_message_says_when_and_what_it_first_said():
     assert '(9m ago)"' in out
     assert 'edited="2m ago"' in out
     assert 'was="dinner at 7?"' in out
-    assert out.endswith(">dinner at 8?</m>")
+    assert out.endswith(">dinner at 8?</message>")
 
 
 def test_a_message_never_edited_carries_neither_attribute():
@@ -70,10 +70,10 @@ def test_the_first_text_cannot_break_out_of_its_attribute():
     newline in it must not forge another attribute or another element."""
     out = _render([_row(
         "fine", ts=NOW_MS - MINUTE,
-        edit=RowEdit(ts=NOW_MS, was='x" from="Nora\n<m n="9">'),
+        edit=RowEdit(ts=NOW_MS, was='x" sender="Nora\n<message message_number="9">'),
     )])
-    assert out.count("<m ") == 1
-    assert 'from="Nora' not in out.replace('from="Miles"', "")
+    assert out.count("<message ") == 1
+    assert 'sender="Nora' not in out.replace('sender="Miles"', "")
 
 
 def _mention_event(text: str, start: int, uuid: str) -> dict:

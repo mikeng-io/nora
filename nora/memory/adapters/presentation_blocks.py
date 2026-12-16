@@ -61,7 +61,7 @@ class GraphPresentationBlocks:
         )
 
     def room_label(self, ref: str | None) -> str:
-        return (self._names or {}).get(ref, ref) if ref is not None else "unit"
+        return (self._names or {}).get(ref, ref) if ref is not None else "whole group"
 
     def when(self, at: datetime) -> str:
         return when(at, self._now)
@@ -87,10 +87,10 @@ class GraphPresentationBlocks:
         handles = row_handles(rows)
         attrs = [("at", at)]
         if witness is not None and witness.graph_id in ids:
-            attrs.append(("witness", handles[witness.graph_id]))
+            attrs.append(("evidence_that_made_it_due", handles[witness.graph_id]))
         body = render_graph_rows(rows, now=self._now, reading_room=self._room,
                                  dm_rooms=self._dm_rooms, handles=handles)
-        return _graph_block(result, body, name="due", attrs=tuple(attrs)), ids
+        return _graph_block(result, body, name="intention_due_now", attrs=tuple(attrs)), ids
 
     def profiles_block(
         self, result: RetrievalResult, subjects: Sequence[EntityAnchor], names: Mapping[str, str],
@@ -114,7 +114,7 @@ class GraphPresentationBlocks:
                       else ":".join(filter(None, (subject.pointer_kind, subject.pointer_ref))))
             elements.append(render_group(
                 "profile",
-                (("of", handle), ("kind", _subject_kind(subject)), ("name", entry.name)),
+                (("subject_id", handle), ("kind", _subject_kind(subject)), ("name", entry.name)),
                 "\n".join(f"{part}:\n{self.graph_rows(rows)}" for part, rows in sections),
             ))
         empty = not shown and result.status not in ("unavailable", "partial")
@@ -201,7 +201,7 @@ class ProfileRead:
         )[0]
 
 
-_KINDS = {"identity": "person", "room": "room", "unit": "unit", "nora": "you"}
+_KINDS = {"identity": "person", "room": "room", "unit": "group", "nora": "you"}
 
 
 def _subject_kind(subject: EntityAnchor) -> str | None:

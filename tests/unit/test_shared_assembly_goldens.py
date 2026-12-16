@@ -35,7 +35,8 @@ def _blocks() -> list[ContextBlock]:
         ContextBlock(name="notes", body=compose_fixture("n body"), order=20),
         ContextBlock(name="today", body=compose_fixture("2026-10-01 Thu"), order=10),
         ContextBlock(name="transcript", body=compose_fixture(""), order=15),
-        ContextBlock(name="message_to_consider", body=compose_fixture("a & b <c>\nline2"), order=40),
+        ContextBlock(name="message_to_consider",
+                     body=compose_fixture("a & b <c>\nline2"), order=40),
     ]
 
 

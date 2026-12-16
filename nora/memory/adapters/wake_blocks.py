@@ -5,11 +5,28 @@ from types import MappingProxyType
 
 from nora.domain.blocks import ContextBlock, render_elements
 from nora.domain.composed import compose_body
-from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.graph_stimuli import GraphStimulus, StimulusKind
 from nora.memory.adapters.graph_row_render import with_edge_note
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks
 from nora.memory.domain.pass_inputs import WakeInput
 from nora.memory.domain.retrieval import RetrievalResult
+
+_ITEM_LABELS: dict[StimulusKind, str] = {
+    "new_item": "new_record",
+    "strong_cue": "record_marked_important",
+    "failed_act": "failed_action",
+    "dependency": "supporting_record_changed",
+    "aggregate_crossing": "summary_crossed_threshold",
+    "intention_due": "intention_due",
+    "review_time": "intention_review_due",
+    "valid_to": "record_no_longer_current",
+    "deadline": "deadline_reached",
+    "watched_source_changed": "watched_source_changed",
+    "absence": "expected_record_missing",
+    "verdict": "intention_outcome",
+    "presence_change": "presence_change",
+    "leftovers": "conversation_actions_to_review",
+}
 
 
 def wake_blocks(
@@ -41,7 +58,7 @@ def wake_blocks(
 
     def stimulus_attrs(stimulus: GraphStimulus, _: int) -> tuple[tuple[str, str], ...]:
         return (
-            ("kind", stimulus.kind), ("time", builder.when(stimulus.eligible_at)),
+            ("kind", _ITEM_LABELS[stimulus.kind]), ("time", builder.when(stimulus.eligible_at)),
             ("room", builder.room_label(stimulus.room or rows[head_id(stimulus)].origin_room)),
         )
 
@@ -64,8 +81,8 @@ def wake_blocks(
     if count:
         messages = "message" if count == 1 else "messages"
         agenda.append(
-            f"The transcript has {count} new {messages} marked with `item` as the graph ID to cite."
-            " Delivered sends by nora carry `item` too."
+            f"The transcript has {count} new {messages} with a `record_to_cite`."
+            " Your delivered messages also carry one."
         )
     if agenda_items:
         agenda.append(render_elements(
@@ -92,14 +109,16 @@ def wake_blocks(
                      if id_ in rows and rows[id_].source == "intention_verdict"
                      and id_ not in claimed_verdict_ids)
     if previous:
-        evidence += "\nEarlier verdicts in the same classes:\n" + builder.graph_rows(previous)
+        evidence += "\nEarlier outcomes for the same kinds of intentions:\n"
+        evidence += builder.graph_rows(previous)
     blocks = (
         ContextBlock(
             name="changes", body=compose_body(with_edge_note("\n".join(agenda), result.rows)),
             when_empty="self_close",
         ),
         ContextBlock(
-            name="outcomes_and_corrections", body=compose_body(with_edge_note(evidence, result.rows)),
+            name="outcomes_and_corrections",
+            body=compose_body(with_edge_note(evidence, result.rows)),
             when_empty="self_close",
         ),
     )

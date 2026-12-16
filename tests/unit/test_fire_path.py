@@ -536,7 +536,7 @@ async def test_an_occasion_nobody_asked_for_still_speaks(
     assert outcome == "sent"
     assert adapter.texts == ["其實我識講返自己version㗎"]
     tag_message = calls[-1]["tag_message"]
-    assert 'from="the people who build you"' in tag_message
+    assert 'sender="the people who build you"' in tag_message
     assert "You can ask her which version she is running." in tag_message
 
 
@@ -924,7 +924,7 @@ def test_the_proactive_occasion_is_owed_to_nobody_and_names_the_note() -> None:
     assert ev.body == "ask where everyone is coming from before dinner"
     assert ev.platform == "signal" and ev.conversation_id == "conv-1"
     header = ev.header(None, T0)
-    assert "YOU decided" in header
+    assert "you decided" in header
     assert "«AI Hackathon dinner plan»" in header
     assert "silence is a complete answer" in header
     assert "never as «I set myself a reminder»" in header

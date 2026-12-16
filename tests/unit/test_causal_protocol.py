@@ -102,7 +102,7 @@ def _drive_first_turn(protocol):
                 protocol,
                 _body(
                     protocol.cfg.dreamer.model,
-                    f'<m n="17">{INITIAL}</m>',
+                    f'<message message_number="17">{INITIAL}</message>',
                     tools=(_tool("note_create", _NOTE_CREATE), "remind"),
                 ),
             )
@@ -150,7 +150,8 @@ def _drive(protocol):
     name, args = _call(
         _serve(
             protocol,
-            _body(protocol.cfg.dreamer.model, f'<m n="42">n1 {CORRECTION}</m>',
+            _body(protocol.cfg.dreamer.model,
+                  f'<message message_number="42">n1 {CORRECTION}</message>',
                   tools=("note_revise",)),
         )
     )
@@ -222,7 +223,7 @@ def test_wrong_schema_unknown_and_exhausted_requests_are_named_errors(protocol):
     refused(
         _body(
             protocol.cfg.dreamer.model,
-            f'<m n="1">{INITIAL}</m>',
+            f'<message message_number="1">{INITIAL}</message>',
             tools=(
                 _tool(
                     "note_create",

@@ -58,7 +58,7 @@ async def _prompt(graph, ctx, row, now, *, unit=UNIT, catalogue=""):
     )
     assert [m["role"] for m in pre] == ["user", "assistant"]
     context = pre[0]["content"][0]["text"]
-    assert context.endswith("</context_header>") and tag.startswith("<message_to_consider ")
+    assert context.endswith("</why_you_are_here>") and tag.startswith("<message_to_consider ")
     return pre, context + "\n" + tag, shown
 
 
@@ -113,10 +113,13 @@ async def test_called_presents_the_floor_and_scoped_profiles_in_assembled_order(
     blocks = elements(rendered)
     assert [b.tag for b in blocks] == [
         "tool_catalogue", "members", "lessons", "profiles", "commitments", "connected_records",
-        "presence", "transcript", "quoted_message", "clock", "context_header", "message_to_consider",
+        "presence", "transcript", "quoted_message", "clock",
+        "why_you_are_here", "message_to_consider",
     ]
     assert blocks[-1].get("author_id") == PERSON
-    profiles = {profile.get("of"): profile.text or "" for profile in blocks.find("profiles")}
+    profiles = {
+        profile.get("subject_id"): profile.text or "" for profile in blocks.find("profiles")
+    }
     assert "Generated room fact" in profiles[graph_handles({ROOM_ENTITY})[ROOM_ENTITY]]
     assert "Generated sender fact" in profiles["person-here"]
     assert {"sender-claim", "room-claim", item_graph_id("messages", (row,), UNIT)} <= shown
@@ -142,7 +145,9 @@ async def test_called_anchor_failure_leaves_the_floor_and_names_the_cause(scenar
     blocks = elements(rendered)
     assert blocks.find("message_to_consider").text.strip() == "An addressing message"
     assert "A recorded question" in blocks.find("quoted_message").text
-    presentations = [b for b in blocks if b.tag.startswith("graph_") or b.tag == "connected_records"]
+    presentations = [
+        b for b in blocks if b.tag.startswith("graph_") or b.tag == "connected_records"
+    ]
     assert presentations
     assert all(b.get("status") == "unavailable"
                and b.get("cause") == "message_anchor_read_failed" for b in presentations)

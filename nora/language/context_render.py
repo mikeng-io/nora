@@ -140,7 +140,7 @@ def transcript_rows(
             ),
             extra=lambda x: (
                 ("author_id", "nora" if x.row.is_nora else x.row.person_id or "unknown"),
-                ("item", x.item),
+                ("record_to_cite", x.item),
                 (
                     "delivery",
                     (
@@ -217,17 +217,17 @@ def render_reads(
     bindings: Sequence[tuple[str, str]], *, whole_unit: bool = False,
 ) -> ContextBlock:
     return ContextBlock(
-        name="reads",
+        name="what_you_can_read",
         body=compose_body(
             render_elements(
                 bindings,
-                tag="binding",
+                tag="readable_room",
                 attrs=lambda x, _: (
-                    (("room", x[1]),) if whole_unit else (("agenda_room", x[0]), ("label", x[1]))
+                    (("room", x[1]),) if whole_unit else (("room_id", x[0]), ("room_name", x[1]))
                 ),
                 body=lambda _: "",
             )
         ),
-        attrs=(("scope", "unit"),) if whole_unit else (),
+        attrs=(("scope", "whole_group"),) if whole_unit else (),
         when_empty="self_close",
     )

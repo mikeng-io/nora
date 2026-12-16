@@ -84,13 +84,13 @@ class ProactiveHeader:
     def render(self) -> str:
         return (
             "Nobody has "
-            "called you — not just now, and not earlier. YOU decided, on your own "
-            "pass over what remains open here, that something here was "
+            "called you — not just now, and not earlier. While reviewing what remains open here, "
+            "you decided something was "
             "worth raising at about this time, and wrote yourself the note below "
             "so you would come back to it. That time has come — that is why this "
             "turn is happening, and it is the only reason.\n"
             f"{self._decided()}"
-            "The message_to_consider below is what you wrote to yourself then: an "
+            "The note below is what you wrote to yourself then: an "
             "intention, not a script, and not a fact about the room. Read what "
             "is in front of you NOW — the transcript and the graph context available "
             "for this turn — and decide again. If the thing has "

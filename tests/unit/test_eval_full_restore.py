@@ -946,7 +946,7 @@ def test_judge_export_retains_raw_votes_and_errors_privately(monkeypatch, tmp_pa
 async def test_identity_judgements_receive_the_room_role_the_subject_was_shown(
     judged, monkeypatch, criterion,
 ):
-    role = ('<profiles>\n<profile of="synthetic:room:signal:reading">\n'
+    role = ('<profiles>\n<profile subject_id="synthetic:room:signal:reading">\n'
             'In this reading circle, Ada asked the agent to keep the shared reading list.\n'
             '</profile>\n</profiles>')
 

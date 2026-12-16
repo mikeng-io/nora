@@ -110,6 +110,7 @@ def test_leak_guard_blocks_the_prompts_transcript_markup(guard):
     draft = 'Let me reread.\n\n<m n="12">see you at six</m> came after my question.\n\n"Six works."'
     assert guard.check(draft) == "prompt_markup"
     assert guard.check("<m  n = '7'>x</m>") == "prompt_markup"
+    assert guard.check('<message message_number="7">x</message>') == "prompt_markup"
 
 
 def test_leak_guard_allows_an_escaped_or_ordinary_angle_bracket(guard):

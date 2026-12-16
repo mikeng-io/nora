@@ -213,7 +213,7 @@ async def test_a_post_brings_the_gathering_it_belongs_to(scenario):
     assert "open since" in related and "Fixture other reader" in related
     assert "generated-peer-post" in related
     assert "fourth" not in related and "future" not in related
-    assert "person-other" not in {block.get("of") for block in prompt.iter("profile")}
+    assert "person-other" not in {block.get("subject_id") for block in prompt.iter("profile")}
 
     restricted = await reader(scenario).build(
         declaration("wake"), WakeInput((post,)), PassScope(READ, UNIT), NOW,
@@ -229,7 +229,8 @@ async def test_a_post_brings_the_gathering_it_belongs_to(scenario):
     picture_wake = WakeModel([])
     picture = replace(observation(photo), source="media_item")
     assert await runner(scenario, picture_wake).run(claim(picture)) == WakeClosed()
-    assert "aggregate: dinner |" in (_prompt_blocks(picture_wake).findtext("connected_records") or "")
+    records = _prompt_blocks(picture_wake).findtext("connected_records") or ""
+    assert "aggregate: dinner |" in records
 
     # More than 80 exact seeds, with room to retain all posts and Standing.
     posts = [post]

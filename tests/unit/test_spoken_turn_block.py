@@ -22,16 +22,16 @@ def _floor(*, voice: bool):
 def test_a_spoken_message_carries_the_marker_in_the_per_turn_message():
     *_, spoken, clock, trigger = _floor(voice=True)
     assert clock.name == "clock"
-    assert spoken.name == "spoken_turn"
+    assert spoken.name == "voice_and_text"
     assert SPOKEN_TURN in spoken.render()
     assert trigger.name == "message_to_consider"
-    assert "spoken_turn" not in trigger.render()
+    assert "voice_and_text" not in trigger.render()
 
 
 def test_a_typed_message_carries_no_marker_at_all():
-    assert all("spoken_turn" not in block.render() for block in _floor(voice=False))
+    assert all("voice_and_text" not in block.render() for block in _floor(voice=False))
 
 
 def test_the_cached_header_carries_no_spoken_marker():
     header = engagement_prefill(TAG_HEADER)[0]["content"][0]["text"]
-    assert "spoken_turn" not in header and SPOKEN_TURN not in header
+    assert "voice_and_text" not in header and SPOKEN_TURN not in header

@@ -200,16 +200,20 @@ async def test_a_wake_shows_each_claimed_message_once(scenario):
 
     agenda = _block(model.prompt(), "changes").partition(">")[2].strip()
     assert agenda == (
-        "The transcript has 2 new messages marked with `item` as the graph ID to cite."
-        " Delivered sends by nora carry `item` too."
+        "The transcript has 2 new messages with a `record_to_cite`."
+        " Your delivered messages also carry one."
     )
     transcript = _block(model.prompt(), "transcript")
-    assert transcript.count(' item="') == 2
-    assert dict(re.findall(r'<m [^>]*item="([^"]+)"[^>]*>([^<]+)</m>', transcript)) == {
+    assert transcript.count(' record_to_cite="') == 2
+    assert dict(re.findall(r'<message [^>]*record_to_cite="([^"]+)"[^>]*>([^<]+)</message>',
+                           transcript)) == {
         "12a": "I reserved Cedar Hall.", "b": "The doors open at six.",
     }
     for text in ("We still need a venue.", "Thanks for booking.", "I will bring the projector."):
-        assert any(text in line and ' item="' not in line for line in transcript.splitlines()[1:])
+        assert any(
+            text in line and ' record_to_cite="' not in line
+            for line in transcript.splitlines()[1:]
+        )
     assert 'source_id="' not in transcript
     async with scenario.engine.connect() as conn:
         assert await conn.scalar(sa.select(EDGE.c.dst_id).where(
@@ -288,16 +292,19 @@ async def test_a_claim_the_transcript_cannot_show_stays_in_the_agenda(scenario, 
     assert await runner(scenario, model, media_join=media_join).run(batch) == WakeClosed()
     agenda = _block(model.prompt(), "changes").partition(">")[2]
     items = re.findall(r'<item kind="([^"]+)" time="([^"]+)"[^>]*>(.*?)</item>', agenda, re.S)
+    label = (
+        "supporting_record_changed" if kind == "other_stimulus_on_same_message" else "new_record"
+    )
     assert [(kind, time) for kind, time, _ in items] == [
-        (target_stimulus.kind, evidence_time(target_stimulus.eligible_at, NOW.astimezone(HKT))),
+        (label, evidence_time(target_stimulus.eligible_at, NOW.astimezone(HKT))),
     ]
     handle = re.search(r"(?:item|event): ([^ |]+) \|", items[-1][2])
     assert handle is not None and target.rsplit(":", 1)[-1].startswith(handle[1])
     assert "The transcript has 1 new message" in agenda
     transcript = _block(model.prompt(), "transcript")
-    assert f'item="{guide}"' in transcript
+    assert f'record_to_cite="{guide}"' in transcript
     if target != guide:
-        assert f'item="{handle[1]}"' not in transcript
+        assert f'record_to_cite="{handle[1]}"' not in transcript
     if kind.startswith("screened"):
         assert 'withheld="1"' in transcript
         assert "fixture-secret" not in transcript
@@ -329,7 +336,7 @@ async def test_the_wake_transcript_opens_before_the_first_change(scenario):
         claim(observation("new-message")),
     ) == WakeClosed()
     transcript = _block(model.prompt(), "transcript")
-    assert re.findall(r"<m [^>]*>([^<]+)</m>", transcript) == [
+    assert re.findall(r"<message [^>]*>([^<]+)</message>", transcript) == [
         "Earlier visible message one.", "Earlier visible message two.",
         "New message at the cutoff.",
     ]
@@ -406,17 +413,17 @@ async def test_a_unit_wake_shows_each_room_once(scenario):
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(*stimuli)) == WakeClosed()
     prompt = _prompt_blocks(model)
-    transcript = prompt.findall("transcript/room/m")
+    transcript = prompt.findall("transcript/room/message")
     assert [line.text for line in transcript] == [
         "Earlier second room.", "New second room.", "Earlier first room.", "New first room.",
     ]
-    assert [line.get("item") for line in transcript if line.get("item")] == [
+    assert [line.get("record_to_cite") for line in transcript if line.get("record_to_cite")] == [
         "second-new", "first-new",
     ]
     [post] = prompt.findall("changes/item")
-    assert post.get("room") == "unit"
+    assert post.get("room") == "whole group"
     assert "shared-post" in "".join(prompt.find("changes").itertext())
-    rooms = {room.get("room") for room in prompt.findall("reads/binding")}
+    rooms = {room.get("room") for room in prompt.findall("what_you_can_read/readable_room")}
     assert len(rooms) == 2
     for block in ("members", "documents"):
         assert {room.get("name") for room in prompt.findall(f"{block}/room")} == rooms
@@ -480,8 +487,9 @@ async def test_an_unreadable_room_does_not_hide_the_others(scenario):
     wake = runner(scenario, model, transcripts=transcripts)
     assert await wake.run(claim(*stimuli)) == WakeClosed()
     prompt = _prompt_blocks(model)
-    lines = prompt.findall("transcript/room/m")
-    assert [line.get("item") for line in lines if line.get("item")] == ["first-new"]
+    lines = prompt.findall("transcript/room/message")
+    cited = [line.get("record_to_cite") for line in lines if line.get("record_to_cite")]
+    assert cited == ["first-new"]
     groups = prompt.findall("transcript/room")
     assert [room.get("status") for room in groups] == [None, "unavailable"]
     agenda = [item for item in prompt.findall("changes/item") if "second-new" in (item.text or "")]
@@ -635,14 +643,14 @@ async def test_a_verdict_names_the_intention_it_settled(scenario, case):
         assert re.search(r"intention=e[0-9a-f]* \(", evidence)
         assert sentence in evidence
     if case == "with-witness":
-        assert re.search(r"witness=b[0-9a-f]*", evidence)
+        assert re.search(r"closing_evidence=b[0-9a-f]*", evidence)
         async with scenario.engine.connect() as conn:
             stored = await conn.scalar(sa.select(INTENTION.c.excluded_identities).where(
                 INTENTION.c.id != id_,
             ))
         assert set(stored) == {"fixture-excluded-intention", "fixture-excluded-answer"}
     else:
-        assert "no witness closed it" in evidence
+        assert "no record closed this intention" in evidence
 
 
 async def test_a_first_claim_links_to_the_person_it_is_about(scenario):
@@ -661,7 +669,8 @@ async def test_a_first_claim_links_to_the_person_it_is_about(scenario):
     })])])
     outcome = await runner(scenario, model).run(claim(observation("first-about-source")))
     assert outcome == WakeClosed()
-    assert 'of="person-here"' in model.prompt() and 'of="person-other"' not in model.prompt()
+    assert 'subject_id="person-here"' in model.prompt()
+    assert 'subject_id="person-other"' not in model.prompt()
     assert "illegal_endpoints" in json.dumps(model.seen[-1])
     async with scenario.engine.connect() as conn:
         subjects = (await conn.scalars(sa.select(EDGE.c.dst_id).where(
@@ -720,7 +729,7 @@ async def test_a_first_note_links_to_the_conversation_it_is_about(scenario):
         "about": [{"target": subject, "reasoning": "deduced", "confidence": "high"}],
     } for subject in ("room-here", "room-other")]})])])
     assert await runner(scenario, model).run(claim(observation("plan"))) == WakeClosed()
-    assert 'of="room-here"' in model.prompt()
+    assert 'subject_id="room-here"' in model.prompt()
     async with scenario.engine.connect() as conn:
         subjects = (await conn.scalars(sa.select(EDGE.c.dst_id).where(
             EDGE.c.type == "about",

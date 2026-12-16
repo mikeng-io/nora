@@ -91,7 +91,7 @@ def test_profiles_are_one_block_naming_each_subject_by_id_and_identity_name() ->
     rendered = assemble_declared((BlockDeclaration("profiles", 0, "Read claims"),), [block])
     [profiles] = ElementTree.fromstring("<context>" + rendered + "</context>")  # noqa: S314
     assert rendered.count("description=") == 1
-    assert [(row.get("of"), row.get("name")) for row in profiles] == [
+    assert [(row.get("subject_id"), row.get("name")) for row in profiles] == [
         ("fixture-entity", "Fixture <name>"), ("fixture-other-entity", "Another fixture name"),
     ]
 
@@ -104,6 +104,6 @@ def test_nora_and_a_default_unit_without_graph_nodes_stay_two_subjects() -> None
     )
     rendered = assemble_declared((BlockDeclaration("profiles", 0, "Read claims"),), [block])
     [profiles] = ElementTree.fromstring("<context>" + rendered + "</context>")  # noqa: S314
-    assert [(row.get("of"), row.get("kind")) for row in profiles] == [
-        ("nora:nora", "you"), ("unit:nora", "unit"),
+    assert [(row.get("subject_id"), row.get("kind")) for row in profiles] == [
+        ("nora:nora", "you"), ("unit:nora", "group"),
     ]

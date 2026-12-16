@@ -32,8 +32,8 @@ def test_a_quote_resolves_to_the_first_row_sharing_its_timestamp():
     second = replace(second, ts=first.ts)
     reply = replace(reply, quoted_ts=first.ts)
     rendered = _rendered(_lines([first, second, reply]))
-    assert 'replying_to="1"' in rendered
-    assert 'replying_to="2"' not in rendered
+    assert 'reply_to_number="1"' in rendered
+    assert 'reply_to_number="2"' not in rendered
 
 
 def test_identically_timestamped_rooms_keep_separate_quote_custody():
@@ -44,8 +44,8 @@ def test_identically_timestamped_rooms_keep_separate_quote_custody():
     b = replace(b, ts=a.ts)
     reply = replace(reply, quoted_ts=a.ts)
     rendered = _rendered(_lines([a, b, reply], rooms=["room-a", "room-b", "room-b"]))
-    assert 'replying_to="2"' in rendered
-    assert 'replying_to="1"' not in rendered
+    assert 'reply_to_number="2"' in rendered
+    assert 'reply_to_number="1"' not in rendered
 
 
 def test_the_clock_says_how_long_ago_the_last_look_was_to_the_minute():
@@ -69,11 +69,12 @@ def test_each_room_is_one_group_named_once_and_numbers_run_on():
     assert rendered.index('<room name="A">') < rendered.index("second in a") < rendered.index(
         '<room name="B">'
     )
-    assert [line.split('"')[1] for line in rendered.splitlines() if line.startswith("<m ")] == [
+    assert [line.split('"')[1] for line in rendered.splitlines()
+            if line.startswith("<message ")] == [
         "1", "2", "3",
     ]
-    assert "<m " in rendered and not any(
-        'room="' in line for line in rendered.splitlines() if line.startswith("<m ")
+    assert "<message " in rendered and not any(
+        'room="' in line for line in rendered.splitlines() if line.startswith("<message ")
     )
 
 
@@ -81,4 +82,4 @@ def test_a_one_room_transcript_has_no_room_group():
     rows = seed_rows(["hi"], sender_id="+852111", sender_name="Miles",
                      person_id="miles_novak", ts_base=1_000_000)
     rendered = _rendered([TranscriptLine(row=rows[0], room="")])
-    assert rendered.startswith("<m ") and "<room" not in rendered
+    assert rendered.startswith("<message ") and "<room" not in rendered
