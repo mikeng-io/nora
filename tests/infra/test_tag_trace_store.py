@@ -210,7 +210,7 @@ async def test_each_occasion_round_trips_disclosure_and_sent_handles(tag_trace_e
 
     store = SqlTagTraceStore(tag_trace_engine)
     requirement = DisclosureRequirement(
-        "signal:room-a", (message("signal:room-a"),), exclude_persons=("p2",),
+        "signal:room-a", (message("signal:room-a"),),
         location=True, location_subjects=("p1",),
     )
     trace = TagTrace(

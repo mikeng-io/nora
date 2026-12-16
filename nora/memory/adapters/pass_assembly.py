@@ -48,7 +48,6 @@ class PassAssembler:
         audience_rooms: Sequence[ReadingRoom] = (),
     ) -> dict[tuple[PointerKind, str], ProfileRead]:
         """Read bounded profiles for explicit subjects from the turn's room."""
-        room = replace(room, require_live_for_exclusions=True)
         authority = active_act_authority()
         context = authority.pass_context if authority is not None else None
         clock = context.ceiling if context is not None else None
@@ -74,7 +73,7 @@ class PassAssembler:
                 )
                 for other in audience_rooms:
                     check = await self._retrieval.read_claims(
-                        replace(other, require_live_for_exclusions=True), ids, bounds,
+                        other, ids, bounds,
                         concerns=concerns, as_of=as_of, now=clock or now,
                     )
                     if check.status == "unavailable":
@@ -159,10 +158,6 @@ class PassAssembler:
             or (data.intention in due_ids
                 and (data.witness is None or data.witness.graph_id in due_ids)), observed,
             agenda_stimuli, review_due, seeds.review_next,
-            frozenset(
-                identity for row in (*result.rows, *claims.rows) if row.graph_id in shown
-                for identity in row.excluded_identities
-            ),
         )
 
     async def _read_pass(

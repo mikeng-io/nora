@@ -39,7 +39,6 @@ from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
     INTENTION,
-    INTENTION_VERDICT,
     MEDIA_ITEM,
 )
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
@@ -619,17 +618,7 @@ async def test_a_verdict_names_the_intention_it_settled(scenario, case):
             await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == id_).values(
                 exposure="operator",
             ))
-        if case == "with-witness":
-            await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == id_).values(
-                excluded_identities=["fixture-excluded-intention"],
-            ))
-            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.graph_id == witness).values(
-                excluded_identities=["fixture-excluded-answer"],
-            ))
-            assert await conn.scalar(sa.select(INTENTION_VERDICT.c.excluded_identities)) == []
-    model = WakeModel([ScriptedTurn(tool_calls=[("graph_commit", {
-        "operations": [opening(citations=["next-write-source"])],
-    })])]) if case == "with-witness" else WakeModel([])
+    model = WakeModel([])
     assert await runner(scenario, model).run(
         WakeClaim(GROUP, (verdict, observation("next-write-source")), await scenario.now(),
                   "settled"),
@@ -644,11 +633,6 @@ async def test_a_verdict_names_the_intention_it_settled(scenario, case):
         assert sentence in evidence
     if case == "with-witness":
         assert re.search(r"closing_evidence=b[0-9a-f]*", evidence)
-        async with scenario.engine.connect() as conn:
-            stored = await conn.scalar(sa.select(INTENTION.c.excluded_identities).where(
-                INTENTION.c.id != id_,
-            ))
-        assert set(stored) == {"fixture-excluded-intention", "fixture-excluded-answer"}
     else:
         assert "no record closed this intention" in evidence
 

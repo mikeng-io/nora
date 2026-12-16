@@ -17,7 +17,7 @@ from tests.fixtures.graph_query_shapes import COMMON_REVIEW_TERM, REVIEW_PROBE_N
 from tests.fixtures.graph_query_vector_probe import _ROOMS, _time_vector, time_retrieval_vector
 from tests.infra.test_cognitive_graph_admission import PASS
 from tests.infra.test_pass_anchors import NOW
-from tests.infra.test_retrieval_scope import BOUNDS, PERSON, READ, ROOM, UNIT
+from tests.infra.test_retrieval_scope import BOUNDS, READ, ROOM, UNIT
 
 LEXICAL_QUERY = "Synthetic orbital calibration announcement"
 _VECTOR = [1.0, *([0.0] * 2047)]
@@ -28,7 +28,7 @@ async def newest_lexical_oracle(engine, query, ceiling, slots, *, since=None):
     async with engine.connect() as conn:
         return tuple(await conn.scalars(sa.text("""
             WITH newest AS MATERIALIZED (
-                SELECT graph_id, text, exposure, excluded_identities,
+                SELECT graph_id, text, exposure,
                        coalesce(occurred_at, asserted_at) AS event_time
                   FROM graph_search
                  WHERE unit = :unit AND lineage_room = '' AND table_name IS NOT NULL
@@ -39,15 +39,13 @@ async def newest_lexical_oracle(engine, query, ceiling, slots, *, since=None):
             )
             SELECT graph_id FROM newest
             WHERE text % :query AND exposure <> 'operator'
-              AND NOT excluded_identities && :audience
             ORDER BY similarity(text, :query) DESC, graph_id LIMIT :slots
         """).bindparams(
             sa.bindparam("ceiling", type_=sa.DateTime(timezone=True)),
             sa.bindparam("since", type_=sa.DateTime(timezone=True)),
-            sa.bindparam("audience", type_=sa.ARRAY(sa.Text)),
         ), {
             "unit": UNIT, "query": query, "ceiling": ceiling, "since": since,
-            "budget": LEXICAL_SCOPE_ROWS, "slots": slots, "audience": [PERSON],
+            "budget": LEXICAL_SCOPE_ROWS, "slots": slots,
         }))
 
 

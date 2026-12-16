@@ -252,7 +252,7 @@ class SqlIntentionBatch:
         reaction = (await self._conn.execute(sa.select(
             MESSAGE_REACTION, m.platform, m.conversation_type, m.conversation_id,
             m.origin_room.label("parent_origin"), m.lineage.label("parent_lineage"),
-            m.exposure.label("parent_exposure"), m.excluded_identities.label("parent_exclusions"),
+            m.exposure.label("parent_exposure"),
         ).join(
             MESSAGES, m.id == r.message_id,
         ).where(
@@ -275,14 +275,12 @@ class SqlIntentionBatch:
         if reaction is None:
             return None
         scope = inherited_scope((
-            InputScope(tuple(reaction["excluded_identities"]), reaction["exposure"],
-                       Lineage.from_json(reaction["lineage"])),
-            InputScope(tuple(reaction["parent_exclusions"]), reaction["parent_exposure"],
-                       Lineage.from_json(reaction["parent_lineage"])),
+            InputScope(reaction["exposure"], Lineage.from_json(reaction["lineage"])),
+            InputScope(reaction["parent_exposure"], Lineage.from_json(reaction["parent_lineage"])),
         ), build_lineage=Lineage(), minimum="external")
         return _witness({
             **reaction, "origin_room": reaction["parent_origin"], "exposure": scope.exposure,
-            "lineage": scope.lineage.to_json(), "excluded_identities": scope.excluded_identities,
+            "lineage": scope.lineage.to_json(),
         }, reaction["asserted_at"], source=MESSAGE_REACTION.name)
 
     async def _predicate(self, intention: Mapping[str, Any], condition: Predicate) -> Evaluation:

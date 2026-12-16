@@ -95,10 +95,6 @@ def _search_scope(
         filters.extend(_seed_range(time))
     if audience is not None:
         filters.append(s.exposure != "operator")
-        if audience.audience_complete:
-            filters.append(~s.excluded_identities.overlap(sorted(audience.audience)))
-        else:
-            filters.append(sa.func.cardinality(s.excluded_identities) == 0)
         if audience.search_rooms is not None:
             filters.extend(_room_lineage_scope(audience))
     return tuple(filters)

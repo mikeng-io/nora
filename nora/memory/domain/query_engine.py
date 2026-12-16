@@ -137,7 +137,6 @@ class GraphEdge:
     source: str
     target: str
     type: EdgeType
-    excluded_identities: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

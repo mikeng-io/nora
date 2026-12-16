@@ -321,9 +321,7 @@ def _wake_projection(
     if rooms is None:
         return (), ()
     return (
-        MESSAGES.c.excluded_identities, MESSAGES.c.lineage, MESSAGES.c.origin_room,
-        latest.c.excluded_identities.label("edit_exclusions"),
-        latest.c.lineage.label("edit_lineage"),
+        MESSAGES.c.lineage, MESSAGES.c.origin_room, latest.c.lineage.label("edit_lineage"),
     ), (
         MESSAGES.c.conversation_type == ("dm" if direct else "group"),
         MESSAGES.c.origin_room.in_(sorted(rooms)),
@@ -337,7 +335,6 @@ def _record_hits(
     gone: frozenset[int], wake_rooms: frozenset[str] | None,
 ) -> Iterator[RecordHit]:
     for row in rows:
-        exclusions = ()
         if wake_rooms is not None:
             lineage = tuple(Lineage.from_json(row.lineage, origin=row.origin_room).union(
                 Lineage.from_json(row.edit_lineage, origin=row.origin_room),
@@ -347,13 +344,9 @@ def _record_hits(
                 else entry.kind == UNRESOLVED for entry in lineage
             ):
                 continue
-            exclusions = tuple(dict.fromkeys((
-                *(row.excluded_identities or ()), *(row.edit_exclusions or ()),
-                *(person for entry in lineage for person in entry.exclude_persons),
-            )))
         yield RecordHit(
             platform=row.platform, conversation_id=row.conversation_id,
             row=with_reactions([transcript_row(row)], reactions)[0],
             reactions=reactions[row.id].counts if row.id in reactions else (),
-            deleted=row.id in gone, graph_id=row.graph_id, excluded_identities=exclusions,
+            deleted=row.id in gone, graph_id=row.graph_id,
         )

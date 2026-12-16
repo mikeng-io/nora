@@ -278,7 +278,7 @@ async def _timed_adversarial_searches(scenario, *, vector_seeded, seed, real_uni
     query = [1.0, *([0.0] * 2047)]
     if seed and not vector_seeded:
         async with scenario.engine.begin() as conn:
-            await seed_ann_probe(conn, UNIT, PERSON, diverse=True)
+            await seed_ann_probe(conn, UNIT, diverse=True)
     # Keep the repeated term in the foreground as the unrelated corpus grows.
     # The older, room-local claims precede other cases' indexed anchors.
     if seed:

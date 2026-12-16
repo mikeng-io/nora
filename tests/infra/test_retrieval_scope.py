@@ -123,7 +123,7 @@ class Scenario:
                 first_ts=ts, first_id=native, last_ts=ts, last_id=native,
                 text=f"{fields.get('sender_name') or 'Unknown'}: {body}", members=[message_id],
                 kind="aggregate", basis="computed", writer="fixture", origin_room=room,
-                identities=[person], excluded_identities=fields.get("excluded_identities", []),
+                identities=[person],
                 lineage=fields.get(
                     "lineage", Lineage.of({ROW: (message(f"signal:{room}"),)}).to_json(),
                 ), exposure=fields.get("exposure", "external"),
@@ -229,18 +229,6 @@ async def test_operator_exposure_is_excluded(scenario) -> None:
     )
     assert [row.graph_id for row in result.rows] == ["visible-item"]
     assert result.status == "ok"
-
-
-async def test_excluded_persons_apply_to_room_members_and_pass_subjects(scenario) -> None:
-    await scenario.item("member-excluded", excluded_identities=[PERSON])
-    await scenario.item("subject-excluded", excluded_identities=[OTHER])
-    await scenario.item("audience-visible")
-    anchors = references("member-excluded", "subject-excluded", "audience-visible")
-    svc = scenario.service()
-    room = await svc.retrieve(READ, anchors, BOUNDS)
-    assert [row.graph_id for row in room.rows] == ["subject-excluded", "audience-visible"]
-    pass_scope = await svc.retrieve(READ, anchors, BOUNDS, concerns=frozenset({OTHER}))
-    assert [row.graph_id for row in pass_scope.rows] == ["audience-visible"]
 
 
 async def test_dm_raw_item_is_visible_only_in_its_dm(scenario) -> None:
@@ -443,7 +431,7 @@ async def test_scope_precedes_the_lexical_candidate_bound(scenario) -> None:
     term = "Lantern celebration"
     for i in range(50):
         await scenario.claim(f"out-of-scope-{i}", content={"text": term},
-                             excluded_identities=[PERSON])
+                             exposure="operator")
     keep = [f"inside-{i}" for i in range(5)]
     for i, key in enumerate(keep):
         await scenario.claim(key, content={"text": f"{term} fixture extra context {i}"})
@@ -509,7 +497,6 @@ async def test_portal_keeps_the_own_claim_but_never_shows_dm_evidence_to_a_nonme
                         person=OTHER, exposure="external")
     restricted = {
         "generated-internal-item": {"exposure": "internal"},
-        "generated-excluded-item": {"exposure": "external", "excluded_identities": [PERSON]},
         deleted: {"exposure": "external"},
         forgotten: {"exposure": "external"},
     }
@@ -685,23 +672,6 @@ async def test_portal_subject_page_withholds_internal_and_operator_claims(scenar
     assert [line["id"] for line in account["lines"]] == ["external-claim"]
 
 
-async def test_portal_subject_page_withholds_a_claim_that_excludes_its_viewer(scenario):
-    from nora.agent.egress import scan_reply
-    from nora.memory import wire
-    from nora.web.memory import build_memory_payload
-
-    await scenario.claim("visible-claim", identities=[PERSON], exposure="external")
-    await scenario.claim("excluding-claim", identities=[PERSON], exposure="external",
-                         excluded_identities=[PERSON])
-    [account] = await build_memory_payload(
-        persons=scenario.persons, person_id=PERSON, screen=scan_reply,
-        profile=wire.subject_claims(scenario.engine).read,
-        profile_scopes_of=lambda _: ((UNIT, "generated-workspace"),),
-        rooms_of=lambda _: frozenset({("signal", ROOM)}),
-    )
-    assert [line["id"] for line in account["lines"]] == ["visible-claim"]
-
-
 async def test_portal_guess_verdict_uses_only_a_visible_grade_for_the_same_subject(scenario):
     from nora.memory import wire
 
@@ -733,8 +703,6 @@ async def test_profile_snapshot_keeps_visible_graph_heads_in_the_requested_room(
     await scenario.claim("profile-internal", exposure="internal", origin_room=origin)
     await scenario.claim("profile-other-room", exposure="external",
                          origin_room=f"signal:{OTHER_ROOM}")
-    await scenario.claim("profile-excluded", exposure="external", origin_room=origin,
-                         excluded_identities=[PERSON])
     async with scenario.engine.connect() as conn:
         [head] = await wire.profile_snapshot(conn, unit=UNIT, rooms=(origin,))
         assert head["id"] == "profile-kept"
@@ -749,7 +717,6 @@ async def test_a_settled_intention_keeps_its_scope(scenario):
 
     for key, fields in (
         ("settled-visible", {}),
-        ("settled-excluded", {"excluded_identities": [PERSON]}),
         ("settled-private", {"origin_room": DM, "exposure": "operator"}),
     ):
         await intention(scenario, key, state="ended", ending="dropped", ended_at=AT, **fields)
@@ -757,4 +724,4 @@ async def test_a_settled_intention_keeps_its_scope(scenario):
         "called", CalledInput(AnchorItem(None, "")), (), SCOPE, NOW,
     )
     assert "settled-visible" in result.shown
-    assert not result.shown & {"settled-excluded", "settled-private"}
+    assert "settled-private" not in result.shown

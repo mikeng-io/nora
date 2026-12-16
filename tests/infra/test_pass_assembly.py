@@ -337,15 +337,11 @@ async def test_room_list_reads_each_rooms_profile_in_the_turn_audience(scenario)
     await pointers(scenario)
     await _trait(scenario, "local-culture", "room-here", "Keeps its decisions brief.\nSecond line.")
     await _trait(scenario, "unit-culture", "unit-pointer", "This belongs to the unit.")
-    await _trait(scenario, "excluded-culture", "room-other", "Must stay outside this audience.",
-                 excluded_identities=[PERSON])
-    await _trait(scenario, "unverified-culture", "room-other", "Must wait for the live roster.",
-                 excluded_identities=[OTHER])
 
     room_list = _room_list(scenario)
-    restricted = await room_list()
+    without = await room_list()
     assert all(r["culture"]["status"] == "nothing_found" and "summary" not in r["culture"]
-               for r in restricted["rooms"] if not r["here"])
+               for r in without["rooms"] if not r["here"])
 
     await _trait(scenario, "sibling-culture", "room-other", "Keeps its meetings informal.")
     result = await room_list()
@@ -357,8 +353,6 @@ async def test_room_list_reads_each_rooms_profile_in_the_turn_audience(scenario)
         r["culture"] for r in result["rooms"] if not r["here"]
     ]
     assert "This belongs to the unit." not in str(result)
-    assert "Must stay outside this audience." not in str(result)
-    assert "Must wait for the live roster." not in str(result)
 
 
 async def test_room_list_culture_skips_an_uncited_dm_claim_and_marks_a_cited_one(scenario):
@@ -545,9 +539,9 @@ async def test_wake_profile_requires_every_agenda_room_to_permit_the_claim(scena
 
     await pointers(scenario)
     await scenario.claim("public-profile", exposure="external")
-    await scenario.claim("excluded-in-second-room", exposure="external",
-                         excluded_identities=[OTHER])
-    for claim in ("public-profile", "excluded-in-second-room"):
+    await scenario.claim("first-room-only", exposure="external", origin_room=f"signal:{ROOM}",
+                         lineage=Lineage.of({ROW: (message(f"signal:{ROOM}"),)}).to_json())
+    for claim in ("public-profile", "first-room-only"):
         await write_edge(scenario, claim, "nora-pointer", "about")
 
     subjects = {("nora", "nora"): "Nora"}
@@ -555,42 +549,16 @@ async def test_wake_profile_requires_every_agenda_room_to_permit_the_claim(scena
     second = ReadingRoom("signal", OTHER_ROOM, LiveRoom(frozenset({OTHER})), expected_unit=UNIT)
     reader = _assembler(scenario)
     control = await reader.read_profiles(first, subjects, NOW)
-    assert "excluded-in-second-room" in control["nora", "nora"].block().body.text
+    assert "first-room-only" in control["nora", "nora"].block().body.text
 
     scoped = await reader.read_profiles(first, subjects, NOW, audience_rooms=(second,))
     assert "public-profile" in scoped["nora", "nora"].block().body.text
-    assert "excluded-in-second-room" not in scoped["nora", "nora"].block().body.text
+    assert "first-room-only" not in scoped["nora", "nora"].block().body.text
 
     wrong = replace(second, expected_unit="nobody's unit")
     refused = await reader.read_profiles(first, subjects, NOW, audience_rooms=(wrong,))
     assert refused["nora", "nora"].profile.status == "unavailable"
     assert refused["nora", "nora"].block().body.text == ""
-
-
-async def test_wake_profile_needs_live_roster_evidence_for_audience_exclusions(scenario):
-    from nora.domain.lineage import LiveRoom
-    from nora.memory import ReadingRoom
-    from tests.infra.test_retrieval_scope import OTHER_ROOM, UNIT
-
-    await pointers(scenario)
-    await scenario.claim("public-profile", exposure="external")
-    await scenario.claim("exclusion-sensitive-profile", exposure="external",
-                         excluded_identities=["fixture-unlisted-person"])
-    for claim in ("public-profile", "exclusion-sensitive-profile"):
-        await write_edge(scenario, claim, "nora-pointer", "about")
-
-    subjects = {("nora", "nora"): "Nora"}
-    first = ReadingRoom("signal", ROOM, LiveRoom(frozenset({PERSON})), expected_unit=UNIT)
-    second = ReadingRoom("signal", OTHER_ROOM, LiveRoom(frozenset({OTHER})), expected_unit=UNIT)
-    assembler = _assembler(scenario)
-    allowed = await assembler.read_profiles(first, subjects, NOW, audience_rooms=(second,))
-    assert "exclusion-sensitive-profile" in allowed["nora", "nora"].block().body.text
-
-    unverified = replace(second, live=LiveRoom(frozenset(), available=False))
-    restricted = await assembler.read_profiles(first, subjects, NOW, audience_rooms=(unverified,))
-    profile = restricted["nora", "nora"].block().body.text
-    assert "public-profile" in profile
-    assert "exclusion-sensitive-profile" not in profile
 
 
 async def test_profile_has_complete_claim_coverage_despite_thousands_of_item_edges(scenario):

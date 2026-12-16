@@ -94,12 +94,11 @@ async def test_open_stamps_pass_provenance_and_computes_people_links(engine):
     })
     async with engine.begin() as conn:
         await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.graph_id == "item-1").values(
-            exposure="internal", excluded_identities=["generated-exclusion"],
+            exposure="internal",
         ))
     graph_id = await _opened(_tool(engine))
     row = (await _rows(engine, INTENTION))[graph_id]
     assert row["exposure"] == "internal"
-    assert row["excluded_identities"] == ["generated-exclusion"]
     assert row["state"] == "open"
     assert {name: row[name] for name in _CONTEXT.provenance()} == _CONTEXT.provenance()
     assert {(r["type"], r["dst_id"], r["basis"]) for r in (await _rows(engine, EDGE)).values()} == {

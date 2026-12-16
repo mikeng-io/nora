@@ -489,7 +489,7 @@ class SqlCognitiveGraph:
             sa.update(ENTITY).where(ENTITY.c.unit == unit, ENTITY.c.id == endpoints[0])
             .values(
                 state="merged", exposure=edge["exposure"], lineage=edge["lineage"],
-                excluded_identities=edge["excluded_identities"], origin_room=edge["origin_room"],
+                origin_room=edge["origin_room"],
             )
         )
 
@@ -512,10 +512,8 @@ class SqlCognitiveGraph:
         )
         scope = inherited_scope(
             (
-                InputScope(tuple(intention["excluded_identities"]), intention["exposure"],
-                           Lineage.from_json(intention["lineage"])),
-                InputScope(tuple(witness_scope["excluded_identities"]),
-                           witness_scope["exposure"], lineage),
+                InputScope(intention["exposure"], Lineage.from_json(intention["lineage"])),
+                InputScope(witness_scope["exposure"], lineage),
             ),
             build_lineage=Lineage(), minimum="internal",
         )
@@ -524,7 +522,6 @@ class SqlCognitiveGraph:
         stamp = clock() if clock is not None else sa.func.clock_timestamp()
         limits = {
             "exposure": scope.exposure, "lineage": scope.lineage.to_json(),
-            "excluded_identities": list(scope.excluded_identities),
         }
         ended = await conn.scalar(sa.update(INTENTION).where(
             INTENTION.c.unit == unit, INTENTION.c.id == intention_id, INTENTION.c.state == "open",
@@ -590,11 +587,7 @@ class SqlCognitiveGraph:
         def input_scope(row: RowData | InputScope) -> InputScope:
             if isinstance(row, InputScope):
                 return row
-            return InputScope(
-                tuple(row["excluded_identities"]),
-                row["exposure"],
-                Lineage.from_json(row["lineage"]),
-            )
+            return InputScope(row["exposure"], Lineage.from_json(row["lineage"]))
 
         scope = inherited_scope(
             (input_scope(row) for row in inputs),
@@ -623,7 +616,6 @@ class SqlCognitiveGraph:
             "unit": unit,
             "state": "live",
             identities_column(table.name): sorted(set(identities)),
-            "excluded_identities": list(scope.excluded_identities),
             "exposure": scope.exposure,
             "lineage": scope.lineage.to_json(),
             "origin_room": room,

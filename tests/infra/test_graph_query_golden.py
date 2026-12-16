@@ -85,7 +85,7 @@ async def _seed_audience(scenario):
         "generated-revision", replaces="generated-prior", content={"text": "Synthetic revision"},
     ))
     await scenario.entity("generated-topic", name="Synthetic topic")
-    await scenario.claim("generated-private", excluded_identities=[PERSON])
+    await scenario.claim("generated-private", exposure="operator")
     await write_edge(scenario, "generated-revision", "generated-message", "cites")
     await write_edge(scenario, "generated-revision", "generated-topic", "about")
     await scenario.item("generated-dm", "Synthetic private evidence", room=DM, dm=True,
@@ -239,7 +239,7 @@ async def test_approximate_vector_confirms_ranked_golden_candidates_until_slots_
                 GRAPH_SEARCH.c.graph_id,
             ))
             assert written == search_key
-        await seed_ann_probe(conn, UNIT, PERSON, nearer=0, total=total, embeddings=False)
+        await seed_ann_probe(conn, UNIT, nearer=0, total=total, embeddings=False)
         await cluster_foreground_vectors(conn, UNIT, total=total)
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
@@ -305,7 +305,7 @@ async def test_retention_tombstones_project_only_deleted_source_identity(scenari
     subject, citation = "retained-claim", "retained-citation"
     await scenario.claim(subject, occurred_at=AT, origin_room="signal:private",
                          content={"text": "sentinel payload"},
-                         excluded_identities=[PERSON], exposure="operator")
+                         exposure="operator")
     await scenario.claim(citation)
     await write_edge(scenario, citation, subject, "cites")
     await scenario.graph.tombstone(CLAIM, row_id=subject, unit=UNIT, content_hash="test-digest")
@@ -332,7 +332,7 @@ async def test_retrieval_reuse_is_admitted_and_dies_with_snapshot(scenario):
     item, retained, denied = "snapshot-item", "snapshot-retained", "snapshot-denied"
     await scenario.item(item)
     await scenario.claim(retained)
-    await scenario.item(denied, excluded_identities=[PERSON])
+    await scenario.item(denied, exposure="operator")
     await write_edge(scenario, retained, item, "cites")
     await write_edge(scenario, retained, denied, "cites")
     reader = scenario.service()._reader

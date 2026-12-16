@@ -338,7 +338,6 @@ async def test_item_writer_registers_with_its_planes(engine: AsyncEngine, name: 
     assert row["origin_room"] == (_ROOM if name in _ROOM_SOURCES else None)
     assert row["identities"] == ([_PERSON] if source.identity_columns else [])
     assert before <= row["asserted_at"] <= datetime.now(UTC)
-    assert row["excluded_identities"] == []
     # A media item names its room and a presence event its person; the rest keep the default.
     assert row["lineage"] == {
         "media_item": [["message", None, "signal:test-room"]],

@@ -214,14 +214,11 @@ async def test_called_uses_standing_and_keeps_room_situations(scenario, called):
     assert not {"notes", "memos"} & {block.tag for block in blocks}
 
 
-@pytest.mark.parametrize("scope", [
-    {"unit": "different-unit"},
-    {"excluded_identities": [PERSON]},
-], ids=["unit-boundary", "excluded-identity"])
-async def test_called_standing_omits_unreadable_unit_intentions(scenario, called, scope):
+async def test_called_standing_omits_another_units_intentions(scenario, called):
     access, ctx, row, now = called
     await intention(scenario, "visible-standing", origin_room=None, asserted_at=now)
-    await intention(scenario, "unreadable-standing", origin_room=None, asserted_at=now, **scope)
+    await intention(scenario, "unreadable-standing", origin_room=None, asserted_at=now,
+                    unit="different-unit")
     assembler, _retrieval = _counted(scenario)
 
     _, rendered, shown = await _prompt(

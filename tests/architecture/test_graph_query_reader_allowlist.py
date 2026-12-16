@@ -125,7 +125,7 @@ _NARROWED_PROJECTIONS = {
     **DELIVERY_PROJECTIONS,
     Site("nora.memory.adapters.stored_aggregate_planes", "AggregatePlanes._platform_head",
          "2fbfbfa13d8482a32061"):
-        _STRUCTURAL_READ_COLUMNS | {"object_ref", "exposure", "lineage", "excluded_identities"},
+        _STRUCTURAL_READ_COLUMNS | {"object_ref", "exposure", "lineage"},
     # Wake history reads only the lifecycle of real claims.
     Site("nora.memory.adapters.wake_claims", "_history", "5d7855dac9388a64f989"):
         _STRUCTURAL_READ_COLUMNS,

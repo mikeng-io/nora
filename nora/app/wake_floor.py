@@ -44,8 +44,8 @@ from nora.language.presence_render import render_presence, render_unit_presence
 from nora.memory import PassScope, ReadingRoom, WakeClaim, graph_handles, seed_pass_shown
 from nora.policy import Conversation, Policy
 
-# lines, rows left out of the window, rows withheld, excluded identities, older rows exist
-TranscriptRead = tuple[tuple[TranscriptLine, ...], int, int, frozenset[str], bool]
+# lines, rows left out of the window, rows withheld, older rows exist
+TranscriptRead = tuple[tuple[TranscriptLine, ...], int, int, bool]
 
 
 class WakeRoomFloor:
@@ -186,16 +186,16 @@ class WakeRoomFloor:
         claims = {s.graph_id for s in claim.stimuli
                   if s.source == "messages" and s.kind in ("new_item", "strong_cue")}
         try:
-            lines, more, withheld, exclusions, older = await self._transcript(
+            lines, more, withheld, older = await self._transcript(
                 room, id_, unit, since_ms, now_ms, claims, wake_rooms=own, direct=True,
             )
         except (OSError, LookupError, RuntimeError, SQLAlchemyError):
             return _unavailable("transcript"), frozenset()
-        return self._cited(lines, exclusions, now, not_listed=more, withheld=withheld,
+        return self._cited(lines, now, not_listed=more, withheld=withheld,
                            read_limited=older)
 
     def _cited(
-        self, lines: Iterable[TranscriptLine], exclusions: Iterable[str], now: datetime, *,
+        self, lines: Iterable[TranscriptLine], now: datetime, *,
         not_listed: int, withheld: int, read_limited: int, notices: str = "",
     ) -> tuple[ContextBlock, frozenset[str]]:
         """Render transcript lines with graph handles and return the claimed items it shows."""
@@ -209,7 +209,7 @@ class WakeRoomFloor:
         lines = [replace(line, item=handles[line.item]) if line.item is not None else line
                  for line in lines]
         # Her sends are never claimed, so the floor is what makes them citable.
-        seed_pass_shown(delivered, exclusions)
+        seed_pass_shown(delivered)
         transcript = render_transcript(
             (), display_name=self._display_name, now=now, not_listed=not_listed,
             withheld=withheld, read_limited=read_limited,
@@ -253,7 +253,6 @@ class WakeRoomFloor:
         sections: dict[str, list[ContextBlock]] = {"members": [], "documents": []}
         lines: list[TranscriptLine] = []
         unavailable: list[str] = []
-        exclusions: set[str] = set()
         more = withheld = older = 0
         for key, task in views.items():
             blocks, read = task.result()
@@ -262,16 +261,15 @@ class WakeRoomFloor:
             if read is None:
                 unavailable.append(rooms[key].label or key)
                 continue
-            rows, extra, hidden, excluded, earlier_cut = read
+            rows, extra, hidden, earlier_cut = read
             older += earlier_cut
             lines.extend(rows)
             more += extra
             withheld += hidden
-            exclusions.update(excluded)
         notices = render_elements(unavailable, tag="room", attrs=lambda room, _: (
             ("name", room), ("status", "unavailable"),
         ), body=lambda _: "")
-        transcript, shown = self._cited(lines, exclusions, now, not_listed=more,
+        transcript, shown = self._cited(lines, now, not_listed=more,
                                         withheld=withheld, read_limited=older, notices=notices)
         return (
             render_clock(now=now, last_session_ms=None, report_first_look=False),
@@ -305,7 +303,7 @@ class WakeRoomFloor:
             s.graph_id for s in stimuli
             if s.source == "messages" and s.kind in ("new_item", "strong_cue")
         }
-        read: TranscriptRead | None = ((), 0, 0, frozenset(), False)
+        read: TranscriptRead | None = ((), 0, 0, False)
         if message_claims:
             since_ms = min(int(s.eligible_at.timestamp() * 1000) for s in stimuli)
             try:
@@ -447,9 +445,7 @@ class WakeRoomFloor:
             )
             for row, hit in visible
         )
-        return lines, int(more), len(hits) - len(lines), frozenset(
-            person for row, hit in visible for person in hit.excluded_identities
-        ), earlier_cut
+        return lines, int(more), len(hits) - len(lines), earlier_cut
 
     async def _document_index(
         self, room: Conversation, id_: str, unit: str, now_ms: int,

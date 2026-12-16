@@ -124,7 +124,7 @@ def test_exposure_disclosure_by_room(exposure, expected) -> None:
 
 
 def test_stay_backed_claim_is_internal_only_where_location_is_off() -> None:
-    stay = InputScope((), "location", Lineage())
+    stay = InputScope("location", Lineage())
     scope = inherited_scope((stay,), build_lineage=Lineage(), minimum="external")
     claim = replace(CLAIM, exposure=scope.exposure, content="Often visits the generated pier")
     for allowed in (True, False):

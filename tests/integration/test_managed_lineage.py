@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 
-from nora.agent.lineage import LineagePolicy, entry_permits, excluded
+from nora.agent.lineage import LineagePolicy, entry_permits
 from nora.domain.identity import Identifier
 from nora.domain.lineage import LineageEntry, LiveRoom, message
 from nora.domain.managed import (
@@ -99,7 +99,7 @@ async def test_authority_outage_never_substitutes_file_membership(case, location
     assert entry_permits(entry, await _target(boundary), origin=None)
 
 
-async def test_lineage_folds_retired_subject_and_exclusion_without_rewriting_provenance(
+async def test_lineage_folds_retired_subject_without_rewriting_provenance(
     case, location, boundary,
 ):
     survivor = "generated-lineage-survivor"
@@ -114,7 +114,6 @@ async def test_lineage_folds_retired_subject_and_exclusion_without_rewriting_pro
     target = await _target(boundary)
     assert target.live.person_ids == frozenset({survivor})
     assert entry_permits(entry, target, origin=None)
-    assert excluded((PERSON,), target)
     assert entry.to_json() == original
 
 

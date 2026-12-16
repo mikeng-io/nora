@@ -17,7 +17,6 @@ from nora.infra.sql.cognitive_graph_schema import (
     FORGET_REQUEST,
     REGISTRY,
 )
-from nora.infra.sql.schema import ROLLUP_COLOCATION
 from nora.location.adapters.selected_presence import SelectedPresenceStore
 from nora.memory import (
     WakeClaim,
@@ -92,7 +91,7 @@ async def _gathering_wake(scenario, post, *, direct, historical):
     return anchors, related
 
 
-@pytest.mark.parametrize("reason", ["old", "forgotten", "foreign", "excluded"])
+@pytest.mark.parametrize("reason", ["old", "forgotten", "foreign"])
 @pytest.mark.parametrize("historical", [False, True], ids=["live", "at-clock"])
 @pytest.mark.parametrize("direct", [False, True], ids=["unit", "direct"])
 async def test_only_a_visible_gathering_brings_its_companion(scenario, reason, historical, direct):
@@ -121,24 +120,18 @@ async def test_only_a_visible_gathering_brings_its_companion(scenario, reason, h
                 graph_id="gathering-forget", unit=UNIT, author=AUTHOR, targets=[key, *stays],
                 delete_now=False, asserted_at=NOW + timedelta(minutes=1),
             ))
-        if reason == "excluded":
-            await conn.execute(sa.update(ROLLUP_COLOCATION).where(
-                ROLLUP_COLOCATION.c.graph_id == key,
-            ).values(excluded_identities=[AUTHOR]))
 
     anchors, related = await _gathering_wake(scenario, post, historical=historical, direct=direct)
     if reason != "forgotten":
         assert "aggregate: visible-gathering |" in related, anchors.anchors.graph_ids
-    allowed = reason == "excluded" and not direct
-    assert ("gathering-peer-post" in related) is allowed
-    assert (key in anchors.anchors.graph_ids) is allowed
-    assert (f"aggregate: {key} |" in related) is allowed
-    assert ("gathering-peer-pointer" in anchors.anchors.graph_ids) is allowed
-    assert (_COMPANION in anchors.names) is allowed
-    assert (_COMPANION_NAME in related) is allowed
-    if reason != "excluded":
-        assert not set(stays).intersection(anchors.anchors.graph_ids)
-        assert all(f"aggregate: {stay} |" not in related for stay in stays)
+    assert "gathering-peer-post" not in related
+    assert key not in anchors.anchors.graph_ids
+    assert f"aggregate: {key} |" not in related
+    assert "gathering-peer-pointer" not in anchors.anchors.graph_ids
+    assert _COMPANION not in anchors.names
+    assert _COMPANION_NAME not in related
+    assert not set(stays).intersection(anchors.anchors.graph_ids)
+    assert all(f"aggregate: {stay} |" not in related for stay in stays)
 
 
 async def test_a_gathering_uses_the_episodes_open_at_the_wake_clock(scenario):

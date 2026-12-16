@@ -84,9 +84,9 @@ async def test_graph_search_plane_only_change_preserves_worker_state(engine):
     async with engine.begin() as conn:
         await conn.execute(sa.update(GRAPH_EXCHANGE).where(
             GRAPH_EXCHANGE.c.graph_id == gid, GRAPH_EXCHANGE.c.unit == _UNIT,
-        ).values(origin_room="next-room", excluded_identities=["excluded"]))
+        ).values(origin_room="next-room"))
     after = await _graph_row(engine, gid)
-    assert (after["origin_room"], after["excluded_identities"]) == ("next-room", ["excluded"])
+    assert after["origin_room"] == "next-room"
     assert after["text"] == before["text"]
     assert _worker_state(after) == _worker_state(before)
 

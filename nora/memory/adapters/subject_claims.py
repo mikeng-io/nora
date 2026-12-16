@@ -33,14 +33,13 @@ class SqlSubjectClaims:
                 _is_dm_origin().label("dm_origin"),
             ).where(
                 CLAIM.c.unit == unit, sa.any_(CLAIM.c.identities) == viewer,
-                viewer != sa.all_(CLAIM.c.excluded_identities),
                 CLAIM.c.exposure == "external",
                 CLAIM.c.state != "superseded", visible_to_reads(CLAIM),
             ).order_by(CLAIM.c.asserted_at, CLAIM.c.id))).mappings().all()
             if not claims:
                 return ()
             ids = tuple(claim["id"] for claim in claims)
-            citations = (await conn.execute(_citations(unit, ids, viewer, viewer_rooms))).mappings()
+            citations = (await conn.execute(_citations(unit, ids, viewer_rooms))).mappings()
             by_claim: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
             for citation in citations:
                 entry = {"ref": citation["target"], "kind": "unknown"}
@@ -106,7 +105,7 @@ async def _guess_grades(
 
 
 def _citations(
-    unit: str, ids: Sequence[str], viewer: str, viewer_rooms: Collection[tuple[str, str]],
+    unit: str, ids: Sequence[str], viewer_rooms: Collection[tuple[str, str]],
 ) -> sa.Select[Any]:
     """Resolve raw messages only in rooms the portal viewer belongs to now."""
     edge, msg = EDGE.c, MESSAGES.c
@@ -121,7 +120,6 @@ def _citations(
         # design/cognition/boundaries.md:38-43 reserves raw evidence for its room.
         sa.tuple_(msg.platform, msg.conversation_id).in_(sorted(viewer_rooms)),
         msg.exposure == "external",
-        viewer != sa.all_(msg.excluded_identities),
         visible_to_reads(MESSAGES),
         ~sa.exists(sa.select(MESSAGE_DELETE.c.id).where(MESSAGE_DELETE.c.message_id == msg.id)),
     ).subquery()

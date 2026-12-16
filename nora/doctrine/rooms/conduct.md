@@ -3,7 +3,7 @@ name: conduct
 description: Decide when a contribution helps and follow through on accepted work.
 order: 30
 applies_to: [tag, heartbeat, proactive]
-version: 65
+version: 66
 kind: conduct
 authority_above: [constraints, room-constraints, identity, voice]
 authority_below: [situation, message-content, tool-output]

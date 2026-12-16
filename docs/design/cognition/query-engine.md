@@ -74,7 +74,7 @@ revisions or sources unrelated to the request.
 
 - **Generate, confirm, admit.** An operation generates candidates through its
   path, narrowed by the planes that path carries, and confirms full scope on
-  each (lineage, exclusions, social opt-outs, forget requests and hides)
+  each (lineage, social opt-outs, forget requests and hides)
   before admitting it to a ranked slot, a frontier or a load. A search score
   orders candidates; it is not admission. A set of everything visible is never
   built first. One snapshot of policy and authority may be reused within a
@@ -97,7 +97,7 @@ revisions or sources unrelated to the request.
   approximate index with the scope applied inside the search. The engine
   re-orders its shortlist by exact full-vector distance and confirms full scope
   on each candidate. Approximate search does not claim the nearest match in
-  the unit. When scope, exclusions or forget requests reject candidates and
+  the unit. When scope or forget requests reject candidates and
   the search's breadth is reached before the request's slots are filled, the
   answer says how many slots stayed empty; vector ranking never decides
   coverage.

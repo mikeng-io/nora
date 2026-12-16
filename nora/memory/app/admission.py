@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from nora.agent.egress import LeakGuard, scan_identifiers, scan_reply
 from nora.agent.security import looks_like_coordinate
-from nora.memory.app.act_scope import pass_exclusions, resolve_graph_handle
+from nora.memory.app.act_scope import resolve_graph_handle
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.app.lesson_review import LessonReview
 from nora.memory.domain.admission import (
@@ -193,7 +193,7 @@ class AdmissionService:
                 rooms=(*destinations, *(part.scope.origin_room for part in inputs
                                        if part.scope.origin_room is not None)),
                 identities=tuple(ref for part in inputs
-                              for ref in (*part.scope.identities, *part.scope.excluded_identities)),
+                              for ref in part.scope.identities),
                 principals=principals,
             )
             # A short graph handle must never redirect an existing identity ID.
@@ -269,11 +269,9 @@ class AdmissionService:
         self, proposal: Proposal, context: PassContext, shown: set[str],
         rows: Mapping[str, RowFacts], refs: ResolvedReferences, topics: tuple[Proposal, ...],
     ) -> Admitted | Refusal:
-        exclusions = pass_exclusions(context)
         if not isinstance(proposal, CreateIntention) or not proposal.rooms:
             choice = decide_admission(
                 proposal, context, shown, rows, refs, watch_kinds=self._watch_kinds, topics=topics,
-                shown_exclusions=exclusions,
             )
             if isinstance(choice, Refusal) or choice.row.delivery_mode != "choose_moment":
                 return choice
@@ -297,7 +295,6 @@ class AdmissionService:
             part = _in_room(proposal, room, graph_id)
             choice = decide_admission(
                 part, context, shown, rows, refs, watch_kinds=self._watch_kinds, topics=topics,
-                shown_exclusions=exclusions,
             )
             if isinstance(choice, Refusal):
                 return choice

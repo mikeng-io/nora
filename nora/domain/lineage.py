@@ -80,24 +80,17 @@ CONFIDENCES: tuple[str, ...] = ("low", "medium", "high")
 
 @dataclass(frozen=True, slots=True)
 class LineageEntry:
-    """One source, its nested reads, and any recorded audience exclusions.
-
-    A fifth JSON element keeps exclusions on a cited turn item; legacy triples
-    and four-element entries retain their original shape.
-    """
+    """One source and its nested reads; triples carry no reads."""
 
     kind: str
     subject: str | None = None
     origin: str | None = None
     reads: tuple[LineageEntry, ...] = ()
-    exclude_persons: tuple[str, ...] = ()
 
     def to_json(self) -> list[Any]:
         out: list[Any] = [self.kind, self.subject, self.origin]
-        if self.reads or self.exclude_persons:
+        if self.reads:
             out.append([r.to_json() for r in self.reads])
-        if self.exclude_persons:
-            out.append(list(self.exclude_persons))
         return out
 
     @classmethod
@@ -105,29 +98,25 @@ class LineageEntry:
         """Treat malformed entries as unresolved because dropping one weakens disclosure
         restrictions and raising loses the entire block.
         """
-        if not isinstance(raw, list | tuple) or len(raw) not in (3, 4, 5):
+        if not isinstance(raw, list | tuple) or len(raw) not in (3, 4):
             return cls(kind=UNRESOLVED, origin=origin)
         kind, subject, entry_origin = raw[0], raw[1], raw[2]
-        reads_raw = raw[3] if len(raw) >= 4 else []
-        exclusions = raw[4] if len(raw) == 5 else []
+        reads_raw = raw[3] if len(raw) == 4 else []
         if (
             not isinstance(kind, str) or not kind
             or (subject is not None and not isinstance(subject, str))
             or (entry_origin is not None and not isinstance(entry_origin, str))
             or not isinstance(reads_raw, list | tuple)
-            or not isinstance(exclusions, list | tuple)
-            or not all(isinstance(p, str) for p in exclusions)
         ):
             return cls(kind=UNRESOLVED, origin=origin)
         return cls(
             kind=kind, subject=subject, origin=entry_origin,
             reads=tuple(cls.from_json(r, origin=entry_origin) for r in reads_raw),
-            exclude_persons=tuple(exclusions),
         )
 
     def _key(self) -> tuple[Any, ...]:
         return (self.kind, self.subject or "", self.origin or "",
-                tuple(r._key() for r in self.reads), self.exclude_persons)
+                tuple(r._key() for r in self.reads))
 
 
 def _canonical(entries: Iterable[LineageEntry]) -> tuple[LineageEntry, ...]:
@@ -285,7 +274,7 @@ class LiveRoom:
 @dataclass(frozen=True, slots=True)
 class RenderRoom:
     """A room of None is outside policy and receives no derived output. When live is None, deny
-    predicates that require a roster, including presence and person exclusions.
+    predicates that require a roster, such as presence.
     """
 
     room: RoomFacts | None

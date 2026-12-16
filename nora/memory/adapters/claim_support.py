@@ -17,7 +17,7 @@ from nora.memory.adapters.support_revocation import claims_citing_revoked, deriv
 from nora.memory.domain.graph import tally_claim_support
 from nora.memory.domain.registration import CLAIM_SUPPORT_SOURCES, DERIVED_SUPPORT_SOURCES
 
-_SCOPE = ("excluded_identities", "exposure", "lineage")
+_SCOPE = ("exposure", "lineage")
 
 
 class SqlClaimSupport:

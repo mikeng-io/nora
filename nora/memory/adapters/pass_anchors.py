@@ -22,7 +22,7 @@ from nora.memory.adapters.query_engine_places import home_work_place_ids
 from nora.memory.adapters.query_engine_ranges import preceding_gathering_ids, preceding_verdict_ids
 from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.adapters.query_engine_session import SqlGraphRead
-from nora.memory.adapters.retrieval_scope import RetrievalAccess, exclusions, scoped_names
+from nora.memory.adapters.retrieval_scope import RetrievalAccess, scoped_names
 from nora.memory.adapters.review_anchors import review_anchors
 from nora.memory.domain.graph import PointerKind
 from nora.memory.domain.pass_declarations import PassDeclaration
@@ -179,7 +179,7 @@ class SqlPassAnchors:
                 gathering, companions = await self._gathering_seeds(
                     queries, seeds.gathering_triggers,
                     declaration.bounds(scope.as_of or now, clock=ceiling, data=data),
-                    audience.reading, concerns, people, wake=isinstance(data, WakeInput),
+                    people, wake=isinstance(data, WakeInput),
                 )
                 rooms = tuple(dict.fromkeys(
                     authority.room_keys[ref] for ref in seeds.rooms if ref in authority.room_keys))
@@ -251,19 +251,13 @@ class SqlPassAnchors:
 
     async def _gathering_seeds(
         self, queries: _AnchorQueries, triggers: tuple[tuple[str, int], ...],
-        bounds: RetrievalBounds, reading: ReadingRoom, concerns: frozenset[str],
-        people: Mapping[str, str], *, wake: bool,
+        bounds: RetrievalBounds, people: Mapping[str, str], *, wake: bool,
     ) -> tuple[tuple[str, ...], dict[str, str]]:
         """A wake's people's home and workplaces, then a trigger's gathering, as seeds."""
         read, scope = queries._read, queries._scope
         time = replace(read._time, seed_window=SeedWindow(bounds.since, bounds.until))
         rows = await queries.gathering(triggers, time) if triggers else ()
         places = await queries.places(tuple(people), bounds) if wake and people else ()
-        if (rows or places) and not scope.whole_unit:
-            _, named, _ = await self._authority.authority(reading, concerns, time.system_at)
-            rows, places = (tuple(
-                row for row in found if named.audience.isdisjoint(exclusions(row.image or {}))
-            ) for found in (rows, places))
         companions = await self._identity_people(tuple(dict.fromkeys(
             person for row in rows if row.source == "rollup_colocation"
             for person in _identities(row.image or {}, row.source) if person not in people

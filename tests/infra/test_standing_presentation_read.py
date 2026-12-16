@@ -277,7 +277,7 @@ async def test_selected_edges_scale_with_rows_without_expanding_the_walk(scenari
 async def test_settled_rows_report_a_partial_edge_load(scenario):
     await intention(scenario, "settled", state="ended", ending="achieved", ended_at=AT)
     await intention(scenario, "other", state="ended", ending="achieved", ended_at=AT)
-    await scenario.claim("denied", excluded_identities=[PERSON])
+    await scenario.claim("denied", exposure="operator")
     await write_edge(scenario, "settled", "denied", "rests_on")
     for index in range(33):
         key = f"premise-{index:02d}"
@@ -318,7 +318,7 @@ async def test_withheld_and_tombstoned_rows_do_not_fill_the_settled_slots(scenar
     # Give the first candidate page only inadmissible endings.
     for i in range(128):
         await intention(scenario, f"withheld-{i:03d}", state="ended", ending="achieved",
-                        ended_at=later, excluded_identities=[PERSON])
+                        ended_at=later, exposure="operator")
     await intention(scenario, "tombstoned", state="ended", ending="achieved", ended_at=later)
     await scenario.graph.tombstone(
         INTENTION, row_id="tombstoned", unit=UNIT, content_hash="fixture-digest",

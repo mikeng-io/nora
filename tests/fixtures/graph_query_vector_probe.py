@@ -57,7 +57,7 @@ from tests.fixtures.graph_query_templates import (
     persistent_fixture_url,
     populated_template,
 )
-from tests.infra.test_retrieval_scope import DM, OTHER, OTHER_ROOM, PERSON, READ, UNIT
+from tests.infra.test_retrieval_scope import DM, OTHER_ROOM, READ, UNIT
 
 _VECTOR_INDEX = "idx_graph_search_embedding_256"
 _SCOPE_INDEX = "idx_graph_search_vector_room_time"
@@ -96,7 +96,7 @@ async def _seed_request_vectors(engine, size, after, multiplier, *, dense, real_
     )
     if after == 0:
         async with engine.begin() as conn:
-            await seed_ann_probe(conn, UNIT, (PERSON, OTHER), diverse=True)
+            await seed_ann_probe(conn, UNIT, diverse=True)
             await cluster_foreground_vectors(conn, UNIT)
             if dense:
                 queries = await seed_distinguishable_recall(conn, UNIT)

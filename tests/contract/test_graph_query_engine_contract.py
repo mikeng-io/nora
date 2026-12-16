@@ -72,7 +72,7 @@ async def _put(
     graph_id: str,
     *,
     unit: str = UNIT,
-    excludes: tuple[str, ...] = (),
+    denied: bool = False,
     subjects: tuple[str, ...] = (),
     at=AT,
 ):
@@ -81,16 +81,16 @@ async def _put(
         backend.versions.append(
             FakeGraphVersion(
                 GraphRow(unit, graph_id, "claim", "claim", "live", at,
-                         image={"content": content, "identities": subjects}),
+                         image={"content": content, "identities": subjects},
+                         exposure="operator" if denied else "internal"),
                 recorded_at=at,
-                excluded_identities=frozenset(excludes),
             )
         )
     else:
         await scenario.claim(
             graph_id,
             unit=unit,
-            excluded_identities=list(excludes),
+            exposure="operator" if denied else "internal",
             identities=list(subjects),
             asserted_at=at,
             content=content,
@@ -101,11 +101,11 @@ async def test_scope(query_backend, scenario):
     await _put(scenario, query_backend, "shared-key")
     await _put(scenario, query_backend, "shared-key", unit="other-unit")
     await _put(scenario, query_backend, "foreign-key", unit="other-unit")
-    await _put(scenario, query_backend, "excluded-key", excludes=(PERSON,))
+    await _put(scenario, query_backend, "denied-key", denied=True)
     await _put(scenario, query_backend, "subject-key", subjects=(PERSON,))
     time = GraphReadTime(AT)
     async with query_backend.open_audience(READ, frozenset(), time, _BUDGET) as read:
-        opened = await read.open_rows(("shared-key", "foreign-key", "excluded-key"))
+        opened = await read.open_rows(("shared-key", "foreign-key", "denied-key"))
         assert opened.status == "ok"
         assert [(row.graph_id, row.unit) for row in opened.values] == [("shared-key", UNIT)]
         assert opened.values[0].image["content"] == {"text": "generated query contract content"}
@@ -342,7 +342,7 @@ async def test_later_evidence(query_backend, scenario):
 
 async def test_load(query_backend, scenario):
     await _put(scenario, query_backend, "root")
-    await _put(scenario, query_backend, "hidden", excludes=(PERSON,))
+    await _put(scenario, query_backend, "hidden", denied=True)
     if isinstance(query_backend, FakeGraphQueryEngine):
         native_id = 314
         query_backend.versions.extend((
@@ -397,8 +397,8 @@ async def test_load(query_backend, scenario):
 
 async def test_sparse_search(query_backend, scenario):
     query = "generated rare needle"
-    for key, excludes in (("denied-a", (PERSON,)), ("denied-b", (PERSON,)), ("eligible", ())):
-        await _put(scenario, query_backend, key, excludes=excludes)
+    for key, denied in (("denied-a", True), ("denied-b", True), ("eligible", False)):
+        await _put(scenario, query_backend, key, denied=denied)
     if isinstance(query_backend, FakeGraphQueryEngine):
         query_backend.versions = [replace(v, text=query) for v in query_backend.versions]
     else:
@@ -427,7 +427,7 @@ async def test_sparse_search(query_backend, scenario):
 
 
 async def test_sparse_search_vector(query_backend, scenario):
-    await _put(scenario, query_backend, "denied", excludes=(PERSON,))
+    await _put(scenario, query_backend, "denied", denied=True)
     await _put(scenario, query_backend, "permitted")
     needle = [1.0, *([0.0] * 2047)]
     runner_up = [0.5, 0.5, *([0.0] * 2046)]

@@ -44,7 +44,6 @@ class RecordHit:
     reactions: tuple[tuple[str, int], ...] = ()
     deleted: bool = False
     graph_id: str | None = None
-    excluded_identities: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

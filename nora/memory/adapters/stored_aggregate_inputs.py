@@ -49,7 +49,7 @@ class AggregateInputs:
     ) -> None:
         c, r = table.c, requests.c
         rows = await conn.execute(sa.select(
-            r.slot, c.exposure, c.excluded_identities, c.lineage,
+            r.slot, c.exposure, c.lineage,
         ).select_from(requests.join(table, sa.and_(
             c.unit == r.unit, c.state == "live", graph_visible(table, unit=r.unit), *predicates,
         ))))
@@ -100,7 +100,7 @@ class AggregateInputs:
             c = MESSAGES.c
             # The exact response target uses the old route regardless of its row state.
             found = await conn.execute(sa.select(
-                r.c.slot, c.exposure, c.excluded_identities, c.lineage,
+                r.c.slot, c.exposure, c.lineage,
             ).select_from(r.join(
                 MESSAGES, (c.id == r.c.id) & graph_visible(MESSAGES, unit=r.c.unit),
             )))
@@ -195,7 +195,7 @@ class AggregateInputs:
             **{name: sa.Text() for name in fields})
         # Head registration inherits restrictions from every retained observation.
         rows = await conn.execute(sa.select(
-            r.c.slot, c.exposure, c.excluded_identities, c.lineage, c.identities,
+            r.c.slot, c.exposure, c.lineage, c.identities,
         ).select_from(r.join(PLATFORM_OBSERVATION, sa.and_(
             c.unit == r.c.unit, c.state == "live", c.id <= r.c.high,
             *(c[name] == r.c[name] for name in fields),

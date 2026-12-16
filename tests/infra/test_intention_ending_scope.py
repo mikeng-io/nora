@@ -48,9 +48,7 @@ async def _reaction(scenario, author):
     return "answer-reaction"
 
 
-@pytest.mark.parametrize("kind", [
-    "restricted-message", "restricted-reaction", "direct", "direct-reaction", "group",
-])
+@pytest.mark.parametrize("kind", ["direct", "direct-reaction", "group", "group-reaction"])
 async def test_a_settled_intention_inherits_the_scope_of_its_answer(scenario, kind):
     bind_sql_clock(scenario.engine, lambda: _NOW)
     scenario.policy = Policy(tuple(
@@ -58,7 +56,6 @@ async def test_a_settled_intention_inherits_the_scope_of_its_answer(scenario, ki
         for room in scenario.policy.rooms()
     ))
     direct = kind.startswith("direct")
-    restricted = kind.startswith("restricted")
     room, author = (DM, OTHER) if direct else (ROOM, PERSON)
     await intention(
         scenario, "waiting", asserted_at=AT - timedelta(minutes=1),
@@ -66,10 +63,7 @@ async def test_a_settled_intention_inherits_the_scope_of_its_answer(scenario, ki
         done_when={"identity_id": author, "platform": "signal", "room": room},
         deadline=AT + timedelta(hours=1),
     )
-    await scenario.item(
-        "answer", room=room, person=author, dm=direct,
-        excluded_identities=[PERSON] if restricted else [],
-    )
+    await scenario.item("answer", room=room, person=author, dm=direct)
     witness = await _reaction(scenario, author) if kind.endswith("reaction") else "answer"
     async with scenario.engine.begin() as conn:
         batch = SqlIntentionBatch(conn, scenario.graph)
@@ -80,7 +74,7 @@ async def test_a_settled_intention_inherits_the_scope_of_its_answer(scenario, ki
         verdict = await conn.scalar(sa.select(INTENTION_VERDICT.c.graph_id))
 
     for reading, can_see in (
-        (READ, not restricted and not direct),
+        (READ, not direct),
         (_OTHER_READ, not direct),
         (_UNIT_READ, not direct),
     ):
@@ -101,6 +95,4 @@ async def test_a_settled_intention_inherits_the_scope_of_its_answer(scenario, ki
             reading, RetrievalAnchors(include_settled=True), BOUNDS, now=_NOW,
         )
         assert result.status != "unavailable"
-        assert any(row.graph_id == "waiting" for row in result.rows) == (
-            not direct and (reading.whole_unit or not restricted)
-        )
+        assert any(row.graph_id == "waiting" for row in result.rows) == (not direct)

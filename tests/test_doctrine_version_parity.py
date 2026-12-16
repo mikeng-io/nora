@@ -28,9 +28,9 @@ DOCTRINE_DIR = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 # no sha.
 PINNED: dict[str, tuple[int, str]] = {
     "identity": (22, "fe45498180962280247a21f19d92a052e71d09841a109acaebcf28d49cbbdb60"),
-    "constraints": (22, "4d1e504f7dc7d52f00d6edf11f16b9869902c092d886b4a0c1b338a31490e654"),
+    "constraints": (23, "734970015d596f7641ba336f3ec4d594bc48cf5090f39182f60d646768064b42"),
     "voice": (28, "c122d7074571763d483b72e93896129d00e106e38fc5c9a87e2853a06937de91"),
-    "conduct": (65, "789395ce7a0fc9985755ba6765b511abd0017dbf7c65a8a920353fbdba797589"),
+    "conduct": (66, "5846249f42b10ce5843604c485458f79f8a48f4543c03f7b6d148f9853b3c727"),
     "room-constraints": (11, "3ff72b26f696dbd8642b0520f4d9e1600cf9755811914b717b89c3ee6572294f"),
     "reaction": (8, "0b1621395101e5f27f54b38d1bcd6943aa4e4236c54b0ada53b3ab65210c005e"),
     "speech-format": (4, "f42ae8158fdd5ebc3827f63d6040dd5966fd1081b244100489538a72ae8b3713"),

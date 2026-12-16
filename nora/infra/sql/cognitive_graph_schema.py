@@ -62,7 +62,6 @@ def _planes(
         sa.Column("unit", sa.Text, nullable=False),
         sa.Column("origin_room", sa.Text),
         sa.Column("identities", pg.ARRAY(sa.Text), nullable=False, server_default="{}"),
-        sa.Column("excluded_identities", pg.ARRAY(sa.Text), nullable=False, server_default="{}"),
         sa.Column("lineage", pg.JSONB(none_as_null=True), nullable=False,
                   server_default=sa.text("'{}'::jsonb")),
         sa.Column("exposure", sa.Text, nullable=False),
@@ -361,7 +360,7 @@ sa.Index("idx_edge_dst", EDGE.c.dst_id, EDGE.c.type)
 
 
 GRAPH_SEARCH_PLANES = (
-    "table_name", "state", "exposure", "origin_room", "identities", "excluded_identities",
+    "table_name", "state", "exposure", "origin_room", "identities",
     "lineage", "occurred_at", "asserted_at", "valid_from", "valid_to",
 )
 
@@ -382,7 +381,6 @@ GRAPH_SEARCH = sa.Table(
     sa.Column("exposure", sa.Text),
     sa.Column("origin_room", sa.Text),
     sa.Column("identities", pg.ARRAY(sa.Text)),
-    sa.Column("excluded_identities", pg.ARRAY(sa.Text)),
     sa.Column("lineage", pg.JSONB),
     sa.Column("occurred_at", sa.DateTime(timezone=True)),
     sa.Column("asserted_at", sa.DateTime(timezone=True)),

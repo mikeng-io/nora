@@ -17,7 +17,7 @@ from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import MESSAGES
 
 _PLANES = (
-    "origin_room", "identities", "excluded_identities", "lineage", "exposure",
+    "origin_room", "identities", "lineage", "exposure",
     "occurred_at", "asserted_at", "valid_from", "valid_to", "rev_code",
     "rev_instruction", "rev_skill", "rev_config", "rev_identity", "rev_policy",
 )
