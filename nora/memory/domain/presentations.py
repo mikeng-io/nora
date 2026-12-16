@@ -48,6 +48,7 @@ class EntityAnchor:
 
     graph_id: str
     pointer_ref: str | None = None
+    pointer_kind: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
