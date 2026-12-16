@@ -1,4 +1,4 @@
-"""Run pending graph debriefs after their engagement slot attempts are spent."""
+"""Retry unfinished graph debriefs whenever the room slot is free."""
 
 import logging
 from collections.abc import Callable
@@ -10,15 +10,16 @@ from nora.config import CognitionConfig, StandingConfig
 from nora.domain.standing import GRAPH_DEBRIEF_STORE_CALLS
 from nora.engagement.slots import ConversationSlots
 from nora.engagement.stages import graph_debrief
-from nora.memory import MAX_SLOT_ATTEMPTS, DebriefObligation
+from nora.memory import MAX_DEBRIEF_ATTEMPTS, DebriefObligation
 
 log = logging.getLogger(__name__)
 
 
 def debrief_wait_bound(cognition: CognitionConfig, standing: StandingConfig) -> float:
-    """The slot hold and the wake-poller attempts after that slot budget is spent."""
+    """The initial slot hold plus every remaining attempt in an otherwise quiet room."""
     attempt = standing.timeout_seconds + GRAPH_DEBRIEF_STORE_CALLS * standing.store_timeout_seconds
-    return standing.max_slot_hold_seconds + MAX_SLOT_ATTEMPTS * (cognition.tick_seconds + attempt)
+    return standing.max_slot_hold_seconds + (MAX_DEBRIEF_ATTEMPTS - 1) * (
+        cognition.tick_seconds + attempt)
 
 
 class RetryStore(Protocol):

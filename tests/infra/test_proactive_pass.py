@@ -391,6 +391,7 @@ async def test_restart_makes_only_completed_claims_ready_for_debrief(scenario, r
                                    DUE, None, None)
     assert await claims.stage_debrief(claim, obligation)
     assert await debrief.store.take_oldest(UNIT, room) is None
+    assert not await debrief.store.pending_retries(UNIT)
 
     if recorded:
         ctx = replace(CONTEXT, pass_id=claim.pass_id, occasion="proactive")

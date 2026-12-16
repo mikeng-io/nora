@@ -41,6 +41,7 @@ from nora.memory.domain.authored_output import without_reasoning as without_reas
 from nora.memory.domain.clock_projection import (
     recording_clock_projection as recording_clock_projection,
 )
+from nora.memory.domain.debrief import MAX_DEBRIEF_ATTEMPTS as MAX_DEBRIEF_ATTEMPTS
 from nora.memory.domain.debrief import MAX_SLOT_ATTEMPTS as MAX_SLOT_ATTEMPTS
 from nora.memory.domain.debrief import DebriefObligation as DebriefObligation
 from nora.memory.domain.debrief import ProposalId as ProposalId
