@@ -432,8 +432,9 @@ _GRAPH_NOTES = {
 
 def graph_read_specs(deps) -> dict[str, ToolSpec]:
     """Both loops present validated reads before the SDK records the tool result."""
-    read = _spec("graph_read", _make_graph_read(deps))
-    search = _spec("graph_search", _make_graph_search(deps))
+    graph_read = _make_graph_read(deps)
+    graph_search = _make_graph_search(deps)
+    read, search = _spec("graph_read", graph_read), _spec("graph_search", graph_search)
     return {spec.name: replace(spec, render_result=render_graph_result) for spec in (read, search)}
 
 
