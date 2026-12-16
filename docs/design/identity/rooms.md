@@ -67,9 +67,10 @@ Sending to another room takes its **room id** and resolves it within this unit's
 group rooms. An unknown id and an id in another unit receive the same refusal.
 
 - The directory supplies destination choices. Names from the
-  [display name cache](identity.md#display-name-cache) and the room's scoped
-  culture and recent topics help Nora interpret a person's request. When
-  several rooms fit, she asks which one the person intended.
+  [display name cache](identity.md#display-name-cache), any
+  [purpose note](resources.md#settings), and the room's scoped culture and
+  recent topics help Nora interpret a person's request. When several rooms
+  fit, she asks which one the person intended.
 - The source and destination must have distinct room ids. Two rooms on the
   same platform can relay between each other.
 - **The trust boundary does not move.** The sender must resolve to an identity, both

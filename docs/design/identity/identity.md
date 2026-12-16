@@ -15,12 +15,14 @@ owns:
   - platform account: "one provider-side registration with one or more typed identifiers, held by one identity"
   - display name: "descriptive text reported by a platform for a person, room or space"
   - display name cache
+  - conversational nicknames
   - unmapped sender: "an account no identity holds, reported as a count and never an id, so its item stays unresolved with no person behind it"
 area: identity
 links:
   - {to: docs/design/identity/README.md, rel: uses}
   - {to: docs/design/cognition/graph.md, rel: uses}
   - {to: docs/design/cognition/context.md, rel: uses}
+  - {to: docs/design/cognition/claims.md, rel: uses}
   - {to: docs/design/platform/observations.md, rel: uses}
 ---
 
@@ -59,9 +61,17 @@ makes a second kind of identity nor decides permissions.
 
 ## A display name never authenticates
 
-Names, nicknames and handles are untrusted display text. People can rename
-themselves and another account can take a freed handle. Sender resolution,
-ownership, admission and delivery use ids.
+Names, nicknames and handles are descriptive text. People can rename
+themselves and another account can take a freed handle. Nora resolves
+identities and rooms by id, and checks ownership, admission and delivery by id.
+
+## Conversational nicknames
+
+The operator maintains a reference list of well-known nicknames in
+`identity.toml`, keyed by canonical person id. This list seeds Nora's
+recognition of conversational references within the current audience.
+Nicknames Nora learns from conversation supplement the list as scoped
+[Cognitive Graph claims](../cognition/claims.md).
 
 ## Display name cache
 
@@ -93,7 +103,8 @@ the current audience rules. A guild nickname remains scoped to its guild, and
 an account name reaches a person entry through its verified binding.
 
 A cutover to this contract seeds the cache from authorized platform reads and
-name observations before removing display fields from identity and policy files.
+name observations before removing platform display fields from identity and
+policy files.
 
 ## Identifiers
 
@@ -130,10 +141,15 @@ name observations before removing display fields from identity and policy files.
   ([access](access.md#one-contract-two-stores)).
 - Each admitted identity is protected from its first durable publication; it is
   unavailable to dependent access until its registration is complete.
-- Identity and policy configuration carry stable identifiers, bindings, unit
-  membership and the operator's access and trust decisions. Person names,
-  nicknames, display aliases and room labels belong to display data, outside
-  identity and policy configuration and Ory identity traits.
+
+## Configuration ownership
+
+- `identity.toml` holds each person's canonical id, platform account ids and
+  operator-curated nicknames.
+- `policy.toml` holds room ids, unit membership, admission and trust, plus at
+  most one [short purpose note](resources.md#settings) per room. Policy
+  refers to people solely by canonical person id.
+- The [display name cache](#display-name-cache) holds current platform names.
 
 ## Social consent
 
