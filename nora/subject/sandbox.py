@@ -77,13 +77,16 @@ class EvalLockHeldError(RuntimeError):
 
 
 @contextlib.contextmanager
-def eval_host_lock() -> Iterator[int]:
+def eval_host_lock(*, inherited: int | None = None) -> Iterator[int]:
     """Acquire exclusively without waiting and always release on exit. Concurrent setup and source
     reads against shared databases would invalidate measurements."""
     # ponytail: an advisory flock on one host; a second host has its own lock.
-    fd = os.open(EVAL_HOST_LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    fd = (os.dup(inherited) if inherited is not None else
+          os.open(EVAL_HOST_LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600))
     try:
         try:
+            if inherited is not None and not os.path.samefile(fd, EVAL_HOST_LOCK):
+                raise EvalLockHeldError("restore diagnostic inherited the wrong lock")
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise EvalLockHeldError(
@@ -364,6 +367,12 @@ async def sandbox_database(
     admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
     quote = admin.dialect.identifier_preparer.quote_identifier
     created = False
+
+    async def drop() -> None:
+        quoted = admin.dialect.identifier_preparer.quote_identifier(name)
+        async with admin.connect() as conn:
+            await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quoted} WITH (FORCE)"))
+
     try:
         # A pooled connection prevents Postgres from cloning a template.
         async with admin.connect() as conn:
@@ -372,21 +381,30 @@ async def sandbox_database(
                     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                     "WHERE datname = :t AND pid <> pg_backend_pid()"
                 ), {"t": template})
-            await conn.execute(sa.text(
+            # CREATE runs in autocommit. Learn whether it succeeded before unwinding a cancel.
+            creation = asyncio.create_task(conn.execute(sa.text(
                 f"CREATE DATABASE {quote(name)} TEMPLATE {quote(template)} STRATEGY = FILE_COPY"
-            ))
+            )))
+            try:
+                await asyncio.shield(creation)
+            except asyncio.CancelledError:
+                await creation
+                created = True
+                raise
             created = True
         yield _sibling(source_url, name)
     finally:
         try:
             if created:
-                async with admin.connect() as conn:
-                    await conn.execute(sa.text(
-                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                        "WHERE datname = :t AND pid <> pg_backend_pid()"
-                    ), {"t": name})
-                    await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quote(name)}"))
-        except Exception as exc:  # noqa: BLE001 -- the next eval startup can retry teardown
+                cleanup = asyncio.create_task(drop())
+                try:
+                    await asyncio.shield(cleanup)
+                except asyncio.CancelledError:
+                    await cleanup
+                    raise
+        except Exception as exc:
+            if name.startswith("nora_e6_trial_"):
+                raise RuntimeError("eval trial database cleanup failed") from exc
             logging.getLogger(__name__).warning("eval sandbox drop failed (%s)", type(exc).__name__)
         finally:
             await admin.dispose()
