@@ -84,7 +84,7 @@ def render_rosters(
 def render_rooms(
     rooms: Sequence[RoomLine], *, now: datetime, withheld: int = 0, activity: bool = True,
 ) -> ContextBlock:
-    legend = "rm = room, k = kind, n = name"
+    legend = "rm = room, k = kind, n = name, network = chat platform"
     if activity:
         legend += ", activity = last message at"
     return ContextBlock(

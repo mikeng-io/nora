@@ -476,6 +476,7 @@ async def test_server_and_channel_have_distinct_ids_and_labels_only_in_rooms():
     assert 'id="room:b010310e4a8e" n="Fixture channel"' in directory
     assert "Fixture" not in before + after
     assert "Operator note" not in text
+    assert directory.count("network = chat platform") == 1
     assert directory.count('network="Discord"') == 2
     assert "700/41" not in text and "discord:700" not in text
     assert "room:b010310e4a8e" in before + after

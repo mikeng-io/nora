@@ -258,7 +258,7 @@ SHAPES = {
 <message_to_consider at description reply_to_number room_id sender_id>""",
     "prefill.volatile": """
 <rooms description legend>
-  <rm id>
+  <rm id network>
 <members description legend>
   <rm id>
 <what_you_can_read description legend scope>

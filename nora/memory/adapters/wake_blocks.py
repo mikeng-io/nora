@@ -72,11 +72,14 @@ def wake_blocks(
         stimulus: GraphStimulus, _: int, *, kind: str | None = None,
     ) -> tuple[tuple[str, str], ...]:
         head = rows[head_id(stimulus)]
-        room = head.room_id or stimulus.room or head.origin_room
-        return (
+        attrs = (
             ("kind", kind or _change_kind(stimulus)), ("time", builder.when(stimulus.eligible_at)),
-            ("room_id", room_handle(room)) if room else ("scope", "unit"),
         )
+        if head.room_id:
+            return (*attrs, ("room_id", room_handle(head.room_id)))
+        if stimulus.room or head.origin_room:
+            return attrs
+        return (*attrs, ("scope", "unit"))
 
     remaining = (
         s for s in stimuli if not (

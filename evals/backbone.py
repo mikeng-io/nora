@@ -50,6 +50,7 @@ from evals.situation import (
 )
 from evals.terminal import safe_print as print
 from nora.domain.block_types import BLOCK_TYPES
+from nora.domain.blocks import graph_result_status
 from nora.subject import (
     SNAPSHOT_KEYS,
     IndexCache,
@@ -392,11 +393,8 @@ def _circle_execution_problem(
     document_reads = []
     for name, raw in results:
         for text in _texts_in(raw):
-            if name == "graph_search" and text.startswith("<graph_search "):
-                match = re.fullmatch(r'<graph_search status="(\w+)"[^>]*(?:/>|>.*</graph_search>)',
-                                     text, re.S)
-                if match:
-                    statuses.setdefault(name, []).append(match[1])
+            if status := graph_result_status(name, text):
+                statuses.setdefault(name, []).append(status)
                 continue
             try:
                 value = json.loads(text)

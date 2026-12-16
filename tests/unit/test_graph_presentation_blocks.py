@@ -7,7 +7,11 @@ import pytest
 
 from nora.domain.block_types import BLOCK_TYPES
 from nora.domain.blocks import BlockDeclaration, assemble, assemble_declared
+from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.identity import room_handle
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks
+from nora.memory.adapters.wake_blocks import wake_blocks
+from nora.memory.domain.pass_inputs import WakeInput
 from nora.memory.domain.presentations import EntityAnchor
 from nora.memory.domain.retrieval import RetrievalBounds, RetrievalResult, RetrievedEdge
 from tests.unit.test_graph_row_render import CLAIM, DM_ROOMS, EARLIER, GROUP, NOW
@@ -101,3 +105,15 @@ def test_nora_and_a_default_unit_without_graph_nodes_stay_two_subjects() -> None
     assert [(row.get("subject_id"), row.get("kind")) for row in profiles] == [
         ("nora:nora", "you"), ("unit:nora", "unit"),
     ]
+
+
+def test_wake_does_not_assign_a_second_room_reference_to_an_unresolved_alias():
+    alias = "signal:alias"
+    row = replace(CLAIM, origin_room=alias, room_id=None)
+    stimulus = GraphStimulus("unit", "new_item", row.graph_id, NOW, "claim", room=alias)
+    builder = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
+    result = RetrievalResult("ok", BOUNDS, rows=(row,))
+    (changes, _), _, _ = wake_blocks(WakeInput((stimulus,)), result, builder, ())
+    text = changes.render()
+    assert row.content in text and room_handle(alias) not in text
+    assert 'scope="unit"' not in text

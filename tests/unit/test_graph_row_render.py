@@ -7,6 +7,7 @@ from xml.etree import ElementTree
 import pytest
 
 from nora.domain.graph_registration import InputScope, inherited_scope, may_disclose
+from nora.domain.identity import room_handle
 from nora.domain.lineage import Lineage, RoomFacts
 from nora.memory import ActAuthority
 from nora.memory.adapters.graph_row_render import (
@@ -32,7 +33,8 @@ RENDER = {"now": NOW, "reading_room": GROUP, "dm_rooms": DM_ROOMS}
 ITEM = RetrievedRow(
     graph_id="row-1", kind="item", source="messages", basis="observed",
     reasoning=None, confidence=None, occurred_at=EARLIER, asserted_at=NOW,
-    valid_from=None, valid_to=None, state="live", origin_room="room", exposure="internal",
+    valid_from=None, valid_to=None, state="live", origin_room="room",
+    room_id="signal:room", exposure="internal",
     identities=(RetrievedIdentity("fixture-person", "author"),), content="a message",
     edges=(), evidence=(), close_when={}, distance=17, already_shown=True,
 )
@@ -274,11 +276,19 @@ def test_room_pointer_origin_and_event_show_only_the_same_opaque_reference():
     native = "85255501987@s.whatsapp.net"
     key = f"whatsapp:{native}"
     pointer = replace(ITEM, graph_id=f"unit:room:{key}", kind="entity", pointer_kind="room",
-                      pointer_ref=key, origin_room=key)
+                      pointer_ref=key, origin_room=key, room_id=key)
     event = {"identity_id": "p1", "platform": "whatsapp", "room": native}
-    intention = replace(ITEM, kind="intention", origin_room=key, close_when={"done_when": event})
+    intention = replace(ITEM, kind="intention", origin_room=key, room_id=key,
+                        close_when={"done_when": event})
     text = render_graph_rows((pointer, intention), **RENDER)
-    from nora.domain.identity import room_handle
-
     assert text.count(room_handle(key)) == 4
     assert "85255501987" not in text and "@s.whatsapp.net" not in text
+
+
+def test_origin_uses_only_the_resolved_room_key():
+    alias = "signal:alias"
+    primary = "signal:other"
+    row = replace(ITEM, origin_room=alias, room_id=None)
+    assert "Room room:" not in render_graph_row(row, **RENDER)
+    resolved = render_graph_row(replace(row, room_id=primary), **RENDER)
+    assert room_handle(primary) in resolved and room_handle(alias) not in resolved

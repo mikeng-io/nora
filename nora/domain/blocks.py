@@ -125,6 +125,9 @@ class ContextBlock:
         pairs = BLOCK_TYPES[self.name].annotations
         if not pairs:
             return ""
+        if legend := dict(self.attrs).get("legend"):
+            declared = legend.split(", ")
+            pairs = tuple((k, v) for k, v in pairs if f"{k} = {v}" not in declared)
         if shared:
             pairs = tuple(pair for pair in pairs if pair[0] not in ("cause", "limit"))
         elif any(k == "status" for k, _ in self.attrs):
@@ -449,6 +452,14 @@ def render_elements(
         )
         out.append(f"<{tag} {rendered}>{escape(render_file_links(body(row) or ''))}</{tag}>")
     return "\n".join(out)
+
+
+def graph_result_status(name: str, text: str) -> str | None:
+    """Read the outer status of a rendered graph tool result, never its record text."""
+    if name not in ("graph_read", "graph_search") or not isinstance(text, str):
+        return None
+    match = re.fullmatch(rf'<{name} status="(\w+)"[^>]*(?:/>|>.*</{name}>)', text, re.S)
+    return match[1] if match else None
 
 
 def render_group(tag: str, attrs: Sequence[tuple[str, str | None]], inner: str) -> str:

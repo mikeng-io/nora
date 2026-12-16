@@ -310,11 +310,8 @@ def _line(
                 "item": _item}[row.kind](row, now)
     internal = not may_disclose(row.exposure, room.location)
     parts = [origin_marker(row, room, dm_rooms), "Do not share" if internal else ""]
-    if row.origin_room and row.origin_room not in dm_rooms:
-        origin = row.room_id or row.origin_room
-        if room.is_room(origin):
-            origin = room_key(room.platform, room.primary_id or origin.split(":", 1)[-1])
-        parts.append(f"Room {room_handle(origin)}")
+    if row.room_id and row.origin_room not in dm_rooms:
+        parts.append(f"Room {room_handle(row.room_id)}")
     for identity in sorted(row.identities, key=lambda i: (i.role, i.id or "")):
         if identity.role == "author" and row.source == "messages":
             continue
