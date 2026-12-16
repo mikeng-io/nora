@@ -412,22 +412,18 @@ async def test_transcript_read_names_speakers_the_same_way_the_prefill_does(wiri
     ))
     rows = (await _call(wiring["tools"]["transcript_read"], limit=40))["messages"]
     row = next(r for r in rows if r["body"] == "我返到屋企")
-    assert row["sender"] == "Miles"
+    assert row["sender"] == "miles"
     assert not any(r["sender"] == "陳志明 Chi Ming" for r in rows)
 
 
-async def test_transcript_read_keeps_the_profile_name_for_an_unmapped_speaker(wiring):
-    """The same fallback `prefill._label` uses, so the two renderers cannot
-    disagree in EITHER direction. `who()` must not collapse an unmapped account to
-    "unknown" where the prefill keeps their profile name — a second, quieter way
-    for one person to have two names in one prompt."""
+async def test_transcript_read_uses_unknown_for_an_unmapped_speaker(wiring):
     store = wiring["store"]
     await store.append(message=NormalizedMessage(
         "signal", "g1", "group", "+85299999999", "A Stranger", 7, "hi", {},
     ))
     rows = (await _call(wiring["tools"]["transcript_read"], limit=40))["messages"]
     row = next(r for r in rows if r["body"] == "hi")
-    assert row["sender"] == "A Stranger"          # not "unknown"
+    assert row["sender"] == "unknown"
 
 
 async def test_transcript_read_marks_a_reply_with_the_name_it_answers(wiring):
@@ -441,9 +437,9 @@ async def test_transcript_read_marks_a_reply_with_the_name_it_answers(wiring):
     rows = (await _call(wiring["tools"]["transcript_read"], limit=40))["messages"]
     last = rows[-1]
     assert {k: v for k, v in last.items() if k != "when"} == {
-        "sender": "Tyler", "body": "你屋企", "reply_to": "Miles",
+        "sender": "unknown", "body": "你屋企", "reply_to": "miles",
     }
-    assert last["when"].startswith("1970-01-01 Thu 08:00 (")   # ts=9 ms, in HKT
+    assert last["when"] == "1970-01-01T08:00+08:00"   # ts=9 ms, in HKT
 
 
 async def test_transcript_read_omits_reply_to_when_the_parent_is_not_in_the_rows(wiring):
@@ -470,8 +466,8 @@ async def test_transcript_read_names_nora_the_same_way_in_reply_to_as_in_sender(
         quote=Quote(author_id="nora", text="whatever", quoted_ts=8),
     ))
     rows = (await _call(wiring["tools"]["transcript_read"], limit=40))["messages"]
-    assert rows[-2]["sender"] == "Nora"
-    assert rows[-1]["reply_to"] == "Nora"
+    assert rows[-2]["sender"] == "nora"
+    assert rows[-1]["reply_to"] == "nora"
 
 
 def _watch_transcript_limits(store, monkeypatch):

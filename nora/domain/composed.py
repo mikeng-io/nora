@@ -37,7 +37,7 @@ COMPOSERS = frozenset(
         "nora.language.documents_render:render_documents",
         "nora.language.lesson_render:render_lessons",
         "nora.language.note_render:render_notes",
-        "nora.language.context_render:render_members",
+        "nora.language.context_render:render_rosters",
         "nora.language.context_render:render_rooms",
         "nora.language.context_render:render_transcript",
         "nora.language.note_render:today_block",

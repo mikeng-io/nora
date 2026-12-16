@@ -26,7 +26,7 @@ def test_graph_types_describe_their_owning_store() -> None:
         "connected_records": "cognitive_graph.related",
     }
     for name, store in stores.items():
-        assert BLOCK_TYPES[name].description
+        assert bool(BLOCK_TYPES[name].description) == (name != "intentions_and_situations")
         assert BLOCK_TYPES[name].store == store
 
 
@@ -65,23 +65,18 @@ def test_graph_blocks_render_retrieval_status(status) -> None:
         assert all(not "".join(element.itertext()).strip() for element in elements)
 
 
-def test_live_standing_renders_the_base_description_and_fields() -> None:
+def test_live_standing_keeps_status_without_a_redundant_description() -> None:
     blocks = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
     block, _shown = blocks.standing_block(
         RetrievalResult("unavailable", BOUNDS, cause="fixture-read-failed"),
         "signal:room", {SUBJECT.graph_id: "signal:room"},
     )
     assert block.render() == (
-        '<intentions_and_situations status="unavailable" cause="fixture-read-failed" '
-        f'description="{BLOCK_TYPES["intentions_and_situations"].description}" '
-        'fields="`cause` is why the graph read is unavailable or incomplete; '
-        '`limit` is which retrieval bounds curtailed the read; '
-        '`status` is unavailable means the read failed; empty means a successful read held none; '
-        'partial means the read stopped at a limit and more may exist"/>'
+        '<intentions_and_situations status="unavailable" cause="fixture-read-failed"/>'
     )
 
 
-def test_profiles_are_one_block_naming_each_subject_by_id_and_identity_name() -> None:
+def test_profiles_are_one_block_naming_each_subject_by_id() -> None:
     blocks = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
     other = EntityAnchor("fixture-other-entity", "fixture-other")
     block, _ = blocks.profiles_block(
@@ -92,7 +87,7 @@ def test_profiles_are_one_block_naming_each_subject_by_id_and_identity_name() ->
     [profiles] = ElementTree.fromstring("<context>" + rendered + "</context>")  # noqa: S314
     assert rendered.count("description=") == 1
     assert [(row.get("subject_id"), row.get("name")) for row in profiles] == [
-        ("fixture-entity", "Fixture <name>"), ("fixture-other-entity", "Another fixture name"),
+        ("fixture-entity", "fixture-person"), ("fixture-other-entity", "fixture-other"),
     ]
 
 
@@ -105,5 +100,5 @@ def test_nora_and_a_default_unit_without_graph_nodes_stay_two_subjects() -> None
     rendered = assemble_declared((BlockDeclaration("profiles", 0, "Read claims"),), [block])
     [profiles] = ElementTree.fromstring("<context>" + rendered + "</context>")  # noqa: S314
     assert [(row.get("subject_id"), row.get("kind")) for row in profiles] == [
-        ("nora:nora", "you"), ("unit:nora", "group"),
+        ("nora:nora", "you"), ("unit:nora", "unit"),
     ]

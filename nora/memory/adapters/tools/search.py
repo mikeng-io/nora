@@ -21,7 +21,6 @@ from nora.agent.toolkit.results import (
     _with_note,
 )
 from nora.domain.lineage import LiveRoom, RoomFacts, room_key
-from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import PersonRef
 from nora.memory.adapters.graph_row_render import partial_note, render_graph_rows, row_handles
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
@@ -122,7 +121,9 @@ class GraphReadTools:
                     if (room is None or view is None or room.platform != reading.platform
                             or not target.room.is_room(conversation_id) or not view.available):
                         raise RetrievalUnavailableError("person_lookup_unavailable")
-                    matches = view.find(name)
+                    matches = tuple(p for p in view.people if p.person_id == name)
+                    if not matches:
+                        matches = view.find(name)
                     if target.room.persons is not None:
                         members = {target.canonical(member) for member in target.room.persons}
                         matches = tuple(
@@ -159,11 +160,8 @@ class GraphReadTools:
                 )
                 if result.status == "unavailable":
                     raise RetrievalUnavailableError(result.cause or "read_unavailable")
-            names = {p.person_id: p.name for p in view.people} if view is not None else {}
-            if resolved.whole_unit:
-                names = await self._unit_names(resolved.unit, result)
             selected, payload = _read_page(
-                result, now=now, room=target.room, dm_rooms=dm_rooms, names=names, shown=shown,
+                result, now=now, room=target.room, dm_rooms=dm_rooms, shown=shown,
                 start=start, end=end, search=search, subject_note=subject_note, kind=anchors.kind,
                 cap=occasion in ("wake", "review"),
             )
@@ -188,16 +186,11 @@ class GraphReadTools:
             if room_key(facts.platform, facts.primary_id) not in (allowed or ()):
                 continue
             people = await self._access.access.room_refs(facts.platform, facts.primary_id)
+            for person in people:
+                if person.person_id == name:
+                    return (person,)
             matches.update((person.person_id, person) for person in find_by_name(people, name))
         return tuple(matches.values())
-
-    async def _unit_names(self, unit: str, result: RetrievalResult) -> dict[str, str]:
-        scope = Scope(ScopeKind.UNIT, unit)
-        names = {}
-        for ref in dict.fromkeys(who.id for row in result.rows for who in row.identities if who.id):
-            if (person := await self._access.access.person_ref(ref, scope=scope)) is not None:
-                names[ref] = person.name
-        return names
 
     async def transcript_history(
         self, room: Room, conversation_id: str, scope: PassScope | None, now: datetime,
@@ -271,7 +264,6 @@ class GraphReadTools:
                 "status": "unavailable", "cause": cause,
                 "note": "I couldn't check the recorded conversation.",
             }
-        names = {p.person_id: p.name for p in view.people}
         hits = []
         for row in sorted(result.rows, key=lambda item: item.occurred_at or item.asserted_at):
             if not isinstance(row.content, dict):
@@ -279,9 +271,7 @@ class GraphReadTools:
             author = next(
                 (identity.id for identity in row.identities if identity.role == "author"), None,
             )
-            who = self_name if row.content.get("is_nora") else (
-                names.get(author) or row.content.get("sender_name") or "Unknown"
-            )
+            who = "nora" if row.content.get("is_nora") else author or "unknown"
             body = row.content.get("body")
             if isinstance(body, str):
                 hits.append({"who": who, "line": body})
@@ -316,7 +306,7 @@ _NOT_FOUND_IS_NOT_NEVER = (
 
 def _read_page(
     result: RetrievalResult, *, now: datetime, room: RoomFacts, dm_rooms: Set[str],
-    names: Mapping[str, str], shown: Set[str] | None, start: datetime, end: datetime,
+    shown: Set[str] | None, start: datetime, end: datetime,
     search: bool, subject_note: str, kind: SearchKind | None, cap: bool,
 ) -> tuple[tuple[RetrievedRow, ...], dict]:
     def render(count: int) -> dict:
@@ -324,7 +314,7 @@ def _read_page(
         handles = row_handles(selected, reserve=False)
         citable = (shown or set()) | {key for row in selected for key in row.shown_ids()}
         rows = render_graph_rows(
-            selected, now=now, reading_room=room, dm_rooms=dm_rooms, names=names,
+            selected, now=now, reading_room=room, dm_rooms=dm_rooms,
             handles=handles, citable=citable,
         )
         return _read_payload(
@@ -426,7 +416,7 @@ def _bounded_rows(count: int, render: Callable[[int], dict]) -> tuple[int, dict]
 
 
 def _day(at: datetime) -> str:
-    return f"{at.astimezone(_HKT):%Y-%m-%d}"
+    return at.astimezone(_HKT).isoformat(timespec="minutes")
 
 
 _GRAPH_NOTES = {
@@ -456,12 +446,12 @@ def _make_graph_search(deps):
 
         Args:
             query: Topic or phrase to find.
-            person: Name of a person to use as an additional graph anchor.
+            person: Person ID from members to focus the search.
             since: First day or time to include, as shown in your context.
             until: Last day or time to include, as shown in your context.
             depth: Maximum hops for a read by person alone.
             exact_terms: Literal words or phrases. Count a row matching any term once.
-            sender: Name of the message author in the rooms you can read.
+            sender: Person ID of the message author in the rooms you can read.
             kind: Restrict the result to a graph row kind or episode family.
             text: Literal message text to find.
         """
@@ -509,7 +499,7 @@ def _make_graph_read(deps):
         Returns `status`: ok, partial, nothing_found or unavailable, with a `note`.
 
         Args:
-            id: A graph ID shown on a row or citation. A message's `n` is not one.
+            id: A graph ID shown on a row or citation. Message numbers are only for replies.
             depth: Maximum hops from the requested row.
         """
         if graph is None or (room is None and (scope is None or not scope.room.whole_unit)):

@@ -171,6 +171,8 @@ class RetrievedRow:
     prediction: str | None = None
     references: tuple[RetrievedReference, ...] = ()
     edge_cause: str | None = None
+    pointer_ref: str | None = None
+    room_id: str | None = None
 
     def shown_ids(self) -> tuple[str, ...]:
         own = (self.graph_id,) if self.unavailable is None else ()

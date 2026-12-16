@@ -17,8 +17,7 @@ from tests.unit.test_graph_row_render import GROUP, ITEM, NOW
 
 PHRASES = [
     ("notes", "its handle in this list; real note id when id_kind is real"),
-    ("what_you_can_read", "graph reads exclude private conversations."),
-    ("intentions_and_situations", "claims about current situations"),
+    ("what_you_can_read", "excludes messages from private conversations."),
 ]
 
 
@@ -61,12 +60,7 @@ def test_agenda_glosses_match_the_rendered_item_attributes(source, body, address
     assert f'kind="{label}"' in opening[1]
     assert ('kind="addressed_to_you"' in str(outcomes.body)) is addressed
     attrs = set(re.findall(r'(\w+)="[^"]*"', opening[1]))
-    assert attrs == dict(BLOCK_TYPES["changes"].annotations).keys() == {"kind", "time", "room"}
-    assert "when this change became eligible for review" in _text("changes")
+    assert attrs == {"kind", "time", "room_id"}
+    assert "shown in the transcript" in _text("changes")
     for retired in ("m elements", "marked `own`", "rollup", "Decided", "Owed", "Ruled out"):
         assert retired not in _text("changes")
-
-    transcript_glosses = dict(BLOCK_TYPES["transcript"].annotations)
-    assert "graph ID" in transcript_glosses["record_to_cite"]
-    assert "recorded send" in transcript_glosses["record_to_cite"]
-    assert "source_id" not in transcript_glosses

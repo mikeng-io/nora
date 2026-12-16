@@ -217,3 +217,16 @@ def test_a_recurring_achieve_admits_only_conditions_that_cannot_skip_an_occurren
 ) -> None:
     raw = _operation(trigger=_every(count=3), condition=condition)
     assert isinstance(_admit(surface, raw), Admitted)
+
+
+def test_the_same_qualified_room_can_be_used_for_destination_condition_and_trigger():
+    _, parse, context = _surfaces()["wake"]
+    answer = {**_ANSWER, "room": "signal:group"}
+    [op] = parse([_operation(
+        condition={"form": "identity_event", "value": answer},
+        trigger={**_SAYS, "value": {**answer, "text": "ready"}},
+        deadline="2099-01-01T00:00+00:00",
+    )], context)
+    assert op.rooms == ("signal:group",)
+    assert op.condition.value == _ANSWER
+    assert op.trigger == _SAYS

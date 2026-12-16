@@ -292,7 +292,7 @@ def _make_message_send(deps):
         Args:
             text: Text to send. To tag someone in this conversation,
                 write "@Jordan are you coming?".
-            room: Destination from room_list. Omit to send here.
+            room: Destination room ID from room_list. Omit to send here.
             reply_to: Visible transcript message number. Required for a reaction.
             media: Library handle from media_search or candidate id from gif_search.
             reaction: Emoji to attach to the message at reply_to.

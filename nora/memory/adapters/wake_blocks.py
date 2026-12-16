@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from types import MappingProxyType
 
-from nora.domain.blocks import ContextBlock, render_elements
+from nora.domain.blocks import ContextBlock, render_group
 from nora.domain.composed import compose_body
 from nora.domain.graph_stimuli import GraphStimulus, StimulusKind
 from nora.memory.adapters.graph_row_render import with_edge_note
@@ -70,9 +70,11 @@ def wake_blocks(
     def stimulus_attrs(
         stimulus: GraphStimulus, _: int, *, kind: str | None = None,
     ) -> tuple[tuple[str, str], ...]:
+        head = rows[head_id(stimulus)]
+        room = head.room_id or stimulus.room or head.origin_room
         return (
             ("kind", kind or _change_kind(stimulus)), ("time", builder.when(stimulus.eligible_at)),
-            ("room", builder.room_label(stimulus.room or rows[head_id(stimulus)].origin_room)),
+            ("room_id", room) if room else ("scope", "unit"),
         )
 
     remaining = (
@@ -94,13 +96,12 @@ def wake_blocks(
     if count:
         messages = "message" if count == 1 else "messages"
         agenda.append(
-            f"The transcript has {count} new {messages} with a `record_to_cite`."
+            f"The transcript has {count} new {messages} with a citation handle."
             " Your delivered messages also carry one."
         )
     if agenda_items:
-        agenda.append(render_elements(
-            agenda_items, tag="item", attrs=stimulus_attrs, body=stimulus_rows,
-        ))
+        agenda.extend(render_group("item", stimulus_attrs(s, i), stimulus_rows(s))
+                      for i, s in enumerate(agenda_items))
     if open_intentions:
         agenda.append(
             "Open intentions touched by these changes:\n" + builder.graph_rows(open_intentions)
@@ -114,13 +115,10 @@ def wake_blocks(
         s for s in stimuli
         if s.kind == "verdict" and rows[head_id(s)].source == "intention_verdict"
     )
-    evidence = render_elements(
-        (*verdicts, *corrections), tag="item",
-        attrs=lambda stimulus, i: stimulus_attrs(
-            stimulus, i, kind="addressed_to_you" if stimulus.kind == "strong_cue" else None,
-        ),
-        body=stimulus_rows,
-    )
+    evidence = "\n".join(render_group(
+        "item", stimulus_attrs(s, i, kind="addressed_to_you" if s.kind == "strong_cue" else None),
+        stimulus_rows(s),
+    ) for i, s in enumerate((*verdicts, *corrections)))
     claimed_verdict_ids = {s.graph_id for s in verdicts}
     previous = tuple(rows[id_] for id_ in anchors
                      if id_ in rows and rows[id_].source == "intention_verdict"

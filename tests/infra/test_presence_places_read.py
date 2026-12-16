@@ -32,7 +32,6 @@ from tests.infra.test_retrieval_scope import AT, BOUNDS, OTHER, PERSON, READ, RO
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_runner import WakeModel, _prompt_blocks, claim, runner
 
-NAMES = {PERSON: "Fixture reader", OTHER: "Fixture other reader"}
 ROOM_FACTS = RoomFacts("signal", frozenset({ROOM}), UNIT, None)
 
 
@@ -95,7 +94,7 @@ async def stay(
 
 def lines(rows: tuple[RetrievedRow, ...]) -> dict[str, str]:
     rendered = render_graph_rows(
-        rows, now=AT, reading_room=ROOM_FACTS, dm_rooms=frozenset(), names=NAMES,
+        rows, now=AT, reading_room=ROOM_FACTS, dm_rooms=frozenset(),
     )
     return {row.graph_id: line for row, line in zip(rows, rendered.splitlines(), strict=True)}
 
@@ -128,9 +127,9 @@ async def test_a_place_renders_as_its_kind_and_label_and_a_home_as_names_the_rea
     assert rows["generated-home-place"].content == {
         "kind": "place", "place_kind": "home", "label": "Generated home label",
     }
-    assert "participant=Fixture reader" in shown["generated-home-place"]
+    assert f"Participant {PERSON}" in shown["generated-home-place"]
     assert "presence_derived_places" not in shown["generated-home-place"]
-    assert rows["generated-together"].content["at_home_of"] == ["Fixture other reader"]
+    assert rows["generated-together"].content["at_home_of"] == [OTHER]
     assert "fixture-unnamed-member" not in shown["generated-together"]
 
 
@@ -175,12 +174,12 @@ async def test_a_stay_says_whose_home_or_workplace_it_stands_at(scenario) -> Non
     rows = {row.graph_id: row for row in result.rows}
     assert rows["generated-stay-home"].content["place_kind"] == "home"
     assert "home_of" not in rows["generated-stay-home"].content
-    assert rows["generated-stay-work"].content["work_of"] == ["Fixture other reader"]
+    assert rows["generated-stay-work"].content["work_of"] == [OTHER]
     assert "place_kind" not in rows["generated-stay-work"].content
     plain_row = rows["generated-stay-plain"].content
     assert not {"place_kind", "home_of", "work_of"} & plain_row.keys(), plain_row
     shown = lines(result.rows)
-    assert '"work_of": ["Fixture other reader"]' in shown["generated-stay-work"]
+    assert f"Workplace of {OTHER}" in shown["generated-stay-work"]
 
 
 @pytest.mark.parametrize("shared_circle", [False, True], ids=["apart", "together"])
@@ -208,7 +207,7 @@ async def test_a_room_that_may_place_one_member_never_marks_their_stay_at_anothe
     assert "generated-visit" in rows
     if shared_circle:
         assert "generated-their-home" in rows
-        assert rows["generated-visit"].content["home_of"] == ["Fixture other reader"]
+        assert rows["generated-visit"].content["home_of"] == [OTHER]
     else:
         assert "generated-their-home" not in rows
         assert "home_of" not in rows["generated-visit"].content
@@ -247,11 +246,11 @@ async def test_a_wake_prefetches_its_peoples_most_confident_homes_and_workplaces
 
     related = _prompt_blocks(model).findtext("connected_records") or ""
     for key in ("generated-home-first", "generated-home-second", "generated-their-work"):
-        assert f"aggregate: {key} |" in related, key
+        assert f"[{key}]" in related, key
     for key in ("generated-home-third", "generated-own-unlabeled",
                 "generated-their-unlabeled"):
         assert key not in related, key
-    assert '"place_kind": "home"' in related and '"place_kind": "unlabeled"' not in related
+    assert "Place type home" in related and "Place type unlabeled" not in related
 
 
 @pytest.mark.parametrize("located", [False, True], ids=["room-off", "room-on"])

@@ -1,15 +1,14 @@
 """Render scoped Cognitive Graph rows consistently across presentations."""
 
-import json
 import re
 from collections.abc import Iterable, Mapping, Sequence, Set
 from datetime import datetime
 
 from nora.agent.egress import LOCATION_WITHHELD, mask_coordinates, text_fragments
-from nora.domain.blocks import RowStyle, render_rows
+from nora.domain.external_files import render_file_links
 from nora.domain.graph_registration import may_disclose
-from nora.domain.lineage import RoomFacts
-from nora.domain.prompt import escape, evidence_time
+from nora.domain.lineage import RoomFacts, room_key
+from nora.domain.prompt import escape, evidence_time, one_line
 from nora.memory.app.act_scope import graph_handles, remember_internal
 from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.presentations import OpenIntention
@@ -26,127 +25,209 @@ def when(at: datetime | None, now: datetime) -> str:
 _COORD_KEYS = frozenset({"lat", "lng", "latitude", "longitude", "lon"})
 
 
-def _without_coordinates(value: object) -> object:
+def render_graph_content(value: object, now: datetime | None = None) -> str:
+    """Describe structured evidence without exposing storage metadata."""
     if isinstance(value, Mapping):
-        return {
-            key: LOCATION_WITHHELD if str(key).casefold() in _COORD_KEYS
-            else _without_coordinates(member)
-            for key, member in value.items()
-        }
-    if isinstance(value, (list, tuple)):
-        return [_without_coordinates(member) for member in value]
-    return value
+        parts = []
+        for key, member in sorted(value.items()):
+            if member is None or key in ("is_nora", "sender_name", "exposure", "distance", "edges"):
+                continue
+            label = str(key).replace("_", " ")
+            text = (LOCATION_WITHHELD if label.casefold() in _COORD_KEYS
+                    else render_graph_content(member, now))
+            if text:
+                parts.append(text if key in ("text", "content", "body") else f"{label} {text}")
+        return ", ".join(parts)
+    if isinstance(value, (tuple, list)):
+        return ", ".join(render_graph_content(v, now) for v in value)
+    if now and (at := aware_instant(value)):
+        return evidence_time(at, now)
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    return "" if value is None else str(value)
 
 
-def render_graph_content(value: object) -> str:
-    """Render a graph value with structured coordinates masked."""
-    if value is None or value == {}:
-        return ""
-    if isinstance(value, str):
-        return value
-    return json.dumps(_without_coordinates(value), ensure_ascii=False, default=str, sort_keys=True)
+def _item(row: RetrievedRow, now: datetime) -> str:
+    data = row.content if isinstance(row.content, Mapping) else {}
+    if row.source == "messages":
+        author = next((p.id for p in row.identities if p.role == "author"), None)
+        sender = "nora" if data.get("is_nora") else author or "unknown"
+        body = data.get("body", row.content)
+        sent = when(row.occurred_at or row.asserted_at, now)
+        return f"Message from {sender} at {sent}. “{render_graph_content(body)}”"
+    if row.source == "media_item":
+        description = data.get("description") or "Description unavailable"
+        title = f" “{data['title']}”" if data.get("title") else ""
+        kind = data.get("media_type") or "Media"
+        fetch = f"Use media_fetch with {data['handle']}" if data.get("handle") else ""
+        return _sentences([f"{kind}{title}", str(description), fetch])
+    label = {"nora_pass_output": "Your previous decision", "nora_act": "Your action",
+             "nora_act_outcome": "Result of your action", "social_item": "Social post",
+             "source_health": "Source availability", "fetched_pages": "Page read"}.get(
+                 row.source or "", (row.source or "item").replace("_", " ").capitalize())
+    if row.source == "presence_event":
+        return f"{str(data.get('event', 'Presence change')).capitalize()} recorded"
+    return f"{label}. {render_graph_content(row.content, now)}"
 
 
-def _item(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
-    return (render_graph_content(row.content),)
-
-
-def _claim(row: RetrievedRow, now: datetime) -> tuple[str, ...]:
-    support = row.support
-    evidence = (
-        "support=unknown" if support is None else
-        f"support={support.count}, last evidenced={when(support.last_evidenced_at, now)}"
-    )
+def _claim(row: RetrievedRow, now: datetime) -> str:
+    parts = [(row.part or "claim").capitalize()]
+    if row.basis == "inferred":
+        how = {"told": "reported", "induced": "inferred from observations",
+               "deduced": "inferred"}.get(row.reasoning or "", "inferred")
+        parts[0] += f", {how}" + (f" with {row.confidence} confidence" if row.confidence else "")
+    parts.append(render_graph_content(row.content, now))
     if row.part == "lesson":
-        tally = row.lesson_tally
-        evidence = (
-            f"support={tally.support}, contradiction={tally.contradiction}"
-            if tally is not None else "support=unknown, contradiction=unknown"
-        )
-    staleness = ""
+        t = row.lesson_tally
+        parts.append(f"Supporting results {t.support}, contradictions {t.contradiction}"
+                     if t else "Support and contradictions unknown")
+    elif row.support:
+        parts.append(f"Evidence count {row.support.count}, latest at "
+                     f"{when(row.support.last_evidenced_at, now)}")
+    else:
+        parts.append("Support unknown")
+    if row.part == "situation" or (not row.support and row.part != "lesson"):
+        parts.append(f"Recorded at {when(row.asserted_at, now)}")
     if row.part == "situation":
-        count = row.items_since if row.items_since is not None else "unknown"
-        staleness = f"items_since={count}"
-    grade = f"grade={row.grade}" if (
-        row.part == "grade"
-        or (row.part == "guess" and row.grade in ("confirmed", "refuted", "expired"))
-    ) else ""
-    prediction = f"predicts={row.prediction}" if row.part == "guess" and row.prediction else ""
-    window = aware_instant(row.close_when.get("window_end")) if prediction else None
-    return (
-        f"part={row.part}", evidence, staleness, grade, render_graph_content(row.content),
-        prediction, f"by={when(window, now)}" if window else "",
-        f"until={when(row.valid_to, now)}" if row.valid_to else "",
-    )
+        parts.append(f"{row.items_since} newer records" if row.items_since is not None
+                     else "Number of newer records unknown")
+    if row.grade and (row.part == "grade" or row.grade in ("confirmed", "refuted", "expired")):
+        parts.append(f"Graded {row.grade}")
+    if row.part == "guess" and row.prediction:
+        end = aware_instant(row.close_when.get("window_end"))
+        parts.append(f"Prediction by {when(end, now)} — {row.prediction}")
+    if row.valid_to:
+        parts.append(f"Valid until {when(row.valid_to, now)}")
+    return _sentences(parts)
+
+
+def _sentences(parts: Iterable[str]) -> str:
+    return " ".join(p if p.endswith((".", "?", "!", "。", "”")) else p + "."
+                    for p in parts if p)
 
 
 def _condition(value: object, now: datetime) -> str:
     if isinstance(value, Mapping):
         if value == {"own_delivery": True}:
-            return "your delivery"
-        if (value.get("kind") == "time" and aware_instant(value.get("at"))
-                and not value.get("recurrence")):
-            value = {k: v for k, v in value.items() if k not in ("kind", "zone")}
-        return ", ".join(
-            f"{key.replace('_', ' ')} {_condition(member, now)}"
-            for key, member in sorted(value.items()) if member is not None
-        ) or "unknown"
-    if isinstance(value, (list, tuple)):
-        return ", ".join(_condition(entry, now) for entry in value) or "unknown"
-    if at := aware_instant(value):
-        return evidence_time(at, now)
-    return str(value)
+            return "you deliver it"
+        if value.get("kind") == "time":
+            start = "at " + render_graph_content(value.get("at"), now)
+            if recurrence := value.get("recurrence"):
+                return f"{start}, repeating {render_graph_content(recurrence, now)}"
+            return start
+        if set(value) == {"at"}:
+            return render_graph_content(value["at"], now)
+        if value.get("identity_id") and value.get("room"):
+            room = str(value["room"])
+            if value.get("platform") and ":" not in room:
+                room = f"{value['platform']}:{room}"
+            return f"{value['identity_id']} replies in {room}"
+        if value.get("kind") == "condition" or ("form" in value and "value" in value):
+            inner = value.get("value")
+            extra = f" saying “{inner['text']}”" \
+                if isinstance(inner, Mapping) and "text" in inner else ""
+            return _condition(inner, now) + extra
+    return render_graph_content(value, now) or "unknown"
 
 
-def _intention(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
-    labels = {"done_when": "closes when", "holds_while": "holds while",
-              "drop_when": "drop when", "trigger": "trigger"}
-    conditions = tuple(
-        f"{labels.get(key, key.replace('_', ' '))}: {_condition(_without_coordinates(value), _now)}"
-        for key, value in sorted(row.close_when.items()) if value is not None
-    )
-    return (
-        f"content={render_graph_content(row.content) or 'unknown'}",
-        *(conditions or ("closes when: unknown",)),
-    )
+def _intention(row: RetrievedRow, now: datetime, due: bool) -> str:
+    labels = {"done_when": "Closes when", "holds_while": "Holds while",
+              "drop_when": "Drop when", "trigger": "Trigger", "deadline": "Deadline",
+              "review_time": "Review at", "published_occurrences": "Times sent"}
+    state = "Due" if due else "Open"
+    if row.state == "ended":
+        state = str(row.close_when.get("ending") or "Ended").capitalize()
+        if ended := aware_instant(row.close_when.get("ended_at")):
+            state += f" at {when(ended, now)}"
+    conditions = [f"{label} {_condition(row.close_when[k], now)}"
+                  for k, label in labels.items() if row.close_when.get(k) is not None]
+    title = (f"Intention {state[0].lower()}{state[1:]}" if row.state == "ended"
+             else f"{state} intention")
+    return _sentences([title,
+                       render_graph_content(row.content, now) or "Content unknown",
+                       *(conditions or ["Closing condition unknown"])])
 
 
-def _entity(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
-    if row.pointer_kind is not None:
-        return (render_graph_content(row.content),)
-    return (render_graph_content(row.content),)
+def _entity(row: RetrievedRow, now: datetime) -> str:
+    if row.pointer_kind:
+        kind = {"identity": "Person", "nora": "You"}.get(
+            row.pointer_kind, row.pointer_kind.capitalize())
+        return f"{kind} {row.pointer_ref or ''}".rstrip()
+    if isinstance(row.content, Mapping) and row.content.get("name"):
+        aliases = render_graph_content(row.content.get("aliases"))
+        return str(row.content["name"]) + (f" is also called {aliases}" if aliases else "")
+    return render_graph_content(row.content, now) or "Entity"
 
 
-def _still_open(row: RetrievedRow) -> bool:
-    """An episode read at a clock before its end, so shown without one."""
-    return row.source in EPISODE_SOURCES and row.valid_from is not None and row.valid_to is None
+def _outcome(row: RetrievedRow, now: datetime) -> str:
+    data = row.content if isinstance(row.content, Mapping) else {}
+    end = aware_instant(data.get("ended_at")) or row.occurred_at or row.asserted_at
+    return f"Intention {data.get('ending', 'ended')} at {when(end, now)}"
 
 
-def _aggregate(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
-    if row.valid_from is not None and row.valid_to is not None:
-        return (
-            f"{when(row.valid_from, _now)} to {when(row.valid_to, _now)}",
-            render_graph_content(row.content),
-        )
-    if _still_open(row):
-        return (f"open since {when(row.valid_from, _now)}", render_graph_content(row.content))
-    return (render_graph_content(row.content),)
+def _aggregate_details(data: Mapping[str, object], now: datetime) -> str:
+    labels = {"place_kind": "Place type", "home_of": "Home of", "work_of": "Workplace of",
+              "at_home_of": "At the home of", "distance_m": "Distance in metres",
+              "avg_speed_kmh": "Average speed in km/h", "iso_week": "Week"}
+    durations = {"stay_ms": "Time at stops", "home_ms": "Time at home",
+                 "colocation_ms": "Time together"}
+    parts = []
+    for key, value in data.items():
+        if value is None:
+            continue
+        if key in durations and isinstance(value, (int, float)):
+            parts.append(f"{durations[key]} {value / 60_000:g} minutes")
+        elif key in labels:
+            parts.append(f"{labels[key]} {render_graph_content(value, now)}")
+        elif field := render_graph_content({key: value}, now):
+            parts.append(field[:1].upper() + field[1:])
+    return _sentences(parts)
 
 
-def _edge(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
-    if not isinstance(row.content, dict):
-        return ()
-    return (
-        f"type={row.content['type']}",
-        f"source={row.content['src_id']}",
-        f"target={row.content['dst_id']}",
-    )
+def _aggregate(row: RetrievedRow, now: datetime) -> str:
+    if row.source == "intention_verdict":
+        return _outcome(row, now)
+    data = row.content if isinstance(row.content, Mapping) else {}
+    if row.source == "lesson_tally":
+        return (f"Lesson results at {when(row.asserted_at, now)}. "
+                f"Support {data.get('support')}, contradiction {data.get('contradiction')}")
+    if row.source == "graph_exchange":
+        # Stored exchange lines have display labels, without a reliable speaker ID per line.
+        lines = str(row.content or "").splitlines()
+        text = " ".join(f"“{line.split(': ', 1)[-1]}”" for line in lines)
+        kind = "Exchange"
+    else:
+        topic = str(data.get("kind") or row.source or "summary")
+        kind = {"colocation": "Time together", "daybook": "Daily summary",
+                "tie": "Weekly interactions"}.get(topic, topic.replace("_", " ").capitalize())
+        details = dict(data)
+        details.pop("kind", None)
+        details.pop("open", None)  # The interval below says whether it is still open.
+        place = details.pop("place_label", None) or details.pop("label", None)
+        if not place or place == "unlabelled place":
+            place = details.pop("address", None) or place
+        if place:
+            kind += f" at {place}"
+        text = _aggregate_details(details, now) if data else render_graph_content(row.content, now)
+    if row.valid_from and row.valid_to:
+        kind += f" from {when(row.valid_from, now)} to {when(row.valid_to, now)}"
+    elif row.source in EPISODE_SOURCES and row.valid_from:
+        kind += f" open since {when(row.valid_from, now)}"
+    else:
+        kind += f" at {when(row.occurred_at or row.asserted_at, now)}"
+    return _sentences((kind, text))
 
 
-_DETAILS = {
-    "item": _item, "claim": _claim, "intention": _intention,
-    "entity": _entity, "aggregate": _aggregate, "edge": _edge,
-}
+def _relation(source: str, verb: str, target: str) -> str:
+    label = {"about": "is about", "closed_by": "was closed by"}.get(verb, verb.replace("_", " "))
+    return f"[{source}] {label} [{target}]"
+
+
+def _edge(row: RetrievedRow, handles: Mapping[str, str]) -> str:
+    if not isinstance(row.content, Mapping):
+        return "Relationship unavailable"
+    return _relation(handles[row.content["src_id"]], row.content["type"],
+                     handles[row.content["dst_id"]])
 
 
 def partial_note(reasons: str) -> str:
@@ -160,75 +241,77 @@ def with_edge_note(body: str, rows: Iterable[RetrievedRow]) -> str:
 
 
 def origin_marker(row: RetrievedRow, room: RoomFacts, dm_rooms: Set[str]) -> str:
-    """`origin=DM` for a row born in a direct chat the reading room is not."""
-    return "origin=DM" if row.origin_room in dm_rooms and not room.is_room(row.origin_room) else ""
+    private = row.origin_room in dm_rooms and not room.is_room(row.origin_room)
+    return "From a private conversation" if private else ""
 
 
 def _line(
     row: RetrievedRow, now: datetime, room: RoomFacts, dm_rooms: Set[str],
-    show_distance: bool, due: Set[str], handles: Mapping[str, str],
-    names: Mapping[str, str],
+    due: Set[str], handles: Mapping[str, str],
 ) -> str:
-    basis = (
-        f"inferred ({row.reasoning}, {row.confidence} confidence)"
-        if row.basis == "inferred" else ""
-    )
-    people = ", ".join(
-        f"{identity.role}={names.get(identity.id, identity.id) if identity.id else 'unknown'}"
-        for identity in sorted(row.identities, key=lambda i: (i.role, i.id or ""))
-    )
-    edges = ", ".join(
-        f"{edge.type} to {handles[edge.target]}" if edge.source == row.graph_id
-        else f"{edge.type} from {handles[edge.source]}"
-        for edge in sorted(row.edges, key=lambda e: (e.type, e.source, e.target))
-        if not (edge.type == "rests_on" and edge.source == row.graph_id and row.state == "ended")
-    )
-    citations = ", ".join(
-        f"{handles[handle.graph_id]} (deleted-source)" if handle.deleted_source
-        else handles[handle.graph_id]
-        for handle in sorted(row.evidence, key=lambda h: h.graph_id)
-    )
-    details = _DETAILS[row.kind](row, now)
-    references = []
+    handle = handles[row.graph_id]
+    if row.unavailable:
+        return f"[{handle}] Unavailable ({row.unavailable.replace('_', ' ')})."
+    if row.kind == "intention":
+        main = _intention(row, now, row.graph_id in due)
+    elif row.kind == "edge":
+        main = _edge(row, handles)
+    else:
+        main = {"claim": _claim, "entity": _entity, "aggregate": _aggregate,
+                "item": _item}[row.kind](row, now)
+    internal = not may_disclose(row.exposure, room.location)
+    parts = [origin_marker(row, room, dm_rooms), "Do not share" if internal else ""]
+    if row.origin_room and row.origin_room not in dm_rooms:
+        origin = row.room_id or row.origin_room
+        if room.is_room(origin):
+            origin = room_key(room.platform, room.primary_id or origin.split(":", 1)[-1])
+        parts.append(f"Room {origin}")
+    for identity in sorted(row.identities, key=lambda i: (i.role, i.id or "")):
+        if identity.role == "author" and row.source == "messages":
+            continue
+        label = identity.role.replace("_", " ").capitalize()
+        parts.append(f"{label} {identity.id or 'unknown'}")
+    if row.state not in ("live", "admitted") and row.kind != "intention":
+        parts.append(row.state.capitalize())
+    parts.append(main)
+    if row.kind == "item" and row.source != "messages":
+        parts.append(f"At {when(row.occurred_at or row.asserted_at, now)}")
+    if row.kind == "item" and row.occurred_at and (
+        when(row.occurred_at, now) != when(row.asserted_at, now)
+    ):
+        parts.append(f"Recorded at {when(row.asserted_at, now)}")
+    citations = {h.graph_id: h.deleted_source for h in row.evidence}
+    for edge in sorted(row.edges, key=lambda e: (e.type, e.source, e.target)):
+        if edge.source == row.graph_id and (
+            (edge.type == "rests_on" and row.state == "ended")
+            or (edge.type == "cites" and edge.target in citations)
+        ):
+            continue
+        parts.append(_relation(handles[edge.source], edge.type, handles[edge.target]))
+    if citations:
+        parts.append("Cites " + ", ".join(
+            f"[{handles[key]}]" + (" (deleted source)" if deleted else "")
+            for key, deleted in sorted(citations.items())
+        ))
     for ref in sorted(row.references, key=lambda r: (r.label, r.graph_id or "")):
-        label = "closing_evidence" if ref.label == "witness" else ref.label
+        label = "Closing evidence" if ref.label == "witness" else ref.label.capitalize()
         if ref.withheld:
-            references.append(f"{label}=withheld")
+            parts.append(f"{label} withheld")
         elif ref.graph_id is None:
-            references.append("no record closed this intention")
+            parts.append("No record closed this intention")
         else:
-            value = render_graph_content(ref.content)
+            value = render_graph_content(ref.content, now)
             if value and not may_disclose(ref.exposure, room.location):
-                for text in (*text_fragments(ref.content), value):
-                    remember_internal(mask_coordinates(text))
-            reference = f"{label}={handles[ref.graph_id]}"
+                for fragment in (*text_fragments(ref.content), value):
+                    remember_internal(mask_coordinates(fragment))
+            reference = f"{label} [{handles[ref.graph_id]}]"
             if value or ref.label == "intention":
                 reference += f" ({value or 'content unknown'})"
-            references.append(reference)
-    event = when(row.occurred_at or row.asserted_at, now)
-    assertion = when(row.asserted_at, now)
-    internal = not may_disclose(row.exposure, room.location)
+            parts.append(reference)
     if internal:
-        for text in (*text_fragments(row.content), render_graph_content(row.content), *details):
-            remember_internal(mask_coordinates(text))
-    line = " | ".join(field for field in (
-        handles[row.graph_id],
-        f"basis={basis}" if basis else "",
-        event if row.kind != "aggregate" or row.valid_from is None
-        or (row.valid_to is None and not _still_open(row)) else "",
-        f"asserted={assertion}" if assertion != event else "",
-        f"state={row.state}" if row.state != "live" else "",
-        "exposure=internal" if internal else "",
-        "due" if row.graph_id in due else "",
-        f"distance={row.distance}" if show_distance else "",
-        origin_marker(row, room, dm_rooms),
-        people,
-        f"edges={edges}" if edges else "",
-        f"citations={citations}" if citations else "",
-        f"unavailable={row.unavailable}" if row.unavailable else "",
-        *details,
-        *references,
-    ) if field)
+        for fragment in (*text_fragments(row.content), render_graph_content(row.content), main):
+            remember_internal(mask_coordinates(fragment))
+    line = f"[{handle}] {_sentences(parts)}"
     return mask_coordinates(_GRAPH_ID.sub(lambda match: handles.get(match[0], "[reference]"), line))
 
 
@@ -240,13 +323,15 @@ def row_handles(rows: Sequence[RetrievedRow], *, reserve: bool = True) -> dict[s
     ids.update(row.graph_id for row in rows)
     ids.update(cite.graph_id for row in rows for cite in row.evidence)
     ids.update(key for row in rows for edge in row.edges for key in (edge.source, edge.target))
+    for row in rows:
+        if row.kind == "edge" and isinstance(row.content, Mapping):
+            ids.update((row.content["src_id"], row.content["dst_id"]))
     return graph_handles(ids, reserve=reserve)
 
 
 def render_graph_rows(
     rows: Sequence[RetrievedRow], *, now: datetime, reading_room: RoomFacts, dm_rooms: Set[str],
-    show_distance: bool = False, due: Set[str] = frozenset(),
-    names: Mapping[str, str] | None = None,
+    due: Set[str] = frozenset(),
     handles: Mapping[str, str] | None = None, citable: Set[str] | None = None,
 ) -> str:
     """Render the rows selected for the reading room, in the reader's time zone."""
@@ -256,11 +341,9 @@ def render_graph_rows(
             key: handle if key in citable else f"{handle} (read-only)"
             for key, handle in labels.items()
         }
-    rendered = render_rows(
-        rows, style=RowStyle(), speaker=lambda row: row.kind,
-        body=lambda row: _line(
-            row, now, reading_room, dm_rooms, show_distance, due, labels, names or {},
-        ),
+    rendered = "\n".join(
+        escape(one_line(render_file_links(_line(row, now, reading_room, dm_rooms, due, labels))))
+        for row in rows
     )
     if not any(row.source == "graph_exchange" for row in rows):
         return rendered
@@ -285,12 +368,11 @@ def render_graph_row(
 
 def render_open_intention(
     entry: OpenIntention, *, now: datetime, reading_room: RoomFacts, dm_rooms: Set[str],
-    names: Mapping[str, str] | None = None,
 ) -> str:
     """Render an intention with the due judgment made by Standing."""
     due = frozenset({entry.row.graph_id}) if entry.due else frozenset()
     return render_graph_rows(
-        (entry.row,), now=now, reading_room=reading_room, dm_rooms=dm_rooms, due=due, names=names,
+        (entry.row,), now=now, reading_room=reading_room, dm_rooms=dm_rooms, due=due,
     )
 
 
@@ -310,13 +392,13 @@ def aggregate_preview(line: str, handle: str) -> str:
 
 def render_related_rows(
     rows: Sequence[RetrievedRow], *, now: datetime, reading_room: RoomFacts, dm_rooms: Set[str],
-    names: Mapping[str, str] | None = None, previewed: set[str] | None = None,
+    previewed: set[str] | None = None,
 ) -> str:
     """Shorten only engagement previews, after masking and escaping the complete row."""
     handles = row_handles(rows)
     rendered = render_graph_rows(
         rows, now=now, reading_room=reading_room, dm_rooms=dm_rooms,
-        show_distance=True, names=names, handles=handles,
+        handles=handles,
     )
     if previewed is None or not rows:
         return rendered

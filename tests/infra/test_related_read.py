@@ -47,8 +47,8 @@ async def test_related_renders_two_hop_item_with_distance_two(scenario) -> None:
         rows, now=AT, reading_room=RoomFacts("signal", frozenset({ROOM}), UNIT, None),
         dm_rooms=frozenset(),
     )
-    assert line.startswith("item: two-hops | ")
-    assert "distance=2" in line
+    assert line.startswith("[two-hops] ")
+    assert "distance=" not in line
 
 
 async def test_related_keeps_a_row_marked_as_already_shown(scenario) -> None:

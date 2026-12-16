@@ -62,6 +62,7 @@ class Presence:
     unit_rooms: tuple[PresenceRoom, ...] | None = None
     other_groups: bool = False
     handles: tuple[tuple[str, str], ...] = ()
+    directory: tuple[KnownRoom, ...] = ()
 
     @classmethod
     def minimal(cls, platform: str, *, direct: bool = False) -> Presence:
@@ -73,7 +74,7 @@ class Presence:
 
 @dataclass(frozen=True)
 class KnownRoom:
-    """Keep conversation ids internal and label rooms by name or network. A members count of
+    """Show room names only in the directory, keyed by stable platform id. A members count of
     None means the roster was unreadable, distinct from zero.
     """
 
@@ -84,6 +85,7 @@ class KnownRoom:
     state: TransportState
     members: int | None = None
     description: str | None = None
+    kind: str | None = None
 
 
 @dataclass(frozen=True)

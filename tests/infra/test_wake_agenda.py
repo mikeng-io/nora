@@ -122,7 +122,7 @@ async def test_wake_resolves_superseded_dependency_stimulus_to_its_head(scenario
     agenda = _block(model.prompt(), "changes")
     expected_text = {
         "revise": "First revision.",
-        "retire": "state=retired",
+        "retire": "Retired.",
         "double_revise": "Second revision.",
         "dispute_revised": "Revised after dispute.",
     }[case]

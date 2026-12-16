@@ -77,7 +77,7 @@ async def test_situation_counts_three_visible_later_room_messages(scenario) -> N
         row, now=now, dm_rooms=frozenset(),
         reading_room=RoomFacts("signal", frozenset({ROOM}), UNIT, frozenset({PERSON})),
     )
-    assert "items_since=3" in rendered
+    assert "3 newer records" in rendered
 
 
 async def test_other_room_messages_do_not_count(scenario) -> None:

@@ -119,6 +119,9 @@ async def _load_rows(
                 None if publication_partial else published.get(graph_id, 0)
             )
         count, count_cause = await _room_count(read, row)
+        ref = image.get("pointer_ref")
+        if ref and image.get("pointer_kind") == "room":
+            ref = audience.scope.room_keys.get(ref, ref)
         rows.append(
             RetrievedRow(
                 graph_id,
@@ -145,6 +148,8 @@ async def _load_rows(
                 unavailable=unavailable,
                 part=cast(ClaimPart | None, image.get("part")),
                 pointer_kind=cast(PointerKind | None, image.get("pointer_kind")),
+                pointer_ref=ref if not unavailable else None,
+                room_id=audience.scope.room_keys.get(str(image.get("origin_room") or "")),
                 support=claim_support,
                 lesson_tally=lesson_tally,
                 items_since=count,

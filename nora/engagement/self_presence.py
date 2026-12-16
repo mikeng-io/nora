@@ -102,7 +102,8 @@ class PresenceReader:
         states, handles = await asyncio.gather(
             self._states(networks), self._handles(),
         )
-        return _presence(platform, direct, convo, unit_convos, other_groups, states, handles)
+        return _presence(self._policy, platform, direct, convo, unit_convos, other_groups,
+                         states, handles)
 
     async def unit(
         self, *, platform: str, conversation_id: str, allowed_rooms: frozenset[str],
@@ -119,7 +120,8 @@ class PresenceReader:
             self._states(networks), self._handles(),
             asyncio.gather(*(self._members(c, known) for c in convos)),
         )
-        presence = _presence(platform, False, convo, unit_convos, other_groups, states, handles)
+        presence = _presence(self._policy, platform, False, convo, unit_convos, other_groups,
+                         states, handles)
         if not convos:
             return presence, UnitRooms(rooms=None, direct=False, other_groups=other_groups)
         return presence, _unit_rooms(convos, states, counts, False, other_groups)
@@ -202,11 +204,21 @@ class PresenceReader:
 
 
 def _presence(
-    platform: str, direct: bool, convo: Conversation | None,
+    policy: Policy, platform: str, direct: bool, convo: Conversation | None,
     unit_convos: tuple[Conversation, ...] | None, other_groups: bool,
     states: Mapping[str, TransportState], handles: tuple[tuple[str, str], ...],
 ) -> Presence:
+    rooms = (convo, *(unit_convos or ())) if convo else ()
+    parents = {(r.platform, r.primary_id.partition("/")[0]) for r in rooms if "/" in r.primary_id}
+    servers = tuple(c for c in policy.conversations
+                    if c.guild and (c.platform, c.guild) in parents
+                    and convo and c.unit == convo.unit)
     return Presence(
+        directory=tuple(
+            KnownRoom(c.platform, c.label, c.guild or c.primary_id, c == convo, states[c.platform],
+                      description=c.description, kind="server" if c.guild else None)
+            for c in (*servers, *rooms)
+        ),
         platform=platform,
         # Omit an absent label because the primary ID is private.
         label=convo.label if convo is not None else "",

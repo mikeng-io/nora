@@ -49,14 +49,14 @@ def test_whatsapp_is_named_as_the_room_calls_it_not_by_its_wire_key():
     text = _turn_text(_ctx(platform="whatsapp"))
 
     assert "WhatsApp" in text
-    assert "whatsapp" not in text
+    assert "whatsapp:" in text
 
 
 def test_instagram_is_named_as_the_room_calls_it_not_by_its_wire_key():
     text = _turn_text(_ctx(platform="instagram"))
 
     assert "Instagram" in text
-    assert "instagram" not in text
+    assert "instagram:" in text
 
 
 # ---- the reader, the renderer, and what they must never say ----------------
@@ -143,11 +143,8 @@ async def _body(reader: PresenceReader, platform="signal", cid="SIGNAL-FRIENDS-I
 async def test_this_units_rooms_are_named_by_network_and_label(policy):
     body = await _body(PresenceReader(policy=policy, adapters=_adapters()))
 
-    assert body.startswith("You are in «Friends» on Signal.")
-    assert (
-        "This group also has rooms on Discord («Zone 42») and WhatsApp («Friends WA»)."
-        in body
-    )
+    assert body.startswith("You are in signal:SIGNAL-FRIENDS-ID.")
+    assert "Zone 42" not in body and "Friends WA" not in body
 
 
 async def test_another_units_room_is_never_named_only_said_to_exist(policy):
@@ -157,7 +154,7 @@ async def test_another_units_room_is_never_named_only_said_to_exist(policy):
 
     assert "Ridgeline" not in body
     assert "Instagram" not in body   # ridgeline is the only Instagram room
-    assert "You are also in other groups, which you do not discuss here." in body
+    assert "You are also in other conversations, which you do not discuss here." in body
 
 
 async def test_a_unit_alone_in_policy_does_not_claim_other_groups(tmp_path):
@@ -200,8 +197,8 @@ async def test_no_room_id_reaches_the_block():
     )
     body = await _body(PresenceReader(policy=policy, adapters=_adapters()))
 
-    assert "and WhatsApp." in body          # named by its network alone
-    for rid in ("SIGNAL-FRIENDS-ID", "111/222", "WA-FRIENDS-ID", "IG-RIDGELINE-ID"):
+    assert "signal:SIGNAL-FRIENDS-ID" in body
+    for rid in ("111/222", "WA-FRIENDS-ID", "IG-RIDGELINE-ID"):
         assert rid not in body
 
 
@@ -353,7 +350,7 @@ async def test_the_reader_never_raises_through_a_hanging_bridge(policy):
         timeout_seconds=0.05,
     )
     body = await _body(reader)
-    assert body.startswith("You are in «Friends» on Signal.")
+    assert body.startswith("You are in signal:SIGNAL-FRIENDS-ID.")
 
 
 def test_the_block_is_situation_never_capability():
@@ -374,7 +371,7 @@ def test_the_description_says_generated_and_to_trust_it_over_memory():
     rendered = render_presence(Presence.minimal("signal")).render()
 
     assert "live connections" in rendered
-    assert "override memory" in rendered
+    assert "take precedence" in rendered
 
 
 def test_presence_is_a_room_floor_block():
@@ -388,9 +385,9 @@ def test_presence_reaches_the_turn_through_assemble_not_a_bare_string():
         platform="discord", label="Zone 42", here_state="up",
         unit_rooms=(), other_groups=False,
     )))
-    assert text.index("<presence ") < text.index("<clock ") < text.index("<message_to_consider ")
+    assert text.index("<presence ") < text.index("<clock>") < text.index("<message_to_consider ")
     block = text.split("<presence ", 1)[1].split("</presence>", 1)[0]
-    assert "You are in «Zone 42» on Discord." in block
+    assert "You are on Discord" in block and "Zone 42" not in block
 
 
 def test_a_context_with_no_reader_still_says_which_network():
@@ -438,4 +435,24 @@ def test_a_tag_turn_pays_for_no_field_it_never_carries():
     opening = rendered.split(">", 1)[0]
 
     assert "fields=" not in opening
-    assert "this_room_is comes from the operator" in opening
+    assert "this_room_is" not in opening
+
+
+async def test_server_and_channel_have_distinct_ids_and_labels_only_in_rooms():
+    server = Conversation(platform="discord", ids=frozenset(), persons=None,
+                          guild="700", label="Fixture server", unit="u")
+    channel = Conversation(platform="discord", ids=frozenset({"700/41", "alias"}), persons=None,
+                           primary_id="700/41", label="Fixture channel", unit="u")
+    policy = Policy(conversations=(server, channel), _by_id={
+        ("discord", key): channel for key in channel.ids
+    })
+    reader = PresenceReader(policy=policy, adapters=_adapters())
+    presence = await reader.read(platform="discord", conversation_id="alias")
+    text = _turn_text(_ctx(platform="discord", presence=presence))
+    before, _, rest = text.partition("<rooms ")
+    directory, _, after = rest.partition("</rooms>")
+    assert 'id="discord:700" k="server" n="Fixture server"' in directory
+    assert 'id="discord:700/41" n="Fixture channel"' in directory
+    assert "Fixture" not in before + after
+    assert "discord:700/41" in before + after
+    assert "discord:700\"" not in before + after

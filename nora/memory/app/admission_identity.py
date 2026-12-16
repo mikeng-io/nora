@@ -51,7 +51,7 @@ class AdmissionIdentity:
             if room_id in room.ids and (platform is None or room.platform == platform)
         ]
         local = [room for room in matches if room.unit == unit]
-        if not matches:  # a room's name, as every block she reads shows it, within this unit
+        if not matches and named_platform is None:  # Legacy labels within this unit.
             local = matches = [r for r in self._rooms if r.label == ref and r.unit == unit]
         focus = local or matches
         if len(focus) != 1:

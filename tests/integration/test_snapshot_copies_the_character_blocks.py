@@ -188,7 +188,7 @@ async def test_an_eval_turn_carries_the_unit_and_person_accounts_as_of_then(
     handles = re.findall(r'<profile subject_id="([^"]+)"', blocks["profiles"])
     assert len(handles) == len(set(handles)), blocks["profiles"]
     for kind, body, hours in (
-        ("group", "a close group of cyclists", 5),
+        ("unit", "a close group of cyclists", 5),
         ("you", "she answers short and dry", 3),
         ("person", "Miles plans, then waits", 2),
     ):
@@ -196,7 +196,7 @@ async def test_an_eval_turn_carries_the_unit_and_person_accounts_as_of_then(
                             blocks["profiles"], re.S)
         assert profile is not None, blocks["profiles"]
         dated = evidence_time(NOW - timedelta(hours=hours), NOW)
-        assert body in profile[1] and f"| {dated} | exposure=" in profile[1], profile[1]
+        assert body in profile[1] and f"Recorded at {dated}" in profile[1], profile[1]
     rendered = "\n".join(blocks.values())
     for absent in ("AFTER:", "UNLISTED:", "OTHER UNIT:"):
         assert absent not in rendered, absent

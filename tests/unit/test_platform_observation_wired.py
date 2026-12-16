@@ -192,12 +192,12 @@ async def test_old_poll_pushed_beyond_40_messages_still_surfaces():
     create = next(e for e in ctx.source_events
                   if e.kind == "poll" and e.operation == "create")
     assert create.at_ms < ctx.transcript[0].ts  # older than the window
-    assert create.actor == "Ada"
+    assert create.actor == "ada"
 
     prompt = _prompt(ctx)
     assert "<source_event" in prompt and 'kind="poll"' in prompt
     assert "p1" not in prompt
-    assert "room-a" not in prompt and "acct" not in prompt
+    assert 'id="signal:room-a"' in prompt and "acct" not in prompt
 
 
 async def test_vote_and_close_with_no_new_human_message_still_render():
@@ -244,7 +244,7 @@ async def test_a_failed_source_read_is_unavailable_not_empty():
     ctx = await _assembler(audit, _Dead()).assemble(request=_request())
 
     assert ctx.source_reads_failed is True
-    assert "<source_reads unavailable/>" in _prompt(ctx)
+    assert '<source_reads status="unavailable"/>' in _prompt(ctx)
 
 
 async def test_observation_query_and_poll_reads_share_the_one_projection():
@@ -355,7 +355,7 @@ async def test_the_artifact_delta_reads_the_same_in_every_surface():
                         object=handle, at_id=rid_going)
     assert as_of["status"] == "ok", as_of
     body = json.dumps(as_of)
-    assert "going" in body and "Ada" in body and "Breakfast" in body
+    assert "going" in body and "ada" in body and "Breakfast" in body
     assert "e9" not in body and "acct" not in body
 
     detail = await _call(tools, "observation_query", kind="artifact", object=handle)
@@ -609,7 +609,7 @@ async def test_named_and_anonymous_voters_stay_distinct_everywhere():
     detail = await _call(tools, "poll_read",
                          object=listed["polls"][0]["object"])
     d = detail["poll"]
-    assert d["voters_named"] == ["Ada"] and d["voters_unnamed"] == 2
+    assert d["voters_named"] == ["ada"] and d["voters_unnamed"] == 2
     dumped = json.dumps(detail)
     assert "anon-77" not in dumped and "v-9" not in dumped and '"999"' not in dumped
 
@@ -776,7 +776,7 @@ async def test_old_target_reaction_reaches_the_transcript_and_tools(outside_wind
     # pointer invents a target the transcript does not show.
     assert (' on="' in ev) != outside_window
     if outside_window:
-        assert 'target_author="Ada"' in ev
+        assert 'target_author="ada"' in ev
         assert 'target_text="an old target"' in ev
     else:
         assert "target_author" not in ev
@@ -788,7 +788,7 @@ async def test_old_target_reaction_reaches_the_transcript_and_tools(outside_wind
     # The SAME affected message through the detail read — its current
     # words and its author's roster name, never the reactor's.
     target = detail["detail"]["target"]
-    assert target["sender"] == "Ada" and target["body"] == "an old target"
+    assert target["sender"] == "ada" and target["body"] == "an old target"
     hist = await _call(tools, "observation_query", object=handle, history=True)
     assert any(e.get("target", {}).get("body") == "an old target"
                for e in hist["events"])
@@ -866,11 +866,11 @@ async def test_target_context_names_the_author_never_the_actor():
     lines = [ln for ln in prompt.splitlines()
              if ln.startswith("<source_event")]
     good = next(ln for ln in lines if 'target_text' in ln)
-    assert 'target_author="Author Name"' in good
+    assert 'target_author="unknown"' in good
     assert 'target_text="the reacted words"' in good
     # The event's OWN actor is the reactor ("Ada"), never lent the
     # target's authorship.
-    assert 'actor="Ada"' in good and 'target_author="Ada"' not in good
+    assert 'actor="ada"' in good and 'target_author="ada"' not in good
     withheld = [ln for ln in lines if 'target_unresolved' in ln]
     assert len(withheld) == 3
     assert "not this room" not in prompt
@@ -886,9 +886,9 @@ async def test_target_context_names_the_author_never_the_actor():
     out = await _call(tools, "transcript_read", limit=40)
     events = [m["source_event"] for m in out["messages"] if "source_event" in m]
     said_ev = next(e for e in events if e.get("target", {}).get("body"))
-    assert said_ev["target"]["sender"] == "Author Name"
+    assert said_ev["target"]["sender"] == "unknown"
     assert said_ev["target"]["body"] == "the reacted words"
-    assert said_ev["actor"] == "Ada"
+    assert said_ev["actor"] == "ada"
     assert sum(1 for e in events if e.get("target_unresolved")) == 3
     gone_ev = next(e for e in events
                    if e.get("target", {}).get("deleted"))
@@ -897,7 +897,7 @@ async def test_target_context_names_the_author_never_the_actor():
         tools, "observation_query",
         object=object_handle("reaction", "msg:said", account_key="acct"))
     assert detail["status"] == "ok"
-    assert detail["detail"]["target"]["sender"] == "Author Name"
+    assert detail["detail"]["target"]["sender"] == "unknown"
 
 
 async def test_repeated_and_over_bound_targets_stay_bounded_and_explicit():
@@ -1063,7 +1063,7 @@ async def test_forwarded_metadata_detail_projects_its_source_reference():
 
 
 @pytest.mark.parametrize("own", [True, False], ids=["own", "other"])
-async def test_an_off_window_target_uses_the_markdown_self_name(example_config_path, own):
+async def test_off_window_target_uses_self_id_only_for_own_messages(example_config_path, own):
     from nora.app.assembler import build_assembler
     from nora.config import load
 
@@ -1093,7 +1093,7 @@ async def test_an_off_window_target_uses_the_markdown_self_name(example_config_p
     ).assemble(request=_request())
     assert mid not in {row.id for row in ctx.transcript}
     prompt = _prompt(ctx, display_name=cfg.doctrine.display_name)
-    expected = "AgentAlpha" if own else "PreviousLabel"
+    expected = "nora" if own else "unknown"
     assert f'target_author="{expected}"' in prompt
     assert 'target_text="an older message"' in prompt
     if own:

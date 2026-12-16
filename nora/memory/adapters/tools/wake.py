@@ -62,7 +62,7 @@ _CommitInput = Annotated[
 ]
 
 
-_INSTANT = "A time as shown in your context, such as 2026-10-02 17:45, Hong Kong time."
+_INSTANT = "ISO time with offset, such as 2026-10-02T17:45+08:00."
 _INSTANT_FIELDS = frozenset(
     {"at", "until", "deadline", "review_time", "window_end", "valid_from", "valid_to"},
 )
@@ -165,8 +165,8 @@ class WakeToolSurface:
             Condition, awaiting a person's answer (achieve, with a deadline):
             {form: identity_event, value: {identity_id, platform, room}}. Their
             answer is the closing_evidence.
-            To speak at a moment, use delivery choose_moment, rooms naming one
-            shown room (a condition's room is that room), and a trigger.
+            To speak at a moment, use delivery choose_moment, rooms containing one
+            shown room ID (a condition's room is that room), and a trigger.
             Time trigger: {kind: time, at, zone}. For recurrence, give every,
             optional interval, and inclusive until or count. Speech trigger:
             {kind: condition, form: identity_event, value: {identity_id, platform,

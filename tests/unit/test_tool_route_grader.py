@@ -588,8 +588,8 @@ def test_shown_transcript_decodes_the_real_strands_serialized_span():
 
     raw = serialize([{"text": prompt}])
     # The exporter must exercise escaped JSON, not the plain-text fallback.
-    assert "\\n<message message_number=" in raw
-    assert "\n<message message_number=" not in raw
+    assert "\\n<m n=" in raw
+    assert "\n<m n=" not in raw
 
     class _Exporter:
         def get_finished_spans(self):

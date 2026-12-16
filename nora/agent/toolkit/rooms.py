@@ -5,6 +5,7 @@ from typing import Any
 
 from nora.agent.room import Room, RoomView, _key, _names_of, tell_apart
 from nora.agent.security import scan_identifiers
+from nora.domain.lineage import room_key, split_room
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import (
@@ -50,6 +51,8 @@ def _fold(text: str) -> str:
 
 def _find_room(rooms: Sequence[KnownRoom], asked: str) -> KnownRoom | None:
     """The one room of THIS unit `asked` names, or `None`."""
+    if split_room(asked)[0] is not None:
+        return next((r for r in rooms if room_key(r.platform, r.conversation_id) == asked), None)
     key = _fold(asked)
     if not key:
         return None
@@ -99,7 +102,7 @@ def _busiest_sentence(listed: Sequence[Mapping[str, object]]) -> str:
         sentence = (
             f"The rooms that could be checked had no messages in {window}."
             if unchecked
-            else f"No room of this group had messages in {window}."
+            else f"No listed room had messages in {window}."
         )
     else:
         each_m = " each" if len(by_messages) > 1 else ""
@@ -158,7 +161,7 @@ def _miss(name: str, view: RoomView, *, content_checks: bool = True) -> dict:
         return {
             "status": "unavailable",
             **_asked_about(name, content_checks=content_checks),
-            "note": "I can't check who is in this group right now, so I can't tell "
+            "note": "I can't check who is in this room right now, so I can't tell "
             "you who that is. Say so rather than guessing.",
         }
     return {
@@ -170,10 +173,8 @@ def _miss(name: str, view: RoomView, *, content_checks: bool = True) -> dict:
 
 
 def _speaker(row: TranscriptRow, display_name: str = "") -> str:
-    """The one name a transcript row is called by, for both tools that render one."""
-    if row.is_nora:
-        return display_name or row.sender_name or "you"
-    return row.person_name or row.sender_name or "unknown"
+    """Never use a transport account as a fallback for an unknown person."""
+    return "nora" if row.is_nora else row.person_id or "unknown"
 
 
 def _said(body: str | None) -> str:

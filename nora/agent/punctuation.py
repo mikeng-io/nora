@@ -3,12 +3,14 @@ authored prose. Only what the model is sent changes, never what is stored or del
 
 from __future__ import annotations
 
+import json
 from contextlib import aclosing, asynccontextmanager
 from typing import Any
 
 from strands.models.openai import OpenAIModel
 
 from nora.domain.prompt import undash as undash
+from nora.language.context_render import render_graph_result
 
 from .eval_span import capture_active
 from .replay_capture import model_attempt
@@ -41,6 +43,22 @@ class DashFreeOpenAIModel(OpenAIModel):
         for key in ("messages", "tools"):
             if key in request:
                 request[key] = _clean(request[key])
+        # Keep the original structured results for tracing and tool consumers.
+        reads = {}
+        for message in request.get("messages", ()):
+            if message["role"] == "assistant":
+                for call in message.get("tool_calls") or ():
+                    if (name := call["function"]["name"]) in ("graph_read", "graph_search"):
+                        reads[call["id"]] = name
+            elif message["role"] == "tool" and (name := reads.get(message["tool_call_id"])):
+                text = message.get("content")
+                if isinstance(text, str):
+                    try:
+                        result = json.loads(text)
+                    except json.JSONDecodeError:
+                        continue  # SDK errors need not be structured.
+                    if isinstance(result, dict) and "status" in result:
+                        message["content"] = render_graph_result(name, result)
         return request
 
     async def structured_output(self, output_model, prompt, system_prompt=None, **kwargs):

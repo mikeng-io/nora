@@ -74,19 +74,19 @@ def _make_transcript_read(deps):
         kind: TranscriptKind = "all",
         room: str | None = None,
     ) -> dict:
-        """Read messages in this room or another room in this group. Call this
+        """Read messages in this room or another accessible room. Call this
         when you need more conversation context.
 
         You already have the most recent messages. Returns `messages`, oldest
         first, each with `sender`, `body` and `when` it was sent.
 
         Args:
-            room: A room name from room_list or its network. Omit for this room.
+            room: A room ID from room_list. Omit for this room.
             kind: Match messages by content or attachment. Text includes captions.
             thread: Legacy thread handle. Returns unavailable.
             limit: How many messages to fetch (max 60).
-            before: Read the messages sent before this Hong Kong time,
-                "YYYY-MM-DD HH:MM", or a date alone for the end of that day.
+            before: Read the messages sent before this ISO time with offset,
+                or use a date alone for the end of that day. Copy a page cursor to continue.
                 Leave it out for the latest ones.
         """
         from nora.conversation.adapters.tools.query import _make__room_source_events

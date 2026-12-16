@@ -97,7 +97,6 @@ class PassAssembler:
             ))
         renderer = GraphPresentationBlocks(
             clock or as_of or now, facts, dm_rooms,
-            {ref: name for (_, ref), name in subjects.items()},
         )
         return {
             key: ProfileRead(anchor, profile(
@@ -120,7 +119,7 @@ class PassAssembler:
         seeds, result, claims = await self._read_pass(choice, data, scope, bounds, now, clock)
         if seeds.partial is not None and result.status != "unavailable":
             result = replace(result, status="partial", cause=result.cause or seeds.partial)
-        builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms, seeds.names)
+        builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms)
         due_ids: frozenset[str] = frozenset()
         agenda_stimuli: tuple[str, ...] = ()
         review_due: tuple[tuple[str, datetime], ...] = ()
@@ -230,7 +229,7 @@ def _presentation_order(
     floor_ids: frozenset[str] = frozenset(), show_nora_profile: bool = True,
     due_id: str | None = None,
 ) -> tuple[tuple[ContextBlock, ...], frozenset[str]]:
-    builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms, seeds.names)
+    builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms)
     early: list[ContextBlock] = []
     late: list[ContextBlock] = []
     shown: set[str] = set(floor_ids)
