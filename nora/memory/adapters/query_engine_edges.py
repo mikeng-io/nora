@@ -30,6 +30,8 @@ def adjacent_ids(
     types: tuple[EdgeType, ...],
     time: GraphReadTime,
     cap: int,
+    *,
+    selected: bool = False,
 ) -> sa.CompoundSelect[Any]:
     c = EDGE.c
     filters = [c.unit == unit]
@@ -50,7 +52,12 @@ def adjacent_ids(
     # join lets the planner hash the entire edge table for a small frontier.
     adjacent = sa.select(c.id, c.src_id, c.dst_id).where(*filters)
     by_source = adjacent.where(c.src_id.in_(keys)).limit(cap + 1)
-    by_target = adjacent.where(c.dst_id.in_(keys)).limit(cap + 1)
+    by_target = adjacent.where(c.dst_id.in_(keys))
+    if selected:
+        # Only grades affect a selected target without a selected source.
+        # Other incoming relations between selected rows are already in by_source.
+        by_target = by_target.where(c.type == "grades")
+    by_target = by_target.limit(cap + 1)
     return sa.union(by_source, by_target).order_by("id").limit(cap + 1)
 
 
@@ -148,6 +155,7 @@ async def advance_revisions(
 
 async def read_edges(
     read: "SqlGraphRead", endpoints: tuple[str, ...], types: tuple[EdgeType, ...],
+    *, load_fan_out: int | None = None,
 ) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]:
     if read._closed:
         return GraphReadResult("unavailable", cause="snapshot_closed"), {}
@@ -157,18 +165,25 @@ async def read_edges(
     if asyncio.get_running_loop().time() >= read._deadline:
         cause = statement_failure("read_edges", TimeoutError(), started)
         return GraphReadResult("unavailable", cause=cause), {}
-    cap = min(read._budget.anchors, read._budget.edges)
-    keys = tuple(dict.fromkeys(endpoints[:cap]))
+    anchors = min(read._budget.anchors, read._budget.edges)
+    keys = tuple(dict.fromkeys(endpoints[:anchors]))
+    cap, row_limit = anchors, read._budget.rows
+    if load_fan_out is not None:
+        # The selected set is fixed. Reserve two endpoint slots per edge.
+        cap = min(read._budget.edges // 2, max(anchors, len(keys) * load_fan_out))
+        row_limit = cap
     reuse = read._reuse
     if (
-        reuse is not None and len(endpoints) <= cap
-        and (cached := reuse.edges(keys, types, read._budget.rows)) is not None
+        reuse is not None and len(endpoints) <= anchors
+        and (cached := reuse.edges(keys, types, row_limit)) is not None
     ):
         return cached
     deadline = asyncio.timeout_at(read._deadline)
     try:
         async with deadline:
-            statement = adjacent_ids(read._unit, keys, types, read._time, cap)
+            statement = adjacent_ids(
+                read._unit, keys, types, read._time, cap, selected=load_fan_out is not None,
+            )
             if read._time.system_at is None:
                 ids, routes, versions = await adjacent_structure(
                     read._conn, read._unit, statement, cap, read._time,
@@ -193,13 +208,13 @@ async def read_edges(
     except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
         cause = statement_failure("read_edges", exc, started, expired=deadline.expired())
         return GraphReadResult("unavailable", cause=cause), {}
-    rows = visible[:read._budget.rows]
+    rows = visible[:row_limit]
     used = {key for row in rows if row.edge for key in (row.edge.source, row.edge.target)}
     endpoint_rows = read._structural_rows({key: connected[key] for key in used})
-    if len(ids) > cap or len(endpoints) > cap:
+    if len(ids) > cap or len(endpoints) > anchors:
         return GraphReadResult("partial", rows, GraphStop("edges", "edges")), endpoint_rows
-    if len(visible) > read._budget.rows:
+    if len(visible) > row_limit:
         return GraphReadResult("partial", rows, GraphStop("edges", "rows")), endpoint_rows
-    if reuse is not None and not types:
+    if reuse is not None and not types and load_fan_out is None:
         reuse.remember_edges(keys, len(ids), rows, endpoint_rows)
     return GraphReadResult("ok", rows), endpoint_rows

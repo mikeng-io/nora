@@ -86,6 +86,10 @@ class GraphStop:
     operation: ReadOperation
     bound: ReadBound
 
+    @property
+    def cause(self) -> str:
+        return f"{self.operation}_{'limit' if self.operation == self.bound else self.bound}"
+
 
 _Row = TypeVar("_Row")
 

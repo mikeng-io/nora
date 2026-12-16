@@ -32,6 +32,7 @@ from nora.memory.domain.retrieval import (
     RetrievalBounds,
     RetrievalResult,
     RetrievalUnavailableError,
+    edge_cause,
 )
 
 
@@ -264,8 +265,9 @@ def _presentation_order(
             # nothing about them, only whether that read was cut or a row did not come back.
             shown_ids = {row.graph_id for row in result.rows}
             cut = seeds.standing_cut or any(id_ not in shown_ids for id_ in seeds.standing)
-            standing = replace(standing, status="partial" if cut else "ok", limits=(),
-                               cause="standing_limit" if cut else None)
+            cause = "standing_limit" if cut else edge_cause(standing.rows)
+            standing = replace(standing, status="partial" if cause else "ok", limits=(),
+                               cause=cause)
         if claims.status in ("partial", "unavailable") and result.status != "unavailable":
             standing = replace(standing, status=claims.status, cause=claims.cause)
         block, ids = builder.standing_block(

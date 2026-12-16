@@ -2,7 +2,7 @@
 
 import json
 import re
-from collections.abc import Mapping, Sequence, Set
+from collections.abc import Iterable, Mapping, Sequence, Set
 from datetime import datetime
 
 from nora.agent.egress import LOCATION_WITHHELD, mask_coordinates, text_fragments
@@ -14,7 +14,7 @@ from nora.memory.app.act_scope import graph_handles, remember_internal
 from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.presentations import OpenIntention
 from nora.memory.domain.registration import EPISODE_SOURCES
-from nora.memory.domain.retrieval import RetrievedRow
+from nora.memory.domain.retrieval import RetrievedRow, edge_cause
 from nora.memory.domain.time_trigger import aware_instant
 
 
@@ -147,6 +147,16 @@ _DETAILS = {
     "item": _item, "claim": _claim, "intention": _intention,
     "entity": _entity, "aggregate": _aggregate, "edge": _edge,
 }
+
+
+def partial_note(reasons: str) -> str:
+    return f"Graph read is partial: {reasons}."
+
+
+def with_edge_note(body: str, rows: Iterable[RetrievedRow]) -> str:
+    if body and (cause := edge_cause(rows)):
+        return f"{partial_note(cause)}\n{body}"
+    return body
 
 
 def origin_marker(row: RetrievedRow, room: RoomFacts, dm_rooms: Set[str]) -> str:

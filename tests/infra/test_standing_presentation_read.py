@@ -11,8 +11,12 @@ from nora.domain.ticks import tick_of_at
 from nora.infra.sql.cognitive_graph_schema import FORGET_REQUEST, REGISTRY
 from nora.memory.adapters.graph_clock import SqlDueSchedules
 from nora.memory.adapters.graph_row_render import render_open_intention
+from nora.memory.adapters.pass_anchors import AnchorRead
+from nora.memory.adapters.pass_assembly import _presentation_order
 from nora.memory.adapters.query_engine_ranges import occurrence_counts
+from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.presentations import standing
+from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalResult
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
@@ -197,7 +201,6 @@ async def test_a_forgotten_intention_contributes_no_published_occurrences(scenar
 
 
 async def test_the_newest_settled_intentions_come_back(scenario):
-    from nora.memory.domain.pass_declarations import declaration
     from nora.memory.domain.pass_inputs import (
         AnchorItem,
         CalledInput,
@@ -248,9 +251,67 @@ async def test_the_newest_settled_intentions_come_back(scenario):
     assert "direct-settled" in result.shown and "settlement-00" not in result.shown
 
 
+async def test_selected_edges_scale_with_rows_without_expanding_the_walk(scenario):
+    await scenario.entity("hub")
+    keys = {"hub": 0}
+    for index in range(8):
+        key = f"settled-{index}"
+        keys[key] = 0
+        await intention(scenario, key, state="ended", ending="achieved", ended_at=AT)
+        for number in range(5):
+            premise = f"premise-{index}-{number}"
+            await scenario.claim(premise)
+            await write_edge(scenario, key, premise, "rests_on")
+            await write_edge(scenario, premise, "hub", "about")
+    reader = scenario.service()._reader
+    bounds = replace(BOUNDS, rows=16)
+    async with reader.open_retrieval(READ, frozenset(), None, bounds, NOW) as graph:
+        rows = await graph.load(keys, frozenset())
+        assert all(row.edge_cause is None for row in rows)
+        assert sum(len(row.references) for row in rows) == 40
+        assert all(not ref.withheld for row in rows for ref in row.references)
+        neighbours = await graph.walk_frontier(("hub",), frozenset(keys))
+        assert neighbours["hub"].cause == "edges_limit"
+        assert neighbours["hub"].ids
+
+
+async def test_settled_rows_report_a_partial_edge_load(scenario):
+    await intention(scenario, "settled", state="ended", ending="achieved", ended_at=AT)
+    await intention(scenario, "other", state="ended", ending="achieved", ended_at=AT)
+    await scenario.claim("denied", excluded_identities=[PERSON])
+    await write_edge(scenario, "settled", "denied", "rests_on")
+    for index in range(33):
+        key = f"premise-{index:02d}"
+        await scenario.claim(key)
+        await write_edge(scenario, "settled", key, "rests_on")
+
+    # Settled rows join after the walk, so only the final edge load can hit the bound.
+    service = scenario.service()
+    seeds = AnchorRead(
+        RetrievalAnchors(include_settled=True), RoomFacts("signal", frozenset({ROOM}), UNIT, None),
+        ROOM_KEY, {}, frozenset(), frozenset(), (), (), {}, whole_unit=True,
+    )
+    for limit, status, cause in ((30, "ok", None), (16, "partial", "edges_limit")):
+        result = await service.retrieve(READ, seeds.anchors, replace(BOUNDS, rows=limit), now=NOW)
+        assert (result.status, result.cause) == (status, cause)
+        row = next(row for row in result.rows if row.graph_id == "settled")
+        assert (len(row.references) < 33) == (status == "partial")
+        (block,), shown = _presentation_order(
+            replace(declaration("wake"), presentations=("standing",)), seeds,
+            result, (), NOW, claims=RetrievalResult("ok", result.bounds),
+        )
+        assert any(key.startswith("premise-") for key in shown)
+        assert "denied" not in shown
+        body = str(block.body)
+        assert "denied" not in body
+        assert "other" in shown and "settled" in shown
+        assert body.count("Graph read is partial: edges_limit.") == int(cause is not None)
+        assert dict(block.attrs).get("status", "ok") == status
+        assert dict(block.attrs).get("cause") == cause
+
+
 async def test_withheld_and_tombstoned_rows_do_not_fill_the_settled_slots(scenario):
     from nora.infra.sql.cognitive_graph_schema import INTENTION
-    from nora.memory.domain.retrieval import RetrievalAnchors
 
     for i in range(10):
         await intention(scenario, f"visible-{i}", state="ended", ending="achieved", ended_at=AT)

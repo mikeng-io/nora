@@ -23,7 +23,7 @@ from nora.agent.toolkit.results import (
 from nora.domain.lineage import LiveRoom, RoomFacts, room_key
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import PersonRef
-from nora.memory.adapters.graph_row_render import render_graph_rows, row_handles
+from nora.memory.adapters.graph_row_render import partial_note, render_graph_rows, row_handles
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_load import load_selected
@@ -49,6 +49,7 @@ from nora.memory.domain.retrieval import (
     RetrievalUnavailableError,
     RetrievedRow,
     SearchKind,
+    edge_cause,
 )
 
 
@@ -251,6 +252,7 @@ class GraphReadTools:
                 selected = exact[: bounds.rows]
                 rows = await load_selected(
                     read, {row.graph_id: 0 for row in selected}, frozenset(),
+                    fan_out=bounds.fan_out,
                 )
             output_complete = scan_complete and count is not None and count <= bounds.rows
             coverage = "complete" if output_complete else "partial"
@@ -370,14 +372,15 @@ def _read_payload(
         note = f"Searched {window}. Exact coverage was not measured."
     elif result.status == "partial":
         reasons = ", ".join((*result.limits, *((result.cause,) if result.cause else ())))
-        note = (
-            f"Graph read is partial: {reasons}. These are the closest matches only; more"
-            " exist past the read limit."
-        )
+        note = partial_note(reasons)
+        if result.limits or not result.cause or result.cause != edge_cause(result.rows):
+            note += " These are the closest matches only; more exist past the read limit."
     elif result.status == "nothing_found":
         note = f"No graph rows matched in {window}."
     else:
         note = "These graph rows matched in this scope."
+    if search and (edge_stop := edge_cause(result.rows)):
+        note += f" {partial_note(edge_stop)}"
     if not result.rows or result.status == "partial":
         note += _NOT_FOUND_IS_NOT_NEVER
     if result.cause == "aggregate_input_revoked":

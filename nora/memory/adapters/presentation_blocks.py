@@ -15,6 +15,7 @@ from nora.memory.adapters.graph_row_render import (
     render_related_rows,
     row_handles,
     when,
+    with_edge_note,
 )
 from nora.memory.app.act_scope import graph_handles
 from nora.memory.domain.presentations import EntityAnchor, OpenIntention, Profile, profile, standing
@@ -30,6 +31,9 @@ def _graph_block(
         body = ""
         attrs += (("status", "unavailable"),)
     elif result.status == "partial":
+        rows = (result.rows if isinstance(result, RetrievalResult)
+                else (row for _, part in result.parts for row in part))
+        body = with_edge_note(body, rows)
         attrs += (("status", "partial"),)
         if result.limits:
             attrs += (("limit", ", ".join(result.limits)),)

@@ -1,8 +1,10 @@
 """Read current and historical graph facts with their evidence and outcome."""
 
+from dataclasses import replace
 from datetime import timedelta
 from uuid import uuid4
 
+import pytest
 import sqlalchemy as sa
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_SEARCH, INTENTION
@@ -29,6 +31,30 @@ from tests.infra.test_retrieval_scope import (
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
 
 scenario = scope_scenario
+
+
+@pytest.mark.parametrize("dense", ["fact", "evidence"])
+async def test_profile_reports_edge_stops_on_claims_and_their_evidence(scenario, dense):
+    await scenario.entity("subject", pointer_kind="identity", pointer_ref=PERSON)
+    await scenario.claim("fact", reasoning="told", identities=[PERSON])
+    await scenario.item("evidence")
+    await write_edge(scenario, "fact", "subject", "about")
+    await write_edge(scenario, "fact", "evidence", "cites")
+    for index in range(33):
+        key = f"topic-{index}"
+        await scenario.entity(key)
+        await write_edge(scenario, dense, key, "about")
+    service = scenario.service()
+    for limit, status, cause in ((30, "ok", None), (16, "partial", "edges_limit")):
+        result = await service.read_claims(
+            READ, ("subject",), replace(BOUNDS, rows=limit), concerns=frozenset(),
+            as_of=None, now=AT,
+        )
+        assert (result.status, result.cause) == (status, cause)
+        loaded = {row.graph_id: row for row in result.rows}
+        assert loaded[dense].edge_cause == cause
+        if status == "ok":
+            assert set(loaded) == {"fact", "evidence"}
 
 
 async def test_superseded_seed_loads_its_successor(scenario) -> None:
