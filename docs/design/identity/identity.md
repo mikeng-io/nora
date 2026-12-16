@@ -114,7 +114,8 @@ an account name reaches a person entry through its verified binding.
 | link consent | operator-maintained bindings | Nora's [bilateral link service](linking.md) |
 | [resources](resources.md) and topology | the resource registry, declared in Nora configuration | the same resource registry |
 
-- Managed identity records and account bindings store only ids as identity data.
+- Managed identity records and account bindings store ids, never names; besides
+  ids they keep only consent state such as the social opt-out.
   The canonical person id correlates the Ory record and verified account
   bindings. Display names come from the cache and curated nicknames from the
   operator's reference list.

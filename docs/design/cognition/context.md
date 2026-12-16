@@ -107,6 +107,11 @@ change, so a first note about a room has an ID to link to.
 its messages for replies, and a graph handle is never digits alone, so one
 cannot be taken for the other.
 
+**People and rooms appear by ID.** Only `members` gives a person's name, from
+the display-name cache with the ID as fallback, and only `rooms` gives a room's
+name. Transcript speakers and resolved @-mentions render as the person's
+canonical ID, and every other room reference uses the room's reference.
+
 ## Choosing what is shown
 
 Code prefetches from anchors it can resolve without interpreting meaning: the

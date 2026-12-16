@@ -90,6 +90,9 @@ so the prompt and the tools cannot disagree about which rooms exist.
 
 - The directory supplies the current room and visible group rooms keyed by
   room id. [Context](../cognition/context.md) owns how the pass presents them.
+- The model sees a room as a scoped reference derived from its room id, never
+  the native conversation id, which stays private evidence
+  ([observations](../platform/observations.md)).
 - **Health is read when she speaks**, not cached. Up, reconnecting, needs a person,
   not running and unknown are distinct; an exception while reading health is
   unknown, never up. An unreadable directory, roster or record is unavailable,
