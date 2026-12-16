@@ -15,7 +15,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     LESSON_TALLY,
     REGISTRY,
 )
-from nora.memory import WakeClosed, wire
+from nora.memory import WakeClosed
 from nora.testing.scripted_agent import ScriptedTurn
 from tests.infra.test_pass_leftovers import opening, wiring
 from tests.infra.test_retrieval_scope import AT, UNIT, write_edge
@@ -54,11 +54,10 @@ async def _folded_exclusion(scenario, read, excluded):
 
 
 @pytest.mark.parametrize("read", [
-    "prefetch", "tool", "transcript", "none", "history", "grade", "edge", "tally", "support",
+    "prefetch", "tool", "transcript", "none", "grade", "edge", "tally", "support",
     "revise", "close",
 ])
 async def test_a_unit_wake_never_writes_past_an_exclusion_it_read(scenario, read):
-    from tests.infra.test_graph_propose import claim_payload
     from tests.infra.test_pass_leftovers import AUTHORITY, WALL, send
 
     excluded = "fixture-excluded"
@@ -68,7 +67,7 @@ async def test_a_unit_wake_never_writes_past_an_exclusion_it_read(scenario, read
     if read == "prefetch":
         await write_edge(scenario, "restricted-note", "source-message", "cites")
     operation = opening(citations=["source-message"])
-    calls = [("graph_read", {"id": "restricted-note"})] if read in ("tool", "history") else []
+    calls = [("graph_read", {"id": "restricted-note"})] if read == "tool" else []
     folded = read in ("grade", "edge", "tally", "support", "revise", "close")
     if folded:
         target, rendered = await _folded_exclusion(scenario, read, excluded)
@@ -89,17 +88,12 @@ async def test_a_unit_wake_never_writes_past_an_exclusion_it_read(scenario, read
             scenario, "restricted-transcript", "An older restricted fixture message.",
             at=AT - timedelta(minutes=2), excluded_identities=[excluded],
         )
-    if read == "history":
-        calls.append(("graph_propose", {"operations": [claim_payload(
-            citations=["source-message"], content="The generated report was received.",
-        )]}))
-    else:
-        calls.append(("graph_commit", operations))
+    calls.append(("graph_commit", operations))
 
     class RemovingWakeModel(WakeModel):
         async def stream(self, *args, **kwargs):
             if (read == "prefetch" and self.turn == 0) or (
-                read in ("tool", "history") and self.turn == 1
+                read == "tool" and self.turn == 1
             ):
                 async with scenario.engine.begin() as conn:
                     await conn.execute(sa.update(CLAIM).where(
@@ -109,16 +103,12 @@ async def test_a_unit_wake_never_writes_past_an_exclusion_it_read(scenario, read
                 yield event
 
     model = RemovingWakeModel([ScriptedTurn(tool_calls=calls)])
-    options = (
-        {"occasion": "wake_history", "offered": wire.WAKE_HISTORY_TOOLS}
-        if read == "history" else {}
-    )
-    wake = runner(scenario, model, turns=6, **options)
+    wake = runner(scenario, model, turns=6)
     outcome = await wake.run(claim(observation("source-message")))
     assert isinstance(outcome, WakeClosed)
     if read == "prefetch":
         assert "Restricted fixture note" in model.prompt()
-    elif read in ("tool", "history"):
+    elif read == "tool":
         assert "Restricted fixture note" in json.dumps(model.seen[-1])
     elif read == "transcript":
         assert "An older restricted fixture message." in model.prompt()
@@ -127,8 +117,6 @@ async def test_a_unit_wake_never_writes_past_an_exclusion_it_read(scenario, read
     statement = sa.select(INTENTION.c.excluded_identities).where(INTENTION.c.id != "fixture-base")
     if read == "close":
         statement = sa.select(INTENTION.c.excluded_identities).where(INTENTION.c.state == "ended")
-    if read == "history":
-        statement = sa.select(CLAIM.c.excluded_identities).where(CLAIM.c.occasion == "wake_history")
     async with scenario.engine.connect() as conn:
         [stored] = (await conn.scalars(statement)).all()
     assert stored == ([excluded] if read != "none" else [])

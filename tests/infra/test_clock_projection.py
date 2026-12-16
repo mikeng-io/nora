@@ -1,6 +1,5 @@
 """A wake at a past clock reads, renders and searches every row as it stood then."""
 
-import json
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -137,7 +136,7 @@ async def _found(scenario, clock: datetime | None, *, query=None, vector=None):
 async def _exact(scenario, clock: datetime, *terms: str) -> tuple[str, ...]:
     result = await scenario.service().search(
         READ, RetrievalAnchors(exact_terms=terms),
-        declaration("wake_history").bounds(clock, clock=clock),
+        declaration("wake").bounds(clock, clock=clock),
         concerns=frozenset(), as_of=None, already_shown=frozenset(), now=clock,
     )
     assert result.status in ("ok", "nothing_found"), result
@@ -147,7 +146,7 @@ async def _exact(scenario, clock: datetime, *terms: str) -> tuple[str, ...]:
 async def _read(scenario, clock: datetime | None, *keys: str):
     bounds = (
         declaration("wake").bounds(_at(23, 0)) if clock is None
-        else declaration("wake_history").bounds(clock, clock=clock)
+        else declaration("wake").bounds(clock, clock=clock)
     )
     return await scenario.service().retrieve(READ, RetrievalAnchors(graph_ids=keys), bounds)
 
@@ -163,36 +162,6 @@ async def _text_at(scenario, clock: datetime | None, key: str) -> str | None:
         return await conn.scalar(sa.select(text).select_from(joined).where(
             GRAPH_SEARCH.c.unit == UNIT, GRAPH_SEARCH.c.graph_id == key,
         ))
-
-
-async def test_history_reads_an_open_stay_as_open(scenario):
-    from nora.app.graph_replay import GraphReplay
-    from nora.infra.sql.graph_replay_prepare import bootstrap_ready
-    from nora.testing.scripted_agent import ScriptedTurn
-    from tests.infra.test_replay_receipt import ScriptedReplay, receipts
-
-    start, end, folded = _at(7, 55), _at(11, 30), _at(11, 35)
-    stay, place = await _stay(
-        scenario, await _build(scenario), "generated-open-stay", start, end, "Harbourview",
-        folded=folded,
-    )
-    await _held_since(scenario, start, ("presence_stays", stay), ("presence_derived_places", place))
-    await scenario.item("early-look", "Generated early observation", at=_at(8, 2))
-    await scenario.item("late-look", "Generated late observation", at=_at(11, 31))
-    look = ScriptedTurn(tool_calls=[("graph_read", {"id": "generated-open-stay"})])
-    model = ScriptedReplay(scenario, [([look], 5), ([look], 5)])
-    await bootstrap_ready(scenario.engine)
-
-    report = await GraphReplay(receipts(scenario), 1).run(UNIT, _at(11, 31), model)
-
-    assert report.closed == 2 and report.failed is None
-    early, late = (json.dumps(wake.seen, default=str) for wake in model.models)
-    assert "open since 2026-11-02 Mon 07:55" in early and "Harbourview" in early
-    # Neither the end, its instant in any form, nor the fold that wrote it after.
-    for later in ("11:30", "11:35", "2026-11-02T03:30", str(_ms(end)), str(_ms(folded))):
-        assert later not in early, later
-    assert "2026-11-02 Mon 07:55" in late and "to 2026-11-02 Mon 11:30" in late
-    assert "open since" not in late and "11:35" not in late
 
 
 async def _exchange_spanning(scenario, key: str, start: datetime, end: datetime) -> None:

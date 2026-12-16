@@ -44,8 +44,8 @@ WAKE_VERB_NAMES = {
     "graph_commit": AGENDA_TOOLS["graph_commit"],
 }
 WAKE_READ_TOOLS = frozenset({"graph_search", "graph_read"})
-WAKE_HISTORY_TOOLS = WAKE_READ_TOOLS | {"graph_propose"}
-WAKE_TOOLS = WAKE_HISTORY_TOOLS | {"graph_commit"}
+REVIEW_TOOLS = WAKE_READ_TOOLS | {"graph_propose"}
+WAKE_TOOLS = REVIEW_TOOLS | {"graph_commit"}
 
 _ProposalInput = Annotated[
     GraphOperation, WrapValidator(lambda raw, _validate: raw),

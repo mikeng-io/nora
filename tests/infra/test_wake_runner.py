@@ -110,9 +110,9 @@ class WakeModel(_ScriptedModel):
 
 
 def runner(
-    scenario, model, *, turns=4, offered=wire.WAKE_TOOLS, admission=None, occasion="wake",
+    scenario, model, *, turns=4, offered=wire.WAKE_TOOLS, admission=None,
     rooms=None, prompt_window=20, media_join=None, roster=None, tagger=None, transcripts=None,
-    lookup_source=None, replaying=False, adapters=None,
+    lookup_source=None, replaying=False, adapters=None, positions=None,
 ):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(
@@ -137,6 +137,7 @@ def runner(
                        rosters={"signal": roster}), None,
         lambda text: "fixture-secret" if "fixture-secret" in text else None,
         display_name="Nora", record_chars=4000, prompt_window=prompt_window, media_join=media_join,
+        positions=positions,
     )
     instructions = DreamerInstructions(Path("nora/dreamer"), metrics=metrics)
     surface = wire.WakeToolSurface(
@@ -156,7 +157,7 @@ def runner(
             runtime=runtime, metrics=metrics, bound_tool_arguments=True,
         ),
         instructions=instructions, budget=AdaptorBudget(turns, 5000, 1000, 30.0),
-        model="scripted", revisions=revisions.current, occasion=occasion,
+        model="scripted", revisions=revisions.current,
         clock=lambda: NOW.astimezone(HKT),  # production injects the reader's zone
         lookups=(WakeLookups(lookup_source, floor.shared_rooms)
                  if lookup_source is not None else None),
@@ -501,20 +502,14 @@ async def test_a_unit_wake_shows_every_rooms_open_intentions(scenario):
     assert "direct-intention" not in standing
 
 
-async def test_the_same_waiting_changes_give_the_same_input(scenario, monkeypatch, capsys):
-    from contextlib import asynccontextmanager
+async def test_the_same_waiting_changes_give_the_same_input(scenario):
 
-    from nora.app import composition_wake_history
-    from nora.app.graph_replay import _entry
     from nora.domain.ports import Roster
-    from nora.infra.sql.graph_replay_prepare import bootstrap_ready
     from nora.infra.sql.room_roster import SqlRoomRosterStore
-    from tests.infra.test_replay_receipt import ScriptedReplay, receipts
     from tests.infra.test_wake_claims import POLICY
 
     # Earlier conversation belongs in the transcript but never enters this replay slice.
     waiting = await _two_room_inputs(scenario)
-    await bootstrap_ready(scenario.engine)
     roster_store = SqlRoomRosterStore(scenario.engine)
     for room, person in ((ROOM, PERSON), (OTHER_ROOM, OTHER)):
         await roster_store.record(
@@ -545,35 +540,6 @@ async def test_the_same_waiting_changes_give_the_same_input(scenario, monkeypatc
         prompts.append(model.prompt())
     assert key_orders == [("first-new", "second-new", "shared-post")] * 3
     assert prompts[0] == prompts[1] == prompts[2]
-
-    replay = ScriptedReplay(scenario, [([], 4)] * len(waiting))
-
-    @asynccontextmanager
-    async def dependencies(cfg, *, inspect):
-        yield receipts(scenario), replay, 3
-
-    monkeypatch.setattr(composition_wake_history, "replay_dependencies", dependencies)
-    assert await _entry([
-        "--config", "config.example.toml", "--unit", UNIT, "--since", AT.isoformat(),
-        "--until", AT.isoformat(),
-    ]) == 0
-    capsys.readouterr()
-    assert len(replay.calls) == 1
-    [historical] = replay.calls
-    assert tuple(s.graph_id for s in historical.stimuli) == key_orders[0]
-    live = ET.fromstring(f"<prompt>{prompts[0]}</prompt>")  # noqa: S314
-    history = _prompt_blocks(replay.models[0])
-    for block in (live, history):
-        for name in ("presence", "tool_catalogue"):
-            if block is history and name == "presence":
-                presence = block.find(name)
-                assert presence.get("status") == "unavailable"
-                assert presence.get("cause") == (
-                    composition_wake_history.REPLAY_PRESENCE_UNAVAILABLE_CAUSE
-                )
-            block.remove(block.find(name))
-    assert replay.models[0].tools == model.tools - {"graph_commit"}
-    assert ET.tostring(live) == ET.tostring(history)
 
 
 async def test_the_unit_tools_search_other_rooms_and_mark_direct_claims(scenario):

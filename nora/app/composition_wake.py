@@ -87,7 +87,7 @@ def build_wake(
         judge, judge_model = review
         review_surface = memory.wire.WakeToolSurface(
             admission, graph, room_for, metrics, content_checks=content_checks,
-            offered=memory.wire.WAKE_HISTORY_TOOLS, allowed_operations=("create_claim",),
+            offered=memory.wire.REVIEW_TOOLS, allowed_operations=("create_claim",),
             allowed_parts=memory.wire.REVIEW_PARTS, clock=clock,
         )
         review_pass = ReviewPass(
@@ -116,14 +116,14 @@ def build_wake_runner(
     cfg: Config, runtime: DreamerRuntime, instructions: DreamerInstructions, rooms: WakeRooms,
     assembler: Any, surface: memory.wire.WakeToolSurface, metrics: Metrics, *,
     revisions: Callable[[], Mapping[str, str | None]], model: str,
-    occasion: memory.PassName = "wake", clock: Callable[[], datetime] | None = None,
+    clock: Callable[[], datetime] | None = None,
     lookups: WakeLookups | None = None, replaying: bool = False,
 ) -> WakePassRunner:
     return WakePassRunner(
         rooms=rooms, assembler=assembler, surface=surface, instructions=instructions,
-        agent=DreamerAgentRunner(runtime=runtime, metrics=metrics, agent_name=occasion,
+        agent=DreamerAgentRunner(runtime=runtime, metrics=metrics, agent_name="wake",
                                  result_caps=TOOL_RESULT_CAPS, bound_tool_arguments=True),
         budget=pass_budget(cfg),
-        model=model, revisions=revisions, occasion=occasion, clock=clock,
+        model=model, revisions=revisions, clock=clock,
         lookups=lookups, replaying=replaying,
     )

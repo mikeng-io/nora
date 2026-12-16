@@ -157,7 +157,7 @@ class SqlAdmissionStore:
         data = fields(decision.proposal)
         derive_about = isinstance(data, CreateIntention) or (
             isinstance(data, CreateClaim)
-            and (context.occasion not in ("wake", "wake_history") or bool(data.scope.identities))
+            and (context.occasion != "wake" or bool(data.scope.identities))
         )
         carry_about = isinstance(decision.proposal, Revise) and isinstance(
             data, (CreateClaim, CreateIntention),

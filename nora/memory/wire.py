@@ -65,7 +65,7 @@ from nora.memory.adapters.review_anchors import SqlReviewTargets as SqlReviewTar
 from nora.memory.adapters.subject_claims import SqlSubjectClaims
 from nora.memory.adapters.tools import build as _build
 from nora.memory.adapters.tools.search import GraphReadTools
-from nora.memory.adapters.tools.wake import WAKE_HISTORY_TOOLS as WAKE_HISTORY_TOOLS
+from nora.memory.adapters.tools.wake import REVIEW_TOOLS as REVIEW_TOOLS
 from nora.memory.adapters.tools.wake import WAKE_TOOLS as WAKE_TOOLS
 from nora.memory.adapters.tools.wake import WakeToolSurface as WakeToolSurface
 from nora.memory.adapters.verify import SqlIntentionVerification

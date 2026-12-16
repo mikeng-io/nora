@@ -51,7 +51,6 @@ def make_causal_protocol(cfg: Config) -> CausalProtocol:
         objective_tag=OBJECTIVE_TAG,
         background_answers={
             "wake": "session_close",
-            "wake-history": "session_close",
             "review": "session_close",
         },
     )

@@ -117,7 +117,7 @@ def act_event(
     *, shown: frozenset[str] = frozenset(), handles: Mapping[str, str] | None = None,
 ) -> Iterator[ActPass]:
     active = ActPass(authority, trigger_id, envelope, shown=set(shown), handles=dict(handles or {}))
-    if authority.pass_context and authority.pass_context.occasion in ("wake", "wake_history"):
+    if authority.pass_context and authority.pass_context.occasion == "wake":
         active.wake_writes = WakeWrites()
     token = _active_pass.set(active)
     try:
@@ -211,7 +211,7 @@ def pass_exclusions(context: PassContext) -> tuple[str, ...]:
     if (
         active is None or held is None or held.pass_id != context.pass_id
         or held.unit != context.unit or held.occasion != context.occasion
-        or context.occasion not in ("wake", "wake_history", "review")
+        or context.occasion not in ("wake", "review")
     ):
         return ()
     return tuple(sorted(active.shown_exclusions))
@@ -302,7 +302,7 @@ def declare_act(
         authority = active.authority
         context = authority.pass_context
         if context is not None and context.occasion in {
-            "wake", "wake_history", "review",
+            "wake", "review",
         } and not (context.occasion == "wake" and executor in _PRIVATE_EFFECTS):
             raise ActRefused("non_engagement_pass")
         event = active.trigger_id

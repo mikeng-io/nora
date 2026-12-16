@@ -263,10 +263,9 @@ async def test_a_post_shows_what_its_pictures_show(scenario) -> None:
     async def rendered(graph_id, clock=None, *, reading=READ, system_time=False):
         now = clock or await store.now()
         ceiling = None if system_time else clock
-        kind = "wake" if ceiling is None else "wake_history"
         result = await scenario.service().retrieve(
             reading, RetrievalAnchors(graph_ids=(graph_id,)),
-            declaration(kind).bounds(now, clock=ceiling), as_of=clock if system_time else None,
+            declaration("wake").bounds(now, clock=ceiling), as_of=clock if system_time else None,
         )
         [row] = [row for row in result.rows if row.graph_id == graph_id]
         room = RoomFacts("signal", frozenset({ROOM}), UNIT, frozenset({PERSON}))
