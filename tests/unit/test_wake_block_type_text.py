@@ -28,7 +28,7 @@ def _text(name: str) -> str:
 
 def test_the_wake_declares_the_blocks_whose_words_are_pinned_here():
     declared = {block.name for block in wake_pass._BLOCKS}
-    assert {"agenda", "reads"} <= declared
+    assert {"changes", "reads"} <= declared
 
 
 @pytest.mark.parametrize(("name", "phrase"), PHRASES)
@@ -45,10 +45,10 @@ def test_agenda_glosses_match_the_rendered_item_attributes():
     opening = re.search(r"<item ([^>]+)>", str(agenda.body))
     assert opening is not None
     attrs = set(re.findall(r'(\w+)="[^"]*"', opening[1]))
-    assert attrs == dict(BLOCK_TYPES["agenda"].annotations).keys() == {"kind", "time", "room"}
-    assert "when the change became due for a look" in _text("agenda")
+    assert attrs == dict(BLOCK_TYPES["changes"].annotations).keys() == {"kind", "time", "room"}
+    assert "when the change became due for a look" in _text("changes")
     for retired in ("m elements", "marked `own`", "rollup", "Decided", "Owed", "Ruled out"):
-        assert retired not in _text("agenda")
+        assert retired not in _text("changes")
 
     transcript_glosses = dict(BLOCK_TYPES["transcript"].annotations)
     assert "graph ID to cite" in transcript_glosses["item"]

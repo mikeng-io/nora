@@ -113,10 +113,10 @@ ALLOWED: dict[tuple[str, str], str] = {
 #: itself; `system` is computed by code, never typed by a person. Nothing reaches the model bare.
 NON_ESCAPED: dict[tuple[str, str, str], str] = {
     ("RequestBody", "text", "joined"): (
-        "the requester's own sentences, the body of `<tag_message>`; joined, so a "
+        "the requester's own sentences, the body of `<message_to_consider>`; joined, so a "
         "non-str refuses as it did on master"
     ),
-    ("ComputeBody", "self.task", "carried"): "the job's task, the body of `<tag_message>`",
+    ("ComputeBody", "self.task", "carried"): "the job's task, the body of `<message_to_consider>`",
     ("ComputeBody", "result.report or result.summary", "carried"): (
         "the worker's report (else its summary), in the body"
     ),
@@ -129,7 +129,7 @@ NON_ESCAPED: dict[tuple[str, str, str], str] = {
     ("ComputeBody", "i", "carried"): "an id that did not read back, named missing in the body",
     ("ComputeBody", "result.url", "carried"): "the backend's link, in the body",
     ("ComputeBody", "result.error or 'no reason given'", "carried"): "the failure, in the body",
-    ("LostJobBody", "self.task", "carried"): "the job's task, the body of `<tag_message>`",
+    ("LostJobBody", "self.task", "carried"): "the job's task, the body of `<message_to_consider>`",
     ("ContextHeader", "self.situation", "system"): (
         "the output of a header builder (or `TAG_HEADER`), already escaped where it "
         "carries a value"

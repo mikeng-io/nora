@@ -58,7 +58,7 @@ async def _prompt(graph, ctx, row, now, *, unit=UNIT, catalogue=""):
     )
     assert [m["role"] for m in pre] == ["user", "assistant"]
     context = pre[0]["content"][0]["text"]
-    assert context.endswith("</context_header>") and tag.startswith("<tag_message ")
+    assert context.endswith("</context_header>") and tag.startswith("<message_to_consider ")
     return pre, context + "\n" + tag, shown
 
 
@@ -112,15 +112,15 @@ async def test_called_presents_the_floor_and_scoped_profiles_in_assembled_order(
 
     blocks = elements(rendered)
     assert [b.tag for b in blocks] == [
-        "tool_catalogue", "members", "lessons", "profiles", "standing", "related",
-        "presence", "transcript", "replying_to", "clock", "context_header", "tag_message",
+        "tool_catalogue", "members", "lessons", "profiles", "commitments", "connected_records",
+        "presence", "transcript", "quoted_message", "clock", "context_header", "message_to_consider",
     ]
     assert blocks[-1].get("author_id") == PERSON
     profiles = {profile.get("of"): profile.text or "" for profile in blocks.find("profiles")}
     assert "Generated room fact" in profiles[graph_handles({ROOM_ENTITY})[ROOM_ENTITY]]
     assert "Generated sender fact" in profiles["person-here"]
     assert {"sender-claim", "room-claim", item_graph_id("messages", (row,), UNIT)} <= shown
-    assert blocks.find("replying_to").text.strip() == "A recorded question"
+    assert blocks.find("quoted_message").text.strip() == "A recorded question"
     assert len(retrieval.reads) == 1
 
 
@@ -140,9 +140,9 @@ async def test_called_anchor_failure_leaves_the_floor_and_names_the_cause(scenar
     )
 
     blocks = elements(rendered)
-    assert blocks.find("tag_message").text.strip() == "An addressing message"
-    assert "A recorded question" in blocks.find("replying_to").text
-    presentations = [b for b in blocks if b.tag.startswith("graph_") or b.tag == "related"]
+    assert blocks.find("message_to_consider").text.strip() == "An addressing message"
+    assert "A recorded question" in blocks.find("quoted_message").text
+    presentations = [b for b in blocks if b.tag.startswith("graph_") or b.tag == "connected_records"]
     assert presentations
     assert all(b.get("status") == "unavailable"
                and b.get("cause") == "message_anchor_read_failed" for b in presentations)
@@ -166,8 +166,8 @@ async def test_a_room_without_a_unit_does_not_read_message_graph_ids(scenario, c
     )
 
     blocks = elements(rendered)
-    assert blocks.find("standing").get("cause") == "reading_room_unavailable"
-    assert blocks.find("tag_message").text.strip() == "An addressing message"
+    assert blocks.find("commitments").get("cause") == "reading_room_unavailable"
+    assert blocks.find("message_to_consider").text.strip() == "An addressing message"
     assert not shown and not reads and not retrieval.reads
 
 
@@ -200,7 +200,7 @@ async def test_called_uses_standing_and_keeps_room_situations(scenario, called):
     )
 
     blocks = elements(rendered)
-    standing = blocks.findall("standing")
+    standing = blocks.findall("commitments")
     assert len(standing) == 1
     assert "unit-standing" in standing[0].text
     assert "room-situation" in standing[0].text
@@ -223,7 +223,7 @@ async def test_called_standing_omits_unreadable_unit_intentions(scenario, called
         ctx, row, now,
     )
 
-    assert "visible-standing" in elements(rendered).find("standing").text
+    assert "visible-standing" in elements(rendered).find("commitments").text
     assert "unreadable-standing" not in rendered
     assert "unreadable-standing" not in shown
 
@@ -255,7 +255,7 @@ async def test_a_different_stimulus_reuses_every_byte_before_the_clock(scenario,
     _, second, _ = await _prompt(graph, changed, row, now)
     assert shown and original != second and "Explain." in second and "Summarise." in original
     prefix, clock, _ = original.encode().partition(b"<clock ")
-    assert clock and b"<transcript " in prefix and b"<related " in prefix
+    assert clock and b"<transcript " in prefix and b"<connected_records " in prefix
     assert second.encode().partition(clock)[0] == prefix
 
     # A later call must not age unchanged evidence in the cached prefix.

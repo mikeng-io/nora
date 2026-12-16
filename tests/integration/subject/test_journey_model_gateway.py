@@ -158,7 +158,7 @@ def test_generated_subject_answers_every_production_declaration(tmp_path, evalua
         **_language_declarations(cfg, request, background, tool_spec),
         "nora/app/wake_pass.py": [(
             request(
-                "dreamer", cfg.dreamer_model(), "<agenda/>\n<lesson_evidence/>",
+                "dreamer", cfg.dreamer_model(), "<changes/>\n<outcomes_and_corrections/>",
                 system=wake_instructions.for_objective("wake").text,
                 tools=(tool_spec("graph_propose", "operations", "array"),),
             ),
@@ -167,7 +167,7 @@ def test_generated_subject_answers_every_production_declaration(tmp_path, evalua
         )],
         "nora/app/review_pass.py": [(
             request(
-                "lesson_check", cfg.judge.model, "<review_docket/>",
+                "lesson_check", cfg.judge.model, "<due_for_review/>",
                 system=wake_instructions.for_objective("review").text,
                 tools=(tool_spec("graph_propose", "operations", "array"),),
             ),

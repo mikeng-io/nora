@@ -189,8 +189,8 @@ def test_affected_target_renders_links_before_its_text_cap():
 #: call `render_file_links` (or the tools' `_file_handles` wrapper) INSIDE
 #: that function, because it builds text without `render_elements`.
 HAND_BUILT = {
-    ("nora/agent/prefill.py", "_tag_block"): "<tag_message>, the message she answers",
-    ("nora/agent/prefill.py", "_replying_to_block"): "<replying_to>, the quoted parent",
+    ("nora/agent/prefill.py", "_tag_block"): "<message_to_consider>, the message she answers",
+    ("nora/agent/prefill.py", "_replying_to_block"): "<quoted_message>, the quoted parent",
     ("nora/agent/reaction.py", "render_recent"): "the GIF picker's recent lines",
     ("nora/agent/toolkit/transcript.py", "_transcript_messages"):
         "transcript_read / record_query results",

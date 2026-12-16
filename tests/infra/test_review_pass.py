@@ -449,7 +449,7 @@ async def test_weakened_grade_publishes_dependency_on_the_lesson(scenario):
     assembler = _assembler(scenario)
     data = WakeInput(tuple(stimuli))
     assembled = await assembler.assemble("wake", data, (), SCOPE, await scenario.now())
-    agenda = next(block for block in assembled.blocks if block.name == "agenda")
+    agenda = next(block for block in assembled.blocks if block.name == "changes")
     assert "claim: lesson" in str(agenda.body)
     assert assembled.agenda_stimuli == ("lesson",)
 

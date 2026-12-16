@@ -479,12 +479,7 @@ def test_a_malformed_mentions_entry_is_skipped_not_fatal():
     assert parse_event(e, OWN).mentions == frozenset({"u1"})
 
 
-# ── the quote is a typed parent pointer ──────────────────────────────────────
-# signal-cli's shipped `quote.schema.json` carries `id` (REQUIRED),
-# `author`, `authorNumber`, `authorUuid`, `text`, `attachments`, `mentions` and
-# `textStyles` — and NO `authorName`. `_quoted`'s `q.get("authorName") or ""`
-# therefore yields `""` on every real message, and `<replying_to author="">`
-# would render "replying to nobody".
+# signal-cli supplies a parent ID and author identifier, without an author name.
 
 
 def test_a_quote_becomes_a_typed_pointer_at_the_parent_message():

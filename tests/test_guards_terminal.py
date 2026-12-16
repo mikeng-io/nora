@@ -267,7 +267,7 @@ async def _drive(*, terminal, budgets=None) -> _AlwaysCallsNow:
         doctrine=_doctrine(), tools=[tool], pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=budgets, terminal=terminal,
                          deliverer=deliverer, metrics=Metrics()),
-        tag_message="<tag_message/>", ctx=_ctx(), trace_attributes={},
+        tag_message="<message_to_consider/>", ctx=_ctx(), trace_attributes={},
         limits={"turns": 4, "output_tokens": 12_000, "total_tokens": 64_000},
     )
     return model

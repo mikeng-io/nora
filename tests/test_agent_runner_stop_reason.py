@@ -117,7 +117,7 @@ async def _run(
         doctrine=_doctrine(), tools=[_tool()], pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
                          metrics=Metrics()),
-        tag_message="<tag_message/>", limits=limits, ctx=_ctx(), trace_attributes={},
+        tag_message="<message_to_consider/>", limits=limits, ctx=_ctx(), trace_attributes={},
     )
     return stop_reason, model
 
@@ -236,7 +236,7 @@ async def _run_returning_text(
         doctrine=_doctrine(), tools=[_tool()], pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
                          metrics=Metrics()),
-        tag_message="<tag_message/>", limits=limits, ctx=_ctx(), trace_attributes={},
+        tag_message="<message_to_consider/>", limits=limits, ctx=_ctx(), trace_attributes={},
     )
 
 
@@ -324,7 +324,7 @@ async def _run_recording(
         doctrine=_doctrine(), tools=[_tool()], pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL,
                          metrics=Metrics()),
-        tag_message="<tag_message/>", limits=limits, ctx=_ctx(), trace_attributes={},
+        tag_message="<message_to_consider/>", limits=limits, ctx=_ctx(), trace_attributes={},
     )
     return stop_reason, final_text, model
 

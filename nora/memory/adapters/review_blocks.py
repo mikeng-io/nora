@@ -53,7 +53,7 @@ def review_block(
     if result.cause:
         details += (("cause", result.cause),)
     block = ContextBlock(
-        name="review_docket", body=compose_body(with_edge_note(text, rows)),
+        name="due_for_review", body=compose_body(with_edge_note(text, rows)),
         attrs=details, when_empty="self_close",
     )
     return block, frozenset(row.graph_id for row in rows), docket

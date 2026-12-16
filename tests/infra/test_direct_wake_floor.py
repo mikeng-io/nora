@@ -52,7 +52,7 @@ async def test_a_direct_wake_shows_its_exchange_with_citable_handles(scenario):
     assert "Generated private question." in transcript
     assert "Generated room message." not in transcript
     assert answered in shown
-    assert "The transcript has 1 new message" in _block(model.prompt(), "agenda")
+    assert "The transcript has 1 new message" in _block(model.prompt(), "changes")
 
 
 async def test_a_shared_room_wake_never_shows_direct_lines(scenario):

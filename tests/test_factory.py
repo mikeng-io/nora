@@ -600,7 +600,7 @@ async def test_invoke_catches_max_tokens_and_carries_the_partial_text():
     with pytest.raises(PartialReplyError) as excinfo:
         await factory.invoke(
             _FakeAgent(),  # type: ignore[arg-type]
-            "<tag_message/>", invocation_state={}, limits={},
+            "<message_to_consider/>", invocation_state={}, limits={},
         )
 
     assert excinfo.value.partial_text == "密碼寫咗喺島上面，去搵下啦"
@@ -626,7 +626,7 @@ async def test_invoke_carries_an_empty_partial_when_only_tool_use_blocks():
     with pytest.raises(PartialReplyError) as excinfo:
         await factory.invoke(
             _FakeAgent(),  # type: ignore[arg-type]
-            "<tag_message/>", invocation_state={}, limits={},
+            "<message_to_consider/>", invocation_state={}, limits={},
         )
 
     assert excinfo.value.partial_text == ""

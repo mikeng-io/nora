@@ -95,11 +95,11 @@ def wake_blocks(
         evidence += "\nEarlier verdicts in the same classes:\n" + builder.graph_rows(previous)
     blocks = (
         ContextBlock(
-            name="agenda", body=compose_body(with_edge_note("\n".join(agenda), result.rows)),
+            name="changes", body=compose_body(with_edge_note("\n".join(agenda), result.rows)),
             when_empty="self_close",
         ),
         ContextBlock(
-            name="lesson_evidence", body=compose_body(with_edge_note(evidence, result.rows)),
+            name="outcomes_and_corrections", body=compose_body(with_edge_note(evidence, result.rows)),
             when_empty="self_close",
         ),
     )

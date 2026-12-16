@@ -106,7 +106,7 @@ files:
     Reading your context:
       bucket: practice
       reason: Use the scoped graph to orient.
-      sha: e885cfaf4595
+      sha: c9a1b3ee2cc2
     Read the situation:
       bucket: practice
       reason: Judge intent and evidence before acting.

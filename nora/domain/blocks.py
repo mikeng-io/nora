@@ -50,7 +50,7 @@ class RowStyle:
     #: delimits the head of the line.
     bracket_speaker: bool = False
     #: What HER OWN rows are called. The tag prompt uses her display name so the
-    #: transcript and `tag_message from=` agree; an own-sends block
+    #: transcript and `message_to_consider from=` agree; an own-sends block
     #: uses "you" because the surrounding sentence is addressed to her.
     self_name: str = ""
 
@@ -80,7 +80,7 @@ class ContextBlock:
     # Sort ascending so the prompt's reading order is independent of collection order.
     order: int = 0
     #: The block's OWN attributes, in order. `<peer_card person="…">`,
-    #: `<standing written="…">`. Values are escaped and collapsed here, so a
+    #: `<commitments written="…">`. Values are escaped and collapsed here, so a
     #: caller passes raw text.
     attrs: tuple[tuple[str, str], ...] = ()
     # Default to turn, the safe end: a wrong turn costs a cache line, a wrong global silently
@@ -187,8 +187,8 @@ def assemble(blocks: Sequence[ContextBlock], *, sep: str | None = None) -> str:
     joining."""
     chosen = sorted((b for b in blocks if b.body or b.when_empty != "drop"), key=lambda b: b.order)
     legend = any(b.name == "lessons" for b in chosen)
-    rendered = (b.render(shared=legend and b.name in {"profiles", "standing", "related", "due"})
-                for b in chosen)
+    shared_types = {"profiles", "commitments", "connected_records", "due"}
+    rendered = (b.render(shared=legend and b.name in shared_types) for b in chosen)
     if sep is None:
         return "".join(text + "\n" for text in rendered)
     return sep.join(rendered)
@@ -196,7 +196,7 @@ def assemble(blocks: Sequence[ContextBlock], *, sep: str | None = None) -> str:
 
 def engagement_order(blocks: Sequence[ContextBlock]) -> tuple[ContextBlock, ...]:
     """Place graph evidence before the volatile floor, including when reads fail."""
-    prefix = ("tool_catalogue", "members", "lessons", "profiles", "standing", "related")
+    prefix = ("tool_catalogue", "members", "lessons", "profiles", "commitments", "connected_records")
     return tuple(sorted(blocks, key=lambda b: (
         prefix.index(b.name) if b.name in prefix else len(prefix)
     )))

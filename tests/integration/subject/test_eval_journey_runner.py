@@ -218,7 +218,7 @@ class _CognitionModel(GeneratedModel):
             return self._judge(body)
         prompt = _prompt(body)
         tools = {tool["function"]["name"] for tool in body.get("tools", ())}
-        if "graph_propose" in tools and "<agenda " in prompt:
+        if "graph_propose" in tools and "<changes " in prompt:
             return await self._reflect(request, body, prompt, tools)
         if "<due " in prompt and "message_send" in tools:
             due = prompt.rpartition("<due ")[2].partition("</due>")[0]

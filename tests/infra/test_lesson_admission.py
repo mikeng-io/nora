@@ -125,7 +125,7 @@ async def test_a_person_addressing_nora_can_supply_the_correction_floor(scenario
     stimuli = await SqlGraphStimuli(scenario.engine).read(UNIT)
     assembled = await _assembler(scenario).assemble("wake", WakeInput(stimuli), (), SCOPE, NOW)
     blocks = {block.name: block.body.text for block in assembled.blocks}
-    agenda, evidence = blocks["agenda"], blocks["lesson_evidence"]
+    agenda, evidence = blocks["changes"], blocks["outcomes_and_corrections"]
 
     assert "fixture-direct-correction" in agenda and "fixture-other-cue" in agenda
     assert "fixture-direct-correction" in evidence

@@ -59,7 +59,7 @@ async def test_a_wake_cites_her_delivered_sends_and_only_those_it_shows(scenario
         "Anyone free tonight?": "other-news",
         "The venue moved to Cedar Hall.": "relay-delivery",
     }
-    assert "2 new messages" in "".join(prompt.find("agenda").itertext())
+    assert "2 new messages" in "".join(prompt.find("changes").itertext())
     outcomes = json.loads(model.seen[-1][-1]["content"][0]["toolResult"]["content"][0]["text"])
     assert [entry["status"] for entry in outcomes["operations"]] == [
         "admitted", "admitted", "refused", "refused",

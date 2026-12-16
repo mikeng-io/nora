@@ -240,7 +240,7 @@ def _replying_to_block(ctx: TagContext, display_name: str) -> ContextBlock | Non
     if parent is None:
         return None
     return ContextBlock(
-        name="replying_to", attrs=(("author", _label(parent, display_name)),),
+        name="quoted_message", attrs=(("author", _label(parent, display_name)),),
         body=legacy_composed(escape(render_file_links(parent.body or ""))),
     )
 
@@ -255,7 +255,7 @@ def _tag_block(ctx: TagContext, tagger_name: str, quote: str = "") -> ContextBlo
     if tagger is not None and tagger.aliases:
         attrs += (("also_known_as", ", ".join(sorted(tagger.aliases))),)
     return ContextBlock(
-        name="tag_message", attrs=attrs,
+        name="message_to_consider", attrs=attrs,
         # Use the canonical warning because the framing gate cannot recognize paraphrases.
         body=compose_body(f"{quote}{escape(render_file_links(ctx.message.body))}"),
         when_empty="render",

@@ -1,4 +1,4 @@
-"""`Standing` and `<standing>` — the domain type's two caps and the block's
+"""`Standing` and `<commitments>` — the domain type's two caps and the block's
 own framing.
 """
 

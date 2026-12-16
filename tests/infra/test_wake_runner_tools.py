@@ -139,7 +139,7 @@ async def test_claimed_verdict_and_registered_correction_are_lesson_evidence(sce
     assert await runner(scenario, model).run(
         WakeClaim(GROUP, stimuli, latest, "settled"),
     ) == WakeClosed()
-    evidence = model.prompt().split("<lesson_evidence", 1)[1].split("</lesson_evidence>")[0]
+    evidence = model.prompt().split("<outcomes_and_corrections", 1)[1].split("</outcomes_and_corrections>")[0]
     assert "Intention verdicts and possible corrections" in evidence
     handle = re.search(r"aggregate: ([0-9a-f]+) \|", evidence)
     assert handle and verdict.graph_id.rsplit(":", 1)[-1].startswith(handle[1])

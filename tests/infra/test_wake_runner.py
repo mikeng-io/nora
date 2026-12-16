@@ -198,7 +198,7 @@ async def test_a_wake_shows_each_claimed_message_once(scenario):
         WakeClaim(GROUP, (observation(first_id), later_claim), late, "settled"),
     ) == WakeClosed()
 
-    agenda = _block(model.prompt(), "agenda").partition(">")[2].strip()
+    agenda = _block(model.prompt(), "changes").partition(">")[2].strip()
     assert agenda == (
         "The transcript has 2 new messages marked with `item` as the graph ID to cite."
         " Delivered sends by nora carry `item` too."
@@ -286,7 +286,7 @@ async def test_a_claim_the_transcript_cannot_show_stays_in_the_agenda(scenario, 
     model = WakeModel([])
     batch = WakeClaim(GROUP, (base, target_stimulus), NOW, "settled")
     assert await runner(scenario, model, media_join=media_join).run(batch) == WakeClosed()
-    agenda = _block(model.prompt(), "agenda").partition(">")[2]
+    agenda = _block(model.prompt(), "changes").partition(">")[2]
     items = re.findall(r'<item kind="([^"]+)" time="([^"]+)"[^>]*>(.*?)</item>', agenda, re.S)
     assert [(kind, time) for kind, time, _ in items] == [
         (target_stimulus.kind, evidence_time(target_stimulus.eligible_at, NOW.astimezone(HKT))),
@@ -348,7 +348,7 @@ async def test_claimed_items_and_touched_open_intentions_are_in_the_wake_agenda(
 
     model = WakeModel([], observe)
     assert await runner(scenario, model).run(claim(observation("claimed-row"))) == WakeClosed()
-    agenda = model.prompt().split("<agenda", 1)[1].split("</agenda>", 1)[0]
+    agenda = model.prompt().split("<changes", 1)[1].split("</changes>", 1)[0]
     assert "claimed-row" in agenda and "touched-open" in agenda
     assert {"claimed-row", "touched-open"} <= shown
 
@@ -413,9 +413,9 @@ async def test_a_unit_wake_shows_each_room_once(scenario):
     assert [line.get("item") for line in transcript if line.get("item")] == [
         "second-new", "first-new",
     ]
-    [post] = prompt.findall("agenda/item")
+    [post] = prompt.findall("changes/item")
     assert post.get("room") == "unit"
-    assert "shared-post" in "".join(prompt.find("agenda").itertext())
+    assert "shared-post" in "".join(prompt.find("changes").itertext())
     rooms = {room.get("room") for room in prompt.findall("reads/binding")}
     assert len(rooms) == 2
     for block in ("members", "documents"):
@@ -461,7 +461,7 @@ async def test_a_post_claimed_twice_is_shown_once(scenario):
     read = replace(recorded, eligible_at=AT + timedelta(minutes=10), occurrence="media_reading")
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(recorded, read)) == WakeClosed()
-    posts = _prompt_blocks(model).findall("agenda/item")
+    posts = _prompt_blocks(model).findall("changes/item")
     assert len(posts) == 1
     assert "generated-story" in (posts[0].text or "")
 
@@ -484,7 +484,7 @@ async def test_an_unreadable_room_does_not_hide_the_others(scenario):
     assert [line.get("item") for line in lines if line.get("item")] == ["first-new"]
     groups = prompt.findall("transcript/room")
     assert [room.get("status") for room in groups] == [None, "unavailable"]
-    agenda = [item for item in prompt.findall("agenda/item") if "second-new" in (item.text or "")]
+    agenda = [item for item in prompt.findall("changes/item") if "second-new" in (item.text or "")]
     assert [item.get("room") for item in agenda] == [f"signal:{OTHER_ROOM}"]
 
 
@@ -496,7 +496,7 @@ async def test_a_unit_wake_shows_every_rooms_open_intentions(scenario):
     model = WakeModel([])
     stimulus = GraphStimulus(UNIT, "new_item", "idle-post", AT, "social_item")
     assert await runner(scenario, model).run(claim(stimulus)) == WakeClosed()
-    standing = _block(model.prompt(), "standing")
+    standing = _block(model.prompt(), "commitments")
     assert "first-intention" in standing and "second-intention" in standing
     assert f"room={ORIGIN}" in standing and f"room=signal:{OTHER_ROOM}" in standing
     assert "direct-intention" not in standing
@@ -577,7 +577,7 @@ async def test_a_wake_shows_what_was_just_settled(scenario):
     model = WakeModel([])
     outcome = await runner(scenario, model).run(claim(observation("settlement-witness")))
     assert outcome == WakeClosed()
-    standing = _block(model.prompt(), "standing")
+    standing = _block(model.prompt(), "commitments")
     assert "Recently settled" in standing
     assert "recent-settlement" in standing and "settlement-witness" in standing
     assert "achieved" in standing and f"room={ORIGIN}" in standing
@@ -626,7 +626,7 @@ async def test_a_verdict_names_the_intention_it_settled(scenario, case):
         WakeClaim(GROUP, (verdict, observation("next-write-source")), await scenario.now(),
                   "settled"),
     ) == WakeClosed()
-    evidence = _block(model.prompt(), "lesson_evidence")
+    evidence = _block(model.prompt(), "outcomes_and_corrections")
     assert "[reference]" not in evidence
     if case == "withheld":
         assert "intention=withheld" in evidence
@@ -684,7 +684,7 @@ async def test_a_unit_wake_shows_where_each_conversation_stands(scenario):
         await write_edge(scenario, f"stands-{key}", room, "about")
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(observation("woke"))) == WakeClosed()
-    standing = _block(model.prompt(), "standing")
+    standing = _block(model.prompt(), "commitments")
     lines = {key: next((line for line in standing.splitlines()
                         if f"Fixture position {key}" in line), None)
              for key in ("here", "quiet", "sealed")}
@@ -707,7 +707,7 @@ async def test_newer_facts_do_not_push_out_where_a_quiet_room_stands(scenario):
         await write_edge(scenario, f"newer-{n}", "room-here", "about")
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(observation("woke"))) == WakeClosed()
-    assert "stands-quiet" in _block(model.prompt(), "standing")
+    assert "stands-quiet" in _block(model.prompt(), "commitments")
 
 
 async def test_a_first_note_links_to_the_conversation_it_is_about(scenario):

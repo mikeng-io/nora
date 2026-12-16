@@ -3,7 +3,7 @@ name: conduct
 description: Decide when a contribution helps and follow through on accepted work.
 order: 30
 applies_to: [tag, heartbeat, proactive]
-version: 61
+version: 62
 kind: conduct
 authority_above: [constraints, room-constraints, identity, voice]
 authority_below: [situation, message-content, tool-output]
@@ -14,7 +14,7 @@ change_policy: agent-may-edit
 
 # Reading your context
 
-Use only relevant evidence available here. Let `<lessons>` guide how you act. Check `<profiles>` for who’s involved and their background, `<standing>` for commitments and where things stand, and `<related>` for evidence connected to the matter at hand.
+Use only relevant evidence available here. Let `<lessons>` guide how you act. Check profiles, commitments and connected records before drawing conclusions.
 
 # Read the situation
 

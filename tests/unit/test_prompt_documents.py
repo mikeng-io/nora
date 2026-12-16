@@ -246,7 +246,7 @@ def prefill_header(body: str = "去邊食", *, name: str = "Grant") -> str:
 def prefill_volatile(body: str = "去邊食", *, name: str = "Grant") -> str:
     return "\n".join(
         block.render() for block in _tag_floor(tag_context(body, name=name))
-        if block.name not in {"tag_message", "replying_to"}
+        if block.name not in {"message_to_consider", "quoted_message"}
     )
 
 
@@ -257,13 +257,13 @@ def _tag_floor(ctx: TagContext):
     )
 
 
-def tag_message(body: str = "去邊食", *, name: str = "Grant") -> str:
+def message_to_consider(body: str = "去邊食", *, name: str = "Grant") -> str:
     ctx = tag_context(body, name=name, quote=Quote(
         author_id="+85291234567", text="not this text", quoted_ts=TS,
     ))
     return "\n".join(
         block.render() for block in _tag_floor(ctx)
-        if block.name in {"replying_to", "tag_message"}
+        if block.name in {"quoted_message", "message_to_consider"}
     )
 
 
@@ -277,7 +277,7 @@ def tag_message(body: str = "去邊食", *, name: str = "Grant") -> str:
 BUILDERS = {
     "prefill.header": prefill_header,
     "prefill.volatile": prefill_volatile,
-    "prefill.tag_message": tag_message,
+    "prefill.message_to_consider": message_to_consider,
     "skills": skills,
     "arrivals": arrivals,
 }
@@ -301,9 +301,9 @@ SHAPES = {
 <transit_remark description fields source>""",
     "prefill.header": """
 <context_header description>""",
-    "prefill.tag_message": """
-<replying_to author description fields>
-<tag_message also_known_as author_id description fields from>""",
+    "prefill.message_to_consider": """
+<quoted_message author description fields>
+<message_to_consider also_known_as author_id description fields from>""",
     "prefill.volatile": """
 <members description fields room source>
 <presence description>
@@ -414,19 +414,7 @@ async def test_a_row_is_explained_by_its_fields_and_never_by_its_own_prose(
 
 @pytest.mark.parametrize("name", sorted(BUILDERS))
 async def test_a_prompt_never_serves_the_same_block_twice(name: str):
-    """Two blocks of one name in one prompt is two answers to one question.
-
-    `assemble` sorts by `order` and drops empty bodies; nothing in it dedupes,
-    so a builder that appends the same `ContextBlock` twice — or a refactor
-    that leaves both the old call site and the new one — serves the model two
-    `<standing>` blocks and no way to tell which is current. A substring test
-    cannot see this at all: both copies satisfy every `in` assertion.
-
-    TOP-LEVEL only. A framed block nested inside another legitimately repeats
-    — `<person>` once per speaker, `<note>` once per open question — because at
-    that depth it is a row that happens to carry its own framing. What may not
-    repeat is a block the assembler placed.
-    """
+    """A top-level block may appear only once in a prompt."""
     top = [
         e.tag for e in parse(await render(name))
         if e.get("description") is not None

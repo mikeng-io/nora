@@ -229,7 +229,7 @@ async def test_the_newest_settled_intentions_come_back(scenario):
         ("wake", WakeInput(())),
     ):
         result = await assembler.assemble(name, data, (), SCOPE, NOW)
-        block, = (b for b in result.blocks if b.name == "standing")
+        block, = (b for b in result.blocks if b.name == "commitments")
         body = str(block.body)
         expected_open = {f"open-{i:02d}" for i in range(declaration(name).window[2])}
         assert {key for key in result.shown if key.startswith("open-")} == expected_open
@@ -296,7 +296,7 @@ async def test_settled_rows_report_a_partial_edge_load(scenario):
         row = next(row for row in result.rows if row.graph_id == "settled")
         assert (len(row.references) < 33) == (status == "partial")
         (block,), shown = _presentation_order(
-            replace(declaration("wake"), presentations=("standing",)), seeds,
+            replace(declaration("wake"), presentations=("commitments",)), seeds,
             result, (), NOW, claims=RetrievalResult("ok", result.bounds),
         )
         assert any(key.startswith("premise-") for key in shown)

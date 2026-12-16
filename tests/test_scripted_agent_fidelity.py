@@ -141,7 +141,7 @@ async def test_the_real_sdk_fires_after_tool_for_a_call_the_guard_cancelled():
     guard = _guard()
     await LiveAgentRunner(models=FixedModelSource(_AsksTwice()), retry=RETRY).invoke(
         doctrine=_doctrine(), tools=[_tool()], pre_fill=[], guard=guard,
-        tag_message="<tag_message/>", ctx=_ctx(), trace_attributes={},
+        tag_message="<message_to_consider/>", ctx=_ctx(), trace_attributes={},
         limits={"turns": 2, "output_tokens": 12_000, "total_tokens": 64_000},
     )
     ran, cancelled = guard.seen[0], guard.seen[1]

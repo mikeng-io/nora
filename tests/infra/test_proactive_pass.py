@@ -189,7 +189,7 @@ async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_me
     [request] = runner.calls
     prompt = request["tag_message"]
 
-    order = ("<members", "<lessons", "<profiles", "<standing", "<related",
+    order = ("<members", "<lessons", "<profiles", "<commitments", "<connected_records",
              "<presence", "<transcript",
              "Generated room text", "<clock", "<due ", f"{DUE.astimezone():%Y-%m-%d %a %H:%M}",
              "scheduled", "Generated claim body")
@@ -199,13 +199,13 @@ async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_me
     for block in ("<peer_card", "<notes", "<past_facts", "<peer_history"):
         assert block not in prompt
     assert prompt.rstrip().endswith("</due>")
-    assert prompt.count("<standing ") == 1
-    assert BLOCK_TYPES["standing"].description in prompt
+    assert prompt.count("<commitments ") == 1
+    assert BLOCK_TYPES["commitments"].description in prompt
     assert len(re.findall(r"(?m)^intention: scheduled \|", prompt)) == 1
     assert "intention: scheduled |" in prompt.split("<due ", 1)[1]
     assert prompt.count("for all graph reads") == 1
     assert "Nobody called you" in prompt and "otherwise stay silent" in prompt
-    assert "<tag_message" not in prompt
+    assert "<message_to_consider" not in prompt
     assert request["doctrine"].sha256
 
 

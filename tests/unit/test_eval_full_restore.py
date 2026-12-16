@@ -562,16 +562,16 @@ def test_an_event_is_rendered_in_the_deployments_timezone_with_its_distance() ->
     assert "with Miles" in text and "no venue set" in text
 
 def test_a_self_closed_block_never_swallows_the_next_one() -> None:
-    """A `when_empty="self_close"` block (`<standing .../>`) must not match as an
+    """A `when_empty="self_close"` block (`<commitments .../>`) must not match as an
     opening tag and swallow through the next same-name block's close."""
     from evals.backbone import _CONTEXT_BLOCK
 
-    text = '<standing kind="x"/>\n\n<notes kind="y">\nbody &lt;b&gt;x&lt;/b&gt;\n</notes>'
+    text = '<commitments kind="x"/>\n\n<notes kind="y">\nbody &lt;b&gt;x&lt;/b&gt;\n</notes>'
     names = [m.group(1) for m in _CONTEXT_BLOCK.finditer(text)]
-    assert names == ["standing", "notes"]
-    doubled = '<standing a="1"/>\n\n<standing a="2">\nreal\n</standing>'
+    assert names == ["commitments", "notes"]
+    doubled = '<commitments a="1"/>\n\n<commitments a="2">\nreal\n</commitments>'
     empty, full = _CONTEXT_BLOCK.finditer(doubled)
-    assert empty[0] == '<standing a="1"/>' and full[0].startswith('<standing a="2">')
+    assert empty[0] == '<commitments a="1"/>' and full[0].startswith('<commitments a="2">')
 
 @pytest.mark.parametrize("corpus", ["tool_selection", "reply_delivery"])
 async def test_tool_routing_uses_the_full_record_restore(corpus, seams, monkeypatch):

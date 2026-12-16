@@ -516,20 +516,7 @@ async def test_an_occasion_whose_requester_left_identity_toml_sends_nothing(
 async def test_an_occasion_nobody_asked_for_still_speaks(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """A person-less occasion (DEC-97's shape), on the real turn rather than
-    through a stub.
-
-    Such an occasion names NO person — nobody asked — and the test above
-    (`…requester_person_id="ghost"`) shows what the identity re-check does to a turn whose person
-    cannot be resolved: it refuses, silently, as `failed_policy`. Those two states are one line
-    apart in `_turn`, so without this a person-less occasion would be refused by a rule about a
-    grant it never held, and every caller's own test would still pass (they stub `speak`).
-
-    `tagger` is therefore `None` here on purpose, and the assertions below pin
-    the consequences as ACCEPTED rather than accidental: the turn runs, the group
-    hears it, and the `<tag_message>` names the occasion's own speaker rather
-    than attributing the words to a person who never said them.
-    """
+    """A turn without a requester speaks using its own attribution."""
     adapter = _FireAdapter()
     calls: list = []
     path = _fire_path(
@@ -1524,8 +1511,8 @@ async def test_proactive_event_offers_graph_reads_and_excludes_legacy_tools(
     assert {"graph_read", "graph_search", "message_send"} <= tools
     assert not {"note_read", "note_search", "memo_read", "standing_read"} & tools
     assert ("graph_commit" in tools) == (kind in {"compute", "relay"})
-    assert "<standing" in call["pre_fill"][0]["content"][0]["text"]
-    assert "<tag_message" in call["tag_message"]
+    assert "<commitments" in call["pre_fill"][0]["content"][0]["text"]
+    assert "<message_to_consider" in call["tag_message"]
 
 
 async def test_a_hanging_action_state_read_withholds_a_proactive_act(

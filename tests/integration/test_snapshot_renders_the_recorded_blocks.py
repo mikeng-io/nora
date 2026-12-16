@@ -40,7 +40,7 @@ UNIT_ENTITY = "nora:unit:nora"
 #: on an empty comparison: the Standing and profile presentations that replace `notes`, `standing`,
 #: `culture` and `unit_culture` (docs/design/cognition/context.md).
 MUST_COMPARE = {
-    "transcript", "standing", "profiles",
+    "transcript", "commitments", "profiles",
 }
 
 
@@ -267,9 +267,9 @@ async def test_a_restore_renders_the_blocks_the_turn_was_handed(
         # The open intention and the folded position are Standing now; the
         # room and unit accounts are profile presentations
         # (design/cognition/context.md's «Today's blocks» table).
-        assert "Friday ride" in recorded["standing"]
+        assert "Friday ride" in recorded["commitments"]
         assert "they are deciding whether friday still works" in recorded[
-            "standing"]
+            "commitments"]
         assert ("they confirm plans late and nobody minds"
                 in recorded["profiles"])
         at = await _clock(engine)
@@ -346,11 +346,11 @@ def test_an_unavailable_presentation_is_not_an_empty_one() -> None:
     successful empty read differ, so the gate cannot call them equal."""
     recorded = blocks_of(
         "<transcript>\nx\n</transcript>\n"
-        '<standing status="unavailable" cause="graph_read_timeout" />')
-    restored = blocks_of("<transcript>\nx\n</transcript>\n<standing />")
+        '<commitments status="unavailable" cause="graph_read_timeout" />')
+    restored = blocks_of("<transcript>\nx\n</transcript>\n<commitments />")
     diff = compare_blocks(recorded, restored)
-    assert "standing" in diff.differs
-    assert diff.unavailable == ("standing(recorded: graph_read_timeout)",)
+    assert "commitments" in diff.differs
+    assert diff.unavailable == ("commitments(recorded: graph_read_timeout)",)
     assert not diff.equal
 
 
@@ -358,10 +358,10 @@ def test_unavailable_on_both_sides_is_still_unavailable() -> None:
     """Identical `status="unavailable"` text is still an unavailable read:
     the gate reports it, never EQUAL, never absent."""
     text = ("<transcript>\nx\n</transcript>\n"
-            '<standing status="unavailable" cause="graph_read_timeout" />')
+            '<commitments status="unavailable" cause="graph_read_timeout" />')
     diff = compare_blocks(blocks_of(text), blocks_of(text))
     assert diff.unavailable == (
-        "standing(recorded: graph_read_timeout, restore: graph_read_timeout)",)
+        "commitments(recorded: graph_read_timeout, restore: graph_read_timeout)",)
     assert not diff.equal
 
 
@@ -416,7 +416,7 @@ async def test_the_snapshot_render_forwards_the_row_and_a_recorded_roster(
     monkeypatch.setattr("nora.subject.as_of.engagement_floor",
                         lambda *a, **k: ())
     context = {"role": "user", "content": [{"text": "<transcript>\nx\n</transcript>"}]}
-    prompt = AsyncMock(return_value=([context], "<tag_message>\ny\n</tag_message>", frozenset()))
+    prompt = AsyncMock(return_value=([context], "<message_to_consider>\ny\n</message_to_consider>", frozenset()))
     subject = SimpleNamespace(
         database_url="postgresql:///snap",
         cfg=SimpleNamespace(doctrine=SimpleNamespace(display_name="nora"),

@@ -1,7 +1,7 @@
 ---
 name: review
 kind: objective
-version: 4
+version: 5
 applies_to: [review]
 description: Grade due guesses and lessons against later evidence.
 change_policy: operator-only
@@ -9,7 +9,7 @@ change_policy: operator-only
 
 # Judge each claim due for review independently
 
-Read `<review_docket>`. Use the time this version of the claim was made and the time each event happened.
+Read `<due_for_review>`. Use the time this version of the claim was made and the time each event happened.
 If anything is missing, use `graph_search` and `graph_read` as needed to find more evidence.
 
 1. For a guess, choose confirmed or refuted only when evidence within the

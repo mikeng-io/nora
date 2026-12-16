@@ -197,7 +197,7 @@ class PassAssembler:
                     concerns=scope.concerns if clock is not None else seeds.concerns,
                     as_of=scope.as_of, now=now, embedding_deadline=embedding_deadline,
                     claim_subjects=(
-                        ids if set(choice.presentations) & {"profile", "lessons", "standing"}
+                        ids if set(choice.presentations) & {"profile", "lessons", "commitments"}
                         else ()
                     ),
                 )
@@ -214,7 +214,7 @@ def _render_anchors(
     choice: PassDeclaration, data: PassInput, seeds: AnchorRead,
 ) -> RetrievalAnchors:
     anchors = replace(seeds.anchors, include_settled=(
-        "standing" in choice.presentations
+        "commitments" in choice.presentations
     ))
     if "lessons" in choice.presentations and (nora := seeds.collective[0].graph_id):
         anchors = replace(anchors, graph_ids=(*anchors.graph_ids, nora))
@@ -255,7 +255,7 @@ def _presentation_order(
         shown.update(ids)
         if claims.status != "unavailable":
             shown.update(subject.graph_id for subject in subjects if subject.graph_id)
-    if "standing" in chosen:
+    if "commitments" in chosen:
         standing = replace(result, rows=(
             *(row for row in result.rows if row.kind != "claim" and row.graph_id != due_id),
             *(row for row in claims.rows if row.kind == "claim"),
@@ -276,7 +276,7 @@ def _presentation_order(
         )
         late.append(block)
         shown.update(ids)
-    if "related" in chosen:
+    if "connected_records" in chosen:
         rows = related(result, shown | hidden)
         previewed: set[str] = set()
         late.append(builder.related_block(

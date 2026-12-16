@@ -119,7 +119,7 @@ async def test_wake_resolves_superseded_dependency_stimulus_to_its_head(scenario
     outcome = await runner(scenario, model).run(wake)
     assert isinstance(outcome, WakeClosed)
 
-    agenda = _block(model.prompt(), "agenda")
+    agenda = _block(model.prompt(), "changes")
     expected_text = {
         "revise": "First revision.",
         "retire": "state=retired",
@@ -191,7 +191,7 @@ async def test_full_80_stimulus_wake_keeps_all_stimuli_and_standing_intentions(s
     outcome = await runner(scenario, model).run(wake)
     assert isinstance(outcome, WakeClosed)
 
-    standing = _block(model.prompt(), "standing")
+    standing = _block(model.prompt(), "commitments")
     assert "Dependent commitment in batch." in standing
     assert "Unrelated standing commitment." in standing
 

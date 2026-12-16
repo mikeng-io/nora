@@ -15,15 +15,15 @@ from tests.unit.test_graph_row_render import CLAIM, DM_ROOMS, EARLIER, GROUP, NO
 BOUNDS = RetrievalBounds(2, 8, 40, EARLIER, NOW)
 SUBJECT = EntityAnchor("fixture-entity", "fixture-person")
 NAMES = {"fixture-person": "Fixture <name>"}
-KINDS = ("profiles", "standing", "lessons", "related")
+KINDS = ("profiles", "commitments", "lessons", "connected_records")
 
 
 def test_graph_types_describe_their_owning_store() -> None:
     stores = {
         "profiles": "cognitive_graph.profile",
-        "standing": "cognitive_graph.standing",
+        "commitments": "cognitive_graph.standing",
         "lessons": "cognitive_graph.lessons",
-        "related": "cognitive_graph.related",
+        "connected_records": "cognitive_graph.related",
     }
     for name, store in stores.items():
         assert BLOCK_TYPES[name].description
@@ -72,8 +72,8 @@ def test_live_standing_renders_the_base_description_and_fields() -> None:
         "signal:room", {SUBJECT.graph_id: "signal:room"},
     )
     assert block.render() == (
-        '<standing status="unavailable" cause="fixture-read-failed" '
-        f'description="{BLOCK_TYPES["standing"].description}" '
+        '<commitments status="unavailable" cause="fixture-read-failed" '
+        f'description="{BLOCK_TYPES["commitments"].description}" '
         'fields="`cause` is why the graph read is unavailable or incomplete; '
         '`limit` is which retrieval bounds curtailed the read; '
         '`status` is unavailable means the read failed; empty means a successful read held none; '

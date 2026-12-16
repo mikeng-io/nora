@@ -167,7 +167,7 @@ class GraphPresentationBlocks:
                     for key in subjects if whole_unit
                 ))
         return (
-            _graph_block(result, "\n".join(lines), name="standing"),
+            _graph_block(result, "\n".join(lines), name="commitments"),
             tuple(key for row in rows for key in row.shown_ids()),
         )
 
@@ -182,7 +182,7 @@ class GraphPresentationBlocks:
             result, render_related_rows(
                 rows, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
                 names=self._names, previewed=previewed,
-            ), name="related",
+            ), name="connected_records",
         )
 
 

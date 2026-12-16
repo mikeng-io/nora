@@ -189,7 +189,7 @@ def test_related_aggregate_preview_keeps_scope_and_a_readable_handle():
     rows = (long, short, message)
     seen = set()
     preview = render_related_rows(rows, previewed=seen, **RENDER)
-    ElementTree.fromstring(f"<related>{preview}</related>")  # noqa: S314 - synthetic rows
+    ElementTree.fromstring(f"<connected_records>{preview}</connected_records>")  # noqa: S314 - synthetic rows
     first, *others = preview.splitlines()
     assert seen == {long.graph_id}
     assert len(first) <= 280
