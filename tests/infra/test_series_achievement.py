@@ -164,5 +164,5 @@ async def test_a_stored_series_of_any_shape_achieves_only_with_every_occurrence_
         await condition_matcher(engine).run_once()
     else:
         decision = await _close(engine, witness)
-        assert (decision.reason if decision else None) == ("witness_not_met" if owed else None)
+        assert (decision.reason if decision else None) == ("closing_evidence_not_met" if owed else None)
     assert await _endings(engine) == {"series": None if owed else "achieved"}

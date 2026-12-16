@@ -676,7 +676,7 @@ def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
         "already_delivered",
         "uncertain_prior",
         "not_open",
-        "witness_not_met",
+        "closing_evidence_not_met",
         "untyped_condition",
         "not_this_delivery",
         "passive_commit_only",

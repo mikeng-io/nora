@@ -72,7 +72,7 @@ _REFUSALS = {
     "stale_base": "Read the current row and use its current ID as the base.",
     "trigger_without_evidence": "Cite what warrants changing the trigger.",
     "scope_widening": "Use evidence and links that share the intended scope.",
-    "witness_not_met": "Use the record that meets the closing condition.",
+    "closing_evidence_not_met": "Use the record that meets the closing condition.",
     "untyped_condition": "An untyped condition needs a typed revision before a mechanical close.",
     "not_open": "This intention has already settled.",
     "credential": "Remove credentials from the named field.",
@@ -227,8 +227,6 @@ def resolve_operation_handles(raw: object) -> object:
     if not isinstance(raw, dict):
         return raw
     raw = _read_times(raw)
-    if raw.get("op") == "close" and "witness" in raw and "closing_evidence" not in raw:
-        raw["closing_evidence"] = raw.pop("witness")
     refs = {"base", "source", "target", "closing_evidence", "graph_id"}
     lists = {"citations", "draws_on", "rests_on", "serves", "about"}
     return {
@@ -346,7 +344,7 @@ def _entry(outcome: Stored | Refusal | Unavailable, *, claim: bool = False) -> d
         )
         return {
             "status": "refused", "reason": outcome.reason,
-            "field": "closing_evidence" if outcome.field == "witness" else outcome.field,
+            "field": outcome.field,
             "note": repair,
         }
     if isinstance(outcome, Unavailable):

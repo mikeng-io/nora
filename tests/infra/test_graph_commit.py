@@ -279,7 +279,7 @@ async def test_close_refuses_the_wrong_or_unshown_witness(engine):
     with _pass(base, "item-1"):
         wrong = await tool([{"op": "close", "base": base, "closing_evidence": "item-1"}])
         missing = await tool([{"op": "close", "base": base, "closing_evidence": _WITNESS}])
-    assert wrong["operations"][0]["reason"] == "witness_not_met"
+    assert wrong["operations"][0]["reason"] == "closing_evidence_not_met"
     assert missing["operations"][0]["reason"] == "citation_not_shown"
     assert (await _rows(engine, INTENTION))[base]["state"] == "open"
 

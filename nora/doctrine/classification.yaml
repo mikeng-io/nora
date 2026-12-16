@@ -110,7 +110,7 @@ files:
     Read the situation:
       bucket: practice
       reason: Judge intent and evidence before acting.
-      sha: c9db1631083f
+      sha: 718dd6dfb46d
     Choose a contribution:
       parts:
       - starts: The depth, medium and grouping
