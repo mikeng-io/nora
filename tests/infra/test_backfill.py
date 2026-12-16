@@ -28,6 +28,7 @@ from nora.subject.backfill import (
     Walk,
     finalize,
     first_message,
+    run_start,
     walk,
     windows,
 )
@@ -491,6 +492,15 @@ async def test_the_default_start_is_the_units_first_message_not_an_older_social_
     for days in (5, 3):
         await scenario.item(f"message-{days}", at=AT + timedelta(days=days))
     assert await first_message(scenario.engine, UNIT) == AT + timedelta(days=3)
+
+
+async def test_a_resume_without_since_continues_from_the_start_the_clone_was_paused_at(scenario):
+    await scenario.item("message-later", at=AT + timedelta(days=3))
+    await state.ensure_state(scenario.engine)
+    await state.close_window(scenario.engine, UNIT, AT, UNTIL)
+    since = await run_start(scenario.engine, UNIT, None)
+    assert since == AT
+    assert await state.resume_at(scenario.engine, UNIT, since) == (UNTIL, UNTIL)
 
 
 async def test_a_unit_holding_a_debrief_from_after_its_start_refuses_to_replay(scenario):

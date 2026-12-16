@@ -129,7 +129,7 @@ class SqlPassAnchors:
         anchors = {}
         for kind, ref in subjects:
             canonical = authority.room_keys.get(ref, "") if kind == "room" else ref
-            anchors[kind, ref] = EntityAnchor(pointers.get((kind, canonical), ""), canonical)
+            anchors[kind, ref] = EntityAnchor(pointers.get((kind, canonical), ""), canonical, kind)
         return room, dm_rooms, anchors
 
     async def build(
@@ -216,7 +216,7 @@ class SqlPassAnchors:
 
         id_for = pointers.get
         people_subjects = tuple(
-            EntityAnchor(pointers["identity", identity], identity)
+            EntityAnchor(pointers["identity", identity], identity, "identity")
             for identity in sorted(people)
             if ("identity", identity) in pointers
         )
@@ -298,7 +298,7 @@ def _collective(
     pointers: Mapping[tuple[str, str], str],
 ) -> tuple[EntityAnchor, ...]:
     return tuple(
-        EntityAnchor(pointers.get((kind, ref), ""), ref)
+        EntityAnchor(pointers.get((kind, ref), ""), ref, kind)
         for kind, ref in (("nora", "nora"), *(("room", room) for room in rooms), ("unit", unit))
         if ref
     )

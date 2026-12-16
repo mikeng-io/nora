@@ -831,8 +831,6 @@ async def _compose_dependencies(
                   graph_debrief.revisions, tool_call_log_store, reasoning_strip_store),
         graph_debrief, graph_assembler,
     )
-    if cfg.heartbeat.enabled:
-        background.spawn(proactive_poller.run())
     _fire_compute_poller = compute_poller(
         allowlist=allowlist,
         background=background,
