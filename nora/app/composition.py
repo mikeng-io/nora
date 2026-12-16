@@ -288,8 +288,7 @@ async def build_dependencies(
     eval_computer: ScopedEndpoint | None = None, graph_read_timeout_seconds: float | None = None,
 ) -> Dependencies:
     """Register acquisitions before the next await so failure or cancellation unwinds in shutdown
-    order. Separate operational time so deadlines advance while eval time is frozen.
-    `history_as_of`: a replay clock bounding called-turn history over a database of later rows."""
+    order. Separate operational time so deadlines advance while eval time is frozen."""
     return await StartupOwner.run(
         _compose_dependencies, cfg, clock=clock, operational_clock=operational_clock,
         eval_computer=eval_computer, graph_read_timeout_seconds=graph_read_timeout_seconds,
