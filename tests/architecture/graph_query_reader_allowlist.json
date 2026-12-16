@@ -2691,13 +2691,11 @@
   {
     "module": "nora.infra.sql.observations",
     "symbol": "SqlObservationStore.unresolved_targets",
-    "fingerprint": "d61c0cd9563d6c85f24c",
+    "fingerprint": "2beb9e8ad8d3a6ffd6cd",
     "count": 1,
     "tables": "platform_observation",
     "purpose": "Selects full stored observations missing their target link without a pre-registration constraint.",
-    "guard": "guarded",
-    "replaces": "2beb9e8ad8d3a6ffd6cd",
-    "replacement_reason": "Adds the optional occurrence and receipt ceiling a replayed pass reads with; same table and guard."
+    "guard": "guarded"
   },
   {
     "module": "nora.infra.sql.observations",
@@ -4597,7 +4595,7 @@
       "to": "excused",
       "reason": "The matched pending debrief projects the fixed obligation fields: scope, retry lifecycle and previously recorded graph references.",
       "proof_kind": "structural-statement",
-      "owner": "7441c430a29d341cd600"
+      "owner": "9697ec3d2e5e6b5f096d"
     },
     "excuse": "operational-metadata"
   },
@@ -7439,108 +7437,138 @@
     "symbol": "SqlObservationStore._heads_as_of",
     "fingerprint": "ca042e2abba0eb90736e",
     "count": 1,
-    "guard": "guarded"
+    "owner": "89a07a482499b95ebc13",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Lists objects with observations occurred and received by the replay instant, under the observation scope guard; each is then folded from those rows alone."
   },
   {
     "module": "nora.infra.sql.observations",
     "symbol": "SqlObservationStore.head_for_handle",
     "fingerprint": "e3bf6b1e2b9cb6b04451",
     "count": 1,
-    "guard": "guarded"
+    "owner": "6b3d039daba96589bdc9",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Resolves an exact handle among observations occurred and received by the replay instant, under the same scope guard, then folds it as of that instant."
   },
   {
     "module": "nora.subject.backfill",
     "symbol": "_window_passes",
     "fingerprint": "6483a2787a0a110173d0",
     "count": 1,
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+    "owner": "a6406049bf41c637cffd",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists the pass ids of the unit's wake claims first claimed in one window, for the window's checkpoint line; returns ids only."
   },
   {
     "module": "nora.subject.backfill",
     "symbol": "census",
     "fingerprint": "d5299fa71fd47dd944aa",
     "count": 1,
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+    "owner": "4e8a5371ef35beb81663",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts the unit's stored input rows per UTC day and source to size a run; returns counts only, without a model."
   },
   {
     "module": "nora.subject.backfill",
     "symbol": "first_message",
     "fingerprint": "32e7a6f30137f57bd928",
     "count": 1,
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+    "owner": "11cde49e0b963ed32376",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the unit's earliest message time, the run's default start; returns one time."
   },
   {
     "module": "nora.subject.backfill_state",
     "symbol": "_claimable_past",
     "fingerprint": "5309a3f12defa035cc9e",
     "count": 1,
-    "guard": "guarded"
+    "owner": "99ba56ca2488a062f7b8",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Selects the keys of the unit's open reminder occurrences due before the cutover that no proactive claim has closed, under the intention read guard."
   },
   {
     "module": "nora.subject.backfill_state",
     "symbol": "finalize",
     "fingerprint": "5149f0d039a8ed1577c0",
     "count": 2,
-    "guard": "guarded"
+    "owner": "07c02f722d92c709762c",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Runs the past-reminder key selection before and after closing those reminders as history at the cutover; keys only."
   },
   {
     "module": "nora.subject.backfill_state",
     "symbol": "finalize",
     "fingerprint": "5e4327920d29b13ee2fd",
     "count": 1,
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+    "owner": "07c02f722d92c709762c",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts the unit's reminder occurrences due at or after the cutover, left for the live app; returns one count."
   },
   {
     "module": "nora.subject.backfill_state",
     "symbol": "recover",
     "fingerprint": "2fd2e73d10560316c88f",
     "count": 1,
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+    "owner": "f893a88d40b6b95e9822",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists the pass ids of the unit's wake claims a dead process left claimed, to park or release them; returns ids only."
   },
   {
     "module": "nora.subject.backfill_state",
     "symbol": "resume_at",
     "fingerprint": "6791286f729ca52fec94",
     "count": 1,
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+    "owner": "c5f2e893cc26c97c48ca",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the unit's cursor and its latest wake claim time to resume; returns two times."
   },
   {
     "module": "nora.subject.backfill_state",
     "symbol": "unsettled_units",
     "fingerprint": "92aee758f7b45c29f2c2",
     "count": 1,
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+    "owner": "0eea9db4761ae375a5f4",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists other units with a wake claim in flight or an unruled partial, so a unit switch waits for settled state; returns unit names only."
   },
   {
     "module": "nora.subject.backfill_state",
     "symbol": "wrote",
     "fingerprint": "5004622d2346785a3b28",
     "count": 1,
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+    "owner": "89ae36ef9196beeb254a",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether a pass left any row of its own in the unit; returns one yes or no."
   },
   {
     "module": "nora.subject.backfill_state",
     "symbol": "wrote",
     "fingerprint": "71982baac022075dba40",
     "count": 1,
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Runs only on a nora_backfill_* clone, which the driver refuses to open under any other name; it reads the driver's own cursor, claim and partial bookkeeping, never a reply."
+    "owner": "89ae36ef9196beeb254a",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether a pass left any row of its own in the unit; returns one yes or no."
   }
 ]

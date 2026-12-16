@@ -17,6 +17,7 @@ import pytest
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.surface import ToolScope
 from nora.memory.adapters.tools.wake import WAKE_HISTORY_TOOLS, WAKE_TOOLS
+from tests.architecture import graph_reader_backfill as backfill
 from tests.architecture.graph_preparation_reads import PREPARATION_SITES, prove_preparation_columns
 from tests.architecture.graph_reader_composed_guards import (
     _symbols_at,
@@ -96,7 +97,7 @@ _METADATA_REVIEW = "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84"
 _EXCUSES = {
     "write-lock", "write-base", "unregistered-intake", "operational-metadata",
     "trusted-restore-copy", "trusted-trial-cut", "blob-custody", "revocation-capture-keys",
-}
+} | {backfill.BACKFILL_EXCUSE}
 _REVOCATION_TABLES = {
     "forget_request", "graph_restore_revocation", "graph_claim_revocation",
     "graph_aggregate_revocation",
@@ -337,6 +338,7 @@ def _scanner_discoveries(current: str, prior: str, ref: str) -> Counter[Site]:
         prove_spike_scope_discovery(spike, load)
     scope = spike | snapshot_launch_discoveries(rows, old, load)
     scope |= trial_cut_discoveries(rows, old, _current_module)
+    scope |= backfill.reviewed_discoveries(rows, old, _current_module)
     scope |= computed_registration_writes(rows, old, _current_module)
     scope |= keyed_write_bases(rows, old, _current_module)
     if any(row.get("scanner_discovery") == _METADATA_REVIEW for row in old.values()):
@@ -389,6 +391,7 @@ def test_e6_direct_readers_apply_current_revocations(reader_sites):
     for entry in json.loads(raw):
         site = Site(entry["module"], entry["symbol"], entry["fingerprint"])
         classification = entry["guard"]
+        backfill.require_entry(site, entry, _current_module)
         if proof := entry.get("reclassification"):
             _require_reclassification(site, entry, proof, guarded)
         if classification == "guarded":
@@ -590,7 +593,7 @@ def _require_same_classifications(
             Site("nora.infra.sql.snapshot_at", "seed", "df74ea054ba4b3ebdd16"),
             Site("nora.infra.sql.revisions", "SqlRevisionStore.history_sizes",
                  "60ef0716c3b7416b7be6"),
-            *(Site(*entry) for entry in UNCHANGED_SIBLING_SITES),
+            *(Site(*entry) for entry in UNCHANGED_SIBLING_SITES), *backfill.REVIEWED_OWNER_CHANGES,
         }:
             proof, held = previous["reclassification"], entry["reclassification"]
             kept = {"owner": proof["owner"]} if "owner" in proof else {"consumer": {
