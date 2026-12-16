@@ -67,10 +67,16 @@ class SqlDebriefStore:
             return None
         return _obligation(row)
 
-    async def pending_retries(self) -> tuple[DebriefObligation, ...]:
+    async def pending_retries(
+        self, unit: str | None = None, before: datetime | None = None,
+    ) -> tuple[DebriefObligation, ...]:
         oldest = (sa.select(*_C).where(_C.state == "pending", _C.attempts >= MAX_SLOT_ATTEMPTS)
                   .ext(distinct_on(_C.unit, _C.room))
                   .order_by(_C.unit, _C.room, _C.created, _C.pass_id))
+        if unit is not None:
+            oldest = oldest.where(_C.unit == unit)
+        if before is not None:  # a replay never retries an obligation from its own future
+            oldest = oldest.where(_C.created <= before)
         async with self._engine.connect() as conn:
             return tuple(_obligation(row) for row in (await conn.execute(oldest)).mappings())
 

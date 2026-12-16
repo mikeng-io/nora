@@ -127,8 +127,10 @@ class ReviewPass:
         self._cursors: dict[tuple[str, str | None], ReviewCursor] = {}
         self._running: dict[str, asyncio.Task[None]] = {}
 
-    def poll(self, now: datetime) -> None:
+    def poll(self, now: datetime, only: str | None = None) -> None:
         for unit in {room.unit for room in self._policy.rooms() if room.absorbed}:
+            if only is not None and unit != only:
+                continue
             if unit not in self._running:
                 self._running[unit] = asyncio.create_task(self._tick(unit, now))
 
