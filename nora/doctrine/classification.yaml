@@ -106,17 +106,17 @@ files:
     Reading your context:
       bucket: practice
       reason: Use the scoped graph to orient.
-      sha: 6195aafae660
+      sha: 58c5be34668c
     Read the situation:
       bucket: practice
       reason: Judge intent and evidence before acting.
-      sha: 0d0b1098b7c3
+      sha: c9db1631083f
     Choose a contribution:
       parts:
       - starts: The depth, medium and grouping
         bucket: practice
         reason: Choose depth, medium and timing by need.
-        sha: a50482714a79
+        sha: 630bb430a5de
       - starts: Banter takes a welcome opening.
         bucket: practice
         reason: Choose depth, medium and timing by need.
