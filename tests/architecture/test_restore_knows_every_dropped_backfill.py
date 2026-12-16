@@ -60,10 +60,10 @@ def _dropped_backfills() -> set[tuple[str, str]]:
     return found
 
 
-def _added_columns() -> set[tuple[str, str]]:
+def _added_columns(versions: Path = VERSIONS) -> set[tuple[str, str]]:
     copied = set(copied_tables())
     found: set[tuple[str, str]] = set()
-    for path in sorted(VERSIONS.glob("[0-9][0-9][0-9][0-9]_*.py")):
+    for path in sorted(versions.glob("[0-9][0-9][0-9][0-9]_*.py")):
         if int(path.name[:4]) <= HISTORY_BEGAN:
             continue
         for m in _ADDED.finditer(path.read_text()):
@@ -84,9 +84,12 @@ def test_the_pattern_reads_the_formatting_variants() -> None:
         assert [n["name"] for n in _NAMES.finditer(m["args"])][:2] == ["t", "c"], text
 
 
-def test_the_scan_finds_the_known_cases() -> None:
-    # A scan that matched nothing would pass the tests below vacuously.
-    assert ("presence_fixes", "unit") in _added_columns()
+def test_the_scan_finds_the_known_cases(tmp_path: Path) -> None:
+    # No remaining Python upgrade adds a column, so exercise the scanner on a fixture.
+    (tmp_path / "0900_sample.py").write_text(
+        'op.add_column("presence_fixes", sa.Column("unit", sa.Text))'
+    )
+    assert ("presence_fixes", "unit") in _added_columns(tmp_path)
 
 
 def test_every_dropped_backfill_on_a_copied_table_is_restored() -> None:

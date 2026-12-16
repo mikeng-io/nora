@@ -98,6 +98,7 @@ def test_the_baseline_revision_is_on_disk_where_alembic_looks():
     # without pinning a name a future migration would have to come back and edit.
     assert (versions / "0163_managed_history.py").exists(), "pg baseline revision missing"
     assert (versions / "0163_managed_history.sql").exists(), "pg baseline schema missing"
+    assert (versions / "0165_cognitive_graph_cutover.sql").is_file()
     assert head_revision(), "no alembic head resolves"
 
 

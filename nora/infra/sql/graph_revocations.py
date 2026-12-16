@@ -19,6 +19,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.engine import create_readonly_sql_engine
 from nora.infra.sql.graph_revocation_schema import GRAPH_MEDIA_REVOCATION
+from nora.infra.sql.migrations_runner import revision_is_known
 from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 
@@ -138,7 +139,8 @@ async def read_revocations_in(
     keys: tuple[tuple[str, str, str], ...] = ()
     if mark.count:
         if modern:
-            indexed = revision != "0193_claim_revocations" and bool(await conn.scalar(sa.text(
+            # An unrecognized intermediate copy may have an unfilled index.
+            indexed = revision_is_known(revision) and bool(await conn.scalar(sa.text(
                 "SELECT to_regclass('graph_claim_revocation') IS NOT NULL",
             )))
             keys = await _graph_keys(conn, indexed=indexed)

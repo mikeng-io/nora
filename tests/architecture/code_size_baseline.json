@@ -361,7 +361,6 @@
   "internal_docstrings": 1
  },
  "tests/architecture/test_alembic_single_head.py": {
-  "comment_blocks": 2,
   "internal_docstrings": 1
  },
  "tests/architecture/test_ci_release_eligibility.py": {

@@ -318,7 +318,7 @@ async def test_restored_floor_and_evidence_apply_revocations(pg_url, pg_template
 
 
 async def _pre_cutover_source(url):
-    await asyncio.to_thread(command.downgrade, alembic_config(url), "0163_managed_history")
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "0164_resource_registry")
 
 
 async def test_forgotten_outing_before_graph_registration_is_unavailable(pg_url, pg_template):
@@ -433,11 +433,11 @@ async def test_eval_evidence_rejects_an_outing_with_revoked_inputs(pg_url):
         await engine.dispose()
 
 
-async def test_legacy_withdrawal_after_cut_stays_absent(pg_url, pg_template, tmp_path):
-    await _pre_cutover_source(pg_url)
+async def test_legacy_withdrawal_after_cut_stays_absent(empty_pg_url, pg_template, tmp_path):
+    await _pre_cutover_source(empty_pg_url)
     cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
     digest = "a" * 64
-    engine = create_sql_engine(pg_url)
+    engine = create_sql_engine(empty_pg_url)
     try:
         async with engine.begin() as conn:
             await conn.execute(MESSAGES.insert().values(
@@ -451,17 +451,17 @@ async def test_legacy_withdrawal_after_cut_stays_absent(pg_url, pg_template, tmp
             ).values(recorded_at=datetime.fromtimestamp((CUT_MS - 1) / 1000, UTC)))
         await engine.dispose()
         async with AsyncExitStack() as stack:
-            templates = RegisteredTemplates(stack, revocation_authority_url=pg_url)
+            templates = RegisteredTemplates(stack, revocation_authority_url=empty_pg_url)
             with evidence_run(tmp_path):
-                before = await _request_template(templates, pg_url, pg_template)
+                before = await _request_template(templates, empty_pg_url, pg_template)
                 async with engine.begin() as conn:
                     await conn.execute(MESSAGES.update().where(
                         MESSAGES.c.id == MESSAGE_ID,
                     ).values(hidden_at=CUT_MS + 1))
                 await engine.dispose()
-                after = await _request_template(templates, pg_url, pg_template)
+                after = await _request_template(templates, empty_pg_url, pg_template)
             assert before != after
-            url = _sibling(pg_url, after)
+            url = _sibling(empty_pg_url, after)
             restored = create_sql_engine(url)
             restored.update_execution_options(item_registration=_registration())
             try:
@@ -507,16 +507,16 @@ async def test_legacy_withdrawal_after_cut_stays_absent(pg_url, pg_template, tmp
         await engine.dispose()
 
 
-async def test_zero_legacy_disputes_reuse_an_empty_overlay(pg_url, pg_template, tmp_path):
-    await _pre_cutover_source(pg_url)
+async def test_zero_legacy_disputes_reuse_an_empty_overlay(empty_pg_url, pg_template, tmp_path):
+    await _pre_cutover_source(empty_pg_url)
     async with AsyncExitStack() as stack:
-        templates = RegisteredTemplates(stack, revocation_authority_url=pg_url)
+        templates = RegisteredTemplates(stack, revocation_authority_url=empty_pg_url)
         with evidence_run(tmp_path) as evidence:
-            first = await _request_template(templates, pg_url, pg_template)
-            assert await _request_template(templates, pg_url, pg_template) == first
+            first = await _request_template(templates, empty_pg_url, pg_template)
+            assert await _request_template(templates, empty_pg_url, pg_template) == first
         assert [r["count"] for r in read_events(evidence.path)
                 if r.get("acquisition") == "registered_template"] == [0, 0]
-        restored = create_sql_engine(_sibling(pg_url, first))
+        restored = create_sql_engine(_sibling(empty_pg_url, first))
         try:
             async with restored.connect() as conn:
                 assert not await conn.scalar(sa.select(sa.exists().where(
@@ -526,13 +526,13 @@ async def test_zero_legacy_disputes_reuse_an_empty_overlay(pg_url, pg_template, 
             await restored.dispose()
 
 
-async def test_late_legacy_dispute_refuses_acquisition(pg_url, pg_template, tmp_path):
-    await _pre_cutover_source(pg_url)
+async def test_late_legacy_dispute_refuses_acquisition(empty_pg_url, pg_template, tmp_path):
+    await _pre_cutover_source(empty_pg_url)
     async with AsyncExitStack() as stack:
-        templates = RegisteredTemplates(stack, revocation_authority_url=pg_url)
+        templates = RegisteredTemplates(stack, revocation_authority_url=empty_pg_url)
         with evidence_run(tmp_path) as evidence:
-            await _request_template(templates, pg_url, pg_template)
-            engine = create_sql_engine(pg_url)
+            await _request_template(templates, empty_pg_url, pg_template)
+            engine = create_sql_engine(empty_pg_url)
             try:
                 async with engine.begin() as conn:
                     await conn.execute(PROFILE_DISPUTE.insert().values(
@@ -543,7 +543,7 @@ async def test_late_legacy_dispute_refuses_acquisition(pg_url, pg_template, tmp_
             finally:
                 await engine.dispose()
             with pytest.raises(EvidenceError, match="legacy profile dispute mark"):
-                await _request_template(templates, pg_url, pg_template)
+                await _request_template(templates, empty_pg_url, pg_template)
         assert [r["kind"] for r in read_events(evidence.path)].count("registration.restored") == 1
 
 

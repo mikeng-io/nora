@@ -30,6 +30,7 @@ _Repair = TypeVar("_Repair")
 log = logging.getLogger("nora.infra.sql.migrations_runner")
 
 _MIGRATIONS = Path(__file__).resolve().parent / "migrations"
+_GRAPH_CUTOVER = "0165_cognitive_graph_cutover"
 _ONLINE_DDL_RETRY_SECONDS = 120.0
 _ONLINE_DDL_ATTEMPTS = 120
 _ONLINE_DDL_PAUSE_SECONDS = 0.25
@@ -92,25 +93,13 @@ def current_revision(url: str) -> str | None:
 
 
 def current_heads(url: str) -> tuple[str, ...]:
-    """Read committed migration tips, including intermediate fork states."""
+    """Read all committed migration tips."""
     engine = create_engine(sync_url_for(url))
     try:
         with engine.connect() as conn:
             return MigrationContext.configure(conn).get_current_heads()
     finally:
         engine.dispose()
-
-
-def _preparation_revision(url: str) -> str | None:
-    """Read the graph arm while its independent registry arm is still unjoined."""
-    heads = current_heads(url)
-    if "0164_resource_registry" in heads:
-        heads = tuple(head for head in heads if head != "0164_resource_registry")
-        if not heads:
-            return "0163_managed_history"
-    if len(heads) > 1:
-        raise CommandError("Ambiguous graph migration preparation heads")
-    return heads[0] if heads else None
 
 
 def revision_is_known(revision: str) -> bool:
@@ -340,7 +329,7 @@ def _advance_online(url: str, config: Config, target: str) -> None:
         # Alembic rolls back transactional DDL on failure. Start the next
         # attempt from the last committed revision, after releasing the lock.
         with _migration_lock(url):
-            current = _preparation_revision(url)
+            current = current_revision(url)
             if current is None or history.index(current) > history.index(target):
                 command.upgrade(config, target)
 
@@ -351,7 +340,7 @@ def prepare_graph_query_schema(
     url: str, *, reader_indexes: bool = False,
     session_settings: Mapping[str, str] | None = None,
 ) -> tuple[float, float, float, float, int]:
-    """Run online expansion before startup. Return phase seconds and updated rows."""
+    """Install graph storage and repair derived state. Return phase seconds and updated rows."""
     import asyncio
 
     from nora.infra.sql.aggregate_revocations import backfill_aggregate_revocations
@@ -371,9 +360,6 @@ def prepare_graph_query_schema(
         finally:
             await engine.dispose()
 
-    def advance(target: str) -> None:
-        _advance_online(sync_url, config, target)
-
     async def check_room_fill(engine: AsyncEngine) -> None:
         async with engine.connect() as conn:
             if await conn.scalar(ROOM_KEY_MISSING):
@@ -381,60 +367,26 @@ def prepare_graph_query_schema(
 
     sync_url = sync_url_for(url, session_settings=session_settings)
     config = alembic_config(sync_url, serial_index_maintenance=True)
-    directory = ScriptDirectory.from_config(config)
+    # The cutover installs all graph tables and indexes atomically. The same
+    # command also repairs derived state on already migrated eval copies.
+    config.attributes["prepare_search_room_key"] = True
     started = time.monotonic()
-    # Either phase that fills the search planes projects their room key in the same fill.
-    from_before_search_planes = _before_search_planes(sync_url, directory)
-    config.attributes["prepare_search_room_key"] = from_before_search_planes
-    advance("0185_registry_route")
+    _advance_online(sync_url, config, _GRAPH_CUTOVER)
     expanded = time.monotonic()
-    advance("0186_query_access")
-    advance("0187_query_validate")
-    access_indexed = time.monotonic()
     changed = asyncio.run(repair(backfill_routes))
-    backfilled = time.monotonic()
-    advance("0189_search_scope_index")
-    scope_indexed = time.monotonic()
     asyncio.run(repair(backfill_search_planes))
-    if from_before_search_planes:
-        asyncio.run(repair(check_room_fill))
-    search_backfilled = time.monotonic()
-    advance("0191_replay_membership")
-    replay_expanded = time.monotonic()
     asyncio.run(repair(backfill_receipt_inputs))
     asyncio.run(repair(bootstrap_ready))
-    replay_ready = time.monotonic()
-    reader_seconds = 0.0
-    revocation_seconds = 0.0
     if reader_indexes:
         prepare_claim_revocations(url, session_settings=session_settings)
-        started_indexes = time.monotonic()
-        revocation_seconds = started_indexes - replay_ready
-        advance("0195_due_guess_window")
-        reader_seconds = time.monotonic() - started_indexes
-        aggregate_start = time.monotonic()
-        advance("0197_aggregate_revocations")
         asyncio.run(repair(backfill_aggregate_revocations))
-        revocation_seconds += time.monotonic() - aggregate_start
-        lineage_start = time.monotonic()
-        advance("0199_search_lineage_room")
-        reader_seconds += time.monotonic() - lineage_start
-        short_vector_start = time.monotonic()
-        advance("0201_search_short_vector")
         asyncio.run(repair(backfill_search_short_vector))
-        revocation_seconds += time.monotonic() - short_vector_start
-        lexical_start = time.monotonic()
-        advance("0203_search_lexical_room")
-        reader_seconds += time.monotonic() - lexical_start
-        room_started = time.monotonic()
-        advance("0205_search_room_key")
-        if not from_before_search_planes:
-            asyncio.run(repair(backfill_room_key))
-        revocation_seconds += time.monotonic() - room_started
-        room_indexes_started = time.monotonic()
+        asyncio.run(repair(backfill_room_key))
+    asyncio.run(repair(check_room_fill))
+    backfilled = time.monotonic()
+    if reader_indexes:
         _retry_online_ddl("replace search room indexes",
                           lambda: _replace_search_room_indexes(sync_url))
-        reader_seconds += time.monotonic() - room_indexes_started
     analyze_started = time.monotonic()
     asyncio.run(repair(lambda engine: _analyze_graph_query_tables(
         engine, reader_indexes, analyze_search=not reader_indexes,
@@ -442,24 +394,15 @@ def prepare_graph_query_schema(
     if reader_indexes:
         _retry_online_ddl("vacuum graph_search", lambda: _vacuum_search_room_key(sync_url))
     analyze_seconds = time.monotonic() - analyze_started
+    media_seconds = 0.0
     if reader_indexes:
         media_start = time.monotonic()
-        advance("0209_media_revocation_keys")
         asyncio.run(repair(backfill_media_revocations))
-        revocation_seconds += time.monotonic() - media_start
+        media_seconds = time.monotonic() - media_start
     return (
-        expanded - started + replay_expanded - search_backfilled,
-        (backfilled - access_indexed + search_backfilled - scope_indexed
-         + replay_ready - replay_expanded + revocation_seconds),
-        access_indexed - expanded + scope_indexed - backfilled + reader_seconds,
-        analyze_seconds, changed,
+        expanded - started, backfilled - expanded + media_seconds,
+        analyze_started - backfilled, analyze_seconds, changed,
     )
-
-
-def _before_search_planes(url: str, directory: ScriptDirectory) -> bool:
-    current = _preparation_revision(url)
-    ordered = [revision.revision for revision in directory.iterate_revisions("heads", "base")]
-    return current is None or ordered.index(current) > ordered.index("0188_graph_search_scope")
 
 
 def _replace_search_room_indexes(url: str) -> None:
@@ -525,7 +468,7 @@ def prepare_claim_revocations(
     session_settings = _outwaiting_autovacuum(url, session_settings)
     sync_url = sync_url_for(url, session_settings=session_settings)
     config = alembic_config(sync_url, serial_index_maintenance=True)
-    _advance_online(sync_url, config, "0193_claim_revocations")
+    _advance_online(sync_url, config, _GRAPH_CUTOVER)
 
     async def repair() -> None:
         engine = create_sql_engine(url, session_settings=session_settings)
