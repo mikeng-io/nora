@@ -163,6 +163,7 @@ def aggregate_budgeted_tools(group: McpToolGroup, envelope: Any = None) -> list[
 class ToolRegistry:
     """Keep tools and budgets together. Share process-wide clients so each tag can reuse expensive
     daily transit catalogs."""
+    _historical = False
 
     def __init__(
         self, *,
@@ -424,24 +425,13 @@ class ToolRegistry:
         """Identify successful results eligible for the graph log."""
         return frozenset(name for name, spec in NATIVE_TOOLS.items() if spec.cacheable)
 
-    def lookup_tools(self) -> frozenset[str]:
-        """Count evidence-bearing lookups for participation decisions."""
-        return frozenset(
-            name for name, spec in NATIVE_TOOLS.items()
-            if spec.read_only and spec.output_contract in {"three_state", "messages"}
-            # Loading a schema reports availability of a tool without providing evidence about the
-            # question.
-            and name != LOADER_TOOL
-        )
-
     def with_clock(self, clock: Callable[[], datetime]) -> ToolRegistry:
-        """This registry with the one injected clock swapped, for an occasion
-        whose reads must see a fixed instant rather than the process's wall
-        clock (the historical lane's evidence time)."""
+        """This registry with the one injected clock swapped, for an occasion whose reads see a
+        fixed instant (the historical lane's evidence time): reads as of it, no live refresh."""
         from copy import copy
 
         scoped = copy(self)
-        scoped._clock = clock
+        scoped._clock, scoped._historical, scoped._refresher = clock, True, None
         return scoped
 
     def withheld_tools(self) -> frozenset[str]:
@@ -635,7 +625,7 @@ class ToolRegistry:
             dream_adaptor=dream_adaptor,
             subagent_job=subagent_job, checkpoint_sink=checkpoint_sink,
             grant=grant,
-            clock=self._clock,
+            clock=self._clock, historical=self._historical,
             unit_for=self._unit_for,
             supplied_unit=supplied_unit,
             links=links,

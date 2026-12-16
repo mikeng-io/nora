@@ -93,7 +93,7 @@ def test_an_anchored_case_carries_its_anchor_and_every_stated_field(tmp_path, mo
 def test_the_speaker_defaults_to_the_operator_and_no_mention(tmp_path, monkeypatch):
     [case] = load_corpus(_corpus(tmp_path, monkeypatch, """
 - name: plain
-  entry: participation
+  entry: tag
   expect: silence
   input: hi
   snapshot: {platform: signal, conversation_id: r, before_ms: 1}
@@ -190,7 +190,7 @@ def test_a_case_missing_its_identity_is_refused(tmp_path, monkeypatch, key):
 
 def test_every_corpus_has_a_declared_entry_point_and_judged_is_a_subset():
     assert set(CORPUS_ENTRY) >= JUDGED_CORPORA
-    entries = {"tag", "participation", "public_summons", "autonomous_journey"}
+    entries = {"tag", "public_summons", "autonomous_journey"}
     assert set(CORPUS_ENTRY.values()) <= entries
 
 
@@ -326,8 +326,8 @@ def test_only_refuses_a_name_that_matches_nothing(tmp_path, monkeypatch):
 
 _COUNTERFACTUAL = """
 - name: w1-chronicle
-  entry: participation
-  expect: speak
+  entry: tag
+  expect: reply
   input: hi
   snapshot:
     platform: signal
@@ -346,7 +346,7 @@ def test_a_counterfactual_case_is_active_and_counted_separately(tmp_path, monkey
     MANIPULATION, not a reconstruction, and an aggregate that folded the two
     together would let the rule erode by arithmetic rather than by anybody
     deciding to relax it."""
-    name = _corpus(tmp_path, monkeypatch, _ANCHORED + _COUNTERFACTUAL, "participation")
+    name = _corpus(tmp_path, monkeypatch, _ANCHORED + _COUNTERFACTUAL, "tool_selection")
     c = census(name)
     assert (c.total, c.active, c.parked, c.unanchored) == (2, 2, 0, 0)
     assert c.counterfactual == 1
@@ -360,7 +360,7 @@ def test_a_corpus_with_no_counterfactual_says_nothing_about_the_state(
 ):
     """A column implying the state is ordinary is how it becomes ordinary."""
     assert "COUNTERFACTUAL" not in str(
-        census(_corpus(tmp_path, monkeypatch, _ANCHORED, "participation"))
+        census(_corpus(tmp_path, monkeypatch, _ANCHORED, "tool_selection"))
     )
 
 
@@ -374,7 +374,7 @@ def test_a_counterfactual_without_an_anchor_is_refused(tmp_path, monkeypatch):
     before_ms: 1752000000000
 """, "")
     with pytest.raises(ValueError, match="names no `snapshot:`"):
-        load_all(_corpus(tmp_path, monkeypatch, body, "participation"))
+        load_all(_corpus(tmp_path, monkeypatch, body, "tool_selection"))
 
 
 def test_a_counterfactual_varying_an_unlisted_tier_is_refused(tmp_path, monkeypatch):
@@ -388,7 +388,7 @@ def test_a_counterfactual_varying_an_unlisted_tier_is_refused(tmp_path, monkeypa
             "only \\['culture', 'transport'\\] may be varied"
         ),
     ):
-        load_all(_corpus(tmp_path, monkeypatch, body, "participation"))
+        load_all(_corpus(tmp_path, monkeypatch, body, "tool_selection"))
 
 
 def test_a_counterfactual_must_say_why_it_cannot_be_reconstructed(
@@ -402,9 +402,7 @@ def test_a_counterfactual_must_say_why_it_cannot_be_reconstructed(
       and no room ever held both at once.
 """, "  counterfactual:\n    varies: culture\n")
     with pytest.raises(ValueError, match="must state exactly"):
-        load_all(_corpus(tmp_path, monkeypatch, body, "participation"))
-
-
+        load_all(_corpus(tmp_path, monkeypatch, body, "tool_selection"))
 
 
 # --- the transport tier: held for every case, varied only as a counterfactual
@@ -422,7 +420,7 @@ def test_a_transport_counterfactual_states_its_varied_networks(tmp_path, monkeyp
     """The degraded-Discord case: health at an instant
     is recorded nowhere, so «Discord is down» is a varied state — loaded,
     active, and counted apart."""
-    name = _corpus(tmp_path, monkeypatch, _TRANSPORT_VARIED, "participation")
+    name = _corpus(tmp_path, monkeypatch, _TRANSPORT_VARIED, "tool_selection")
     [case] = load_corpus(name)
     assert case.metadata["transport"] == {"discord": "needs_a_person"}
     assert census(name).counterfactual == 1
@@ -436,7 +434,7 @@ def test_a_varied_transport_outside_a_counterfactual_is_refused(tmp_path, monkey
         "    prefill_sufficient: true\n    transport:\n      discord: needs_a_person\n",
     )
     with pytest.raises(ValueError, match="without being a counterfactual"):
-        load_all(_corpus(tmp_path, monkeypatch, body, "participation"))
+        load_all(_corpus(tmp_path, monkeypatch, body, "tool_selection"))
 
 
 def test_a_varied_transport_names_a_real_state(tmp_path, monkeypatch):
@@ -444,7 +442,7 @@ def test_a_varied_transport_names_a_real_state(tmp_path, monkeypatch):
     measurement of it."""
     body = _TRANSPORT_VARIED.replace("needs_a_person", "broken")
     with pytest.raises(ValueError, match="must map networks to one of"):
-        load_all(_corpus(tmp_path, monkeypatch, body, "participation"))
+        load_all(_corpus(tmp_path, monkeypatch, body, "tool_selection"))
 
 
 def test_exchanges_are_written_privately_only_when_asked(tmp_path, monkeypatch, request):
@@ -520,10 +518,8 @@ def test_a_case_name_with_a_namespace_dumps_under_it_inside_the_root(
 def test_controlled_circle_cases_keep_their_declared_entry_and_overlay():
     from evals.scenarios import load_corpus
     cases = {c.name: c for c in load_corpus('tool_reporting')}
-    assert cases['circle_reaction_held'].metadata['entry'] == 'participation'
-    assert cases['circle_reaction_held'].metadata['expect'] == 'silence'
     assert cases['circle_public_private_boundary'].metadata['entry'] == 'public_summons'
     public = cases['circle_public_private_boundary']
     assert public.metadata['circle_overlay'] == {'memory': 'partial'}
-    assert len([c for c in cases.values() if c.metadata.get('circle_overlay')]) == 8
+    assert len([c for c in cases.values() if c.metadata.get('circle_overlay')]) == 7
 

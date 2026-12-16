@@ -104,7 +104,7 @@ async def store(request: Any) -> AsyncIterator[_DecisionStore]:
 def _row(
     row_id: str = "d1",
     *,
-    writer: Any = "participation",
+    writer: Any = "proactive_act",
     verdict: Any = "silent",
     conversation_id: str = CONV,
     unit: str = WS,
@@ -125,6 +125,14 @@ def _smuggle(row: DecisionRow, **fields: Any) -> DecisionRow:
     for name, value in fields.items():
         object.__setattr__(row, name, value)
     return row
+
+
+@pytest.mark.parametrize("store", ["sql"], indirect=True)
+async def test_retired_rows_cannot_displace_live_decisions(store):
+    await store.append(row=_row())
+    await store.append(row=_smuggle(_row("old", ts=NOW + 1), writer="participation"))
+    assert await store.recent(conversation_id=CONV, since_ms=0, limit=1) == (_row(),)
+    assert await store.recent_for_unit(unit=WS, since_ms=0, writers=["participation"]) == ()
 
 
 async def test_a_room_with_no_decisions_reads_as_empty(store):
@@ -287,7 +295,7 @@ async def test_a_unit_read_narrows_by_writer_inside_the_bound(store):
     await store.append(row=_row("p1", writer="proactive_decide",
                                 verdict="remind", ts=NOW, reason="raised it"))
     for i in range(5):
-        await store.append(row=_row(f"g{i}", writer="participation",
+        await store.append(row=_row(f"g{i}", writer="proactive_act",
                                     verdict="silent", ts=NOW + 100 + i))
     rows = await store.recent_for_unit(
         unit=WS, since_ms=0, writers=("proactive_decide",), limit=2,
@@ -300,7 +308,7 @@ async def test_an_empty_writers_tuple_means_every_writer(store):
     nothing means it wants everything — the same convention every optional
     narrowing in this repo uses — and a store that read `()` as an empty `IN`
     would answer nothing for every unfiltered read."""
-    await store.append(row=_row("a", writer="participation", verdict="silent"))
+    await store.append(row=_row("a", writer="proactive_act", verdict="silent"))
     await store.append(row=_row("b", writer="tag", verdict="replied", ts=NOW + 1))
     rows = await store.recent_for_unit(unit=WS, since_ms=0, writers=())
     assert [r.id for r in rows] == ["a", "b"]

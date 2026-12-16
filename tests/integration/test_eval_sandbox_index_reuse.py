@@ -269,10 +269,8 @@ async def test_an_applied_index_that_does_not_fit_the_sandbox_is_refused(source,
 async def test_a_reuse_whose_written_rows_differ_from_the_image_is_rolled_back(
     source, pg_template, monkeypatch,
 ):
-    """The reviewer's probe: only `embedded_at` drifts after the real insert,
-    the `(graph_id, unit, text)` keys unchanged, so the key comparison passes
-    and only the persisted-row readback can catch it. The refusal must unwind
-    the transaction, not only raise."""
+    """Only `embedded_at` drifts, keys `(graph_id, unit, text)` unchanged, so only the
+    persisted-row readback catches it; the refusal must unwind the transaction, not only raise."""
     real_apply = sandbox_index_module._apply_index_image
 
     async def corrupting_apply(target, image):

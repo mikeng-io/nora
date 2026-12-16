@@ -62,11 +62,7 @@ def test_judged_corpora_are_reachable_by_class():
     corpus name — otherwise `--class S3` silently runs nothing judged."""
     s3 = set(_corpora_for(_args(cls=["S3"])))
     s9 = set(_corpora_for(_args(cls=["S9"])))
-    # `participation` is judged on its opted-in criteria and sits in S7,
-    # the trigger class its cases belong to.
-    s7 = set(_corpora_for(_args(cls=["S7"])))
-    assert s3 | s9 | (s7 & JUDGED_CORPORA) == JUDGED_CORPORA
-    assert "participation" in s7
+    assert s3 | s9 == JUDGED_CORPORA
 
 
 def test_the_estimate_counts_draws_and_bounds_their_cost():
@@ -223,8 +219,6 @@ _JOURNEY_PLAN = {
 }
 
 
-
-
 def _journey_inputs(tmp_path):
     """The declared cohort and services manifest a journey selection binds."""
     import json
@@ -266,8 +260,6 @@ def test_a_journey_selection_binds_the_declared_inputs(tmp_path):
     assert [c.name for c in cohort.cases] == ["the_outing"]
 
 
-
-
 def test_a_journey_selection_refuses_an_undeclared_world(tmp_path):
     """A services manifest naming another corpus, a wrong-kind plan, or
     aliases the cohort did not declare all refuse."""
@@ -297,12 +289,6 @@ _JOURNEY_PLAN = {
 }
 
 
-
-
-
-
-
-
 @pytest.mark.parametrize("damage", [
     pytest.param({"journey_cohort": None}, id="no-cohort"),
     pytest.param({"services": None}, id="no-services"),
@@ -321,9 +307,6 @@ def test_a_journey_selection_refuses_an_absent_or_promoting_input(tmp_path, dama
         setattr(args, key, value)
     with pytest.raises(ValueError):
         bound_selection(args, ["autonomous_journey"], None)
-
-
-
 
 
 def test_the_cohort_flag_on_an_ordinary_selection_is_refused(tmp_path):

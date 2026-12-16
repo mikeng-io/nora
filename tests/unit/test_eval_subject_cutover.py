@@ -16,6 +16,8 @@ from nora.persons import load_persons
 
 REPO = Path(__file__).resolve().parents[2]
 LEGACY = {
+    "participation": {"enabled": False},
+    "relevance_gate": {"enabled": False},
     "honcho": {"base_url": "http://generated.invalid"},
     "memory.graph": {"comprehend": {"enabled": True}},
     "memory.profile": {kind: {"enabled": True} for kind in ("person", "unit", "nora")},

@@ -55,11 +55,12 @@ _REFUSALS = {
     "citation_outside_pass": "Use evidence from the items this pass was asked to process.",
     "missing_evidence": "Cite a source, name what this rests on, or name the parent it serves.",
     "unrooted_citation": "Cite a graph row grounded in observation or computation.",
-    "illegal_endpoints": "Use shown endpoints of permitted kinds for that relation, by exact "
-        "shown handle or full ID. For about, link the subject of the claim or intention to an "
-        "entity. For rests_on, name a shown claim or aggregate; put items in citations.",
+    "illegal_endpoints": "Use an exact shown handle or full ID. Use about for entities, "
+        "rests_on only for claims or aggregates, and serves only for parent intentions. "
+        "Put message items in citations and the person in owed_to.",
     "illegal_basis": "Use a row that supports the requested relation.",
-    "unresolved_identity": "Use a known identity ID for the named field.",
+    "unresolved_identity": "Use a known identity ID. For owner or owed_to you can also use "
+        "nora or a shown person's entity handle or full ID.",
     "illegal_transition": "Read the current row. Choose an operation allowed in its state "
         "and keep its kind and form when revising it.",
     "pointer_entity": "Use the row you want to change as the base. A pointer entity itself "
@@ -96,7 +97,9 @@ _REFUSALS = {
     "unsafe_page_reference": "Remove the unsafe page reference or use a shown public source.",
     "not_a_commit": "Use a commitment operation here and graph_propose for claims.",
     "lesson_not_about_nora": "Link the lesson to Nora with an inferred about relation.",
-    "thin_evidence": "Cite more settled verdicts from separate episodes or a person's correction.",
+    "thin_evidence": "A lesson needs three settled verdicts from separate episodes or a direct "
+        "correction. For one episode, record only what happened as a deduced fact, citing the "
+        "items that prove it together. Leave out advice.",
     "echo": "Cite evidence from outside Nora's own output.",
     "too_short": "State the concrete behavior the lesson changes and when to apply it.",
     "too_long": "Shorten the lesson to the behavior and when it applies.",
@@ -145,12 +148,14 @@ def _make_graph_commit(deps):
         person says something: {kind: condition, form: identity_event, value:
         {identity_id, platform, room, text}}, text being their exact message.
         A reminder is done when sent: condition act_event {own_delivery: true}.
-        Use rests_on for shown claims or aggregates, and citations for observed items.
+        Put message items in citations. Use rests_on only for shown claims or aggregates
+        and serves only for parent intentions.
         Returns `status`: ok, refused or unavailable, with a `note`.
 
         Args:
-            operations: Intention operations in order. Give identity IDs or nora for owner
-                and owed_to. Use exact shown handles or full graph IDs for references.
+            operations: Intention operations in order. For owner and owed_to use nora,
+                an identity ID or a shown person's entity handle or full ID.
+                Use exact shown handles or full graph IDs for references.
         """
         return await submit_operations(
             operations, admission, metrics, "graph_commit", _parse_commit,

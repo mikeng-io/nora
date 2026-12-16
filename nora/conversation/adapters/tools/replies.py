@@ -106,8 +106,7 @@ def _make_react_to_message(deps):
         if status == HELD:
             return {
                 "status": "held_for_review",
-                "note": "This room's send cooldown held "
-                "the reaction. Do not resend or replace it with text.",
+                "note": "The reaction is on hold. Do not resend or replace it with text.",
             }
         return {
             "status": "unavailable",

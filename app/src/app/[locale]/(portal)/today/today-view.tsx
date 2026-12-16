@@ -29,10 +29,9 @@ import { cn } from "@/lib/cn";
 import { usePresenceNow } from "@/hooks/use-presence";
 import { useNow } from "@/hooks/use-now";
 
-// Today: the portal's front page, and the one new thing the first portal
-// never had. A single glance at the circle: who is where,
-// and whether Nora is listening. Every panel links to the
-// page that holds the whole of it.
+// Today: the portal's front page. One glance at the circle: who is where, and
+// whether Nora is listening. Every panel links to the page that holds the
+// whole of it.
 export function TodayView() {
   const t = useTranslations("today");
   const viewer = useViewer();

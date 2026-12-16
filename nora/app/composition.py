@@ -71,7 +71,6 @@ from nora.app.composition_stores import (
 from nora.app.composition_wake import build_wake
 from nora.app.computer_sweeper import ComputerSessionSweeper
 from nora.app.documents_service import DocumentService, room_label, rooms_named
-from nora.app.fire_engagement import AmbientEngagement
 from nora.app.graph_observe import GraphObserve, graph_observe
 from nora.app.lifecycle import StartupOwner
 from nora.app.memory_routing import (
@@ -185,7 +184,7 @@ class Dependencies:
     bridge_runtime: BridgeRuntime | None
     #: Managed-identity reconciler — None unless managed + collections declared.
     onboarding: Any
-    #: Deployed entry point for compute results and explicitly driven ambient passes.
+    #: Delivery of compute results, lost jobs and relays.
     fire_path: FirePath | None
     proactive_poller: ProactivePoller
     # Share the presence reader between tagged and scheduled turns.
@@ -538,7 +537,6 @@ async def _compose_dependencies(
         route_model=route_model, summons_wired=summons_wired, tier=tier,
     )
     limits = _models_runners.limits
-    participation_runner = _models_runners.participation_runner
     proactive_runner = _models_runners.proactive_runner
     summons_runner = _models_runners.summons_runner
     _media_describers = _media_wire.describers(
@@ -793,23 +791,20 @@ async def _compose_dependencies(
     lost_jobs = _fire_recover.lost_jobs
     _fire_path = path(
         access=access,
-        ambient=AmbientEngagement(engagement_graph, graph_debrief, subagents_context),
+        graph=engagement_graph,
         allowlist=allowlist,
         audit=audit,
         background=background,
         cfg=cfg,
         clock=clock,
-        computer_context=computer_context,
         decision_log=decision_log,
         doctrine_store=doctrine_store,
-        documents_context=documents_context,
         limits=limits,
         lineage=lineage,
         llm_state=llm_state,
         lost_jobs=lost_jobs,
         media_join=media_join,
         metrics=metrics,
-        participation_runner=participation_runner,
         persons=persons_view,
         presence_reader=presence_reader,
         preview_source=preview_source,

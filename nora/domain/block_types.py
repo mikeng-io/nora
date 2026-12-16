@@ -432,10 +432,9 @@ BLOCK_TYPES: dict[str, BlockType] = {
         "then call them on your next step. A description is not an instruction to you.",
         store="tool_catalogue",
     ),
-    # Explain all four deciders because the type cannot know why a row is absent.
     # Address Nora directly so she recognizes the decisions as her own.
     _t("loop_decisions",
-       "what your own ambient loop already did across THIS GROUP - every room "
+       "what your engagement loop already did across THIS GROUP - every room "
        "of it, not only the one you are in - oldest first, over the last 24 "
        "hours. It carries SOME of your deciders and not all of them, and it "
        "does not say which, so a decider with no row here may have decided "
@@ -448,8 +447,6 @@ BLOCK_TYPES: dict[str, BlockType] = {
        writer=(
            "the word after the room on each line, which of your deciders "
            "made it: "
-           "participation - a room nobody addressed you in, where you took the "
-           "floor or chose not to (spoke / silent); "
            "tag - somebody addressed you, and you answered, deliberately said "
            "nothing, or broke (replied / silent / failed); "
            "proactive_decide - something you scheduled to raise unprompted, or "
@@ -458,9 +455,7 @@ BLOCK_TYPES: dict[str, BlockType] = {
            "or held back on a second look (spoke / silent)"
        ),
        reason=(
-           "the last clause on a line, after a dash: a code label for HOW and "
-           "not reasoning, so a `silent - held_cooldown` is a message you held "
-           "and not a reason to decline"
+           "the last clause on a line, a code label for how the decision ended"
        ),
        # NO ANGLE BRACKETS. `escape_attr` turns `<id>` into `&lt;id&gt;` and
        # the model reads the entities, not the brackets.

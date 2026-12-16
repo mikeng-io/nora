@@ -88,6 +88,8 @@ class Scenario:
         person: str = PERSON, at: datetime = AT, **fields,
     ) -> None:
         token = str(uuid5(NAMESPACE_DNS, graph_id))
+        # Received when sent: an as-of read leaves out what arrived after its instant.
+        fields.setdefault("created_at", at.isoformat())
         async with self.engine.begin() as conn:
             await conn.execute(sa.insert(REGISTRY).values(id=graph_id, unit=unit, kind="item"))
             await conn.execute(sa.insert(MESSAGES).values(

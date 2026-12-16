@@ -1,14 +1,8 @@
-"""`image_create`'s text, held to ADR 0015.
+"""`image_create`'s text, held to the tool-description standard.
 
-The docstring describes the TOOL (what it does, when to call it, its parameters
-and statuses); the image-generation skill carries the JUDGEMENT (whether she is
-in the picture, her look, what the picture states, each model's conventions).
-These pin both halves of that split for this one tool.
-
-Read from the source with `ast`, the way `tests/test_tool_surface_policy.py`
-reads every tool, and counted over what Strands sends: the whole docstring
-except its `Args:` section (strands 1.50.2, `tools/decorator.py`).
-"""
+The docstring describes the TOOL; the image-generation skill carries the JUDGEMENT (whether she
+is in the picture, her look, each model's conventions). Counted with `ast` over what Strands 1.64
+sends: the docstring without its `Args:` section (`tools/decorator.py`)."""
 
 from __future__ import annotations
 
@@ -139,11 +133,9 @@ def test_fixed_options_are_types_not_prose():
         assert listed not in _description(), listed
 
 
-#: A model asked to draw herself could call `image_create` straight from
-#: memory with no `reference`, never loading the skill that holds the canonical
-#: handle and the appearance rules. So the tool points AT the skill rather than
-#: copying the skill's content into the tool (single source of truth); these
-#: two tests pin the pointer and that it cannot dangle.
+#: A model asked to draw herself could call `image_create` from memory with no `reference`, never
+#: loading the skill that holds the canonical handle and appearance rules. So the tool points AT the
+#: skill (single source of truth); these two tests pin the pointer and that it cannot dangle.
 _SKILL_NAME_RE = re.compile(r"\bthe ([a-z][a-z0-9-]*) skill\b")
 
 

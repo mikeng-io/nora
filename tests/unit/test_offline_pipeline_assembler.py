@@ -1,19 +1,8 @@
-"""Proves `build_offline_pipeline`'s remaining tier collaborators
-(`notes`/`standing`, threaded through `nora.app.assembler.build_assembler` — see
-`tests/architecture/test_assembler_parity.py` for the structural half of this
-guarantee) actually reach the model-visible prompt, not just that they are
-accepted as parameters and silently dropped somewhere on the way to
-`EngagementGraph.prompt` (via the `pre_fill` `invoke.run` already
-hands the runner).
+"""`build_offline_pipeline`'s called pass renders the graph floor: `<standing>` unavailable and no
+legacy notes, as the model-visible prompt.
 
-Drives one real message through a real `Dispatcher` built by
-`build_offline_pipeline`, exactly as `evals/harness.py::run_case` does, with
-`nora.testing`'s in-memory doubles seeded ahead of time. The `TagContext` the
-pipeline actually assembled is recovered off `FakeAgentRunner`'s `on_call`
-log — the same `ctx=` keyword `nora.engagement.stages.invoke.run` passes to
-every `AgentRunner.invoke` in production — so this checks the SAME object a
-live turn would render from, not a hand-built stand-in.
-"""
+Drives one real message through a real `Dispatcher` with in-memory doubles and reads the
+`tag_message` that `FakeAgentRunner`'s `on_call` log recorded."""
 
 from __future__ import annotations
 
@@ -91,7 +80,7 @@ async def test_offline_called_pass_uses_the_graph_floor(
     )
 
     try:
-        dispatcher, _, background, _trigger = build_offline_pipeline(
+        dispatcher, _, background = build_offline_pipeline(
             cfg, adapter=adapter, audit=audit,
             access=IdentityAccess.for_files(persons, permissive_policy()),
             doctrine_store=doctrine_store, runner=runner, metrics=metrics,

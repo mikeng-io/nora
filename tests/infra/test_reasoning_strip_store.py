@@ -1,16 +1,4 @@
-"""`SqlReasoningStripStore` — the durable half of the reasoning-strip counter.
-
-Single-store file, not a contract suite (there is one implementation). The
-database is MODULE-scoped per `test_participation_state_store.py`'s pattern:
-one `CREATE DATABASE` plus one migration chain for the whole file, truncated
-between tests, because rebuilding the world per test degrades the shared
-testcontainer and the cost lands on an unrelated wall-clock test elsewhere.
-
-Written around the three properties that make this table worth existing rather
-than a counter: the DENOMINATOR survives the write, an ABSENT tag is stored as
-an absence rather than as a value, and an arithmetically impossible row is
-refused by the database rather than trusted from the writer.
-"""
+"""Verify that reasoning-strip counters have durable records in Postgres."""
 
 from __future__ import annotations
 

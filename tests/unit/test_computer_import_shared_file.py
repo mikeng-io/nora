@@ -407,13 +407,10 @@ async def test_with_no_sent_file_matched_an_unreadable_link_lookup_is_unavailabl
 # ---- the split: file_fetch stays a read -------------------------------------
 
 
-def test_file_fetch_stays_a_read_and_a_lookup():
-    """The copy is `computer_import`'s, so `file_fetch` keeps its declaration:
-    read-only (the Dreamer ceiling, R-7's wording) and in R-97's lookup
-    set, where a successful file read counts as «found»."""
+def test_file_fetch_stays_read_only():
+    """Only computer_import copies the file into the computer."""
     registry = ToolRegistry()
     assert "file_fetch" in registry.read_only_tools()
-    assert "file_fetch" in registry.lookup_tools()
     assert "computer_import" not in registry.read_only_tools()
     assert NATIVE_TOOLS["file_fetch"].side_effect_state == "none"
     built = _tools(FakeExternalFilesSource(), _Computer())["file_fetch"]

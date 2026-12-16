@@ -227,32 +227,50 @@
   {
     "module": "evals.journey_graph",
     "symbol": "JourneyGraph.message_id",
-    "fingerprint": "9412a33f14f5bf1c46d2",
+    "fingerprint": "ae6a8f4166b8a81abc65",
     "count": 1,
     "tables": "messages (raw SQL)",
     "purpose": "Exact unit/native target plus graph id",
     "approved_rewrite": "lesson-eval-revocations",
     "guard": "guarded",
-    "replaces": "309a17b9f1eea318a48e",
-    "replacement_reason": "Resolve admitted messages and window items across the unit's scoped rooms with direct-room isolation and window/clock time bounds."
+    "replaces": "9412a33f14f5bf1c46d2",
+    "replacement_reason": "Optionally resolve Nora's own sent messages in scope, under the same visibility and revocation predicates."
   },
   {
     "module": "evals.journey_graph",
     "symbol": "_rows",
-    "fingerprint": "6923ec649665cfd34651",
+    "fingerprint": "ca6d540d90dcd546d5ca",
     "count": 1,
     "sql": "resolved",
-    "tables": "claim, debrief_obligation, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, trigger",
+    "tables": "chain, claim, debrief_obligation, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, seed, trigger",
     "purpose": "SQL execution site found by the round-one scanner expansion",
     "guard": "guarded",
-    "proof": "Pass-through helper: each caller statement is its own pinned site, six guarded and nine proven structural; the call-boundary proof fails on any new or escaping call.",
-    "replaces": "dd02a770d20add729831",
-    "replacement_reason": "Caller SQL predicates updated for unit room scope and strict item-and-pass capture binding."
+    "proof": "Pass-through helper: each caller statement is its own pinned site, eight guarded and nine proven structural; the call-boundary proof fails on any new or escaping call."
+  },
+  {
+    "module": "evals.journey_graph",
+    "symbol": "JourneyGraph._intentions",
+    "fingerprint": "377882283ed199643740",
+    "count": 1,
+    "tables": "intention, edge, graph_stimulus_claim, nora_act, nora_act_outcome (raw SQL)",
+    "purpose": "Intention chain heads citing named window items, with witnessed and per-occurrence deliveries, for test B",
+    "guard": "guarded"
+  },
+  {
+    "module": "evals.journey_graph",
+    "symbol": "JourneyGraph._window_claim",
+    "fingerprint": "647afa1991fe4cba6c9f",
+    "count": 1,
+    "tables": "claim, edge (raw SQL)",
+    "purpose": "A live claim of the window's passes citing every named item",
+    "guard": "guarded"
   },
   {
     "module": "evals.replay_stimulus",
     "symbol": "_quote_author",
-    "fingerprint": "ba677422012adbc6e84f",
+    "fingerprint": "030811bf845904517f69",
+    "replaces": "ba677422012adbc6e84f",
+    "replacement_reason": "Read is_nora with the same unique, revocation-checked quote author to bind replies to the trial account.",
     "count": 1,
     "guard": "guarded",
     "reachable_from": null,
@@ -267,7 +285,7 @@
   {
     "module": "evals.replay_stimulus",
     "symbol": "read_replay",
-    "fingerprint": "a21126f2876137e2297d",
+    "fingerprint": "92d640c329b072e4c946",
     "count": 1,
     "tables": "messages (raw SQL)",
     "purpose": "One named visible post-cut inbound source row plus recorded envelope check",
@@ -363,17 +381,6 @@
     "tables": "claim, R, F",
     "purpose": "Disambiguate target across policy-owned units before admission retirement",
     "guard": "guarded"
-  },
-  {
-    "module": "nora.app.participation_measures",
-    "symbol": "gather",
-    "fingerprint": "bad263da54466a902e98",
-    "count": 1,
-    "tables": "messages plus decision/log context",
-    "purpose": "Whole declared measurement window on registered-capable message source",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "The standalone participation-measure CLI reads broad message timing and legacy state for diagnostics. It is not part of current turn, replay or evidence assembly."
   },
   {
     "module": "nora.infra.sql.act_item_planes",
@@ -2584,16 +2591,18 @@
   {
     "module": "nora.infra.sql.observations",
     "symbol": "SqlObservationStore.as_of",
-    "fingerprint": "74b014b6e13ad4f72469",
+    "fingerprint": "271e96b81dcf7b7f0e94",
     "count": 1,
     "tables": "platform_observation, platform_object_state via helper statements",
     "purpose": "Source-fold proof at requested time and coverage scope",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "74b014b6e13ad4f72469",
+    "replacement_reason": "Adds the optional occurrence and receipt ceiling a replayed pass reads with; same table and guard."
   },
   {
     "module": "nora.infra.sql.observations",
     "symbol": "SqlObservationStore.as_of",
-    "fingerprint": "82e746d3f07c89a86513",
+    "fingerprint": "3136fd7125c340bae5dc",
     "count": 1,
     "tables": "platform_observation, platform_object_state via helper statements",
     "purpose": "Source-fold proof at requested time and coverage scope",
@@ -2605,16 +2614,20 @@
       "to": "guarded",
       "reason": "The fused reaction read guards its typed observations, legacy deltas and linked message sources before folding.",
       "proof_kind": "shared-visibility"
-    }
+    },
+    "replaces": "82e746d3f07c89a86513",
+    "replacement_reason": "Adds the optional occurrence and receipt ceiling a replayed pass reads with; same table and guard."
   },
   {
     "module": "nora.infra.sql.observations",
     "symbol": "SqlObservationStore.by_ids",
-    "fingerprint": "08a3d45a06cb195e8ca9",
+    "fingerprint": "e14cd2d724856e45a9dc",
     "count": 1,
     "tables": "platform_observation",
     "purpose": "Requested observation row labels within scope",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "08a3d45a06cb195e8ca9",
+    "replacement_reason": "Adds the optional occurrence and receipt ceiling a replayed pass reads with; same table and guard."
   },
   {
     "module": "nora.infra.sql.observations",
@@ -2649,11 +2662,13 @@
   {
     "module": "nora.infra.sql.observations",
     "symbol": "SqlObservationStore.history",
-    "fingerprint": "f0c6c6c26156231d4bcc",
+    "fingerprint": "f4d1fc14c781a93858bc",
     "count": 1,
     "tables": "platform_observation",
     "purpose": "Ordered history for one scope/target",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "f0c6c6c26156231d4bcc",
+    "replacement_reason": "Adds the optional occurrence and receipt ceiling a replayed pass reads with; same table and guard."
   },
   {
     "module": "nora.infra.sql.observations",
@@ -2765,7 +2780,7 @@
       "to": "excused",
       "reason": "The typed reaction union contributes only a count of matching exact recording anchors.",
       "proof_kind": "structural-statement",
-      "owner": "9b2ed70a360eb43e5b01"
+      "owner": "ce1c6b21adee608ac148"
     }
   },
   {
@@ -2793,7 +2808,7 @@
       "to": "excused",
       "reason": "The exact as-of recording clock constrains visible legacy reactions without returning the anchor row.",
       "proof_kind": "structural-statement",
-      "owner": "9b2ed70a360eb43e5b01"
+      "owner": "ce1c6b21adee608ac148"
     }
   },
   {
@@ -2876,7 +2891,7 @@
       "to": "excused",
       "reason": "The exact observation ID and scope supply only its as-of recording timestamp.",
       "proof_kind": "structural-columns",
-      "owner": "9b2ed70a360eb43e5b01"
+      "owner": "ce1c6b21adee608ac148"
     }
   },
   {
@@ -4321,6 +4336,25 @@
     "replaces": "a6834e469c3aba9076eb"
   },
   {
+    "module": "nora.memory.adapters.admission_store",
+    "symbol": "SqlAdmissionStore.confirmed",
+    "fingerprint": "8d1e43db8ac9abadefa2",
+    "count": 1,
+    "tables": "edge, graph kind tables",
+    "purpose": "Confirm a write whose commit acknowledgement was lost, before the wake releases its input",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Admission's read-back of its own write: one id by unit, id, pass and occasion, or one live closed_by edge; returns only whether it exists.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Admission's read-back of its own write: one id by unit, id, pass and occasion, or one live closed_by edge; returns only whether it exists.",
+      "proof_kind": "structural-columns",
+      "owner": "651f1528806d52287206"
+    }
+  },
+  {
     "module": "nora.memory.adapters.condition_matcher",
     "symbol": "SqlIntentionBatch._act",
     "fingerprint": "7554148ae0b6872e0070",
@@ -4563,7 +4597,7 @@
       "to": "excused",
       "reason": "The matched pending debrief projects the fixed obligation fields: scope, retry lifecycle and previously recorded graph references.",
       "proof_kind": "structural-statement",
-      "owner": "7441c430a29d341cd600"
+      "owner": "2e0cdee515ac523c9314"
     },
     "excuse": "operational-metadata"
   },
@@ -5039,26 +5073,28 @@
   {
     "module": "nora.memory.adapters.graph_clock",
     "symbol": "SqlDueSchedules._expiries",
-    "fingerprint": "3ea983eafb58f4c5612d",
+    "fingerprint": "5447fe93d01b886ce766",
     "count": 1,
     "tables": "claim, graph_stimulus",
     "purpose": "Due claim range and anti-join before publish. **Cross-unit workflow.** For each configured unit, check its own unpublished expiries and write their occurrences.",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
-    "replaces": "552818a8c7ab003b37dd"
+    "replaces": "3ea983eafb58f4c5612d",
+    "replacement_reason": "Adds the optional unit filter a backfill run passes; the live caller passes none. Same tables and guard."
   },
   {
     "module": "nora.memory.adapters.graph_clock",
     "symbol": "SqlDueSchedules._intentions",
-    "fingerprint": "649956a16be861f7fd5d",
+    "fingerprint": "6a822bee0d818509b0cb",
     "count": 1,
     "tables": "intention",
     "purpose": "Cross-unit schedule evidence and lock-before-publish. **Cross-unit workflow.** For each configured unit, page its schedules and publish only that unit\u2019s occurrences.",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
-    "replaces": "11fdfc40bf32c6755d77"
+    "replaces": "649956a16be861f7fd5d",
+    "replacement_reason": "Adds the optional unit filter a backfill run passes; the live caller passes none. Same tables and guard."
   },
   {
     "module": "nora.memory.adapters.graph_clock",
@@ -5261,11 +5297,13 @@
   {
     "module": "nora.memory.adapters.intention_verdicts",
     "symbol": "record_intention_verdicts",
-    "fingerprint": "0114277b31d9162e9de0",
+    "fingerprint": "8f47ebc9ad02387a0e91",
     "count": 1,
     "tables": "intention",
     "purpose": "Cross-unit closed-head discovery and ownership; separate discovery from write lock. **Cross-unit workflow.** Scan ended heads per configured unit; lock/recheck the selected same-unit targets before writing verdicts.",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "0114277b31d9162e9de0",
+    "replacement_reason": "Adds the optional unit filter a backfill run passes; the live caller passes none. Same tables and guard."
   },
   {
     "module": "nora.memory.adapters.intention_verdicts",
@@ -6152,14 +6190,15 @@
   {
     "module": "nora.memory.adapters.verify",
     "symbol": "_Batch.due_intention_heads",
-    "fingerprint": "793308460a570886dbce",
+    "fingerprint": "793592625cafb9418b61",
     "count": 1,
     "tables": "intention, entity, E",
     "purpose": "Cross-unit current due heads; owner and budget needed. **Cross-unit workflow.** Open a mechanical context per configured unit and traverse each unit\u2019s due heads only.",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
-    "replaces": "3930b098216e07653cca"
+    "replaces": "793308460a570886dbce",
+    "replacement_reason": "Adds the optional unit filter a backfill run passes; the live caller passes none. Same tables and guard."
   },
   {
     "module": "nora.memory.adapters.verify",
@@ -6215,7 +6254,7 @@
       "to": "excused",
       "reason": "The exact unit and target project only original room and owner state for wake arbitration.",
       "proof_kind": "structural-statement",
-      "owner": "b963c7a0c5b7e37f384c"
+      "owner": "eea3c10bff36817678d8"
     }
   },
   {
@@ -6306,7 +6345,7 @@
   },
   {
     "module": "nora.memory.adapters.wake_claims",
-    "symbol": "_history",
+    "symbol": "wake_history",
     "fingerprint": "08be5c9fd2cb6563929c",
     "count": 1,
     "tables": "graph_stimulus_claim",
@@ -6320,12 +6359,12 @@
       "to": "excused",
       "reason": "The scheduler counts claimed passes for the global lifecycle brake.",
       "proof_kind": "structural-statement",
-      "owner": "9a4e02f7f99147c6f5a7"
+      "owner": "b5429b3dd7486b61a118"
     }
   },
   {
     "module": "nora.memory.adapters.wake_claims",
-    "symbol": "_history",
+    "symbol": "wake_history",
     "fingerprint": "65a87d5bb5dfb3c0713d",
     "count": 1,
     "tables": "graph_stimulus_claim",
@@ -6339,7 +6378,7 @@
       "to": "excused",
       "reason": "The named unit contributes wake lifecycle flags and claim or settlement clocks.",
       "proof_kind": "structural-statement",
-      "owner": "9a4e02f7f99147c6f5a7"
+      "owner": "b5429b3dd7486b61a118"
     },
     "replaces": "1ffec6753bfb75645ab4",
     "replacement_reason": "Wake history uses the same lifecycle columns and counts only real pass IDs."
@@ -6347,12 +6386,14 @@
   {
     "module": "nora.memory.adapters.watch_results",
     "symbol": "SqlWatchResults.next",
-    "fingerprint": "33c342849ecc44567f9a",
+    "fingerprint": "f18beeeadd281a754159",
     "count": 1,
     "tables": "E, entity, intention",
     "purpose": "Fused candidate discovery and source-reference selection stays pinned. Watch-result recording targets a different row. **Cross-unit workflow.** Walk an ordered configured unit roster with (unit, edge ID) continuation, and seek candidates within the current unit before taking its exact locks.",
     "approved_rewrite": "observation-and-journey-revocations",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "33c342849ecc44567f9a",
+    "replacement_reason": "Adds the optional unit filter a backfill run passes; the live caller passes none. Same tables and guard."
   },
   {
     "module": "nora.memory.adapters.watch_results",
@@ -7243,5 +7284,304 @@
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
     "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
+  },
+  {
+    "module": "nora.subject.window_hide",
+    "symbol": "<module>",
+    "fingerprint": "ebdddd873261d54b63a8",
+    "count": 1,
+    "tables": "messages, reminders (raw SQL)",
+    "purpose": "Recorded reminder deliveries to hide from a disposable window-replay clone",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
+  },
+  {
+    "module": "nora.subject.window_hide",
+    "symbol": "_find_recorded_deliveries",
+    "fingerprint": "35127f6a049456c05aac",
+    "count": 1,
+    "tables": "messages, reminders (raw SQL)",
+    "purpose": "Executes the recorded-delivery match on the disposable clone",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
+  },
+  {
+    "module": "nora.subject.window_hide",
+    "symbol": "_collect_child_keys",
+    "fingerprint": "76fb222956a0ab8fd9f1",
+    "count": 1,
+    "tables": "media_item",
+    "purpose": "Keys of a hidden delivery's media rows on the disposable clone",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
+  },
+  {
+    "module": "nora.subject.window_hide",
+    "symbol": "_delete_deliveries_in",
+    "fingerprint": "b23df4076ca55242af2c",
+    "count": 1,
+    "tables": "graph_exchange (raw SQL)",
+    "purpose": "Live exchanges that cite a hidden delivery on the disposable clone",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
+  },
+  {
+    "module": "nora.subject.window_hide",
+    "symbol": "_delete_deliveries_in",
+    "fingerprint": "764a34fab79dd1bee2b3",
+    "count": 1,
+    "tables": "graph_exchange",
+    "purpose": "Exchanges tombstoned by the hide on the disposable clone",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
+  },
+  {
+    "module": "nora.subject.window_hide",
+    "symbol": "replace_called_exchange",
+    "fingerprint": "503ea8790374754f3eea",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "A recorded called request and its sent reply, removed from the disposable clone before replay",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone); deletes the pair and returns Nora's own replying account id to route the replay, never row content to a model."
+  },
+  {
+    "module": "evals.window_stimulus",
+    "symbol": "<module>",
+    "fingerprint": "121fe8cb16051fb751ce",
+    "count": 1,
+    "tables": "messages (raw SQL)",
+    "purpose": "Visible room messages in a replay window for the judge source",
+    "guard": "guarded"
+  },
+  {
+    "module": "evals.window_stimulus",
+    "symbol": "window_room_messages",
+    "fingerprint": "99b3be808990c008faf0",
+    "count": 1,
+    "tables": "messages (raw SQL)",
+    "purpose": "Executes the visible message read for the judge source: the window, or messages a judge note names",
+    "guard": "guarded"
+  },
+  {
+    "module": "evals.window_stimulus",
+    "symbol": "window_room_messages",
+    "fingerprint": "ad16d0aa489909ca6a0c",
+    "count": 1,
+    "tables": "media revocation over message digests (raw SQL)",
+    "purpose": "Revoked media digests dropped from the window judge source",
+    "guard": "guarded"
+  },
+  {
+    "module": "evals.checkpoint",
+    "symbol": "save_checkpoint",
+    "fingerprint": "db157d71c27aa98eef55",
+    "count": 1,
+    "tables": "pg_stat_activity (raw SQL)",
+    "purpose": "Ends sessions on a finished trial clone before copying it to a checkpoint",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "Admin statements on the eval Postgres: terminates connections to the finished trial clone and copies it; reads no graph row and returns nothing."
+  },
+  {
+    "module": "nora.subject.window_mark",
+    "symbol": "_messages",
+    "fingerprint": "0f9b17fe91a565696d03",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "Visible window messages marked as new stimuli in the trial clone",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.subject.window_mark",
+    "symbol": "_media_rows",
+    "fingerprint": "66ea96ef8501850f53bc",
+    "count": 1,
+    "tables": "media_item",
+    "purpose": "Visible window media marked as new stimuli in the trial clone",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.subject.window_mark",
+    "symbol": "_edits",
+    "fingerprint": "91b4f0445e013ff95dd4",
+    "count": 1,
+    "tables": "message_edit, messages",
+    "purpose": "Visible window edits marked as new stimuli in the trial clone",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.subject.window_mark",
+    "symbol": "_touches",
+    "fingerprint": "f9cf14dbe03923df4a6c",
+    "count": 1,
+    "tables": "reaction or delete rows, messages",
+    "purpose": "Visible window reactions and deletes marked as new stimuli in the trial clone",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.subject.window_run",
+    "symbol": "first_chat_wake",
+    "fingerprint": "e58de9176cec728c061f",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "The one saved unit of a reflection anchor room, read only on the trial clone",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.infra.sql.observations",
+    "symbol": "SqlObservationStore._heads_as_of",
+    "fingerprint": "ca042e2abba0eb90736e",
+    "count": 1,
+    "owner": "89a07a482499b95ebc13",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Lists objects with observations occurred and received by the replay instant, under the observation scope guard; each is then folded from those rows alone."
+  },
+  {
+    "module": "nora.infra.sql.observations",
+    "symbol": "SqlObservationStore.head_for_handle",
+    "fingerprint": "e3bf6b1e2b9cb6b04451",
+    "count": 1,
+    "owner": "6b3d039daba96589bdc9",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Resolves an exact handle among observations occurred and received by the replay instant, under the same scope guard, then folds it as of that instant."
+  },
+  {
+    "module": "nora.subject.backfill",
+    "symbol": "_window_passes",
+    "fingerprint": "6483a2787a0a110173d0",
+    "count": 1,
+    "owner": "a6406049bf41c637cffd",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists the pass ids of the unit's wake claims first claimed in one window, for the window's checkpoint line; returns ids only."
+  },
+  {
+    "module": "nora.subject.backfill",
+    "symbol": "census",
+    "fingerprint": "d5299fa71fd47dd944aa",
+    "count": 1,
+    "owner": "4e8a5371ef35beb81663",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts the unit's stored input rows per UTC day and source to size a run; returns counts only, without a model."
+  },
+  {
+    "module": "nora.subject.backfill",
+    "symbol": "first_message",
+    "fingerprint": "32e7a6f30137f57bd928",
+    "count": 1,
+    "owner": "11cde49e0b963ed32376",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the unit's earliest message time, the run's default start; returns one time."
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "_claimable_past",
+    "fingerprint": "5309a3f12defa035cc9e",
+    "count": 1,
+    "owner": "99ba56ca2488a062f7b8",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Selects the keys of the unit's open reminder occurrences due before the cutover that no proactive claim has closed, under the intention read guard."
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "finalize",
+    "fingerprint": "5149f0d039a8ed1577c0",
+    "count": 2,
+    "owner": "07c02f722d92c709762c",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Runs the past-reminder key selection before and after closing those reminders as history at the cutover; keys only."
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "finalize",
+    "fingerprint": "5e4327920d29b13ee2fd",
+    "count": 1,
+    "owner": "07c02f722d92c709762c",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts the unit's reminder occurrences due at or after the cutover, left for the live app; returns one count."
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "recover",
+    "fingerprint": "2fd2e73d10560316c88f",
+    "count": 1,
+    "owner": "f893a88d40b6b95e9822",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists the pass ids of the unit's wake claims a dead process left claimed, to park or release them; returns ids only."
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "resume_at",
+    "fingerprint": "6791286f729ca52fec94",
+    "count": 1,
+    "owner": "c5f2e893cc26c97c48ca",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the unit's cursor and its latest wake claim time to resume; returns two times."
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "unsettled_units",
+    "fingerprint": "92aee758f7b45c29f2c2",
+    "count": 1,
+    "owner": "0eea9db4761ae375a5f4",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists other units with a wake claim in flight or an unruled partial, so a unit switch waits for settled state; returns unit names only."
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "wrote",
+    "fingerprint": "5004622d2346785a3b28",
+    "count": 1,
+    "owner": "89ae36ef9196beeb254a",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether a pass left any row of its own in the unit; returns one yes or no."
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "wrote",
+    "fingerprint": "71982baac022075dba40",
+    "count": 1,
+    "owner": "89ae36ef9196beeb254a",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether a pass left any row of its own in the unit; returns one yes or no."
+  },
+  {
+    "module": "nora.subject.backfill_state",
+    "symbol": "require_no_future_debriefs",
+    "fingerprint": "1ed27169d216f7278373",
+    "count": 1,
+    "owner": "d2e7c34c8655a740062f",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts the unit's unsettled debrief obligations created after the replay start, to refuse the run; returns one count."
   }
 ]

@@ -367,13 +367,13 @@ async def test_the_rooms_pending_debrief_runs_before_the_proactive_pass(scenario
 
     runner = ReadPending(())
     poller, _, debrief = setup(scenario, runner, [], [])
-    pending = DebriefObligation(UNIT, f"signal:{ROOM}", "earlier-pass", "ambient", None,
+    pending = DebriefObligation(UNIT, f"signal:{ROOM}", "earlier-pass", "called", None,
                                 DUE, None, None)
     assert await debrief.store.begin(pending)
     await poller.poll()
     first, second = debrief.client.prompts
     assert seen_at_start == [first]
-    assert 'occasion="ambient"' in first
+    assert 'occasion="called"' in first
     assert 'occasion="proactive"' in second
     assert await debrief.store.take_oldest(UNIT, f"signal:{ROOM}") is None
 

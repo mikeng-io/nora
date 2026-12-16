@@ -16,7 +16,7 @@ from nora.domain.models import TagContext
 from nora.engagement.graph_context import EngagementGraph
 from nora.infra.embedder import QUERY_TIMEOUT_SECONDS, fingerprint, model_file
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
-from nora.memory import AmbientInput, AnchorItem, CalledInput, DebriefInput, ProactiveInput, wire
+from nora.memory import AnchorItem, CalledInput, DebriefInput, ProactiveInput, wire
 from nora.memory.adapters import retrieval_store
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.testing.memory_index import FakeQueryEmbedder, bag_of_words
@@ -93,7 +93,6 @@ async def test_build_app_wires_everything(env):
 async def embedder_env(env, scenario):
     cfg = tomllib.loads(env.read_text())
     cfg["memory"]["index"]["embed"] = True
-    cfg["participation"]["enabled"] = True
     env.write_text(tomli_w.dumps(cfg))
     await anyio.Path(cfg["policy_file"]).write_text(
         'default = "deny"\n[[conversations]]\nplatform = "signal"\n'
@@ -114,7 +113,7 @@ async def embedder_env(env, scenario):
     return env
 
 
-@pytest.mark.parametrize("site", ("called", "ambient", "proactive", "live-wake"))
+@pytest.mark.parametrize("site", ("called", "proactive", "live-wake"))
 async def test_live_pass_wiring_contributes_a_vector_only_row(embedder_env, monkeypatch, site):
     embedder = FakeQueryEmbedder()
     clients = []
@@ -128,10 +127,7 @@ async def test_live_pass_wiring_contributes_a_vector_only_row(embedder_env, monk
     try:
         deps = app.deps
         item = AnchorItem("exact-fixture", "Quasars")
-        if site == "ambient":
-            assembler = deps.fire_path._ambient.graph._assembler
-            occasion, data = "ambient", AmbientInput((item,))
-        elif site == "proactive":
+        if site == "proactive":
             assembler = deps.proactive_poller._proactive._assembler
             occasion, data = "proactive", ProactiveInput(None, item)
         else:
@@ -268,7 +264,7 @@ async def test_debrief_assembles_standing_without_a_query_embedding(
     await intention(scenario, "fixture-open-intention")
     app = await build_app(embedder_env)
     try:
-        debrief = app.deps.fire_path._ambient.debrief
+        debrief = app.deps.engagement._debrief_wiring
         context = await debrief.assembler.assemble(
             "debrief", DebriefInput(("exact-fixture",)), (), SCOPE, NOW,
         )
@@ -498,8 +494,6 @@ async def test_the_retention_sweep_is_spawned_when_the_flag_is_on(env, monkeypat
     assert await _run_briefly_and_record_prune_wiring(env, monkeypatch), (
         "an unset prune_enabled must keep spawning the retention sweep"
     )
-
-
 
 
 @pytest.mark.parametrize(

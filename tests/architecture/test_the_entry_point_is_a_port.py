@@ -30,17 +30,7 @@ def _sources() -> list[tuple[Path, ast.Module]]:
 
 
 def test_the_eval_layer_composes_nothing() -> None:
-    """The property, and ALIASES RESOLVE BACK TO IT.
-
-    Matching the call's own name against a denylist is defeated by two lines:
-
-        from nora.app.fire import FirePath as _Fire
-        _PROBE = _Fire(runner=None)
-
-    — because `_RG` is not on the list and `nora.app.composition` is on the IMPORT
-    allowlist. So every local name bound to a forbidden symbol is resolved back through
-    `import ... as` and `from ... import ... as`, so the alias is the thing that reddens.
-    """
+    """Resolve aliases so renaming a constructor cannot hide an extra subject assembly."""
     offenders = []
     for path, tree in _sources():
         # Local name -> the forbidden symbol it was bound to.
@@ -108,13 +98,8 @@ def test_adding_a_suite_adds_no_code() -> None:
     )
 
 
-def test_both_entry_points_have_the_same_signature() -> None:
-    """One lifecycle for both.
-
-    Same parameters and the same return type is the mechanical half of "they share a
-    runner": a port whose implementations take different arguments is two ports wearing
-    one name.
-    """
+def test_entry_points_have_the_same_signature() -> None:
+    """All entries must implement the same drive signature."""
     import inspect
 
     from evals.rebuilt.entry import ENTRY_POINTS

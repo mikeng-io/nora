@@ -32,14 +32,7 @@ DECLARED_STATUS_EXTENSIONS: Mapping[str, str] = {
     "not_an_image": "media modality refusal",
     "already_present": "the idempotent write had nothing left to do",
     "no_route": "the routing provider found no way between origin and destination",
-    "held_for_review": "the send was complete and something OUTSIDE the turn "
-                       "kept it — a review mode, or the room's send cooldown. "
-                       "Not `refused` (nothing vetoed it) and not "
-                       "`unavailable` (nothing was broken): the difference is "
-                       "whether calling again could help, and here it cannot, "
-                       "because the hold is not about the text. Added "
-                       "2026-09-09 after a live participation turn read a hold "
-                       "as a failure and rewrote the same reply four times.",
+    "held_for_review": "the publisher holds the reply and retrying cannot release it",
     "started": "the call launched work that is still running: a background job has "
                "an id and no result yet. Not `ok` (that reads as «done») and not "
                "`unavailable` (it did start). The result arrives later, by message "

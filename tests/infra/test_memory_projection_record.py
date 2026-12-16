@@ -285,10 +285,9 @@ async def _queue_rows(engine: Any) -> list[tuple[Any, ...]]:
 async def test_a_failure_inside_postgres_queues_and_the_projection_transaction_survives(
     engine, monkeypatch,
 ):
-    """The failure a real projector meets: Postgres refuses a statement (here
-    a CHECK), which aborts the projection transaction unless the savepoint
-    contains it. The source row stands, the queue row is written after the
-    refusal on the same connection, and the store keeps working."""
+    """A real projector's failure: Postgres refuses a statement (a CHECK), aborting the
+    transaction unless a savepoint contains it; the same connection must still enqueue the
+    failure and the source row stands."""
     async def _refused(conn: Any, source_id: str) -> None:
         await conn.execute(sa.insert(MEMORY_NODE).values(
             kind="not-a-kind", source_id=source_id, origin_room=_ROOM,

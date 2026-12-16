@@ -1,28 +1,8 @@
-"""R-24: no single call, and no single tool result, may spend the turn.
+"""No single call, and no single tool result, may spend the turn.
 
-The numbers asserted here were measured on the live deployment. The rule
-exists because a violation is invisible: a budget that is too small does not
-fail loudly, it just stops the turn early; R-23 keeps that from reading as the
-model choosing not to answer.
-
-The measurements, once, so the constants below are not magic:
-
-  per-call INPUT                    4,952 tokens (doctrine + transcript +
-                                    tool schemas), paid again on EVERY call
-  a 6-call turn, end to end         32,426 - 36,748 tokens total
-  single-call completions           3,993 / 3,987 / 3,974 tokens against
-                                    `max_tokens = 4000`
-  largest legitimate completion     371 tokens
-  transcript_read(200) round trip       6,592 tokens, in context for the rest
-  transcript_read(40) round trip        1,368 tokens
-  about / member_search    151 / 112 tokens (the first measured
-                                    before DEC-38 widened it; see tools.py)
-
-Asserted against BOTH config files. `config.toml` is what the deployment runs;
-`config.example.toml` is what a fresh install gets and what
-`tests/test_config.py::test_config_uses_the_target_shape` copies — they drift,
-and a fix applied to one of them is half a fix.
-"""
+The per-call ceiling reserves four times the 371-token reference completion. A violation is
+invisible, a budget too small just stops the turn early. Asserted against BOTH config files,
+since they drift."""
 
 from __future__ import annotations
 
@@ -102,14 +82,9 @@ def test_no_single_call_can_spend_the_whole_turn_budget(config_name):
     #    without being so large that one call could swallow the loop budget.
     assert llm["max_tokens"] >= 4 * 371, config_name
 
-    # 4. One `transcript_read` result — the only tool whose size the MODEL picks —
-    #    cannot be a third of the turn. At a ceiling of 200, two calls
-    #    (its R-7 budget) were 13,184 tokens.
-    #    The budget is RESOLVED through the registry, not read off the table:
-    #    `[llm.budgets]` can move it per deployment, and reading the table would
-    #    leave this proof green while the property it proves stopped holding in
-    #    production. `budget_overrides` comes from the
-    #    config file under test, so each config is checked against ITS OWN caps.
+    # 4. All permitted `transcript_read` calls together, the only tool whose size the MODEL picks,
+    # stay under a third of the turn. The budget RESOLVES through the registry (`[llm.budgets]`
+    # moves it), so each config is checked against ITS OWN caps.
     effective = ToolRegistry(
         budget_overrides=llm.get("budgets", {})).budgets()["transcript_read"]
     worst_transcript_read = (
@@ -154,12 +129,8 @@ def test_the_transcript_read_clamp_is_the_only_bound_on_a_model_supplied_size():
 
 
 def test_the_model_is_told_the_same_ceiling_the_clamp_enforces():
-    """The docstring IS the model-facing schema (Strands derives `description`
-    and `inputSchema` from the callable), and it cannot interpolate
-    `TRANSCRIPT_READ_MAX` — an f-string would not be a docstring at all and
-    `__doc__` would be None. So the literal is checked here instead. A clamp
-    the model is not told about produces a silently truncated answer it thinks
-    is complete."""
+    """The docstring IS the model-facing schema and cannot interpolate `TRANSCRIPT_READ_MAX`, so
+    the literal is checked here: an undisclosed clamp yields a silently truncated answer."""
     # Both modes share the one transcript_read schema.
     from tests.tool_view import _tool_source_paths
 

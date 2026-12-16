@@ -10,7 +10,6 @@ from nora.domain.graph_stimuli import GraphStimulus
 from nora.memory.adapters.pass_anchors import SqlPassAnchors
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import (
-    AmbientInput,
     AnchorItem,
     CalledInput,
     DebriefInput,
@@ -65,19 +64,6 @@ async def test_called_anchors_its_item_quote_room_and_resolved_people(scenario) 
         ("addressing", "quote", "room-here", "person-here"), query="Own question",
     )
     assert [subject.pointer_ref for subject in result.people] == [PERSON]
-
-
-async def test_ambient_anchors_window_ids_text_room_and_people(scenario) -> None:
-    await pointers(scenario)
-    data = AmbientInput((
-        AnchorItem("first", "Window one", (PERSON,)),
-        AnchorItem("second", "Window two", (OTHER, PERSON)),
-    ))
-    result = await reader(scenario).build(declaration("ambient"), data, SCOPE, NOW)
-    assert result.anchors == RetrievalAnchors(
-        ("first", "second", "room-here", "person-other", "person-here"),
-        query="Window one\nWindow two",
-    )
 
 
 async def test_proactive_anchors_intention_basis_parent_room_and_people(scenario) -> None:

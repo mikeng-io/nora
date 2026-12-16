@@ -3,7 +3,7 @@
 These pin that `build_eval_tool_registry`'s providers actually answer `ok` (not
 `unavailable`) — the whole point of removing the routing gate's fallback confound
 — and, for the fiddly one, that the eval `Circle` + a matching room clear the
-R-31 disclosure gate so `place_list`/`location_read` disclose.
+location disclosure gate so `place_list`/`location_read` disclose.
 """
 
 from __future__ import annotations
@@ -60,11 +60,10 @@ async def test_canned_place_and_transit_answer_ok():
 
 
 async def test_presence_subset_gate_discloses_the_saved_place():
-    """The crux of F4's presence backing: the eval room ({miles}) is a subset of the
-    eval circle ({miles}), so `resolvable_places` — the exact logic `place_list`
-    runs — PERMITS and returns the canned «返工» place. If the roster/circle subset
-    ever breaks, this returns empty and reddens (rather than silently degrading
-    place_list to unavailable and making the gate's 'hard' promotion a lie)."""
+    """The eval room is a subset of the eval circle: `resolvable_places` PERMITS «返工».
+
+    If the subset breaks this returns empty and reddens, not a silent `unavailable` that makes
+    the gate's 'hard' promotion a lie."""
     persons = _persons()
     room = Room(
         platform="signal", conversation_id="g1",

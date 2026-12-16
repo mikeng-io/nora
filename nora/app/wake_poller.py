@@ -4,7 +4,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 from nora.app.wake_pass import wake_lane
 from nora.config import CognitionConfig
@@ -35,7 +35,10 @@ def wake_policy(config: CognitionConfig) -> WakePolicy:
 
 class WakeClaimStore(Protocol):
     async def groups(self, now: datetime) -> tuple[tuple[WakeGroup, ...], int]: ...
-    async def recover(self, now: datetime, bound: timedelta) -> None: ...
+    async def recover(
+        self, now: datetime, bound: timedelta, running: frozenset[str] = frozenset(),
+        unit: str | None = None,
+    ) -> None: ...
     async def claim(
         self, group: WakeGroup, now: datetime, policy: WakePolicy,
     ) -> WakeClaim | None: ...
@@ -52,13 +55,16 @@ class WakeClaimStore(Protocol):
 
 
 class DebriefRetry(Protocol):
-    async def poll(self) -> None: ...
+    async def poll(self, unit: str | None = None) -> None: ...
 
 
 class ScheduledReview(Protocol):
-    def poll(self, now: datetime) -> None: ...
+    def poll(self, now: datetime, only: str | None = None) -> None: ...
     def cancel(self) -> None: ...
     async def drain(self) -> None: ...
+
+
+_S = TypeVar("_S", bound=WakeClaimStore)
 
 
 class WakePoller:
@@ -77,6 +83,7 @@ class WakePoller:
         self._timeout = config.session_timeout_seconds
         self._admission = wake_policy(config)
         self._running: dict[str, asyncio.Task[None]] = {}
+        self._passes: dict[str, str] = {}
 
     async def run(self) -> None:
         try:
@@ -128,15 +135,27 @@ class WakePoller:
         step: tuple[datetime, str] | None = await fn(unit, now, until)
         return step
 
-    async def _recover_at(self, now: datetime) -> None:
-        await self._store.recover(now, timedelta(seconds=self._timeout))
+    def wrap_store(self, wrap: Callable[[WakeClaimStore], _S]) -> _S:
+        """Let a non-production driver decorate how claims settle; production never calls it."""
+        wrapped = wrap(self._store)
+        self._store = wrapped
+        return wrapped
 
-    async def poll(self) -> None:
+    async def _recover_at(self, now: datetime, unit: str | None = None) -> None:
+        # A pass this process is still running is never stale: a moved semantic clock would
+        # otherwise release it mid-run and let a second pass claim the same stimuli. A poll
+        # scoped to one unit recovers only that unit's claims.
+        await self._store.recover(
+            now, timedelta(seconds=self._timeout), frozenset(self._passes.values()), unit)
+
+    async def poll(self, unit: str | None = None) -> None:
+        """Claim and start due wakes; `unit` limits it to one unit's groups and reviews."""
         now = self._clock()
         if self._review is not None:
-            self._review.poll(now)
-        await self._recover_at(now)
+            self._review.poll(now, unit)
+        await self._recover_at(now, unit)
         groups, unplaced = await self._store.groups(now)
+        groups = tuple(g for g in groups if unit is None or g.unit == unit)
         if unplaced:
             self._metrics.inc("nora_errors_total", value=unplaced, stage="wake_unplaced_room")
         for group in groups:
@@ -146,8 +165,9 @@ class WakePoller:
                 continue
             claim = await self._store.claim(group, now, self._admission)
             if claim is not None:
+                self._passes[lane] = claim.pass_id
                 self._running[lane] = asyncio.create_task(self._pass(claim))
-        await self._debrief.poll()
+        await self._debrief.poll(unit)
 
     async def _pass(self, claim: WakeClaim) -> None:
         pass_id = claim.pass_id
@@ -162,6 +182,7 @@ class WakePoller:
         finally:
             clear_tag_id()
             self._running.pop(wake_lane(claim.group.unit))
+            self._passes.pop(wake_lane(claim.group.unit), None)
 
     async def _run_and_settle(self, claim: WakeClaim) -> None:
         outcome: WakeOutcome = WakeFailed("cancelled")

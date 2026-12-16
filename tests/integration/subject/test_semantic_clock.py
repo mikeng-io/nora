@@ -1,4 +1,4 @@
-"""Semantic time through the claim lifecycle and restored participation cursors."""
+"""Semantic time through the claim lifecycle."""
 
 import asyncio
 import importlib
@@ -85,17 +85,15 @@ async def test_wake_lifecycle_uses_semantic_time(clean_pg_url, tmp_path):
                 return WakeClosed()
 
         class Debrief:
-            async def poll(self): pass
+            async def poll(self, unit=None): pass
 
         runner = Pass()
-        poller = WakePoller(
-            store, runner, Debrief(),
-            Metrics(), clock,
-            config=SimpleNamespace(tick_seconds=.1, session_timeout_seconds=100,
-                quiet_seconds=0, cue_quiet_seconds=0, batch_max=10,
-                max_age_seconds=3600, cooldown_seconds=100,
-                max_concurrent_sessions=2, backoff_max_seconds=1000,
-                batch_min=1, sweep_seconds=86_400))
+        config = SimpleNamespace(tick_seconds=.1, session_timeout_seconds=100,
+            quiet_seconds=0, cue_quiet_seconds=0, batch_max=10,
+            max_age_seconds=3600, cooldown_seconds=100,
+            max_concurrent_sessions=2, backoff_max_seconds=1000,
+            batch_min=1, sweep_seconds=86_400)
+        poller = WakePoller(store, runner, Debrief(), Metrics(), clock, config=config)
 
         await poller.poll()
         assert runner.claims == []
@@ -131,13 +129,18 @@ async def test_wake_lifecycle_uses_semantic_time(clean_pg_url, tmp_path):
         claimed_at = latest["claimed"]
         hanging_pass = latest["pass_id"]
 
+        # Recovery belongs to a process that is not running the pass: the poller that runs
+        # it never releases it, or a moved semantic clock would let a second pass claim it.
+        restarted = WakePoller(store, Hanging(), Debrief(), Metrics(), clock, config=config)
         clock.advance(50)
-        await poller.recover()
+        await restarted.recover()
         fresh = max(await _claims(engine), key=lambda row: row["claimed"])
         assert fresh["state"] == "claimed"
 
         clock.advance(51)
         await poller.recover()
+        assert max(await _claims(engine), key=lambda row: row["claimed"])["state"] == "claimed"
+        await restarted.recover()
         recovered = max(await _claims(engine), key=lambda row: row["claimed"])
         recovered_at = clock.now
         assert recovered["state"] == "released"

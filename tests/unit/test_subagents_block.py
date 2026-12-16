@@ -1,13 +1,9 @@
-"""The `<subagents>` block: this room's sub-agent jobs,
-running and finished within a day, read fresh from the job rows on the tag turn.
+"""`<subagents>`: this room's running jobs and jobs finished within 24 h, read on each tag turn.
 
-Pinned: absent with no view, no job in the window and while `[subagent]` is off; a running
-job carries its live progress or says it is unknown; a finished one its outcome, reason, age,
-report, documents and whether the room was told; this room's jobs only; the 24 h window and
-the five-row cap with a count of what was left out; `row.error` never reaches the block;
-every value is one line, cut and escaped; the block says what it is; it sits after
-`<documents>` and before the transcript; the fire path is never given the reader.
-"""
+Pinned: absent with no view, no job to show or `[subagent]` off; running jobs show progress or
+say it is unknown, finished ones outcome, age, report and whether the room was told; this room
+only; five-row cap plus a count; `row.error` never reaches the block; values one line, cut,
+escaped; after `<documents>`; the fire path never gets the reader."""
 
 from __future__ import annotations
 

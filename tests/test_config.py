@@ -878,13 +878,10 @@ def test_the_dreamer_directory_resolves_against_the_config_file(toml_path):
 
 
 def test_a_config_written_before_the_dreamer_section_existed_still_loads(toml_path):
-    """`extra="forbid"` cuts both ways: a NEW required section breaks every
-    config file that predates it. The whole section is optional and every field
-    defaulted for exactly that reason — the `[route]`/`[presence]`/`[language]`
-    shape.
+    """A config written before the `[dreamer]` section existed still loads.
 
-    Removing the section also removes its nested budget tables. The loader
-    accepts the old shape, and an undeclared adaptor still gets class defaults."""
+    The section is optional and fully defaulted (like `[route]`/`[presence]`/`[language]`),
+    nested budget tables included, so configurations omitting it still load."""
     text = toml_path.read_text()
     start = text.index("\n[dreamer]")
     end = _section_end(text, start)
@@ -893,12 +890,8 @@ def test_a_config_written_before_the_dreamer_section_existed_still_loads(toml_pa
     assert cfg.dreamer.reload == "mtime"
     assert cfg.dreamer.strict is True
     assert cfg.dreamer.dir == (toml_path.parent / "nora" / "dreamer").resolve()
-    # The runtime half, absent from the file entirely: OFF, no model pinned,
-    # no budget declared — and still bounded.
-    # The CLASS default, not the shipped file's value: this test deletes the
-    # section, so what it measures is what a config predating it gets. Empty
-    # still means "fall back to [llm].model", which is why that fallback stays
-    # wired even though config.toml states the model outright.
+    # The runtime half, absent from the file: OFF, no model pinned, no budget declared, still
+    # bounded. CLASS default, section deleted: empty falls back to `[llm].model`.
     assert cfg.dreamer.model == ""
     assert cfg.dreamer_model() == cfg.llm.model
     # `0` is the inherit sentinel, so a config predating
@@ -1042,118 +1035,21 @@ def test_a_declared_budget_block_parses_into_a_bounded_budget(toml_path):
 
 
 
-# --- [participation] --------------------------------------------------------
-
-def test_the_participation_section_is_optional_and_ships_inert(toml_path):
-    """A config.toml written before this section existed must keep loading
-    under `extra="forbid"`, with the occasion OFF. Off, no quiescence window
-    is ever evaluated; on, participation STILL engages nowhere until
-    policy.toml opts a room in (`participation = true`) — the two grants are
-    independent on purpose."""
-    text = toml_path.read_text()
-    start = text.index("\n[participation]")
-    toml_path.write_text(text[:start] + text[_section_end(text, start):])
-    cfg = load(toml_path)
-    assert cfg.participation.enabled is False
-    # The review surface ships OFF too, and with no destination.
-    assert cfg.participation.shadow is False
-    assert cfg.participation.shadow_channel == ""
-    assert cfg.participation.shadow_platform == "discord"
-
-
-def test_shadow_mode_requires_a_channel(toml_path):
-    """`shadow = true` with no `shadow_channel` is a config error, not a
-    runtime condition — a mirror with nowhere to post would fail soft on every
-    determination, which is exactly the silent-instrumentation shape R-5
-    forbids. Refused at load."""
-    text = toml_path.read_text()
-    start = text.index("\n[participation]")
-    end = _section_end(text, start)
-    toml_path.write_text(
-        text[:start]
-        + '\n[participation]\nenabled = true\nshadow = true\n'
-        + text[end:]
-    )
-    with pytest.raises(Exception, match="shadow_channel"):
-        load(toml_path)
-
-
-def test_a_discord_shadow_channel_needs_its_guild_half(toml_path):
-    """A bare channel id such as `shadow_channel = "100000000000000207"` is
-    refused: Discord addresses a room as `"<guild_id>/<channel_id>"`.
-
-    `DiscordSender.send` partitions a bare snowflake into
-    `guild_id="100000000000000207"`, `channel_id=""` and posts to
-    `/channels//messages`, which Discord answers with 405.
-
-    A set-but-unsendable channel fails soft on every determination exactly as
-    an unset one does, so it is the SAME config error and is refused in the
-    same place. It has to be caught here: the mirror is deliberately
-    fail-soft — review traffic must never break the path it reviews — so the
-    one loud place left is the load that reads the value.
-    """
-    text = toml_path.read_text()
-    start = text.index("\n[participation]")
-    end = _section_end(text, start)
-
-    def _with(channel: str) -> str:
-        return (
-            text[:start]
-            + "\n[participation]\nenabled = true\nshadow = true\n"
-            + f'shadow_channel = "{channel}"\nshadow_platform = "discord"\n'
-            + text[end:]
-        )
-
-    toml_path.write_text(_with("100000000000000207"))
-    with pytest.raises(Exception, match="guild_id"):
-        load(toml_path)
-
-    toml_path.write_text(_with("100000000000000203/100000000000000207"))
-    cfg = load(toml_path)
-    assert cfg.participation.shadow_channel == "100000000000000203/100000000000000207"
-
-
-def test_a_shadow_channel_on_a_platform_without_guilds_is_not_shape_checked(toml_path):
-    """Only Discord's ids have two halves. A Signal conversation id is one
-    opaque base64 string in which a `/` means nothing, so asserting a shape
-    there would refuse the very ids that platform issues."""
-    text = toml_path.read_text()
-    start = text.index("\n[participation]")
-    end = _section_end(text, start)
-    toml_path.write_text(
-        text[:start]
-        + "\n[participation]\nenabled = true\nshadow = true\n"
-        + 'shadow_channel = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="\n'
-        + 'shadow_platform = "signal"\n'
-        + text[end:]
-    )
-    cfg = load(toml_path)
-    assert cfg.participation.shadow_platform == "signal"
-
-
-def test_a_retired_relevance_gate_table_names_the_config_correction(toml_path):
+@pytest.mark.parametrize("section", ["participation", "relevance_gate"])
+def test_retired_speaking_tables_are_refused_even_when_disabled(toml_path, section):
     assert load(toml_path).llm.model
     with toml_path.open("a") as f:
-        f.write("\n[relevance_gate]\nenabled = false\n")
-    with pytest.raises(ConfigError, match=r"relevance_gate.*remove the table"):
+        f.write(f"\n[{section}]\nenabled = false\n")
+    with pytest.raises(ConfigError, match=rf"\[{section}\].*remove the table"):
         load(toml_path)
 
 
-def test_the_retired_relevance_gate_model_route_is_refused(toml_path):
+@pytest.mark.parametrize("purpose", ["participation", "relevance_gate"])
+def test_retired_speaking_model_routes_are_refused(toml_path, purpose):
     assert load(toml_path).llm.model
     with toml_path.open("a") as f:
-        f.write('\n[model_routes.relevance_gate]\nmodel = "generated-model"\n')
+        f.write(f'\n[model_routes.{purpose}]\nmodel = "generated-model"\n')
     with pytest.raises(ConfigError, match="unknown model route purpose"):
-        load(toml_path)
-
-
-@pytest.mark.parametrize("key", ["settle_seconds", "max_window_messages", "cooldown_minutes"])
-def test_retired_participation_window_keys_are_refused_by_name(toml_path, key):
-    assert load(toml_path).llm.model
-    config = tomlkit.parse(toml_path.read_text())
-    config["participation"][key] = 10
-    toml_path.write_text(tomlkit.dumps(config))
-    with pytest.raises(ConfigError, match=rf"\[participation\] {key} has been removed"):
         load(toml_path)
 
 

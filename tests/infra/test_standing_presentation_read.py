@@ -199,7 +199,6 @@ async def test_a_forgotten_intention_contributes_no_published_occurrences(scenar
 async def test_the_newest_settled_intentions_come_back(scenario):
     from nora.memory.domain.pass_declarations import declaration
     from nora.memory.domain.pass_inputs import (
-        AmbientInput,
         AnchorItem,
         CalledInput,
         DebriefInput,
@@ -224,7 +223,6 @@ async def test_the_newest_settled_intentions_come_back(scenario):
         await intention(scenario, f"open-{i:02d}")
     for name, data in (
         ("called", CalledInput(AnchorItem(None, "Unrelated question."))),
-        ("ambient", AmbientInput(())),
         ("proactive", ProactiveInput("open-00")),
         ("wake", WakeInput(())),
         ("wake_history", WakeInput(())),

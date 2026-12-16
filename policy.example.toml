@@ -57,13 +57,13 @@ tools    = []                # MCP servers this room may use, by configured serv
 # Without a home room the proactive pass is disabled.
 
 # proactive = true       # Let Nora's own proactive rows fire in the home room.
-# ambient = true         # Grant ambient offers for this room.
+# ambient = true         # Record unaddressed messages for reflection.
 
 # For a whole Discord server, set `guild` to its server ID. Each text,
 # announcement or forum channel becomes a room labelled by the channel name.
 # Threads and forum posts belong to their parent channel's room.
 
-# `ambient` lists channels where Nora can respond without a mention.
+# `ambient` lists channels where unaddressed messages reach reflection.
 # `ignore` excludes channels. Each expanded room inherits this entry's
 # `persons`, `tools`, `location`, `unit` and `description`. Edits hot-reload.
 

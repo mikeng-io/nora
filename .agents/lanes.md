@@ -2,7 +2,8 @@
 
 Mike edits this file; agents read it before every launch and never ask again
 for what it already grants. [docs/engineering/orchestration.md](../docs/engineering/orchestration.md) holds the
-invariants: the reviewer is a fresh session whose vendor differs from every
+invariants: the reviewer is its own session, separate from the builder, kept
+across the brief's re-checks, whose vendor differs from every
 author's (an orchestrator that commits is an author), and a fallback meets the
 same bar as the lane it replaces.
 
@@ -10,20 +11,21 @@ same bar as the lane it replaces.
 
 | role | lane | fallback, in order |
 |---|---|---|
-| orchestrator | Claude Opus 5.5 (Claude Code), effort medium | Claude Sonnet 5.5 high |
-| builder of a small change: a few dozen lines or fewer, no migration, no new mechanism | GPT-6.2 Sol medium (`codex`); a few-line edit stays with the orchestrator | Claude Sonnet 5.5 high |
-| builder of any other change | GPT-6.2 Sol high (`codex`); xhigh only after a high build fails review twice on the same point | Claude Sonnet 5.5 high |
-| reviewer of a small change (light) | Devin SWE-2.1 (`acpRegistry_devin`, `swe-2-1-medium`) | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`); Kimi K3.1 Pro (`kimi-code/k3.1-pro`) |
-| reviewer of any other change (heavy) | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`); medium for a re-check of a repair | Kimi K3.1 Pro (`kimi-code/k3.1-pro`); Devin SWE-2.1 (`acpRegistry_devin`, `swe-2-1-medium`) |
-| security reviewer of a change: a separate fresh session from the code reviewer | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`) | Kimi K3.1 Pro (`kimi-code/k3.1-pro`); GPT-6.2 Sol high (`codex`) |
-| reviewer of a brief and plan | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`) | Kimi K3.1 Pro (`kimi-code/k3.1-pro`); GPT-6.2 Sol high (`codex`) |
+| orchestrator | Claude Opus 5.5 (Claude Code), effort high | Claude Sonnet 5.5 high |
+| builder of mechanical work: renames, moves, wording, config, a few dozen lines or fewer, no migration, no new mechanism | Claude Sonnet 5.5 (Claude Code, `claude-sonnet-5-5`); a few-line edit stays with the orchestrator | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) |
+| builder of any other change (general implementation) | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`); high for a migration, a new mechanism, or a build that failed review twice on the same point | Claude Opus 5.5 high (Claude Code) |
+| reviewer of a small change (light) | Kimi K3.1 Pro (`kimi-code/k3.1-pro`) or Devin SWE-2.1 (`acpRegistry_devin`, `swe-2-1-medium`) | GPT-6.3 Astra medium (`codex`, `gpt-6.3-astra`) |
+| reviewer of any other change (heavy) | GPT-6.3 Astra high (`codex`, `gpt-6.3-astra`); a re-check stays in the same reviewer conversation at its setting | Claude Opus 5.5 high (Claude Code) |
+| security reviewer of a change: a separate session from the code reviewer | GPT-6.3 Astra high (`codex`, `gpt-6.3-astra`) | Claude Opus 5.5 high (Claude Code); Kimi K3.1 Pro (`kimi-code/k3.1-pro`) |
+| reviewer of a brief and plan | GPT-6.3 Astra high (`codex`, `gpt-6.3-astra`) | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`); Kimi K3.1 Pro (`kimi-code/k3.1-pro`) |
 | devil's advocate on a brief, design or architecture verdict (advisory; may share an author's vendor) | Claude Sonnet 5.5 high (fresh session) | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`) |
 | adversarial review of a prompt or doctrine | DeepSeek V4.1 Flash (Nora's production model) | — |
 
 - A fallback replaces a lane that is out of quota, errors twice, or returns no
   verdict, without asking. Skip any fallback that shares a vendor with an
   author of the work; Blocked only when the chain is exhausted.
-- GPT Sol is 6.2, never 6.1. Devin runs SWE-2.1 only. Never MiniMax M3;
+- Codex runs GPT-6.3 Astra; GPT-6.2 Sol (never 6.1) only investigates,
+  researches or reviews. Devin runs SWE-2.1 only. Never MiniMax M3;
   M3.1-Flash only when Mike names it.
 - A Done-when item, a brief or a running delegate keeps the lane it launched
   with; a changed lane is a new, linked launch.

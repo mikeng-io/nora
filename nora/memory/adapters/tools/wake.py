@@ -69,12 +69,19 @@ _INSTANT_FIELDS = frozenset(
 
 
 def _describe_inputs(name: str, schema: dict) -> None:
-    """Give time fields and recurrence their required formats."""
+    """Describe time formats and the graph rows each commitment field accepts."""
     definitions = schema.get("$defs", {})
     for owner in (schema, *definitions.values()):
         for field_name, field in owner.get("properties", {}).items():
             if field_name in _INSTANT_FIELDS:
                 field.setdefault("description", _INSTANT)
+            if name == "graph_commit" and field_name == "rests_on":
+                field["description"] = (
+                    "Only shown claims or aggregates whose revision would change this decision. "
+                    "Omit for a message alone. Put message items in citations."
+                )
+            if name == "graph_commit" and field_name == "serves":
+                field["description"] = "Parent intentions only. Put the person in owed_to."
     if name == "graph_commit" and "Recurrence" in definitions:
         definitions["Recurrence"]["description"] = "How often the delivery repeats."
 
@@ -166,16 +173,18 @@ class WakeToolSurface:
             {kind: condition, form: identity_event, value: {identity_id, platform,
             room, text}}, text being their exact message.
             A reminder is done when sent: act_event {own_delivery: true}.
-            To raise it when the subject next comes up, use when_it_comes_up with
-            no trigger and no rooms. To look again yourself, set review_time.
+            For when_it_comes_up, omit trigger and rooms. To look again yourself,
+            set review_time.
             Use about to link an inferred subject, or a sibling entity by its ref.
-            Cite evidence when you move a trigger. Close and drop name the base. Use
-            rests_on for shown claims or aggregates, citations for observed items.
+            Cite evidence when you move a trigger. Close and drop name the base.
+            Put message items in citations. Use rests_on only for shown claims or aggregates
+            and serves only for parent intentions.
             Returns `status`: ok, refused or unavailable, with a `note`.
 
             Args:
-                operations: Intention operations in order. Give identity IDs or nora for
-                    owner and owed_to. Use exact shown handles or full graph IDs for references.
+                operations: Intention operations in order. For owner and owed_to use nora,
+                    a member ID or a person profile's exact handle or full entity ID.
+                    Use exact shown handles or full graph IDs for references.
             """
             return await submit_operations(
                 operations, self._admission, self._metrics, "graph_commit", _parse_wake_commit,

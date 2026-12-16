@@ -88,7 +88,7 @@ async def relay(
         fp = fire_path()
         if fp is None:
             # Every occasion needs a fire path, and this deployment has none
-            # (heartbeat, participation and compute all off). `failed_error` is
+            # (compute off). `failed_error` is
             # what `room_send` turns into an honest «I couldn't».
             log.warning("relay asked to speak with no fire path wired")
             return "failed_error"

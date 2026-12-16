@@ -51,11 +51,7 @@ def test_require_resets_to_required():
 
 
 def test_require_releases_to_the_models_initial_value():
-    """A participation turn composes its model with `tool_choice="auto"`:
-    releasing a `force` pin to the hardcoded `FIRST_CALL` would flip the rest of
-    that turn to `required` and destroy the right-to-silence the occasion exists
-    for. The release target is the value the model was BUILT with, recorded on
-    its first mutation."""
+    """Releasing a forced choice must preserve the proactive model's option to stay silent."""
     m = _Model(tool_choice="auto")
     tool_choice.force(m, "place_read")
     assert _tc(m) == FIRST_TOOL

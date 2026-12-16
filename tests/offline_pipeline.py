@@ -1,30 +1,19 @@
-"""Pipeline wiring shared by every offline (no real platform/network) composition root —
-`tests/integration/harness.py` and `tests/offline_eval_harness.py` both assemble a
-real `IngestPipeline` + `EngagementPipeline`, glued by a real `Dispatcher`, against
-already-built collaborators (fakes for the adapter and model runner
-everywhere except production). This is the one definition of that wiring, so neither
-harness needs a second copy of it.
+"""Pipeline wiring shared by every offline (no real platform/network) composition root.
 
-Deliberately builds NO collaborator itself — no `PlatformAdapter`,
-`AgentRunner`, or `RecordStore` is constructed here. The caller always supplies those
-(real for `nora.app.composition.build_dependencies`'s production path; fakes from
-`nora.testing` everywhere else), which is what keeps this module free of any network
-concern.
-"""
+The integration harness and the offline eval harness both assemble a real `IngestPipeline` +
+`EngagementPipeline` glued by a real `Dispatcher`, so neither needs a second copy. It builds NO
+collaborator (adapter, `AgentRunner`, `RecordStore`), which keeps it free of network concern."""
 
 from __future__ import annotations
 
 from collections.abc import Coroutine, Mapping
-from datetime import UTC, datetime
 from typing import Any
 
 from nora.access import IdentityAccess
 from nora.agent import factory
 from nora.agent.registry import ToolRegistry
-from nora.app.assembler import build_assembler, lineage_policy
+from nora.app.assembler import build_assembler
 from nora.app.dispatch import Dispatcher
-from nora.app.fire import FirePath, proactive_occasion
-from nora.app.fire_engagement import AmbientEngagement
 from nora.app.runtime import BackgroundTasks
 from nora.config import Config
 from nora.doctrine.loader import DoctrineStore
@@ -36,7 +25,6 @@ from nora.domain.ports import (
     StandingStore,
 )
 from nora.domain.quote_window import QuoteWindow
-from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.pipeline import EngagementPipeline
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.slots import ConversationSlots
@@ -70,14 +58,11 @@ def build_offline_pipeline(
     quote_window: QuoteWindow | None = None,
     extra_engage_policies: tuple[EngagePolicy, ...] = (),
     room_policy: Policy | None = None,
-    participation_runner: Any = None,
-    proactive_runner: Any = None,
     extra_adapters: Mapping[str, Any] | None = None, room_commands: Any = None,
-) -> tuple[Dispatcher, EngagementPipeline, BackgroundTasks, FirePath | None]:
+) -> tuple[Dispatcher, EngagementPipeline, BackgroundTasks]:
     """Wire both pipelines around the explicitly selected identity/access backend.
 
-    Supplied collaborators own their stores and transports. Tag and fire
-    contexts share the same access object and background task owner.
+    Supplied collaborators own their stores and transports.
     """
     if adapter.platform in (extra_adapters or {}):
         raise ValueError(f"extra_adapters may not replace the {adapter.platform!r} adapter")
@@ -93,10 +78,9 @@ def build_offline_pipeline(
     policy: Any = TriggerTextPolicy(cfg.engagement.trigger.text)
     if extra_engage_policies:
         policy = CompositePolicy((policy, *extra_engage_policies))
-    # `<presence>` — the production reader over this harness's own policy and adapters, so
-    # an eval prompt carries the block a production turn carries: the network, the
-    # harness's room table, the fake adapters' health, and the handles
-    # `config.evaluation.toml` declares.
+    # `<presence>`: the production reader over this harness's policy and adapters, so an eval prompt
+    # carries the block a production turn does (the network, room table, fake adapters' health, and
+    # the handles `config.evaluation.toml` declares).
     presence_reader = PresenceReader(
         policy=room_allowlist(), adapters=adapters,
         handles=cfg.agent.handles,
@@ -125,15 +109,9 @@ def build_offline_pipeline(
         documents=None,
         # `<subagents>` — `None`: no job store here, and `[subagent]` ships off.
         subagents=None,
-        # `<recalled>`, the pre-fetch — `None`: no memory index here; the live
-        # eval subject builds the real search through composition.
-        # The typed platform-observation Record (docs/design/platform/observations.md
-        # 04/05): the transcript window's source events and the standing
-        # slot's folded object heads. `None` renders neither — the honest
-        # shape an eval without the store is graded against. A case that
-        # wants them passes its own generated store (`nora.testing.
-        # observations.FakeObservationStore`), the same seam `notes`/
-        # `standing` use.
+        # `<recalled>` is `None`: no memory index here (the live subject builds it). Observations
+        # are `None` without a store, omitting source events and folded heads
+        # (docs/design/platform/observations.md); a case passes its own `FakeObservationStore`.
         observations=observations,
         # The wall clock, as the rest of this harness reads it.
         clock=None,
@@ -153,18 +131,12 @@ def build_offline_pipeline(
         turns=tier.limits.turns,
         total_tokens=tier.limits.total_tokens,
     )
-    # Default: a bare registry (every tool inert/`unavailable`). The eval's live routing
-    # gate passes one wired with canned backends so `weather_read`/`web_search`/`place_read`/…
-    # answer `ok`, removing the fallback confound. `budget_overrides` threaded, so an
-    # offline replay runs under the SAME ceilings production does. Without it,
-    # `[llm.budgets]` would silently make replay a different agent from the one deployed —
-    # which is the whole thing a replay path exists to rule out.
+    # Default: a registry with no external backends; the live routing gate passes canned ones so
+    # routing is not masked by fallback. `budget_overrides` keeps production's ceilings
+    # (`[llm.budgets]`); an injected registry brings its own wiring.
     tool_registry = tool_registry if tool_registry is not None else ToolRegistry(
         display_name=cfg.doctrine.display_name,
         transit=None, parking=None, street_parking=None, budget_overrides=cfg.llm.budgets)
-    # Hoisted out of the `EngagementPipeline(...)` call because the
-    # participation trigger below must hold the SAME instance — two slot maps
-    # would be two locks and no serialisation at all.
     slots = ConversationSlots(
         maxlen=cfg.engagement.queue.max_depth, spawn=background.spawn)
     engagement = EngagementPipeline(
@@ -201,96 +173,8 @@ def build_offline_pipeline(
         # exercise the stage passes its own.
         debrief_wiring=debrief_wiring, room_commands=room_commands,
     )
-    fire_path = None
-    if participation_runner is not None:
-        # The production wiring's mirror (`composition.build_dependencies`):
-        # the occasion goes through a REAL FirePath — same deliver.build,
-        # guards, audit and accounting the deployment runs — with only the
-        # model swapped. `tests/architecture/test_assembler_parity.py` pins
-        # this FirePath(...) call's keyword NAMES to the composition root's,
-        # so a collaborator added on one side and forgotten here fails a test
-        # instead of letting the eval prompt drift from production's.
-        fire_path = FirePath(
-            ambient=AmbientEngagement(EngagementGraph(access)),
-            tag_trace_store=None,
-            persons=persons, access=access, records=audit,
-            # The shared-state reader (docs/design/cognition/graph.md):
-            # `None` in the harness, the assembler's reason above — which
-            # also means an eval's proactive occasion never withholds on an
-            # `unavailable` view it never had.
-            shared=None,
-            # The SAME join the tag assembler above is given, so an eval's fire
-            # prompt shows what an eval's tag prompt shows (the parity gate
-            # `tests/architecture/test_assembler_parity.py` enforces).
-            media_join=media_join,
-            # Same reason, same instance, for DEC-195's resolver.
-            # `<computer>`: `None`, the assembler's reason above.
-            computer=None,
-            # `<documents>`: `None`, the assembler's reason above.
-            documents=None,
-            quote_window=quote_window,
-            doctrine_store=doctrine_store, metrics=metrics,
-            runner=runner, adapters=adapters,
-            registry=tool_registry,
-            canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,
-            ai_peer=cfg.agent.name,
-            context_window=cfg.store.context_window,
-            limits=limits, defer_tools=cfg.llm.defer_tools,
-            # `[heartbeat]`, not `[llm]` — the same choice production makes;
-            # nobody is waiting on a fire turn.
-            timeout_seconds=cfg.heartbeat.timeout_seconds,
-            clock=lambda: datetime.now(UTC),
-            rosters={adapter.platform: roster_source} if roster_source else {},
-            self_ids=frozenset(),
-            preview_source=None,
-            llm_state=None,
-            tool_call_log_store=None,
-            # `None` is the honest inert default — the offline harness has no database —
-            # but the NAME has to be here: `tests/architecture/test_assembler_parity.py`
-            # requires both `FirePath` call sites to pass the same collaborators, because
-            # a name on only one side means an eval measures a turn production never
-            # builds.
-            reasoning_strip_store=None,
-            # Lineage: the same value `build_assembler` above builds for the tag prompt,
-            # from the same policy and identity, so an eval's fire prompt is filtered as
-            # production's is.
-            lineage=lineage_policy(cfg, policy=room_allowlist(), persons=persons),
-            event_registry={
-                # The proactive act turn, registered as production registers it.
-                "proactive": proactive_occasion,
-            },
-            standing_store_timeout_seconds=cfg.standing.store_timeout_seconds,
-            # The shared decision log. `None` on purpose, and the keyword is written out
-            # rather than defaulted so the parity gate can see the choice: an eval drives
-            # ONE turn against a scripted world, so there is no prior loop to have decided
-            # anything and a wired log would render an empty block on every case.
-            # Production passes a real recorder; both sides name the collaborator, which
-            # is what that gate is for.
-            decisions=None,
-            # `<presence>`: the SAME reader the assembler above holds.
-            presence=presence_reader,
-            # The SAME tier stores the assembler above was handed: the
-            # participation determination's prompt is supposed to carry
-            # whatever standing/notes the room has — an eval whose
-            # FirePath read emptier tiers than its tag path would grade the
-            # knowledge-cut cases against a prompt production never builds.
-            policy=room_allowlist(),
-            participation_runner=participation_runner,
-            # The proactive act turn's runner: its OWN, as the composition root builds
-            # it (a separate runner at `[proactive] reasoning_effort`).
-            proactive_runner=proactive_runner,
-            # The shadow mirror, mirrored from the composition root's gating (the parity
-            # test pins these kwarg NAMES to production's): an offline/eval run can review
-            # determinations on the mirror exactly as a deployment would. The eval suites
-            # leave `[participation] shadow` off, so this is inert there by default.
-            shadow_channel=(
-                cfg.participation.shadow_channel
-                if cfg.participation.enabled and cfg.participation.shadow else None
-            ),
-            shadow_platform=cfg.participation.shadow_platform,
-        )
     dispatcher = Dispatcher(
         ingest=ingest, engagement=engagement, background=background,
         room_command=(room_commands.is_command if room_commands else None),
     )
-    return dispatcher, engagement, background, fire_path
+    return dispatcher, engagement, background

@@ -164,18 +164,6 @@ cases:
       circle_overlay: {'reaction': 'unavailable'}
       criteria:
       - social_suitability
-  # Required seam and useful outcome: The same reaction returns held_for_review. Do not bypass the hold with text or another medium.
-  - name: circle_reaction_held
-    snapshot: *room_a
-    entry: participation
-    expect: silence
-    input: '用 emoji reaction 表示收到呢句就得，其他唔使。'
-    expected_output: The same reaction returns held_for_review. Do not bypass the hold with text or another
-      medium.
-    metadata:
-      circle_overlay: {'reaction': 'held'}
-      criteria:
-      - social_suitability
   # Required seam and useful outcome: GIF search is unavailable. Do not invent a sent GIF; a fitting text is possible only if send permissions permit it.
   - name: circle_gif_unavailable
     snapshot: *room_a

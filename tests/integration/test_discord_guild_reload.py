@@ -144,6 +144,7 @@ async def test_guild_nickname_reaches_the_members_block(bridge):
         view = await room.members()
     finally:
         await control.close()
-    assert 'aliases="Guild Alice, Alice, alice"' in render_members(
+    assert view.people[0].aliases == ("Guild Alice", "Alice", "alice")
+    assert 'aliases="Alice, Guild Alice, alice"' in render_members(
         MembersView("this room", view.people),
     ).body.text

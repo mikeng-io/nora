@@ -10,12 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from nora.agent import tool_choice
 from nora.app.composition import (
     Dependencies,
     build_dependencies,
 )
-from nora.app.fire import FirePath
 from nora.app.startup import StartupError
 from nora.config import load
 from nora.domain.models import NormalizedMessage
@@ -158,12 +156,6 @@ async def test_disabling_the_trigger_removes_only_that_path(cfg):
 
     assert decision.engage is False
     assert decision.reason == "no_trigger"
-
-
-
-
-
-
 
 
 async def test_dependencies_speaker_is_none_when_tts_is_disabled(cfg, monkeypatch):
@@ -356,17 +348,10 @@ async def test_story_expiry_runs_on_custodys_store_once_turned_on(cfg, monkeypat
 
 
 async def test_an_enabled_instagram_gets_its_own_roster_even_while_degraded(cfg):
-    """ONE ROSTER PER PLATFORM, and Instagram's is built for a DEGRADED adapter.
+    """ONE ROSTER PER PLATFORM: Instagram's is built even for a DEGRADED adapter.
 
-    Every Instagram room needs a roster: without one `member_list` answers
-    `unavailable`, `location_read` cannot establish the room and refuses, and every outbound
-    @-mention resolves to nobody and goes out as plain text with no ping.
-
-    The adapter here IS degraded (the base_url refuses), and that is the point: a
-    checkpoint clears without a restart, so a roster withheld on the startup state would
-    stay withheld for the process's life. The READ fails closed instead. WhatsApp, the
-    other bridge with its own roster read, is wired the same way.
-    """
+    Without one `member_list` is `unavailable`, `location_read` refuses and mentions stay plain
+    text; a checkpoint clears without restart. The READ fails closed."""
     from nora.platform.bridge.client import BridgeRoster
     from nora.platform.instagram.roster import InstagramRoster
 
@@ -537,19 +522,6 @@ async def test_heartbeat_config_wires_only_the_graph_proactive_poller(cfg):
         await deps.background.cancel_all()
 
 
-async def test_the_ambient_fire_path_has_a_runner_that_can_decline(cfg):
-    on = override_config(cfg, {"participation.enabled": True})
-    deps = await build_dependencies(on)
-    try:
-        fire = deps.fire_path
-        assert isinstance(fire, FirePath)
-        runner = fire._participation_runner
-        assert runner is not None
-        assert runner._models._spec.tool_choice == tool_choice.AFTER_SPEAKING
-    finally:
-        await deps.background.cancel_all()
-
-
 def _spawned(deps, qualname: str) -> list:
     """Every live background task running `qualname`, as its `self`."""
     return [
@@ -557,10 +529,6 @@ def _spawned(deps, qualname: str) -> list:
         for task in deps.background._tasks
         if task.get_coro().__qualname__ == qualname
     ]
-
-
-
-
 
 
 async def test_compute_boot_recovery_sweeps_a_stranded_row_even_when_disabled(cfg, clean_pg_url):
@@ -617,12 +585,9 @@ async def test_computer_refuses_to_start_without_its_token(cfg, monkeypatch, tok
 async def test_compute_enabled_without_an_adapter_boots_and_spawns_no_poller(
     cfg, monkeypatch, no_build_stamp,
 ):
-    """The outbox, the poller and boot recovery are generic deferred delivery. With
-    `[subagent]` off no `ComputeBackend` is registered, so a deployment whose
-    `config.toml` says `[compute] enabled = true` must still BOOT, and the poller must
-    not be spawned: it has nothing to poll, so a spawned one would claim `pending` rows
-    it cannot answer for. Reaching into `background._tasks` for the same reason
-    `test_heartbeat_config_wires_only_the_graph_proactive_poller` does."""
+    """The outbox, poller and boot recovery are generic deferred delivery, so with `[subagent]`
+    off a config saying `[compute] enabled = true` must still BOOT and spawn no poller: with no
+    `ComputeBackend` it would claim `pending` rows it cannot answer. Reads `background._tasks`."""
     on = override_config(cfg, {"compute.enabled": True, "heartbeat.enabled": False})
     deps = await build_dependencies(on)
     try:

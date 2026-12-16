@@ -166,31 +166,12 @@ class LostJobHeader:
         )
 
 
-@dataclass(frozen=True)
-class ParticipationHeader:
-    """Offer a speaking opportunity when quiet or volume closes a window. Earlier calls still
-    count, but the opportunity itself can be declined.
-    """
-
-    def render(self) -> str:
-        return (
-            "A batch of the "
-            "conversation has closed, and this turn offers you the floor rather "
-            "than answering a new direct call.\n"
-            "The tag_message below is deliberately empty: no direct call opened this turn. "
-            "Decide from the transcript and graph presentations in front of you. If speaking "
-            "would add something grounded and welcome, choose the response it needs. If "
-            "not, stay silent: silence is a complete answer here, not a failure."
-        )
-
-
 #: Each fire event kind needs exactly one header builder. An unlisted kind has no header.
 FIRE_HEADERS: Mapping[str, type[Header]] = {
     "proactive": ProactiveHeader,
     "compute": ComputeHeader,
     "relay": RelayHeader,
     "compute_lost": LostJobHeader,
-    "participation": ParticipationHeader,
 }
 
 
@@ -361,7 +342,7 @@ class SummonsHead:
 FRAMING: Mapping[str, type] = {
     cls.__name__: cls for cls in (
         ProactiveHeader, ComputeHeader,
-        RelayHeader, LostJobHeader, ParticipationHeader,
+        RelayHeader, LostJobHeader,
         RequestBody, ComputeBody, LostJobBody, ContextHeader, ClockLine, SummonsHead,
     )
 }

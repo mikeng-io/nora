@@ -1,67 +1,31 @@
 package instameow
 
-// Roster: who is in one group thread, in BOTH id spaces.
-//
-// This is the only READ route on the bridge that answers about people rather
-// than about the bridge itself, and it exists because three things in Nora are
-// broken without it: `member_list` answers «I can't tell who is in this
-// room», `location_read` cannot establish the room at all and refuses, and an
-// outbound @-mention resolves to nobody and goes out as plain text with no
-// ping and nothing logged.
-//
-// # Both ids, per member, always
-//
-// `fbid` is `interop_messaging_user_fbid` — the MESSAGING identity. It is what
-// an inbound delta's `sender_fbid` carries and what an @-mention carries, so
-// it is the only number a mention may be addressed with and the only one that
-// can answer "did this person speak here?".
-//
-// `igid` is `User.ID`, the PUBLIC Instagram numeric id — a different number
-// for the same account, and the one `GetProfile` and the story read take. It is NOT a
-// messaging address (02-identity-and-policy.md opens by naming exactly this
-// confusion, whose whole cost is that it produces no error anywhere).
-//
-// Neither is derivable from the other and no shape rule separates them — the
-// measured fbids on the live three-person room were 15 and 17 digits, one of
-// them sharing Nora's own `1784…` prefix. So the wire carries both, named, and
-// nothing downstream has to guess which space a number came from.
-//
-// # `Users[]` DOES NOT INCLUDE SELF — measured
-//
-// The live three-person room read back TWO users, not three: Instagram's
-// viewer is carried separately (`ThreadInfo.Viewer`/`ViewerID`) and is absent
-// from `Users[]`. **Nora missing from this list is correct and must not be
-// "fixed".** Nora is not a member of the room for Nora's purposes — she is the
-// one asking — and `nora.agent.room` excludes her own account from every
-// roster it resolves for precisely this reason: counted as a member she
-// resolves to nobody in `identity.toml` and becomes "one account I don't have
-// a name for", which is a stranger in the room, who is her, and which alone
-// makes `location_read` refuse.
-//
-// The filter below is therefore BELT AND BRACES, not the mechanism: the
-// measurement says self is already absent, and the filter makes the route's
-// contract true by construction rather than by a library version's behaviour.
-// It logs when it actually drops something, because the day that log line
-// appears is the day the measurement above stopped being true.
-//
-// # Fail closed, never under-report
-//
-// An under-reported roster is the one dangerous direction here. `Whereis`
-// decides disclosure by checking every account this route reports against the
-// location circle, so a roster that has quietly FORGOTTEN somebody is a
-// disclosure made against a room nobody checked. Every shape this route
-// cannot fully account for — no thread, no users, a user with no messaging id
-// — is a 500 with a named error, never a short list and never an empty one.
-// `Roster(available=false)` on the Python side costs an honest «I couldn't
-// look»; a silently short list costs a disclosure.
-//
-// One correction to the argument above, made 2026-09-22 after the room this
-// ships into set `location = true`: that flag waives the `unnamed > 0`
-// refusal (DEC-79), so in THAT room an account nobody can name no longer
-// stops a disclosure either. The refusal this paragraph leans on is disarmed
-// there. Nothing below changes — a smaller margin is a reason to stay strict,
-// not a licence to relax — but the claim should not be read as stronger than
-// it is.
+// Roster: who is in one group thread, in BOTH id spaces. It answers about people,
+// not the bridge; without it `member_list` cannot say who is in a room,
+// `location_read` refuses, and an outbound @-mention goes out as plain text.
+
+// `fbid` is `interop_messaging_user_fbid`, the MESSAGING identity that an inbound
+// `sender_fbid` and an @-mention carry. `igid` is `User.ID`, the PUBLIC id that
+// `GetProfile` and the story read take; it is NOT a messaging address.
+
+// Neither id derives from the other and their shapes overlap (both can be long decimals), so the
+// wire carries both, named, and nothing downstream guesses which space a number is from.
+
+// `Users[]` DOES NOT INCLUDE SELF (measured on the live room): the viewer sits in
+// `ThreadInfo.Viewer`/`ViewerID`. Nora missing is correct and must not be "fixed":
+// `nora.agent.room` excludes her too, since a counted self is a stranger that makes `location_read` refuse.
+
+// The self filter below is belt and braces, not the mechanism: it makes the
+// contract true by construction, and logs when it drops something, which means
+// the measurement above stopped being true.
+
+// Fail closed, never under-report: `Whereis` checks every reported account against
+// the location circle, so a forgotten member is a disclosure against an unchecked room.
+// No thread, no users, or a user with no messaging id is a 500, never a short list.
+
+// A `location = true` room waives the `unnamed > 0` refusal, so an account nobody
+// can name no longer stops a disclosure there: a smaller margin is a reason to
+// stay strict, not to relax.
 
 import (
 	"context"

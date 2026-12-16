@@ -49,11 +49,7 @@ def _decision_dict(decision: Any) -> dict[str, Any] | None:
 
 
 def _decision_from_dict(data: dict[str, Any]) -> EngageDecision:
-    """Restore a queued decision written before or after the ambient rename."""
-    current = dict(data)
-    if (legacy := current.pop("relevance_gate", None)) is not None:
-        current.setdefault("ambient", legacy)
-    return EngageDecision(**current)
+    return EngageDecision(**data)
 
 
 def _payload_trace(payload: dict[str, Any]) -> dict[str, Any]:

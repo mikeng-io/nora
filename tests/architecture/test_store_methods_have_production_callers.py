@@ -1,127 +1,6 @@
-"""A store method with no production caller is pinned here, with a reason.
-
-WHAT THIS IS FOR
-----------------
-Some store methods are called by nothing under `nora/`, and a green contract
-suite does not notice: it measures that the verb WORKS, and nothing measures
-that the verb is USED. A method whose only caller is its own contract test, or
-a test asserting that it raises, is certified by the doer's own gate — the
-no-self-attestation rule landing on a store method. Wiring a pinned method into
-production forces its row OUT (see `test_pinned_methods_still_have_no_caller`),
-which is the graduation this mechanism exists to require.
-
-This file is not a to-do list and emphatically not an instruction to wire these
-up. Several of them SHOULD NOT be wired; there is nothing on the other end. It
-exists so that the inventory is a checked artifact, and so that the NEXT method
-to arrive unwired has to be classified deliberately rather than by default.
-
-THE SHAPES, because lumping them together makes the list look like a pile
-of bugs:
-
-  `read_back_affordance` — a direct read (by id or query) shipped on the store's own surface for
-      the contract suite or an operator, with no production consumer designed. Its
-      own docstring usually says so. Wiring it up would be inventing a caller.
-  `deferred_consumer`    — the write half is live and the read half is named
-      in a spec but deliberately not built yet.
-  `defect`               — a live write path creates state that no production
-      code can act on or leave. These are the ones that want fixing.
-  `operator_script`      — a real caller exists and runs it deliberately, but
-      it lives under `scripts/`, which this file does not scan (`_call_sites`
-      walks `nora/` only, by design — a script is not the daemon). Wiring
-      THIS one up would mean moving the caller into `nora/`, which is the
-      wrong direction: the whole point is that a manual, human-invoked path
-      stays outside the code the tag/participation loop runs.
-  `scheduled_removal`    — its caller left in an earlier layer and the method
-      leaves with its store in a later one. The reason names that layer and
-      what removes the tests that still use it.
-  `operator_recovery`    — the operator retains the method for recovery.
-      Direct contract tests exercise it with no daemon caller.
-
-Methods in `_AMBIGUOUS` (below) may also have no production caller and cannot
-be proven so here; `SqlTagTraceStore.recent` is one, because its name is shared
-with other stores. A count in prose that nothing recomputes is a claim, so this
-docstring states none.
-
-HOW A CALLER IS RESOLVED, AND WHAT THAT STILL CANNOT SEE
---------------------------------------------------------
-A caller of a METHOD is a PARSED `ast.Call` whose function is an attribute
-access on a NAME-BOUND receiver — `self._facts.propose(...)`,
-`store.pending(...)`. A caller of a PROPERTY is a bare Load of the same shape,
-because a property is read rather than called. Every part of that is
-load-bearing:
-
-  - Parsing, not text, because a DOCSTRING that mentions a method would vouch
-    for it: `nora/domain/compute.py` contains the prose «Unlike
-    `ReminderStore.due()`», which must not certify `SqlReminderStore.due`.
-  - A name-bound receiver, because `(await conn.execute(stmt)).all()` — which
-    appears in many store modules — would certify `SqlMusicSessionStore.all`.
-    A store is always reached through a name, never off the result of a call.
-  - CALLS for methods, not every attribute, because collecting bare Loads for
-    everything lets a dataclass field, a SQLAlchemy column accessor, a
-    decorator, an annotation and even an assignment TARGET vouch for a method.
-    None of those names is a method, so `_namesakes` never sees them and the
-    result would read `ok` instead of `unavailable`.
-
-What remains unresolvable is a NAMESAKE: a method of the same name on some
-other class. Two kinds are excluded from checking entirely and listed in
-`_AMBIGUOUS`:
-
-  - names defined on more than one store class (`read`, `recent`, `save`,
-    `resolve`, `supersede`, `get`, `create`, …), and
-  - names also defined on a non-Protocol class elsewhere under `nora/`
-    (`record` is `CallLedger.record` and `ReplyGuard.record` as well as
-    `SqlRenderedClaimStore.record`).
-
-Protocol and ABC declarations are deliberately NOT treated as namesakes: a port
-in `nora/domain/ports.py` declaring `propose` IS this store's own interface, and
-calls land on it legitimately. Excluding those too would make almost every
-method unresolvable and the gate would check nothing while looking thorough.
-
-A name in `_AMBIGUOUS` is UNCHECKED, never clean — the same R-27 rule the rest
-of these gates keep. Both pins are checked in both directions, and `_AMBIGUOUS`
-is DERIVED from the code every run rather than hand-maintained, so a name that
-stops being ambiguous cannot keep its exemption.
-
-STILL NOT SEEN, and stated rather than left to be discovered:
-  - A THIRD-PARTY namesake, the real remaining hole. `_namesakes` only sees
-    classes defined under `nora/`, so a store method whose name matches a
-    method on a stdlib or library object is wrongly cleared:
-      `count`  — `sa.func.count()` (`nora/infra/sql/audit.py`,
-                 `reminders.py`) and `str.count` in the compute package;
-      `close`  — `await client.close()` (`nora/platform/discord/adapter.py`),
-                 `h.close()` (`nora/obs/logging.py`).
-    Neither name is defined on any class under `nora/`, so nothing pushes them
-    into `_AMBIGUOUS`: a store method landing on either name reads `ok` rather
-    than `unavailable`, on those call sites alone. (`all` shows the mechanism
-    working — every `.all()` in this tree is SQLAlchemy's `Result.all`, and it
-    stays checked only because `MusicSessionStore` also declares it and pushes
-    it into `_AMBIGUOUS`.) Closing this properly needs receiver type inference,
-    which is more machinery than this gate is worth. The cheap partial
-    mitigation: add the name to `_AMBIGUOUS` by hand, which turns the silent
-    clear into a loud "unchecked".
-  - Dynamic dispatch — `getattr(store, name)`, a string-keyed registry. Nothing
-    here would catch it.
-  - REACHABILITY. A caller that is itself dead — an unimported module, a branch
-    behind a never-true flag — reads as a live caller.
-  - Whether the call actually lands on THIS store. A call on a port whose bound
-    implementation is a different class counts here.
-
-WHAT FALSIFIES EACH GUARD (production code only; a mutation must apply AND still
-parse, or it can redden for the wrong reason):
-  - A new uncalled public store method:
-    `test_every_uncalled_store_method_is_pinned` RED, naming it.
-  - A call to a PINNED method added to a live module:
-    `test_pinned_methods_still_have_no_caller` RED — wiring one up forces its
-    row OUT rather than leaving a stale excuse.
-  - A store method renamed: BOTH halves RED.
-  - A second `forget` defined on another store: the derived-ambiguity test RED,
-    and the pin independently RED as missing.
-  - One row deleted from the pin table: RED, so the table is content and not
-    decoration.
-  - Deleting the only real caller of `SqlReminderStore.due` or
-    `SqlMusicSessionStore.all`: RED, since neither a docstring nor `Result.all()`
-    vouches for them.
-"""
+"""Require a reason for each store method without a production caller.
+The census distinguishes manual recovery, deferred removal and ambiguous names.
+Calls through aliases can require a separate check against the owning adapter."""
 
 from __future__ import annotations
 
@@ -195,7 +74,7 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
             "The retired agent retrieval is the last production caller. Preserve the SQL "
             "read surface with the legacy tables until the Legacy-Table-Drop Migration Wave.",
         )
-        for name in ("about", "dense", "exact", "index_state", "media", "neighbours", "places")
+        for name in ("about", "dense", "exact", "index_state", "media", "neighbours")
     },
     **{
         ("memory_graph.py", name): _Pin(
@@ -383,7 +262,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "describe", "enqueue", "get", "history", "lookup", "mark", "put", "read",
         "finish",  # RawSpanRecorder and the store both declare this verb.
         "recent", "record", "resolve", "save", "search",
-        "sweep_firing", "apply",
+        "sweep_firing", "apply", "places",  # `places`: also `_AnchorQueries.places`.
         # Computer session selection and audit reads both use the bound unit scope.
         # Their independent contract suites drive the two production stores.
         "for_scope",
@@ -438,14 +317,9 @@ _AMBIGUOUS: frozenset[str] = frozenset(
     }
 )
 
-# THE POSITIVE CONTROL, and it must be a LITERAL: every store module that
-# defines at least one public method, written out rather than globbed.
-#
-# A bare name COUNT has enough slack that several modules could vanish from the
-# walk with every assertion still green, and a module SET computed from the
-# same glob the walk uses narrows both sides equally. A control derived from the
-# thing it controls is not a control.
-#
+# THE POSITIVE CONTROL is a LITERAL: every store module with a public method, written out, not
+# globbed. A count has slack to let modules vanish from the walk, and a set computed from the walk's
+# own glob narrows both sides equally: a derived control is no control.
 _STORE_MODULES: frozenset[str] = frozenset(
     {
         "account_links.py", "managed_identity.py",

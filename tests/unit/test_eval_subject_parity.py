@@ -14,15 +14,14 @@ def test_subject_baseline_preserves_enabled_features_modes_and_self_identity(
     example_config, tmp_path,
 ):
     cfg = example_config
-    for path in ("heartbeat.enabled", "compute.enabled", "presence.enabled",
-                 "participation.enabled"):
+    for path in ("heartbeat.enabled", "compute.enabled", "presence.enabled"):
         cfg = _with(cfg, path, True)
     for platform in ("signal", "discord", "whatsapp", "instagram"):
         cfg = _with(cfg, f"platforms.{platform}.enabled", True)
         cfg = _with(cfg, f"platforms.{platform}.mode", "bridge")
     baseline = _baseline(cfg, tmp_path)
     assert baseline.platforms == cfg.platforms
-    for name in ("heartbeat", "compute", "presence", "participation"):
+    for name in ("heartbeat", "compute", "presence"):
         assert getattr(baseline, name) == getattr(cfg, name)
     assert baseline.credentials == cfg.credentials
 
@@ -32,7 +31,7 @@ def test_generated_config_preserves_functional_settings_and_reports_feature_drif
 ):
     example = example_config_path.read_text(encoding="utf-8")
     deployment = tomlkit.parse(example)
-    for name in ("heartbeat", "compute", "presence", "participation"):
+    for name in ("heartbeat", "compute", "presence"):
         deployment[name]["enabled"] = True
     for platform in ("signal", "discord", "whatsapp", "instagram"):
         deployment["platforms"][platform]["enabled"] = True
@@ -40,7 +39,7 @@ def test_generated_config_preserves_functional_settings_and_reports_feature_drif
     source = tomlkit.dumps(deployment)
     generated = build(example, source)
     values = tomllib.loads(generated)
-    for name in ("heartbeat", "compute", "presence", "participation"):
+    for name in ("heartbeat", "compute", "presence"):
         assert values[name]["enabled"] is True
     assert values["platforms"] == tomllib.loads(source)["platforms"]
     assert not divergences(generated, source)

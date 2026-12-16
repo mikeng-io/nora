@@ -108,9 +108,6 @@ def declare_restore(tmp_path):
 
 def test_plan_is_canonical_and_keeps_the_corpus_without_dispatch(tmp_path, inputs_for, capsys):
     inputs = inputs_for(declared_case("z"), declared_case("a", judge=True), k=2)
-    config = tomllib.loads(inputs.config.read_text())
-    config["participation"]["enabled"] = True
-    inputs.config.write_text(tomli_w.dumps(config))
     alt = tmp_path / "another.json"
     options = ("--config", str(inputs.config))
     assert prepare(inputs, *options) == prepare(inputs, *options, out=alt) == 0
@@ -119,11 +116,10 @@ def test_plan_is_canonical_and_keeps_the_corpus_without_dispatch(tmp_path, input
     plan = json.loads(data)
     assert data == (json.dumps(plan, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
                                allow_nan=False) + "\n").encode()
-    assert set(plan) == {"schema_version", "subject_sha", "subject_pins", "lock_hash", "source_cut",
+    assert set(plan) == {"schema_version", "subject_sha", "lock_hash", "source_cut",
                          "budget", "model_gateway", "corpora", "restore_check",
                          "revocation_authority"}
     assert plan["schema_version"] == 2 and plan["model_gateway"] is plan["restore_check"] is None
-    assert plan["subject_pins"] == {"participation": False}
     assert plan["source_cut"] == CUT.model_dump()
     assert plan["revocation_authority"] == AUTHORITY_ID
     assert AUTHORITY_SENTINEL.encode() not in data
@@ -273,12 +269,11 @@ def test_run_refuses_a_plan_nobody_approved(inputs_for, capsys, approval):
 @pytest.mark.parametrize(("changes", "error"), [
     ({"lock_hash": "f" * 64}, "lock hash changed"),
     ({"subject_sha": "f" * 40}, "subject SHA changed"),
-    ({"subject_pins": {"participation": True}}, "subject pins changed"),
     ({"source_cut": CUT.model_dump() | {"watermark_ms": 43}}, "source cut changed"),
     ({"source_cut": CUT.model_dump() | {"alembic_head": "other"}}, "source cut changed"),
     ({"model_gateway": {"upstream": "generated", "models": {}}},
      "run plan is malformed or noncanonical"),
-], ids=["lock", "sha", "pins", "watermark", "alembic", "gateway"])
+], ids=["lock", "sha", "watermark", "alembic", "gateway"])
 def test_run_refuses_a_mismatching_plan(inputs_for, capsys, changes, error):
     inputs = inputs_for(declared_case("a"))
     assert prepare(inputs) == 0

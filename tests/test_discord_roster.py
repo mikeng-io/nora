@@ -100,20 +100,10 @@ async def test_one_frozenset_per_member_holding_the_snowflake(api):
 
 
 async def test_a_forbidden_read_names_the_missing_intent_in_the_log(api, caplog):
-    """403 — the GUILD_MEMBERS privileged intent is off for the application.
+    """403: the GUILD_MEMBERS privileged intent is off, and the log names it.
 
-    The single most likely Discord misconfiguration, and the one where an empty
-    roster would be catastrophic: every room-scoped tool would report the room
-    as containing nobody, and `location_read`'s disclosure gate would be evaluating
-    a room it thinks is empty.
-
-    The RETURN VALUE is deliberately not what this test pins — 403 falls
-    through to the same `available=False` a 500 gives, and asserting only that
-    would pass with the whole branch deleted. What the branch buys is the
-    DIAGNOSTIC, and `docs/operations/runbook.md` tells an operator to grep for exactly
-    this line when every room-scoped tool has gone quiet on Discord while
-    `/health` says the gateway is fine. That makes the string a contract.
-    """
+    An empty roster would blind every room-scoped tool. A 500 gives the same unavailable roster,
+    so the intent-naming log line is the contract (the runbook greps it)."""
     api.state["status"] = 403
 
     with caplog.at_level(logging.ERROR, logger="nora.discord.roster"):

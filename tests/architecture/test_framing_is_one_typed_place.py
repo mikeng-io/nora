@@ -108,11 +108,9 @@ ALLOWED: dict[tuple[str, str], str] = {
     ),
 }
 
-#: Every value that enters framing text WITHOUT `escape`, as (builder, the
-#: expression handed to `_put`, kind): the whole list, so a new one is a visible
-#: diff. `joined` and `carried` are the BODY of a block that escapes it once
-#: itself (the engagement floor); `system` is computed by code, never typed by a
-#: person. Nothing reaches the model bare.
+#: Every value that enters framing text WITHOUT `escape`, as (builder, expression, kind), so a new
+#: one is a visible diff. `joined` and `carried` are the BODY of a block that escapes it once
+#: itself; `system` is computed by code, never typed by a person. Nothing reaches the model bare.
 NON_ESCAPED: dict[tuple[str, str, str], str] = {
     ("RequestBody", "text", "joined"): (
         "the requester's own sentences, the body of `<tag_message>`; joined, so a "
@@ -352,7 +350,6 @@ def test_the_discovery_sees_every_known_construction_site(modules):
     found, _problems = event_findings(modules)
     assert set(found) >= {
         "proactive", "compute", "relay", "compute_lost",
-        "participation",
     }
 
 
@@ -796,8 +793,8 @@ _PROSE_OFFENDERS = {
         "            f'Earlier, {tagger.name} asked you to bring something back up.')\n"
     ),
     "a bare literal returned": (
-        "def _participation_header():\n"
-        "    return 'The conversation has gone quiet, and this is the offer of the floor.'\n"
+        "def _proactive_header():\n"
+        "    return 'An intention you scheduled earlier has come due.'\n"
     ),
     "a module-level constant": (
         "TAG_HEADER = 'You do not speak unless somebody calls you, and somebody just did.'\n"

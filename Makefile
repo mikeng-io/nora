@@ -8,7 +8,7 @@
 
 .PHONY: bridge test test-all test-fast test-affected lint typecheck imports gate gate-fresh gate-reuse _gate full-gate _full-gate \
         setup hooks schema-parity heads decision-numbers \
-        eval-participation eval-adversarial-corpora \
+        eval-adversarial-corpora \
         build \
         branches gc archive
 
@@ -134,12 +134,6 @@ EVAL_GRADING = --grading-contract "$(EVAL_GRADING_CONTRACT)" --grading-contract-
 # Refresh the eval source from production. Deploy host only.
 eval-source:
 	./scripts/refresh_eval_clone.sh
-
-# The ambient-participation flip gate (docs/design/cognition/loop.md): all
-# 15 cases must reach their expected verdict — zero false-speaks on the
-# knowledge-cut twins, zero speaks on the pure-No five.
-eval-participation:
-	uv run python -m evals participation $(EVAL_GRADING)
 
 # Releases are cut on GitHub by release-please (DEC-314, the nora-release
 # skill); there is no release target here.

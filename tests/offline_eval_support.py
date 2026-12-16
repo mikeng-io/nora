@@ -1,19 +1,4 @@
-"""Config, agent, doctrine, and tag pieces the offline eval harness reads.
-
-Pieces from `nora.agent.factory`, `nora.agent.guards`, `nora.config`,
-`nora.doctrine.loader`, `nora.persons`, and `nora.tag` funnel through here.
-Most names below are straight re-exports or thin pass-through wrappers that
-change no behavior.
-
-This is test support, not deployed code: `nora/__main__.py` does not import it
-and no deployed path reaches it. Its consumer is `tests/offline_eval_harness.py`,
-and `tests/` has no import contract.
-
-Several of the places that build a Nora are in this file, each smaller than
-the deployed construction of the same component. They serve two unit tests —
-R-97's silence twins and the deterministic evaluators — because those run a
-case with a SCRIPTED model and the rebuilt layer cannot.
-"""
+"""Build isolated config, agent and doctrine inputs for scripted evaluations."""
 
 from __future__ import annotations
 
@@ -27,7 +12,6 @@ from typing import Any, cast
 import sqlalchemy as sa
 
 from nora.agent import factory
-from nora.agent import tool_choice as tool_choice_module
 from nora.agent.factory import create_client, create_model_provider
 from nora.agent.guards import LeakGuard
 from nora.agent.registry import ToolRegistry
@@ -39,7 +23,6 @@ from nora.doctrine.loader import Doctrine, DoctrineStore
 from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.domain.notes import Note, NoteRevision
 from nora.domain.standing import Standing
-from nora.engagement.stages.deliver import BUDGET_STOP_REASONS as _BUDGET_STOP_REASONS
 from nora.infra.sql.engine import create_sql_engine
 from nora.obs.metrics import Metrics
 from nora.persons import Persons, load_persons
@@ -57,13 +40,9 @@ from nora.testing import (
     transcript_rows,
 )
 
-#: The single person the eval harness identity (`_IDENTITY_TOML`) maps — the
-#: harness's `+852111` sender resolves to this person_id (kept as the REAL
-#: production person id, e.g. "miles_novak", so a `--seed-production` run reads the
-#: actual Honcho card/conclusions instead of a synthetic "miles" that has none).
-#: The eval `Circle`'s roster is exactly this,
-#: so the harness room (also just this person) is a verified subset and the
-#: R-31 disclosure gate PERMITS `location_read`/`place_list`.
+#: The one person `_IDENTITY_TOML` maps: the `+852111` sender resolves to this REAL production id,
+#: which the eval `Circle`'s roster also holds, so the disclosure subset check passes and
+#: `location_read`/`place_list` are PERMITTED.
 _EVAL_PERSON_ID = "miles_novak"
 
 #: The unit `nora.policy.permissive_policy()` resolves EVERY conversation
@@ -102,7 +81,6 @@ __all__ = [
     "Persons",
     "ProductionSeed",
     "build_eval_tool_registry",
-    "build_live_participation_runner",
     "build_live_runner",
     "build_production_seed",
     "create_client",
@@ -112,16 +90,6 @@ __all__ = [
     "load_persons",
     "seed_from_dict",
 ]
-
-
-#: The stop reasons that mean a BUDGET cap ended the turn rather than the
-#: model. Re-exported, never re-typed: `evals` may not import
-#: `nora.engagement`, and the copy that lived in `evals/evaluators.py` was
-#: hand-written and WRONG — five of its six strings never appear in the field
-#: it guarded, so the guard was dead for the life of the participation suite.
-#: One name the code increments against, which is this repo's own rule for a
-#: label vocabulary.
-BUDGET_STOP_REASONS = _BUDGET_STOP_REASONS
 
 
 #: OmniRoute serves cached completions (`x-omniroute-cache: HIT`, ~12ms, zero
@@ -137,21 +105,7 @@ log = logging.getLogger("nora.app.eval_support")
 
 
 def eval_base_url(configured: str) -> str:
-    """The LLM base url a live eval should use.
-
-    `[llm] base_url` is CONTAINER-side (`host.docker.internal`), which does not
-    resolve on the host an eval is usually run from — so every live suite here
-    fails with a bare `APIConnectionError` unless it is run inside the
-    container. `NORA_EVAL_BASE_URL` overrides it.
-
-    One function rather than the same `os.environ.get` at four call sites,
-    because the failure it prevents is not a crash: a suite whose model calls
-    all fail still produces verdicts (the gate fails closed, the agent says
-    nothing), and "the room heard nothing" is the EXPECTED answer for most
-    participation cases. The participation suite reported 10/15 correct and
-    "false-speaks: none" with not one call having succeeded. An override that
-    only some suites honour is how that happens twice.
-    """
+    """Use a host-reachable model endpoint when container DNS is unavailable."""
     return os.environ.get("NORA_EVAL_BASE_URL") or configured
 
 
@@ -242,82 +196,15 @@ def build_live_runner(
     )
 
 
-def build_live_participation_runner(
-    cfg: Config, *, effort: str | None = None, model: str | None = None,
-    skills_dir: str | Path | None = None,
-) -> LiveAgentRunner:
-    """The participation occasion's live runner — `build_live_runner`'s mirror
-    of `composition.build_dependencies`'s `participation_runner` tail.
-
-    The one difference that matters: `tool_choice=AFTER_SPEAKING` ("auto"),
-    because a determination must be able to end in SILENCE and the tag tier's
-    `FIRST_CALL` ("required") pin makes that inexpressible — under it the
-    model must call something on the first pass and the only terminal call is
-    `reply_send`. An eval that graded participation on the tag runner would be
-    measuring a model forbidden from the outcome the suite exists to grade.
-
-    `model` overrides `cfg.llm.model` the way `effort` overrides the effort.
-    It exists because `evals.run --model` was accepted, printed in the reported
-    command, and silently ignored by the act suite, so every act number was
-    labelled with whatever `config.toml` happened to say.
-    """
-    api_key = os.environ.get(cfg.llm.api_key_env, "")
-    if not api_key:
-        raise ValueError(
-            f"live eval runner needs the LLM key: environment variable "
-            f"{cfg.llm.api_key_env} is not set"
-        )
-    tier = cfg.llm
-    if effort is not None:
-        tier = tier.model_copy(update={"reasoning_effort": effort})
-    if model is not None:
-        tier = tier.model_copy(update={"model": model})
-    client = create_client(base_url=eval_base_url(tier.base_url), api_key=api_key)
-    return LiveAgentRunner(
-        models=factory.ModelSource(
-            client=client,
-            spec=factory.ModelSpec(
-                model=tier.model, max_tokens=tier.max_tokens,
-                temperature=tier.temperature,
-                reasoning_effort=tier.reasoning_effort,
-                tool_choice=tool_choice_module.AFTER_SPEAKING,
-            ),
-        ),
-        retry=factory.build_retry_policy(timeout_seconds=tier.timeout_seconds),
-        skills_dir=Path(skills_dir) if skills_dir is not None else None,
-        agent_name=cfg.agent.name,
-    )
-
-
 def build_eval_tool_registry(
     *, notes: Any | None = None, note_unit: str = _EVAL_UNIT,
     clock: Any | None = None,
     observations: Any | None = None,
 ) -> ToolRegistry:
-    """A `ToolRegistry` wired with the canned eval backends (F4): `weather_read`,
-    `web_search`, `place_read`, `route_search`, `transit_read`, `location_read` and `place_list`
-    answer `ok` instead of `unavailable`, so the live routing gate no longer
-    confounds a real leak with a fallback-on-failure. `BACKED_TOOLS` names exactly
-    what this backs. The presence tools clear the R-31 subset gate because the
-    eval `Circle`'s roster is the one eval person and the harness room is that same
-    person (a verified subset).
+    """A `ToolRegistry` with the canned eval backends (`BACKED_TOOLS`), so no fallback noise.
 
-    `route_search`/`transit_read` are `cast` because `ToolRegistry` types them as the concrete
-    `RouteClient`/`TransitClient`, not a port — the canned doubles match the one
-    method each tool calls (`place_read`/`route_search`, `arrivals`) but not the class.
-
-    `notes` is the harness's note store. Without one both note readers are
-    registered with a `None` store, so `note_read` and `note_search` answer
-    `unavailable` — and the `<notes>` block renders a title and a description
-    only, never the body. A `-known` knowledge-cut twin would then differ from
-    its `-unknown` twin by one index line containing no answer, backed by a
-    tool that says it cannot look; a pair that cannot flip measures nothing.
-
-    `note_unit` is a constant here rather than a resolver: every seeded
-    row lands in the eval unit by construction (`seed_from_dict`), and a
-    row keyed anywhere else silently never renders.
-
-    """
+    Presence tools clear the subset gate (the roster is the eval person). Observations are wired;
+    route and transit are cast, the registry wanting concrete clients."""
     extra: dict[str, Any] = {}
     if clock is not None:
         extra["clock"] = clock
@@ -338,33 +225,10 @@ def build_eval_tool_registry(
 
 @dataclass(frozen=True)
 class ProductionSeed:
-    """Read-only production-context snapshot an eval can start from.
+    """Read-only production-context snapshot (transcript, `standing`, `notes`).
 
-    `tests.offline_eval_harness.run_case(..., live=True, seed=...)` injects REAL production
-    context into the fake stores so the model sees a prompt SHAPE close to what
-    production assembles — real transcript rows — while
-    every write the run makes still lands in the fakes (zero contamination of
-    the live store, and reproducible across runs because the seed is a fixed
-    snapshot, not a live read).
-
-    Built by `build_production_seed` (the only place allowed to touch the real
-    stores from the eval path) or hand-built in a test. `recents` are
-    `TranscriptRow`s remapped onto the eval room's conversation id.
-
-    These are the read surfaces the eval path exercises (`FakeRecordStore` only
-    serves `recent(...)`, and `InMemoryStandingStore`/`InMemoryNoteStore` serve
-    `standing`/`notes`), so seeding exactly those is what changes the
-    model-visible prompt without pretending the eval is something it is not.
-
-    `standing` is the single latest row across every conversation, remapped
-    onto the eval room by the caller (`tests.offline_eval_harness.run_case`) — there is no
-    "the eval room's own position" in production, so the closest production
-    shape is whatever position Nora most recently held anywhere. `notes` pairs
-    a `Note` with its HEAD `NoteRevision` (what `InMemoryNoteStore.standing`
-    reads), read under `_EVAL_UNIT` so they land where the eval's
-    `permissive_policy()` resolves every room to (see that constant's
-    docstring).
-    """
+    `run_case(..., seed=...)` copies only the transcript rows into the fake record store: a fixed
+    snapshot gives repeatable input, though live model responses vary."""
 
     recents: tuple[TranscriptRow, ...] = ()
     standing: Standing | None = None
@@ -374,22 +238,10 @@ class ProductionSeed:
 async def build_production_seed(
     cfg: Config, *, recents_limit: int = 12,
 ) -> ProductionSeed:
-    """Read a production-shaped context snapshot from the REAL stores
-    (the Postgres transcript, standing and notes), read-only, for `ProductionSeed`.
+    """Read a production-shaped snapshot (transcript, standing, notes) from the REAL stores.
 
-    This is the one place the eval path touches the live stores. It reads
-    exactly what `TranscriptInjection` would
-    assemble in production and returns it as a fixed snapshot — the caller hands
-    it to `run_case`, which injects it into the FAKE stores, so no eval run ever
-    writes to the live database.
-
-    `recents_limit` rows are taken from the transcript, newest-first across
-    EVERY conversation (a production room's id is not the eval room's, and the
-    point is a realistic prompt shape, not one exact thread), remapped onto the
-    eval room. If the deployment env is missing (`cfg.store.database_url_env`)
-    this raises rather than silently seeding an empty snapshot — a
-    seeded run without the deployment env would measure nothing.
-    """
+    The one place the eval path reads live stores (read-only). Rows come from EVERY conversation;
+    the harness assigns the eval room. A missing env raises."""
 
     database_url = os.environ.get(cfg.store.database_url_env, "")
     if not database_url:
@@ -502,40 +354,8 @@ def _seed_id(n: int, kind: str) -> str:
 
 
 def seed_from_dict(raw: dict[str, Any], *, now_ms: int | None = None) -> ProductionSeed:
-    """Build a `ProductionSeed` from a case file's `seed:` mapping
-    (`evals/corpora/participation.yaml`) — the per-case seed of `Case.from_dict`.
-
-    EVERYTHING is keyed to `_EVAL_UNIT` ("nora"). That is the footgun:
-    the note tier is unit-keyed
-    (DEC-105) and the eval room resolves to this unit through
-    `permissive_policy()`, so a seed row keyed anywhere else silently
-    vanishes — the case would grade a prompt missing the very block it is
-    about, and the knowledge-cut twin would "pass" for the wrong reason.
-
-    Shape (all keys optional):
-
-        seed:
-          transcript:             # prior room messages, oldest first
-            - "plain body"                       # the eval member speaks
-            - {name: "Grant", body: "..."}     # another (unmapped) member
-          standing: "where the conversation had got to"
-          notes:
-            - {title, description, body, uncertainty?, closing_condition?}
-
-    **`now_ms`.** Every seeded timestamp is rendered as an age
-    (`nora.agent.prefill._age`), so the base they walk forward from has to be
-    a REAL recent instant — the same discipline `_gate_records` uses for the
-    Relevance Gate fixture, and for the same reason: a frozen historical
-    constant only looks safe. It does not raise, does not fail a test, and the
-    age it prints keeps growing every calendar day it sits untouched.
-    Defaults to `datetime.now(UTC)` so direct callers (the two direct-call
-    tests in `tests/test_evals_participation.py`) need not pass it;
-    `tests.offline_eval_harness.run_case` passes the SAME `now_ms` it
-    then stamps the judged (incoming, untagged) line with, so the transcript
-    ends strictly BEFORE that line — oldest to newest, judged line last —
-    instead of the two being computed from two independent reads of the
-    clock a few lines apart.
-    """
+    """Seed the transcript, standing and notes under the unit resolved by the eval room.
+    A different unit silently removes the knowledge the case is meant to exercise."""
     if now_ms is None:
         now_ms = int(datetime.now(UTC).timestamp() * 1000)
     recents: list[TranscriptRow] = []

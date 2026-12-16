@@ -1,5 +1,21 @@
 # Changelog
 
+## [7.21.54](https://github.com/mikeng-io/nora/compare/v7.21.53...v7.21.54) (2026-12-15)
+
+
+### Bug Fixes
+
+* **ci:** GitHub's merge of a stacked PR is not held to the authored commit rule ([6938839](https://github.com/mikeng-io/nora/commit/693883914a16d2ebf65b04382381afade0759849))
+* **ci:** GitHub's merge of a stacked PR is not held to the authored commit rule (#1282) ([30d78ef](https://github.com/mikeng-io/nora/commit/30d78ef9bbe7cb46c7d6ba093f958cad54dbcbac))
+* **stt:** build llama-server without the prebuilt web UI download ([1e115b0](https://github.com/mikeng-io/nora/commit/1e115b067c8969c2a618b394e0e1b23a1d319c9f))
+
+## [7.21.53](https://github.com/mikeng-io/nora/compare/v7.21.52...v7.21.53) (2026-12-14)
+
+
+### Bug Fixes
+
+* **discord:** read guild members from the gateway connection, not REST per read ([f2fa790](https://github.com/mikeng-io/nora/commit/f2fa790d58d341d69b33f229f04d5f629a4170a3))
+
 ## [7.21.52](https://github.com/mikeng-io/nora/compare/v7.21.51...v7.21.52) (2026-12-11)
 
 

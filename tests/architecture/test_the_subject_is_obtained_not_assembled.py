@@ -23,47 +23,17 @@ from nora.subject import SubjectSpec
 
 ROOT = Path(__file__).resolve().parents[2]
 
-#: Everything a caller may state, because it is NOT Nora. Pinned both ways: a NEW field
-#: fails here, and removing one without editing this list fails too.
-#:
-#: **Adding a name here is a claim that something has stopped being part of her.** A
-#: pipeline builder that grows one parameter per caller ends with callers each
-#: forgetting a different thing; the pin exists to force the argument.
-#:
-#: `now`: WHAT TIME IT IS is not part of Nora — it is the world reaching her,
-#: exactly as a message is. For the proactive adaptor the time IS the question it
-#: answers (is this due, has this gone stale), so a case that cannot state it cannot
-#: ask that adaptor anything; it can only watch it answer about today.
-#: `build_dependencies` grew the parameter for the same reason and it is not an
-#: eval-only seam: nine components already took an injectable `clock` and the
-#: composition root was writing the same literal nine times.
-#:
-#: `room`: cases share one database, so one room is one transcript. The gate reads
-#: the newest 40 rows and the Dreamer the OLDEST 64, so without a room per case a
-#: case is graded on other cases' messages — and past 64 rows its own input never
-#: reaches the adaptor at all, while it is graded anyway. WHICH ROOM is plainly not
-#: part of Nora; it is where the world reaches her.
-#:
-#: `circle`: THE CONTROLLED STATE OF THE WORLD AROUND HER — which external
-#: boundary is absent, degraded or held (a job undelivered, the reaction
-#: endpoint down, the GIF provider unconfigured, the index partial or out).
-#: What the world is doing is no more part of her than what time it is;
-#: without the seam a case can only watch her on a world that happens to be
-#: healthy, and a controlled outage can never be asked about at all.
-#:
-#: `signal_rpc_url`: WHERE THE CONTROLLED `sendReaction` ENDPOINT IS — a
-#: draw-owned address `reaction_wire` binds per case, handed in so the
-#: composed adapter's REAL `SignalReactor` meets the controlled outage rather
-#: than a stub of itself. An address the world answers at, not part of her.
-#:
-#:
-#: `config`: WHICH CONFIGURATION WAS IN FORCE — the recorded `config.toml`
-#: at the case's instant, or the deployment's eval rebuild (`None`). Same
-#: class as `policy`/`identity`: the settings in force at a moment are part
-#: of the moment being measured, not of her. The previous form of this seam
-#: — mutating `nora.subject.obtain._TEMPLATE` around an `await` — was the
-#: same claim by the wrong owner: a module global another subject could
-#: observe mid-composition.
+#: Everything a caller may state because it is NOT Nora, pinned both ways: adding a name claims it
+#: stopped being part of her, and a parameter per caller has each forget a different thing. `now` is
+#: the world reaching her, as a message is: it decides what is due.
+
+#: `room` keeps cases on separate transcripts: the gate reads the newest 40 rows, the Dreamer the
+#: OLDEST 64, so a shared room grades others' messages and can omit the case's own input. `circle`
+#: is the controlled state of the world around her (a boundary absent, degraded or held).
+
+#: `signal_rpc_url` is the draw-owned `sendReaction` endpoint, so the real `SignalReactor` meets the
+#: outage. `config` is the `config.toml` in force at the case's instant (None: the eval rebuild),
+#: part of the moment measured, not a module global mutated around an `await`.
 _SEAMS = frozenset({
     "database_url", "workdir", "overrides", "identity", "policy", "now", "room",
     # A journey declares its starting instant or holds the same clock that

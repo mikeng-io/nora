@@ -36,7 +36,7 @@ person's request as an item.
 | **message_send** | act | nothing; delivery is recorded by observe |
 | **act tools**: effects (music, a document, the computer) and delegations (a sub-agent job) | act | nothing; each passes the [act envelope](acts.md) and its outcome is recorded by observe |
 
-`graph_dispute` is offered on called and ambient passes, never on reflection.
+`graph_dispute` is offered on called passes only.
 
 **What reflection holds.** A shared unit's reflection looks with everything an
 engagement pass looks with: every read tool, and Nora's own computer and
@@ -73,7 +73,7 @@ the tool is, never which store or legacy subsystem serves it.
 
 | pass | reads | graph_propose | graph_commit | message_send |
 |---|---|---|---|---|
-| called, ambient | yes | no | only what the reply promises | yes |
+| called | yes | no | only what the reply promises | yes |
 | proactive | yes | no | only revising or closing the intention it delivers | yes |
 | wake | yes, and her own computer and browser | yes | yes | no |
 | wake, over history | yes | yes, never lessons | no | no |

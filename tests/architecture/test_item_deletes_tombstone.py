@@ -12,6 +12,8 @@ from tests.architecture.test_every_indexed_kind_is_projected import (
 )
 
 _WRITER = "nora/infra/sql/item_retention.py"
+#: Eval-only: deletes recorded deliveries and their graph rows from a disposable trial clone.
+_DISPOSABLE_CLONE = frozenset({"nora/subject/window_hide.py"})
 
 
 def _violations(path: str, source: str) -> list[int]:
@@ -66,6 +68,8 @@ def test_all_item_deletes_go_through_the_tombstone_writer() -> None:
         if "migrations" in path.parts:
             continue
         relative = path.relative_to(ROOT).as_posix()
+        if relative in _DISPOSABLE_CLONE:
+            continue
         violations.extend(
             f"{relative}:{line}" for line in _violations(relative, path.read_text())
         )

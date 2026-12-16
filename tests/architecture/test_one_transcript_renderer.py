@@ -1,26 +1,4 @@
-"""Every transcript a model reads is rendered by ONE renderer — `render_messages`.
-
-`render_messages` puts each message in its own element, with the handle, the age and the
-speaker as ATTRIBUTES, because the separator has to be something a row's content cannot
-contain — `render_rows` satisfies this only by collapsing
-every body to one line first. A builder still on `render_rows` flattens a member's
-paragraph, list or pasted block into a single line before a model reads it.
-
-This is the render-side twin of `test_media_join_reaches_every_transcript`: a
-cross-cutting property applied to the builder somebody happened to have open. It is
-deliberately the same construction — **discover from the source, then classify** — because
-the failure mode is a builder nobody listed.
-
-**The exemption is real and it is narrow.** `markup=False` says the destination is not a
-prompt: the operator's Discord review channel, where escaping writes `&amp;` in front of a
-person and breaks every URL. Those callers are enumerated in
-`test_escaping_is_for_prompts_only` and are exempt HERE too — but this file asserts the
-exemption rather than trusting it, because an exemption nothing checks is how the list
-stops matching the code.
-
-`tests/architecture/test_one_row_renders_one_line.py` is the other half: what a row
-renderer must do for the builders that still use one.
-"""
+"""Require model transcripts to use render_messages. Classify other row renderers explicitly."""
 
 from __future__ import annotations
 
@@ -74,13 +52,9 @@ _NOT_A_TRANSCRIPT = {
     # anybody sent, so the transcript rule does not apply; it is here because
     # "calls an element renderer" is the net this gate casts.
     "nora/skills/loader.py": "renders the skill catalogue, not a transcript",
-    # THE EVENT INDEX, not a transcript — one element per recorded event (id, status,
-    # when, venue, revision, the title as content), through the same `render_elements` the
-    # transcripts use. `note_render.py`'s own reason one index over: it renders no
-    # message.
-    # THE SUB-AGENT'S BRIEF, not a transcript: its objective, inputs and documents and
-    # each decision (question, answer, who made it) as elements through `render_elements`.
-    # The worker starts with no conversation at all.
+    # The EVENT INDEX renders one element per recorded event, no message; the SUB-AGENT'S BRIEF
+    # (objective, inputs, documents, decisions as elements) starts the worker with no conversation.
+    # The BROWSE TASK'S BRIEF renders the objective and start page as `part` elements, like it.
     "nora/language/subagent_render.py": "renders a brief, never a transcript",
     # THE BROWSE TASK'S BRIEF, not a transcript — the objective and the start
     # page as `part` elements for the browse agent, like the sub-agent's.
@@ -88,13 +62,6 @@ _NOT_A_TRANSCRIPT = {
     # THE HELD TOPIC INDEX — one element per held account, its own words, no message.
     "nora/memory/adapters/graph_row_render.py": "renders scoped Cognitive Graph presentation rows",
     "nora/memory/adapters/review_blocks.py": "renders the judge's due claims and scoped evidence",
-}
-
-#: The operator's surfaces: a Discord review channel, not a prompt. Exempt from
-#: the renderer rule AND asserted to be what they claim — see
-#: `test_an_operator_surface_actually_passes_markup_false`.
-_OPERATOR_SURFACE = {
-    "nora/app/fire.py": "the operator's review channel — `markup=False`",
 }
 
 
@@ -152,7 +119,7 @@ def _discovered() -> set[str]:
     return out
 
 
-_CLASSIFIED = {**CONVERTED, **_NOT_A_TRANSCRIPT, **_OPERATOR_SURFACE}
+_CLASSIFIED = {**CONVERTED, **_NOT_A_TRANSCRIPT}
 
 
 def test_every_row_renderer_caller_is_classified():
@@ -166,8 +133,7 @@ def test_every_row_renderer_caller_is_classified():
     assert not unclassified, (
         f"{sorted(unclassified)} render rows and are classified nowhere. "
         "Convert it (render_messages, then add it to CONVERTED), or, if it "
-        "renders no transcript, add it to _NOT_A_TRANSCRIPT or "
-        "_OPERATOR_SURFACE with a reason. There is no list of transcript "
+        "renders no transcript, add it to _NOT_A_TRANSCRIPT with a reason. "
         "builders still on render_rows."
     )
     stale = set(_CLASSIFIED) - discovered
@@ -179,13 +145,12 @@ def test_every_row_renderer_caller_is_classified():
 
 
 def test_no_module_is_classified_twice():
-    """Three dicts, one home each. Two entries for one module means one of them
+    """Two dicts, one home each. Two entries for one module means one of them
     is being silently ignored by `_CLASSIFIED`'s merge."""
     seen: dict[str, list[str]] = {}
     for label, group in (
         ("CONVERTED", CONVERTED),
         ("_NOT_A_TRANSCRIPT", _NOT_A_TRANSCRIPT),
-        ("_OPERATOR_SURFACE", _OPERATOR_SURFACE),
     ):
         for rel in group:
             seen.setdefault(rel, []).append(label)
@@ -214,18 +179,3 @@ def test_a_transcript_builder_on_render_rows_is_caught():
     assert _row_renderers_called(offender) == {"render_rows": 1}
     assert _unclassified({"nora/scratch.py"}) == {"nora/scratch.py"}
     assert _unclassified({next(iter(CONVERTED))}) == set()
-
-
-@pytest.mark.parametrize("rel", sorted(_OPERATOR_SURFACE))
-def test_an_operator_surface_actually_passes_markup_false(rel: str):
-    """The exemption, CHECKED. `markup=False` is what makes a caller an
-    operator surface; a call in an exempt module that omits it is a prompt
-    render hiding behind the exemption, and nothing else in this file looks."""
-    for call in _calls(rel).get("render_rows", []):
-        flag = next((k for k in call.keywords if k.arg == "markup"), None)
-        literal = flag.value if flag is not None else None
-        assert isinstance(literal, ast.Constant) and literal.value is False, (
-            f"{rel}:{call.lineno} is in _OPERATOR_SURFACE but does not pass "
-            "markup=False — either it is a prompt render (convert it) or the "
-            "exemption is wrong"
-        )

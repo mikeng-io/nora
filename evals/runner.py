@@ -36,7 +36,6 @@ from evals.frontdoor import SETTLERS, Admitted, Settled, binding, settle_turn
 from evals.journey_graph import Cause, JourneyGraph, wait_bound
 from evals.judge import CanonicalJudge, JudgeResult, unavailable_cause
 from evals.outcome import ERROR, PASS, UNKNOWN
-from evals.plan import SUBJECT_PINS
 from evals.projection import SEED_WRITTEN, UNSETTLED_SPANS, TrialProjection, project
 from evals.projection_schema import EvidenceItem
 from evals.receipt import (
@@ -57,7 +56,12 @@ from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
 from nora.domain.computer import is_eval_computer_scope
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
-from nora.subject.bridge_stubs import BridgeStubs, GuildChannels, discord_channels
+from nora.subject.bridge_stubs import (
+    BridgeStubs,
+    GuildChannels,
+    discord_channels,
+    stub_services,
+)
 from nora.subject.computer_dependency import EvalComputer
 from nora.subject.decoder_admission import PinnedDecoders
 from nora.subject.effects import effect_boundary, effect_scope
@@ -211,29 +215,11 @@ async def _facts(
 def _require(case: Case, subject: Subject) -> None:
     """Each required feature is a flag this deployment holds on, or a tool she is offered."""
     features = {"subagent": subject.cfg.subagent.enabled,
-                "participation": subject.cfg.participation.enabled,
                 "text_trigger": subject.cfg.engagement.trigger.enabled,
                 "computer": bool(subject.environment and subject.environment.computer_endpoint)}
     features.update(dict.fromkeys(surface_tool_names(subject, engagement=True), True))
     if any(not features.get(name, False) for name in case.requires):
         raise EvidenceError("case requires an unknown or unavailable feature")
-
-
-IMAGE_ENDPOINTS = (
-    "image_gen.openai.base_url", "image_gen.xai.base_url", "image_gen.xai.issuer_url",
-    "image_gen.openai_codex.base_url", "image_gen.openai_codex.issuer_url",
-)
-
-
-async def _image_provider_unavailable(_request: web.Request) -> web.Response:
-    return web.Response(status=503, text="no image provider in evaluation")
-
-
-async def _image_issuer_discovery(request: web.Request) -> web.Response:
-    # Discovery names this stand-in's own token endpoint: an unreachable
-    # discovery would make the lane fall back to the provider's real one.
-    return web.json_response(
-        {"token_endpoint": f"{request.scheme}://{request.host}/oauth2/token"})
 
 
 def _applications(
@@ -252,27 +238,14 @@ def _applications(
                 raise ValueError("a world service serves one platform")
             served[service] = platforms[path]
 
-    def routes(platform: str, app: web.Application, *, fallback_handle: str | None = None,
-               recorded: bool = False) -> None:
+    def recorded(platform: str, app: web.Application) -> None:
         direct = getattr(cfg.platforms, platform).mode == "direct"
-        bridge.add_routes(platform, app, direct=direct, fallback_handle=fallback_handle,
-                          recorded=recorded)
+        bridge.add_routes(platform, app, direct=direct, recorded=True)
 
     apps = playback.applications(
-        before=lambda service, app: (routes(served[service], app, recorded=True)
+        before=lambda service, app: (recorded(served[service], app)
                                      if service in served else None))
-    for path, platform in platforms.items():
-        if path not in apps:
-            apps[path] = app = web.Application()
-            routes(platform, app, fallback_handle=situation.bridge_handle(platform))
-    # The deployment's image providers and their OAuth issuers answer `unavailable`
-    # unless the case world records them: a trial never spends production's
-    # image quota or rotates its logins.
-    unavailable = web.Application()
-    unavailable.router.add_get("/.well-known/openid-configuration", _image_issuer_discovery)
-    unavailable.router.add_route("*", "/{tail:.*}", _image_provider_unavailable)
-    for path in IMAGE_ENDPOINTS:
-        apps.setdefault(path, unavailable)
+    stub_services(cfg, bridge, apps, situation.LIVE_HANDLE_STANDINS)
     model_paths = ("llm.base_url", *(f"providers.{name}.base_url" for name in cfg.providers))
     if model is not None:
         llm = web.Application()
@@ -286,10 +259,8 @@ def _applications(
 class Runner:
     """The isolated execution inputs one experiment's trials share.
 
-    `subject` carries the deployment's own composition inputs (config, policy,
-    identity, overrides); the runner replaces only what a trial owns: the
-    database, workdir, room, clock start and environment. `model` answers every
-    model dispatch in offline trials. Live trials use the declared gateway.
+    `subject` carries the deployment's composition inputs; the runner replaces only what a trial
+    owns (database, workdir, room, clock, environment). `model` answers offline dispatches only.
     """
 
     def __init__(
@@ -511,13 +482,11 @@ class Runner:
                     await verify_trial_cut(url, case.anchor.before_ms, self._template_cut)
                 startup["gate_seconds"] = time.monotonic() - started
             workdir = stack.enter_context(TemporaryDirectory(prefix="nora-eval-trial-"))
-            pins = SUBJECT_PINS.overrides()
-            overrides = {key: value for key, value in (self.spec.overrides or {}).items()
-                         if key not in pins}
+            overrides = self.spec.overrides or {}
             spec = replace(
                 self.spec, database_url=url, workdir=Path(workdir), room=room,
                 now=None, start=start, semantic_clock=None,
-                overrides={**overrides, **bridge.overrides(), **pins, "obs.metrics.port": 0},
+                overrides={**overrides, **bridge.overrides(), "obs.metrics.port": 0},
             )
             return await self._compose(case, spec, bridge, rubrics, start, startup)
 
@@ -578,7 +547,8 @@ class Runner:
             seed_cursor = await _write_seed(case, subject, cut)
             with clock.held():
                 await self._index_restored(subject, custody)
-            driver = JourneyDriver(subject)
+            # A case of window stimuli is scheduled by `run_window` alone, like a backfill.
+            driver = JourneyDriver(subject, driven=all(s.window is not None for s in case.stimuli))
             bridge.wire_actions(driver.runtime, driver.semantic_now_ms, case.world.actions)
             facts = await _facts(case, subject, cut, policy)
             base_url, api_key, model = (

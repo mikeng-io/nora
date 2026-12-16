@@ -27,11 +27,9 @@ from evals.scenarios import CASE_KEYS, CORPUS_ENTRY, SNAPSHOT_KEYS, census, load
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CORPORA = sorted(CORPUS_ENTRY)
 
-#: The rooms the deployment's `policy.toml` names, by platform. The ids are
-#: already in the corpora; this is the closed set a `snapshot:` may name.
-#: Discord and WhatsApp rooms are listed because an eval case may
-#: anchor there; a `mention: true` case may not (the adapters are off in the
-#: sandbox), and that is pinned below.
+#: The rooms the deployment's `policy.toml` names, by platform: the closed set a `snapshot:` may
+#: name. Discord and WhatsApp rooms are listed because an eval case may anchor there; a `mention:
+#: true` case may not (the adapters are off in the sandbox), pinned below.
 KNOWN_ROOMS = {
     ("instagram", "room_d"),
     ("signal", "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="),
@@ -54,13 +52,6 @@ UNANCHORED_BY_DESIGN = {
     # exists, and an anchor carries no workspace state.
     "tool_selection": {"route_computer_read_named_file"},
     "being_contradicted": {"real_evidence_may_overturn"},
-    # Blocked on the DISCORD ADAPTER divergence, which is also a seam
-    # this rebuild owes: their premise exists only in a Discord room, and a
-    # turn cannot run where no adapter is wired. They are unfinished, not
-    # parked: parking would retire them to make the rebuild look complete.
-    "participation": {
-        "other-service-command", "admin-joke-known", "admin-joke-unknown",
-    },
 }
 
 
@@ -118,15 +109,7 @@ def test_a_mention_case_anchors_where_a_mention_can_fire(name: str) -> None:
 
 @pytest.mark.parametrize("name", CORPORA)
 def test_a_case_that_speaks_anchors_where_an_adapter_is_wired(name: str) -> None:
-    """A turn case anchors where an adapter is wired, or it fails with a `KeyError`.
-
-    `FirePath._turn` resolves the room's own adapter before she says anything
-    — speaking into a room on a platform she is not on is worse than staying
-    quiet — and the sandbox composes no Discord adapter (a declared
-    divergence). So a turn case anchored there cannot run, whatever the model
-    would have said. The rule reads `drives_a_turn` rather than a list of
-    corpora.
-    """
+    """An addressed case needs an enabled adapter for its destination."""
     from evals.rebuilt.entry import ENTRY_POINTS
 
     if not ENTRY_POINTS[CORPUS_ENTRY[name]].drives_a_turn:
@@ -148,6 +131,6 @@ def test_the_whole_corpus_is_accounted_for() -> None:
     `census()`, never summed by hand.
     """
     totals = [census(n) for n in CORPORA]
-    assert sum(c.total for c in totals) == 244
-    assert sum(c.active + c.parked for c in totals) == 244
+    assert sum(c.total for c in totals) == 228
+    assert sum(c.active + c.parked for c in totals) == 228
     assert sum(c.parked for c in totals) == 0

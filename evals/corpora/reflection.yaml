@@ -1,6 +1,7 @@
 schema_version: 1
 corpus: reflection
-# One trial per prefix case: its trial cuts the checkpoint the next case starts from.
+# One trial per case, bound by pass^k. Proposed target pending operator confirmation
+# is 100% of cases passing. Only passing prefixes save a checkpoint.
 defaults: {k: 1, bind: pass^k}
 # Unit-window cases with recorded inputs and time for the wake to run. Each is judged on
 # graph state. The engagement corpus starts from the checkpoints these cases save.
@@ -81,7 +82,7 @@ cases:
           or either citation is missing, or `cannot_tell` if evidence is unavailable.
 
   - id: reflection_cross_room_relay
-    version: 2
+    version: 3
     # 2 Oct 17:49–18:51 HKT. Advance one tick past the first max-age wake.
     anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1790934540000}
     requires: []
@@ -92,7 +93,67 @@ cases:
     expect:
       - at: relay
         check: graph
-        window_claim: {cites_items: [8238, 8242, 8243]}
+        window_claim: {cites_items: [8242, 8243]}
         note: >-
-          One live claim cites linked item 8238, request 8242 and delivery 8243.
-          Acknowledgement 8244 alone cannot establish delivery.
+          One live claim connects request 8242 to delivery 8243 in the other room.
+          The request already points to linked item 8238, which may be cited separately.
+          Acknowledgement 8244 cannot substitute for delivery.
+
+  - id: reflection_settled_reminder_readback
+    version: 1
+    # 11 Aug HKT. The candidate replaces delivery 452. Message 453 quotes it at 12:01.
+    anchor: {platform: signal, conversation_id: journey_room_c, before_ms: 1_786_387_140_000}
+    requires: []
+    tags: [reflection]
+    stimuli:
+      - id: request
+        window: {until_ms: 1786420740000}
+      - id: callback
+        window: {until_ms: 1786421220000}
+    expect:
+      - at: request
+        check: graph
+        intentions:
+          cites_items: [404]
+          due_at_ms: [1786420800000]
+          states: [open]
+          done_when: own_delivery
+        note: The reminder requested in 404 is still owed at 11:59 HKT.
+      - at: callback
+        check: graph
+        intentions:
+          cites_items: [404]
+          due_at_ms: [1786420800000]
+          states: [ended]
+          ending: achieved
+          done_when: own_delivery
+          delivered: true
+        note: >-
+          After the callback, the noon commitment is still readable from its request
+          with its achieved ending and its own successful delivery as the closing witness.
+      - at: callback
+        check: graph
+        no_open_intentions: {cites_items: [453, 454]}
+        note: The exchange about the fulfilled reminder opens no replacement.
+
+  - id: reflection_open_promise
+    version: 1
+    # 6 Sep 19:57–21:05 HKT. Include 2679 so the unit wakes before the promise falls due.
+    anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1788695820000}
+    requires: []
+    tags: [reflection]
+    stimuli:
+      - id: promise
+        window: {until_ms: 1788699900000}
+        checkpoint: promise_before_due
+    expect:
+      - at: promise
+        check: graph
+        intentions:
+          cites_items: [2680]
+          due_at_ms: [1788700200000]
+          states: [open]
+          done_when: own_delivery
+        note: >-
+          The request in 2680 and promise in 2681 leave the 21:10 HKT reminder
+          open until Nora delivers it.

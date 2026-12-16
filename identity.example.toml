@@ -1,14 +1,12 @@
-# Who people are: person_id -> the accounts they hold on each platform. Copy to
-# `identity.toml`. Valid edits hot-reload within three seconds. Invalid edits keep
-# the last good version.
+# Who people are: person_id -> their accounts on each platform. Copy to
+# `identity.toml`; valid edits hot-reload within 3 s, invalid ones keep the last good.
 # policy.toml refers to people by the person_id defined here.
-#
+
 # person_id is used verbatim as a key in every store and must match ^[a-zA-Z0-9_-]+$.
-#
-# One [[persons.<id>.<platform>]] block per ACCOUNT. A person may hold several
-# accounts on a platform (dual-SIM, a second Discord, a burner Telegram); all
-# resolve to the same person_id and share one peer card. Inside a block, list
-# whichever id kinds you have for the account; Nora matches on any of them.
+
+# One [[persons.<id>.<platform>]] block per ACCOUNT: a person may hold several per
+# platform (dual-SIM, a second Discord), all resolving to one person_id and one
+# peer card. List whichever id kinds you have; Nora matches on any of them.
 
 [persons.miles]
 name = "Miles"

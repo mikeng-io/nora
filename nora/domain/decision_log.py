@@ -1,4 +1,4 @@
-"""Share ambient decisions between loops. Distinguish intentional silence from failure because a
+"""Share decisions between loops. Distinguish intentional silence from failure because a
 healthy tag turn may deliberately withhold a reply.
 """
 
@@ -24,7 +24,6 @@ log = logging.getLogger("nora.domain.decision_log")
 #: source both the CHECK constraint and the renders read — a hand-copied
 #: vocabulary is what drifts (`nora_ingest_outcomes_total`'s precedent).
 DecisionWriter = Literal[
-    "participation",      # the participation turn's determination
     "proactive_decide",   # retained for historical rows
     "proactive_act",      # a kind="proactive" row's act turn
     "tag",                # the tag path, somebody addressed her
@@ -33,28 +32,13 @@ DecisionWriter = Literal[
 #: Preserve distinct verdicts because later deciders need to distinguish failure from deliberate
 #: restraint.
 DecisionVerdict = Literal[
-    "spoke", "silent",    # participation, proactive_act
+    "spoke", "silent",    # proactive_act
     "remind", "decline",  # proactive_decide (no writer now; old rows)
     "replied", "failed",  # tag
 ]
 
 WRITERS: tuple[str, ...] = get_args(DecisionWriter)
 VERDICTS: tuple[str, ...] = get_args(DecisionVerdict)
-
-#: Exclude a decider's own recurring verdicts because replaying them reinforces its bias.
-PARTICIPATION_DECISION_WRITERS: tuple[DecisionWriter, ...] = (
-    "proactive_decide", "proactive_act",
-)
-PROACTIVE_DECISION_WRITERS: tuple[DecisionWriter, ...] = (
-    "participation", "tag",
-)
-
-#: Include proactive_act because separate ticks can raise different notes and the transcript
-#: does not label unprompted speech. Exclude proactive_decide because the header already carries
-#: the intention.
-PROACTIVE_ACT_DECISION_WRITERS: tuple[DecisionWriter, ...] = (
-    "participation", "proactive_act",
-)
 
 #: Use one reason limit for storage and rendering so the visible explanation matches the
 #: recorded one.
@@ -277,8 +261,6 @@ class DecisionLogRecorder:
             self._metrics.inc("nora_errors_total", stage=stage, platform=platform)
         except Exception:      # pragma: no cover — a metric must not fail a turn either
             log.exception("decision log: counting the failure failed")
-
-
 
 
 def decision_line(

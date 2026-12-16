@@ -18,7 +18,7 @@ from sqlalchemy import event, text
 from sqlalchemy.engine import URL, Engine, make_url
 
 from evals import template_watchdog, templates_cli
-from evals.plan import SUBJECT_PINS, Plan, RevocationAuthority, read_source_cut
+from evals.plan import Plan, RevocationAuthority, read_source_cut
 from nora.infra.embedder import fingerprint
 from nora.infra.sql import create_sql_engine, snapshot_at
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
@@ -364,7 +364,7 @@ async def test_watchdog_stops_in_progress_build(
 ):
     source_cut = await read_source_cut(behind_source)
     plan = Plan(
-        schema_version=2, subject_sha="a" * 40, subject_pins=SUBJECT_PINS,
+        schema_version=2, subject_sha="a" * 40,
         lock_hash="b" * 64, source_cut=source_cut,
         budget={"estimated_requests": 1, "max_requests": 1, "max_output_tokens": 1},
         corpora=[{"corpus": "generated", "k": 1, "bind": "pass@k", "cases": ["generated"]}],

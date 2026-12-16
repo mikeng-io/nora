@@ -216,11 +216,8 @@ def test_a_docs_tree_data_file_selects_what_reads_it_not_nothing():
 
 
 def test_nora_skills_change_selects_all():
-    """nora/skills/** goes straight to ALL, not a hand-picked reader list:
-    tests that read the real tree (tests/test_factory.py,
-    tests/unit/test_image_create_description.py) would be missed, and a
-    hand-kept reader list for this tree rots. Any path under the prefix
-    qualifies, not just `.md`."""
+    """nora/skills/** goes straight to ALL: a hand-kept reader list rots and would miss tests
+    reading the real tree. Any path under the prefix qualifies, not just `.md`."""
     assert select(["nora/skills/navigation/SKILL.md"]) == ALL
     assert select(["nora/skills/navigation/some_asset.txt"]) == ALL
 
@@ -796,9 +793,7 @@ def test_an_edit_to_an_existing_test_also_selects_the_meta_tests(tmp_path):
 
 
 def test_a_test_that_imports_another_test_module_is_selected_with_it(tmp_path):
-    """tests/contract/test_authority_backend_contract.py imports
-    test_managed_admission, so it opens that file even though no literal in it
-    names the path."""
+    """A test importing another test file opens that file though no literal in it names the path."""
     repo = _tree(tmp_path, {
         "tests/unit/test_base.py": _TRIVIAL,
         "tests/unit/test_absolute.py": "from tests.unit.test_base import test_x\n",

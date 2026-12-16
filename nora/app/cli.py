@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import os
 import sys
 from datetime import UTC, datetime
@@ -19,14 +18,11 @@ from nora.app import config_cli, lessons_cli, report
 from nora.app.assess_run import AssessDisabledError
 from nora.app.assess_run import render as assess_render
 from nora.app.assess_run import run_nightly as assess_run_nightly
-from nora.app.participation_measures import gather as gather_measures
-from nora.app.participation_measures import measure as compute_measures
 from nora.app.pending import correlate
 from nora.app.place_backfill import backfill_places
 from nora.app.place_backfill import render as render_place_backfill
 from nora.config import Config, ConfigError, load
 from nora.domain.models import UnattributedRow
-from nora.domain.participation_measures import Refusal
 from nora.domain.ports import ChannelDirectory
 from nora.infra.life360 import Life360Client, Life360DiscoveryError
 from nora.infra.sql import (
@@ -50,10 +46,6 @@ from nora.policy import Policy, PolicyError, load_policy
 # recurring chore competing for SQLite's single writer, while this is one
 # operator-initiated read that should cover the whole retained backlog.
 DEFAULT_SCAN_LIMIT = 5000
-
-
-# Seven days matches Prometheus retention for participation comparisons.
-DEFAULT_MEASURE_DAYS = 7
 
 
 class CliError(Exception):
@@ -86,27 +78,6 @@ def add_subcommands(
         help=f"unattributed audit rows to scan (default {DEFAULT_SCAN_LIMIT})",
     )
     pending.set_defaults(func=cmd_pending)
-
-    # Participation measures are read-only and never invoke a model.
-    measure = subparsers.add_parser(
-        "measure", parents=[parent],
-        help="measures the rooms produce for free — no model, no behaviour change",
-    )
-    measure_sub = measure.add_subparsers(dest="measure_command", required=True)
-    measure_participation = measure_sub.add_parser(
-        "participation", parents=[parent],
-        help="expiry-without-action, HOLDING refusal, override, ignored",
-    )
-    measure_participation.add_argument(
-        "--days", type=int, default=DEFAULT_MEASURE_DAYS,
-        help=f"how far back to read rows (default {DEFAULT_MEASURE_DAYS})",
-    )
-    measure_participation.add_argument(
-        "--refusals", type=Path, default=None,
-        help="Historical refusal JSON; without it the two "
-             "refusal-side measures report nothing considered",
-    )
-    measure_participation.set_defaults(func=cmd_measure_participation)
 
     # Only the snapshot destination may be written. Keep the source engine read-only.
     snap = subparsers.add_parser(
@@ -508,10 +479,6 @@ async def cmd_memory_backfill_places(args: argparse.Namespace) -> int:
     return 1 if result.geocodes.failed else 0
 
 
-
-
-
-
 async def cmd_lessons_list(args: argparse.Namespace) -> int:
     return await lessons_cli.list_lessons(
         _database_url(_config(args)), args.unit, everything=bool(args.all),
@@ -569,75 +536,6 @@ async def cmd_assess_run_nightly(args: argparse.Namespace) -> int:
     for line in assess_render(outcome.report):
         print(line)
     return 1 if outcome.report.failing_checks or outcome.report.errored_checks else 0
-
-
-
-
-async def cmd_measure_participation(args: argparse.Namespace) -> int:
-    """Calculate participation measures from recorded data without changing it or invoking
-    models."""
-    cfg = _config(args)
-    days = int(args.days)
-    if days <= 0:
-        raise CliError(f"--days must be positive; got {days}")
-    now = datetime.now(UTC)
-    # Use epoch milliseconds throughout because seconds would shift bounds away from the recorded
-    # messages and decisions.
-    now_ms = int(now.timestamp() * 1000)
-    since = now_ms - days * 86_400_000
-
-    refusals: tuple[Refusal, ...] = ()
-    refusal_source = "not supplied — the two refusal-side measures did not run"
-    if args.refusals is not None:
-        refusals, refusal_source = _load_refusals(args.refusals, since=since)
-
-    url = _database_url(cfg)
-    try:
-        rows = await gather_measures(url, since=since)
-    except Exception as exc:  # one readable line, never a traceback
-        raise CliError(
-            f"could not read the rows in {_redacted(url)}: "
-            f"{type(exc).__name__}: {exc}. Is nora-db up, and has Nora run "
-            "against this config yet?"
-        ) from exc
-
-    for line in report.render_measures(
-        compute_measures(rows, refusals, now=now_ms),
-        source=_redacted(url),
-        window=f"last {days}d",
-        refusals=len(refusals),
-        refusal_source=refusal_source,
-    ):
-        print(line)
-    return 0
-
-
-def _load_refusals(path: Path, *, since: int) -> tuple[tuple[Refusal, ...], str]:
-    """Refuse short coverage in epoch milliseconds because missing refusals look clean."""
-    try:
-        payload = json.loads(path.read_text())
-        rows = tuple(
-            Refusal(
-                conversation_id=str(r["conversation_id"]),
-                at=int(r["at"]),
-                provenance=r.get("provenance", "counter"),
-            )
-            for r in payload["refusals"]
-        )
-        covers_from = int(payload["covers_from"])
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise CliError(
-            f"could not read refusals from {path}: {type(exc).__name__}: {exc}"
-        ) from exc
-    if covers_from > since:
-        raise CliError(
-            f"{path} only covers from {datetime.fromtimestamp(covers_from / 1000, UTC)}, "
-            f"but --days asks for {datetime.fromtimestamp(since / 1000, UTC)}. A short "
-            "refusal list makes both refusal-side measures look clean, which is "
-            "what they would also say if nothing had been refused. Lower --days."
-        )
-    provenance = {r.provenance for r in rows} or {"counter"}
-    return rows, "/".join(sorted(provenance))
 
 
 async def cmd_pending(args: argparse.Namespace) -> int:

@@ -116,9 +116,7 @@ def test_a_tool_this_registry_cannot_introspect_is_left_alone():
 
 
 def test_a_guard_built_with_no_param_names_never_fires_r99():
-    """The default (`param_names=None`) is the rule OFF, the same shape
-    `lookups=None` takes — every test that builds a `ReplyGuard` without this
-    axis keeps a veto-free behaviour."""
+    """Without parameter metadata the guard cannot reject unknown arguments."""
     guard = ReplyGuard(
         conversation_id="g1", budgets=BUDGETS, terminal=TERMINAL, metrics=Metrics(),
     )

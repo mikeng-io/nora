@@ -91,7 +91,7 @@ under their own conditions.
 
 Repeated trials are a corpus property. Each corpus declares its **corpus
 binding**: k and the statistic that binds those trials. The ordinary default
-is three trials; participation declares five.
+is three trials.
 Silence expectations bind on pass^k; speak expectations bind on pass@k or the
 majority statistic the corpus declares. The statistics are owned with the
 report contract in [measurement](evaluation-measurement.md).

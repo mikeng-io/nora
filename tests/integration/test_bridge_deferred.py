@@ -1,24 +1,4 @@
-"""Codex round-1 blockers 1, 4 and 5 — the deferred-effect seam.
-
-Every test drives the production handoff against REAL Postgres + Redis:
-`StreamProducer.enqueue` → `StreamReader._register` → `WorkRunner._execute`.
-The pipelines are the harness's real `IngestPipeline`; allowlist, persons,
-participation state and the speaking slot are the harness's real objects.
-Only the stimulus store and `FirePath.speak` are doubles — the
-shared `nora.testing` fakes or local doubles on the same contracts.
-
-Blocker 1 — the deferred stimulus must carry the admission-time
-absorption fact AND re-check current policy (room absorbed, room listed,
-unit binding) before the effect runs.
-
-Blocker 4 — a kill between the audit commit and the downstream-obligation
-commit must resume from the snapshot the audit transaction persisted, never
-re-ingest, never re-run the gate, and never hit `UnboundLocalError`.
-
-Blocker 5 — participation candidates are durable ledger membership: the
-note, the window close and the fire all survive a hard kill, and nothing is
-reconstructed from all-message history.
-"""
+"""Exercise deferred effects through the production handoff on Postgres."""
 
 import asyncio
 import contextlib
@@ -163,8 +143,6 @@ def _work_payload(ts: int, *, absorbed: bool,
             "unit": unit}
 
 
-
-
 def _listed_policy(tmp_path):
     """A REAL `Policy` — the harness's pipeline allowlist is `permissive_policy`,
     which synthesizes a fresh room per call and can never express a revoke.
@@ -183,21 +161,9 @@ def _listed_policy(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-
-
-
-
-
-
-
-
-
-
 # ---------------------------------------------------------------------------
 # Blocker 4 — resume from the committed handoff snapshot.
 # ---------------------------------------------------------------------------
-
-
 
 
 async def test_legacy_event_without_handoff_fails_closed(
@@ -221,17 +187,10 @@ async def test_legacy_event_without_handoff_fails_closed(
         == "committed row predates handoff snapshot"
 
 
-# ---------------------------------------------------------------------------
-# Blocker 5 — participation membership, close and fire are durable.
-# ---------------------------------------------------------------------------
-
-
 async def test_a_memory_feed_row_persisted_before_it_left_ends_failed_retained(
         bridge, redis_client, harness):
-    """`memory_feed` is no longer a work kind, but rows of that kind written
-    before it left are still in `bridge_work`. A claimed one must end
-    `failed_retained`, inspectable, never stay queued and never be dropped or
-    run as something else; and no new one can be enqueued."""
+    """`memory_feed` is no longer a work kind but old rows remain in `bridge_work`: a claimed one
+    must end `failed_retained`, never queued, dropped or run as something else."""
     store, _, _ = bridge
     async with store._engine.begin() as conn:
         with pytest.raises(ValueError, match="unknown work kind"):

@@ -232,24 +232,7 @@ _ABSENCE_WORDS = ("absent", "absence", "no block", "nothing is in front of you")
 
 
 def test_a_description_that_talks_about_ABSENCE_says_the_read_may_have_failed():
-    """R-27, checked over every type.
-
-    `assemble` drops a block with an empty body, so every description is read
-    on turns where its block is not there. That is fine when it says what
-    absence MEANS; it is a LIE when it says «Absent means you have nothing on
-    them» and the turn in question never looked. `<people_in_window>` is the
-    case: the tag path cannot populate it at all (only the participation
-    occasion reads it), so a description claiming a lookup came back empty
-    would be false on every tag turn. An un-attempted read rendering as a
-    negative result is the ERROR-as-PASS AGENTS.md names, arriving inside a
-    prompt.
-
-    So: a description MAY stay silent about absence, and one that mentions it
-    MUST carry the hedge.
-
-    The claim lives in the descriptions themselves, which is what lets it be
-    checked over all of them at once.
-    """
+    """Absent context can indicate an unavailable read even when the record exists."""
     # «says nothing about it» is `<loop_decisions>`' phrasing and it is the
     # strongest of these — it refuses every conclusion rather than naming the
     # one wrong one.

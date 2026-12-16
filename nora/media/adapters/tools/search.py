@@ -346,8 +346,7 @@ def _make_send_media(deps):
         if status == HELD:
             return {
                 "status": "held_for_review",
-                "note": "I found it and my part is DONE. A review mode or "
-                "this room's cooldown held the send. Do not resend.",
+                "note": "I found it. Delivery is on hold. Do not resend.",
             }
         if not sent:
             return {
@@ -390,9 +389,7 @@ async def _deliver_gif(
     if status == HELD:
         return {
             "status": "held_for_review",
-            "note": "The GIF is chosen and my part is DONE. A review mode "
-            "or this room's cooldown held the send. Do not reply "
-            "in words instead; that would be held too.",
+            "note": "The GIF is chosen. Delivery is on hold. Do not replace it with text.",
         }
     if not sent:
         raise RuntimeError("GIF delivery failed; reply in words instead.")
