@@ -446,7 +446,8 @@ def test_test_b_splits_into_loop_cases_chained_by_checkpoints():
     # Reflection is judged on graph state, engagement on what reached the room.
     assert all(row.check == "graph" for case in (asks, morning) for row in case.expect)
     assert [row.judge for row in moot.expect] == ["social_suitability"]
-    assert (engagement.defaults.k, reflection.defaults.k) == (5, 1)
+    assert (engagement.defaults.k, engagement.defaults.bind) == (3, "majority")
+    assert (reflection.defaults.k, reflection.defaults.bind) == (3, "pass^k")
 
 
 def test_readback_checks_the_last_reminder_after_the_requesters_callback():
