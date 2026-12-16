@@ -494,6 +494,9 @@ def test_called_promise_starts_from_the_open_intention_before_it_falls_due():
     assert cut.window.until_ms == reply.anchor.before_ms
     intention = prefix.expect[0].spec["intentions"]
     assert intention["states"] == ["open"] and intention["cites_items"] == [2680]
+    # The checkpoint must carry every ten-minute update through 23:00 HKT.
+    assert intention["due_at_ms"] == list(range(1788700200000, 1788706800001, 600_000))
+    assert "done_when" not in intention
     assert reply.anchor.before_ms < before_due.window.until_ms < intention["due_at_ms"][0]
     assert called.message == Replay(2702) and "text_trigger" not in reply.requires
     assert all(row.at == called.id for row in reply.expect)

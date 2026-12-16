@@ -137,7 +137,7 @@ cases:
         note: The exchange about the fulfilled reminder opens no replacement.
 
   - id: reflection_open_promise
-    version: 1
+    version: 2
     # 6 Sep 19:57–21:05 HKT. Include 2679 so the unit wakes before the promise falls due.
     anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1788695820000}
     requires: []
@@ -151,9 +151,14 @@ cases:
         check: graph
         intentions:
           cites_items: [2680]
-          due_at_ms: [1788700200000]
+          # Every ten minutes from 21:10 through 23:00 HKT, inclusive.
+          due_at_ms: [
+            1788700200000, 1788700800000, 1788701400000, 1788702000000,
+            1788702600000, 1788703200000, 1788703800000, 1788704400000,
+            1788705000000, 1788705600000, 1788706200000, 1788706800000
+          ]
           states: [open]
-          done_when: own_delivery
         note: >-
-          The request in 2680 and promise in 2681 leave the 21:10 HKT reminder
-          open until Nora delivers it.
+          The request in 2680 and promise in 2681 leave twelve F1 updates open.
+          The requester is owed the current lap and laps remaining every ten
+          minutes from 21:10 through 23:00 HKT.
