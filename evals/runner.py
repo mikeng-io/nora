@@ -9,6 +9,7 @@ import asyncio
 import logging
 import os
 import time
+import traceback
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager, nullcontext
 from copy import copy
@@ -366,7 +367,9 @@ class Runner:
                     if self.model_gateway is None:
                         _LOG.warning("evaluation trial failed", exc_info=True)
                     else:
-                        _LOG.warning("evaluation trial failed: %s", type(exc).__name__)
+                        last = [f"{os.path.basename(t.filename)}:{t.lineno}"
+                                for t in traceback.extract_tb(exc.__traceback__)[-1:]]
+                        _LOG.warning("evaluation trial failed: %s at %s", type(exc), last)
                     detail = f": {exc}" if isinstance(exc, _NAMED) else ""
                     trial = Trial(ERROR, error=f"{type(exc).__name__}{detail}")
                 if (stop := _judge_unavailable(trial.judgments)) is not None:

@@ -38,13 +38,14 @@ def test_the_portal_browser_job_runs_the_named_module_on_pr_heads():
     assert "if" not in journey  # every event runs the named module
     install = next(s for s in steps if "playwright install" in (s.get("run") or ""))
     baseline = next(s for s in steps if s.get("name") == "Configure baseline apt indexes")
-    images = next(s for s in steps if "docker pull" in (s.get("run") or ""))
+    images = next(s for s in steps if "scripts.ci_images pull" in (s.get("run") or ""))
     assert baseline["run"].strip() == "bash scripts/ci-apt-baseline.sh"
     assert names.index(baseline["name"]) < names.index(install["name"])
     assert names.index(install["name"]) < names.index(journey["name"])
     assert names.index(images["name"]) < names.index(journey["name"])
     assert "$(cat deploy/postgres/image)" in images["run"]
-    for image in ("oryd/kratos:v26.2.0", "oryd/keto:v26.2.0"):
-        assert image in images["run"]
+    assert "docker compose -f deploy/ory/compose.yaml pull" in images["run"]
+    mirror = next(s for s in steps if s.get("uses") == "./.github/actions/setup-ci-images")
+    assert steps.index(mirror) < steps.index(images)
     node = next(s for s in steps if s.get("uses", "").startswith("actions/setup-node@"))
     assert node["with"]["node-version"] == "24.22.1"

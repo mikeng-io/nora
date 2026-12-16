@@ -12,7 +12,7 @@ name: nora-otel-queue-fixture
 
 services:
   collector:
-    image: otel/opentelemetry-collector-contrib:0.139.0
+    image: ${NORA_CI_IMAGE_PREFIX:-}otel/opentelemetry-collector-contrib:0.139.0@sha256:faf125d656fa47cea568b2f3b4494efd2525083bc75c1e96038bc23f05cd68fd
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
       - ./otel-collector-config.yaml:/etc/otelcol/config.yaml:ro
@@ -23,13 +23,16 @@ services:
       - langfuse-sink
 
   jaeger:
-    image: jaegertracing/all-in-one:1.74.0
+    image: ${NORA_CI_IMAGE_PREFIX:-}jaegertracing/all-in-one:1.74.0@sha256:c87fc1d9b22766284168abb2ac57ac2160dfc26484e4f965ff2dcc6b849b263a
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
     ports:
       - "127.0.0.1:16686:16686"
 
   langfuse-sink:
-    build: ./langfuse-sink
+    build:
+      context: ./langfuse-sink
+      args:
+        NORA_CI_IMAGE_PREFIX: ${NORA_CI_IMAGE_PREFIX:-}
     ports:
       - "127.0.0.1:5318:4318"

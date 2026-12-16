@@ -10,6 +10,7 @@ from testcontainers.postgres import PostgresContainer
 
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import alembic_config, prepare_graph_query_schema
+from scripts.ci_images import image_for_ci
 from tests.conftest import PG_IMAGE
 from tests.fixtures.graph_query_provenance import graph_query_provenance as graph_query_provenance
 from tests.fixtures.graph_query_shapes import HEALTH_ROWS, MESSAGE_ROWS, populate_cutover_fixture
@@ -20,7 +21,7 @@ pytestmark = pytest.mark.usefixtures("graph_query_provenance")
 @pytest.fixture(scope="session")
 def _pg_container():
     # The history backfill and its indexes outgrow the shared fixture's 2 GiB tmpfs.
-    with PostgresContainer(PG_IMAGE, driver="psycopg") as pg:
+    with PostgresContainer(image_for_ci(PG_IMAGE), driver="psycopg") as pg:
         yield pg
 
 

@@ -89,7 +89,9 @@ def test_rendered_ory_config_uses_the_committed_schema_and_opl(release, tmp_path
     development = yaml.safe_load((ROOT / "deploy/ory/compose.yaml").read_text())["services"]
     for name in ORY_SERVICES - {"ory-provision"}:
         service = model["services"][name]
-        assert service["image"] == development[name]["image"]
+        assert service["image"] == development[name]["image"].removeprefix(
+            "${NORA_CI_IMAGE_PREFIX:-}"
+        )
         argv = [*(service.get("command") or []), *(service.get("entrypoint") or [])]
         assert all("--dev" not in token for token in argv)
         assert service["environment"]["DSN"].startswith(f"postgres://{name.split('-')[0]}:")
