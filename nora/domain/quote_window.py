@@ -88,7 +88,9 @@ class QuoteWindow:
             return base
         limit = await self._grown_limit(
             conversation_id=conversation_id, context_window=context_window,
-            quoted_ts=unresolved_ts[-1], as_of_ms=as_of_ms,
+            # Production's pass clock is the wall clock, and its depth has always counted
+            # every stored row; only the called turn's replay clock bounds depth.
+            quoted_ts=unresolved_ts[-1], as_of_ms=None,
         )
         if limit == context_window:
             return base

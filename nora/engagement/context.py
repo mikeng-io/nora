@@ -75,10 +75,10 @@ _TRANSCRIPT_KINDS = frozenset({"message", "media"})
 
 
 def _trigger_once(
-    rows: Sequence[TranscriptRow], msg: NormalizedMessage,
-) -> Sequence[TranscriptRow]:
+    rows: tuple[TranscriptRow, ...], msg: NormalizedMessage,
+) -> tuple[TranscriptRow, ...]:
     """Keep the newest row of the trigger, which a replay stores again beside its original."""
-    # Sender and timestamp identify one message, so a second row is a copy of the same message.
+    # Replay only. A transcript row carries no platform id, so sender and timestamp identify it.
     same = [row.id for row in rows
             if not row.is_nora and row.sender_id == msg.sender_id and row.ts == msg.timestamp]
     if len(same) < 2:
@@ -126,8 +126,9 @@ class TranscriptInjection:
         # at a fixed instant ranks and dates the pre-fetch at that instant.
         # `None` is the wall clock.
         self._clock = clock or local_now
-        # A past-time subject's clock stops the history read at the turn's instant, since its
-        # database holds later rows. Production passes `None`: a sender's fast clock stays shown.
+        # A past-time subject's clock stops the history read at the turn's instant and shows a
+        # replayed trigger once, since its database holds later rows and the recorded original.
+        # Production passes `None` and reads exactly as before.
         self._as_of = as_of
         self._access = access or IdentityAccess.for_files(persons, policy)
         self._context_window = context_window
@@ -174,8 +175,10 @@ class TranscriptInjection:
             self._recent(msg), self._presence(msg), self._computer(msg),
             self._documents(msg, ref), self._subagents(msg, ref), self._observation_reads(msg),
         )
+        if self._as_of is not None:
+            transcript = _trigger_once(transcript, msg)
         transcript = await self._access.name_transcript(
-            _trigger_once(transcript, msg), platform=msg.platform, scope=self._room_scope(msg))
+            transcript, platform=msg.platform, scope=self._room_scope(msg))
         if self._media_join is not None:
             transcript = await traced_read(
                 "media_join", "enrich", self._media_join.enrich(transcript, path="tag"),

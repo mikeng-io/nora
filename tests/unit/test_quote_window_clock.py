@@ -1,5 +1,6 @@
 """A turn's transcript read stops at its own clock, and a replayed trigger is shown once."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from nora.domain.models import NormalizedMessage, Quote
@@ -40,6 +41,24 @@ async def test_a_fire_window_read_stops_at_the_pass_clock() -> None:
     )
 
     assert [row.body for row in rows] == ["before", "at the clock"]
+
+
+async def test_a_fire_window_quote_depth_still_counts_every_stored_row() -> None:
+    """Production's fire cutoff is the wall clock, so its quote depth is unchanged."""
+    store = FakeRecordStore()
+    for ts in range(6):
+        await store.append(message=_message(
+            ts, f"row-{ts}", Quote(_SENDER, "", 0) if ts == 5 else None))
+    for ts in range(6, 16):
+        await store.append(message=_message(ts, f"later-{ts}"))
+    window = QuoteWindow(audit=store, metrics=_Metrics(), quote_margin=1)
+
+    rows = await window.recent_for_window(
+        conversation_id="conv-1", context_window=3, platform="signal",
+        stage="fire_context", as_of_ms=5,
+    )
+
+    assert [row.body for row in rows] == ["row-3", "row-4", "row-5"]
 
 
 async def _replayed_turn(
@@ -100,3 +119,20 @@ async def test_without_a_replay_clock_a_row_stamped_past_the_wall_clock_stays_vi
     ctx = await assembler.assemble(request=_request(ahead))
 
     assert [row.body for row in ctx.transcript] == ["ahead"]
+
+
+async def test_without_a_replay_clock_two_messages_in_one_millisecond_both_stay() -> None:
+    """Production keeps two distinct messages a sender posts in the same millisecond."""
+    store = FakeRecordStore()
+    first = replace(_message(_T, "first"), message_id="m-1")
+    second = replace(_message(_T, "second"), message_id="m-2")
+    for message in (first, second):
+        await store.append(message=message)
+    assembler = TranscriptInjection(
+        audit=store, persons=Persons(by_person={}, index={}), context_window=3,
+        metrics=Metrics(), quote_window=QuoteWindow(audit=store, metrics=Metrics()),
+    )
+
+    ctx = await assembler.assemble(request=_request(second))
+
+    assert [row.body for row in ctx.transcript] == ["first", "second"]

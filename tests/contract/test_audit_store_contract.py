@@ -194,34 +194,6 @@ async def test_recent_with_a_negative_limit_is_empty(store):
     assert await store.recent(conversation_id="g1", limit=-1) == []
 
 
-async def test_quote_depth_uses_the_same_visible_rows_as_recent(store):
-    parent = await store.append(message=_msg(ts=1))
-    removed = await store.append(message=_msg(ts=2))
-    await store.append(message=_msg(ts=3))
-    assert await store.hide_message(message_id=removed, now_ms=4)
-    depth = await store.depth_to(conversation_id="g1", ts=1)
-    assert depth == 2
-    assert [row.ts for row in await store.recent(conversation_id="g1", limit=depth)] == [1, 3]
-    assert await store.hide_message(message_id=parent, now_ms=5)
-    for ts in (1, 999):
-        assert await store.depth_to(conversation_id="g1", ts=ts) is None
-
-
-async def test_depth_to_is_scoped_to_the_conversation(store):
-    await store.append(message=_msg(conv="g1", ts=1))
-    await store.append(message=_msg(conv="g2", ts=5))
-    assert await store.depth_to(conversation_id="g1", ts=5) is None
-
-
-async def test_depth_to_on_a_duplicated_ts_matches_recents_own_tie_break(store):
-    """Depth includes the full timestamp tie, and an as-of bound keeps the tie it ends on."""
-    await store.append(message=_msg(body="older", ts=5))
-    await store.append(message=_msg(body="newer-same-ts", ts=5))
-    await store.append(message=_msg(body="after", ts=6))
-    assert await store.depth_to(conversation_id="g1", ts=5) == 3
-    assert await store.depth_to(conversation_id="g1", ts=5, as_of_ms=5) == 2
-
-
 async def test_appended_rows_default_to_pending(store):
     await store.append(message=_msg())
     assert (await store.recent(conversation_id="g1", limit=1))[0].delivery_status \

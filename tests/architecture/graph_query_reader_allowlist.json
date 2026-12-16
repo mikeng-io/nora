@@ -694,7 +694,7 @@
   {
     "module": "nora.infra.sql.audit",
     "symbol": "SqlRecordStore.depth_to",
-    "fingerprint": "e8ea2b204e915337133c",
+    "fingerprint": "ae064a69400466976c26",
     "count": 1,
     "tables": "messages",
     "purpose": "Delivery reply depth by room and reply chain from anchor",
