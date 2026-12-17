@@ -23,6 +23,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from evals import pseudonyms, situation
 from evals.approvals import ApprovalError
 from evals.case import Anchor, Bind, Case, Corpus, load_corpus, load_suites, select_cases
+from evals.checkpoint import verify_replay_sources
 from evals.judge_lock import JudgeLock, LockError, file_digest, load_lock, lock_hash
 from nora.domain.models import PersonRef
 from nora.subject.embedder_dependency import EmbedderDependency
@@ -401,14 +402,19 @@ def plan_main(
 
         async def preflight() -> SourceCut:
             cut = await read_cut(args.source_url)
-            for selection in planned:
-                if selection.corpus != "reflection":
-                    continue
-                saved = (_sibling(args.source_url, args.saved_database)
-                         if args.saved_database else args.source_url)
-                for case in discovered[selection.corpus][0].cases:
-                    if case_version(case) in selection.cases:
-                        await check_reflection_windows(case, saved, cfg.cognition)
+            selected = [
+                (selection.corpus, case) for selection in planned
+                for case in discovered[selection.corpus][0].cases
+                if case_version(case) in selection.cases
+            ]
+            saved = args.source_url
+            if args.saved_database is not None:
+                await verify_replay_sources(
+                    args.source_url, args.saved_database, (case for _, case in selected))
+                saved = _sibling(args.source_url, args.saved_database)
+            for corpus, case in selected:
+                if corpus == "reflection":
+                    await check_reflection_windows(case, saved, cfg.cognition)
             return cut
 
         cut = asyncio.run(preflight())

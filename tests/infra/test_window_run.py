@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -40,8 +41,11 @@ from nora.subject.eval_evidence import EvidenceError
 from nora.subject.obtain import moving_semantic_clock
 from nora.subject.window_run import run_window
 from nora.testing.room_slots import FakeRoomSlots
+from tests.fakes import FakeClock
 from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_situation_staleness import intention
+from tests.infra.test_standing_presentation_read import _standing, _time_trigger
 
 
 class _ScriptedWakePass:
@@ -708,3 +712,49 @@ async def test_window_timeout_names_the_other_pollers_claim(scenario):
     finally:
         release.set()
         await other.drain()
+
+
+@pytest.mark.parametrize("seconds", [30, 119, 131, 187, 212])
+async def test_window_latency_cannot_publish_the_next_occurrence(scenario, monkeypatch, seconds):
+    elapsed = FakeClock()
+    monkeypatch.setattr(importlib.import_module("nora.subject.obtain"), "monotonic", elapsed)
+    since = AT.replace(hour=21, minute=5)
+    wake = since + timedelta(minutes=2)
+    until = since + timedelta(minutes=4)
+    due = since + timedelta(minutes=5)
+    clock = moving_semantic_clock(since)
+    arrived = wake - timedelta(seconds=61)
+    await scenario.item("input", at=arrived)
+    await SqlGraphStimuli(scenario.engine).append(
+        GraphStimulus(UNIT, "new_item", "input", arrived, "messages", room=ROOM),
+    )
+
+    class SlowPass(_ScriptedWakePass):
+        async def run(self, claimed):
+            # Same model proposal and successful tool write, varying only latency.
+            elapsed.advance(seconds)
+            await intention(scenario, "promise", trigger=_time_trigger(due),
+                            delivery_mode="choose_moment", asserted_at=clock())
+            return await super().run(claimed)
+
+    driver = _driver(scenario, clock, SlowPass([WakeClosed()]), config=_config(tick_seconds=60))
+    result = await run_window(
+        driver, clock, since=since, until=until, advance=lambda at, _: clock.advance_to(at),
+    )
+
+    async def called_state():
+        entry, = (await _standing(scenario, "promise", now=due + timedelta(minutes=4))).open
+        return entry.row.close_when["published_occurrences"], entry.due
+
+    assert [(w.claimed_at, w.state) for w in result.wakes] == [(wake, "closed")]
+    assert await called_state() == (0, True)
+    assert clock() == until
+    async with scenario.engine.connect() as conn:
+        written = await conn.scalar(sa.select(INTENTION.c.asserted_at).where(
+            INTENTION.c.unit == UNIT, INTENTION.c.id == "promise",
+        ))
+    assert written == wake
+    await run_window(
+        driver, clock, since=until, until=due, advance=lambda at, _: clock.advance_to(at),
+    )
+    assert await called_state() == (1, False)
