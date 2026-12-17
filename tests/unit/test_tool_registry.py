@@ -271,147 +271,148 @@ def test_non_discord_catalog_omits_music_tools():
 
 
 def test_budgets_match_todays_table():
+    # Each value is twice the sized number its comment explains.
     assert dict(ToolRegistry().budgets()) == {
         # Three batches of four names cover cold tools and a retry.
-        "tool_load": 3,
+        "tool_load": 6,
         # 4, sized like `member_search`: one reply routinely carries more than
         # one attribution and each is a separate question. The call is free — a
         # scan of a tuple already in hand — so round trips are the only currency.
-        "transcript_search": 4,
-        "clock_read": 4, "transcript_read": 4,
-        "message_send": 3, "gif_search": 1,
-        "room_list": 2,
+        "transcript_search": 8,
+        "clock_read": 8, "transcript_read": 8,
+        "message_send": 6, "gif_search": 2,
+        "room_list": 4,
         # an interval, then a narrower
         # one, then one person.
-        "poll_list": 1, "poll_read": 2, "observation_query": 1,
+        "poll_list": 2, "poll_read": 4, "observation_query": 2,
         # Sized against model round trips, not against work — see
         # `NATIVE_TOOL_BUDGETS` for the per-tool reasoning.
-        "member_list": 1, "member_search": 4, "member_update": 4,
+        "member_list": 2, "member_search": 8, "member_update": 8,
         # the graph surface's memory verb.
-        "graph_search": 8,
-        "graph_read": 8,
-        "graph_commit": 4,
+        "graph_search": 16,
+        "graph_read": 16,
+        "graph_commit": 8,
         # Nora's computer. `computer_run` 12: a
         # write, run, read the error, fix, run again loop, twice in a turn.
         # `computer_read` 8: a few files or one long file read on. `write` 8:
         # a small project is several files. `edit` 8: patches across a few
         # files, or a fix after a run.
-        "computer_run": 12, "computer_read": 8, "computer_write": 8,
-        "computer_edit": 8,
+        "computer_run": 24, "computer_read": 16, "computer_write": 16,
+        "computer_edit": 16,
         # S3a: one file out, a revision after a look, one spare (a page and
         # its data); two or three of somebody's files in.
-        "computer_export": 3, "computer_import": 3,
+        "computer_export": 6, "computer_import": 6,
         # sessions are derived by code, so the
         # one session tool reads. One call answers «what were you doing»; a
         # second is a different status filter.
-        "computer_session_list": 2,
-        "web_browse": 2,
+        "computer_session_list": 4,
+        "web_browse": 4,
         # one capture of a task's own tab, one retry with a fresh look; one
         # stop of a queued or running task, a second to read the row back.
-        "computer_capture": 2, "computer_cancel": 2,
+        "computer_capture": 4, "computer_cancel": 4,
         # no-spec catalog read, publish, a fix, an edit; a read.
-        "document_publish": 6, "document_read": 2, "document_list": 2, "document_revise": 2,
+        "document_publish": 12, "document_read": 4, "document_list": 4, "document_revise": 4,
         # Archive, delete or restore one document; a second call is an undo or
         # another document.
-        "document_set_status": 2,
+        "document_set_status": 4,
         # one job started (a second call repairs a refused brief), one
         # room's few jobs listed, one job read, one stopped.
-        "subagent_create": 2, "subagent_list": 1, "subagent_read": 2, "subagent_cancel": 1,
+        "subagent_create": 4, "subagent_list": 2, "subagent_read": 4, "subagent_cancel": 2,
         # the worker's own place-keeper; it has no per-tool ceiling in use.
-        "checkpoint_update": 1,
+        "checkpoint_update": 2,
         # The one tool whose budget is sized by the QUESTION rather than by
         # cost: it is a pure function with no network and no clock, so four
         # calls are four model round trips and nothing else.
-        "math_run": 8,
+        "math_run": 16,
         # One message names two routes often enough (「68X 定 K73 快啲」) and
         # three almost never.
-        "transit_read": 4,
+        "transit_read": 8,
         # 8: multi-spot questions do not fit a tight cap once naming a place
         # takes the extra location_read -> place_read round trip.
-        "route_search": 8,
+        "route_search": 16,
         # Sized like route: one Places lookup per call, a turn may ask after two
         # spots.
-        "place_read": 4,
+        "place_read": 8,
         # 1 like member_list: a fixed per-room list, same answer if called twice.
-        "place_list": 1,
+        "place_list": 2,
         # 8, sized by the QUESTION: naming a spot takes location_read -> place_read, so two people
         # is four calls. Each location_read can block ~8-10s on the live refresh, ~80s for eight,
         # against a 120s wall-clock; `[llm.budgets]` is the lever.
-        "location_read": 8,
+        "location_read": 16,
         # 8: cheap local SELECTs with no network, so the currency is the model round trip, and eight
         # reads let one turn explore a day and its places.
-        "location_query": 8,
+        "location_query": 16,
         # declared like location_query (same store, same guard).
-        "routine_read": 8,
+        "routine_read": 16,
         # 4, sized on NETWORK cost like `transit_read`: one question is ONE batched Steam call (the
         # room's whole id set) and/or one gateway-cache read, so a second call is a second question.
         # `cacheable=False` is load-bearing: a replayed "playing" is the stale note this tool kills.
-        "activity_read": 4,
+        "activity_read": 8,
         # The plugin-provided activation tool (DEC-50, activating DEC-48). It is
         # in `budgets` ONLY so R-7 admits the `AgentSkills` activation call;
         # the registry does not BUILD it (see the tests below). Sized 2: one turn
         # may span two skills; the repeat-veto still stops re-activating the SAME
         # skill, which re-injects a body already in context. The number bounds
         # the domains one MESSAGE can span, not the size of the directory.
-        "skills": 2,
+        "skills": 4,
         # One message can name two images (a photo AND a screenshot); the
         # per-call vision timeout, not this number, is what keeps two describe
         # calls inside the loop budget (DEC-56). 8: a document with
         # pictures looks at one per section, and 4 would end a turn before it publishes.
-        "media_fetch": 8,
+        "media_fetch": 16,
         # A file, its next part or two, or a second file.
-        "file_fetch": 4,
+        "file_fetch": 8,
         # One message can ask for one image, maybe a second take after a bad
         # first; each call is a slow provider round trip on a quota-bounded
         # subscription, so 2 is the honest turn ceiling (DEC-137).
-        "image_create": 2,
+        "image_create": 4,
         # one clip a turn; a second call is a second clip nobody
         # asked for, spent on a shared weekly quota.
-        "video_create": 2,
-        "media_search": 2,
-        "web_search": 4,
+        "video_create": 4,
+        "media_search": 4,
+        "web_search": 8,
         # fetch (DEC-116, Tavily /extract): a page is heavier than a snippet
         # round trip and there is rarely a reason to open more than one or two
         # links in a turn.
-        "web_fetch": 5,
+        "web_fetch": 10,
         # x_read (DEC-201): a post, then its author's profile or posts, and a
         # second try. x_search: a search and one refinement.
-        "x_read": 3,
-        "x_search": 2,
+        "x_read": 6,
+        "x_search": 4,
         # linkedin_read: a profile, then its experience or posts.
         # linkedin_search: one search a turn, each spends a monthly limit.
-        "linkedin_read": 2,
-        "linkedin_search": 1,
+        "linkedin_read": 4,
+        "linkedin_search": 2,
         # instagram_read: one read, a second
         # for the other `what` or «no, the other one».
-        "instagram_read": 2,
+        "instagram_read": 4,
         # instagram_search: one search, and one refinement when the
         # first list does not hold the person.
-        "instagram_search": 2,
+        "instagram_search": 4,
         # One weather verb (DEC-72): current + warnings + outlook always, the
         # 9-day forecast on a flag. 2 — one HKO round usually answers, a second
         # covers a follow-up.
-        "weather_read": 2,
+        "weather_read": 4,
         # TD open-data feed, keyless like transit; answers a named car park's live vacancy. 2, like
         # `weather_read`: one index+vacancy round usually answers, a second covers a follow-up
         # (a different venue name).
-        "parking_read": 2,
+        "parking_read": 4,
         # `parking_search`: Google Places nearby search plus the TD
         # vacancy cross-ref per hit. 3 — one resolve (or one presence read) +
         # one nearby call + the vacancy cross-references that follow.
-        "parking_search": 3,
+        "parking_search": 6,
         # Discord-only music, all 2
         # like `weather_read`: one call is the ordinary shape for each verb, a
         # second covers "no, the other one" after a bad match.
-        "music_play": 2, "music_cancel": 2, "music_update": 2, "music_read": 2,
+        "music_play": 4, "music_cancel": 4, "music_update": 4, "music_read": 4,
         # One metadata list, then notes for up to two selected releases.
-        "version_list": 1, "version_read": 2,
+        "version_list": 2, "version_read": 4,
         # 1: one write answers the ask; a second call is the model looping on
         # a tool it should have trusted to have worked (35 §2).
-        "graph_dispute": 1,
+        "graph_dispute": 2,
         # `social_read` is 3: one person, a narrower window, then another
         # person.
-        "social_read": 3,
+        "social_read": 6,
     }
 
 
@@ -608,7 +609,7 @@ def test_skills_is_budgeted_so_r7_admits_it_but_the_registry_does_not_build_it()
     registry = ToolRegistry()
     # Admitted by R-7.
     assert "skills" in registry.budgets()
-    assert registry.budgets()["skills"] == 2
+    assert registry.budgets()["skills"] == 4
     # Not built, not advertised, not in the catalogue gate.
     built = {t.tool_name for t in _built_tools(registry)}
     assert "skills" not in built
@@ -648,7 +649,7 @@ def test_budgets_excludes_mcp_tools_not_in_allowed_mcp():
     assert "demo_server_status" not in budgets
     assert "demo_weekly" not in budgets
     # native budgets are untouched
-    assert budgets["clock_read"] == 4
+    assert budgets["clock_read"] == 8
 
 
 def test_budgets_includes_mcp_tools_only_for_allowed_servers():
@@ -657,7 +658,7 @@ def test_budgets_includes_mcp_tools_only_for_allowed_servers():
     assert budgets["demo_server_status"] == 5
     assert budgets["demo_weekly"] == 5
     # native budgets are untouched
-    assert budgets["clock_read"] == 4
+    assert budgets["clock_read"] == 8
 
 
 def test_unauthorized_conversations_veto_message_never_names_mcp_tools():
