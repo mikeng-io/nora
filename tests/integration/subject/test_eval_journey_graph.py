@@ -747,9 +747,10 @@ async def test_a_shared_reminder_time_needs_a_different_ask_behind_each_reminder
         await seed_due(scenario, name, **own, **{"pass": name})
     due = int(DUE.timestamp() * 1000)
     spec = {"cites_items": [ask_a, ask_b], "states": ["open"], "done_when": "own_delivery",
-            "due_at_ms": [due], "sent_cites_by_due_ms": {due: reply}}
+            "due_at_ms": [due], "sent_cites_by_due_ms": {due: reply}, "shared_due_at_ms": [due]}
     await write_edge(scenario, "for_a", "ask_a", "cites")
     await write_edge(scenario, "for_b", "reply", "cites")
     assert not await graph.matches("intentions", spec)
     await write_edge(scenario, "for_b", "ask_b", "cites")
     assert await graph.matches("intentions", spec)
+    assert not await graph.matches("intentions", {**spec, "shared_due_at_ms": []})

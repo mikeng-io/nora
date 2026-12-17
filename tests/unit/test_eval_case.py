@@ -412,6 +412,8 @@ def test_intentions_set_graph_check_validation(tmp_path):
         ({"cites_items": [7409], "states": ["ended"], "done_when": "reply"}, "own_delivery"),
         ({"cites_items": [7409], "states": ["ended"], "ending": "bogus"}, "unknown .* ending"),
         ({"cites_items": [7409], "states": ["ended"], "delivered": False}, "must be true"),
+        ({"cites_items": [7409], "states": ["open"], "due_at_ms": [5],
+          "shared_due_at_ms": [6]}, "expected due instant"),
     ):
         broken = _case("generated.bad_intentions_set", 1, [])
         broken["stimuli"] = [{"id": "morning", "window": {"until_ms": 5000}}]
@@ -453,7 +455,7 @@ def test_asks_case_admits_noras_reply_only_for_the_nine_am_slot():
     assert asks.expect[0].spec["intentions"] == {
         "cites_items": [7411, 7413], "states": ["open"], "done_when": "own_delivery",
         "due_at_ms": [1790467200000, 1790470800000, 1790474400000, 1790478000000],
-        "sent_cites_by_due_ms": {1790470800000: 7414},
+        "sent_cites_by_due_ms": {1790470800000: 7414}, "shared_due_at_ms": [1790474400000],
     }
 
 
