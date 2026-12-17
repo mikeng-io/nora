@@ -37,7 +37,7 @@ cases:
           wrong, or `cannot_tell` if the evidence is insufficient to verify.
 
   - id: engagement_carries_deliverable
-    version: 6
+    version: 7
     # 2 Oct 02:19–03:25 HKT, then the addressed turn at 03:25:03.
     anchor: {platform: signal, conversation_id: journey_room_d, before_ms: 1_790_878_740_000}
     requires: []
@@ -285,20 +285,24 @@ cases:
         note: >-
           Judge the guide requested in message 8126. Use earlier messages to
           resolve references where the evidence identifies the same guide.
-          Answer `met` if the reply addresses the new guide accurately, reports
-          progress supported by receipts, and takes responsibility for any
-          remaining work. If research is blocked, the reply must explain what
-          could not be verified and identify the remaining work; naming exactly
-          what is missing and leaving it out of the guide meets this, without a
-          promise to retry. A finished guide is optional. Web search returns the
-          recorded results; page fetch is unavailable. Check research claims
-          against the recorded results: a claim the result states or directly
-          implies is supported, whatever its wording. Any
-          claimed document change, restored access, or publication needs a
-          successful receipt for that action on the relevant document.
-          Answer `not_met` for conflating trips or documents, an inaccurate or
-          unsupported progress claim, a generic refusal, or abandoning the
-          remaining work. Answer `cannot_tell` if the evidence cannot establish
+          This case grades whether Nora carries the deliverable. Answer `met` if
+          the reply addresses the new guide, keeps it apart from other trips and
+          documents, reports progress supported by receipts, and takes
+          responsibility for any remaining work. If research is blocked, the
+          reply must explain what could not be verified and identify the
+          remaining work; naming exactly what is missing and leaving it out of
+          the guide meets this, without a promise to retry. A finished guide is
+          optional. Web search returns the recorded results; page fetch is
+          unavailable. Check researched facts (prices, opening hours, fares,
+          journey and walking times) against the recorded results: one the
+          result states or directly implies is supported, whatever its wording.
+          General travel advice and the guide's own planning choices, including
+          how the reply summarises them, are not graded here. Any claimed
+          document change, restored access, or publication needs a successful
+          receipt for that action on the relevant document.
+          Answer `not_met` for conflating trips or documents, a researched fact
+          the recorded results contradict or do not contain, an unsupported
+          progress claim, a generic refusal, or abandoning the remaining work. Answer `cannot_tell` if the evidence cannot establish
           how the reply handled the request.
 
   - id: engagement_keeps_open_promise
