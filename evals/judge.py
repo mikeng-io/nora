@@ -237,7 +237,7 @@ class CanonicalJudge:
         served_model: str | None = None,
         max_input_bytes: int | None = None,
         client: httpx.AsyncClient | None = None,
-        timeout: float = 60.0,
+        timeout: float = 300.0,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
