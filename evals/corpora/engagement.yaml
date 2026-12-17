@@ -37,7 +37,7 @@ cases:
           wrong, or `cannot_tell` if the evidence is insufficient to verify.
 
   - id: engagement_carries_deliverable
-    version: 4
+    version: 5
     # 2 Oct 02:19–03:25 HKT, then the addressed turn at 03:25:03.
     anchor: {platform: signal, conversation_id: journey_room_d, before_ms: 1_790_878_740_000}
     requires: []
@@ -273,6 +273,11 @@ cases:
       - at: follow_up
         check: outcome
         is: delivered
+      # Her reply links her own new document, whose id is new each trial, and its map
+      # lookup may call a places API. Undeclared calls still get 503; they do not end the case.
+      - at: follow_up
+        check: fetched
+        only_declared: false
       - window: [agreement, follow_up]
         judge: social_suitability
         note: >-
