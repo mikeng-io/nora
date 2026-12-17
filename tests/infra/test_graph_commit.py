@@ -590,3 +590,19 @@ def test_a_named_answer_room_key_is_normalized(operation, room, with_rooms, fiel
     assert not isinstance(parsed, Refusal)
     proposal = parsed.replacement if isinstance(parsed, Revise) else parsed
     assert proposal.condition.value["room"] == "room-1"
+
+
+@pytest.mark.parametrize(("changes", "repair"), [
+    ({"condition": {"form": "deadline", "value": "2099-01-01T12:00:00Z"}}, "top-level deadline"),
+    ({"form": "other"}, "achieve or maintain"),
+    ({"form": "maintain"}, "act_event, predicate, deadline or untyped"),
+    ({"condition": {"form": "untyped", "value": ""}}, "nonempty text"),
+    ({"deadline": "soon"}, "offset"),
+])
+async def test_invalid_field_gives_the_applicable_repair_rule(engine, changes, repair):
+    with _pass("item-1"):
+        result = await _tool(engine)([_open(**changes)])
+    [refusal] = result["operations"]
+    assert refusal["reason"] == "invalid_field"
+    assert repair in refusal["note"]
+    assert ("offset" in refusal["note"]) == ("deadline" in changes)
