@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Callable
 from datetime import datetime
+from time import monotonic
 from typing import Any, Protocol
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -24,10 +25,13 @@ class GraphObserve:
     def __init__(
         self, *, clock: _Executor, matcher: _Executor, verifier: _Executor,
         watches: _Executor | None, metrics: Any,
+        mono: Callable[[], float] = monotonic,
     ) -> None:
         self._executors = (("graph_clock", clock), ("condition_matcher", matcher),
                            ("intention_verify", verifier), ("watch_poller", watches))
         self._metrics = metrics
+        self._mono = mono
+        self._last_tick: float | None = None
 
     async def tick(self, unit: str | None = None) -> None:
         """One Observe pass; `unit` (a replay driving one unit) limits every stage to it."""
@@ -36,11 +40,22 @@ class GraphObserve:
                 continue
             try:
                 await executor.run_once(unit=unit)
+                self._metrics.inc("nora_graph_observe_ticks_total", stage=stage, outcome="ok")
             except Exception:
                 log.exception("observe tick failed (%s)", stage)
+                self._metrics.inc("nora_graph_observe_ticks_total", stage=stage, outcome="error")
                 self._metrics.inc("nora_errors_total", stage=stage)
+            self._last_tick = self._mono()
+        self._last_tick = self._mono()
 
     async def run(self) -> None:
+        if hasattr(self._metrics, "gauge_function"):
+            self._metrics.gauge_function(
+                "nora_graph_observe_last_tick_age_seconds",
+                lambda: (
+                    0.0 if self._last_tick is None else max(0.0, self._mono() - self._last_tick)
+                ),
+            )
         async for _ in aligned_ticks(TICK_SECONDS, immediate=True):
             await self.tick()
 

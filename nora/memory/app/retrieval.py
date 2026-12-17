@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from time import monotonic
 from typing import Literal
 
 from nora.domain.memory_index import QueryEmbedder
@@ -20,6 +21,8 @@ from nora.memory.domain.retrieval import (
     ScopedGraph,
     edge_cause,
 )
+from nora.obs.metrics import Metrics
+from nora.obs.tracing import annotate, span
 
 
 @dataclass(slots=True)
@@ -71,9 +74,13 @@ class _Walk:
 
 
 class RetrievalService:
-    def __init__(self, reader: RetrievalReader, embedder: QueryEmbedder | None) -> None:
+    def __init__(
+        self, reader: RetrievalReader, embedder: QueryEmbedder | None,
+        *, metrics: Metrics | None = None,
+    ) -> None:
         self._reader = reader
         self._embedder = embedder
+        self._metrics = metrics
 
     async def retrieve(
         self, room: ReadingRoom, anchors: RetrievalAnchors, bounds: RetrievalBounds,
@@ -83,6 +90,29 @@ class RetrievalService:
         claim_subjects: tuple[str, ...] = (),
     ) -> RetrievalResult:
         """Return the bounded subgraph that the reading room may see."""
+        started = monotonic()
+        with span("cognition.query"):
+            result = await self._retrieve(
+                room, anchors, bounds, concerns=concerns, as_of=as_of,
+                already_shown=already_shown, now=now,
+                embedding_deadline=embedding_deadline, claim_subjects=claim_subjects,
+            )
+            annotate(**{
+                "nora.outcome": result.status,
+                "nora.cognition.rows": len(result.rows),
+            })
+            if self._metrics is not None:
+                self._metrics.inc("nora_cognition_query_total", status=result.status)
+                self._metrics.observe("nora_cognition_query_seconds", monotonic() - started)
+            return result
+
+    async def _retrieve(
+        self, room: ReadingRoom, anchors: RetrievalAnchors, bounds: RetrievalBounds,
+        *, concerns: frozenset[str] = frozenset(), as_of: datetime | None = None,
+        already_shown: frozenset[str] = frozenset(), now: datetime | None = None,
+        embedding_deadline: float | None = None,
+        claim_subjects: tuple[str, ...] = (),
+    ) -> RetrievalResult:
         walk = _Walk(bounds)
         claims = None
         try:

@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import Callable, Collection
 from datetime import datetime, timedelta
+from time import monotonic
 from typing import Protocol
 
 from nora.access import IdentityAccess
@@ -11,6 +12,7 @@ from nora.domain.models import ConversationTarget
 from nora.engagement.slot_keys import resolve_slot_room
 from nora.engagement.slots import ConversationSlots
 from nora.memory import DueIntention, ProactiveClaim
+from nora.obs.metrics import Metrics
 from nora.policy import Policy
 
 log = logging.getLogger(__name__)
@@ -56,7 +58,8 @@ class ProactivePoller:
     def __init__(
         self, store: ClaimStore, slots: ConversationSlots, landing: ProactiveLanding,
         proactive: ProactivePass, clock: Callable[[], datetime], *,
-        tick_seconds: float, timeout_seconds: float,
+        tick_seconds: float, timeout_seconds: float, metrics: Metrics | None = None,
+        mono: Callable[[], float] = monotonic,
     ) -> None:
         self._store = store
         self._slots = slots
@@ -65,8 +68,18 @@ class ProactivePoller:
         self._clock = clock
         self._tick_seconds = tick_seconds
         self._bound = timedelta(seconds=timeout_seconds)
+        self._metrics = metrics
+        self._mono = mono
+        self._last_poll: float | None = None
 
     async def run(self) -> None:
+        if self._metrics is not None:
+            self._metrics.gauge_function(
+                "nora_proactive_last_tick_age_seconds",
+                lambda: (
+                    0.0 if self._last_poll is None else max(0.0, self._mono() - self._last_poll)
+                ),
+            )
         while True:
             try:
                 await self.poll()
@@ -84,6 +97,8 @@ class ProactivePoller:
                 await self._process(due)
             except Exception:
                 log.exception("Proactive occurrence failed")
+            self._last_poll = self._mono()
+        self._last_poll = self._mono()
 
     async def _process(self, due: DueIntention) -> None:
         target = await self._landing.resolve(due)

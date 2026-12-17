@@ -46,7 +46,7 @@ from nora.memory import (
 )
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, span
+from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, root_span
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -182,8 +182,10 @@ class ProactiveFire:
             return
         bind_tag_id(claim.pass_id)
         try:
-            with span("proactive", **{
-                TRACE_KIND: "generation", "nora.tag_id": claim.pass_id,
+            with root_span("proactive", links=(), parent=None, **{
+                TRACE_KIND: "generation", "nora.loop": "engagement",
+                "nora.pass_kind": "proactive", "nora.pass_id": claim.pass_id,
+                "nora.unit": claim.due.unit, "nora.tag_id": claim.pass_id,
                 "nora.platform": target.platform, "nora.conversation_id": target.conversation_id,
             }):
                 authority = self._authority(claim, target, "")
@@ -339,11 +341,15 @@ class ProactiveFire:
                 audience=PROACTIVE,
             )
             await record_pass_failure(timed_out=trace.outcome == "timeout")
-            if (ok and reason not in deliver.BUDGET_STOP_REASONS and not admission.withheld
+            if handle.deliverer.delivered:
+                agent.metrics.inc("nora_proactive_spoke_total", platform=platform)
+            elif (ok and reason not in deliver.BUDGET_STOP_REASONS and not admission.withheld
                     and not handle.deliverer.attempted):
                 await self._acts.record_silence(
                     authority, reason=handle.deliverer.last_outcome or None,
                 )
+                if not handle.deliverer.called:
+                    agent.metrics.inc("nora_proactive_silence_total", platform=platform)
 
     async def _live_room(self, target: ConversationTarget, room: Room) -> LiveRoom:
         if target.conversation_type != "dm":
