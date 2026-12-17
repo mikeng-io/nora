@@ -107,7 +107,7 @@ _COPY_BODIES = {
     _PREPARE: "66f8f613668c0e777057",
     _SURVEY_GATE: "4a6086f4e7c161e32b9e",
     "nora.subject.sandbox_trial._trim": "de072099e6ebe1622220",
-    "evals.runner.Runner.prepare_moments": "014c0ac23c44529887fc",
+    "evals.runner.Runner.prepare_moments": "28d8143ebd55d97f2e9f",
     "evals.runner.Runner._moment_templates": "156dc93a135a873dc56d",
     # Shared setup owns rewind and cut verification. Restore still gates composition on setup.
     "evals.runner.Runner._restore": "5f38e95596bf3f7e6f42",

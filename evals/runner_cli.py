@@ -25,6 +25,7 @@ from evals.approvals import ApprovalError, require_approval, trusted_path
 from evals.backbone import _prefill_capture
 from evals.calibrate import calibration_evidence_root
 from evals.case import Anchor, Case
+from evals.checkpoint import verify_replay_sources
 from evals.judge_lock import (
     CALIBRATION_PATH,
     LOCK_PATH,
@@ -191,6 +192,8 @@ class OfflineRun:
         if plan.restore_check is not None:
             plan.restore_check.verify()
         subject, trials = self._load_trials(plan, args)
+        if (saved := getattr(args, "saved_database", None)) is not None:
+            await verify_replay_sources(args.source_url, saved, (case for _, case, _ in trials))
         rubrics = load_rubrics(self.rubrics)
         families = {gate for _, case, _ in trials for row in case.expect if row.judge is not None
                     for gate in rubric_for(rubrics, row.judge).gates}
@@ -359,7 +362,7 @@ class OfflineRun:
                         saved_database=saved_database, build_sha=plan.subject_sha,
                         write_checkpoints=False, concurrency=concurrency,
                     )
-                    if prepared.identity_backend != "managed":
+                    if saved_database is None and prepared.identity_backend != "managed":
                         await runner.prepare_moments(prepared.trials[0][1])
                     records, stopped = await _execute(runner, smoke, rest)
         except EvidenceError as exc:

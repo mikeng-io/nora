@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import web
 from opentelemetry import trace
 
-from evals import recall, situation
+from evals import checkpoint, recall, situation
 from evals import window_stimulus as windows
 from evals.case import OWNER_WAITS, Case, Message, Replay, Seed, Stimulus
 from evals.checkpoint import checkpoint_database, checkpoint_start, save_trial_checkpoint
@@ -78,7 +78,6 @@ from nora.subject.obtain import (
     SubjectSpec,
     build_config,
     default_policy,
-    moving_semantic_clock,
     obtain,
     subject_identity_backend,
     subject_memory_index,
@@ -300,10 +299,7 @@ class Runner:
             self._preparation_error = EvidenceError("window stimuli require a saved database")
             return
         if self.saved_database is not None:
-            try:
-                await verify_saved_database_revision(self.source_url, self.saved_database)
-            except Exception as exc:  # noqa: BLE001 -- the trials report the preparation error
-                self._preparation_error = exc
+            await checkpoint.verify_replay_sources(self.source_url, self.saved_database, (case,))
             return
         templates = self._registered_templates
         assert templates is not None
@@ -551,7 +547,8 @@ class Runner:
         playback.bind(environment)
         bridge.environment = environment
         async with aclosing(custody) if custody is not None else nullcontext(), environment:
-            clock = moving_semantic_clock(self.prepared.clock_start if self.prepared else cut)
+            clock = SemanticClock(self.prepared.clock_start if self.prepared else cut,
+                                  stepped=bool(case.stimuli and case.stimuli[0].window))
             subject = await obtain(replace(
                 spec, environment=environment, start=None, semantic_clock=clock))
             _require(case, subject)
@@ -636,6 +633,8 @@ class Runner:
                            else self.wait_seconds)
                 cursor = (seed_cursor if index == 0 and seed_cursor is not None
                           else evidence.cursor())
+                if not is_window and not isinstance(stimulus.message, Replay):
+                    clock.resume()
                 boundary = await effect_boundary(driver.engine, at=clock())
                 with tracer.start_as_current_span("eval.stimulus") as span:
                     owner, settled = await self._stimulus(
@@ -648,6 +647,7 @@ class Runner:
                     if captured := {name: graph.ref(name).id for name in stimulus.capture}:
                         settled = replace(
                             settled, receipt={**settled.receipt, "captures": captured})
+                    clock.check_window("settlement")
                     settled.record(driver, stimulus.id)
                     checks = {number: await graph_check(
                         graph, row.spec, row.at, settled.receipt, index=number)
@@ -779,8 +779,8 @@ class Runner:
                 self.source_url, case.anchor, message,
                 revocation_authority_url=self._revocation_authority_url)
             stamp = recorded.message.timestamp
-            at = datetime.fromtimestamp(stamp / 1000, UTC)
-            clock.advance(max(at - clock(), timedelta()))
+            clock.resume()
+            clock.advance_to(datetime.fromtimestamp(stamp / 1000, UTC))
             declared = {"replay": message.source_id, "sha256": recorded.digest}
             envelope = recorded.envelope(driver, index)
         else:

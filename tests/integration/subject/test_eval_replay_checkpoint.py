@@ -21,6 +21,7 @@ from evals.checkpoint import checkpoint_database, read_checkpoint
 from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
 from evals.plan import SourceCut, plan_main
 from evals.receipt import RecordedTrial, _trial_row, unmeasured
+from evals.runner_cli import OfflineRun, run_main
 from nora.domain.lineage import ROW, Lineage, message
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import CLAIM, REGISTRY
@@ -28,6 +29,7 @@ from nora.infra.sql.graph_revocations import capture_restore_revocations, instal
 from nora.infra.sql.schema import MESSAGES
 from nora.subject import journey
 from nora.subject.eval_evidence import EvidenceError, read_events
+from nora.subject.obtain import SemanticClock
 from nora.subject.sandbox import _maintenance, _sibling, sandbox_database
 from tests.integration.subject.eval_runner_support import (
     CUT_MS,
@@ -36,6 +38,7 @@ from tests.integration.subject.eval_runner_support import (
     GeneratedModel,
     case,
     check,
+    declared_case,
     evidence_run,
     judged,
 )
@@ -49,6 +52,7 @@ from tests.integration.subject.test_eval_journey_runner import (
     _CognitionModel,
     _source_message,
 )
+from tests.integration.subject.test_eval_plan_receipt import _approve_plan, _run_args
 from tests.integration.subject.test_eval_saved_database import _saved_runner
 
 pytestmark = pytest.mark.fresh_database
@@ -145,7 +149,7 @@ async def test_passing_prefix_saves_first_checkpoint_and_replaces_only_with_opt_
     point = await read_checkpoint(clean_pg_url, name)
     assert (point.build, point.case, point.until_ms) == (
         "generated-build-a", "generated-prefix", _UNTIL_MS)
-    assert point.instant_ms >= _UNTIL_MS
+    assert point.instant_ms == _UNTIL_MS
     # The copy holds what the trial wrote; the saved database it started from does not.
     copy = _sibling(clean_pg_url, checkpoint_database(name))
     written = sa.select(sa.func.count()).select_from(CLAIM).where(
@@ -201,7 +205,7 @@ async def test_checkpoint_case_starts_from_its_copy_and_instant_and_records_it(
     assert cloned["database"] == checkpoint_database(name)
     started, = (row for row in events
                 if row["kind"] == "stimulus.started" and row.get("stimulus_id") == "after")
-    assert started["at_ms"] >= point.instant_ms
+    assert started["at_ms"] == point.instant_ms
     assert started["input"]["since_ms"] == _UNTIL_MS
 
     # A case anchored anywhere but where the checkpoint's window ended never runs.
@@ -446,3 +450,84 @@ async def test_judge_gets_only_its_visible_named_checkpoint_messages(
     assert f'id="db:message:{controls[0]}" part="facts"' in named
     assert all(f'id="db:message:{i}"' not in named for i in controls[1:])
     assert f'id="db:message:{item}"' not in other
+
+
+@pytest.mark.parametrize("stage", ["observe", "before_replay", None])
+async def test_overrun_is_an_evidence_error_before_the_called_turn(
+    clean_pg_url, saved, tmp_path, monkeypatch, stage,
+):
+    until = CUT_MS + 30_000
+    source = await _source_message(clean_pg_url, stamp=CUT_MS + 60_000)
+    item = case((
+        Stimulus("window", window=Window(until_ms=until)),
+        Stimulus("ask", message=Replay(source)),
+    ), (check("ask", "outcome", **{"is": "delivered"}),))
+
+    class LeakyClock(SemanticClock):
+        def advance_to(self, target):
+            jump = super().advance_to(target)
+            if stage == "observe":
+                self.advance(timedelta(milliseconds=1))
+            return jump
+
+        def resume(self):
+            if stage == "before_replay":
+                self.advance(timedelta(milliseconds=1))
+            super().resume()
+
+    monkeypatch.setattr("evals.runner.SemanticClock", LeakyClock)
+    runner = _saved_runner(clean_pg_url, saved[0], GeneratedModel(), tmp_path)
+    with evidence_run(tmp_path) as evidence:
+        trial = await runner.run(item)
+        events = read_events(evidence.path)
+    leaks = [e for e in events if e["kind"] == "window.overrun"]
+    admitted = [e["stimulus_id"] for e in events if e["kind"] == "stimulus.admitted"]
+    if stage is None:
+        assert trial.verdict == PASS, trial.error
+        assert not leaks and admitted == ["ask"]
+    else:
+        assert trial.verdict == ERROR, trial.error
+        leak, = leaks
+        assert (leak["stage"], leak["at_ms"], leak["until_ms"]) == (stage, until + 1, until)
+        assert not admitted
+
+
+@pytest.mark.parametrize("stale", ["saved", "checkpoint"])
+async def test_stale_replay_source_refuses_the_plan_before_smoke(
+    clean_pg_url, pg_template, saved, name, inputs_for, monkeypatch, capsys, stale,
+):
+    monkeypatch.setenv("NORA_EVAL_REVOCATION_AUTHORITY_URL", clean_pg_url)
+    follower = declared_case("dependent")
+    follower.update(from_checkpoint=name, stimuli=[{"id": "win", "window": {"duration": "5m"}}],
+                    expect=[])
+    inputs = inputs_for(declared_case("first", smoke=True), follower)
+    await _approve_plan(inputs, clean_pg_url)
+    runner = OfflineRun(
+        root=inputs.root, corpora=inputs.corpora, rubrics=inputs.rubrics,
+        lock_path=inputs.lock_path, calibration_path=inputs.calibration,
+        approvals_path=inputs.approvals)
+    checkpoint = checkpoint_database(name)
+    async with sandbox_database(clean_pg_url, template=pg_template, name=checkpoint):
+        database = saved[0] if stale == "saved" else checkpoint
+        engine = create_sql_engine(_sibling(clean_pg_url, database))
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(sa.text("UPDATE alembic_version SET version_num = 'stale'"))
+        finally:
+            await engine.dispose()
+        args = [*_run_args(inputs, clean_pg_url), "--saved-database", saved[0]]
+        assert await asyncio.to_thread(run_main, args, offline=runner) == 2
+        error = capsys.readouterr().err
+        assert database in error and "does not match head" in error
+        assert not list(inputs.evidence.glob("run-*"))
+
+        # Also refuse at plan creation when the saved source is already known.
+        plan_args = [
+            "generated", "--source-url", clean_pg_url, "--saved-database", saved[0],
+            "--config", str(inputs.config), "--out", str(inputs.plan),
+        ]
+        assert await asyncio.to_thread(
+            plan_main, plan_args, root=inputs.root, corpora=inputs.corpora,
+            lock_path=inputs.lock_path,
+        ) == 2
+        assert database in capsys.readouterr().err
