@@ -35,7 +35,8 @@ recorded, and able to close an intention the same way.
   headings and bounded summary. Revision refreshes that entry and putting the
   document away retires it, leaving the observed acts intact. The entry is
   Nora's own output and cannot support a claim. The searchable pass receipt
-  retains the document tool and status without copying the document.
+  retains the tool, status and available document and revision identifiers
+  without copying the document.
 - An uncertain outcome — the call timed out after it may have taken effect — is
   never replayed blindly. It is read back by its identity first; until then it
   is unknown.

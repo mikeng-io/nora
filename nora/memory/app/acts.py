@@ -5,10 +5,13 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Generic, Protocol, TypeVar
+from uuid import UUID
 
+from nora.domain.documents import is_handle
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.memory.domain.acts import Act, ActAuthority, Outcome
 from nora.memory.domain.authored_output import authored_text, without_reasoning
@@ -91,6 +94,22 @@ class ActInvocation(Generic[T_co]):
     outcome: Outcome
 
 
+def _document_reference(value: object) -> dict[str, str | int]:
+    """Pass items are searchable. Keep identifiers without duplicating the document."""
+    ref: dict[str, str | int] = {}
+    if not isinstance(value, dict):
+        return ref
+    key = value.get("document_id")
+    if isinstance(key, str):
+        key = key.strip().lower()
+        with suppress(ValueError):
+            ref["document_id"] = key if is_handle(key) else str(UUID(key))
+    for field in ("revision", "base_revision"):
+        if type(value.get(field)) is int:
+            ref[field] = value[field]
+    return ref
+
+
 class ActEnvelope:
     def __init__(self, store: ActStore) -> None:
         self._store = store
@@ -114,14 +133,25 @@ class ActEnvelope:
         tool_use: dict[str, Any], status: str, result: object,
     ) -> None:
         name = tool_use.get("name", "")
+        arguments = tool_use.get("input", {})
+        texts = authored_text(without_reasoning(result))
         if name.startswith("document_"):
-            # Pass items are searchable too. Only the active outcome owns the document text.
-            tool_use, result = {}, None
+            arguments = _document_reference(arguments)
+            receipts = []
+            for text in texts:
+                try:
+                    ref = _document_reference(json.loads(text))
+                except ValueError:
+                    continue
+                if ref:
+                    receipts.append(json.dumps(ref))
+        else:
+            receipts = [self._tool_text(text) for text in texts]
         content = {
             "tool": name,
-            "arguments": without_reasoning(tool_use.get("input", {})),
+            "arguments": without_reasoning(arguments),
             "status": status,
-            "result": [self._tool_text(text) for text in authored_text(without_reasoning(result))],
+            "result": receipts,
         }
         await self._store.append_pass(
             authority, "tool_call", [json.dumps(content, ensure_ascii=False, default=str)],

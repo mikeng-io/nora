@@ -272,6 +272,37 @@ async def test_reads_show_text_unless_editing() -> None:
     assert edit["spec"] == spec and "text" not in edit
 
 
+@pytest.mark.parametrize("oversize", ["readable", "json"])
+async def test_edit_read_withholds_large_specs(oversize) -> None:
+    from nora.domain.documents import RevisionIn
+
+    spec = _doc("Legacy")
+    if oversize == "readable":
+        spec["root"]["children"] = [{"type": "Markdown", "props": {"text": "x" * 14000}}] * 3
+    else:
+        sources = [{"title": "Source", "url": "https://example.org/" + "a" * 1000}] * 15
+        spec["root"]["children"] = [{"type": "Sources", "props": {"items": sources}}] * 6
+    store, key = FakeDocumentStore(), uuid4()
+    await store.create(
+        document_id=key, platform="signal", conversation_id=ROOM, created_by="miles",
+        revision=RevisionIn("Legacy", spec, "Legacy", "a" * 64, (), "tag"),
+    )
+    read = _tools(_service(store))["document_read"]
+    out = await read(str(key), for_edit=True)
+    assert out["status"] == "unavailable" and "spec" not in out and "split" in out["note"]
+    if oversize == "json":
+        assert "Source" in (await read(str(key)))["text"]
+
+
+async def test_markdown_normalizes_whitespace_without_changing_the_edit_spec() -> None:
+    tools, spec = _tools(_service()), _doc()
+    spec["root"]["children"] = [{"type": "Markdown", "props": {"text": "Land.  \n Eat ramen."}}]
+    made = await tools["document_publish"](spec=spec)
+    assert made["text"].endswith("\nLand. Eat ramen.")
+    edit = await tools["document_read"](made["document_id"], for_edit=True)
+    assert edit["spec"] == spec
+
+
 async def test_publish_and_revise_verify_saved_text_after_read_budget() -> None:
     from nora.agent.catalog.entries import NATIVE_TOOLS
     from tests.test_guards_replyguard import _guard
@@ -324,6 +355,7 @@ async def test_publish_and_revise_measure_the_readable_boundary() -> None:
                    for size in (15000, 15000, 9994)]
     made = await tools["document_publish"](spec=spec)
     assert len(made["text"]) == 40000 and len(json.dumps(spec)) > 40000
+    assert (await tools["document_read"](made["document_id"], for_edit=True))["spec"] == spec
     children[-1]["props"]["text"] += "x"
     for args in ({}, {"document_id": made["document_id"], "base_revision": 1}):
         refused = await tools["document_publish"](spec=spec, **args)

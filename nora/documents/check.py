@@ -629,7 +629,7 @@ def readable(document: dict[str, Any]) -> str:
             prefix = {"Page": "#", "Section": "##", "Card": "###"}[kind]
             parts[0] = f"{prefix} {parts[0]}"
         elif kind == "Markdown":
-            parts = [props["text"]]
+            parts = [_squash(props["text"])]
         elif kind == "Callout":
             parts = ["> " + " - ".join(parts)]
         elif kind == "Table":

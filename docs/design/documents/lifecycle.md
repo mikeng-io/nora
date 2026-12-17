@@ -22,7 +22,9 @@ Policy revocation takes effect without a process restart.
 A due intention grants a read-only view of active shared work in its resolved
 destination and that room's aliases in the unit. The destination fixes the
 maximum scope. Every list and read intersects it with current explicit audience
-policy. A wildcard names nobody, and no creator privilege passes to Nora.
+policy. In a direct room the proactive turn can read that room's own shared
+documents because the audience is the same. A wildcard names nobody, and
+no creator privilege passes to Nora.
 This lets her consult what the room shares without impersonating a requester
 or gaining authority to publish. Missing authority makes the lookup unavailable.
 
@@ -45,8 +47,9 @@ decides what resolves.
 The document block supplies a small current index of the room's documents with
 title, id, revision and age, plus a bounded put-away section for restorable
 work. A read presents the current revision as text in reading order.
-An editor can request its structured form instead. Neither view exposes
-service-resolved map coordinates.
+An editor can request its structured form instead. Both views enforce the
+readable limit and omit service-resolved map coordinates. The structured
+view also bounds the size of the JSON it returns.
 A failed read renders unavailable, never an empty index that claims no
 documents exist.
 

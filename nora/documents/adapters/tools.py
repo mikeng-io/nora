@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Sequence
 from types import SimpleNamespace
@@ -17,12 +18,23 @@ from nora.obs.logging import current_tag_id
 log = logging.getLogger("nora.tools")
 
 
+# Leave room for the component structure around a full-length text.
+_EDIT_CHARS = 2 * READ_CHARS
+
+
 def _content(spec, for_edit: bool = False) -> dict:
-    if for_edit:
-        return {"spec": _without_map_coordinates(spec)}
     text = readable(spec)
     if len(text) > READ_CHARS:
-        return {"status": "unavailable", "note": "This older document exceeds the read limit."}
+        return {"status": "unavailable", "note": (
+            f"This document exceeds {READ_CHARS} readable characters. Shorten or split it."
+        )}
+    if for_edit:
+        editable = _without_map_coordinates(spec)
+        if len(json.dumps(editable, ensure_ascii=False)) > _EDIT_CHARS:
+            return {"status": "unavailable", "note": (
+                f"The edit JSON exceeds {_EDIT_CHARS} characters. Shorten or split the document."
+            )}
+        return {"spec": editable}
     return {"text": text}
 
 
@@ -78,8 +90,12 @@ def _make_document_publish(deps):
         MUST: to change a document, pass its `document_id` and the `revision`
         `document_read` gave you as `base_revision`.
 
-        It is not a public link: people open it in the web app, signed in. A
-        document exists only once a call returns `ok`.
+        Keep the rendered text within 40,000 characters. Shorten longer work
+        or split it into linked documents. People open links while signed in.
+
+        `saved` means the write succeeded. `verified` means the same document
+        and revision were read back and the result includes their text.
+        If saved but unverified, report that without a link. Never repeat the write.
 
         `status` is one of:
         - `ok`: saved. Only a verified revision can carry a link.
@@ -501,8 +517,7 @@ async def _document_publish__record(c):
                     "Nothing was stored. The spec was "
                     "not valid JSON. Send `spec` as an object, not as text, fix the marked place, "
                     "and "
-                    "call again. Until a call returns ok there is no document and no link: do not "
-                    "tell anybody it was made."
+                    "call again. This call saved nothing, so do not tell anybody it was made."
                 ),
                 "findings": c._document_findings(c.out.findings),
             },

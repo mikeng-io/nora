@@ -552,7 +552,10 @@ async def test_document_outcome_indexes_only_current_active_work_and_refuses_ech
     from nora.domain.documents import handle_of
     from nora.infra.sql.documents import SqlDocumentStore
     from nora.memory import ActEnvelope, EffectRecorder
+    from nora.memory.adapters.query_engine_search import lexical_ids
     from nora.memory.domain.admission_proposals import Scope
+    from nora.memory.domain.query_engine import GraphReadTime
+    from nora.memory.domain.retrieval import RetrievalScope
     from tests.infra.test_cognitive_graph_admission import CLAIM_PROPOSAL, PASS
     from tests.infra.test_graph_read_tools import specs
     from tests.infra.test_pass_leftovers import AUTHORITY, wiring
@@ -584,7 +587,13 @@ async def test_document_outcome_indexes_only_current_active_work_and_refuses_ech
 
     made = await publish("Skytrain itinerary")
     assert made.status == "ok"
-    [key] = await entries()
+    [(key, query)] = (await entries()).items()
+    room = f"signal:{ROOM}"
+    scope = RetrievalScope(UNIT, room, False, frozenset(), frozenset(), None, {},
+                           document_rooms=frozenset({room}))
+    async with scenario.engine.connect() as conn:
+        assert key in (await lexical_ids(conn, UNIT, GraphReadTime(AT), scope, query)).ids
+        assert key not in (await lexical_ids(conn, UNIT, GraphReadTime(AT), None, query)).ids
     await ActEnvelope(acts).record_tool(
         AUTHORITY, 0, {"name": "document_publish", "input": {"spec": _doc("Skytrain itinerary")}},
         "ok", {"content": [{"text": "Skytrain itinerary"}]},
