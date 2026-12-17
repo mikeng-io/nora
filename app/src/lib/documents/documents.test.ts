@@ -34,6 +34,14 @@ describe("the prompt fragment", () => {
     // It said "no URL except in Sources" while Markdown links were accepted.
     expect(emitPrompt()).not.toContain("no URL except");
   });
+  it("scopes document facts to sources read in this work or another participant", () => {
+    const prompt = emitPrompt();
+    // It said "Every figure comes from a run on your computer, a source or the room",
+    // which narrowed sourcing to figures and let earlier own replies count as "the room".
+    expect(prompt).not.toContain("a source or the room");
+    expect(prompt).toContain("mark it plainly as unchecked");
+    expect(prompt).toContain("never present a document containing unsourced facts as checked");
+  });
 });
 
 describe("the valid corpus", () => {

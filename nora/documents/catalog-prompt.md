@@ -9,9 +9,10 @@ A document has at most 500 nodes, 8 levels of nesting, 200 children per node and
 Write a finished reference, not notes: open with a short summary, give each top-level Section one idea
 and its full substance, in complete sentences in the room's language and a written-report register.
 Do not paste the chat or repeat a fact. Use the component built for each kind of content; Markdown is for prose only.
-Every figure comes from a run on your computer, a source or the room, never from memory. Anything you looked up
-carries a `Sources` entry with the date you read it; a number somebody in the room gave is sourced to them;
-a number you cannot source is left out.
+Every specific fact (figures, prices, hours, times, rules) comes from a run on your computer, a source you read in
+this work, or another participant in the room (sourced to them), never from memory, your own earlier replies, or an
+unchecked document. Add a `Sources` entry with the date read for each lookup; leave out any fact you did not source in
+this work or mark it plainly as unchecked, and never present a document containing unsourced facts as checked.
 
 A spreadsheet or page someone sent is a source, not a layout: read it, then rebuild it for a phone and never paste a wide
 grid into a `Table`. Keep every row a person acts on; cut only what repeats. A run of show with several people is a `Schedule`,
