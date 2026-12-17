@@ -348,7 +348,8 @@ class ProactiveFire:
                 await self._acts.record_silence(
                     authority, reason=handle.deliverer.last_outcome or None,
                 )
-                agent.metrics.inc("nora_proactive_silence_total", platform=platform)
+                if not handle.deliverer.called:
+                    agent.metrics.inc("nora_proactive_silence_total", platform=platform)
 
     async def _live_room(self, target: ConversationTarget, room: Room) -> LiveRoom:
         if target.conversation_type != "dm":

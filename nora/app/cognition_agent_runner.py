@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import logging
 from collections.abc import Mapping
@@ -137,6 +138,10 @@ class DreamerAgentRunner:
                 annotate(**{"nora.outcome": "timeout"})
                 self._record_tokens(spend.total)
                 self._metrics.inc("nora_errors_total", stage="cognition_pass")
+                raise
+            except asyncio.CancelledError:
+                annotate(**{"nora.outcome": "cancelled"})
+                self._record_tokens(spend.total)
                 raise
             except Exception:
                 annotate(**{"nora.outcome": "failed"})

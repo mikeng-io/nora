@@ -222,6 +222,66 @@ async def test_cognition_agent_runner_preserves_partial_tokens_on_timeout(traced
 
 
 @pytest.mark.asyncio
+async def test_cognition_agent_runner_preserves_partial_tokens_on_wake_deadline_cancel(
+    traced_spans,
+):
+    from nora.app.wake_pass import WakePassRunner
+    from nora.memory import AssembledPass, PassScope, ReadingRoom, WakeFailed
+
+    class _CancellingRuntime:
+        async def run_agent(self, **kwargs):
+            spend = kwargs.get("spend")
+            try:
+                await asyncio.sleep(10)
+            finally:
+                if spend is not None:
+                    spend.total = 310
+
+    class _Rooms:
+        async def scope(self, _claim):
+            return PassScope(ReadingRoom("signal", "dm-1"), "home", nora_name="Nora"), True
+
+        async def floor(self, _claim, _scope, _now):
+            return (), frozenset()
+
+    stimulus = GraphStimulus("home", "strong_cue", "item-1", _NOW, "messages")
+
+    class _Assembler:
+        async def assemble(self, *_a):
+            return AssembledPass(
+                blocks=(), shown=frozenset(), observed=frozenset(),
+                agenda_stimuli=(stimulus.graph_id,), status="ok", cause=None,
+            )
+
+    class _Surface:
+        def bind(self, *_a):
+            return ()
+
+    class _Instructions:
+        def for_objective(self, *_a, **_k):
+            return SimpleNamespace(text="sys", sha256="sha")
+
+    metrics = Metrics()
+    agent = DreamerAgentRunner(
+        runtime=_CancellingRuntime(), metrics=metrics, agent_name="wake",  # type: ignore[arg-type]
+    )
+    wake_runner = WakePassRunner(
+        rooms=_Rooms(), assembler=_Assembler(), surface=_Surface(),  # type: ignore[arg-type]
+        agent=agent, instructions=_Instructions(),  # type: ignore[arg-type]
+        budget=AdaptorBudget(turns=2, total_tokens=1000, output_tokens=200, timeout_seconds=0.02),
+        model="m", revisions=dict, clock=lambda: _NOW,
+    )
+    claim = WakeClaim(WakeGroup("home", None), (stimulus,), _NOW, "strong_cue")
+
+    outcome = await wake_runner.run(claim)
+    assert outcome == WakeFailed("bound")
+    spans = {s.name: dict(s.attributes or {}) for s in traced_spans.get_finished_spans()}
+    assert spans["cognition.agent"]["nora.cognition.tokens"] == 310
+    assert spans["cognition.agent"]["nora.cognition.usage_known"] is True
+    assert metrics.get("nora_cognition_pass_tokens_total", kind="wake") == 310
+
+
+@pytest.mark.asyncio
 async def test_graph_observe_records_stage_outcomes_and_scrape_tick_age():
     now = [100.0]
 
@@ -404,7 +464,8 @@ async def test_proactive_fire_counts_spoke_and_deliberate_silence_only(
 
     metrics = Metrics()
     deliverer = SimpleNamespace(
-        delivered=delivered, attempted=delivered, last_outcome="sent" if delivered else "",
+        delivered=delivered, attempted=delivered, called=delivered,
+        last_outcome="sent" if delivered else "",
     )
     fake_handle = SimpleNamespace(
         deliverer=deliverer, guard=None, tool_call_log=None,
@@ -454,7 +515,7 @@ async def test_proactive_fire_counts_spoke_and_deliberate_silence_only(
         content_checks = False
 
         def budgets(self):
-            return {}
+            return {"message_send": 1}
 
         def terminal_tools(self):
             return frozenset()
@@ -511,6 +572,120 @@ async def test_proactive_fire_counts_spoke_and_deliberate_silence_only(
     await fire.run(claim, ConversationTarget("signal", "dm-1", "dm"))
     assert metrics.get("nora_proactive_spoke_total", platform="signal") == spoke
     assert metrics.get("nora_proactive_silence_total", platform="signal") == silent
+
+
+@pytest.mark.asyncio
+async def test_proactive_fire_does_not_count_guard_refusal_as_deliberate_silence(monkeypatch):
+    from nora.app import proactive_fire as mod
+    from nora.domain.models import NormalizedMessage, TagContext
+
+    metrics = Metrics()
+    captured: dict[str, object] = {}
+    real_build = mod.deliver.build
+
+    def spy_build(**kwargs):
+        handle = real_build(**kwargs)
+        captured["deliverer"] = handle.deliverer
+        return handle
+
+    monkeypatch.setattr(mod.deliver, "build", spy_build)
+
+    async def fake_invoke(**_k):
+        deliverer = captured["deliverer"]
+        assert await deliverer.deliver("reply leaking CANARY-SECRET-TOKEN") is False  # type: ignore[attr-defined]
+        return True, None, "end_turn", 0.1, SimpleNamespace(outcome="ok")
+
+    monkeypatch.setattr(mod.invoke, "run", fake_invoke)
+    monkeypatch.setattr(mod, "record_pass_failure", lambda **_k: asyncio.sleep(0))
+
+    class _Recheck:
+        async def recheck(self, *_a, **_k):
+            return SimpleNamespace(status="deliver", reason=None)
+
+    class _Acts:
+        def __init__(self):
+            self.silences: list[str | None] = []
+
+        async def record_silence(self, _auth, *, reason=None, **_k):
+            self.silences.append(reason)
+
+        async def record_failure(self, *_a, **_k):
+            return None
+
+    class _Claims:
+        async def settle(self, *_a, **_k):
+            return "closed"
+
+    class _Assembler:
+        async def assemble(self, *_a, **_k):
+            return SimpleNamespace(intention_visible=True, shown=frozenset(), render=lambda: "p")
+
+    class _Registry:
+        content_checks = False
+
+        def budgets(self):
+            return {"message_send": 1}
+
+        def terminal_tools(self):
+            return frozenset()
+
+        def tool_param_names(self):
+            return {}
+
+        def cacheable_tools(self):
+            return frozenset()
+
+        def surface(self, **_k):
+            return SimpleNamespace(
+                tools=(), hooks=(), prompt_catalogue="", limits=lambda lim: lim,
+            )
+
+    class _Adapter:
+        platform = "signal"
+
+        async def resolve_identity(self):
+            return PlatformIdentity("signal", "nora")
+
+    class _Access:
+        def persons_view(self):
+            return Persons({}, {})
+
+        async def room_refs(self, *_a):
+            return ()
+
+        async def direct_holder(self, *_a):
+            return "p1"
+
+    acts = _Acts()
+    records = SimpleNamespace(delivery_acts=object())
+    room = FireRoom(
+        _Access(), records, Persons({}, {}), None, None, Policy(()),
+        {"signal": _Adapter()}, {}, None, None,  # type: ignore[arg-type]
+    )
+    doctrine = SimpleNamespace(sha256="s", doctrine_text="doctrine", sections=())
+    agent = FireAgent(
+        SimpleNamespace(model_id="m"), _Registry(),
+        SimpleNamespace(get=lambda **_k: doctrine),
+        "CANARY-SECRET-TOKEN", "Nora", 10, None, False, 5.0, metrics, dict, None, None,  # type: ignore[arg-type]
+    )
+    fire = ProactiveFire(
+        room, agent, _Assembler(), _Claims(), acts, _Recheck(), lambda: _NOW,
+    )
+    claim = ProactiveClaim(
+        DueIntention("home", "int-1", None, "p1", _NOW, None, "occ-1"), _NOW,
+    )
+    message = NormalizedMessage("signal", "dm-1", "dm", "", None, 0, "", {}, admitted_unit="home")
+    ctx = TagContext("proactive:1", message, None, (), 0.0, room_members=(), presence=None)
+    monkeypatch.setattr(fire, "_context", lambda *_a, **_k: asyncio.sleep(0, result=ctx))
+
+    await fire.run(claim, ConversationTarget("signal", "dm-1", "dm"))
+    deliverer = captured["deliverer"]
+    assert deliverer.called is True  # type: ignore[attr-defined]
+    assert deliverer.attempted is False  # type: ignore[attr-defined]
+    assert deliverer.last_outcome == "doctrine_leak"  # type: ignore[attr-defined]
+    assert acts.silences == ["doctrine_leak"]
+    assert metrics.get("nora_proactive_spoke_total", platform="signal") == 0
+    assert metrics.get("nora_proactive_silence_total", platform="signal") == 0
 
 
 @pytest.mark.asyncio
