@@ -71,6 +71,8 @@ def sdk_evidence(tmp_path, request):
         failed = cost(request.config)["outcomes"].get(request.node.nodeid) == "failed"
         assert failed or any(e["kind"] == "expected_invalid_capture" for e in events)
         assert validate_events(events)["causes"]
+        assert any(e["kind"] == "log" and e["message"].startswith("evaluation record incomplete:")
+                   for e in events)
     else:
         assert validate_events(read_events(evidence.path))["status"] == "PASS"
 
