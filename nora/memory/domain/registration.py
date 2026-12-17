@@ -109,6 +109,7 @@ SEARCHABLE_SOURCES = MappingProxyType({
     "rollup_outing": ("persons", "place_label", "district", "city", "valid_from", "valid_to"),
     "fetched_pages": ("url",),
     "social_item": ("caption", "alt_text"),
+    "nora_act_outcome": ("document",),
     "nora_pass_output": ("content",),
     "claim": ("content",),
     "intention": ("content", "done_when", "holds_while", "drop_when"),

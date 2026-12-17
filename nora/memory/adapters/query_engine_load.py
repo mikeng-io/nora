@@ -6,16 +6,20 @@ from collections.abc import Mapping
 from itertools import batched
 from time import monotonic
 from typing import Any, cast
+from uuid import UUID
 
 import sqlalchemy as sa
 
+from nora.domain.documents import handle_of
 from nora.domain.graph_registration import identities_column
 from nora.domain.identity import sender_handle
+from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import read_edges
 from nora.memory.adapters.query_engine_places import PlaceMark, place_marks
 from nora.memory.adapters.query_engine_ranges import enrichment_keys, occurrence_counts
+from nora.memory.adapters.query_engine_search import document_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_load import (
     _CONDITION_FIELDS,
@@ -96,10 +100,15 @@ async def _load_rows(
             scheduled,
             ceiling,
         )
+    documents = await _document_entries(read, base)
     rows = []
     withheld = clock_projection() if read._time.event_ceiling is not None else None
     for row in base.values():
         graph_id, image = row.graph_id, row.image or {}
+        if graph_id in documents:
+            document_id, _, description = documents[graph_id].partition(" ")
+            handle = handle_of(UUID(document_id))
+            image = {**image, "result": f"Your document {handle} {description}"}
         if withheld is not None and image.get("open_unproven"):
             # Shown open because no version held at the clock records its end.
             withheld.note("open_unproven", (graph_id,))
@@ -169,6 +178,18 @@ async def _load_rows(
             )
         )
     return tuple(rows)
+
+
+async def _document_entries(read: SqlGraphRead, base: Mapping[str, GraphRow]) -> dict[str, str]:
+    """Read only projections of outcomes already admitted on this graph snapshot."""
+    outcomes = [key for key, row in base.items() if row.source == "nora_act_outcome"]
+    if not outcomes or read._audience is None:
+        return {}
+    search = GRAPH_SEARCH.c
+    return dict((await read._conn.execute(sa.select(search.graph_id, search.text).where(
+        search.unit == read.unit, search.graph_id.in_(outcomes),
+        search.table_name == "nora_act_outcome", document_scope(read._time, read._audience.scope),
+    ))).all())
 
 
 def _marked(content: object, mark: PlaceMark | None) -> object:

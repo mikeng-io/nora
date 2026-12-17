@@ -113,6 +113,27 @@ async def test_read_only_refused_and_cancelled_tools_are_individual_graph_items(
     assert {json.loads(row.content[0])["status"] for row in rows} == {"ok", "refused", "cancelled"}
 
 
+async def test_document_pass_records_only_identity_and_revision_with_status(scenario):
+    from uuid import uuid4
+
+    w, acts = wiring(scenario)
+    hook = ToolCallLog(conversation_id=ROOM, conversation_type="group",
+                       tag_id=CONTEXT.pass_id, cacheable=frozenset(), store=None, metrics=w.metrics)
+    key = uuid4()
+    use = tool_use("document_read", document_id=key.hex[:12], for_edit=True)
+    result = {"document_id": str(key), "revision": 3}
+    call = event(use, {**result, "status": "ok", "spec": {"title": "Private"}, "text": "Body"})
+    with act_pass(AUTHORITY, ActEnvelope(acts)):
+        hook._before_pass_tool(call)
+        await hook._record_pass_tool(call)
+    async with scenario.engine.connect() as conn:
+        [row] = await acts.read_pass_items(conn, UNIT, CONTEXT.pass_id)
+    receipt = json.loads(row.content[0])
+    assert receipt["tool"] == "document_read" and receipt["status"] == "ok"
+    assert receipt["arguments"] == {"document_id": key.hex[:12]}
+    assert [json.loads(text) for text in receipt["result"]] == [result]
+
+
 async def test_unavailable_graph_search_is_recorded_as_unavailable(scenario):
     w, acts = wiring(scenario)
     hook = ToolCallLog(conversation_id=ROOM, conversation_type="group",

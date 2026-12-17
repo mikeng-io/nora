@@ -1003,21 +1003,14 @@ async def test_coordinates_that_push_a_document_over_the_size_limit_are_a_fixabl
     }
     svc, _ = _service(places=places)
 
-    # Five Markdown blocks of at most 20,000 characters hold the padding (3 bytes each).
-    def sized(total: int) -> dict[str, Any]:
-        blocks = [
-            {"type": "Markdown", "props": {"text": "字" * min(20000, max(0, total - 20000 * i))}}
-            for i in range(5)
-        ]
+    # Long source URLs exercise the storage guard without exceeding the readable limit.
+    def sized(width: int) -> dict[str, Any]:
+        item = {"title": "Reference", "url": "https://example.org/" + "x" * width}
+        blocks = [{"type": "Sources", "props": {"items": [item] * 42}} for _ in range(3)]
         return _doc(*blocks, _map(*[{"name": f"P{i}"} for i in range(50)]))
 
-    total = 20000 * 4
-    spec = sized(total)
-    for _ in range(200):
-        if len(json.dumps(spec, ensure_ascii=False).encode()) >= MAX_BYTES - 700:
-            break
-        total += 200
-        spec = sized(total)
+    overhead = len(json.dumps(sized(1), ensure_ascii=False).encode())
+    spec = sized(1 + (MAX_BYTES - overhead - 700) // 126)
     size = len(json.dumps(spec, ensure_ascii=False).encode())
     assert MAX_BYTES - 2500 < size <= MAX_BYTES, size
     result = await _publish(svc, spec)

@@ -93,7 +93,7 @@ async def test_seeded_document_is_read_by_document_read(make_runner, tmp_path):
     result = _tool_result(model, "document_read")
     assert (result["status"], result["document_id"], result["title"], result["revision"]) == (
         "ok", _DOC["id"], _DOC["title"], 1)
-    assert result["spec"]["root"]["children"][0]["props"]["text"] == _DOC["body"]
+    assert result["text"].splitlines()[-1] == _DOC["body"]
     [projection] = trial.projections
     item = projection.happened[0]
     assert (item.text, dict(item.fields), item.at_ms) == (
@@ -123,7 +123,7 @@ async def test_seeded_document_is_read_after_index_restore(make_runner, tmp_path
     documents = [results["document_read"] for request in model.requests
                  if "document_read" in (results := _tool_results(request))]
     assert {result["document_id"] for result in documents} == {_DOC["id"]}
-    assert {result["spec"]["root"]["children"][0]["props"]["text"] for result in documents} == {
+    assert {result["text"].splitlines()[-1] for result in documents} == {
         _DOC["body"], _REPORT,
     }
 

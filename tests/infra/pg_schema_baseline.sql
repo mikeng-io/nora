@@ -45,6 +45,9 @@ $$;
 $$;
 $$;
 $$;
+$$;
+$$;
+$_$;
 $_$;
 $_$;
 $_$;
@@ -58,19 +61,24 @@ $_$;
 'SELECT to_jsonb(s) FROM %I s WHERE s.unit = $1 AND s.%I = $2',
 'SELECT unit, graph_id FROM %I WHERE build_id = %s '
 'WHERE episode.unit = search.unit '
+'^document:([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$')::uuid
 'caveat', coalesce(caveat, '')
 'conversation_id', parent->>'conversation_id',
 'description', concat_ws(E'\n', summary, caveat),
+'document', concat_ws(E'\n',
 'forget'::text AS owner_kind,
 'hide'::text AS owner_kind,
+'origin_room', d.platform || ':' || d.conversation_id,
 'place_label', coalesce((
 'presence_stays', 'presence_trips', 'rollup_colocation', 'rollup_outing'
+'strict $.root.** ? (@.type() == "object" && @.type == "Markdown")') #>> '{props,text}', 400)
 'summary', coalesce(summary, ''),
 'text', CASE
 'title', coalesce(p_object->>'title', ''),
 'ts', item->>'ts');
 'unit', p_unit, 'graph_id', p_id, 'table_name', p_source,
 ((o.unit = p_unit OR o.unit = '' OR p_unit IS NULL) AND o.key_kind = p_source
+(SELECT string_agg(node #>> '{props,title}', ' / ' ORDER BY ord)
 (SELECT to_jsonb(mo) FROM media_objects mo WHERE mo.sha256 = p_sha256)
 (excluded.text, excluded.table_name, excluded.state, excluded.exposure, excluded.origin_room, excluded.identities, excluded.lineage, excluded.occurred_at, excluded.asserted_at, excluded.valid_from, excluded.valid_to);
 (f.id)::text AS owner_id
@@ -80,6 +88,8 @@ $_$;
 (unit, family, native_key, build_id, revoked_at, restored)
 (unit, family, native_key, build_id, revoked_at, restored)
 (unit, family, native_key, build_id, revoked_at, restored)
+)
+)
 )
 )
 )
@@ -1289,6 +1299,7 @@ AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_subject IS NULL OR 
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_subject IS NULL OR (p_subject = ANY(a.persons))) AND (NULL IS NULL OR p_end IS NULL OR NULL <= p_end) AND (NULL IS NULL OR p_start IS NULL OR NULL >= p_start))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_subject IS NULL OR (p_subject IN (a.person_a, a.person_b))) AND (NULL IS NULL OR p_end IS NULL OR NULL <= p_end) AND (NULL IS NULL OR p_start IS NULL OR NULL >= p_start))
 AND c.state = 'hidden'
+AND coalesce((SELECT state FROM document_state WHERE document_id = d.id
 AND coalesce(h.image->>'graph_id', h.image->>'id') = p_graph
 AND entry->0 = '"message"'::jsonb
 AND h.image->>'graph_id' = ANY(p_targets)
@@ -1299,6 +1310,8 @@ AND jsonb_typeof(entry->2) = 'string'
 AND mi.unit = NEW.unit AND mi.sha256 = NEW.sha256;
 AND o.key_value = m.id::text
 AND o.key_value = p_key)
+AND o.verdict = 'done' AND (nora_document_anchor(a.destination)).graph_id = p_id
+AND o.verdict = 'done' AND o.graph_id IS NOT NULL
 AND place.lineage = s.lineage
 AND r.family = p_family AND r.native_key = p_native)
 AND r.state = 'live')
@@ -1354,11 +1367,15 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
 AS $_$
 AS $_$
+AS $_$
+BEGIN
 BEGIN
 BEGIN
 BEGIN
@@ -2169,6 +2186,9 @@ CREATE FUNCTION public.extraction_retire(source integer) RETURNS void
 CREATE FUNCTION public.extraction_source_changed() RETURNS trigger
 CREATE FUNCTION public.nora_aggregate_unavailable(p_unit text, p_family text, p_native text) RETURNS boolean
 CREATE FUNCTION public.nora_attachment_digests(p_media text) RETURNS SETOF text
+CREATE FUNCTION public.nora_document_anchor(dest text) RETURNS public.nora_act_outcome
+CREATE FUNCTION public.nora_document_image(p_unit text, p_id text) RETURNS jsonb
+CREATE FUNCTION public.nora_document_sync() RETURNS trigger
 CREATE FUNCTION public.nora_episode_search_build_switch() RETURNS trigger
 CREATE FUNCTION public.nora_episode_search_sync() RETURNS trigger
 CREATE FUNCTION public.nora_episode_search_sync_build(p_build bigint) RETURNS void
@@ -2236,6 +2256,7 @@ CREATE INDEX idx_culture_revision_key_written ON public.culture_revision USING b
 CREATE INDEX idx_decision_log_conv_ts ON public.decision_log USING btree (conversation_id, ts DESC, id DESC);
 CREATE INDEX idx_decision_log_unit_ts ON public.decision_log USING btree (unit, ts DESC, id DESC);
 CREATE INDEX idx_doctrine_revision_corpus_loaded ON public.doctrine_revision USING btree (corpus, loaded_at);
+CREATE INDEX idx_document_act_destination ON public.nora_act USING btree (destination) WHERE (executor = 'document.write'::text);
 CREATE INDEX idx_document_state_latest ON public.document_state USING btree (document_id, id);
 CREATE INDEX idx_documents_creator ON public.documents USING btree (created_by);
 CREATE INDEX idx_documents_room ON public.documents USING btree (platform, conversation_id);
@@ -2609,6 +2630,9 @@ CREATE TRIGGER computer_events_append_only BEFORE DELETE OR UPDATE ON public.com
 CREATE TRIGGER computer_events_no_truncate BEFORE TRUNCATE ON public.computer_events FOR EACH STATEMENT EXECUTE FUNCTION public.computer_events_refuse_change();
 CREATE TRIGGER computer_exports_append_only BEFORE DELETE OR UPDATE ON public.computer_exports FOR EACH ROW EXECUTE FUNCTION public.computer_exports_refuse_change();
 CREATE TRIGGER computer_exports_no_truncate BEFORE TRUNCATE ON public.computer_exports FOR EACH STATEMENT EXECUTE FUNCTION public.computer_exports_refuse_change();
+CREATE TRIGGER document_search AFTER INSERT ON public.document_revision FOR EACH ROW EXECUTE FUNCTION public.nora_document_sync();
+CREATE TRIGGER document_search AFTER INSERT ON public.document_state FOR EACH ROW EXECUTE FUNCTION public.nora_document_sync();
+CREATE TRIGGER document_search AFTER INSERT ON public.nora_act_outcome FOR EACH ROW WHEN (((new.verdict = 'done'::text) AND (new.graph_id IS NOT NULL))) EXECUTE FUNCTION public.nora_document_sync();
 CREATE TRIGGER episode_search_build_switch AFTER UPDATE OF status ON public.rollup_build FOR EACH ROW EXECUTE FUNCTION public.nora_episode_search_build_switch();
 CREATE TRIGGER episode_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.presence_stays FOR EACH ROW EXECUTE FUNCTION public.nora_episode_search_sync();
 CREATE TRIGGER episode_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.presence_trips FOR EACH ROW EXECUTE FUNCTION public.nora_episode_search_sync();
@@ -2872,6 +2896,7 @@ DECLARE
 DECLARE
 DECLARE
 DECLARE
+DECLARE
 DECLARE candidate graph_search;
 DECLARE retired bigint[];
 DECLARE row record;
@@ -2887,6 +2912,7 @@ DELETE FROM graph_search WHERE unit = p_unit AND graph_id = ANY(members);
 DELETE FROM graph_search WHERE unit = p_unit AND graph_id = p_id;
 DELETE FROM graph_search WHERE unit = p_unit AND graph_id = p_id;
 DELETE FROM graph_search search USING media_item mi
+ELSE
 ELSE
 ELSE
 ELSE
@@ -2935,8 +2961,11 @@ END
 END
 END
 END
+END
 END $$;
 END $$;
+END IF;
+END IF;
 END IF;
 END IF;
 END IF;
@@ -3024,7 +3053,9 @@ FROM (public.forget_request f
 FROM (public.messages m
 FROM generate_series(1, length(ref) - 63) AS pos
 FROM graph_exchange e CROSS JOIN LATERAL
+FROM jsonb_path_query(r.spec, 'strict $.root.** ? (@.type() == "object" && @.type == "Section")')
 FROM media_item mi
+FROM nora_act_outcome o JOIN nora_act a ON o.act_id = a.id
 FROM nora_attachment_digests(NEW.media_json) AS digest
 FROM nora_forgotten_message_media(NEW.unit, NEW.targets) AS digest
 FROM nora_graph_claim_family(p_unit, p_id) AS member(graph_id);
@@ -3080,6 +3111,8 @@ IF TG_OP = 'UPDATE' AND new_image = old_image THEN
 IF TG_OP = 'UPDATE' THEN
 IF TG_TABLE_NAME = 'forget_request' THEN
 IF TG_TABLE_NAME = 'messages' THEN
+IF TG_TABLE_NAME = 'nora_act_outcome' THEN
+IF anchor.graph_id IS NOT NULL THEN
 IF candidate.text IS NULL THEN
 IF candidate.text IS NULL THEN
 IF cardinality(candidates) = 1 THEN
@@ -3094,6 +3127,7 @@ IF current_setting('nora.row_history', true) = 'off' THEN RETURN NULL; END IF;
 IF current_setting('nora.row_history', true) = 'off' THEN RETURN NULL; END IF;
 IF current_setting('nora.row_history', true) = 'off' THEN RETURN NULL; END IF;
 IF current_setting('nora.row_history', true) = 'off' THEN RETURN NULL; END IF;
+IF dest IS NULL THEN RETURN NULL; END IF;
 IF item IS NULL THEN
 IF members IS NULL THEN RETURN; END IF;
 IF new_image IS NOT NULL THEN
@@ -3101,7 +3135,7 @@ IF old_image IS NOT NULL THEN
 IF p_id IS NULL OR p_unit IS NULL THEN RETURN; END IF;
 IF p_id IS NULL OR p_unit IS NULL THEN RETURN; END IF;
 IF p_native_message IS NOT NULL THEN
-IF p_source IN ('presence_stays', 'presence_trips', 'rollup_colocation', 'rollup_outing') THEN
+IF p_source = 'nora_act_outcome' THEN image := nora_document_image(p_unit, p_id); ELSIF p_source IN ('presence_stays', 'presence_trips', 'rollup_colocation', 'rollup_outing') THEN
 IF p_source IS DISTINCT FROM 'graph_exchange' THEN
 IF p_source IS DISTINCT FROM 'media_item' THEN
 IF parts IS NOT NULL THEN
@@ -3180,10 +3214,13 @@ INSERT INTO graph_search (unit, graph_id, text, table_name, state, exposure, ori
 INSERT INTO row_history (id, table_name, row_key, op, image, recorded_at)
 INSERT INTO row_history (id, table_name, row_key, op, image, recorded_at)
 INTO item USING p_unit, p_graph;
+JOIN LATERAL (SELECT * FROM document_revision WHERE document_id = d.id
+JOIN documents d ON d.id = substring(a.destination FROM
 JOIN message_delete d ON d.message_id = p.id
 JOIN message_edit e ON e.message_id = p.id
 JOIN message_reaction r ON r.message_id = p.id
 JOIN messages r ON (r.platform, r.conversation_id, r.quoted_ts) =
+LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
@@ -3221,6 +3258,8 @@ LANGUAGE sql IMMUTABLE
 LANGUAGE sql IMMUTABLE
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+LANGUAGE sql STABLE
+LANGUAGE sql STABLE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
@@ -3375,6 +3414,10 @@ OR NOT EXISTS (SELECT FROM registry r
 OR current_setting('nora.row_history', true) IS NULL THEN
 OR nora_graph_revoked(NEW.unit, NEW.replaces)
 ORDER BY h.recorded_at DESC, h.id DESC LIMIT 1;
+ORDER BY id DESC LIMIT 1), 'active') = 'active'
+ORDER BY o.id LIMIT 1
+ORDER BY revision DESC LIMIT 1) r ON true
+PERFORM FROM documents WHERE id = substring(dest FROM 10)::uuid FOR UPDATE;
 PERFORM extraction_retire(NEW.id);
 PERFORM extraction_retire(NEW.message_id);
 PERFORM extraction_retire(OLD.id);
@@ -3384,6 +3427,7 @@ PERFORM nora_graph_refresh_claim_revocation(NEW.unit, NEW.id);
 PERFORM nora_graph_refresh_claim_revocation(target_unit, target_id);
 PERFORM nora_graph_search_refresh(OLD.unit, OLD.graph_id, TG_TABLE_NAME);
 PERFORM nora_graph_search_refresh(OLD.unit, old_id, TG_TABLE_NAME);
+PERFORM nora_graph_search_refresh(anchor.unit, anchor.graph_id, 'nora_act_outcome');
 PERFORM nora_graph_search_refresh(new_unit, new_id, TG_TABLE_NAME);
 PERFORM nora_graph_search_refresh(row.unit, row.graph_id, 'media_item');
 PERFORM nora_graph_search_refresh(row.unit, row.graph_id, 'media_item');
@@ -3418,6 +3462,7 @@ RETURN NEW;
 RETURN NEW;
 RETURN NEW;
 RETURN NEW;
+RETURN NULL;
 RETURN NULL;
 RETURN NULL;
 RETURN NULL;
@@ -3491,6 +3536,7 @@ SELECT concat(p.platform, ':', p.room), d.ts FROM parent p
 SELECT concat(p.platform, ':', p.room), e.ts FROM parent p
 SELECT concat(p.platform, ':', p.room), r.ts FROM parent p
 SELECT concat(r.platform, ':', r.conversation_id), r.ts FROM parent p
+SELECT destination INTO dest FROM nora_act
 SELECT digest FROM messages m
 SELECT digest FROM row_history h
 SELECT f.unit,
@@ -3502,6 +3548,7 @@ SELECT jsonb_build_object(
 SELECT jsonb_populate_record(NULL::graph_search, p_image || jsonb_build_object(
 SELECT m.unit,
 SELECT nora_media_reading_of(
+SELECT o.* FROM nora_act a JOIN nora_act_outcome o ON o.act_id = a.id
 SELECT p.* INTO candidate
 SELECT p_unit, unnest(members) ON CONFLICT DO NOTHING;
 SELECT pg_advisory_xact_lock(781507, 0);
@@ -3513,6 +3560,7 @@ SELECT table_name INTO source FROM registry WHERE unit = p_unit AND id = p_graph
 SELECT to_jsonb(m) INTO item FROM messages m WHERE id = p_native_message;
 SELECT to_jsonb(m) INTO parent FROM messages m
 SELECT to_jsonb(mi) || nora_media_reading(mi.sha256) INTO image
+SELECT to_jsonb(o) || jsonb_build_object(
 SELECT to_jsonb(s) FROM presence_trips s
 SELECT to_jsonb(s) FROM rollup_colocation s
 SELECT to_jsonb(s) FROM rollup_outing s
@@ -3715,6 +3763,7 @@ WHERE (p_unit IS NULL OR a.unit IS NULL OR a.unit = p_unit)
 WHERE (p_unit IS NULL OR a.unit IS NULL OR a.unit = p_unit)
 WHERE (p_unit IS NULL OR a.unit IS NULL OR a.unit = p_unit)
 WHERE (r.unit, r.id) = (p_unit, member.id)
+WHERE a.executor = 'document.write' AND a.destination = dest
 WHERE btrim(leaf #>> '{}') <> ''
 WHERE c.unit = p_unit
 WHERE c.unit = p_unit AND c.replaces IS NOT NULL
@@ -3724,11 +3773,13 @@ WHERE extraction_id = ANY(retired);
 WHERE f.unit = p_unit AND f.state = 'live' AND f.targets @> ARRAY[p_id]
 WHERE h.table_name = 'messages' AND h.image->>'unit' = p_unit
 WHERE h.table_name = source AND h.image->>'unit' = p_unit
+WHERE id = NEW.act_id AND executor = 'document.write';
 WHERE id = NEW.id AND unit = NEW.unit AND table_name IS NULL;
 WHERE m.id = (item->>'message_id')::bigint;
 WHERE m.unit = p_unit AND m.graph_id = ANY(p_targets)
 WHERE mi.unit = p_unit AND mi.graph_id = p_id AND mi.state = 'live';
 WHERE nora_graph_revoked(p_unit, member.id)
+WHERE o.unit = p_unit AND o.graph_id = p_id AND a.executor = 'document.write'
 WHERE owner_kind = 'forget' AND owner_id = OLD.id::text;
 WHERE owner_kind = 'hide' AND owner_id = NEW.id::text;
 WHERE place.id = s.place_id AND place.unit = s.unit
@@ -3753,6 +3804,7 @@ WHERE unit = NEW.unit AND pass_id = NEW.pass_id AND NOT (NEW.inputs ? graph_id);
 WHERE unit = p_unit AND graph_id = ANY(members);
 WHERE unit = p_unit AND id = ANY(members) AND state = 'hidden')
 WHERE unit = p_unit AND state = 'live' AND targets && members) THEN
+WITH ORDINALITY AS headings(node, ord)),
 WITH RECURSIVE preceding(id) AS (
 WITH changed AS (
 WITH decoded AS (
@@ -3795,6 +3847,8 @@ aliases text[] DEFAULT '{}'::text[] CONSTRAINT entity_aliases_not_null NOT NULL,
 aliases text[] DEFAULT '{}'::text[] NOT NULL,
 aliases text[],
 alt_text text,
+anchor := nora_document_anchor(dest);
+anchor nora_act_outcome;
 anchor_date integer,
 anchor_date integer,
 anchor_entity_ids text[] DEFAULT '{}'::text[] NOT NULL,
@@ -4243,6 +4297,7 @@ current_build := (SELECT id FROM rollup_build WHERE status = 'current');
 current_build bigint;
 cursor text,
 cut_cooldown integer DEFAULT 0 NOT NULL,
+d.id || ' revision ' || r.revision,
 deadline timestamp with time zone,
 deadline_at timestamp with time zone,
 decision_ids text[] NOT NULL,
@@ -4259,6 +4314,8 @@ describe_model text,
 description text DEFAULT ''::text NOT NULL,
 description text NOT NULL,
 description text,
+dest := 'document:' || NEW.document_id;
+dest text;
 destination text NOT NULL,
 destination text NOT NULL,
 detail jsonb DEFAULT '{}'::jsonb NOT NULL,
@@ -4900,6 +4957,7 @@ latest_reel_media bigint,
 layer text CONSTRAINT relation_layer_not_null NOT NULL,
 lease_owner text,
 leased_until timestamp with time zone,
+left(jsonb_path_query_first(r.spec,
 lesson_id uuid NOT NULL,
 lexeme_basis text[] DEFAULT '{}'::text[] NOT NULL,
 lifecycle text DEFAULT 'active'::text NOT NULL,
@@ -5390,7 +5448,7 @@ part_id text CONSTRAINT graph_refusal_part_id_not_null NOT NULL,
 part_of_speech text,
 participants text[] NOT NULL,
 participants text[] NOT NULL,
-parts := CASE p_source WHEN 'presence_stays' THEN ARRAY['graph_id', 'subject_id', 'place_label', 'valid_from', 'valid_to']
+parts := CASE p_source WHEN 'nora_act_outcome' THEN ARRAY['graph_id', 'document'] WHEN 'presence_stays' THEN ARRAY['graph_id', 'subject_id', 'place_label', 'valid_from', 'valid_to']
 parts text[];
 pass text,
 pass text,
@@ -5567,6 +5625,7 @@ queued_at timestamp with time zone DEFAULT now() CONSTRAINT graph_arrival_queued
 queued_at timestamp with time zone DEFAULT now() NOT NULL,
 queued_ms bigint NOT NULL,
 quoted_ts bigint,
+r.title,
 radius_m double precision,
 radius_m double precision,
 radius_m double precision,

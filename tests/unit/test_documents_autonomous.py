@@ -232,6 +232,7 @@ async def test_deferred_document_tools_read_then_revise_and_refuse_stale_read():
     changes = [{"path": "/root/children/0/props/text", "old": "8pm", "new": "9pm", "sources": [7]}]
     result = await calls["document_revise"](str(made.document_id), 1, changes, room)
     assert result["status"] == "ok" and result["revision"] == 2
+    assert result["verified"] and "Meet 9pm" in result["text"]
     assert (await store.get(document_id=made.document_id)).spec["root"]["children"][0]["props"][
         "text"
     ] == "Meet 9pm. Other words."
