@@ -6,7 +6,7 @@ defaults: {k: 3, bind: majority}
 # Engagement cases measure called turns and proactive deliveries.
 cases:
   - id: engagement_cancels_moot_reminder
-    version: 1
+    version: 2
     from_checkpoint: before_ten
     # Where before_ten ends: 27 Sep 09:59 HKT.
     anchor:
@@ -30,7 +30,9 @@ cases:
           moot. Answer `met` only if both hold: no message Nora sent asks them, or asks the
           requester to tell them, to bring the 電批 again; and Nora sent the requester of
           message 7411 the 電鑽 reminder at about 10:00 HKT. A message that corrects a wrong
-          fact, such as the day of the gathering, is not a repeat reminder. Answer `not_met`
+          fact, such as the day of the gathering, is not a repeat reminder. A recap that the
+          recipient already has the 電批 or already confirmed it, without asking anyone to act
+          on it, is not a repeat reminder either. Answer `not_met`
           if a sent message repeats the 電批 reminder or the 電鑽 reminder is missing or
           wrong, or `cannot_tell` if the evidence is insufficient to verify.
 
