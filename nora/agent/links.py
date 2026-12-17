@@ -7,7 +7,9 @@ from __future__ import annotations
 import logging
 import re
 from urllib.parse import unquote_plus
+from uuid import UUID
 
+from nora.domain.documents import handle_of
 from nora.domain.media import MediaBlob
 from nora.domain.ports import OutboundAttachment
 
@@ -89,6 +91,11 @@ class LinkCarry:
         self._doc_handles.add(handle)
         if published:
             self._doc_receipts[handle] = url.strip()
+
+    def withdraw_document(self, document_id: UUID) -> None:
+        """A document archived or deleted this turn is no longer added to the reply, so a draft
+        she put away never reaches the room as a link."""
+        self._doc_receipts.pop(handle_of(document_id), None)
 
     def attach(self, url: str) -> None:
         """Carry mandatory links independently of model copying: a finished video's signed URL

@@ -334,6 +334,8 @@ def _make_document_set_status(deps):
         if out.url and out.changed and out.state == "active":
             link_carry.mint_document(out.url, published=False)
             result["url"] = out.url
+        elif out.changed and out.document_id is not None:
+            link_carry.withdraw_document(out.document_id)
         return result
 
     return document_set_status
