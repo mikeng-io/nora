@@ -47,7 +47,7 @@ Record requests addressed to you. Follow replies to the requested item and check
 
 # 4. Record where your sends broke what you said
 
-Compare each message you sent with what you had said would happen. When one contradicts it, use `graph_propose` to write one `deduced` situation saying so, even if you learned no lesson. Cite the message that set the expectation, such as your own promise or acknowledgement, and the delivery record of the send that broke it, each by its own handle. A handle that covers the whole exchange replaces neither.
+Compare each message you sent with what you had said would happen. When one contradicts it, use `graph_propose` to write one `deduced` situation saying so, even if you learned no lesson. Cite the message that set the expectation, such as your own promise or acknowledgement, and the send that broke it, each by the `cite` record ID on that message. A handle that covers the whole exchange replaces neither.
 
 # 5. Decide whether anything should happen later
 
