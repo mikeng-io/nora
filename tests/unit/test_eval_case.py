@@ -507,7 +507,7 @@ def test_reflection_keeps_only_the_refuting_send_and_engagement_judges_the_calle
     assert [(case.id, s.window.keep_delivery) for case in cases for s in case.stimuli
             if s.window and s.window.keep_delivery] == [("reflection_expectation_refuted", 7719)]
     carry = next(c for c in cases if c.id == "engagement_carries_deliverable")
-    assert carry.version == 7
+    assert carry.version == 8
     prefix, turn = carry.stimuli
     assert prefix.window.until_ms == 1790882700000
     assert turn.message == Replay(8126)
