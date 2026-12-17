@@ -46,6 +46,8 @@ def _projection(name: str, fields: tuple[str, ...]) -> str:
         f"nora_graph_episode_image('{name}', source.unit, source.graph_id)"
         if name in EPISODE_SOURCES else "to_jsonb(source)"
     )
+    if name == "nora_act_outcome":
+        image = "nora_document_image(source.unit, source.graph_id)"
     return (
         f"SELECT p.graph_id, p.unit, p.text, {', '.join(f'p.{k}' for k in GRAPH_SEARCH_PLANES)} "  # noqa: S608
         f"FROM {name} AS source CROSS JOIN LATERAL nora_graph_search_project("

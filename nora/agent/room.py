@@ -9,6 +9,7 @@ from collections.abc import Sequence, Set
 from dataclasses import dataclass
 from typing import Any
 
+from ..domain.documents import DocumentAuthority
 from ..domain.managed import room_scope_id
 from ..domain.management import Scope, ScopeKind
 from ..domain.models import PersonRef, TranscriptRow
@@ -101,7 +102,11 @@ class Room:
         self_ids: Set[str] = frozenset(),
         tagger_card_injected: bool = False,
         trigger_message_ids: tuple[int, ...] = (),
+        document_grant: DocumentAuthority | None = None,
+        document_index: Any = None,
     ) -> None:
+        self.document_grant = document_grant
+        self.document_index = document_index
         self._trigger_message_ids = tuple(trigger_message_ids)
         self._platform = platform
         self._conversation_id = conversation_id

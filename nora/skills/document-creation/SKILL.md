@@ -28,7 +28,7 @@ A refusal lists the places in the spec that are wrong. Fix exactly those and pub
 
 ## Change one by reading it first
 
-Call `document_read` for its current `revision` and `spec`, edit that spec, and publish with the
+Call `document_read` with `for_edit=true` for the current `revision` and `spec`. Edit it and publish with the
 same `document_id` and `base_revision` set to the revision you read. Never publish from memory of
 what it said. On a conflict, read it again and apply your change to that.
 
@@ -40,7 +40,8 @@ deleted document cannot be changed until it is set `active` again.
 
 ## Tell the room once
 
-After a publish that returned `ok`, say in one line that it is saved, by its title, in the web app
+If saved but unverified, say so. Never repeat the write or offer a link.
+After a verified publish, say in one line that it is saved, by its title, in the web app
 for people who are signed in. The link is added to your reply for you: never write a path, a host or
 the document's id. If the result carries no `url`, there is no link yet: say it is under Documents,
 by its title. Do not retell the document; do name which pictures went in. Until a call returns

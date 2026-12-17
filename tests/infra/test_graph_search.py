@@ -545,3 +545,78 @@ async def test_a_forgotten_intention_is_no_longer_found_by_what_it_says(scenario
     after = await search(**filters)
     assert after["status"] == "ok"
     assert after["keys"] == [["intention", "search-control"]]
+
+
+async def test_document_outcome_indexes_only_current_active_work_and_refuses_echo(scenario):
+    from nora.app.documents_service import DocumentService
+    from nora.domain.documents import handle_of
+    from nora.infra.sql.documents import SqlDocumentStore
+    from nora.memory import ActEnvelope, EffectRecorder
+    from nora.memory.domain.admission_proposals import Scope
+    from tests.infra.test_cognitive_graph_admission import CLAIM_PROPOSAL, PASS
+    from tests.infra.test_graph_read_tools import specs
+    from tests.infra.test_pass_leftovers import AUTHORITY, wiring
+    from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, PERSON, ROOM, UNIT
+    from tests.unit.test_document_tools import _doc
+
+    services, acts = wiring(scenario, clock=lambda: AT)
+    store = SqlDocumentStore(scenario.engine)
+    service = DocumentService(
+        store=store, records=object(), media=object(), media_window=4,
+        room_ids=lambda _, room: frozenset({room}), is_person=lambda _: True,
+        writes=EffectRecorder(ActEnvelope(acts)), room_unit=lambda *_: UNIT,
+    )
+    search = specs(scenario)["graph_search"]
+
+    async def publish(title, **kwargs):
+        return await service.publish(
+            platform="signal", conversation_id=ROOM, person_id=PERSON, written_by="tag",
+            raw=_doc(title), **kwargs,
+        )
+
+    async def entries():
+        s = GRAPH_SEARCH.c
+        async with scenario.engine.connect() as conn:
+            return dict((await conn.execute(sa.select(s.graph_id, s.text).where(
+                s.unit == UNIT, s.table_name == "nora_act_outcome",
+                s.origin_room == f"signal:{ROOM}",
+            ))).all())
+
+    made = await publish("Skytrain itinerary")
+    assert made.status == "ok"
+    [key] = await entries()
+    await ActEnvelope(acts).record_tool(
+        AUTHORITY, 0, {"name": "document_publish", "input": {"spec": _doc("Skytrain itinerary")}},
+        "ok", {"content": [{"text": "Skytrain itinerary"}]},
+    )
+    found = await search(exact_terms=["Skytrain"])
+    assert found["status"] == "ok", found
+    assert all(word in found["rows"] for word in (
+        "Skytrain", "Day 1", "eat ramen", handle_of(made.document_id), "revision 1",
+    )), found
+    assert str(made.document_id) in (await entries())[key]
+    reopened = await service.read(platform="signal", conversation_id=ROOM, person_id=PERSON,
+                                  handle=handle_of(made.document_id))
+    assert reopened.document_id == made.document_id
+    other = specs(scenario, room_id=OTHER_ROOM, scope=None)["graph_search"]
+    assert (await other(exact_terms=["Skytrain"]))["status"] == "nothing_found"
+    proposal = replace(CLAIM_PROPOSAL, scope=Scope(UNIT), citations=(key,))
+    outcome = await services.admission.admit(
+        (proposal,), replace(PASS, unit=UNIT, room=ROOM), (key,),
+    )
+    assert getattr(outcome.outcomes[0], "reason", None) == "echo"
+    revised = await publish("Railway timetable", document_id=made.document_id, base_revision=1)
+    assert revised.status == "ok"
+    current = await entries()
+    assert list(current) == [key]
+    assert "revision 2" in current[key] and "Skytrain" not in current[key]
+    assert (await search(exact_terms=["Skytrain"]))["status"] == "nothing_found"
+    assert "Railway" in (await search(exact_terms=["Railway"]))["rows"]
+    for state in ("archived", "active", "deleted"):
+        await store.set_state(document_id=made.document_id, state=state, set_by=PERSON)
+        expected = current if state == "active" else {}
+        assert await entries() == expected
+        async with scenario.engine.begin() as conn:
+            await conn.execute(sa.delete(GRAPH_SEARCH).where(GRAPH_SEARCH.c.unit == UNIT))
+            await rebuild_graph_search(conn, UNIT)
+        assert await entries() == expected

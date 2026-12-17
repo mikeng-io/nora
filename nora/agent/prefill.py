@@ -287,7 +287,7 @@ def engagement_floor(
         _room_members_block(ctx),
         render_computer(ctx.computer) if not proactive_event else None,
         render_documents(replace(ctx.documents, room=_room_key(ctx)))
-        if ctx.documents and not proactive_event else None,
+        if ctx.documents and (not proactive_event or due) else None,
         render_subagents(ctx.subagents) if not proactive_event else None,
         render_reads((_room_key(ctx),)),
         _presence_block(ctx),

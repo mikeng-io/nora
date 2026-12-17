@@ -34,6 +34,15 @@ class RetrievalAccess:
         self.access = access
         self._lineage = replace(lineage, mode="on", _access=access)
 
+    def _document_rooms(self, rooms: Iterable[RoomFacts]) -> frozenset[str]:
+        if not self.access.is_file_backend:
+            return frozenset()
+        people = self.access.persons_view().by_person.keys()
+        return frozenset(
+            room_key(room.platform, cid) for room in rooms
+            if room.persons and room.persons <= people for cid in room.ids
+        )
+
     async def unit_room_index(
         self, unit: str,
     ) -> tuple[tuple[RoomFacts, ...], dict[str, str], frozenset[str]]:
@@ -65,7 +74,7 @@ class RetrievalAccess:
                 scope = RetrievalScope(
                     unit, "", False, frozenset(), frozenset(), as_of, keys,
                     search_rooms=frozenset(keys) - dm_rooms, search_dm_rooms=dm_rooms,
-                    whole_unit=True,
+                    whole_unit=True, document_rooms=self._document_rooms(rooms) - dm_rooms,
                 )
                 return target, scope, dm_rooms
             rendered = await self._lineage.read_room(
@@ -109,7 +118,7 @@ class RetrievalAccess:
             scope = RetrievalScope(
                 here.unit, key, key in dm_rooms, audience, frozenset(), as_of, room_keys,
                 search_rooms=search_rooms,
-                search_dm_rooms=dm_rooms,
+                search_dm_rooms=dm_rooms, document_rooms=self._document_rooms((here,)),
             )
             return rendered, scope, dm_rooms
         except RetrievalUnavailableError:

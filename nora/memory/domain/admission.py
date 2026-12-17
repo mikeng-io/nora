@@ -440,6 +440,8 @@ class _Admission:
         return evidence
 
     def _check_citation(self, kind: str, basis: str, row: RowFacts, field: str) -> None:
+        if kind == "claim" and row.table == "nora_act_outcome" and row.author == "nora":
+            raise _RefusalError("echo", field, row.id)
         if not graph.endpoints_legal("cites", kind, row.kind) or not graph.cites_legal(
             basis, graph.Cited(row.kind, row.basis)
         ):

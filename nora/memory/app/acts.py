@@ -113,8 +113,12 @@ class ActEnvelope:
         self, authority: ActAuthority, ordinal: int,
         tool_use: dict[str, Any], status: str, result: object,
     ) -> None:
+        name = tool_use.get("name", "")
+        if name.startswith("document_"):
+            # Pass items are searchable too. Only the active outcome owns the document text.
+            tool_use, result = {}, None
         content = {
-            "tool": tool_use.get("name", ""),
+            "tool": name,
             "arguments": without_reasoning(tool_use.get("input", {})),
             "status": status,
             "result": [self._tool_text(text) for text in authored_text(without_reasoning(result))],

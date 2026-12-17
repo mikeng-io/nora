@@ -80,6 +80,13 @@ def _ann_settings(candidates: int) -> dict[str, str]:
     }
 
 
+def document_scope(time: GraphReadTime, audience: RetrievalScope) -> Any:
+    # Only a live, explicitly shared destination may see the current document projection.
+    if time.event_ceiling is not None or time.system_at is not None:
+        return sa.false()
+    return GRAPH_SEARCH.c.origin_room.in_(sorted(audience.document_rooms))
+
+
 def _search_scope(
     unit: str,
     time: GraphReadTime,
@@ -95,6 +102,7 @@ def _search_scope(
         filters.extend(_seed_range(time))
     if audience is not None:
         filters.append(s.exposure != "operator")
+        filters.append(sa.or_(s.table_name != "nora_act_outcome", document_scope(time, audience)))
         if audience.search_rooms is not None:
             filters.extend(_room_lineage_scope(audience))
     return tuple(filters)

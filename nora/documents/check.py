@@ -25,7 +25,7 @@ MAX_BYTES = 256 * 1024
 MAX_NODES = 500
 MAX_DEPTH = 8
 MAX_CHILDREN = 200
-MAX_TEXT_CHARS = 100_000
+READ_CHARS = 40_000
 MAX_FINDINGS = 10
 _MESSAGE_CHARS = 320  # our own sentences; content echoed from a document is capped at _ECHO_CHARS
 _ECHO_CHARS = 40  # how much of the document a finding may repeat back to the model
@@ -619,19 +619,34 @@ def _strings(kind: str, p: dict[str, Any]) -> list[str]:
             return []
 
 
-def _text(document: dict[str, Any]) -> str | None:
-    """Return None as soon as the cap is exceeded to bound work on hostile input."""
-    parts: list[str] = []
-    total = 0
+def readable(document: dict[str, Any]) -> str:
+    """Plain reading order for a checked spec. Only place names leave a map."""
+    lines: list[str] = []
     for node, _, _ in _walk(document["root"]):
-        for raw in _strings(str(node.get("type")), node.get("props") or {}):
-            part = _squash(raw)
-            if part:
-                total += len(part) + 1
-                if total > MAX_TEXT_CHARS:
-                    return None
-                parts.append(part)
-    return "\n".join(parts)
+        kind, props = node["type"], node.get("props", {})
+        parts = [part for part in _strings(kind, props) if part]
+        if kind in ("Page", "Section", "Card") and props.get("title"):
+            prefix = {"Page": "#", "Section": "##", "Card": "###"}[kind]
+            parts[0] = f"{prefix} {parts[0]}"
+        elif kind == "Markdown":
+            parts = [props["text"]]
+        elif kind == "Callout":
+            parts = ["> " + " - ".join(parts)]
+        elif kind == "Table":
+            rows = [props["columns"], *props["rows"], props.get("footer", [])]
+            parts = [props.get("caption", ""), *(" | ".join(row) for row in rows if row)]
+        elif kind == "Chart":
+            parts = [props.get("title", ""), props["caption"]]
+            parts.extend(f"{d['label']} {d['value']}{props.get('unit', '')}" for d in props["data"])
+        elif kind == "Progress":
+            parts.insert(1, f"{props['value']}/{props['max']}")
+        elif "items" in props:
+            parts = [props.get("title", "")]
+            for item in props["items"]:
+                fields = _strings(kind, {"items": [item]})
+                parts.append("- " + " - ".join(field for field in fields if field))
+        lines.extend(part for part in parts if part)
+    return "\n".join(lines)
 
 
 def check_document(raw: bytes | str | dict[str, Any]) -> Checked:
@@ -656,10 +671,17 @@ def check_document(raw: bytes | str | dict[str, Any]) -> Checked:
         findings = _rule_findings(document)
         if findings:
             return Checked(status="refused", findings=tuple(findings[:MAX_FINDINGS]))
-        text = _text(document)
-        if text is None:
-            limit = f"more than {MAX_TEXT_CHARS} characters of text"
-            return _refused(Finding("", "text", limit))
+        size = len(readable(document))
+        if size > READ_CHARS:
+            return _refused(Finding(
+                "", "text", f"{size} readable characters, limit {READ_CHARS}. "
+                "Shorten it or split it into linked documents.",
+            ))
+        text = "\n".join(
+            part for node, _, _ in _walk(document["root"])
+            for raw in _strings(node["type"], node.get("props", {}))
+            if (part := _squash(raw))
+        )
         canonical = json.dumps(
             document, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
         )

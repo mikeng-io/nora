@@ -801,8 +801,8 @@ class ReplyGuard(HookProvider):
                 )
             return self._veto(
                 "R-7", f"You already called {tool_name} "
-                       f"{spent} time(s) and have that context. "
-                       "Answer from what you already have.",
+                       f"{spent} time(s), the limit. This lookup did not run. "
+                       "You have not seen its result. Say what you could not check.",
             )
 
         if message_mode == "message_send":
