@@ -540,3 +540,16 @@ async def test_wake_commit_explains_rests_on_and_refuses_item_target(scenario):
     assert "serves" in parent["note"] and "parent intention" in parent["note"]
     assert admitted["status"] == "ok", admitted
     assert admitted["operations"][0]["status"] == "admitted"
+
+
+async def test_unrooted_citation_names_only_the_rejected_handle(scenario):
+    key = "claim:" + "abc9" * 16
+    await scenario.item("observed-source")
+    await scenario.claim(key)
+    with wake_scope("observed-source", key):
+        handle = f"[{graph_handles({key})[key]}]"
+        result = await propose(scenario, [claim_payload(citations=["observed-source", handle])])
+    [refusal] = result["operations"]
+    assert refusal["reason"] == "unrooted_citation"
+    assert handle in refusal["note"] and key not in refusal["note"]
+    assert "observed-source" not in refusal["note"]
