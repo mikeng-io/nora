@@ -241,27 +241,8 @@ class ReviewPass:
             after=self._cursors.get(key),
             guesses=tuple(target.graph_id for target in targets if target.part == "guess"),
         )
-        with act_event("review-prefill", ActAuthority(unit)) as prefill:
-            assembled = await self._assembler.assemble("review", data, (), scope, now)
-        if assembled.status == "unavailable":
-            if self._metrics is not None:
-                self._metrics.inc("nora_cognition_review_total", outcome="unavailable")
-            return False
-        if assembled.review_next is None:
-            self._cursors.pop(key, None)
-            return False
-        if not assembled.review_due:
-            self._cursors[key] = assembled.review_next
-            return False
-        # Replace only the revisions the judge can see on this page.
-        revisions = dict(due)
-        revisions.update(assembled.review_due)
-        reviewed = frozenset(revisions.items())
-        started = self._clock()
-        self._cursors[key] = assembled.review_next
         pass_id = f"review:{uuid4().hex}"
         t0 = monotonic()
-        outcome = "failed"
         bind_tag_id(pass_id)
         try:
             with root_span("review", links=(), parent=None, **{
@@ -269,20 +250,48 @@ class ReviewPass:
                 "nora.pass_kind": "review", "nora.pass_id": pass_id,
                 "nora.tag_id": pass_id, "nora.unit": unit,
             }):
-                self._failed.add(unit)
-                self._attempts[unit] = _UnitAttempt(
-                    room, reviewed, started + timedelta(seconds=REVIEW_RETRY_SECONDS),
-                )
-                if await self._judge(scope, direct, assembled, now, prefill.handles, pass_id):
-                    self._failed.discard(unit)
-                    outcome = "closed"
-                annotate(**{"nora.outcome": outcome})
+                with act_event("review-prefill", ActAuthority(unit)) as prefill:
+                    assembled = await self._assembler.assemble("review", data, (), scope, now)
+                if assembled.status == "unavailable":
+                    annotate(**{"nora.outcome": "unavailable"})
+                    self._record_review("unavailable")
+                    return False
+                if assembled.review_next is None:
+                    self._cursors.pop(key, None)
+                    annotate(**{"nora.outcome": "nothing_found"})
+                    return False
+                if not assembled.review_due:
+                    self._cursors[key] = assembled.review_next
+                    annotate(**{"nora.outcome": "nothing_found"})
+                    return False
+                # Replace only the revisions the judge can see on this page.
+                revisions = dict(due)
+                revisions.update(assembled.review_due)
+                reviewed = frozenset(revisions.items())
+                started = self._clock()
+                self._cursors[key] = assembled.review_next
+                outcome = "failed"
+                try:
+                    self._failed.add(unit)
+                    self._attempts[unit] = _UnitAttempt(
+                        room, reviewed, started + timedelta(seconds=REVIEW_RETRY_SECONDS),
+                    )
+                    if await self._judge(scope, direct, assembled, now, prefill.handles, pass_id):
+                        self._failed.discard(unit)
+                        outcome = "closed"
+                finally:
+                    annotate(**{"nora.outcome": outcome})
+                    self._record_review(outcome, monotonic() - t0)
+                return True
         finally:
             clear_tag_id()
-            if self._metrics is not None:
-                self._metrics.inc("nora_cognition_review_total", outcome=outcome)
-                self._metrics.observe("nora_cognition_review_seconds", monotonic() - t0)
-        return True
+
+    def _record_review(self, outcome: str, elapsed: float | None = None) -> None:
+        if self._metrics is None:
+            return
+        self._metrics.inc("nora_cognition_review_total", outcome=outcome)
+        if elapsed is not None:
+            self._metrics.observe("nora_cognition_review_seconds", elapsed)
 
     async def _judge(
         self, scope: PassScope, direct: bool, assembled: AssembledPass, now: datetime,

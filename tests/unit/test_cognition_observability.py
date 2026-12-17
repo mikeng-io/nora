@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -13,13 +14,22 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from nora.agent.dreamer import AdaptorBudget, AgentRunResult
 from nora.agent.egress import LeakGuard
-from nora.app.cognition_agent_runner import DreamerAgentRunner
+from nora.app.cognition_agent_runner import CognitionRunResult, DreamerAgentRunner
 from nora.app.graph_observe import GraphObserve
+from nora.app.proactive_fire import FireAgent, FireRoom, ProactiveFire
 from nora.app.proactive_poller import ProactivePoller
+from nora.app.review_pass import ReviewPass
 from nora.app.wake_poller import WakePoller
 from nora.config import CognitionConfig
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.identity import PlatformIdentity
+from nora.domain.models import ConversationTarget
 from nora.memory import (
+    AssembledPass,
+    DueIntention,
+    PassScope,
+    ProactiveClaim,
+    ReviewTarget,
     WakeClaim,
     WakeClosed,
     WakeFailed,
@@ -38,7 +48,7 @@ from nora.memory.domain.retrieval import (
 )
 from nora.obs import tracing as _tracing
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TraceIdentityProcessor, build_sampler
+from nora.obs.tracing import TraceIdentityProcessor, build_sampler, span
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -54,6 +64,13 @@ def traced_spans(monkeypatch):
     monkeypatch.setattr(_tracing.trace, "get_tracer", provider.get_tracer)
     yield exporter
     provider.shutdown()
+
+
+def _gauge_value(metrics: Metrics, name: str) -> float:
+    for line in metrics.render().splitlines():
+        if line.startswith(f"{name} "):
+            return float(line.split()[1])
+    raise AssertionError(f"{name} missing from /metrics render")
 
 
 class _FakeWakeStore:
@@ -85,17 +102,24 @@ class _FakeWakeRunner:
 
 
 class _FakeDreamerRuntime:
-    def __init__(self, tokens: int | None) -> None:
+    def __init__(self, tokens: int | None, exc: BaseException | None = None) -> None:
         self._tokens = tokens
+        self._exc = exc
 
-    async def run_agent(self, **_kwargs):
+    async def run_agent(self, **kwargs):
+        spend = kwargs.get("spend")
+        if spend is not None and self._tokens is not None:
+            spend.total = self._tokens
+        if self._exc is not None:
+            raise self._exc
         return AgentRunResult(stop_reason="end_turn", total_tokens=self._tokens)
 
 
 @pytest.mark.asyncio
-async def test_wake_poller_emits_session_traced_root_and_metrics(traced_spans):
+async def test_wake_poller_emits_session_traced_root_and_counts_multi_cue_once(traced_spans):
     stimulus = GraphStimulus(
-        "home", "new_item", "item-1", _NOW, "messages", cues=("commitment",),
+        "home", "new_item", "item-1", _NOW, "messages",
+        cues=("addresses_nora", "self_reference"),
     )
     claim = WakeClaim(WakeGroup("home", None), (stimulus,), _NOW, "settled")
     metrics = Metrics()
@@ -119,7 +143,8 @@ async def test_wake_poller_emits_session_traced_root_and_metrics(traced_spans):
 
     assert metrics.get("nora_cognition_wake_total", reason="settled", mode="live") == 1
     assert metrics.get("nora_cognition_wake_outcomes_total", outcome="closed") == 1
-    assert metrics.get("nora_stimulus_total", kind="new_item", cue="commitment") == 1
+    assert metrics.get("nora_stimulus_total", kind="new_item") == 1
+    assert metrics.get("nora_stimulus_total", kind="new_item", cue="addresses_nora") == 1
     assert len(metrics.observations("nora_cognition_wake_seconds")) == 1
 
 
@@ -156,11 +181,12 @@ async def test_cognition_agent_runner_uses_cognition_span_and_counts_known_token
     assert "dream:cognition" not in spans
     assert "nora.dreamer.adaptor" not in spans["cognition.agent"]
     assert spans["cognition.agent"]["nora.pass_kind"] == "wake"
+    assert spans["cognition.agent"]["nora.cognition.tokens"] == 420
     assert metrics.get("nora_cognition_pass_tokens_total", kind="wake") == 420
 
 
 @pytest.mark.asyncio
-async def test_cognition_agent_runner_omits_token_count_when_usage_unknown(traced_spans):
+async def test_cognition_agent_runner_omits_unknown_tokens_from_span_and_registry(traced_spans):
     metrics = Metrics()
     runner = DreamerAgentRunner(
         runtime=_FakeDreamerRuntime(tokens=None), metrics=metrics, agent_name="review",
@@ -170,11 +196,35 @@ async def test_cognition_agent_runner_omits_token_count_when_usage_unknown(trace
         budget=AdaptorBudget(turns=2, total_tokens=1000, output_tokens=200, timeout_seconds=10),
         trace_attributes={"review.unit": "home", "review.pass_id": "review:1"},
     )
-    assert metrics.get("nora_cognition_pass_tokens_total", kind="review") == 0
+    spans = {s.name: dict(s.attributes or {}) for s in traced_spans.get_finished_spans()}
+    assert "nora.cognition.tokens" not in spans["cognition.agent"]
+    assert spans["cognition.agent"]["nora.cognition.usage_known"] is False
+    assert all(name != "nora_cognition_pass_tokens_total" for name, _ in metrics.snapshot())
 
 
 @pytest.mark.asyncio
-async def test_graph_observe_records_stage_outcomes_separately():
+async def test_cognition_agent_runner_preserves_partial_tokens_on_timeout(traced_spans):
+    metrics = Metrics()
+    runner = DreamerAgentRunner(
+        runtime=_FakeDreamerRuntime(tokens=310, exc=TimeoutError()),
+        metrics=metrics, agent_name="wake",
+    )
+    with pytest.raises(TimeoutError):
+        await runner.run(
+            system_prompt="sys", prompt="hi", tools=[],
+            budget=AdaptorBudget(turns=2, total_tokens=1000, output_tokens=200, timeout_seconds=10),
+            trace_attributes={"wake.unit": "home", "wake.pass_id": "wake:1"},
+        )
+    spans = {s.name: dict(s.attributes or {}) for s in traced_spans.get_finished_spans()}
+    assert spans["cognition.agent"]["nora.outcome"] == "TimeoutError"
+    assert spans["cognition.agent"]["nora.cognition.tokens"] == 310
+    assert metrics.get("nora_cognition_pass_tokens_total", kind="wake") == 310
+
+
+@pytest.mark.asyncio
+async def test_graph_observe_records_stage_outcomes_and_scrape_tick_age():
+    now = [100.0]
+
     class _Ok:
         async def run_once(self, *, unit=None):
             return None
@@ -185,45 +235,282 @@ async def test_graph_observe_records_stage_outcomes_separately():
 
     metrics = Metrics()
     observe = GraphObserve(
-        clock=_Ok(), matcher=_Boom(), verifier=_Ok(), watches=None, metrics=metrics,
+        clock=_Ok(), matcher=_Boom(), verifier=_Ok(), watches=None,
+        metrics=metrics, mono=lambda: now[0],
     )
-    await observe.tick()
+    first_started = asyncio.Event()
+    release_first = asyncio.Event()
+
+    async def _gated_tick(unit=None):
+        first_started.set()
+        await release_first.wait()
+        await GraphObserve.tick(observe, unit=unit)
+
+    observe.tick = _gated_tick  # type: ignore[method-assign]
+    task = asyncio.create_task(observe.run())
+    await first_started.wait()
+    now[0] = 500.0  # 400s before first tick completes: must stay 0.0, never false-page
+    assert _gauge_value(metrics, "nora_graph_observe_last_tick_age_seconds") == 0.0
+
+    release_first.set()
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
 
     assert metrics.get("nora_graph_observe_ticks_total", stage="graph_clock", outcome="ok") == 1
     assert metrics.get(
         "nora_graph_observe_ticks_total", stage="condition_matcher", outcome="error",
     ) == 1
     assert metrics.get("nora_errors_total", stage="condition_matcher") == 1
-    assert metrics.get(
-        "nora_graph_observe_ticks_total", stage="intention_verify", outcome="ok",
-    ) == 1
-    assert metrics.get("nora_graph_observe_ticks_total", stage="watch_poller") == 0
+    assert _gauge_value(metrics, "nora_graph_observe_last_tick_age_seconds") == 0.0
+    now[0] = 850.0
+    assert _gauge_value(metrics, "nora_graph_observe_last_tick_age_seconds") == 350.0
 
 
-def test_retired_pre_cg_metrics_are_absent_from_registry():
-    text = Metrics().render()
-    for retired in (
-        "nora_heartbeat_last_tick_age_seconds",
-        "nora_dream_screened_total",
-        "nora_standing_overflow_refusals_total",
-        "nora_message_reading_calls_total",
-        "nora_note_index_entries",
-    ):
-        assert f"TYPE {retired} " not in text
-    for live in (
-        "nora_cognition_wake_outcomes_total",
-        "nora_cognition_wake_brakes_total",
-        "nora_cognition_pass_tokens_total",
-        "nora_cognition_review_total",
-        "nora_cognition_admission_total",
-        "nora_cognition_assembly_total",
-        "nora_cognition_query_total",
-        "nora_graph_observe_ticks_total",
-        "nora_graph_observe_last_tick_age_seconds",
-        "nora_proactive_last_tick_age_seconds",
-        "nora_wake_last_poll_age_seconds",
-    ):
-        assert f"TYPE {live} " in text
+@pytest.mark.asyncio
+async def test_proactive_poller_scrape_gauge_tracks_batch_progress_and_stall():
+    now = [10.0]
+    due = tuple(
+        DueIntention("home", f"int-{i}", None, "p1", _NOW, None, f"occ-{i}")
+        for i in range(5)
+    )
+
+    class _Claims:
+        async def recover(self, _now, _bound):
+            return None
+
+        async def due_intentions(self, _now):
+            return due
+
+        async def claim(self, d, _now):
+            return ProactiveClaim(d, _NOW)
+
+        async def settle(self, _claim, _now):
+            return "closed"
+
+    class _Landing:
+        async def resolve(self, _due):
+            return None
+
+    seen_ages: list[float] = []
+
+    class _Proactive:
+        async def run(self, _claim, _target):
+            now[0] += 100.0
+            seen_ages.append(_gauge_value(metrics, "nora_proactive_last_tick_age_seconds"))
+
+    metrics = Metrics()
+    poller = ProactivePoller(
+        _Claims(), None, _Landing(), _Proactive(), lambda: _NOW,  # type: ignore[arg-type]
+        tick_seconds=999.0, timeout_seconds=30.0, metrics=metrics, mono=lambda: now[0],
+    )
+    task = asyncio.create_task(poller.run())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert len(seen_ages) == 5
+    assert max(seen_ages) <= 100.0
+    assert _gauge_value(metrics, "nora_proactive_last_tick_age_seconds") == 0.0
+    now[0] += 360.0
+    assert _gauge_value(metrics, "nora_proactive_last_tick_age_seconds") == 360.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["ok", "unavailable"])
+async def test_review_assembly_runs_under_review_root_span(traced_spans, status):
+    class _Targets:
+        async def due_review_targets(self, _unit, _now):
+            return (ReviewTarget("lesson-1", "lesson", None, _NOW),)
+
+    class _Rooms:
+        async def room_keys(self, _unit):
+            return {}, frozenset()
+
+        async def scope_for(self, _unit, _room):
+            return PassScope(ReadingRoom("signal", "g1", whole_unit=True), "home"), False
+
+    class _Assembler:
+        async def assemble(self, *_args):
+            with span("cognition.assemble", **{"nora.pass_name": "review"}):
+                if status == "unavailable":
+                    return AssembledPass((), "unavailable", "db_down", frozenset(), True)
+                return AssembledPass(
+                    (), "ok", None, frozenset({"lesson-1"}), True,
+                    review_due=(("lesson-1", _NOW),), review_next=_NOW,
+                )
+
+    class _Surface:
+        def bind(self, *_a, **_k):
+            return []
+
+    class _Admission:
+        async def admit(self, *_a, **_k):
+            return SimpleNamespace(outcomes=())
+
+    class _Agent:
+        async def run(self, **_k):
+            with span("cognition.agent"):
+                return CognitionRunResult(stop_reason="end_turn", total_tokens=50)
+
+    class _Instructions:
+        def for_objective(self, _name):
+            return SimpleNamespace(text="review", sha256="sha")
+
+    metrics = Metrics()
+    review = ReviewPass(
+        targets=_Targets(), rooms=_Rooms(), assembler=_Assembler(), surface=_Surface(),
+        admission=_Admission(), agent=_Agent(), instructions=_Instructions(),
+        budget=AdaptorBudget(turns=2, total_tokens=100, output_tokens=50, timeout_seconds=10),
+        model="m", revisions=dict, policy=Policy(()), clock=lambda: _NOW, metrics=metrics,
+    )
+    await review._review_scope(
+        "home", None, _NOW, [ReviewTarget("lesson-1", "lesson", None, _NOW)], frozenset(),
+    )
+
+    finished = {s.name: s for s in traced_spans.get_finished_spans()}
+    root = finished["review"]
+    assemble_span = finished["cognition.assemble"]
+    assert assemble_span.context.trace_id == root.context.trace_id
+    assert assemble_span.parent is not None
+    assert assemble_span.parent.span_id == root.context.span_id
+    if status == "unavailable":
+        assert dict(root.attributes or {})["nora.outcome"] == "unavailable"
+        assert metrics.get("nora_cognition_review_total", outcome="unavailable") == 1
+    else:
+        agent_span = finished["cognition.agent"]
+        assert agent_span.context.trace_id == root.context.trace_id
+        assert agent_span.parent.span_id == root.context.span_id
+        assert metrics.get("nora_cognition_review_total", outcome="failed") == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("delivered", "recheck_status", "ok", "reason", "spoke", "silent"), [
+    (True, "deliver", True, "end_turn", 1, 0),
+    (False, "deliver", True, "end_turn", 0, 1),
+    (False, "withhold", True, "end_turn", 0, 0),
+    (False, "unavailable", True, "end_turn", 0, 0),
+    (False, "deliver", True, "limit_turns", 0, 0),
+    (False, "deliver", False, "end_turn", 0, 0),
+])
+async def test_proactive_fire_counts_spoke_and_deliberate_silence_only(
+    monkeypatch, delivered, recheck_status, ok, reason, spoke, silent,
+):
+    from nora.app import proactive_fire as mod
+
+    metrics = Metrics()
+    deliverer = SimpleNamespace(
+        delivered=delivered, attempted=delivered, last_outcome="sent" if delivered else "",
+    )
+    fake_handle = SimpleNamespace(
+        deliverer=deliverer, guard=None, tool_call_log=None,
+        reasoning_watch=None, hooks=(), links=None,
+    )
+    captured: dict[str, object] = {}
+
+    def fake_build(**kwargs):
+        captured["send_permitted"] = kwargs["send_permitted"]
+        return fake_handle
+
+    monkeypatch.setattr(mod.deliver, "build", fake_build)
+
+    async def fake_invoke(**_k):
+        if recheck_status != "deliver":
+            send_permitted = captured["send_permitted"]
+            assert callable(send_permitted)
+            assert await send_permitted() is False
+        return ok, None, reason, 0.1, SimpleNamespace(outcome="ok" if ok else "error")
+
+    monkeypatch.setattr(mod.invoke, "run", fake_invoke)
+    monkeypatch.setattr(mod, "record_pass_failure", lambda **_k: asyncio.sleep(0))
+
+    class _Recheck:
+        async def recheck(self, *_a, **_k):
+            return SimpleNamespace(
+                status=recheck_status,
+                reason="busy" if recheck_status != "deliver" else None,
+            )
+
+    class _Acts:
+        async def record_silence(self, *_a, **_k):
+            return None
+
+        async def record_failure(self, *_a, **_k):
+            return None
+
+    class _Claims:
+        async def settle(self, *_a, **_k):
+            return "closed"
+
+    class _Assembler:
+        async def assemble(self, *_a, **_k):
+            return SimpleNamespace(intention_visible=True, shown=frozenset(), render=lambda: "p")
+
+    class _Registry:
+        content_checks = False
+
+        def budgets(self):
+            return {}
+
+        def terminal_tools(self):
+            return frozenset()
+
+        def tool_param_names(self):
+            return {}
+
+        def cacheable_tools(self):
+            return frozenset()
+
+        def surface(self, **_k):
+            return SimpleNamespace(
+                tools=(), hooks=(), prompt_catalogue="", limits=lambda lim: lim,
+            )
+
+    class _Adapter:
+        platform = "signal"
+
+        async def resolve_identity(self):
+            return PlatformIdentity("signal", "nora")
+
+    class _Access:
+        def persons_view(self):
+            return Persons({}, {})
+
+        async def room_refs(self, *_a):
+            return ()
+
+        async def direct_holder(self, *_a):
+            return "p1"
+
+    records = SimpleNamespace(delivery_acts=object())
+    room = FireRoom(
+        _Access(), records, Persons({}, {}), None, None, Policy(()),
+        {"signal": _Adapter()}, {}, None, None,  # type: ignore[arg-type]
+    )
+    agent = FireAgent(
+        SimpleNamespace(model_id="m"), _Registry(),
+        SimpleNamespace(get=lambda **_k: SimpleNamespace(sha256="s")),
+        "", "Nora", 10, None, False, 5.0, metrics, dict, None, None,  # type: ignore[arg-type]
+    )
+    fire = ProactiveFire(
+        room, agent, _Assembler(), _Claims(), _Acts(), _Recheck(), lambda: _NOW,
+    )
+    claim = ProactiveClaim(
+        DueIntention("home", "int-1", None, "p1", _NOW, None, "occ-1"), _NOW,
+    )
+    from nora.domain.models import NormalizedMessage, TagContext
+
+    message = NormalizedMessage("signal", "dm-1", "dm", "", None, 0, "", {}, admitted_unit="home")
+    ctx = TagContext("proactive:1", message, None, (), 0.0, room_members=(), presence=None)
+    monkeypatch.setattr(fire, "_context", lambda *_a, **_k: asyncio.sleep(0, result=ctx))
+
+    await fire.run(claim, ConversationTarget("signal", "dm-1", "dm"))
+    assert metrics.get("nora_proactive_spoke_total", platform="signal") == spoke
+    assert metrics.get("nora_proactive_silence_total", platform="signal") == silent
 
 
 @pytest.mark.asyncio
@@ -310,25 +597,27 @@ async def test_retrieval_emits_cognition_query_span_and_status_metrics(traced_sp
     assert len(metrics.observations("nora_cognition_query_seconds")) == 2
 
 
-@pytest.mark.asyncio
-async def test_proactive_poller_updates_tick_age_gauge():
-    class _EmptyClaims:
-        async def recover(self, _now, _bound):
-            return None
-
-        async def due_intentions(self, _now):
-            return ()
-
-        async def claim(self, _due, _now):
-            return None
-
-        async def settle(self, _claim, _now):
-            return None
-
-    metrics = Metrics()
-    poller = ProactivePoller(
-        _EmptyClaims(), None, None, None, lambda: _NOW,  # type: ignore[arg-type]
-        tick_seconds=1.0, timeout_seconds=5.0, metrics=metrics,
-    )
-    await poller.poll()
-    assert poller._last_poll is not None
+def test_retired_pre_cg_metrics_are_absent_from_registry():
+    text = Metrics().render()
+    for retired in (
+        "nora_heartbeat_last_tick_age_seconds",
+        "nora_dream_screened_total",
+        "nora_standing_overflow_refusals_total",
+        "nora_message_reading_calls_total",
+        "nora_note_index_entries",
+    ):
+        assert f"TYPE {retired} " not in text
+    for live in (
+        "nora_cognition_wake_outcomes_total",
+        "nora_cognition_wake_brakes_total",
+        "nora_cognition_pass_tokens_total",
+        "nora_cognition_review_total",
+        "nora_cognition_admission_total",
+        "nora_cognition_assembly_total",
+        "nora_cognition_query_total",
+        "nora_graph_observe_ticks_total",
+        "nora_graph_observe_last_tick_age_seconds",
+        "nora_proactive_last_tick_age_seconds",
+        "nora_wake_last_poll_age_seconds",
+    ):
+        assert f"TYPE {live} " in text

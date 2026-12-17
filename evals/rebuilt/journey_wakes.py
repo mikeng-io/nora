@@ -140,7 +140,7 @@ async def _finalize(index: int, ctx: dict[str, Any], *, subject: Any,
               if pass_id is not None else
               session_events(events, session_id=session_id) if session_id is not None else [])
     before_tokens = ctx.get("tokens")
-    tokens = (subject.deps.metrics.get("nora_cognition_unit_tokens_total")
+    tokens = (subject.deps.metrics.get("nora_cognition_pass_tokens_total", kind="wake")
               - before_tokens) if before_tokens is not None else None
     trajectory = wake_trajectory(
         subset, wake_id=wake["id"], session_id=session_id,

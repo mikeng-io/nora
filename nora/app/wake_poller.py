@@ -69,12 +69,14 @@ class WakePoller:
         self, store: WakeClaimStore, runner: WakePass,
         metrics: Metrics, clock: Callable[[], datetime], *, config: CognitionConfig,
         review: ScheduledReview | None = None,
+        mono: Callable[[], float] = monotonic,
     ) -> None:
         self._store = store
         self._runner = runner
         self._metrics = metrics
         self._clock = clock
         self._review = review
+        self._mono = mono
         self._tick_seconds = config.tick_seconds
         self._timeout = config.session_timeout_seconds
         self._admission = wake_policy(config)
@@ -83,10 +85,9 @@ class WakePoller:
         self._last_poll: float | None = None
 
     async def run(self) -> None:
-        self._last_poll = monotonic()
         self._metrics.gauge_function(
             "nora_wake_last_poll_age_seconds",
-            lambda: max(0.0, monotonic() - (self._last_poll or 0.0)),
+            lambda: 0.0 if self._last_poll is None else max(0.0, self._mono() - self._last_poll),
         )
         try:
             while True:
@@ -173,13 +174,13 @@ class WakePoller:
                 self._record_claim(claim)
                 self._passes[lane] = claim.pass_id
                 self._running[lane] = asyncio.create_task(self._pass(claim))
-        self._last_poll = monotonic()
+        self._last_poll = self._mono()
 
     def _record_claim(self, claim: WakeClaim) -> None:
         self._metrics.inc("nora_cognition_wake_total", reason=claim.reason, mode="live")
         for stimulus in claim.stimuli:
-            for cue in stimulus.cues or ("none",):
-                self._metrics.inc("nora_stimulus_total", kind=stimulus.kind, cue=cue)
+            cue = stimulus.cues[0] if stimulus.cues else "none"
+            self._metrics.inc("nora_stimulus_total", kind=stimulus.kind, cue=cue)
 
     async def _pass(self, claim: WakeClaim) -> None:
         pass_id = claim.pass_id

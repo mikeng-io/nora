@@ -865,8 +865,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     # Cognitive Graph reflection, admission, assembly, query and observe instruments.
     _CounterSpec(
         "nora_stimulus_total",
-        "Cognitive Graph stimuli claimed for reflection, by kind ("
-        + " / ".join(GRAPH_STIMULUS_KINDS) + ") and cue ("
+        "Cognitive Graph stimuli claimed for reflection (one increment per stimulus), by kind ("
+        + " / ".join(GRAPH_STIMULUS_KINDS) + ") and primary cue ("
         + " / ".join((*CUES, "none")) + ").",
         ("kind", "cue"),
     ),

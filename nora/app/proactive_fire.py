@@ -341,11 +341,14 @@ class ProactiveFire:
                 audience=PROACTIVE,
             )
             await record_pass_failure(timed_out=trace.outcome == "timeout")
-            if (ok and reason not in deliver.BUDGET_STOP_REASONS and not admission.withheld
+            if handle.deliverer.delivered:
+                agent.metrics.inc("nora_proactive_spoke_total", platform=platform)
+            elif (ok and reason not in deliver.BUDGET_STOP_REASONS and not admission.withheld
                     and not handle.deliverer.attempted):
                 await self._acts.record_silence(
                     authority, reason=handle.deliverer.last_outcome or None,
                 )
+                agent.metrics.inc("nora_proactive_silence_total", platform=platform)
 
     async def _live_room(self, target: ConversationTarget, room: Room) -> LiveRoom:
         if target.conversation_type != "dm":

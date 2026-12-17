@@ -59,6 +59,7 @@ class ProactivePoller:
         self, store: ClaimStore, slots: ConversationSlots, landing: ProactiveLanding,
         proactive: ProactivePass, clock: Callable[[], datetime], *,
         tick_seconds: float, timeout_seconds: float, metrics: Metrics | None = None,
+        mono: Callable[[], float] = monotonic,
     ) -> None:
         self._store = store
         self._slots = slots
@@ -68,14 +69,16 @@ class ProactivePoller:
         self._tick_seconds = tick_seconds
         self._bound = timedelta(seconds=timeout_seconds)
         self._metrics = metrics
+        self._mono = mono
         self._last_poll: float | None = None
 
     async def run(self) -> None:
-        self._last_poll = monotonic()
         if self._metrics is not None:
             self._metrics.gauge_function(
                 "nora_proactive_last_tick_age_seconds",
-                lambda: max(0.0, monotonic() - (self._last_poll or 0.0)),
+                lambda: (
+                    0.0 if self._last_poll is None else max(0.0, self._mono() - self._last_poll)
+                ),
             )
         while True:
             try:
@@ -94,7 +97,8 @@ class ProactivePoller:
                 await self._process(due)
             except Exception:
                 log.exception("Proactive occurrence failed")
-        self._last_poll = monotonic()
+            self._last_poll = self._mono()
+        self._last_poll = self._mono()
 
     async def _process(self, due: DueIntention) -> None:
         target = await self._landing.resolve(due)
