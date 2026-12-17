@@ -690,7 +690,7 @@ def room_document_read(service, authority, platform, conversation_id) -> Any:
         Args:
             document_id: The document's ID from the documents list.
         """
-        out = await read(document_id, f"{platform}:{conversation_id}")
+        out = await read(document_id, room_handle(f"{platform}:{conversation_id}"))
         return {**out, "note": "This is the saved revision."} if out["status"] == "ok" else out
 
     return _spec("document_read", document_read)

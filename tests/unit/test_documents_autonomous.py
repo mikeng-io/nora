@@ -282,3 +282,15 @@ async def test_autonomous_document_revisions_fail_closed_on_unsupported_evidence
     assert saved.summary.revision == 1 and "8pm" in saved.text
     assert saved.summary.state == ("archived" if scenario == "archived" else "active")
 
+
+
+async def test_reflection_reads_a_shared_room_document_by_its_room():
+    """A background pass's room-bound `document_read` finds a document shared in that room."""
+    from nora.documents.adapters.tools import room_document_read
+
+    svc, _ = _service(shared_room=lambda u, p, c: u == "u" and (p, c) == ROOM)
+    made = await _publish(svc, _doc({"type": "Markdown", "props": {"text": "Meet 8pm."}}))
+    grant = DocumentAuthority("u", frozenset({ROOM}), 0, as_of_ms=2**62, read_only=True)
+    spec = room_document_read(svc, grant, *ROOM)
+    out = await spec.call(document_id=str(made.document_id))
+    assert out["status"] == "ok" and out["revision"] == 1
