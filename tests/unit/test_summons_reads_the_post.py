@@ -555,7 +555,8 @@ async def test_a_summons_turn_may_search_sixteen_times_and_a_room_tag_keeps_the_
     assert budgets["x_search"] == registry_before["x_search"]
     # A room tag's: the registry's value, unchanged by the summons.
     assert world.registry.budgets()["web_search"] == registry_before["web_search"]
-    assert registry_before["web_search"] == NATIVE_TOOLS["web_search"].budget != SUMMONS_WEB_SEARCHES
+    registry_search = NATIVE_TOOLS["web_search"].budget
+    assert registry_before["web_search"] == registry_search != SUMMONS_WEB_SEARCHES
 
 
 async def test_a_sixty_second_reel_is_read_with_thirty_second_windows(world, monkeypatch):
