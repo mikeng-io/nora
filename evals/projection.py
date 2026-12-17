@@ -24,8 +24,10 @@ from nora.subject.eval_evidence import EvidenceError, RunEvidence, current
 from nora.subject.url_world import LINK_PREVIEW, REPLY_REACTION, WORLD_FETCH, WORLD_UNAVAILABLE
 
 MAX_PROJECTION_BYTES = 256 * 1024
-# Tool execution evidence can occupy the rest of the 1 MiB projection ceiling.
-_MAX_TOOL_EVIDENCE_BYTES = 3 * MAX_PROJECTION_BYTES
+# The rest of the ceiling is available to tool evidence and longer turns.
+_PROJECTION_CEILING = 4 * MAX_PROJECTION_BYTES
+# A tool loop adds unique context after shared history is factored out.
+_ADDITIONAL_TURN_BYTES = 8 * 1024
 _MIN_RETAINED_CHARS = 256
 _REPLY_DELIVERED = "nora.reply.delivered"
 #: A span the subject started was not finished when the window was read.
@@ -421,7 +423,7 @@ def _request_components(item: EvidenceItem) -> Iterator[tuple[str, int, int]]:
                 yield key, start, end
             elif key == "messages" and isinstance(value, list):
                 for _, first, last, message in _json_values(text, start, "]"):
-                    if isinstance(message, dict) and message.get("role") in {"system", "developer"}:
+                    if isinstance(message, dict):
                         yield "message", first, last
     except (IndexError, ValueError) as exc:
         raise EvidenceError("invalid captured model request") from exc
@@ -633,8 +635,9 @@ def _factor(projection: Projection, sources: dict[str, Source]) -> Projection:
     return Projection(**parts)
 
 
-def _window_turns(projection: Projection) -> int:
-    """Count model turns of closed wake reflections in a window trial that have request evidence."""
+def _evidence_turns(projection: Projection) -> tuple[int, int]:
+    """Return base allowances and extra turns for a non-window stimulus."""
+    is_window = False
     closed_passes: set[str] = set()
     for item in (*projection.happened, projection.outcome):
         if item is None or dict(item.fields).get("type") != "settlement":
@@ -647,14 +650,11 @@ def _window_turns(projection: Projection) -> int:
                 and isinstance(receipt.get("wakes"), list)
                 and isinstance(receipt.get("window_passes"), list)):
             continue
-        wakes_closed = {
-            str(w["pass_id"]) for w in receipt["wakes"]
-            if isinstance(w, dict) and w.get("state") == "closed" and w.get("pass_id")
-        }
+        is_window = True
         listed = {str(p) for p in receipt["window_passes"] if isinstance(p, str) and p}
-        closed_passes.update(wakes_closed & listed)
-    if not closed_passes:
-        return 1
+        closed_passes.update(str(w["pass_id"]) for w in receipt["wakes"]
+                             if isinstance(w, dict) and w.get("state") == "closed"
+                             and w.get("pass_id") and str(w["pass_id"]) in listed)
     request_spans = {
         item.citation.split(":shown:", 1)[0]
         for item in projection.shown
@@ -662,10 +662,12 @@ def _window_turns(projection: Projection) -> int:
         and item.citation.startswith("sp:")
         and ":shown:" in item.citation
     }
+    models = {item.citation: item for item in projection.did
+              if item.citation in request_spans and dict(item.fields).get("type") == "model"}
+    if not is_window:
+        return 1, max(0, len(models) - 1)
     turns = 0
-    for item in projection.did:
-        if item.citation not in request_spans or dict(item.fields).get("type") != "model":
-            continue
+    for item in models.values():
         try:
             attrs = json.loads(evidence_text(item, projection)).get("attributes") or {}
         except (EvidenceError, ValueError, AttributeError):
@@ -674,13 +676,14 @@ def _window_turns(projection: Projection) -> int:
             attrs.get("wake.pass_id") or attrs.get("nora.tag_id") or ""
         ) in closed_passes:
             turns += 1
-    return max(1, turns)
+    return max(1, turns), 0
 
 
 def projection_budget(projection: Projection) -> int:
-    """Budget per closed model turn, crediting bytes saved by factoring failed calls."""
-    turns = _window_turns(projection)
-    base = MAX_PROJECTION_BYTES * turns
+    """Bound the extra evidence from captured turns and tool execution."""
+    allowances, additional = _evidence_turns(projection)
+    base = (MAX_PROJECTION_BYTES * allowances
+            + min(additional * _ADDITIONAL_TURN_BYTES, MAX_PROJECTION_BYTES))
     if not any(dict(item.fields).get("type") == "tool" for item in projection.did):
         return base
     retained = tuple(item for item in projection.earlier
@@ -688,8 +691,8 @@ def projection_budget(projection: Projection) -> int:
     encoded = _payload([asdict(item) for item in (*projection.did, *retained)])
     original = _payload([asdict(original_evidence(item, projection) if _failed_tool(item) else item)
                          for item in projection.did])
-    return base + min(max(len(encoded.encode()), len(original.encode())),
-                      _MAX_TOOL_EVIDENCE_BYTES * turns)
+    return min(base + max(len(encoded.encode()), len(original.encode())),
+               _PROJECTION_CEILING * allowances)
 
 
 def fit_projection(
