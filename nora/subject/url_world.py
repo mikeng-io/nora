@@ -127,13 +127,21 @@ class UrlWorld:
                       for index, (url, row) in enumerate((rows or {}).items(), 1)}
         self._path_rows = {http_path_key(url): entry for url, entry in self._rows.items()
                            if entry[1].get("ignore_query") is True}
+        # A prefix row stands for URLs minted at run time; the longest prefix wins.
+        self._prefix_rows = sorted(
+            ((http_path_key(url), entry) for url, entry in self._rows.items()
+             if entry[1].get("path_prefix") is True),
+            key=lambda row: -len(row[0][3]))
         self._attempts: dict[str, URL] = {}
 
     def attempted(self, attempt: str) -> URL | None:
         return self._attempts.get(attempt)
 
     def fetch(self, method: str, url: URL, *, component: str = "url_world") -> ReplayResponse:
-        matched = self._rows.get(url) or self._path_rows.get(http_path_key(url))
+        key = http_path_key(url)
+        matched = self._rows.get(url) or self._path_rows.get(key) or next(
+            (entry for (*origin, prefix), entry in self._prefix_rows
+             if origin == [*key[:3]] and key[3].startswith(prefix)), None)
         row_id, row = matched if matched is not None else (None, None)
         safe = url.with_user(None).with_query([(key, "") for key in url.query])
         attempt = str(len(self._attempts) + 1)

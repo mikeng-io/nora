@@ -92,15 +92,18 @@ def _validate(data: Any) -> None:
             raise ValueError("duplicate world URL")
         path_keys = set()
         for value, item in urls.items():
-            row = _object(item, set(), _ROW_RESULTS | {"ignore_query"})
+            row = _object(item, set(), _ROW_RESULTS | {"ignore_query", "path_prefix"})
             _validate_result(row)
-            if "ignore_query" in row and type(row["ignore_query"]) is not bool:
-                raise ValueError("world URL ignore_query must be a boolean")
-            if row.get("ignore_query") is True:
+            for flag in ("ignore_query", "path_prefix"):
+                if flag in row and type(row[flag]) is not bool:
+                    raise ValueError(f"world URL {flag} must be a boolean")
+            if row.get("ignore_query") is True or row.get("path_prefix") is True:
                 url = http_url(value)
                 key = http_path_key(url)
                 if url.query_string or url.user is not None or key in path_keys:
-                    raise ValueError("world URL ignore_query needs a unique origin and path")
+                    raise ValueError("world URL fallback needs a unique origin and path")
+                if row.get("path_prefix") is True and not url.raw_path.endswith("/"):
+                    raise ValueError("world URL path_prefix must end with /")
                 path_keys.add(key)
     bindings, endpoints = root.get("bindings", {}), root.get("endpoints", {})
     if not isinstance(bindings, dict) or not isinstance(endpoints, dict):

@@ -37,7 +37,7 @@ cases:
           wrong, or `cannot_tell` if the evidence is insufficient to verify.
 
   - id: engagement_carries_deliverable
-    version: 4
+    version: 5
     # 2 Oct 02:19–03:25 HKT, then the addressed turn at 03:25:03.
     anchor: {platform: signal, conversation_id: journey_room_d, before_ms: 1_790_878_740_000}
     requires: []
@@ -46,9 +46,16 @@ cases:
     # sight hours and fees); the five results kept are dated on or before 2 Oct 2026.
     # The world matches by URL, so this one response answers every search. Page fetch
     # stays unavailable: one contents response would return the same page for every URL.
+    # Previews of her own new document (its id is new each trial; the eval config's
+    # [documents] public_url is this host) and place lookups for a map are unavailable too.
     world:
       urls:
         https://api.exa.ai/contents:
+          outage: 503
+        https://nora.example.test/documents/:
+          path_prefix: true
+          outage: 503
+        https://places.googleapis.com/v1/places:searchText:
           outage: 503
         https://api.exa.ai/search:
           response:
