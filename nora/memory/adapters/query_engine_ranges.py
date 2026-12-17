@@ -155,7 +155,7 @@ async def delivery_keys(
         )),
     ).where(
         claim.unit == unit, claim.claimant == "proactive", claim.kind == "intention_due",
-        claim.state == "closed", claim.settled <= ceiling,
+        claim.state.in_(("closed", "released")), claim.settled <= ceiling,
         sa.tuple_(claim.graph_id, claim.occurrence).in_(keys),
     ).limit(cap + 1)
     return tuple((key, act_id, proof) for key, act_id, proof in await conn.execute(statement))

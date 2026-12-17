@@ -11,7 +11,6 @@ from nora.domain.ticks import tick_of_at
 from nora.infra.sql.cognitive_graph_schema import (
     FORGET_REQUEST,
     GRAPH_RESTORE_REVOCATION,
-    GRAPH_STIMULUS_CLAIM,
     NORA_ACT_OUTCOME,
     REGISTRY,
 )
@@ -22,6 +21,7 @@ from nora.memory.adapters.graph_row_render import render_open_intention
 from nora.memory.adapters.pass_anchors import AnchorRead
 from nora.memory.adapters.pass_assembly import _presentation_order
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks
+from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.adapters.query_engine_ranges import occurrence_counts
 from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Outcome
 from nora.memory.domain.pass_declarations import declaration
@@ -145,7 +145,8 @@ async def test_same_recurring_trigger_stops_being_due_after_publication(scenario
     ("done", False, ROOM, "unknown"),
     ("done", True, DM, "unknown"),
     ("uncertain", True, ROOM, "unknown"),
-    ("failed", True, ROOM, "not sent"),
+    pytest.param("failed", True, ROOM, "not sent", id="released-failure"),
+    pytest.param(None, True, ROOM, "unknown", id="no-outcome"),
 ])
 async def test_standing_uses_only_scoped_delivery_for_the_elapsed_occurrence(
     scenario, verdict, fulfils, room, expected,
@@ -164,25 +165,30 @@ async def test_standing_uses_only_scoped_delivery_for_the_elapsed_occurrence(
         return block.body.text
 
     assert "Delivery unknown." in await shown(now)
-    context = replace(PASS, unit=UNIT, room=room, occasion="proactive")
-    claim = GRAPH_STIMULUS_CLAIM
-    async with scenario.engine.begin() as conn:
-        await conn.execute(sa.insert(claim).values(
-            unit=UNIT, kind="intention_due", graph_id="series", occurrence=AT.isoformat(),
-            claimant="proactive", pass_id=context.pass_id, state="claimed", claimed=AT,
-        ))
+    claims = SqlProactiveClaims(scenario.engine)
+    (due,) = await claims.due_intentions(now)
+    claim = await claims.claim(due, AT)
+    assert claim is not None
+    context = replace(PASS, unit=UNIT, room=room, occasion="proactive", pass_id=claim.pass_id)
     scope = RegistrationScope(scenario.policy, scenario.persons)
     registration = SqlItemRegistration(scope, _Revisions(), clock=lambda: now)
     store = SqlActStore(scenario.engine, registration)
     act = Act(ActIdentity("platform.reply", context.pass_id, 0), "delivery", f"signal:{room}",
               ActAuthority(UNIT, PERSON, "series", room, context), "unknown", fulfils=fulfils)
     assert await store.reserve(act)
-    await store.observe(act, Outcome(verdict))
-    async with scenario.engine.begin() as conn:
-        await conn.execute(sa.update(claim).where(claim.c.pass_id == context.pass_id)
-                           .values(state="closed", settled=now))
+    if verdict is not None:
+        await store.observe(act, Outcome(verdict))
+    assert "Delivery unknown." in await shown(now)
+    state = await claims.settle(claim, now)
+    assert state == ("released" if verdict == "failed" or not fulfils else "closed")
     assert f"Delivery {expected}." in await shown(now)
     assert "Delivery unknown." in await shown(now + timedelta(minutes=10))
+    if verdict == "failed":
+        retry = await claims.claim(due, now)
+        assert retry is not None and retry.pass_id != claim.pass_id
+        assert "Delivery unknown." in await shown(now)
+        assert await claims.settle(retry, now) == "released"
+        assert "Delivery unknown." in await shown(now)
     if expected == "sent":
         assert "Delivery unknown." in await shown(now - timedelta(seconds=1))
         with refuse_count(scenario.engine, "SELECT graph_stimulus_claim.graph_id, nora_act"):
