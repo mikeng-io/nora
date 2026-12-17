@@ -292,3 +292,22 @@ def test_origin_uses_only_the_resolved_room_key():
     assert "Room room:" not in render_graph_row(row, **RENDER)
     resolved = render_graph_row(replace(row, room_id=primary), **RENDER)
     assert room_handle(primary) in resolved and room_handle(alias) not in resolved
+
+
+def _scheduled(published, state="open"):
+    trigger = {"kind": "time", "at": EARLIER.isoformat(), "zone": "UTC",
+               "recurrence": {"every": "daily", "count": 2}}
+    return replace(ITEM, kind="intention", state=state, basis="committed",
+                   close_when={"trigger": trigger, "published_occurrences": published})
+
+
+def test_open_series_shows_next_unpublished_occurrence_only_when_known():
+    assert "Next due 2026-11-03T10:00+00:00" in render_graph_row(_scheduled(1), **RENDER)
+    assert "Next due 2026-11-02T10:00+00:00" in render_graph_row(_scheduled(0), **RENDER)
+    for row in (_scheduled(1, "ended"), _scheduled(None), _scheduled(2)):
+        assert "Next due" not in render_graph_row(row, **RENDER)
+
+
+def test_due_notices_make_no_delivery_claim():
+    line = render_graph_row(_scheduled(1), **RENDER)
+    assert "Due notices 1" in line and "Times sent" not in line

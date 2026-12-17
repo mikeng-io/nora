@@ -15,7 +15,7 @@ from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.presentations import OpenIntention
 from nora.memory.domain.registration import EPISODE_SOURCES
 from nora.memory.domain.retrieval import RetrievedRow, edge_cause
-from nora.memory.domain.time_trigger import aware_instant
+from nora.memory.domain.time_trigger import aware_instant, decode_time_trigger
 
 
 def when(at: datetime | None, now: datetime) -> str:
@@ -177,7 +177,7 @@ def _condition(value: object, now: datetime) -> str:
 def _intention(row: RetrievedRow, now: datetime, due: bool) -> str:
     labels = {"done_when": "Closes when", "holds_while": "Holds while",
               "drop_when": "Drop when", "trigger": "Trigger", "deadline": "Deadline",
-              "review_time": "Review at", "published_occurrences": "Times sent"}
+              "review_time": "Review at", "published_occurrences": "Due notices"}
     state = "Due" if due else "Open"
     if row.state == "ended":
         state = str(row.close_when.get("ending") or "Ended").capitalize()
@@ -185,6 +185,11 @@ def _intention(row: RetrievedRow, now: datetime, due: bool) -> str:
             state += f" at {when(ended, now)}"
     conditions = [f"{label} {_condition(row.close_when[k], now)}"
                   for k, label in labels.items() if row.close_when.get(k) is not None]
+    published = row.close_when.get("published_occurrences")
+    if row.state == "open" and type(published) is int and published >= 0:
+        trigger = decode_time_trigger(row.close_when.get("trigger"))
+        if trigger and trigger.recurrence and (at := trigger.occurrence(published)):
+            conditions.append(f"Next due {when(at, now)}")
     title = (f"Intention {state[0].lower()}{state[1:]}" if row.state == "ended"
              else f"{state} intention")
     return _sentences([title,
