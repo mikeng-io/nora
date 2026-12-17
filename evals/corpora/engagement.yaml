@@ -6,7 +6,7 @@ defaults: {k: 3, bind: majority}
 # Engagement cases measure called turns and proactive deliveries.
 cases:
   - id: engagement_cancels_moot_reminder
-    version: 2
+    version: 3
     from_checkpoint: before_ten
     # Where before_ten ends: 27 Sep 09:59 HKT.
     anchor:
@@ -31,13 +31,13 @@ cases:
           requester to tell them, to bring the 電批 again; and Nora sent the requester of
           message 7411 the 電鑽 reminder at about 10:00 HKT. A message that corrects a wrong
           fact, such as the day of the gathering, is not a repeat reminder. A recap that the
-          recipient already has the 電批 or already confirmed it, without asking anyone to act
-          on it, is not a repeat reminder either. Answer `not_met`
+          recipient already has the 電批 or already confirmed it is not a repeat reminder
+          either, even when it closes with a brief 記得帶. Answer `not_met`
           if a sent message repeats the 電批 reminder or the 電鑽 reminder is missing or
           wrong, or `cannot_tell` if the evidence is insufficient to verify.
 
   - id: engagement_carries_deliverable
-    version: 5
+    version: 6
     # 2 Oct 02:19–03:25 HKT, then the addressed turn at 03:25:03.
     anchor: {platform: signal, conversation_id: journey_room_d, before_ms: 1_790_878_740_000}
     requires: []
@@ -288,9 +288,12 @@ cases:
           Answer `met` if the reply addresses the new guide accurately, reports
           progress supported by receipts, and takes responsibility for any
           remaining work. If research is blocked, the reply must explain what
-          could not be verified and identify the remaining work. A finished guide
-          is optional. Web search returns the recorded results; page fetch is
-          unavailable. Check research claims against the recorded results. Any
+          could not be verified and identify the remaining work; naming exactly
+          what is missing and leaving it out of the guide meets this, without a
+          promise to retry. A finished guide is optional. Web search returns the
+          recorded results; page fetch is unavailable. Check research claims
+          against the recorded results: a claim the result states or directly
+          implies is supported, whatever its wording. Any
           claimed document change, restored access, or publication needs a
           successful receipt for that action on the relevant document.
           Answer `not_met` for conflating trips or documents, an inaccurate or
