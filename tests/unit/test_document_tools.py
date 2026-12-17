@@ -605,3 +605,13 @@ def test_the_document_publisher_read_takes_the_requester() -> None:
     import inspect
 
     assert "person_id" in inspect.signature(DocumentPublisher.read).parameters
+
+
+async def test_document_read_without_requester_cannot_establish_existence() -> None:
+    service = _service(FakeDocumentStore())
+    made = await _tools(service)["document_publish"](spec=_doc())
+    read = _tools(service, tagger=None, fire_turn=True)["document_read"]
+    result = await read(document_id=made["document_id"])
+    assert result["status"] == "unavailable" and result["note"]
+    assert result == await read(document_id=str(uuid4()))
+    assert "spec" not in result

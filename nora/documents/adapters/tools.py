@@ -132,13 +132,19 @@ def _make_document_read(deps):
         # The person who asked: a document is read as its creator, or as a person its room
         # names, never by room membership alone (8765_44827). Nobody asked, nothing is read.
         tagger = getattr(room, "tagger", None) if room is not None else None
+        if tagger is None or not tagger.person_id:
+            _record(metrics, tool, "unavailable", reason="no_requester")
+            return {
+                "status": "unavailable",
+                "note": "Without a requester I cannot check whether this document exists.",
+            }
         try:
             out = await documents.read(
                 platform=room.platform if room is not None else "",
                 conversation_id=bound_conversation_id,
                 document_id=target,
                 handle="" if target is not None else handle,
-                person_id=tagger.person_id if tagger is not None else None,
+                person_id=tagger.person_id,
             )
         except Exception:
             log.exception("document_read failed")
