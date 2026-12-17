@@ -127,9 +127,11 @@ class UrlWorld:
                       for index, (url, row) in enumerate((rows or {}).items(), 1)}
         self._path_rows = {http_path_key(url): entry for url, entry in self._rows.items()
                            if entry[1].get("ignore_query") is True}
-        # A prefix row stands for URLs whose last segment is minted at run time.
-        self._prefix_rows = [(http_path_key(url), entry) for url, entry in self._rows.items()
-                             if entry[1].get("path_prefix") is True]
+        # A prefix row stands for URLs minted at run time; the longest prefix wins.
+        self._prefix_rows = sorted(
+            ((http_path_key(url), entry) for url, entry in self._rows.items()
+             if entry[1].get("path_prefix") is True),
+            key=lambda row: -len(row[0][3]))
         self._attempts: dict[str, URL] = {}
 
     def attempted(self, attempt: str) -> URL | None:

@@ -504,15 +504,18 @@ async def test_deliverable_world_serves_recorded_search_and_withholds_page_fetch
 
 def test_a_path_prefix_row_answers_minted_urls_under_it_and_nothing_beside_it(tmp_path):
     base = "https://docs.example.test/documents/"
-    world = CaseWorld({"urls": {base: {"path_prefix": True, **_reply(text="doc")}}}
-                      ).playback().url_world
+    world = CaseWorld({"urls": {
+        base: {"path_prefix": True, **_reply(text="doc")},
+        base + "drafts/": {"path_prefix": True, **_reply(text="draft")},
+    }}).playback().url_world
     with evidence_run(tmp_path) as evidence:
         assert world.fetch("GET", URL(base + "a1b2c3?x=1")).body_bytes == b"doc"
+        assert world.fetch("GET", URL(base + "drafts/d4")).body_bytes == b"draft"
         for value in (base.rstrip("/"), "https://docs.example.test/documentsx",
                       base.replace("docs.", "other."), base.replace("https:", "http:")):
             assert world.fetch("GET", URL(value)).status == 503
     rows = [row for row in read_events(evidence.path) if row["kind"] == "world.fetch"]
-    assert [row["declaration"] for row in rows] == ["declared"] + ["undeclared"] * 4
+    assert [row["declaration"] for row in rows] == ["declared"] * 2 + ["undeclared"] * 4
     with pytest.raises(ValueError, match="must end with /"):
         CaseWorld({"urls": {base.rstrip("/"): {"path_prefix": True, **_reply(text="d")}}})
 
