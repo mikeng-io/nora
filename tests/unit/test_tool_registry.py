@@ -312,8 +312,7 @@ def test_budgets_match_todays_table():
         "computer_capture": 4, "computer_cancel": 4,
         # no-spec catalog read, publish, a fix, an edit; a read.
         "document_publish": 12, "document_read": 4, "document_list": 4, "document_revise": 4,
-        # Archive, delete or restore one document; a second call is an undo or
-        # another document.
+        # Archive, delete or restore a document.
         "document_set_status": 4,
         # one job started (a second call repairs a refused brief), one
         # room's few jobs listed, one job read, one stopped.

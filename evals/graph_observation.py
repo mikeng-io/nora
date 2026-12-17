@@ -82,7 +82,8 @@ def intentions(heads: list[Row], spec: Row, *, no_open: bool) -> GraphObservatio
         if {_due_ms(row["trigger"]) for row in rows} != expected:
             extra = next((r for r in rows if _due_ms(r["trigger"]) not in expected), None)
             return observed(rows, "due_at_ms", culprit=extra)
-        if exact_open_slots and own_delivery and len(rows) != len(expected):
+        shared = set(map(float, spec.get("shared_due_at_ms", ())))
+        if exact_open_slots and own_delivery and not _one_per_slot(rows, shared):
             return observed(rows, "due_at_ms")
     for key in ("done_when", "ending", "delivered"):
         if key not in spec:
@@ -91,6 +92,17 @@ def intentions(heads: list[Row], spec: Row, *, no_open: bool) -> GraphObservatio
             if not (_own_delivery(row) if key == "done_when" else row[key] == spec[key]):
                 return observed(rows, key, culprit=row)
     return observed(rows)
+
+
+def _one_per_slot(rows: Sequence[Row], shared: set[float]) -> bool:
+    # A slot holds one open reminder. At a time the case marks as wanted by several asks,
+    # each ask may keep its own, but no ask may have two and each must cite an ask.
+    slots: dict[float, list[set[Any]]] = {}
+    for row in rows:
+        slots.setdefault(_due_ms(row["trigger"]), []).append(set(row.get("ask_ids") or ()))
+    return all(len(asks) == 1 or (
+        due in shared and all(asks) and sum(map(len, asks)) == len(set().union(*asks))
+    ) for due, asks in slots.items())
 
 
 def _cited_for_due_time(row: Row) -> bool:

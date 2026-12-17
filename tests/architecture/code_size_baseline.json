@@ -1103,7 +1103,7 @@
   "file_lines": 985
  },
  "tests/unit/test_documents_service.py": {
-  "file_lines": 1028
+  "file_lines": 1021
  },
  "tests/unit/test_domain_identity.py": {
   "comment_blocks": 1

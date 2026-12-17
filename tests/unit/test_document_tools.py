@@ -10,8 +10,11 @@ nothing.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any, ClassVar
 from uuid import UUID, uuid4
+
+import pytest
 
 from nora.agent.egress import scan_identifiers, scan_reply
 from nora.agent.registry import ToolRegistry
@@ -251,22 +254,114 @@ async def test_an_unavailable_publish_tells_her_the_map_fallback() -> None:
     assert "each place named in Markdown text instead" in out["note"]
 
 
-async def test_a_read_returns_the_spec_and_a_very_large_one_is_named_not_cut() -> None:
+async def test_reads_show_text_unless_editing() -> None:
     tools = _tools(_service())
-    made = await tools["document_publish"](spec=_doc())
+    spec = _doc()
+    spec["root"]["children"].extend([
+        {"type": "Timeline", "props": {"items": [{"label": "Noon", "title": "Lunch"}]}},
+        {"type": "Callout", "props": {"title": "Remember", "text": "Tickets"}},
+    ])
+    made = await tools["document_publish"](spec=spec)
     read = await tools["document_read"](document_id=made["document_id"])
-    assert read["status"] == "ok" and read["revision"] == 1
-    assert read["spec"]["root"]["props"]["title"] == "December in Tokyo"
-
-    big = _doc()
-    big["root"]["children"][0]["children"] = [
-        {"type": "Markdown", "props": {"text": "x" * 15_000}} for _ in range(4)
+    assert read["status"] == "ok" and read["revision"] == 1 and "spec" not in read
+    assert read["text"].splitlines() == [
+        "# December in Tokyo", "## Day 1", "Land, eat ramen.", "- Noon - Lunch",
+        "> Remember - Tickets",
     ]
-    made_big = await tools["document_publish"](spec=big)
-    assert made_big["status"] == "ok"
-    read_big = await tools["document_read"](document_id=made_big["document_id"])
-    assert read_big["status"] == "ok" and "spec" not in read_big
-    assert read_big["revision"] == 1 and "too large" in read_big["note"]
+    edit = await tools["document_read"](document_id=made["document_id"], for_edit=True)
+    assert edit["spec"] == spec and "text" not in edit
+
+
+@pytest.mark.parametrize("oversize", ["readable", "json"])
+async def test_edit_read_withholds_large_specs(oversize) -> None:
+    from nora.domain.documents import RevisionIn
+
+    spec = _doc("Legacy")
+    if oversize == "readable":
+        spec["root"]["children"] = [{"type": "Markdown", "props": {"text": "x" * 14000}}] * 3
+    else:
+        sources = [{"title": "Source", "url": "https://example.org/" + "a" * 1000}] * 15
+        spec["root"]["children"] = [{"type": "Sources", "props": {"items": sources}}] * 6
+    store, key = FakeDocumentStore(), uuid4()
+    await store.create(
+        document_id=key, platform="signal", conversation_id=ROOM, created_by="miles",
+        revision=RevisionIn("Legacy", spec, "Legacy", "a" * 64, (), "tag"),
+    )
+    read = _tools(_service(store))["document_read"]
+    out = await read(str(key), for_edit=True)
+    assert out["status"] == "unavailable" and "spec" not in out and "split" in out["note"]
+    if oversize == "json":
+        assert "Source" in (await read(str(key)))["text"]
+
+
+async def test_markdown_normalizes_whitespace_without_changing_the_edit_spec() -> None:
+    tools, spec = _tools(_service()), _doc()
+    spec["root"]["children"] = [{"type": "Markdown", "props": {"text": "Land.  \n Eat ramen."}}]
+    made = await tools["document_publish"](spec=spec)
+    assert made["text"].endswith("\nLand. Eat ramen.")
+    edit = await tools["document_read"](made["document_id"], for_edit=True)
+    assert edit["spec"] == spec
+
+
+async def test_publish_and_revise_verify_saved_text_after_read_budget() -> None:
+    from nora.agent.catalog.entries import NATIVE_TOOLS
+    from tests.test_guards_replyguard import _guard
+
+    tools = _tools(_service())
+    guard = _guard()
+    for _ in range(NATIVE_TOOLS["document_read"].budget):
+        guard.record("document_read")
+    assert guard.evaluate("document_read", {"document_id": str(uuid4())})
+    assert not guard.evaluate("document_publish", {"spec": _doc("First")})
+    made = await tools["document_publish"](spec=_doc("First"))
+    assert made["saved"] and made["verified"] and "First" in made["text"]
+    revised = await tools["document_publish"](
+        spec=_doc("Next"), document_id=made["document_id"], base_revision=1,
+    )
+    assert revised["verified"] and revised["revision"] == 2 and "Next" in revised["text"]
+
+
+@pytest.mark.parametrize("fault", ["identity", "revision", "failed"])
+async def test_unverified_save_withholds_link_and_never_rewrites(fault) -> None:
+    from nora.agent.links import LinkCarry
+    from tests.unit.test_document_links_are_minted import _tools_with
+
+    class BrokenRead(FakeDocumentStore):
+        async def get(self, *, document_id):
+            doc = await super().get(document_id=document_id)
+            if doc is None:
+                return None
+            if fault == "failed":
+                raise OSError
+            change = {"id": uuid4()} if fault == "identity" else {"revision": 2}
+            return replace(doc, summary=replace(doc.summary, **change))
+
+    store = BrokenRead()
+    carrier = LinkCarry()
+    tools = await _tools_with(carrier, _service(store, public_url="https://nora.example"))
+    out = await tools["document_publish"](spec=_doc())
+    assert out["saved"] and not out["verified"] and "Saved, not verified" in out["note"]
+    assert "url" not in out and "text" not in out and carrier.apply("Saved") == ("Saved", 0)
+    assert len((await store.list_visible(
+        person_id="miles", rooms=frozenset(), limit=10, offset=0,
+    )).items) == 1
+
+
+async def test_publish_and_revise_measure_the_readable_boundary() -> None:
+    tools = _tools(_service())
+    spec = _doc("A")
+    children = spec["root"]["children"]
+    children[:] = [{"type": "Markdown", "props": {"text": "x" * size}}
+                   for size in (15000, 15000, 9994)]
+    made = await tools["document_publish"](spec=spec)
+    assert len(made["text"]) == 40000 and len(json.dumps(spec)) > 40000
+    assert (await tools["document_read"](made["document_id"], for_edit=True))["spec"] == spec
+    children[-1]["props"]["text"] += "x"
+    for args in ({}, {"document_id": made["document_id"], "base_revision": 1}):
+        refused = await tools["document_publish"](spec=spec, **args)
+        assert refused["status"] == "bad_arguments"
+        assert all(word in refused["note"] for word in ("40001", "40000", "linked documents"))
+    assert (await tools["document_read"](made["document_id"]))["revision"] == 1
 
 
 async def test_every_outcome_is_counted_on_the_tool_metric() -> None:
@@ -445,7 +540,7 @@ async def test_a_document_is_read_by_the_handle_its_link_carries_and_by_that_alo
     read = await tools["document_read"](document_id=handle)
     assert read["status"] == "ok" and read["title"] == "Trip" and read["revision"] == 1
     assert read["document_id"] == made["document_id"]
-    assert read["spec"]["root"]["props"]["title"] == "Trip"
+    assert read["text"].startswith("# Trip")
     # Pasted in capitals, as a link may be, it is the same document.
     assert (await tools["document_read"](document_id=handle.upper()))["revision"] == 1
 
@@ -544,6 +639,8 @@ async def test_a_map_is_grounded_on_publish_and_the_model_never_reads_a_coordina
     stored = (await service._store.get(document_id=UUID(made["document_id"]))).spec
     assert stored["root"]["children"][0]["props"]["places"][0]["lat"] == 35.7148
     seen = await tools["document_read"](document_id=made["document_id"])
+    assert "Senso-ji" in seen["text"] and "35.71" not in json.dumps([made, seen])
+    seen = await tools["document_read"](document_id=made["document_id"], for_edit=True)
     place = seen["spec"]["root"]["children"][0]["props"]["places"][0]
     assert place == {"name": "Senso-ji"} and "35.71" not in json.dumps(seen)
 

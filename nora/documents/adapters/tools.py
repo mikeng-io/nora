@@ -10,6 +10,7 @@ from uuid import UUID
 from nora.agent.toolkit.pages import _without_map_coordinates
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
+from nora.documents.check import READ_CHARS, readable
 from nora.domain.documents import is_handle as _is_document_handle
 from nora.domain.identity import room_handle
 from nora.obs.logging import current_tag_id
@@ -17,7 +18,42 @@ from nora.obs.logging import current_tag_id
 log = logging.getLogger("nora.tools")
 
 
-_DOCUMENT_READ_CHARS = 40_000
+# Leave room for the component structure around a full-length text.
+_EDIT_CHARS = 2 * READ_CHARS
+
+
+def _content(spec, for_edit: bool = False) -> dict:
+    text = readable(spec)
+    if len(text) > READ_CHARS:
+        return {"status": "unavailable", "note": (
+            f"This document exceeds {READ_CHARS} readable characters. Shorten or split it."
+        )}
+    if for_edit:
+        editable = _without_map_coordinates(spec)
+        if len(json.dumps(editable, ensure_ascii=False)) > _EDIT_CHARS:
+            return {"status": "unavailable", "note": (
+                f"The edit JSON exceeds {_EDIT_CHARS} characters. Shorten or split the document."
+            )}
+        return {"spec": editable}
+    return {"text": text}
+
+
+async def _verify(service, out, platform, room, requester) -> dict:
+    result = {"status": "ok", "saved": True, "verified": False,
+              "document_id": str(out.document_id), "revision": out.revision}
+    try:
+        saved = await service.read(
+            platform=platform, conversation_id=room, person_id=requester,
+            document_id=out.document_id,
+        )
+        if (saved.status == "ok" and saved.document_id == out.document_id
+                and saved.revision == out.revision and saved.spec is not None):
+            content = _content(saved.spec)
+            if "text" in content:
+                return {**result, **content, "verified": True, "title": saved.title}
+    except Exception:
+        log.exception("Document verification failed")
+    return result
 
 
 def _make__document_findings(deps):
@@ -54,11 +90,15 @@ def _make_document_publish(deps):
         MUST: to change a document, pass its `document_id` and the `revision`
         `document_read` gave you as `base_revision`.
 
-        It is not a public link: people open it in the web app, signed in. A
-        document exists only once a call returns `ok`.
+        Keep the rendered text within 40,000 characters. Shorten longer work
+        or split it into linked documents. People open links while signed in.
+
+        `saved` means the write succeeded. `verified` means the same document
+        and revision were read back and the result includes their text.
+        If saved but unverified, report that without a link. Never repeat the write.
 
         `status` is one of:
-        - `ok`: stored; it carries `url` and `revision`.
+        - `ok`: saved. Only a verified revision can carry a link.
         - `bad_arguments`: nothing stored; the findings say what to fix, or the
           revision is stale.
         - `not_found`: no such document in this room.
@@ -106,13 +146,16 @@ def _make_document_read(deps):
     bound_conversation_id = deps.bound_conversation_id
     link_carry = deps.link_carry
 
-    async def document_read(document_id: str) -> dict:
-        """Read a document made in this room: its current `revision` and `spec`.
-        Call this before changing a document, or to see what you published.
+    async def document_read(document_id: str, for_edit: bool = False) -> dict:
+        """Read a room document as text with its revision. Call this before editing
+        or when you need its contents.
+
+        Set for_edit=true for the JSON spec instead when preparing an edit.
 
         Args:
             document_id: The `document_id` a publish gave you, or the 12-hex code
                 at the end of its link.
+            for_edit: Return editable JSON instead of text.
         """
         tool = "document_read"
         if documents is None:
@@ -120,6 +163,14 @@ def _make_document_read(deps):
             return {
                 "status": "unavailable",
                 "note": "I can't read documents right now. Say you could not check.",
+            }
+        tagger = getattr(room, "tagger", None)
+        requester = getattr(room, "document_grant", None) or getattr(tagger, "person_id", None)
+        if not requester:
+            _record(metrics, tool, "unavailable", reason="no_requester")
+            return {
+                "status": "unavailable",
+                "note": "Without a requester I cannot check whether this document exists.",
             }
         target = _document_id(document_id)
         handle = str(document_id or "").strip().lower()
@@ -129,22 +180,13 @@ def _make_document_read(deps):
                 "status": "not_found",
                 "note": "That is not a document id, so nothing was read.",
             }
-        # The person who asked: a document is read as its creator, or as a person its room
-        # names, never by room membership alone (8765_44827). Nobody asked, nothing is read.
-        tagger = getattr(room, "tagger", None) if room is not None else None
-        if tagger is None or not tagger.person_id:
-            _record(metrics, tool, "unavailable", reason="no_requester")
-            return {
-                "status": "unavailable",
-                "note": "Without a requester I cannot check whether this document exists.",
-            }
         try:
             out = await documents.read(
                 platform=room.platform if room is not None else "",
                 conversation_id=bound_conversation_id,
                 document_id=target,
                 handle="" if target is not None else handle,
-                person_id=tagger.person_id,
+                person_id=requester,
             )
         except Exception:
             log.exception("document_read failed")
@@ -165,8 +207,11 @@ def _make_document_read(deps):
                 "status": "unavailable",
                 "note": "I could not read it. Say you could not check.",
             }
+        content = _content(out.spec, for_edit)
+        if "status" in content:
+            _record(metrics, tool, "unavailable", reason="size")
+            return content
         _record(metrics, tool, "ok", revision=out.revision)
-        body = json.dumps(out.spec, ensure_ascii=False, separators=(",", ":"))
         result: dict[str, Any] = {
             "status": "ok",
             "document_id": str(out.document_id),
@@ -182,18 +227,10 @@ def _make_document_read(deps):
             )
         if getattr(out, "state", "active") != "active":
             result["state"] = out.state
-        if len(body) > _DOCUMENT_READ_CHARS:
-            return {
-                **result,
-                "note": "It is too large to show here, so `spec` is left out. "
-                "To change it, send the whole document again with "
-                "`base_revision` set to this `revision`.",
-            }
         return {
-            **result,
-            "spec": _without_map_coordinates(out.spec),
-            "note": "This is the current revision. Apply the change to this spec "
-            "and publish it with `base_revision` set to `revision`.",
+            **result, **content,
+            "note": ("Apply the change and publish with base_revision set to revision."
+                     if for_edit else "This is the saved revision."),
         }
 
     return document_read
@@ -297,6 +334,8 @@ def _make_document_set_status(deps):
         if out.url and out.changed and out.state == "active":
             link_carry.mint_document(out.url, published=False)
             result["url"] = out.url
+        elif out.changed and out.document_id is not None:
+            link_carry.withdraw_document(out.document_id)
         return result
 
     return document_set_status
@@ -396,61 +435,33 @@ async def _document_publish__publish(c):
     if c.out.status == "ok":
         _record(c.metrics, c.tool, "ok", revision=c.out.revision)
         c.link_carry.document_saved()
-        if not c.out.url:
-            if c.subagent_job:
-                return (
-                    True,
-                    None,
-                    {
-                        "status": "ok",
-                        "document_id": str(c.out.document_id),
-                        ("revision"): c.out.revision,
-                        "note": "Stored, with no link yet. Name it in "
-                        "your report by its title and this `document_id`: delivery reads it back.",
-                    },
-                )
-            return (
-                True,
-                None,
-                {
-                    "status": "ok",
-                    "document_id": str(c.out.document_id),
-                    "revision": c.out.revision,
-                    (
-                        "note"
-                    ): "Stored. You have no link to give yet. Say you made it and that it is "
-                    "under Documents in the web app, found by its title, for people signed in. "
-                    "Never write a path, a host or the `document_id` in a reply.",
-                },
-            )
-        c.link_carry.mint_document(c.out.url, published=True)
-        if c.subagent_job:
-            return (
-                True,
-                None,
-                {
-                    "status": "ok",
-                    "document_id": str(c.out.document_id),
-                    "revision": c.out.revision,
-                    ("url"): c.out.url,
-                    "note": "Stored. Name it in your report by its title and this "
-                    "`document_id`: delivery reads it back and adds the link. Do not write a link "
-                    "yourself.",
-                },
-            )
-        return (
-            True,
-            None,
-            {
-                "status": "ok",
-                "document_id": str(c.out.document_id),
-                "revision": c.out.revision,
-                ("url"): c.out.url,
-                "note": "Stored. The link to it is added to your reply for you: "
-                "say it is saved and by what title, and for people signed in to the web app. "
-                "Never write a link or the `document_id` yourself.",
-            },
+        result = await _verify(
+            c.documents, c.out, c.room.platform, c.bound_conversation_id, c.tagger.person_id,
         )
+        if not result["verified"]:
+            return True, None, {**result, "status": "ok", "note": (
+                "Saved, not verified. Do not retry the write or give a link."
+            )}
+        if c.out.url:
+            c.link_carry.mint_document(c.out.url, published=True)
+            result["url"] = c.out.url
+        if c.subagent_job:
+            delivery = (
+                "Name it in your report by its title and this "
+                "`document_id`: delivery reads it back. Do not write a link yourself."
+            )
+        elif c.out.url:
+            delivery = (
+                "The link to it is added to your reply for you: "
+                "say it is saved and by what title, and for people signed in to the web app. "
+                "Never write a link or the `document_id` yourself."
+            )
+        else:
+            delivery = (
+                "You have no link to give yet. Find it under Documents in the web app "
+                "by title. Never write a path, a host or the `document_id` in a reply."
+            )
+        return True, None, {**result, "status": "ok", "note": "Saved and read back. " + delivery}
     return (False, None, None)
 
 
@@ -508,8 +519,7 @@ async def _document_publish__record(c):
                     "Nothing was stored. The spec was "
                     "not valid JSON. Send `spec` as an object, not as text, fix the marked place, "
                     "and "
-                    "call again. Until a call returns ok there is no document and no link: do not "
-                    "tell anybody it was made."
+                    "call again. This call saved nothing, so do not tell anybody it was made."
                 ),
                 "findings": c._document_findings(c.out.findings),
             },
@@ -521,9 +531,8 @@ async def _document_publish__record(c):
             None,
             {
                 "status": "bad_arguments",
-                "note": (
-                    "Nothing was stored. Fix each "
-                    "finding in the spec and call again; do not tell anybody it was published."
+                "note": "Nothing was stored. Fix each finding in the spec. " + next(
+                    (f.message for f in c.out.findings if f.rule == "text"), ""
                 ),
                 "findings": c._document_findings(c.out.findings),
             },
@@ -557,7 +566,7 @@ def _session_target(authority):
 
 
 def _make_session_document_list(reader, target, render):
-    async def document_list(agenda_room: str) -> dict:
+    async def document_list(agenda_room: str = "") -> dict:
         """List shared document revisions. Call this when checking documentation.
 
         Returns status ok with the accessible index, nothing_found if empty, or
@@ -585,10 +594,10 @@ def _make_session_document_list(reader, target, render):
 
 
 def _make_session_document_read(service, target, read_revisions, document_id_of):
-    async def document_read(document_id: str, agenda_room: str) -> dict:
+    async def document_read(document_id: str, agenda_room: str, for_edit: bool = False) -> dict:
         """Read a shared document revision. Call this before revising documentation.
 
-        Returns status ok with document_id, revision and spec; nothing_found
+        Use for_edit=true for the JSON spec instead of readable text. Returns ok, nothing_found
         without private metadata when absent, or unavailable when the source or
         authority cannot be checked.
         """
@@ -605,12 +614,15 @@ def _make_session_document_read(service, target, read_revisions, document_id_of)
                 "status": "unavailable" if out.status == "unavailable" else "nothing_found",
                 "note": "No readable active shared document was returned.",
             }
+        content = _content(out.spec, for_edit)
+        if "status" in content:
+            return content
         read_revisions[(agenda_room, str(out.document_id))] = out.revision
         return {
             "status": "ok",
             "document_id": str(out.document_id),
             "revision": out.revision,
-            "spec": out.spec,
+            **content,
             "note": "Revise only information superseded by cited agenda evidence.",
         }
 
@@ -630,7 +642,7 @@ def _make_session_document_revise(service, target, read_revisions, document_id_o
         MUST preserve unrelated content and uncertainty; new text quotes cited evidence.
         A conflict needs a fresh read and decision, never an automatic overwrite.
         Returns status ok with saved revision, refused when evidence or the base
-        revision fails validation, or unavailable when authority/readback fails.
+        revision fails validation, or unavailable without authority. Check verified.
         """
         grant, p, cid = target(agenda_room)
         doc = document_id_of(document_id)
@@ -654,23 +666,12 @@ def _make_session_document_revise(service, target, read_revisions, document_id_o
         if out.status != "ok":
             return {
                 "status": out.status,
-                "note": out.note or "The revision was refused; nothing changed.",
+                "note": out.note or next((f.message for f in out.findings),
+                                         "The revision was refused; nothing changed."),
             }
-        saved = await service.read(
-            platform=p, conversation_id=cid, person_id=grant, document_id=doc
-        )
-        if saved.status != "ok" or saved.revision != out.revision:
-            return {
-                "status": "unavailable",
-                "write_may_have_succeeded": True,
-                "note": "The write could not be read back; do not retry it blindly.",
-            }
-        return {
-            "status": "ok",
-            "document_id": str(doc),
-            "revision": saved.revision,
-            "note": "The revised shared document was saved and read back.",
-        }
+        result = await _verify(service, out, p, cid, grant)
+        return {**result, "note": ("Saved and read back." if result["verified"] else
+                                   "Saved, not verified. Do not retry the write or give a link.")}
 
     return document_revise
 
@@ -685,7 +686,7 @@ def room_document_read(service, authority, platform, conversation_id) -> Any:
         """Read a shared document in full. Call this when the documents list names one
         whose contents bear on what you are judging.
 
-        Returns `status`: ok with document_id, revision and spec, nothing_found or unavailable.
+        Returns `status`: ok with document_id, revision and text, nothing_found or unavailable.
 
         Args:
             document_id: The document's ID from the documents list.
@@ -696,11 +697,11 @@ def room_document_read(service, authority, platform, conversation_id) -> Any:
     return _spec("document_read", document_read)
 
 
-def session_tool_specs(service, reader, authority) -> list[Any]:
+def session_tool_specs(service, reader, authority, *, destination=None) -> list[Any]:
     """Bind the shared document service to a session capability, never a human identity."""
     from nora.language.documents_render import render_documents
 
-    target = _session_target(authority)
+    target = destination or _session_target(authority)
     document_id_of = _make__document_id(None)
     read_revisions: dict[tuple[str, str], int] = {}
     return [
@@ -720,10 +721,21 @@ def build(deps):
     document_publish = _make_document_publish(deps)
     document_read = _make_document_read(deps)
     document_set_status = _make_document_set_status(deps)
+    room = deps.room
+    grant = getattr(room, "document_grant", None)
+    reader = getattr(room, "document_index", None)
+
+    def destination(agenda_room: str):
+        if grant is not None:
+            key = (room.platform, deps.bound_conversation_id)
+            if key in grant.rooms and agenda_room in ("", room_handle(":".join(key))):
+                return grant, *key
+        return None, "", ""
+
+    session = session_tool_specs(deps.documents, reader, lambda: None, destination=destination)
     return (
         _spec("document_publish", document_publish),
         _spec("document_read", document_read),
-        *(s for s in session_tool_specs(deps.documents, None, lambda: None)
-          if s.name != "document_read"),
+        *(s for s in session if s.name != "document_read"),
         _spec("document_set_status", document_set_status),
     )

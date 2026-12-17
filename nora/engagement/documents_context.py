@@ -62,26 +62,19 @@ class DocumentsContextReader:
         if person_id is None:
             return None
         autonomous = isinstance(person_id, DocumentAuthority)
-        if isinstance(person_id, DocumentAuthority):
-            if self._shared_room is None:
-                return DocumentsView(
-                    lines=(),
-                    now=self._clock(),
-                    unavailable=True,
-                    room=f"{platform}:{conversation_id}",
-                )
-            named = frozenset(
-                (p, c)
-                for p, c in person_id.rooms
-                if self._shared_room is not None and self._shared_room(person_id.unit, p, c)
-            )
-            if (platform, conversation_id) not in named:
-                return DocumentsView(
-                    lines=(), now=self._clock(), room=f"{platform}:{conversation_id}"
-                )
-        else:
-            named = self._rooms_of(person_id) if self._rooms_of is not None else frozenset()
         try:
+            if isinstance(person_id, DocumentAuthority):
+                named = frozenset(
+                    (p, c) for p, c in person_id.rooms
+                    if self._shared_room is not None and self._shared_room(person_id.unit, p, c)
+                )
+                if (platform, conversation_id) not in named:
+                    return DocumentsView(
+                        lines=(), now=self._clock(), unavailable=True,
+                        room=f"{platform}:{conversation_id}",
+                    )
+            else:
+                named = self._rooms_of(person_id) if self._rooms_of is not None else frozenset()
             ids = self._room_ids(platform, conversation_id) | {conversation_id}
             # The store applies the visibility before each limit, so a limit counts only
             # documents this person may read (Aikido, PR 203).

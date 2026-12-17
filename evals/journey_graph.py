@@ -615,7 +615,7 @@ class JourneyGraph:
             direct_refs=list(self._direct_refs), excluded_direct=list(self._excluded_direct))
         heads = [{**row, "citation_due_times": {
             instant for item_id in row["citation_ids"] for instant in citation_slots[item_id]
-        }} for row in rows]
+        }, "ask_ids": sorted(set(row["citation_ids"]) & set(item_ids))} for row in rows]
         return intentions(heads, spec, no_open=no_open)
 
     async def _act(

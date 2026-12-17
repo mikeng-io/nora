@@ -230,6 +230,18 @@ async def test_a_successful_publish_arms_the_carrier_and_mints_the_link() -> Non
     assert text.endswith(out["url"]) and added == 1
 
 
+async def test_a_document_she_archives_in_the_same_turn_is_not_linked() -> None:
+    carrier = LinkCarry()
+    tools = await _tools_with(carrier)
+    draft = await tools["document_publish"](spec=_doc())
+    kept = await tools["document_publish"](spec=_doc())
+    put_away = await tools["document_set_status"](
+        document_id=draft["document_id"], state="archived")
+    assert put_away["status"] == "ok"
+    text, added = carrier.apply("搞掂")
+    assert draft["url"] not in text and text.endswith(kept["url"]) and added == 1
+
+
 async def test_a_publish_that_is_refused_mints_nothing_and_the_made_up_link_goes() -> None:
     """End to end: the publish is refused, she claims it anyway."""
     carrier = LinkCarry()

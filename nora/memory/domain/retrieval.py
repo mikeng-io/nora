@@ -61,6 +61,7 @@ class RetrievalScope:
     search_rooms: frozenset[str] | None = None
     search_dm_rooms: frozenset[str] = frozenset()
     whole_unit: bool = False
+    document_rooms: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

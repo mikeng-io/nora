@@ -236,6 +236,9 @@ class DocumentService:
         """Resolve readable room IDs or unique 12-hex handles across all states, else None."""
         here = self._room_ids(platform, conversation_id) | {conversation_id}
         named = self._named(person_id)
+        if (isinstance(person_id, DocumentAuthority) and person_id.read_only
+                and (platform, conversation_id) not in named):
+            raise PermissionError("Shared document authority is unavailable")
         current: StoredDocument | None = None
         if document_id is not None:
             current = await self._store.get(document_id=document_id)
@@ -297,7 +300,9 @@ class DocumentService:
             )
         except Exception:  # noqa: BLE001 - a store that is down is `unavailable`
             return ReadResult("unavailable", note="The document could not be read right now.")
-        if current is None or current.summary.state == "deleted":
+        if current is None or current.summary.state == "deleted" or (
+            isinstance(person_id, DocumentAuthority) and current.summary.state != "active"
+        ):
             # gone from every read; `set_state` restores
             return ReadResult("refused", findings=_no_such_document().findings)
         return ReadResult(

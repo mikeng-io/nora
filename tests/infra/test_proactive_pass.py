@@ -93,7 +93,7 @@ class ScriptedRunner:
 
 def setup(
     scenario, runner, *, proactive=True, sender=None, now=NOW, room_slots=None,
-    roster=None, circles=(), defer_tools=False,
+    roster=None, circles=(), defer_tools=False, documents=None, index=None,
 ):
     def unbounded_timeout(_seconds: float):
         runner.fire_timeouts = getattr(runner, "fire_timeouts", 0) + 1
@@ -120,12 +120,12 @@ def setup(
     lineage = LineagePolicy.from_policy(scenario.policy, access=access, circles=circles)
     graph = wire.graph_read_tools(scenario.engine, access, lineage, None, None)
     registry = ToolRegistry(display_name="Nora", content_checks=False, unit_for=scope.room_unit,
-                            engagement_graph_retrieval=graph,
+                            engagement_graph_retrieval=graph, documents=documents,
                             intention_admission=services.admission)
     room = FireRoom(
         access, audit, scenario.persons, QuoteWindow(audit=audit, metrics=metrics),
         None, scenario.policy, {sender.platform: sender},
-        {sender.platform: roster} if roster is not None else {}, None,
+        {sender.platform: roster} if roster is not None else {}, None, index,
     )
     agent = FireAgent(
         runner, registry, DoctrineStore(Path("nora/doctrine"), metrics=metrics),
@@ -298,6 +298,56 @@ async def test_a_routed_proactive_pass_only_addresses_its_own_intention(scenario
     await poller.poll()
     assert sender.texts == (["Generated reminder"] if sends else [])
     assert set(await _rows(scenario.engine, INTENTION)) == {"scheduled"}
+
+
+async def test_due_turn_reads_only_shared_destination_and_rechecks_policy(scenario):
+    from nora.app.documents_service import DocumentService
+    from nora.engagement.documents_context import DocumentsContextReader
+    from nora.testing import FakeDocumentStore, FakeMediaObjectStore
+    from tests.unit.test_document_tools import _doc
+
+    alias = "old-address"
+    allowed = {ROOM, alias}
+    rooms = tuple(replace(r, ids=r.ids | {alias}) if r.primary_id == ROOM else r
+                  for r in scenario.policy.rooms())
+    scenario.policy = Policy(rooms, _by_id={(r.platform, cid): r for r in rooms for cid in r.ids})
+    store = FakeDocumentStore()
+
+    def shared(unit, platform, cid):
+        return unit == UNIT and platform == "signal" and cid in allowed
+
+    def ids(platform, cid):
+        return scenario.policy.conversation(platform, cid).ids
+
+    service = DocumentService(
+        store=store, records=None, media=FakeMediaObjectStore((), fail=False), media_window=1,
+        room_ids=ids, is_person=lambda p: p == PERSON, shared_room=shared,
+    )
+    index = DocumentsContextReader(store=store, room_ids=ids, clock=lambda: NOW,
+                                   metrics=Metrics(), shared_room=shared)
+    docs = [await service.publish(platform="signal", conversation_id=cid, person_id=PERSON,
+                                  raw=_doc(title), written_by="tag")
+            for cid, title in [(alias, "Shared itinerary"), (OTHER_ROOM, "Elsewhere")]]
+    await seed_due(scenario)
+    runner = ScriptedRunner(())
+    poller, _, _ = setup(scenario, runner, documents=service, index=index)
+    await poller.poll()
+    [request] = runner.calls
+    tools = {t.tool_name: t._tool_func for t in request["tools"]}
+    assert {name for name in tools if name.startswith("document_")} == {
+        "document_list", "document_read",
+    }
+    assert "Shared itinerary" in request["tag_message"]
+    listing = await tools["document_list"]()
+    assert listing["status"] == "ok"
+    assert "Shared itinerary" in listing["index"] and "Elsewhere" not in listing["index"]
+    read = tools["document_read"]
+    key = str(docs[0].document_id)
+    assert "Shared itinerary" in (await read(document_id=key))["text"]
+    assert (await read(document_id=str(docs[1].document_id)))["status"] == "not_found"
+    allowed.clear()
+    assert (await read(document_id=key))["status"] == "unavailable"
+    assert (await tools["document_list"]())["status"] == "unavailable"
 
 
 async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
