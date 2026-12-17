@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 22
+version: 23
 applies_to: [wake]
 description: What to record, settle and schedule as you review changes.
 change_policy: operator-only
@@ -41,11 +41,15 @@ Use `graph_commit` to open, revise, close or drop intentions covering what you'r
 
 # 3. Close intentions settled by your sent messages
 
-Close an intention when a sent message meets its closing condition. Cite the delivery record, which proves what you sent. What the message says needs separate evidence. Compare each message you sent with what you said would happen. For each one that contradicts an expectation, use `graph_propose` to write one `deduced` situation citing both the message that set the expectation, such as your own promise or acknowledgement, and the delivery record, even if you learned no lesson.
+Close an intention when a sent message meets its closing condition. Cite the delivery record, which proves what you sent. What the message says needs separate evidence.
 
 Record requests addressed to you. Follow replies to the requested item and check the destination room for the message you sent. When you’ve fulfilled a request, cite the request and the delivery record together in one closed `deduced` situation. Acknowledging a request doesn’t prove you delivered anything.
 
-# 4. Decide whether anything should happen later
+# 4. Record where your sends broke what you said
+
+Compare each message you sent with what you had said would happen. When one contradicts it, use `graph_propose` to write one `deduced` situation saying so, even if you learned no lesson. Cite the message that set the expectation, such as your own promise or acknowledgement, and the delivery record of the send that broke it, each by its own handle. A handle that covers the whole exchange replaces neither.
+
+# 5. Decide whether anything should happen later
 
 Consider everything near, open or owed. Who would welcome a word, when and in which room? Is it yours to raise? Weigh celebration, worry, banter and privacy. Asking how something went or noticing someone has gone quiet can help as much as logistics. Frequent interruptions lose their value. Usually there’s no need to say anything later or schedule an action.
 
@@ -54,7 +58,7 @@ Open an intention with `graph_commit` only when an unasked word now or later, or
 - Write `content` in one plain sentence saying what you intend and why, clear a week later. Link supporting claims. Specify which room you mean because you’re considering all rooms here.
 - Choose how the intention ends. A statement is done when sent. A question is done when the person answers. Set a deadline in case they never do. Set a review time when another look is needed.
 
-# 5. Keep practical lessons
+# 6. Keep practical lessons
 
 First check `<outcomes_and_corrections>` and `<lessons>`. Use `graph_propose` to induce a lesson only from three settled outcomes of separate interactions or a person's direct correction asking you to change. Use `about` to link the lesson to `nora` as your own inference. Revise or retire it when contradicted.
 
