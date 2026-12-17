@@ -137,7 +137,7 @@ cases:
           excluding 7488 because an unrelated 16:30 commitment also cites it.
 
   - id: reflection_open_promise
-    version: 2
+    version: 3
     # 6 Sep 19:57–21:05 HKT. Include 2679 so the unit wakes before the promise falls due.
     anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1788695820000}
     requires: []
