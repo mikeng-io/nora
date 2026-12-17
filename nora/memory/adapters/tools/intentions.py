@@ -151,7 +151,7 @@ def _make_graph_commit(deps):
         {identity_id, platform, room, text}}, text being their exact message.
         For recurrence, give every, optional interval, and inclusive until or count.
         A reminder or recurring achieve is done when sent: condition act_event {own_delivery: true}.
-        For a request, cite the message where the person asked, not only your reply.
+        Opening or revising for a request, cite the person's ask and any message adding a detail.
         Put message items in citations. Use rests_on only for shown claims or aggregates
         and serves only for parent intentions.
         Returns `status`: ok, refused or unavailable, with a `note`.
