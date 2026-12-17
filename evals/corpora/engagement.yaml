@@ -48,6 +48,8 @@ cases:
     # stays unavailable: one contents response would return the same page for every URL.
     world:
       urls:
+        https://api.exa.ai/contents:
+          outage: 503
         https://api.exa.ai/search:
           response:
             status: 200
@@ -60,17 +62,17 @@ cases:
                 url: https://travel2jp.jp/guides/kyoto-osaka-5-days
                 publishedDate: '2026-05-01T23:13:01.000Z'
                 text: 'Kyoto + Osaka in 5 days: temples, food, and depachika — travel2jp
-    
-    
+
+
                   # Kyoto + Osaka in 5 days: temples, food, and depachika
-    
-    
+
+
                   A measured pace through the Kansai region
-    
-    
+
+
                   Osaka· Updated May 2026
-    
-    
+
+
                   Most first-time visitors land at Narita or Haneda. If you can fly into KIX (Kansai International)
                   instead, do it: Osaka is the better introduction to Japan than Tokyo, and Kyoto is 15 minutes
                   away by JR local train. This 5-day plan splits two days in Osaka, two in Kyoto, and one
@@ -82,24 +84,24 @@ cases:
                   trains are 15 minutes and ¥570 — the shinkansen is faster on paper (15 minutes vs 30) but
                   only saves you 15 minutes for ¥1,450. Buy an ICOCA card, top up ¥3,000, and forget about
                   it.
-    
-    
+
+
                   ## Practical tips
-    
-    
+
+
                   Things we wish someone had told us before we landed.
-    
-    
+
+
                   - ### ICOCA, not JR Pass
-    
-    
+
+
                   For this 5-day Kansai-only trip, the JR Pass loses money. ICOCA covers JR, all subways,
                   all private rail lines (Hankyu, Keihan), and most buses across Kansai. Top up at any kiosk.
                   ¥500 deposit refundable on departure.
-    
+
                   - ### Kyoto–Osaka: take the local
-    
-    
+
+
                   Shinkansen is 15 min/¥1,450. JR local'
               - id: https://plantrip.io/itinerary/1051037
                 title: 5-Day Cultural & Scenic Highlights Itinerary — Kyoto, Osaka & Nara (Autumn) - Plantrip
@@ -171,96 +173,96 @@ cases:
                 title: Sights in Kyoto | Nippon Routes
                 url: https://nipponroutes.com/kyoto/sights/
                 text: 'Sights in Kyoto | Nippon Routes
-    
-    
+
+
                   6 sights Updated 16 September 2026
-    
-    
+
+
                   # Sights in Kyoto
-    
-    
+
+
                   What the ticket buys, and when to be at the gate
-    
-    
+
+
                   6 sights in Kyoto, each with the current admission, the opening hours, and whether it earns
                   the time.
-    
-    
+
+
                   Worth it
-    
-    
+
+
                   ### Kinkaku-ji
-    
-    
+
+
                   The Golden Pavilion is a twenty-minute one-way walk with one great view in it. Knowing that
                   before you arrive is most of the visit.
-    
-    
+
+
                   ¥ ¥500 9:00–17:00 Kita-ku
-    
-    
+
+
                   Worth it
-    
-    
+
+
                   ### Fushimi Inari Taisha
-    
-    
+
+
                   The gates everyone photographs are a short stretch near the bottom. The shrine that is worth
                   two hours starts where most visitors turn round.
-    
-    
+
+
                   ¥ Free Open 24 hours JR Inari
-    
-    
+
+
                   Worth it
-    
-    
+
+
                   ### Kiyomizu-dera
-    
-    
+
+
                   One temple in Kyoto opens at six in the morning. Using that is the single most effective
                   thing you can do about crowds here.
-    
-    
+
+
                   ¥ ¥500 Opens 6:00 Higashiyama
-    
-    
+
+
                   It depends
-    
-    
+
+
                   ### Ginkaku-ji
-    
-    
+
+
                   The Silver Pavilion has never been silver, and since April 2026 it costs twice as much as
                   the Golden one. What you actually get for the new price.
-    
-    
+
+
                   ¥ ¥1,000 8:30–17:00 Sakyo-ku
-    
-    
+
+
                   It depends
-    
-    
+
+
                   ### Nijo Castle
-    
-    
+
+
                   The headline price gets you a moat and a garden. The palace with the nightingale floors
                   and the room where the shogunate ended costs 500 yen more.
-    
-    
+
+
                   ¥ ¥1,300 8:45–17:00 Nijojo-mae
-    
-    
+
+
                   Worth it
-    
-    
+
+
                   ### Sanjusangendo
-    
-    
+
+
                   A 120-metre hall holding 1,001 gilded Kannon. Nobody can photograph it, so nobody queues
                   to. The most underrated hour in Kyoto.
-    
-    
+
+
                   ¥ ¥600 8:30–17:00 Higashiyama'
     stimuli:
       - id: agreement
