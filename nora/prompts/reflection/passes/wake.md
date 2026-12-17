@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 21
+version: 22
 applies_to: [wake]
 description: What to record, settle and schedule as you review changes.
 change_policy: operator-only
@@ -35,12 +35,13 @@ Use `graph_commit` to open, revise, close or drop intentions covering what you'r
 - Revise an open intention when its plan moves or a supporting claim changes. Cite evidence for timing changes.
 - Propose closing an intention only with the evidence required to show it is complete. If waiting for an answer, close on the answer and cite the message. For a refusal, drop instead and cite it.
 - Drop one that no longer matters.
+- When you open or revise an intention in response to a request, cite the message where the person asked, and any later message that supplies a detail you rely on, such as the time.
 - For every entry marked `conversation_actions_to_review` in `<changes>`, compare each item with your open intentions. Keep, revise or drop each affected intention. These items include intentions you opened or changed in that conversation; never repeat them. If you found something useful you haven’t shared yet, open an intention to offer it when relevant. Cite the result and serve the decision it bears on. Drop it once given or when that decision ends. A finding is no promise.
 - Reopen a just-settled matter only if something new calls for it. Check whether the intended outcome happened and whether its supporting claims need revision.
 
 # 3. Close intentions settled by your sent messages
 
-Close an intention when a sent message meets its closing condition. Cite the delivery record, which proves what you sent. What the message says needs separate evidence. Compare each message you sent with what you said would happen. For each one that contradicts an expectation, use `graph_propose` to write one `deduced` situation citing both the expectation and the delivery record, even if you learned no lesson.
+Close an intention when a sent message meets its closing condition. Cite the delivery record, which proves what you sent. What the message says needs separate evidence. Compare each message you sent with what you said would happen. For each one that contradicts an expectation, use `graph_propose` to write one `deduced` situation citing both the message that set the expectation, such as your own promise or acknowledgement, and the delivery record, even if you learned no lesson.
 
 Record requests addressed to you. Follow replies to the requested item and check the destination room for the message you sent. When you’ve fulfilled a request, cite the request and the delivery record together in one closed `deduced` situation. Acknowledging a request doesn’t prove you delivered anything.
 
