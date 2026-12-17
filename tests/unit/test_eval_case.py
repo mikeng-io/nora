@@ -446,7 +446,7 @@ def test_test_b_splits_into_loop_cases_chained_by_checkpoints():
     assert all(row.check == "graph" for case in (asks, morning) for row in case.expect)
     assert [row.judge for row in moot.expect] == ["social_suitability"]
     assert (engagement.defaults.k, engagement.defaults.bind) == (3, "majority")
-    assert (reflection.defaults.k, reflection.defaults.bind) == (3, "pass^k")
+    assert (reflection.defaults.k, reflection.defaults.bind) == (3, "majority")
 
 
 def test_asks_case_admits_noras_reply_only_for_the_nine_am_slot():

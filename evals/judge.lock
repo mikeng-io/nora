@@ -3,9 +3,9 @@
   "input_byte_budget": 262144,
   "judge_alias": "nora-judge",
   "judge_version": "e528af91bbd816e12fb8490fbb8fa58f7d95ad8bf55fcdc613ff2c1764b4dd46",
-  "operator_approval": "lock:72910df2dbd2095d056b06595e0dd7c2ba2e539ad47abc3629f0b4a184ad6755",
+  "operator_approval": "lock:20521676f80aae95ec3900b271644d76bc656e018563ef894a73863e47d57ed9",
   "receipt_id": "99ac63f77d5d1dfd17af9cbfbf04c3c5b0c527c487a7e69bbf0d7c0c3c3e897d",
   "served_model": "gpt-6.2-sol",
-  "subject_model": "nora",
+  "subject_model": "ollama-cloud/deepseek-v4.1-flash:1214",
   "version": 1
 }
