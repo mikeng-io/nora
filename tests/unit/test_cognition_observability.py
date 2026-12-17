@@ -246,12 +246,11 @@ async def test_cognition_agent_runner_preserves_partial_tokens_on_wake_deadline_
 
     stimulus = GraphStimulus("home", "strong_cue", "item-1", _NOW, "messages")
 
-    class _Assembler:
-        async def assemble(self, *_a):
-            return AssembledPass(
-                blocks=(), shown=frozenset(), observed=frozenset(),
-                agenda_stimuli=(stimulus.graph_id,), status="ok", cause=None,
-            )
+    async def _assemble_wake(*_a):
+        return AssembledPass(
+            blocks=(), shown=frozenset(), observed=frozenset(),
+            agenda_stimuli=(stimulus.graph_id,), status="ok", cause=None,
+        )
 
     class _Surface:
         def bind(self, *_a):
@@ -266,7 +265,7 @@ async def test_cognition_agent_runner_preserves_partial_tokens_on_wake_deadline_
         runtime=_CancellingRuntime(), metrics=metrics, agent_name="wake",  # type: ignore[arg-type]
     )
     wake_runner = WakePassRunner(
-        rooms=_Rooms(), assembler=_Assembler(), surface=_Surface(),  # type: ignore[arg-type]
+        rooms=_Rooms(), assembler=SimpleNamespace(assemble=_assemble_wake), surface=_Surface(),  # type: ignore[arg-type]
         agent=agent, instructions=_Instructions(),  # type: ignore[arg-type]
         budget=AdaptorBudget(turns=2, total_tokens=1000, output_tokens=200, timeout_seconds=0.02),
         model="m", revisions=dict, clock=lambda: _NOW,
@@ -276,6 +275,7 @@ async def test_cognition_agent_runner_preserves_partial_tokens_on_wake_deadline_
     outcome = await wake_runner.run(claim)
     assert outcome == WakeFailed("bound")
     spans = {s.name: dict(s.attributes or {}) for s in traced_spans.get_finished_spans()}
+    assert spans["cognition.agent"]["nora.outcome"] == "CancelledError"
     assert spans["cognition.agent"]["nora.cognition.tokens"] == 310
     assert spans["cognition.agent"]["nora.cognition.usage_known"] is True
     assert metrics.get("nora_cognition_pass_tokens_total", kind="wake") == 310
@@ -394,15 +394,14 @@ async def test_review_assembly_runs_under_review_root_span(traced_spans, status)
         async def scope_for(self, _unit, _room):
             return PassScope(ReadingRoom("signal", "g1", whole_unit=True), "home"), False
 
-    class _Assembler:
-        async def assemble(self, *_args):
-            with span("cognition.assemble", **{"nora.pass_name": "review"}):
-                if status == "unavailable":
-                    return AssembledPass((), "unavailable", "db_down", frozenset(), True)
-                return AssembledPass(
-                    (), "ok", None, frozenset({"lesson-1"}), True,
-                    review_due=(("lesson-1", _NOW),), review_next=_NOW,
-                )
+    async def _assemble_review(*_args):
+        with span("cognition.assemble", **{"nora.pass_name": "review"}):
+            if status == "unavailable":
+                return AssembledPass((), "unavailable", "db_down", frozenset(), True)
+            return AssembledPass(
+                (), "ok", None, frozenset({"lesson-1"}), True,
+                review_due=(("lesson-1", _NOW),), review_next=_NOW,
+            )
 
     class _Surface:
         def bind(self, *_a, **_k):
@@ -423,7 +422,8 @@ async def test_review_assembly_runs_under_review_root_span(traced_spans, status)
 
     metrics = Metrics()
     review = ReviewPass(
-        targets=_Targets(), rooms=_Rooms(), assembler=_Assembler(), surface=_Surface(),
+        targets=_Targets(), rooms=_Rooms(), assembler=SimpleNamespace(assemble=_assemble_review),
+        surface=_Surface(),
         admission=_Admission(), agent=_Agent(), instructions=_Instructions(),
         budget=AdaptorBudget(turns=2, total_tokens=100, output_tokens=50, timeout_seconds=10),
         model="m", revisions=dict, policy=Policy(()), clock=lambda: _NOW, metrics=metrics,
@@ -507,9 +507,8 @@ async def test_proactive_fire_counts_spoke_and_deliberate_silence_only(
         async def settle(self, *_a, **_k):
             return "closed"
 
-    class _Assembler:
-        async def assemble(self, *_a, **_k):
-            return SimpleNamespace(intention_visible=True, shown=frozenset(), render=lambda: "p")
+    async def _assemble_proactive(*_a, **_k):
+        return SimpleNamespace(intention_visible=True, shown=frozenset(), render=lambda: "p")
 
     class _Registry:
         content_checks = False
@@ -558,7 +557,8 @@ async def test_proactive_fire_counts_spoke_and_deliberate_silence_only(
         "", "Nora", 10, None, False, 5.0, metrics, dict, None, None,  # type: ignore[arg-type]
     )
     fire = ProactiveFire(
-        room, agent, _Assembler(), _Claims(), _Acts(), _Recheck(), lambda: _NOW,
+        room, agent, SimpleNamespace(assemble=_assemble_proactive), _Claims(), _Acts(), _Recheck(),
+        lambda: _NOW,
     )
     claim = ProactiveClaim(
         DueIntention("home", "int-1", None, "p1", _NOW, None, "occ-1"), _NOW,
@@ -616,9 +616,8 @@ async def test_proactive_fire_does_not_count_guard_refusal_as_deliberate_silence
         async def settle(self, *_a, **_k):
             return "closed"
 
-    class _Assembler:
-        async def assemble(self, *_a, **_k):
-            return SimpleNamespace(intention_visible=True, shown=frozenset(), render=lambda: "p")
+    async def _assemble_proactive(*_a, **_k):
+        return SimpleNamespace(intention_visible=True, shown=frozenset(), render=lambda: "p")
 
     class _Registry:
         content_checks = False
@@ -669,7 +668,8 @@ async def test_proactive_fire_does_not_count_guard_refusal_as_deliberate_silence
         "CANARY-SECRET-TOKEN", "Nora", 10, None, False, 5.0, metrics, dict, None, None,  # type: ignore[arg-type]
     )
     fire = ProactiveFire(
-        room, agent, _Assembler(), _Claims(), acts, _Recheck(), lambda: _NOW,
+        room, agent, SimpleNamespace(assemble=_assemble_proactive), _Claims(), acts, _Recheck(),
+        lambda: _NOW,
     )
     claim = ProactiveClaim(
         DueIntention("home", "int-1", None, "p1", _NOW, None, "occ-1"), _NOW,
