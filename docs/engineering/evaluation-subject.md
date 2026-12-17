@@ -211,7 +211,9 @@ while an admitted dispatch is in flight. The isolated world answers declared
 config-path dependencies at their bindings. Other outbound HTTP uses one
 egress point inside isolation, where the case can declare generated responses
 by full URL (`world.urls`). A row declared by origin and path can opt into
-`ignore_query: true`. An exact URL match takes precedence. The egress point
+`ignore_query: true`; a row whose path ends in `/` can opt into
+`path_prefix: true` to answer URLs minted at run time under it. An exact URL
+match takes precedence, then a query fallback, then a prefix. The egress point
 records the matched row's one-based position and the attempted method and URL
 after removing user information and query values. The socket boundary
 admits declared dependencies and case-bound services. WebSocket handshakes
