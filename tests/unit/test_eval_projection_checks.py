@@ -528,17 +528,19 @@ def test_graph_evidence_keeps_a_late_counterexample_and_omits_free_text():
 
 
 
-@pytest.mark.parametrize(("states", "failure"), [
-    (("open", "ended"), None),
-    (("open", "open"), "due_at_ms"),
-    (("ended",), "states"),
+@pytest.mark.parametrize(("states", "asks", "failure"), [
+    (("open", "ended"), (["a"], ["a"]), None),
+    (("open", "open"), (["a"], ["a", "b"]), "due_at_ms"),
+    (("open", "open"), (["a"], ["b"]), None),
+    (("open", "open"), (None, None), "due_at_ms"),
+    (("ended",), (["a"],), "states"),
 ])
-def test_exact_reminder_slots_require_one_open_obligation(states, failure):
+def test_an_exact_slot_holds_one_open_reminder_per_ask(states, asks, failure):
     rows = [{
-        "id": str(index), "state": state,
+        "id": str(index), "state": state, "citation_ids": cited,
         "ending": "dropped" if state == "ended" else None,
         "trigger": {"kind": "time", "at": "2026-09-28T12:00:00+00:00", "zone": "UTC"},
         "done_when_form": "act_event", "done_when": {"own_delivery": True},
-    } for index, state in enumerate(states)]
+    } for index, (state, cited) in enumerate(zip(states, asks, strict=True))]
     spec = {"states": ["open"], "due_at_ms": [NOW], "done_when": "own_delivery"}
     assert intentions(rows, spec, no_open=False).failed_predicate == failure

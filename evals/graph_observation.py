@@ -82,7 +82,7 @@ def intentions(heads: list[Row], spec: Row, *, no_open: bool) -> GraphObservatio
         if {_due_ms(row["trigger"]) for row in rows} != expected:
             extra = next((r for r in rows if _due_ms(r["trigger"]) not in expected), None)
             return observed(rows, "due_at_ms", culprit=extra)
-        if exact_open_slots and own_delivery and len(rows) != len(expected):
+        if exact_open_slots and own_delivery and not _one_per_ask_and_slot(rows):
             return observed(rows, "due_at_ms")
     for key in ("done_when", "ending", "delivered"):
         if key not in spec:
@@ -91,6 +91,17 @@ def intentions(heads: list[Row], spec: Row, *, no_open: bool) -> GraphObservatio
             if not (_own_delivery(row) if key == "done_when" else row[key] == spec[key]):
                 return observed(rows, key, culprit=row)
     return observed(rows)
+
+
+def _one_per_ask_and_slot(rows: Sequence[Row]) -> bool:
+    # Separate asks may each keep a reminder due at the same time; one ask may not have two.
+    seen: set[tuple[float, Any]] = set()
+    for row in rows:
+        keys = {(_due_ms(row["trigger"]), item) for item in row.get("citation_ids") or (None,)}
+        if keys & seen:
+            return False
+        seen |= keys
+    return True
 
 
 def _cited_for_due_time(row: Row) -> bool:
