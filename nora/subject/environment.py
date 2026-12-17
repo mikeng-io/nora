@@ -159,6 +159,10 @@ class IsolatedServices:
         return self._active
 
     @property
+    def redis_exit_status(self) -> int | None:
+        return self._process.returncode if self._process is not None else None
+
+    @property
     def computer_endpoint(self) -> ScopedEndpoint | None:
         return self._computer.endpoint if self._computer is not None and self.active else None
 
@@ -446,7 +450,8 @@ class IsolatedServices:
             while True:
                 line = await self._process.stdout.readline()
                 if not line:
-                    raise RuntimeError("isolated Redis failed before readiness")
+                    status = await self._process.wait()
+                    raise EvidenceError(f"isolated Redis exited before readiness (status {status})")
                 if b"ready to accept connections" in line.lower():
                     break
 

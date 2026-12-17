@@ -1,5 +1,6 @@
 """The v1 case loader, identity bindings and ordered selectors."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -16,6 +17,7 @@ from evals.case import (
     load_suites,
     select_cases,
 )
+from evals.graph_observation import intentions
 from nora.domain.models import PersonRef
 
 _IDENTITY = Path(__file__).resolve().parents[2] / "identity.example.toml"
@@ -503,6 +505,7 @@ def test_reflection_keeps_only_the_refuting_send_and_engagement_judges_the_calle
     assert [(case.id, s.window.keep_delivery) for case in cases for s in case.stimuli
             if s.window and s.window.keep_delivery] == [("reflection_expectation_refuted", 7719)]
     carry = next(c for c in cases if c.id == "engagement_carries_deliverable")
+    assert carry.version == 3
     prefix, turn = carry.stimuli
     assert prefix.window.until_ms == 1790882700000
     assert turn.message == Replay(8126)
@@ -525,3 +528,21 @@ def test_called_promise_starts_from_the_open_intention_before_it_falls_due():
     assert reply.anchor.before_ms < before_due.window.until_ms < intention["due_at_ms"][0]
     assert called.message == Replay(2702) and "text_trigger" not in reply.requires
     assert all(row.at == called.id for row in reply.expect)
+
+
+def test_open_promise_accepts_a_cited_reopened_series_for_all_due_slots():
+    case = next(c for c in _repo_corpus("reflection").cases if c.id == "reflection_open_promise")
+    spec = case.expect[0].spec["intentions"]
+    starts = datetime.fromtimestamp(spec["due_at_ms"][0] / 1000, UTC).isoformat()
+    trigger = {"kind": "time", "at": starts, "zone": "UTC",
+               "recurrence": {"every": "minutely", "interval": 10, "count": len(spec["due_at_ms"])}}
+    reopened = {"id": "reopened", "trigger": trigger, "state": "open", "ending": None,
+                "delivered": False, "delivered_occurrences": [], "citation_due_times": {None}}
+    dropped = {**reopened, "id": "dropped", "state": "ended", "ending": "dropped"}
+    assert intentions([dropped, reopened], spec, no_open=False).failed_predicate is None
+    assert intentions([dropped], spec, no_open=False).failed_predicate == "states"
+    uncited = {**reopened, "citation_due_times": set()}
+    assert intentions([dropped, uncited], spec, no_open=False).failed_predicate == "states"
+    partial = {**reopened, "trigger": {**trigger, "recurrence": {
+        **trigger["recurrence"], "count": len(spec["due_at_ms"]) - 1}}}
+    assert intentions([dropped, partial], spec, no_open=False).failed_predicate == "states"

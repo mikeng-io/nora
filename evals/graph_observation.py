@@ -62,11 +62,13 @@ def intentions(heads: list[Row], spec: Row, *, no_open: bool) -> GraphObservatio
             return observed(rows, "due_bounds")
         rows = selected
     expected = set(map(float, spec.get("due_at_ms", ())))
-    exact_open_slots = (bool(expected) and spec["states"] == ["open"]
-                        and spec.get("done_when") == "own_delivery")
+    exact_open_slots = bool(expected) and spec["states"] == ["open"]
+    own_delivery = spec.get("done_when") == "own_delivery"
     if exact_open_slots:
-        covered = {_due_ms(row["trigger"]) for row in rows
-                   if row["state"] == "open" and _own_delivery(row)} & expected
+        covered = {
+            _due_ms(row["trigger"]) for row in rows
+            if row["state"] == "open" and (not own_delivery or _own_delivery(row))
+        } & expected
         rows = [row for row in rows
                 if not (row["state"] == "ended" and row["ending"] == "dropped"
                         and _due_ms(row["trigger"]) in covered)]
@@ -80,7 +82,7 @@ def intentions(heads: list[Row], spec: Row, *, no_open: bool) -> GraphObservatio
         if {_due_ms(row["trigger"]) for row in rows} != expected:
             extra = next((r for r in rows if _due_ms(r["trigger"]) not in expected), None)
             return observed(rows, "due_at_ms", culprit=extra)
-        if exact_open_slots and len(rows) != len(expected):
+        if exact_open_slots and own_delivery and len(rows) != len(expected):
             return observed(rows, "due_at_ms")
     for key in ("done_when", "ending", "delivered"):
         if key not in spec:

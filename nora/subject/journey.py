@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
@@ -43,6 +45,7 @@ log = logging.getLogger(__name__)
 # Bound on the census read that explains a claim-wait timeout; it must not hang the timeout.
 _DIAGNOSTIC_SECONDS = 5.0
 _STOP_SECONDS = 30.0
+_BRIDGE_START_SECONDS = 15.0
 
 #: The typed `outcome` a declared input's event carries when admission itself
 #: declined it (`bridge_event.state == "intentional_skip"`).
@@ -234,15 +237,44 @@ class JourneyDriver:
         self.opening_wakes = {(row["unit"], row["id"])
                               for row in await graph_wake_passes(self.engine)}
         self.task = asyncio.create_task(self.app.run())
+        await self._wait_for_bridge()
+
+    async def _wait_for_bridge(self) -> None:
+        connection_error: Exception | None = None
         try:
-            async with asyncio.timeout(15):
-                while not await self.runtime.redis.exists(self.runtime.readers[0].stream):
+            async with asyncio.timeout(_BRIDGE_START_SECONDS):
+                while True:
+                    try:
+                        if await self.runtime.redis.exists(self.runtime.readers[0].stream):
+                            return
+                    except (RedisConnectionError, RedisTimeoutError) as exc:
+                        connection_error = exc
+                        if self.subject.environment.redis_exit_status is not None:
+                            break
+                    else:
+                        connection_error = None
                     self._require_running()
                     await asyncio.sleep(0.01)
         except TimeoutError:
-            self._require_running()
-            raise EvidenceError(
-                "the bridge reader never came up") from None
+            pass
+        if connection_error is not None:
+            chain: list[str] = []
+            pending: list[BaseException] = [connection_error]
+            seen: set[int] = set()
+            while pending:
+                error = pending.pop()
+                if id(error) in seen:
+                    continue
+                seen.add(id(error))
+                chain.append(f"{type(error).__module__}.{type(error).__qualname__}")
+                pending.extend(link for link in (error.__context__, error.__cause__)
+                               if link is not None)
+            status = self.subject.environment.redis_exit_status
+            detail = f"; redis-server exit status {status}" if status is not None else ""
+            types = ", ".join(chain)
+            raise EvidenceError(f"isolated Redis connection failed ({types}{detail})") from None
+        self._require_running()
+        raise EvidenceError("the bridge reader never came up") from None
 
     async def ingress(self, body: str, *, event_id: str,
                       tagged: bool = False) -> tuple[Envelope, Any, Any]:
