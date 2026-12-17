@@ -293,6 +293,7 @@ def _window_bounds(
         until = since + window.duration
     else:
         raise EvidenceError("window requires until_ms or duration")
+    clock.check_window("start", until=until)
     if until <= since:
         raise EvidenceError("window requires since < until")
     if until <= now:
