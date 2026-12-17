@@ -374,11 +374,13 @@ def _repair(outcome: Refusal, raw: dict, claim: bool) -> str:
         return _invalid_field(outcome.field, raw if isinstance(raw, dict) else {})
     if claim and outcome.reason == "missing_evidence":
         return "Cite a shown observation or computation that supports the claim."
-    if outcome.reason == "unrooted_citation":
-        if outcome.field == "target":
+    if outcome.reason == "unrooted_citation" and isinstance(raw, dict):
+        if outcome.field == "target" and isinstance(raw.get("target"), str):
             return f"Replace {raw['target']} with a shown observation or computation."
-        for ref in raw.get("citations", []):
-            if resolve_graph_handle(ref, allow_prefix=False) == outcome.citation:
+        citations = raw.get("citations")
+        for ref in citations if isinstance(citations, list) else ():
+            if isinstance(ref, str) and resolve_graph_handle(ref, allow_prefix=False) \
+                    == outcome.citation:
                 return f"Drop {ref} or replace it with a shown observation or computation."
     return _REFUSALS.get(outcome.reason, "This operation was refused.")
 

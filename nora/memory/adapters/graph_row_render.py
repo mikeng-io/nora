@@ -177,7 +177,7 @@ def _condition(value: object, now: datetime) -> str:
 def _intention(row: RetrievedRow, now: datetime, due: bool) -> str:
     labels = {"done_when": "Closes when", "holds_while": "Holds while",
               "drop_when": "Drop when", "trigger": "Trigger", "deadline": "Deadline",
-              "review_time": "Review at", "published_occurrences": "Due notices"}
+              "review_time": "Review at", "published_occurrences": "Times due so far"}
     state = "Due" if due else "Open"
     if row.state == "ended":
         state = str(row.close_when.get("ending") or "Ended").capitalize()

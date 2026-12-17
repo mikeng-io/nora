@@ -230,3 +230,12 @@ def test_the_same_qualified_room_can_be_used_for_destination_condition_and_trigg
     assert op.rooms == ("signal:group",)
     assert op.condition.value == _ANSWER
     assert op.trigger == _SAYS
+
+
+@pytest.mark.parametrize("raw", [{}, {"citations": "c4f1"}, {"citations": [3, None]}])
+def test_a_malformed_operation_still_gets_a_refusal_note(raw):
+    from nora.memory.adapters.tools.intentions import _repair
+
+    for field in ("target", "citations"):
+        note = _repair(Refusal("unrooted_citation", field, "row-1"), raw, claim=False)
+        assert note == "Cite a graph row grounded in observation or computation."

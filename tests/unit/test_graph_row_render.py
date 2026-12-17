@@ -308,6 +308,22 @@ def test_open_series_shows_next_unpublished_occurrence_only_when_known():
         assert "Next due" not in render_graph_row(row, **RENDER)
 
 
+def test_next_due_follows_interval_and_until_in_the_readers_zone():
+    from zoneinfo import ZoneInfo
+
+    trigger = {"kind": "time", "at": "2026-11-02T13:10:00Z", "zone": "Asia/Hong_Kong",
+               "recurrence": {"every": "minutely", "interval": 10,
+                              "until": "2026-11-02T13:30:00Z"}}
+    row = replace(ITEM, kind="intention", state="open", basis="committed",
+                  close_when={"trigger": trigger, "published_occurrences": 2})
+    now = NOW.astimezone(ZoneInfo("Asia/Tokyo"))
+    shown = render_graph_row(row, now=now, reading_room=GROUP, dm_rooms=DM_ROOMS)
+    assert "Next due 2026-11-02T22:30+09:00" in shown
+    past_until = replace(row, close_when={"trigger": trigger, "published_occurrences": 3})
+    assert "Next due" not in render_graph_row(past_until, now=now, reading_room=GROUP,
+                                              dm_rooms=DM_ROOMS)
+
+
 def test_due_notices_make_no_delivery_claim():
     line = render_graph_row(_scheduled(1), **RENDER)
-    assert "Due notices 1" in line and "Times sent" not in line
+    assert "Times due so far 1" in line and "Times sent" not in line
