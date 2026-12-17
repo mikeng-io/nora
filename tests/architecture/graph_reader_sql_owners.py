@@ -74,6 +74,7 @@ ENGINE_SQL_OWNERS = (
             "about_items",
             "enrichment_keys",
             "occurrence_counts",
+            "delivery_keys",
             "room_item_ids",
             "standing_candidates",
             "settled_candidates",

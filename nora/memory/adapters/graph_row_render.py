@@ -177,7 +177,7 @@ def _condition(value: object, now: datetime) -> str:
 def _intention(row: RetrievedRow, now: datetime, due: bool) -> str:
     labels = {"done_when": "Closes when", "holds_while": "Holds while",
               "drop_when": "Drop when", "trigger": "Trigger", "deadline": "Deadline",
-              "review_time": "Review at", "published_occurrences": "Times due so far"}
+              "review_time": "Review at"}
     state = "Due" if due else "Open"
     if row.state == "ended":
         state = str(row.close_when.get("ending") or "Ended").capitalize()
@@ -185,11 +185,19 @@ def _intention(row: RetrievedRow, now: datetime, due: bool) -> str:
             state += f" at {when(ended, now)}"
     conditions = [f"{label} {_condition(row.close_when[k], now)}"
                   for k, label in labels.items() if row.close_when.get(k) is not None]
-    published = row.close_when.get("published_occurrences")
-    if row.state == "open" and type(published) is int and published >= 0:
+    if row.state == "open":
         trigger = decode_time_trigger(row.close_when.get("trigger"))
-        if trigger and trigger.recurrence and (at := trigger.occurrence(published)):
-            conditions.append(f"Next due {when(at, now)}")
+        if trigger and trigger.recurrence:
+            elapsed, future = trigger.occurrences_around(now)
+            if elapsed:
+                proof = row.occurrence_delivery
+                delivery = proof[1] if proof and proof[0] == elapsed else "unknown"
+                conditions.extend((f"Last scheduled {when(elapsed, now)}", f"Delivery {delivery}"))
+            conditions.append(
+                f"Next scheduled {when(future, now)}" if future else "Series exhausted"
+            )
+            if row.close_when.get("published_occurrences") is None:
+                conditions.append("Publication unavailable")
     title = (f"Intention {state[0].lower()}{state[1:]}" if row.state == "ended"
              else f"{state} intention")
     return _sentences([title,

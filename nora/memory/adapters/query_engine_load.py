@@ -18,7 +18,11 @@ from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import read_edges
 from nora.memory.adapters.query_engine_places import PlaceMark, place_marks
-from nora.memory.adapters.query_engine_ranges import enrichment_keys, occurrence_counts
+from nora.memory.adapters.query_engine_ranges import (
+    delivery_keys,
+    enrichment_keys,
+    occurrence_counts,
+)
 from nora.memory.adapters.query_engine_search import document_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_load import (
@@ -36,6 +40,7 @@ from nora.memory.domain.query_engine import GraphEdge, GraphRow
 from nora.memory.domain.registration import ITEM_SOURCES
 from nora.memory.domain.retrieval import (
     EvidenceHandle,
+    OccurrenceDelivery,
     RetrievalUnavailableError,
     RetrievedEdge,
     RetrievedIdentity,
@@ -44,6 +49,7 @@ from nora.memory.domain.retrieval import (
     RetrievedRow,
     RetrievedSupport,
 )
+from nora.memory.domain.time_trigger import decode_time_trigger
 
 
 async def load_selected(
@@ -100,6 +106,7 @@ async def _load_rows(
             scheduled,
             ceiling,
         )
+    deliveries = await _occurrence_deliveries(read, base, scheduled)
     documents = await _document_entries(read, base)
     rows = []
     withheld = clock_projection() if read._time.event_ceiling is not None else None
@@ -174,10 +181,54 @@ async def _load_rows(
                 grade=grade,
                 prediction=cast(str | None, image.get("prediction")),
                 references=refs,
+                occurrence_delivery=deliveries.get(graph_id),
                 edge_cause=linked.stop.cause if linked.stop else None,
             )
         )
     return tuple(rows)
+
+
+async def _occurrence_deliveries(
+    read: SqlGraphRead, base: Mapping[str, GraphRow], scheduled: tuple[str, ...],
+) -> dict[str, OccurrenceDelivery]:
+    now = read._time.clock
+    elapsed = {}
+    for key in scheduled:
+        row = base[key]
+        trigger = decode_time_trigger((row.image or {}).get("trigger"))
+        if row.state == "open" and trigger and trigger.recurrence:
+            last, _ = trigger.occurrences_around(now)
+            if last is not None:
+                elapsed[key] = last
+    if not elapsed:
+        return {}
+    ceiling = min(now, read._time.event_ceiling or read._time.system_at or now)
+    cap = read._budget.rows
+    try:
+        async with read._conn.begin_nested():
+            attempts = await delivery_keys(read._conn, read.unit, elapsed, ceiling, cap)
+            if not attempts or len(attempts) > cap:
+                return {}
+            keys = tuple(k for _, act, outcome in attempts for k in (act, outcome) if k)
+            opened = await read.open_rows(keys)
+            if opened.status != "ok":
+                return {}
+    except sa.exc.SQLAlchemyError:
+        # Keep the schedule readable when its delivery evidence is unavailable.
+        return {}
+    live = {r.graph_id: r.image for r in opened.values
+            if r.state == "live" and r.image and r.event_time and r.event_time <= ceiling}
+    verdicts: dict[str, set[object]] = defaultdict(set)
+    for key, act, outcome in attempts:
+        proof = live.get(outcome) if outcome and act in live else None
+        verdicts[key].add(proof.get("verdict") if proof else None)
+    result: dict[str, OccurrenceDelivery] = {}
+    for key, states in verdicts.items():
+        if "done" in states:
+            result[key] = (elapsed[key], "sent")
+        elif states == {"failed"}:
+            result[key] = (elapsed[key], "not sent")
+    return result
 
 
 async def _document_entries(read: SqlGraphRead, base: Mapping[str, GraphRow]) -> dict[str, str]:

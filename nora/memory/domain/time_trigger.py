@@ -42,6 +42,19 @@ class TimeTrigger:
             return None
         return at if rule is None or rule.until is None or at <= rule.until else None
 
+    def occurrences_around(self, now: datetime) -> tuple[datetime | None, datetime | None]:
+        """Find the last elapsed and first future slots without walking a long series."""
+        low, high = 0, 1
+        while (at := self.occurrence(high)) is not None and at <= now:
+            low, high = high + 1, high * 2
+        while low < high:
+            mid = (low + high) // 2
+            if (at := self.occurrence(mid)) is not None and at <= now:
+                low = mid + 1
+            else:
+                high = mid
+        return self.occurrence(low - 1) if low else None, self.occurrence(low)
+
     def due_occurrences(self, tick: int, start: int) -> Iterator[datetime]:
         index = start
         while (at := self.occurrence(index)) is not None:
