@@ -8,15 +8,26 @@ import sqlalchemy as sa
 
 from nora.domain.lineage import RoomFacts
 from nora.domain.ticks import tick_of_at
-from nora.infra.sql.cognitive_graph_schema import FORGET_REQUEST, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    FORGET_REQUEST,
+    GRAPH_RESTORE_REVOCATION,
+    GRAPH_STIMULUS_CLAIM,
+    NORA_ACT_OUTCOME,
+    REGISTRY,
+)
+from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
+from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.graph_clock import SqlDueSchedules
 from nora.memory.adapters.graph_row_render import render_open_intention
 from nora.memory.adapters.pass_anchors import AnchorRead
 from nora.memory.adapters.pass_assembly import _presentation_order
+from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks
 from nora.memory.adapters.query_engine_ranges import occurrence_counts
+from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Outcome
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.presentations import standing
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalResult
+from tests.infra.test_act_envelope import PASS, _Revisions
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
@@ -127,6 +138,64 @@ async def test_same_recurring_trigger_stops_being_due_after_publication(scenario
     (finished,) = standing(after, ROOM_KEY, {ROOM_ENTITY}, NOW).open
     assert (unpublished.row.close_when["published_occurrences"], unpublished.due) == (0, True)
     assert (finished.row.close_when["published_occurrences"], finished.due) == (2, False)
+
+
+@pytest.mark.parametrize(("verdict", "fulfils", "room", "expected"), [
+    ("done", True, ROOM, "sent"),
+    ("done", False, ROOM, "unknown"),
+    ("done", True, DM, "unknown"),
+    ("uncertain", True, ROOM, "unknown"),
+    ("failed", True, ROOM, "not sent"),
+])
+async def test_standing_uses_only_scoped_delivery_for_the_elapsed_occurrence(
+    scenario, verdict, fulfils, room, expected,
+):
+    now = AT + timedelta(minutes=4)
+    trigger = _time_trigger(AT, {"every": "minutely", "interval": 10, "count": 2})
+    await intention(scenario, "series", trigger=trigger, delivery_mode="choose_moment",
+                    done_when={"own_delivery": True})
+    await SqlDueSchedules(scenario.engine).publish_due(tick_of_at(now))
+
+    async def shown(at):
+        result = await scenario.service().retrieve(READ, references("series"), BOUNDS, now=at)
+        facts = RoomFacts("signal", frozenset({ROOM}), UNIT, frozenset({PERSON}))
+        blocks = GraphPresentationBlocks(at, facts, frozenset({DM}))
+        block, _ = blocks.standing_block(result, ROOM_KEY, {})
+        return block.body.text
+
+    assert "Delivery unknown." in await shown(now)
+    context = replace(PASS, unit=UNIT, room=room, occasion="proactive")
+    claim = GRAPH_STIMULUS_CLAIM
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(claim).values(
+            unit=UNIT, kind="intention_due", graph_id="series", occurrence=AT.isoformat(),
+            claimant="proactive", pass_id=context.pass_id, state="claimed", claimed=AT,
+        ))
+    scope = RegistrationScope(scenario.policy, scenario.persons)
+    registration = SqlItemRegistration(scope, _Revisions(), clock=lambda: now)
+    store = SqlActStore(scenario.engine, registration)
+    act = Act(ActIdentity("platform.reply", context.pass_id, 0), "delivery", f"signal:{room}",
+              ActAuthority(UNIT, PERSON, "series", room, context), "unknown", fulfils=fulfils)
+    assert await store.reserve(act)
+    await store.observe(act, Outcome(verdict))
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(claim).where(claim.c.pass_id == context.pass_id)
+                           .values(state="closed", settled=now))
+    assert f"Delivery {expected}." in await shown(now)
+    assert "Delivery unknown." in await shown(now + timedelta(minutes=10))
+    if expected == "sent":
+        assert "Delivery unknown." in await shown(now - timedelta(seconds=1))
+        with refuse_count(scenario.engine, "SELECT graph_stimulus_claim.graph_id, nora_act"):
+            assert "Delivery unknown." in await shown(now)
+        async with scenario.engine.begin() as conn:
+            outcome = NORA_ACT_OUTCOME.c
+            key = await conn.scalar(sa.select(outcome.graph_id).where(
+                outcome.act_id == act.identity.id,
+            ))
+            await conn.execute(sa.insert(GRAPH_RESTORE_REVOCATION).values(
+                unit=UNIT, key_kind="graph", key_value=key,
+            ))
+        assert "Delivery unknown." in await shown(now)
 
 
 async def test_unreadable_occurrence_count_is_partial_and_trigger_is_not_due(scenario) -> None:

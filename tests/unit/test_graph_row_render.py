@@ -294,36 +294,52 @@ def test_origin_uses_only_the_resolved_room_key():
     assert room_handle(primary) in resolved and room_handle(alias) not in resolved
 
 
-def _scheduled(published, state="open"):
-    trigger = {"kind": "time", "at": EARLIER.isoformat(), "zone": "UTC",
-               "recurrence": {"every": "daily", "count": 2}}
-    return replace(ITEM, kind="intention", state=state, basis="committed",
-                   close_when={"trigger": trigger, "published_occurrences": published})
+FIRST = datetime.fromisoformat("2026-11-02T21:10:00+08:00")
+CHECK = FIRST + timedelta(minutes=4)
 
 
-def test_open_series_shows_next_unpublished_occurrence_only_when_known():
-    assert "Next due 2026-11-03T10:00+00:00" in render_graph_row(_scheduled(1), **RENDER)
-    assert "Next due 2026-11-02T10:00+00:00" in render_graph_row(_scheduled(0), **RENDER)
-    for row in (_scheduled(1, "ended"), _scheduled(None), _scheduled(2)):
-        assert "Next due" not in render_graph_row(row, **RENDER)
+def _scheduled(published):
+    trigger = {"kind": "time", "at": FIRST.isoformat(), "zone": "Asia/Hong_Kong",
+               "recurrence": {"every": "minutely", "interval": 10,
+                              "until": "2026-11-02T23:00:00+08:00"}}
+    return replace(ITEM, kind="intention", state="open", basis="committed", content="Updates",
+                   close_when={"done_when": {"own_delivery": True}, "trigger": trigger,
+                               "published_occurrences": published})
 
 
-def test_next_due_follows_interval_and_until_in_the_readers_zone():
+@pytest.mark.parametrize("published", [0, 1])
+def test_elapsed_and_future_occurrences_follow_the_clock(published):
+    shown = render_graph_row(_scheduled(published), **{**RENDER, "now": CHECK})
+    assert "Last scheduled 2026-11-02T21:10+08:00. Delivery unknown." in shown
+    assert "Next scheduled 2026-11-02T21:20+08:00." in shown
+    assert "Closes when you deliver it." in shown and "until 2026-11-02T23:00+08:00" in shown
+
+
+@pytest.mark.parametrize("state", ["sent", "not sent"])
+def test_delivery_applies_only_to_the_proven_occurrence(state):
+    row = replace(_scheduled(1), occurrence_delivery=(FIRST, state))
+    shown = render_graph_row(row, **{**RENDER, "now": CHECK})
+    assert f"Last scheduled 2026-11-02T21:10+08:00. Delivery {state}." in shown
+    assert "Next scheduled 2026-11-02T21:20+08:00." in shown
+    later = render_graph_row(row, **{**RENDER, "now": FIRST + timedelta(minutes=10)})
+    assert "Last scheduled 2026-11-02T21:20+08:00. Delivery unknown." in later
+
+
+def test_series_before_start_and_after_exhaustion_in_the_readers_zone():
     from zoneinfo import ZoneInfo
 
-    trigger = {"kind": "time", "at": "2026-11-02T13:10:00Z", "zone": "Asia/Hong_Kong",
-               "recurrence": {"every": "minutely", "interval": 10,
-                              "until": "2026-11-02T13:30:00Z"}}
-    row = replace(ITEM, kind="intention", state="open", basis="committed",
-                  close_when={"trigger": trigger, "published_occurrences": 2})
     now = NOW.astimezone(ZoneInfo("Asia/Tokyo"))
-    shown = render_graph_row(row, now=now, reading_room=GROUP, dm_rooms=DM_ROOMS)
-    assert "Next due 2026-11-02T22:30+09:00" in shown
-    past_until = replace(row, close_when={"trigger": trigger, "published_occurrences": 3})
-    assert "Next due" not in render_graph_row(past_until, now=now, reading_room=GROUP,
-                                              dm_rooms=DM_ROOMS)
+    before = render_graph_row(_scheduled(0), **{**RENDER, "now": now})
+    assert "Next scheduled 2026-11-02T22:10+09:00." in before
+    assert "Last scheduled" not in before and "Delivery" not in before
+    after = render_graph_row(_scheduled(1), **{**RENDER, "now": now + timedelta(hours=4)})
+    assert "Last scheduled 2026-11-03T00:00+09:00. Delivery unknown." in after
+    assert "Series exhausted." in after and "Next scheduled" not in after
 
 
-def test_due_notices_make_no_delivery_claim():
-    line = render_graph_row(_scheduled(1), **RENDER)
-    assert "Times due so far 1" in line and "Times sent" not in line
+def test_ended_series_and_unavailable_publication_stay_distinct():
+    ended = replace(_scheduled(1), state="ended")
+    assert "scheduled" not in render_graph_row(ended, **{**RENDER, "now": CHECK})
+    shown = render_graph_row(_scheduled(None), **{**RENDER, "now": CHECK})
+    assert "Publication unavailable." in shown and "Delivery unknown." in shown
+    assert "Next scheduled 2026-11-02T21:20+08:00." in shown

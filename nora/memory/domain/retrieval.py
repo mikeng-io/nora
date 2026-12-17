@@ -12,6 +12,7 @@ from nora.domain.lineage import LiveRoom
 from nora.memory.domain.graph import ClaimPart, Kind, PointerKind
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES, SEARCHABLE_SOURCES
 
+OccurrenceDelivery = tuple[datetime, Literal["sent", "not sent"]]
 RetrievalStatus = Literal["ok", "partial", "nothing_found", "unavailable"]
 RetrievalLimit = Literal["rows", "depth", "fan_out", "time_window"]
 RETRIEVAL_TIMEOUT_SECONDS = 12.0
@@ -174,6 +175,7 @@ class RetrievedRow:
     edge_cause: str | None = None
     pointer_ref: str | None = None
     room_id: str | None = None
+    occurrence_delivery: OccurrenceDelivery | None = None
 
     def shown_ids(self) -> tuple[str, ...]:
         own = (self.graph_id,) if self.unavailable is None else ()
