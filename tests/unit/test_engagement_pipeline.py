@@ -1655,30 +1655,26 @@ def _multi_turns(*texts: str) -> list[ScriptedTurn]:
     ]
 
 
-async def test_multi_message_is_active_and_the_default_cap_is_three():
-    """The shipped `message_send` budget is 3 and the pipeline delivers up to three distinct
-    messages. Runs the REAL default registry, not an override, so it pins the shipped number and
-    must track any change to it."""
+async def test_multi_message_is_active_and_the_default_cap_is_six():
+    """The real default registry delivers at most six of seven `message_send` attempts."""
     adapter = _FakeAdapter()
     metrics = Metrics()
+    texts = ("一", "二", "三", "四", "五", "六", "七")
+    burst = ScriptedTurn(tool_calls=[("message_send", {"text": t, "more": True}) for t in texts],
+                         final_text="")
     pipeline, _, _, background = _build_pipeline(
-        adapter=adapter, metrics=metrics,
-        runner=ScriptedRunner(_multi_turns("一", "二", "三")),
+        adapter=adapter, metrics=metrics, runner=ScriptedRunner([burst]),
     )
     await pipeline.run(_request())
     await _drain(background)
 
-    assert adapter.texts == ["一", "二", "三"]
-    assert metrics.observations("nora_messages_per_tag") == [3.0]
+    assert adapter.texts == list(texts[:6])
+    assert metrics.observations("nora_messages_per_tag") == [6.0]
 
 
 async def test_the_cap_tracks_the_reply_send_budget_and_nothing_else():
-    """The cap is driven by ONE number. Override it to 2 — distinct from the
-    shipped default of 3 — and the same three-message script now delivers exactly
-    two. If this needed anything else (a config key, a guard edit, a second
-    latch), the cap would not track the number, and the default test above would
-    be passing for the wrong reason.
-    """
+    """The `message_send` budget alone sets the cap: overriding it to 2 makes the same
+    three-message script deliver exactly two, with no config key, guard edit or second latch."""
     adapter = _FakeAdapter()
     metrics = Metrics()
     pipeline, _, _, background = _build_pipeline(

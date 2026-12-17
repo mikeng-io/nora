@@ -162,12 +162,12 @@ async def test_more_true_then_declining_is_a_normal_stop():
     assert guard.cancelled_model_call is False   # she stopped, nothing was cancelled
 
 
-async def test_the_budget_still_caps_at_three():
+async def test_the_budget_still_caps_at_six():
     cap = ToolRegistry().budgets()["message_send"]
-    assert cap == 3
-    script = [{"text": f"m{i}", "more": True} for i in range(5)]
+    assert cap == 6
+    script = [{"text": f"m{i}", "more": True} for i in range(8)]
     calls, sent, _ = await _drive(script)
-    assert sent == ["m0", "m1", "m2"]
+    assert sent == [f"m{i}" for i in range(6)]
     assert calls > cap  # more keeps the turn open without raising the delivery cap
 
 

@@ -4,7 +4,7 @@ from nora.agent.catalog.model import NativeTool
 
 TOOLS = {
     "clock_read": NativeTool(
-        4,
+        8,
         time_shiftable=False,
         source_tier="confirmed",
         read_only=True,
@@ -14,7 +14,7 @@ TOOLS = {
         level=1,
     ),
     "math_run": NativeTool(
-        8,
+        16,
         read_only=True,
         side_effect_state="none",
         idempotency="idempotent",
@@ -23,7 +23,7 @@ TOOLS = {
         level=2,
     ),
     "tool_load": NativeTool(
-        3,
+        6,
         terminal=False,
         time_shiftable=None,
         read_only=True,
@@ -35,7 +35,7 @@ TOOLS = {
         level=2,
     ),
     "skills": NativeTool(
-        2,
+        4,
         terminal=False,
         time_shiftable=None,
         plugin=True,

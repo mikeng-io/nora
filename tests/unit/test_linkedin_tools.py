@@ -265,7 +265,7 @@ async def test_a_raising_provider_degrades_to_unavailable(tool, kwargs):
 # ---- the tool rows and the spec Strands sends --------------------------------
 
 
-@pytest.mark.parametrize(("name", "budget"), [("linkedin_read", 2), ("linkedin_search", 1)])
+@pytest.mark.parametrize(("name", "budget"), [("linkedin_read", 4), ("linkedin_search", 2)])
 def test_the_native_tool_row(name, budget):
     row = NATIVE_TOOLS[name]
     assert row.budget == budget

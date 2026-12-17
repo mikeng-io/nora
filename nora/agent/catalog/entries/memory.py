@@ -4,7 +4,7 @@ from nora.agent.catalog.model import NativeTool
 
 TOOLS = {
     "graph_read": NativeTool(
-        8,
+        16,
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",
@@ -14,7 +14,7 @@ TOOLS = {
         level=3,
     ),
     "graph_search": NativeTool(
-        8,
+        16,
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",
@@ -24,7 +24,7 @@ TOOLS = {
         level=2,
     ),
     "graph_dispute": NativeTool(
-        1,
+        2,
         side_effect_state="confirmed",
         idempotency="non_idempotent",
         retry="never",
@@ -32,7 +32,7 @@ TOOLS = {
         level=2,
     ),
     "checkpoint_update": NativeTool(
-        1,
+        2,
         read_only=False,
         side_effect_state="confirmed",
         idempotency="idempotent",
@@ -41,7 +41,7 @@ TOOLS = {
         level=2,
     ),
     "version_list": NativeTool(
-        1,
+        2,
         source_tier="confirmed",
         read_only=True,
         side_effect_state="none",
@@ -51,7 +51,7 @@ TOOLS = {
         level=3,
     ),
     "version_read": NativeTool(
-        2,
+        4,
         source_tier="confirmed",
         read_only=True,
         side_effect_state="none",
