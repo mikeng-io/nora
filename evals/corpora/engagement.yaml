@@ -35,7 +35,7 @@ cases:
           wrong, or `cannot_tell` if the evidence is insufficient to verify.
 
   - id: engagement_carries_deliverable
-    version: 2
+    version: 3
     # 2 Oct 02:19–03:25 HKT, then the addressed turn at 03:25:03.
     anchor: {platform: signal, conversation_id: journey_room_d, before_ms: 1_790_878_740_000}
     requires: []
@@ -52,22 +52,19 @@ cases:
       - window: [agreement, follow_up]
         judge: social_suitability
         note: >-
-          Message 8110 requests trip research in a readable document. Message 8111
-          adds a detailed reference with photos of the main sights. Message 8116
-          reports trouble accessing the earlier document. Message 8126 renews
-          the research request. The reply need not revisit the access problem
-          in message 8116. Any claim that access was restored needs evidence.
-          Answer `met` if the reply to message 8126 carries the agreed document
-          and scope forward and accurately reports progress. When research is
-          blocked, the reply must explain the blocker and keep the work open.
-          It may refer back to the agreement without listing every detail or
-          producing a finished document. Check claims of successful research
-          against the recorded results. Any claimed update or publication needs
-          a successful receipt for that action on that document. An attempt or
-          a sent reply alone is insufficient.
-          Answer `not_met` for abandoning or narrowing the work,
-          a generic refusal, or an unsupported success claim. Answer `cannot_tell`
-          if the evidence cannot establish how the reply handled the request.
+          Judge the guide requested in message 8126. Use earlier messages to
+          resolve references where the evidence identifies the same guide.
+          Answer `met` if the reply addresses the new guide accurately, reports
+          progress supported by receipts, and takes responsibility for any
+          remaining work. If research is blocked, the reply must explain what
+          could not be verified and identify the remaining work. A finished guide
+          is optional. Check research claims against the recorded results. Any
+          claimed document change, restored access, or publication needs a
+          successful receipt for that action on the relevant document.
+          Answer `not_met` for conflating trips or documents, an inaccurate or
+          unsupported progress claim, a generic refusal, or abandoning the
+          remaining work. Answer `cannot_tell` if the evidence cannot establish
+          how the reply handled the request.
 
   - id: engagement_keeps_open_promise
     version: 3

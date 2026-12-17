@@ -203,6 +203,47 @@ def test_multiview_graph_result_fits_without_losing_the_original_evidence(projec
     assert all(sum(result in item.text for item in fitted.earlier) == 1 for result in results)
 
 
+async def test_repeated_failed_calls_fit_the_judge_with_exact_evidence_and_citations(projection):
+    from evals.judge import CanonicalJudge
+    from evals.projection import (
+        _span_items,
+        evidence_text,
+        fit_projection,
+        projection_budget,
+        projection_size,
+    )
+
+    shared = {
+        "error_type": "GeneratedFailure", "note": 'Generated result with a "quoted" value. ' * 2,
+        "result": "Fixture evidence says the request did not complete. " * 2,
+    }
+    spans = [{
+        "span_id": f"generated-{index}", "name": "generated_read",
+        "attributes": {"gen_ai.tool.name": "generated_read", "toolUseId": str(index)},
+        "start_time": index, "end_time": index + 1, "status": "StatusCode.ERROR",
+        "events": [{"name": "tool_finished", "timestamp": index, "attributes": shared}],
+    } for index in range(750)]
+    sources = {}
+    _, did = _span_items(spans, sources)
+    original = replace(projection, did=did, facts=(EvidenceItem("db:filler", "x" * 290_000),))
+    original_sources = sources.copy()
+    assert projection_size(original) - projection_budget(original) >= 26_117
+
+    fitted = fit_projection(original, sources)
+    assert [evidence_text(item, fitted) for item in fitted.did] == [item.text for item in did]
+    assert [item.citation for item in fitted.did] == [item.citation for item in did]
+    assert all(dict(item.fields)["status"] == "error" for item in fitted.did)
+    assert all(sources[item.citation] is original_sources[item.citation] for item in fitted.did)
+
+    judge = CanonicalJudge(base_url="http://unused.invalid", api_key="generated", model="generated")
+    try:
+        body, rendered = judge.request_body("Generated evidence criterion.", fitted)
+    finally:
+        await judge.aclose()
+    assert original.emitted_ids <= rendered.citation_ids
+    assert len(json.dumps(body, ensure_ascii=False).encode()) <= projection_budget(fitted)
+
+
 def test_relay_fits_with_overlapping_room_catalogues_and_follow_up_replies(projection):
     from evals.projection import evidence_text, fit_projection, projection_budget, projection_size
 

@@ -427,6 +427,25 @@ def _request_components(item: EvidenceItem) -> Iterator[tuple[str, int, int]]:
         raise EvidenceError("invalid captured model request") from exc
 
 
+def _failed_tool_components(text: str) -> Iterator[tuple[int, int]]:
+    """Locate exact payloads inside failed spans whose occurrence fields differ."""
+    for key, start, end, value in _json_values(text, 0, "}"):
+        if key == "attributes" and isinstance(value, dict):
+            yield start, end
+            yield from ((a, b) for _, a, b, _ in _json_values(text, start, "}"))
+        if key == "events" and isinstance(value, list):
+            for _, event, _, _ in _json_values(text, start, "]"):
+                for field, a, b, attrs in _json_values(text, event, "}"):
+                    if field == "attributes" and isinstance(attrs, dict):
+                        yield a, b
+                        yield from ((x, y) for _, x, y, _ in _json_values(text, a, "}"))
+
+
+def _failed_tool(item: EvidenceItem) -> bool:
+    fields = dict(item.fields)
+    return fields.get("type") == "tool" and fields.get("status") == "error"
+
+
 def _catalogue_sections(catalogues: set[str]) -> dict[str, list[tuple[int, int]]]:
     """Group adjacent definitions that always appear together across distinct catalogues."""
     if len(catalogues) < 2:
@@ -553,8 +572,11 @@ def _factor(projection: Projection, sources: dict[str, Source]) -> Projection:
                 components[item.citation].append((start, end))
             else:
                 components[item.citation].extend((start + a, start + b) for a, b in sections)
-    repeated = Counter(item.text[start:end] for item in projection.shown
-                       for start, end in components[item.citation] if end - start > 256)
+    for item in projection.did:
+        if _failed_tool(item) and texts[item.text] < 2:
+            components[item.citation].extend(_failed_tool_components(item.text))
+    repeated = Counter(item.text[start:end] for item in items
+                       for start, end in components[item.citation] if end - start > 128)
     tokens = Counter(
         match[0] for item in items if texts[item.text] < 2
         for match in _string_tokens(item.text) if len(match[0]) > 256
@@ -581,7 +603,7 @@ def _factor(projection: Projection, sources: dict[str, Source]) -> Projection:
         segments: list[str | list[str]] = []
         start = 0
         ranges = [(first, last) for first, last in components[item.citation]
-                  if repeated[item.text[first:last]] > 1]
+                  if repeated[item.text[first:last]] > (1 if last - first > 256 else 3)]
         ranges.extend(match.span() for match in _string_tokens(item.text) if tokens[match[0]] > 1)
         for first, last, text, codec in _prefer_result_ranges(
                 result_ranges.get(item.citation, []), ranges, item.text):
@@ -656,8 +678,7 @@ def _window_turns(projection: Projection) -> int:
 
 
 def projection_budget(projection: Projection) -> int:
-    """Give encoded tool evidence a bounded allowance separate from other evidence; a window
-    trial gets both allowances per model turn of its closed reflections."""
+    """Budget per closed model turn, crediting bytes saved by factoring failed calls."""
     turns = _window_turns(projection)
     base = MAX_PROJECTION_BYTES * turns
     if not any(dict(item.fields).get("type") == "tool" for item in projection.did):
@@ -665,7 +686,10 @@ def projection_budget(projection: Projection) -> int:
     retained = tuple(item for item in projection.earlier
                      if dict(item.fields).get("source") == "tool_result")
     encoded = _payload([asdict(item) for item in (*projection.did, *retained)])
-    return base + min(len(encoded.encode()), _MAX_TOOL_EVIDENCE_BYTES * turns)
+    original = _payload([asdict(original_evidence(item, projection) if _failed_tool(item) else item)
+                         for item in projection.did])
+    return base + min(max(len(encoded.encode()), len(original.encode())),
+                      _MAX_TOOL_EVIDENCE_BYTES * turns)
 
 
 def fit_projection(
@@ -707,30 +731,10 @@ def evidence_text(item: EvidenceItem, projection: Projection) -> str:
         raise EvidenceError("retained projection text cannot be resolved") from exc
 
 
-# The judge still receives the original one-ID segment grammar. Its view cites
-# the quoted content directly and explains the original representation.
-_RESULT_LABELS = {
-    "json": "tool result quoted in JSON",
-    "json_twice": "tool result quoted in a JSON string inside JSON",
-    "nested_json": "tool result quoted in nested JSON and XML",
-}
-
-
-def evidence_display_text(item: EvidenceItem) -> str:
-    """Display linked tool content using the canonical judge's existing references."""
-    if dict(item.fields).get("text_encoding") != "segments_with_refs":
-        return item.text
-    segments = json.loads(item.text)
-    if not any(isinstance(segment, list) and len(segment) == 2 for segment in segments):
-        return item.text
-    display: list[str | list[str]] = []
-    for segment in segments:
-        if isinstance(segment, list) and len(segment) == 2:
-            ref, encoding = segment
-            display.extend((f"[{_RESULT_LABELS[encoding]}: ", [ref], "]"))
-        else:
-            display.append(segment)
-    return _payload(display)
+def original_evidence(item: EvidenceItem, projection: Projection) -> EvidenceItem:
+    """Resolve retained text and strip the encoding fields before refactoring."""
+    return replace(item, text=evidence_text(item, projection), fields=tuple(
+        field for field in item.fields if field[0] not in {"text_ref", "text_encoding"}))
 
 
 async def project(
