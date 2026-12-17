@@ -5,7 +5,7 @@ from nora.agent.link_owners import LinkInput
 
 TOOLS = {
     "social_read": NativeTool(
-        3,
+        6,
         time_shiftable=True,
         source_tier="remembered",
         cacheable=False,
@@ -17,7 +17,7 @@ TOOLS = {
         level=2,
     ),
     "web_search": NativeTool(
-        4,
+        8,
         outside=True,
         source_tier="web",
         cacheable=True,
@@ -29,7 +29,7 @@ TOOLS = {
         level=2,
     ),
     "web_fetch": NativeTool(
-        5,
+        10,
         outside=True,
         source_tier="web",
         cacheable=True,
@@ -42,7 +42,7 @@ TOOLS = {
         link_inputs=(LinkInput("url", verb="opened"),),
     ),
     "x_read": NativeTool(
-        3,
+        6,
         outside=True,
         source_tier="web",
         cacheable=True,
@@ -54,7 +54,7 @@ TOOLS = {
         level=3,
     ),
     "x_search": NativeTool(
-        2,
+        4,
         outside=True,
         source_tier="web",
         cacheable=True,
@@ -66,7 +66,7 @@ TOOLS = {
         level=3,
     ),
     "linkedin_read": NativeTool(
-        2,
+        4,
         outside=True,
         time_shiftable=False,
         source_tier="web",
@@ -79,7 +79,7 @@ TOOLS = {
         level=3,
     ),
     "linkedin_search": NativeTool(
-        1,
+        2,
         outside=True,
         time_shiftable=False,
         source_tier="web",
@@ -92,7 +92,7 @@ TOOLS = {
         level=3,
     ),
     "instagram_read": NativeTool(
-        2,
+        4,
         outside=True,
         time_shiftable=False,
         source_tier="web",
@@ -105,7 +105,7 @@ TOOLS = {
         level=3,
     ),
     "instagram_search": NativeTool(
-        2,
+        4,
         outside=True,
         time_shiftable=False,
         source_tier="web",

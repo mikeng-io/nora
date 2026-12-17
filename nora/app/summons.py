@@ -72,7 +72,7 @@ MEDIA_READ_SECONDS = 150.0
 MEDIA_ITEM_SECONDS = 150.0
 
 # Raise web search capacity only here because each public claim needs its own check.
-SUMMONS_WEB_SEARCHES = 8
+SUMMONS_WEB_SEARCHES = 16
 
 # Allow at most one continuation when the model ends with prose alone.
 UNSENT_REPLY_FOLLOW_UP = (

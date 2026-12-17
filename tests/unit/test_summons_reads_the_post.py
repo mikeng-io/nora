@@ -530,14 +530,11 @@ async def test_no_url_id_username_or_text_reaches_a_span_or_a_log_line(
 # ---- the search budget: each claim its own check ----------------------------------
 
 
-async def test_a_summons_turn_may_search_eight_times_and_a_room_tag_keeps_the_registrys(
+async def test_a_summons_turn_may_search_sixteen_times_and_a_room_tag_keeps_the_registrys(
     world, monkeypatch,
 ):
-    """`public/conduct.md` v3: each claim she judges gets its own check. The
-    summons turn's guard is built with `web_search` at 8; the registry's own
-    budget, which every room tag's guard is built from
-    (`EngagementPipeline`: `registry.budgets()`), is untouched, and
-    `x_search` is not raised."""
+    """A summons turn raises `web_search` to `SUMMONS_WEB_SEARCHES`; room tags keep the
+    registry budget, and `x_search` is not raised."""
     from nora.engagement.stages import deliver
 
     built: list[dict[str, int]] = []
@@ -553,12 +550,12 @@ async def test_a_summons_turn_may_search_eight_times_and_a_room_tag_keeps_the_re
     await world.occasion().run(_card())
 
     (budgets,) = built
-    assert budgets["web_search"] == SUMMONS_WEB_SEARCHES == 8
+    assert budgets["web_search"] == SUMMONS_WEB_SEARCHES == 16
     assert budgets["message_send"] == 1
     assert budgets["x_search"] == registry_before["x_search"]
     # A room tag's: the registry's value, unchanged by the summons.
     assert world.registry.budgets()["web_search"] == registry_before["web_search"]
-    assert registry_before["web_search"] == NATIVE_TOOLS["web_search"].budget != 8
+    assert registry_before["web_search"] == NATIVE_TOOLS["web_search"].budget != SUMMONS_WEB_SEARCHES
 
 
 async def test_a_sixty_second_reel_is_read_with_thirty_second_windows(world, monkeypatch):
