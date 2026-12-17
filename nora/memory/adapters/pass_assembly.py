@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
+from time import monotonic
 
 from nora.domain.blocks import ContextBlock, engagement_order
 from nora.domain.graph_registration import may_disclose
@@ -34,12 +35,18 @@ from nora.memory.domain.retrieval import (
     RetrievalUnavailableError,
     edge_cause,
 )
+from nora.obs.metrics import Metrics
+from nora.obs.tracing import annotate, span
 
 
 class PassAssembler:
-    def __init__(self, anchors: SqlPassAnchors, retrieval: RetrievalService) -> None:
+    def __init__(
+        self, anchors: SqlPassAnchors, retrieval: RetrievalService,
+        *, metrics: Metrics | None = None,
+    ) -> None:
         self._anchors = anchors
         self._retrieval = retrieval
+        self._metrics = metrics
 
     async def read_profiles(
         self, room: ReadingRoom, subjects: Mapping[tuple[PointerKind, str], str],
@@ -106,6 +113,28 @@ class PassAssembler:
         }
 
     async def assemble(
+        self, pass_name: PassName, data: PassInput, floor: Sequence[ContextBlock],
+        scope: PassScope, now: datetime,
+    ) -> AssembledPass:
+        started = monotonic()
+        with span("cognition.assemble", **{"nora.pass_name": pass_name}):
+            assembled = await self._assemble(pass_name, data, floor, scope, now)
+            annotate(**{
+                "nora.outcome": assembled.status,
+                "nora.cognition.blocks": len(assembled.blocks),
+            })
+            if self._metrics is not None:
+                self._metrics.inc(
+                    "nora_cognition_assembly_total",
+                    pass_name=pass_name, status=assembled.status,
+                )
+                self._metrics.observe(
+                    "nora_cognition_assembly_seconds",
+                    monotonic() - started, pass_name=pass_name,
+                )
+            return assembled
+
+    async def _assemble(
         self, pass_name: PassName, data: PassInput, floor: Sequence[ContextBlock],
         scope: PassScope, now: datetime,
     ) -> AssembledPass:

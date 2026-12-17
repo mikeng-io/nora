@@ -46,7 +46,7 @@ from nora.memory import (
 )
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, span
+from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, root_span
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -182,8 +182,10 @@ class ProactiveFire:
             return
         bind_tag_id(claim.pass_id)
         try:
-            with span("proactive", **{
-                TRACE_KIND: "generation", "nora.tag_id": claim.pass_id,
+            with root_span("proactive", links=(), parent=None, **{
+                TRACE_KIND: "generation", "nora.loop": "engagement",
+                "nora.pass_kind": "proactive", "nora.pass_id": claim.pass_id,
+                "nora.unit": claim.due.unit, "nora.tag_id": claim.pass_id,
                 "nora.platform": target.platform, "nora.conversation_id": target.conversation_id,
             }):
                 authority = self._authority(claim, target, "")

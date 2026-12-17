@@ -6,6 +6,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from time import monotonic
 from typing import Any, Protocol
 from uuid import uuid4
 
@@ -36,7 +37,9 @@ from nora.memory import (
     pass_shown,
     seed_pass_shown,
 )
-from nora.obs.tracing import TRACE_KIND, current_trace_id, root_span
+from nora.obs.logging import bind_tag_id, clear_tag_id
+from nora.obs.metrics import Metrics
+from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, root_span
 from nora.policy import Policy
 
 log = logging.getLogger(__name__)
@@ -115,12 +118,13 @@ class ReviewPass:
         surface: ReviewSurface, admission: ReviewAdmission, agent: CognitionAgentRunner,
         instructions: DreamerInstructions, budget: AdaptorBudget, model: str,
         revisions: Callable[[], Mapping[str, str | None]], policy: Policy,
-        clock: Callable[[], datetime],
+        clock: Callable[[], datetime], metrics: Metrics | None = None,
     ) -> None:
         self._targets, self._rooms, self._assembler = targets, rooms, assembler
         self._surface, self._admission, self._agent = surface, admission, agent
         self._instructions, self._budget, self._model = instructions, budget, model
         self._revisions, self._policy, self._clock = revisions, policy, clock
+        self._metrics = metrics
         # ponytail: retry and rotation state is in memory, so a restart resets both.
         self._attempts: dict[str, _UnitAttempt] = {}
         self._failed: set[str] = set()
@@ -240,6 +244,8 @@ class ReviewPass:
         with act_event("review-prefill", ActAuthority(unit)) as prefill:
             assembled = await self._assembler.assemble("review", data, (), scope, now)
         if assembled.status == "unavailable":
+            if self._metrics is not None:
+                self._metrics.inc("nora_cognition_review_total", outcome="unavailable")
             return False
         if assembled.review_next is None:
             self._cursors.pop(key, None)
@@ -253,18 +259,34 @@ class ReviewPass:
         reviewed = frozenset(revisions.items())
         started = self._clock()
         self._cursors[key] = assembled.review_next
-        with root_span("review", links=(), parent=None, **{TRACE_KIND: "generation"}):
-            self._failed.add(unit)
-            self._attempts[unit] = _UnitAttempt(
-                room, reviewed, started + timedelta(seconds=REVIEW_RETRY_SECONDS),
-            )
-            if await self._judge(scope, direct, assembled, now, prefill.handles):
-                self._failed.discard(unit)
+        pass_id = f"review:{uuid4().hex}"
+        t0 = monotonic()
+        outcome = "failed"
+        bind_tag_id(pass_id)
+        try:
+            with root_span("review", links=(), parent=None, **{
+                TRACE_KIND: "generation", "nora.loop": "reflection",
+                "nora.pass_kind": "review", "nora.pass_id": pass_id,
+                "nora.tag_id": pass_id, "nora.unit": unit,
+            }):
+                self._failed.add(unit)
+                self._attempts[unit] = _UnitAttempt(
+                    room, reviewed, started + timedelta(seconds=REVIEW_RETRY_SECONDS),
+                )
+                if await self._judge(scope, direct, assembled, now, prefill.handles, pass_id):
+                    self._failed.discard(unit)
+                    outcome = "closed"
+                annotate(**{"nora.outcome": outcome})
+        finally:
+            clear_tag_id()
+            if self._metrics is not None:
+                self._metrics.inc("nora_cognition_review_total", outcome=outcome)
+                self._metrics.observe("nora_cognition_review_seconds", monotonic() - t0)
         return True
 
     async def _judge(
         self, scope: PassScope, direct: bool, assembled: AssembledPass, now: datetime,
-        handles: Mapping[str, str],
+        handles: Mapping[str, str], pass_id: str,
     ) -> bool:
         instruction = self._instructions.for_objective("review")
         revs = self._revisions()
@@ -272,7 +294,7 @@ class ReviewPass:
         room = None if reading.whole_unit else room_key(reading.platform, reading.conversation_id)
         context = PassContext(
             scope.unit, room, direct,
-            "review", "reflection", f"review:{uuid4().hex}", current_trace_id() or "",
+            "review", "reflection", pass_id, current_trace_id() or "",
             self._model, revs.get("rev_code") or "", instruction.sha256,
             revs.get("rev_skill") or "", revs.get("rev_config") or "",
             revs.get("rev_identity") or "", revs.get("rev_policy") or "",

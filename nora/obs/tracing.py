@@ -46,30 +46,31 @@ def record_eval_event(name: str, attributes: dict[str, str]) -> None:
         evidence("event", name=name, attributes=attributes)
 
 
-#: Langfuse drops a session id longer than this, or with a non-ASCII character,
-#: silently (langfuse.com/docs/observability/features/sessions).
+# Upper bound for ASCII session/conversation identifiers accepted by trace backends.
 _SESSION_ID_MAX = 200
 
-# Use the conversation attribute supplied at span creation for room identity. Strands spans set
-# theirs after start, so they inherit from the parent. A Cognition session keys on its own id, so a
-# multi-room session is not forced into one room.
+# Conversation/session attribute priority at span start. Strands spans set theirs
+# after start, so they inherit from the parent. A reflection pass or delegated job
+# keys on its own pass/job id so multi-room passes are not forced into one room.
 _CONVERSATION_KEYS = (
     "nora.conversation_id",
     "nora.cognition.session_id",
+    "nora.pass_id",
+    "nora.summons_id",
+    "nora.subagent.id",
 )
 
-# First match wins. Leave unmapped spans to Langfuse's own classification.
-_OBSERVATION_TYPES: tuple[tuple[str, str], ...] = (
-    ("engagement.admission", "guardrail"),
-    ("store.", "retriever"),
-    ("engagement.", "chain"),
-    ("agent.prefill", "chain"),
-    ("execute_event_loop_cycle", "chain"),
+# Inherited from parent span so model-leaf `chat` spans carry their loop, pass kind,
+# and retention hint even when the SDK opens them without Nora's attributes.
+_INHERITED_KEYS = (
+    "nora.trace_kind",
+    "nora.loop",
+    "nora.pass_kind",
 )
 
 
 def _session_id_for(span: Any, parent_context: Any) -> str | None:
-    """Prefer start attributes over inherited IDs and omit IDs Langfuse would discard."""
+    """Prefer start attributes over inherited IDs and omit invalid identifiers."""
     attrs = getattr(span, "attributes", None) or {}
     for key in _CONVERSATION_KEYS:
         value = attrs.get(key)
@@ -88,7 +89,7 @@ def _valid_session_id(value: str) -> str | None:
 
 
 class TraceIdentityProcessor(SpanProcessor):
-    """Stamp conversation and observation type centrally so SDK spans inherit trace identity. A
+    """Stamp conversation identity and inherit loop/kind attributes onto SDK child spans. A
     failure costs the stamp, never the span or the turn."""
 
     def on_start(self, span: Any, parent_context: Any = None) -> None:
@@ -98,20 +99,13 @@ class TraceIdentityProcessor(SpanProcessor):
                 span.set_attribute("session.id", session)
                 span.set_attribute("gen_ai.conversation.id", session)
             attrs = getattr(span, "attributes", None) or {}
-            # Inherit the root kind because a late root can miss the collector's tail window.
-            # Without the child stamp a plumbing trace would look undeclared and be retained.
-            if "nora.trace_kind" not in attrs:
-                parent = trace.get_current_span(parent_context)
-                inherited = (getattr(parent, "attributes", None) or {}).get(
-                    "nora.trace_kind")
-                if inherited is not None:
-                    span.set_attribute("nora.trace_kind", inherited)
-            if "langfuse.observation.type" not in attrs:
-                name = getattr(span, "name", "") or ""
-                for prefix, kind in _OBSERVATION_TYPES:
-                    if name.startswith(prefix):
-                        span.set_attribute("langfuse.observation.type", kind)
-                        break
+            parent = trace.get_current_span(parent_context)
+            parent_attrs = getattr(parent, "attributes", None) or {}
+            for key in _INHERITED_KEYS:
+                if key not in attrs:
+                    inherited = parent_attrs.get(key)
+                    if inherited is not None:
+                        span.set_attribute(key, inherited)
         except Exception:
             log.debug("trace identity not stamped", exc_info=True)
 

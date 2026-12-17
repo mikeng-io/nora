@@ -9,7 +9,7 @@ from nora.domain.assess import DQ_CHECKS
 from nora.domain.config_reload import RELOAD_OUTCOMES
 from nora.domain.cues import CUES
 from nora.domain.doctrine_check import CHECK_OUTCOMES
-from nora.domain.lessons import LESSONS_OUTCOMES
+from nora.domain.graph_stimuli import STIMULUS_KINDS as GRAPH_STIMULUS_KINDS
 from nora.domain.media import MEDIA_FETCH_CALLERS
 from nora.domain.media_join import JOIN_PATHS
 from nora.domain.memory_admission import GRAPH_PROJECTION_OUTCOMES
@@ -18,7 +18,6 @@ from nora.domain.memory_index import (
     EMBEDDED_KINDS,
     NODE_KINDS,
     PROJECTION_OUTCOMES,
-    SEARCH_STATUSES,
 )
 from nora.domain.otp import CHECK_OUTCOMES as OTP_CHECK_OUTCOMES
 from nora.domain.otp import REQUEST_OUTCOMES as OTP_REQUEST_OUTCOMES
@@ -40,11 +39,7 @@ from nora.domain.social_stream import (
     SKIP_REASONS,
 )
 from nora.domain.speech_markup import FORMAT_OUTCOMES
-from nora.domain.stimuli import (
-    STIMULUS_KINDS,
-    WAKE_MODES,
-    WAKE_REASONS,
-)
+from nora.domain.stimuli import WAKE_MODES
 from nora.domain.subagent import SUBAGENT_OUTCOMES
 from nora.domain.summons import (
     FOLLOW_UP_OUTCOMES,
@@ -557,25 +552,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "blocked) so the docs/design/location/README.md count-vs-block call can be revisited "
         "against real queries.",
     ),
-    # Include policy changes and delivery failures invisible to the recipient.
-    _CounterSpec(
-        "nora_reminders_fired_total",
-        "Reminders resolved by the heartbeat, by outcome: the fire path's own "
-        "status; failed_policy (trust withdrawn between setting and firing); "
-        "failed_error (the fire turn raised, or a crash left the row FIRING); "
-        "and the fire-time screens' outcomes. A kind=proactive row adds silent "
-        "(DONE, the act turn declined) and cancelled_note_retired / "
-        "cancelled_note_moved (docs/design/cognition/loop.md).",
-        ("outcome",),
-    ),
-    # A busy conversation leaves reminders pending. Deferral is neither a delivery nor
-    # a failure.
-    _CounterSpec(
-        "nora_heartbeat_deferrals_total",
-        "Fire turns the heartbeat deferred to a later tick because the "
-        "conversation slot was held by a tag. One per deferred turn per tick, "
-        "so a sustained rate means a group is starving its own reminders.",
-    ),
     # Keep compute delivery separate from job execution because a completed job can
     # still fail to reach the room.
     _CounterSpec(
@@ -742,13 +718,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "Dreamer tool builds whose scoped grant could not resolve a policy room.",
         ("adaptor", "unit"),
     ),
-    # Count screening refusals without exposing sensitive proposal text.
-    _CounterSpec(
-        "nora_dream_screened_total",
-        "Items dropped by the persistence screen, by source and reason "
-        "(identifier or coordinate).",
-        ("adaptor", "reason"),
-    ),
     # Strands raises nothing and logs nothing when a budget cap binds; the
     # `AgentResult.stop_reason` string is the only channel, so a runaway loop
     # spending its full ceiling every tick is invisible without this.
@@ -778,45 +747,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "denominator is nora_tag_latency_seconds_count (one per admitted "
         "tag); the expected ratio is 1.0.",
         ("outcome",),
-    ),
-    # Omit retired Standing series because constant zeros suggest live counters.
-    # Occasional consolidation is expected when capacity binds. Persistent pressure can
-    # signal insufficient headroom.
-    _CounterSpec(
-        "nora_standing_overflow_refusals_total",
-        "Standing writes refused for exceeding [standing] max_chars, by "
-        "stage: first (the model was asked to consolidate) or final (nothing "
-        "was written and the prior position stands). (stage=rollup, the "
-        "event-path fold's, was retired 2026-10-03, DEC-277.)",
-        ("stage",),
-    ),
-    # A dropped item never reaches `screen` and is never a candidate for the
-    # overflow refusal below.
-    _CounterSpec(
-        "nora_standing_working_set_unsourced_dropped_total",
-        "Working-set items the fold's write path dropped because their "
-        "`source` did not name a step this turn's <steps> actually showed, "
-        "EXACTLY (a carried-forward item, unchanged from its prior, is not "
-        "re-checked). A rising series says the objective or the model is "
-        "naming sources that are not exact tool names — a description or a "
-        "paraphrase, not the tool itself.",
-    ),
-    _CounterSpec(
-        "nora_standing_working_set_expired_dropped_total",
-        "Working-set items the fold's write path dropped because they were "
-        "a carry-forward past [standing]'s working-set TTL — the model "
-        "re-stated an item whose found_at is too old to keep, and the write "
-        "path refused it deterministically rather than writing it back and "
-        "resetting nothing. Distinct from the read-time TTL filter on "
-        "finding entries in the `standing` view: this is the same rule "
-        "enforced where the row is WRITTEN, not just where it is read.",
-    ),
-    _CounterSpec(
-        "nora_standing_working_set_overflow_refusals_total",
-        "Working-set writes refused for exceeding [standing] "
-        "working_set_max_items or working_set_max_chars. The whole new set "
-        "is refused and the PRIOR working set is kept — never a silent "
-        "truncation, no consolidate retry (unlike the body's own overflow).",
     ),
     # Count only reads that actually hit the limit. Source labels come from the domain
     # vocabulary.
@@ -864,16 +794,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         + " / ".join(FORMAT_OUTCOMES)
         + ". Only `formatted` speaks the model's text; every other outcome "
         "speaks her reply normalised, and none drops it.",
-        ("outcome",),
-    ),
-    # The Lessons session: one per unit, by what it did; `decayed` is code
-    # retiring a lesson at its horizon.
-    _CounterSpec(
-        "nora_lessons_session_total",
-        "Lesson writes by outcome ("
-        + " / ".join(sorted(LESSONS_OUTCOMES)) + "). written / retired count "
-        "lesson_write / lesson_retire calls that landed in a live Cognition "
-        "session; decayed a lesson retired by code at its horizon.",
         ("outcome",),
     ),
     # The doctrine check and the tension rows it writes. An `error` refused the
@@ -942,53 +862,72 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "pushed out of the full inbox by a newer one.",
         ("outcome",),
     ),
-    # Derive stimulus and wake labels from their domain vocabularies.
+    # Cognitive Graph reflection, admission, assembly, query and observe instruments.
     _CounterSpec(
         "nora_stimulus_total",
-        "Stimuli appended to a unit's stimulus table, by kind ("
-        + " / ".join(STIMULUS_KINDS)
-        + ") and cue ("
-        + " / ".join((*CUES, "none"))
-        + "). ONE INCREMENT PER (stimulus, cue): a stimulus carrying two cues "
-        "counts twice, one carrying none counts once under cue=none, so the "
-        "sum over cue is not the stimulus count. A person's item raises one "
-        "(kind=message); a daily floor raises one (kind=time); Nora's own "
-        "items raise none.",
+        "Cognitive Graph stimuli claimed for reflection, by kind ("
+        + " / ".join(GRAPH_STIMULUS_KINDS) + ") and cue ("
+        + " / ".join((*CUES, "none")) + ").",
         ("kind", "cue"),
     ),
     _CounterSpec(
         "nora_cognition_wake_total",
-        "Wakes the evaluator recorded, by reason ("
-        + " / ".join(WAKE_REASONS)
-        + ") and mode ("
-        + " / ".join(WAKE_MODES)
-        + "). mode is live: a wake starts a Cognition session, recorded with "
-        "its reason and stimulus range in cognition_wake.",
+        "Reflection wakes started, by reason (settled / strong_cue / batch / max_age / clock) "
+        "and mode (" + " / ".join(WAKE_MODES) + ").",
         ("reason", "mode"),
     ),
-    # The session's own outcomes. None of the four carries a room, a person, a
-    # unit or any text as a label: each label is a closed vocabulary the code
-    # owns.
+    _CounterSpec(
+        "nora_cognition_wake_outcomes_total",
+        "Completed reflection wakes by outcome "
+        "(closed / error / cancelled / timeout / bound / room_busy).",
+        ("outcome",),
+    ),
+    _CounterSpec(
+        "nora_cognition_wake_brakes_total",
+        "Reflection wakes deferred by an active brake "
+        "(single_flight / concurrency / cooldown / backoff).",
+        ("brake",),
+    ),
+    _CounterSpec(
+        "nora_cognition_pass_tokens_total",
+        "Total tokens spent by reflection passes, by kind (wake / review / cognition). "
+        "Absent when usage could not be read, never fabricated zero.",
+        ("kind",),
+    ),
+    _CounterSpec(
+        "nora_cognition_review_total",
+        "Reflection review passes by outcome (closed / failed / unavailable).",
+        ("outcome",),
+    ),
+    _CounterSpec(
+        "nora_cognition_admission_total",
+        "Cognitive Graph admission proposals by proposal kind and outcome "
+        "(admitted / refused / unavailable).",
+        ("kind", "outcome"),
+    ),
     _CounterSpec(
         "nora_cognition_refused_total",
-        "Cognition verb calls the code refused (or could not check: an "
-        "`unavailable_<reason>` rule), by verb and by the rule that refused it. "
-        "The rule is the refusal reason the model was told, a code constant "
-        "(`stale_base`, `duplicate_title`, `pending_ceiling`, `past`, `daily_cap` "
-        "of a self-wake, a note-body rule, ...). A note head that moved reads to the "
-        "model as `unavailable` and counts as `unavailable_stale_head`. "
-        "Counted at the verb, so an early return cannot refuse unseen.",
+        "Cognitive Graph admission proposals refused, by proposal kind (verb) "
+        "and refusal reason (rule).",
         ("verb", "rule"),
     ),
     _CounterSpec(
-        "nora_cognition_unit_tokens_total",
-        "Tokens a Cognition session spent over its whole loop (the model's "
-        "accumulated usage), by what the unit's agenda was made of: one item "
-        "kind (message / time / rollup / self / social / play), or `mixed` when "
-        "it held several. NOT by unit, room or person. A session whose runner "
-        "could not read its usage adds nothing, so the series is absent for it "
-        "rather than zero.",
-        ("unit_kind",),
+        "nora_cognition_assembly_total",
+        "Cognitive Graph pass context assemblies by pass_name and status "
+        "(ok / partial / unavailable).",
+        ("pass_name", "status"),
+    ),
+    _CounterSpec(
+        "nora_cognition_query_total",
+        "Cognitive Graph scoped retrievals by status (ok / nothing_found / partial / unavailable).",
+        ("status",),
+    ),
+    _CounterSpec(
+        "nora_graph_observe_ticks_total",
+        "Graph Observe stage executions by stage "
+        "(graph_clock / condition_matcher / intention_verify / watch_poller) "
+        "and outcome (ok / error).",
+        ("stage", "outcome"),
     ),
     # Count failures once per check and run so a large result set cannot dominate
     # alerts.
@@ -1049,19 +988,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "write kept; lost = the queue write failed too.",
         ("kind", "outcome"),
     ),
-    # The memory index's read (`nora.agent.graph_search`): one per search, by
-    # the status the caller was given. `partial` is an answer from an index still
-    # being rebuilt or with sources waiting on its queue; `unavailable` an error.
-    _CounterSpec(
-        "nora_graph_search_total",
-        "Memory index searches, by status (" + " / ".join(SEARCH_STATUSES) + "). "
-        "partial = the index is not complete, its projection queue is not "
-        "empty, the seeds fell back to lexical (no embedder, or it failed), or "
-        "nodes in scope have waited past a few worker ticks for a vector of the "
-        "current model (a backlog); unavailable = the "
-        "search failed (fail closed).",
-        ("status",),
-    ),
     # The memory index's embedding worker (`nora.infra.sql.memory_embed`): one
     # per node it tried. `ok` is counted, so a failure rate has a denominator.
     _CounterSpec(
@@ -1075,15 +1001,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "(rejected, empty, error) was the node's last allowed attempt; an "
         "unavailable attempt never gives a node up.",
         ("outcome",),
-    ),
-    # Only count short HNSW results when the scope contains enough vectors to supply
-    # more.
-    _CounterSpec(
-        "nora_memory_dense_short_total",
-        "Memory index searches whose dense seed returned fewer nodes than it "
-        "asked for while the search's scope held more vectors than it returned: "
-        "the HNSW scan stopped at hnsw.max_scan_tuples first.",
-        (),
     ),
     # The embedding worker's texts cut to fit the embedder's micro-batch:
     # counted in addition to `ok`, by node kind, so a rise says which kind needs
@@ -1173,31 +1090,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "on a later day, as is unavailable. failed is never read again (a "
         "permanent reason, or its third failed read).",
         ("source", "outcome"),
-    ),
-    # Retired message-reading counters stay declared at zero (append-only contract).
-    _CounterSpec(
-        "nora_message_reading_calls_total",
-        "Retired message-reading counter; frozen at zero.",
-    ),
-    _CounterSpec(
-        "nora_message_reading_input_tokens_total",
-        "Retired message-reading counter; frozen at zero.",
-    ),
-    _CounterSpec(
-        "nora_message_reading_output_tokens_total",
-        "Retired message-reading counter; frozen at zero.",
-    ),
-    _CounterSpec(
-        "nora_message_reading_failures_total",
-        "Retired message-reading counter; frozen at zero.",
-    ),
-    _CounterSpec(
-        "nora_message_reading_claims_written_total",
-        "Retired message-reading counter; frozen at zero.",
-    ),
-    _CounterSpec(
-        "nora_message_reading_usage_missing_total",
-        "Retired message-reading counter; frozen at zero.",
     ),
     _CounterSpec(
         "nora_config_reloads_total",
@@ -1330,20 +1222,18 @@ _GAUGES: tuple[_GaugeSpec, ...] = (
         "alarm silently lost.",
         ("circle", "platform", "conversation"),
     ),
-    # Omit unpublished pending counts because the default zero would imply a known
-    # empty backlog. Liveness is computed at scrape time, never written from inside the
-    # loop it measures, so a stopped loop shows a climbing age.
+    # Compute loop tick ages at scrape time so stalled pollers climb instead of freezing.
     _GaugeSpec(
-        "nora_heartbeat_last_tick_age_seconds",
-        "Seconds since the heartbeat's last completed tick, computed at scrape "
-        "time. Climbing past a few ticks means the loop has stopped.",
+        "nora_graph_observe_last_tick_age_seconds",
+        "Seconds since GraphObserve's last completed tick, computed at scrape time.",
     ),
     _GaugeSpec(
-        "nora_note_index_entries",
-        "Standing notes rendered into <notes> for a unit on the last tag "
-        "it handled. Absent when [notes] is off; 0 means the notebook is "
-        "wired and empty.",
-        ("unit",),
+        "nora_proactive_last_tick_age_seconds",
+        "Seconds since ProactivePoller's last completed poll, computed at scrape time.",
+    ),
+    _GaugeSpec(
+        "nora_wake_last_poll_age_seconds",
+        "Seconds since WakePoller's last completed poll, computed at scrape time.",
     ),
     # 1 once a summons write came back `writes_blocked`: Instagram answered a
     # comment with an action block and the bridge latched writes off until an
@@ -1430,6 +1320,27 @@ _GAUGES: tuple[_GaugeSpec, ...] = (
 )
 
 _HISTOGRAMS: tuple[_HistogramSpec, ...] = (
+    _HistogramSpec(
+        "nora_cognition_wake_seconds",
+        "Wall-clock duration of one reflection wake pass.",
+        (1, 5, 15, 30, 60, 120, 300, 600),
+    ),
+    _HistogramSpec(
+        "nora_cognition_review_seconds",
+        "Wall-clock duration of one reflection review pass.",
+        (1, 5, 15, 30, 60, 120, 300, 600),
+    ),
+    _HistogramSpec(
+        "nora_cognition_assembly_seconds",
+        "Wall-clock duration of one pass context assembly, by pass_name.",
+        (0.05, 0.1, 0.25, 0.5, 1, 2, 5, 12),
+        ("pass_name",),
+    ),
+    _HistogramSpec(
+        "nora_cognition_query_seconds",
+        "Wall-clock duration of one scoped Cognitive Graph retrieval.",
+        (0.05, 0.1, 0.25, 0.5, 1, 2, 5, 12),
+    ),
     _HistogramSpec("nora_memory_graph_walk_seconds", "Graph walk duration including failed reads."),
     _HistogramSpec("nora_memory_graph_walk_nodes", "Nodes returned by a graph walk.",
                    (0, 1, 5, 10, 20, 50, 100, 200)),

@@ -119,7 +119,10 @@ class SubagentRunner:
             "nora.tag_id": request.tag_id or "",
         }
         with span(
-            "subagent", **{TRACE_KIND: "generation", "nora.dreamer.adaptor": "subagent", **trace},
+            "subagent", **{
+                TRACE_KIND: "generation", "nora.loop": "delegated",
+                "nora.pass_kind": "subagent", **trace,
+            },
         ):
             progress.trace_id = current_trace_id()
             outcome = await self._run(

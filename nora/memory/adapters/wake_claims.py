@@ -24,6 +24,9 @@ from nora.memory.domain.wake import (
     decide_wake,
     next_wake,
 )
+from nora.obs.metrics import Metrics
+
+_ACTIVE_BRAKES = frozenset({"single_flight", "concurrency", "cooldown", "backoff"})
 
 S = GRAPH_STIMULUS.c
 C = GRAPH_STIMULUS_CLAIM.c
@@ -77,10 +80,13 @@ class SqlWakeClaims:
     def __init__(
         self, engine: AsyncEngine, access: RetrievalAccess,
         *, running_called: Set[tuple[str, str]] = frozenset(),
+        metrics: Metrics | None = None,
     ) -> None:
         self._engine = engine
         self._access = access
         self._running_called = running_called
+        self._metrics = metrics
+        self._seen_units: set[str] = set()
 
     async def advance_to_admission(
         self, unit: str, target: str, clock: Callable[[], datetime], policy: WakePolicy,
@@ -196,6 +202,7 @@ class SqlWakeClaims:
         units = {row.unit for row in rows}
         topology = {unit: await self._access.unit_room_index(unit) for unit in units}
         groups: dict[WakeGroup, None] = {}
+        oldest_by_unit: dict[str, datetime] = {}
         unplaced = 0
         for unit, origin, total, first_eligible in rows:
             _, keys, direct = topology[unit]
@@ -204,6 +211,18 @@ class SqlWakeClaims:
                 continue
             if first_eligible is not None:
                 groups[WakeGroup(unit, keys[origin] if origin in direct else None)] = None
+                prev = oldest_by_unit.get(unit)
+                if prev is None or first_eligible < prev:
+                    oldest_by_unit[unit] = first_eligible
+        if self._metrics is not None:
+            for unit, oldest in oldest_by_unit.items():
+                self._seen_units.add(unit)
+                self._metrics.gauge(
+                    "nora_stimulus_pending_age_seconds",
+                    max(0.0, (now - oldest).total_seconds()), unit=unit,
+                )
+            for unit in self._seen_units - oldest_by_unit.keys():
+                self._metrics.gauge("nora_stimulus_pending_age_seconds", 0.0, unit=unit)
         return tuple(groups), unplaced
 
     async def claim(
@@ -227,6 +246,8 @@ class SqlWakeClaims:
                 attempts=max((row.attempts or 0 for row in eligible), default=0),
             )
             if decision.reason is None:
+                if self._metrics is not None and decision.brake in _ACTIVE_BRAKES:
+                    self._metrics.inc("nora_cognition_wake_brakes_total", brake=decision.brake)
                 return None
             rows = (await conn.execute(
                 available.order_by(*_ORDER).limit(policy.batch_max)

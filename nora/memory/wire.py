@@ -88,6 +88,7 @@ from nora.memory.app.watches import WatchPoller
 from nora.memory.domain.admission_ports import LessonChecker, RoomSlots
 from nora.memory.domain.graph_operations import REVIEW_PARTS as REVIEW_PARTS
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS as WAKE_OPERATIONS
+from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -133,6 +134,7 @@ def admission(
     access: IdentityAccess | None = None,
     lesson_checker: LessonChecker | None = None,
     timezone: str = ZONE,
+    metrics: Metrics | None = None,
 ) -> AdmissionService:
     identity = AdmissionIdentity(
         persons, policy, access=access, nora_accounts=nora_accounts, content_checks=content_checks,
@@ -146,7 +148,7 @@ def admission(
     review = LessonReview(lesson_checker, SqlTensionStore(engine)) if lesson_checker else None
     return AdmissionService(
         store, identity, leak_guard, content_checks=content_checks, room_slots=room_slots,
-        watch_kinds=WATCH_ADAPTERS.keys(), lesson_review=review,
+        watch_kinds=WATCH_ADAPTERS.keys(), lesson_review=review, metrics=metrics,
     )
 
 
@@ -197,14 +199,18 @@ def claim_support(engine: AsyncEngine, *, timezone: str = ZONE) -> SqlClaimSuppo
 def retrieval(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
     embedder: QueryEmbedder | None, embedding_model: str | None,
+    *, metrics: Metrics | None = None,
 ) -> RetrievalService:
     """Build the shared scoped graph reader for a pass."""
-    return RetrievalService(SqlRetrieval(engine, access, lineage, embedding_model), embedder)
+    return RetrievalService(
+        SqlRetrieval(engine, access, lineage, embedding_model), embedder, metrics=metrics,
+    )
 
 
 def configured_graph_context(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, *,
     embed: bool, embedder_url: str, embedder_model: str,
+    metrics: Metrics | None = None,
 ) -> tuple[PassAssembler, GraphReadTools]:
     """Share the configured query embedder between live prefetch and read tools."""
     embedder = LlamaEmbedder(
@@ -213,17 +219,20 @@ def configured_graph_context(
     ) if embed else None
     model = fingerprint(embedder_model) if embed else None
     return (
-        pass_assembler(engine, access, lineage, embedder, model),
-        graph_read_tools(engine, access, lineage, embedder, model),
+        pass_assembler(engine, access, lineage, embedder, model, metrics=metrics),
+        graph_read_tools(engine, access, lineage, embedder, model, metrics=metrics),
     )
 
 
 def graph_read_tools(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
     embedder: QueryEmbedder | None, embedding_model: str | None,
+    *, metrics: Metrics | None = None,
 ) -> GraphReadTools:
-    return GraphReadTools(retrieval(engine, access, lineage, embedder, embedding_model),
-                          graph_query_engine(engine, access, lineage), access, lineage)
+    return GraphReadTools(
+        retrieval(engine, access, lineage, embedder, embedding_model, metrics=metrics),
+        graph_query_engine(engine, access, lineage), access, lineage,
+    )
 
 
 def message_graph_ids(
@@ -235,11 +244,13 @@ def message_graph_ids(
 def pass_assembler(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
     embedder: QueryEmbedder | None, embedding_model: str | None,
+    *, metrics: Metrics | None = None,
 ) -> PassAssembler:
     """Build the graph context assembler for cognition passes."""
     return PassAssembler(
         SqlPassAnchors(engine, access, lineage),
-        retrieval(engine, access, lineage, embedder, embedding_model),
+        retrieval(engine, access, lineage, embedder, embedding_model, metrics=metrics),
+        metrics=metrics,
     )
 
 
@@ -250,8 +261,12 @@ def proactive_claims(engine: AsyncEngine) -> SqlProactiveClaims:
 def wake_claims(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
     *, running_called: Set[tuple[str, str]] = frozenset(),
+    metrics: Metrics | None = None,
 ) -> SqlWakeClaims:
-    return SqlWakeClaims(engine, RetrievalAccess(access, lineage), running_called=running_called)
+    return SqlWakeClaims(
+        engine, RetrievalAccess(access, lineage),
+        running_called=running_called, metrics=metrics,
+    )
 
 
 def replay_receipts(

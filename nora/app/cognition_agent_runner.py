@@ -111,8 +111,8 @@ class DreamerAgentRunner:
             }
         guard = self._guard(tool_names, param_names)
         with span(
-            "dream:cognition",
-            **{TRACE_KIND: "generation", "nora.dreamer.adaptor": "cognition",
+            "cognition.agent",
+            **{TRACE_KIND: "generation", "nora.pass_kind": self._agent_name,
                **{f"nora.{k}": v for k, v in trace_attributes.items()}},
         ):
             try:
@@ -145,6 +145,11 @@ class DreamerAgentRunner:
             annotate(**{"nora.cognition.stop_reason": result.stop_reason,
                         "nora.cognition.tokens": result.total_tokens,
                         "nora.cognition.usage_known": result.total_tokens is not None})
+            if result.total_tokens is not None:
+                self._metrics.inc(
+                    "nora_cognition_pass_tokens_total",
+                    value=result.total_tokens, kind=self._agent_name,
+                )
         return CognitionRunResult(
             stop_reason=result.stop_reason, total_tokens=result.total_tokens,
             messages=tuple(result.messages), requirements=dict(result.requirements),

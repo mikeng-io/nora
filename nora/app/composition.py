@@ -646,7 +646,7 @@ async def _compose_dependencies(
     )
     subagent_desk = _agent_desk.subagent_desk
     graph_assembler, graph_reads = _memory_wire.configured_graph_context(
-        engine, access, lineage, embed=cfg.memory.index.embed,
+        engine, access, lineage, embed=cfg.memory.index.embed, metrics=metrics,
         embedder_url=cfg.memory.index.embedder_url, embedder_model=cfg.memory.index.embedder_model)
     revisions = engine.get_execution_options()["item_registration"].revisions
     graph_admission = build_graph_admission(

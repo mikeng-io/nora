@@ -282,7 +282,8 @@ class SummonsOccasion:
         # Use a single generation trace even when reading fails before the model call.
         with span(
             "summons",
-            **{TRACE_KIND: "generation", "nora.occasion": "summons",
+            **{TRACE_KIND: "generation", "nora.loop": "engagement",
+               "nora.pass_kind": "summons", "nora.occasion": "summons",
                "nora.platform": "instagram", "nora.mode": self._mode,
                "nora.summons_id": str(summons_id)},
         ):
