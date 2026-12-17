@@ -203,7 +203,7 @@ async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_me
     assert len(re.findall(r"(?m)^\[scheduled\]", prompt)) == 1
     assert "[scheduled]" in prompt.split("<intention_due_now ", 1)[1]
     assert "Due intention" in prompt
-    assert "Nobody called you" in prompt and "otherwise stay silent" in prompt
+    assert "Nobody called you" in prompt and "If nothing remains, stay silent" in prompt
     assert "<message_to_consider" not in prompt
     assert request["doctrine"].sha256
 
