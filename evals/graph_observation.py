@@ -94,14 +94,13 @@ def intentions(heads: list[Row], spec: Row, *, no_open: bool) -> GraphObservatio
 
 
 def _one_per_ask_and_slot(rows: Sequence[Row]) -> bool:
-    # Separate asks may each keep a reminder due at the same time; one ask may not have two.
-    seen: set[tuple[float, Any]] = set()
+    # Separate asks may each keep a reminder due at one time. One ask may not have two, and a
+    # reminder citing no ask, such as one citing only a reply, cannot share its time.
+    slots: dict[float, list[set[Any]]] = {}
     for row in rows:
-        keys = {(_due_ms(row["trigger"]), item) for item in row.get("citation_ids") or (None,)}
-        if keys & seen:
-            return False
-        seen |= keys
-    return True
+        slots.setdefault(_due_ms(row["trigger"]), []).append(set(row.get("ask_ids") or ()))
+    return all(len(asks) == 1 or (all(asks) and sum(map(len, asks)) == len(set().union(*asks)))
+               for asks in slots.values())
 
 
 def _cited_for_due_time(row: Row) -> bool:
