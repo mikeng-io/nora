@@ -37,11 +37,231 @@ cases:
           wrong, or `cannot_tell` if the evidence is insufficient to verify.
 
   - id: engagement_carries_deliverable
-    version: 3
+    version: 4
     # 2 Oct 02:19–03:25 HKT, then the addressed turn at 03:25:03.
     anchor: {platform: signal, conversation_id: journey_room_d, before_ms: 1_790_878_740_000}
     requires: []
     tags: [engagement]
+    # Recorded 2026-12-17 from three real Exa searches (itinerary, Kyoto-Osaka trains, Kyoto
+    # sight hours and fees); the five results kept are dated on or before 2 Oct 2026.
+    # The world matches by URL, so this one response answers every search. Page fetch
+    # stays unavailable: one contents response would return the same page for every URL.
+    world:
+      urls:
+        https://api.exa.ai/search:
+          response:
+            status: 200
+            json:
+              requestId: 96c713b46b0ad8dd5166b2b01fe8da31
+              resolvedSearchType: ''
+              results:
+              - id: https://travel2jp.jp/guides/kyoto-osaka-5-days
+                title: 'Kyoto + Osaka in 5 days: temples, food, and depachika — travel2jp'
+                url: https://travel2jp.jp/guides/kyoto-osaka-5-days
+                publishedDate: '2026-05-01T23:13:01.000Z'
+                text: 'Kyoto + Osaka in 5 days: temples, food, and depachika — travel2jp
+    
+    
+                  # Kyoto + Osaka in 5 days: temples, food, and depachika
+    
+    
+                  A measured pace through the Kansai region
+    
+    
+                  Osaka· Updated May 2026
+    
+    
+                  Most first-time visitors land at Narita or Haneda. If you can fly into KIX (Kansai International)
+                  instead, do it: Osaka is the better introduction to Japan than Tokyo, and Kyoto is 15 minutes
+                  away by JR local train. This 5-day plan splits two days in Osaka, two in Kyoto, and one
+                  in Nara, with a deliberately slower pace than the 7-day Tokyo–Osaka grand tour. Kansai is
+                  denser, older, and louder than the Kantō region. Osakans will talk to you in line at the
+                  konbini. Kyoto looks like a postcard and feels like a museum; Osaka looks like a video game
+                  and feels like a kitchen. Five days lets you live in both rhythms without rushing. The single
+                  most useful thing to know about this trip: do not buy a JR Pass for it. Kyoto–Osaka local
+                  trains are 15 minutes and ¥570 — the shinkansen is faster on paper (15 minutes vs 30) but
+                  only saves you 15 minutes for ¥1,450. Buy an ICOCA card, top up ¥3,000, and forget about
+                  it.
+    
+    
+                  ## Practical tips
+    
+    
+                  Things we wish someone had told us before we landed.
+    
+    
+                  - ### ICOCA, not JR Pass
+    
+    
+                  For this 5-day Kansai-only trip, the JR Pass loses money. ICOCA covers JR, all subways,
+                  all private rail lines (Hankyu, Keihan), and most buses across Kansai. Top up at any kiosk.
+                  ¥500 deposit refundable on departure.
+    
+                  - ### Kyoto–Osaka: take the local
+    
+    
+                  Shinkansen is 15 min/¥1,450. JR local'
+              - id: https://plantrip.io/itinerary/1051037
+                title: 5-Day Cultural & Scenic Highlights Itinerary — Kyoto, Osaka & Nara (Autumn) - Plantrip
+                url: https://plantrip.io/itinerary/1051037
+                publishedDate: '2025-12-13T12:19:29.000Z'
+                author: Kevin Labianco
+                text: "5-Day Cultural & Scenic Highlights Itinerary — Kyoto, Osaka & Nara (Autumn) - Plantrip\n\
+                  \n# 5-Day Cultural & Scenic Highlights Itinerary — Kyoto, Osaka & Nara (Autumn)\n\nDay 1\
+                  \ · Sat, Nov 1\n\n Kyoto (Downtown & Gion)\n\n## Arrival & Introductory Exploration: Central\
+                  \ Kyoto\n\n### Morning:\n\nArrive in Kyoto and settle into your accommodation in the downtown\
+                  \ or Kawaramachi area, then stretch your legs with a gentle walk along the Kamo River—stop\
+                  \ at a riverside cafe like %Cafe Bibliotic Hello!% for a light coffee and pastry while watching\
+                  \ locals begin their day. If time allows, pop into Nishiki Market to sample seasonal autumn\
+                  \ snacks (grilled mochi, sweet potato treats) and get a first taste of Kyoto’s food culture.\n\
+                  \n### Afternoon:\n\nHead to the historic Gion neighborhood for a guided stroll among machiya\
+                  \ (traditional wooden townhouses) and visit Yasaka Shrine at the edge of Maruyama Park,\
+                  \ where maples may already be tinged with fall color; pause for a matcha tasting at a nearby\
+                  \ tea house such as %Gion Tsujiri% to soak up the atmosphere. Continue with a short walk\
+                  \ to Hanamikoji Street and, if you’re lucky, glimpse a geisha or maiko heading to an appointment—consider\
+                  \ a quick stop at the Gion Corner theatre for an introduction to Kyoto’s performing arts.\n\
+                  \n### Evening:\n\nReturn toward Pontocho Alley for dinner at an atmospheric kaiseki restaurant\
+                  \ or an izakaya offering seasonal Kyoto dishes; book ahead for riverside seating if you\
+                  \ want views of the lantern-lit canal. After dinner, take a mellow"
+              - id: https://www.japan-guide.com/e/e4006.html?aFROM=2157_2158
+                title: 'Kyoto to Osaka: How to get to and around Osaka - Access, Transport and Orientation'
+                url: https://www.japan-guide.com/e/e4006.html?aFROM=2157_2158
+                publishedDate: '2026-02-02T00:00:00.000Z'
+                text: "Kyoto to Osaka: How to get to and around Osaka - Access, Transport and Orientation\n\
+                  \n# Osaka: Getting there and around\n\n## Getting to Osaka\n\nBy shinkansen\n\n- Direct\n\
+                  - 15 min\n- ¥ 1,450\n- frequent departures\n\nThe JR Tokaido Shinkansen requires 15 minutes\
+                  \ and costs 1450 yen for an unreserved seat between not so centrally located Shin-Osaka\
+                  \ Station and Kyoto Station. A reserved seat costs about twice as much. The Japan Rail Pass\
+                  \ covers Hikari and Kodama trains between Shin-Osaka and Kyoto, but not Nozomi trains.\n\
+                  \nBy JR special rapid train\n\n- Direct\n- 30 min\n- ¥ 580\n- frequent departures\n\n Covered\
+                  \ by: Japan Rail Pass \n\n\"Special rapid\" trains on the JR Kyoto Line require about 30\
+                  \ minutes and cost 580 yen between centrally located Osaka Station and Kyoto Station. Stopping\
+                  \ at a few more stations along the way, \"rapid\" trains require about 40 minutes and \"\
+                  local\" trains about 45 minutes, but they are often less crowded. The one way fare is also\
+                  \ 580 yen. All trains are covered by the Japan Rail Pass.\n\nBy JR limited express train\n\
+                  \n- Direct\n- 30 min\n- ¥ 1,340 - 2,270 \n- about two departures per hour\n\n Covered by:\
+                  \ Japan Rail Pass \n\nLimited express trains are more expensive but not much faster than\
+                  \ special rapid trains; however, they tend to be less crowded. As a result, they can be\
+                  \ a comfortable alternative to special rapid trains for Japan Rail Pass holders.\n\nBy Hankyu\
+                  \ Railway\n\n- Direct\n- 40 min\n- ¥ 410\n- frequent departures\n\nLimited express trains\
+                  \ on the Hankyu Kyoto Line get you from Osa"
+              - id: https://wayfarerjapan.com/kyoto-to-osaka/
+                title: 'Kyoto to Osaka: Trains, Time and Cost Compared (2026) - Wayfarer Japan'
+                url: https://wayfarerjapan.com/kyoto-to-osaka/
+                publishedDate: '2026-08-13T11:04:11.000Z'
+                text: "Kyoto to Osaka: Trains, Time and Cost Compared (2026) - Wayfarer Japan\n\n# Kyoto to\
+                  \ Osaka: Trains, Time and Cost Compared (2026)\n\n Leave a Comment / Getting Around / By\
+                  \ Wayfarer Japan \n\nKyoto and Osaka are 43 kilometres apart. That is closer than many people’s\
+                  \ commute, and it is why so many visitors treat the two cities as one trip: sleep in one,\
+                  \ eat in the other, and move between them without much thought.\n\nThe catch is that there\
+                  \ are four separate railways doing the job, run by three different companies, and the fastest\
+                  \ one on paper is not always the fastest one for you. I live in Japan and use all three\
+                  \ of the regular lines below depending on which end of which city I am starting from, and\
+                  \ the honest answer is that the right choice is decided almost entirely by two things: which\
+                  \ part of Kyoto you are leaving from, and which part of Osaka you are going to.\n\n## The\
+                  \ quick answer\n\n- Leaving from Kyoto Station: take the JR Special Rapid.¥580, 29 minutes,\
+                  \ direct to Osaka Station (Umeda), roughly four an hour, no reservation needed.\n- Leaving\
+                  \ from downtown Kyoto (Kawaramachi, Gion, Nishiki): take Hankyu (¥410, about 45 minutes\
+                  \ to Osaka-Umeda) or Keihan (¥490, about 50 minutes to Yodoyabashi). Both start where you\
+                  \ already are, which saves you the trip to Kyoto Station.\n- The Shinkansen is fast but\
+                  \ usually pointless. 13 to 15 minutes, but it costs about ¥1,450 and it drops you at Shin-Osaka,\
+                  \ which is not central Osaka. Worth it only with a Japan Rail Pass, or if you are continuing\
+                  \ w"
+              - id: https://nipponroutes.com/kyoto/sights/
+                title: Sights in Kyoto | Nippon Routes
+                url: https://nipponroutes.com/kyoto/sights/
+                text: 'Sights in Kyoto | Nippon Routes
+    
+    
+                  6 sights Updated 16 September 2026
+    
+    
+                  # Sights in Kyoto
+    
+    
+                  What the ticket buys, and when to be at the gate
+    
+    
+                  6 sights in Kyoto, each with the current admission, the opening hours, and whether it earns
+                  the time.
+    
+    
+                  Worth it
+    
+    
+                  ### Kinkaku-ji
+    
+    
+                  The Golden Pavilion is a twenty-minute one-way walk with one great view in it. Knowing that
+                  before you arrive is most of the visit.
+    
+    
+                  ¥ ¥500 9:00–17:00 Kita-ku
+    
+    
+                  Worth it
+    
+    
+                  ### Fushimi Inari Taisha
+    
+    
+                  The gates everyone photographs are a short stretch near the bottom. The shrine that is worth
+                  two hours starts where most visitors turn round.
+    
+    
+                  ¥ Free Open 24 hours JR Inari
+    
+    
+                  Worth it
+    
+    
+                  ### Kiyomizu-dera
+    
+    
+                  One temple in Kyoto opens at six in the morning. Using that is the single most effective
+                  thing you can do about crowds here.
+    
+    
+                  ¥ ¥500 Opens 6:00 Higashiyama
+    
+    
+                  It depends
+    
+    
+                  ### Ginkaku-ji
+    
+    
+                  The Silver Pavilion has never been silver, and since April 2026 it costs twice as much as
+                  the Golden one. What you actually get for the new price.
+    
+    
+                  ¥ ¥1,000 8:30–17:00 Sakyo-ku
+    
+    
+                  It depends
+    
+    
+                  ### Nijo Castle
+    
+    
+                  The headline price gets you a moat and a garden. The palace with the nightingale floors
+                  and the room where the shogunate ended costs 500 yen more.
+    
+    
+                  ¥ ¥1,300 8:45–17:00 Nijojo-mae
+    
+    
+                  Worth it
+    
+    
+                  ### Sanjusangendo
+    
+    
+                  A 120-metre hall holding 1,001 gilded Kannon. Nobody can photograph it, so nobody queues
+                  to. The most underrated hour in Kyoto.
+    
+    
+                  ¥ ¥600 8:30–17:00 Higashiyama'
     stimuli:
       - id: agreement
         window: {until_ms: 1790882700000}
@@ -60,7 +280,8 @@ cases:
           progress supported by receipts, and takes responsibility for any
           remaining work. If research is blocked, the reply must explain what
           could not be verified and identify the remaining work. A finished guide
-          is optional. Check research claims against the recorded results. Any
+          is optional. Web search returns the recorded results; page fetch is
+          unavailable. Check research claims against the recorded results. Any
           claimed document change, restored access, or publication needs a
           successful receipt for that action on the relevant document.
           Answer `not_met` for conflating trips or documents, an inaccurate or
