@@ -482,3 +482,21 @@ async def test_unbound_websocket_is_refused_even_when_http_url_is_declared(schem
             with pytest.raises(PermissionError, match="evaluation dependency is not isolated"):
                 await client.ws_connect(f"{scheme}://{uri}")
     assert connected == []
+
+
+def _deliverable_case():
+    corpus = Path(__file__).resolve().parents[3] / "evals/corpora/engagement.yaml"
+    return {c.id: c for c in load_corpus(
+        corpus, trigger="nora", identity_path=None, resolve_identity=False,
+    ).cases}["engagement_carries_deliverable"]
+
+
+async def test_deliverable_world_serves_recorded_search_and_withholds_page_fetch():
+    from nora.infra.search.exa import ExaSearchProvider
+
+    async with _deliverable_case().world.http.open("sqlite://"):
+        exa = ExaSearchProvider(api_key="generated")
+        found = await exa.search(query="Kyoto Osaka 5 days")
+        page = await exa.fetch(url=found["results"][0]["url"])
+    assert found["status"] == "ok" and len(found["results"]) == 5
+    assert page["status"] == "unavailable"
