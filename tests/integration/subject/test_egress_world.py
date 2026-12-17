@@ -500,3 +500,32 @@ async def test_deliverable_world_serves_recorded_search_and_withholds_page_fetch
         page = await exa.fetch(url=found["results"][0]["url"])
     assert found["status"] == "ok" and len(found["results"]) == 5
     assert page["status"] == "unavailable"
+
+
+def test_a_path_prefix_row_answers_minted_urls_under_it_and_nothing_beside_it(tmp_path):
+    base = "https://docs.example.test/documents/"
+    world = CaseWorld({"urls": {base: {"path_prefix": True, **_reply(text="doc")}}}
+                      ).playback().url_world
+    with evidence_run(tmp_path) as evidence:
+        assert world.fetch("GET", URL(base + "a1b2c3?x=1")).body_bytes == b"doc"
+        for value in (base.rstrip("/"), "https://docs.example.test/documentsx",
+                      base.replace("docs.", "other."), base.replace("https:", "http:")):
+            assert world.fetch("GET", URL(value)).status == 503
+    rows = [row for row in read_events(evidence.path) if row["kind"] == "world.fetch"]
+    assert [row["declaration"] for row in rows] == ["declared"] + ["undeclared"] * 4
+    with pytest.raises(ValueError, match="must end with /"):
+        CaseWorld({"urls": {base.rstrip("/"): {"path_prefix": True, **_reply(text="d")}}})
+
+
+async def test_deliverable_world_declares_her_document_pages_and_place_lookups(tmp_path):
+    with evidence_run(tmp_path) as evidence:
+        async with (_deliverable_case().world.http.open("sqlite://"),
+                    aiohttp.ClientSession() as http):
+            for method, url in (("GET", "https://nora.example.test/documents/fc8e2ab28f76"),
+                                ("POST", "https://places.googleapis.com/v1/places:searchText")):
+                async with http.request(method, url) as result:
+                    assert result.status == 503
+    events = read_events(evidence.path)
+    assert [row["declaration"] for row in events if row["kind"] == "world.fetch"] == [
+        "declared", "declared"]
+    assert not [row for row in events if row["kind"] == "world.unavailable"]

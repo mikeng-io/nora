@@ -507,8 +507,6 @@ def test_reflection_keeps_only_the_refuting_send_and_engagement_judges_the_calle
     carry = next(c for c in cases if c.id == "engagement_carries_deliverable")
     assert carry.version == 5
     prefix, turn = carry.stimuli
-    assert [(row.at, row.spec) for row in carry.expect if row.check == "fetched"] == [
-        (turn.id, {"only_declared": False})]
     assert prefix.window.until_ms == 1790882700000
     assert turn.message == Replay(8126)
     assert [row.window for row in carry.expect if row.judge] == [(prefix.id, turn.id)]

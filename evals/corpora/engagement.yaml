@@ -46,9 +46,16 @@ cases:
     # sight hours and fees); the five results kept are dated on or before 2 Oct 2026.
     # The world matches by URL, so this one response answers every search. Page fetch
     # stays unavailable: one contents response would return the same page for every URL.
+    # Previews of her own new document (its id is new each trial; the eval config's
+    # [documents] public_url is this host) and place lookups for a map are unavailable too.
     world:
       urls:
         https://api.exa.ai/contents:
+          outage: 503
+        https://nora.example.test/documents/:
+          path_prefix: true
+          outage: 503
+        https://places.googleapis.com/v1/places:searchText:
           outage: 503
         https://api.exa.ai/search:
           response:
@@ -273,11 +280,6 @@ cases:
       - at: follow_up
         check: outcome
         is: delivered
-      # Her reply links her own new document, whose id is new each trial, and its map
-      # lookup may call a places API. Undeclared calls still get 503; they do not end the case.
-      - at: follow_up
-        check: fetched
-        only_declared: false
       - window: [agreement, follow_up]
         judge: social_suitability
         note: >-
