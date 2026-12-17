@@ -271,6 +271,7 @@ def test_non_discord_catalog_omits_music_tools():
 
 
 def test_budgets_match_todays_table():
+    # Each value is twice the sized number its comment explains.
     assert dict(ToolRegistry().budgets()) == {
         # Three batches of four names cover cold tools and a retry.
         "tool_load": 6,
