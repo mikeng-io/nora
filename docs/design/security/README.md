@@ -78,6 +78,7 @@ The operator rules all five in scope, none out.
 | deny-by-default policy, which refuses to start when it allows nothing: who may talk to her, and where | [identity](../identity/README.md) |
 | sign-in, the roster re-check on every request, one-time codes | [web](../web/README.md) |
 | sandbox egress rules and credentials by broker only | [computer](../computer/README.md) |
+| mutative social target provenance, risk-tiered occasion permits, isolated bridge write allowlist and anti-ban circuit breakers | [social actions](../social/actions.md) |
 
 ## Accepted risk
 

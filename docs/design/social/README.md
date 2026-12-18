@@ -1,14 +1,16 @@
 ---
 class: design
-subject: "how Nora reads social networks and answers public summons: the router, link owners and the rules every network shares"
+subject: "how Nora reads social networks, acts on them and answers public summons: the router, link owners, read planes and shared rules"
 owns:
-  - social router: the single choke point that resolves a named person, handle or link to one network subject before any read
+  - social router: the single choke point that resolves a named person, handle or link to one network subject before any read or action
   - link owner: the network reader that alone recognises, and is redirected to for, one family of page shapes
   - public summons: a mention on a social network that opens an occasion with no room and no memory, and at most one public reply
 area: social
 links:
+  - {to: docs/design/social/actions.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
   - {to: docs/design/cognition/observation.md, rel: uses}
+  - {to: docs/design/cognition/retrieval.md, rel: uses}
   - {to: docs/design/cognition/acts.md, rel: uses}
   - {to: docs/design/platform/README.md, rel: uses}
 ---
@@ -17,29 +19,51 @@ links:
 
 Social networks are where people post, not where they talk to Nora in a room.
 Nora reads them for a person who asked, observes the opted-in members' own
-feeds, and, where a network supports it, answers a public mention. Each network
-supplies parsing and capability facts; it never supplies identity or permission
-by itself.
+feeds, executes permitted mutative acts through an isolated action boundary
+([actions](actions.md)), and, where a network supports it, answers a public
+mention. Each network supplies parsing and capability facts; it never supplies
+identity or permission by itself.
 
 Reads produce [items](../cognition/observation.md) with their source and time;
-public replies are [acts](../cognition/acts.md). This bundle adds no memory or
-loop of its own.
+mutations and public replies are [acts](../cognition/acts.md). This bundle adds
+no memory or loop of its own.
 
 ## Parts
 
 | part | responsibility |
 |---|---|
-| **network readers** | one per network (X, LinkedIn, Instagram, Threads), each with a read and a search; read-only by construction |
-| **social router** | resolves a spoken name, a typed handle or a pasted link to one subject, then applies the read's scope |
-| **link owners** | each network's recogniser of the page shapes its reader can serve, and the redirect from generic fetches |
-| **recorded stream** | observation of listed, opted-in members' own posts; separate from interactive reads |
+| **network readers** | one read-only backend per network (X, LinkedIn, Instagram, Threads), surfaced to the model through two unified live tools: **`social_fetch`** and **`social_search`** |
+| **social router** | resolves a spoken name, a typed handle or a pasted link to one subject, applies per-network scope, budgets, cache policy and authority, and dispatches to the owning reader or action adapter |
+| **link owners** | each network's recogniser of the page shapes its reader can serve, routing links inside `social_fetch` and redirecting from generic web fetches |
+| **recorded stream** | background observation of listed, opted-in members' own posts into graph items; separate from interactive live reads and read through **`social_read`** |
+| **social action adapters** | capability-declared mutative adapters behind an isolated write boundary and risk-tiered tools ([actions](actions.md)) |
 | **summons occasion** | the public mention to one reply flow |
+
+## Read planes: memory versus live social
+
+Reading recorded history and reading a live external network cross different
+trust and time boundaries and are never merged into one tool:
+
+| plane | tools | reads | trust and time |
+|---|---|---|---|
+| **graph memory** | `graph_search`, `graph_read` | claims, entities, intentions, exchanges, computed episodes and recorded social items inside the Cognitive Graph ([retrieval](../cognition/retrieval.md)) | internal (`outside=false`), `time_shiftable=true`, unit-scoped; never calls an external network |
+| **recorded stream timeline** | `social_read` | complete chronological slice of listed members' recorded posts and stories over an interval | internal (`outside=false`), `time_shiftable=true`, lineage-scoped; never calls an external network |
+| **live external social** | `social_fetch`, `social_search` | live posts, profiles, stories and searches across wired social networks | external (`outside=true`), egress-guarded, untrusted-content wrapped, subject to per-network budgets and asked-turn authority |
+
+Data flows **one way**: background streams and admitted external fetches record
+items into the graph, which later graph reads and `social_read` can answer from.
+Per-network call caps, cacheability and asked-turn rules stay enforced inside
+the social router per resolved network — unifying the live surface from
+per-network tool pairs into `social_fetch` and `social_search` never flattens
+one network's limits onto another.
 
 ## Rules every network shares
 
-- **Read-only.** No social read can publish. Write verbs are outside every read
-  allowlist, and a backend that cannot answer is never replaced by a
-  different reader or an arbitrary web page.
+- **Read paths stay read-only.** No social read path or read bridge endpoint can
+  publish or mutate. Write verbs stay outside every read allowlist and cross
+  only the isolated write boundary in [actions](actions.md). A backend that
+  cannot answer is never replaced by a different reader or an arbitrary web
+  page.
 - **Resolution is not authorisation.** Resolution says which account or item
   the input names: several matches are ambiguous, none is nothing found, an
   unreadable index is unavailable. Authorisation says whether this read may
@@ -73,16 +97,17 @@ the destination, so shorteners and CDN objects stay ordinary web or media
 fetches. A shape a reader cannot serve is left unclaimed, so a generic fetch can
 still read a public page; unknown paths and lookalike hosts are unclaimed too.
 
-A generic fetcher declares which of its parameters can hold an owned link. One
-wrapper at tool construction asks the registry for a claim and, on a claim,
-**redirects** instead of calling the fetcher. The redirect names the owning tool
-and parameter, is recorded through the fetcher's own result path, never executes
-the owner under the fetcher's name or budget, and does not echo the link. A
-before-call hook is not the router: it would bypass the normal result and
-recording path. A reader uses the same registry for another network's link,
-instead of a refusal matrix per tool. Claims are ordered and disjoint. A
-network with no owning reader stays an ordinary fetch, and a new network adds
-one recogniser and one registration, never a host check in each fetcher.
+A generic web fetcher declares which of its parameters can hold an owned link.
+One wrapper at tool construction asks the registry for a claim and, on a claim,
+**redirects** instead of calling the fetcher. The redirect names `social_fetch`
+and its link parameter, is recorded through the fetcher's own result path,
+never executes the owning reader under the fetcher's name or budget, and does
+not echo the link. A before-call hook is not the router: it would bypass the
+normal result and recording path. Inside `social_fetch`, the same registry
+dispatches a pasted link directly to its owning network reader with no
+cross-tool redirect hop. Claims are ordered and disjoint. A network with no
+owning reader stays an ordinary fetch, and a new network adds one recogniser
+and one registration, never a host check in each fetcher.
 
 ## Public summons
 

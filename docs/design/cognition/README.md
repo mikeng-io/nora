@@ -60,6 +60,7 @@ part is [emergence](emergence.md).
 | [retrieval](retrieval.md) | one read semantics for prefetch and read tools |
 | [surface](surface.md) | the instruction, tools per pass, admission |
 | [execution](execution.md) | executors, tool calls and their wait window, waking, replay, time, settlement, tracing |
+| [wake policy](wake-policy.md) | canonical intake emission dispositions and per-source wake rules shared by live evaluation and replay |
 | [boundaries](boundaries.md) | authority of authored text, scope, egress |
 | [learning](learning.md) | verdicts, track records, lessons graded by consequences |
 | [emergence](emergence.md) | closed form over open content; capabilities through the generic loops |

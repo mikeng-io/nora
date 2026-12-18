@@ -9,6 +9,7 @@ owns:
 area: cognition
 links:
   - {to: docs/design/cognition/README.md, rel: uses}
+  - {to: docs/design/cognition/wake-policy.md, rel: uses}
 ---
 
 # Execution
@@ -78,20 +79,25 @@ uncertain when an effect may have happened ([acts](acts.md)).
 
 ## Waking
 
-The wake evaluator considers a unit when its input has settled, an
-[urgent](observation.md#stimuli) stimulus needs a quicker look, enough work has accumulated, the oldest input has waited
-too long, or a clock stimulus is due. These are reasons to consider a pass,
-never reasons to speak.
+The wake evaluator considers a unit when a wake-capable source group's input has
+settled, an [urgent](observation.md#stimuli) stimulus needs a quicker look,
+enough work has accumulated, the oldest input has waited too long, or a clock
+stimulus is due. Per-source settling windows, batching, ride-along handling,
+source cooldowns and daily caps are governed by one canonical
+[wake policy](wake-policy.md) shared identically by live evaluation and replay.
+These are reasons to consider a pass, never reasons to speak.
 
-**Brakes**: single-flight per unit, global concurrency, cooldown, failure
-backoff, spend limits, and an empty agenda — decided without a model.
+**Brakes**: single-flight per unit, global concurrency, unit cooldown, failure
+backoff, spend limits, per-source cooldown and daily cap, and an empty
+wake-capable agenda — decided without a model.
 
-A wake claims the unit's waiting stimuli together, oldest first up to a bound;
-what is over the bound waits for the next wake. A stimulus's room never decides
-which wake takes it, except a [direct room](../identity/direct-messages.md), whose
-stimuli are claimed apart. Only a closed outcome consumes its claims; a
-failed, cancelled, expired or bounded pass leaves them pending. Durable rows,
-never process memory, reconstruct pending and in-flight work after a restart.
+A wake claims the unit's waiting stimuli together across sources — including
+ride-along stimuli — oldest first up to a bound; what is over the bound waits
+for the next wake. A stimulus's room never decides which wake takes it, except
+a [direct room](../identity/direct-messages.md), whose stimuli are claimed
+apart. Only a closed outcome consumes its claims; a failed, cancelled, expired
+or bounded pass leaves them pending. Durable rows, never process memory,
+reconstruct pending and in-flight work after a restart.
 
 **A later look is an intention's review time.** When a pass wants to return to
 a matter, it commits or revises an intention with a review time; when due, the
