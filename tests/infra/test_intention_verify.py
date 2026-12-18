@@ -160,8 +160,11 @@ class _Errors:
     def __init__(self):
         self.stages = []
 
-    def inc(self, name, *, stage):
-        assert name == "nora_errors_total"
+    def inc(self, name, *, stage, outcome=None):
+        if name == "nora_graph_observe_ticks_total":
+            assert outcome in {"ok", "error"}
+            return
+        assert (name, outcome) == ("nora_errors_total", None)
         self.stages.append(stage)
 
 
