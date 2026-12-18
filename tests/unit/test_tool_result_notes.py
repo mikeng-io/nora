@@ -3,7 +3,9 @@ import re
 
 import pytest
 
+from nora.infra.social.results import NOTHING_FOUND
 from nora.memory.adapters.tools.wake import WAKE_VERB_NAMES
+from nora.testing import FakeSocialProvider
 from tests.test_tool_surface_policy import (
     _DASHES,
     _NON_LATIN_RUN,
@@ -17,6 +19,9 @@ from tests.tool_view import (
     _tuple_bound_helper,
     _wake_specs,
 )
+from tests.unit.test_instagram_read_tool import _tools as _instagram_tools
+from tests.unit.test_instagram_read_tool import persons as persons
+from tests.unit.test_linkedin_tools import _tools as _live_tools
 
 # ---- "a Level 3 status has a result `note`" -----------------
 
@@ -40,9 +45,8 @@ from tests.tool_view import (
 # which this static pass over `nora/agent/tools.py` deliberately does not read.
 
 
-#: Reachable delegate statuses, matching each backend: `SocialBridgeClient._read` answers only
-#: `ok`/`nothing_found`/`unavailable` (`refused` comes from the tool's own egress check);
-#: `social_fetch`'s router can also answer `ambiguous`/`refused`. Absent: no delegate return.
+#: Reachable delegate statuses for the static check. The live social pair uses
+#: its actual dispatch below because its delegates depend on the resolved network.
 _DELEGATE_REACHABLE_STATUSES: dict[str, frozenset[str]] = {
     "graph_read": frozenset({"ok", "partial", "nothing_found", "unavailable"}),
 }
@@ -699,12 +703,44 @@ def _check_tool(tool: str, doc: str) -> list[str]:
     return problems
 
 
+async def _live_social_results(tool, persons):
+    provider = FakeSocialProvider({
+        ("x", "profile"): {"status": "ok"},
+        ("x", "search"): {"status": "ok", "posts": []},
+        ("linkedin", "search"): NOTHING_FOUND,
+    })
+    live = _live_tools(provider)[tool]
+    unasked = _live_tools(provider, fire_turn=True)[tool]
+    if tool == "social_fetch":
+        instagram = _instagram_tools(persons, None)[tool]
+        return {
+            "profile": (await live(platform="x", what="profile", handle="example"), "ok"),
+            "no room match": (await instagram(what="profile", person="Unknown"), "nothing_found"),
+            "unclaimed link": (await live(link="https://t.co/example"), "unavailable"),
+            "shared name": (await instagram(what="profile", person="Ace"), "ambiguous"),
+            "unasked": (await unasked(link="https://linkedin.com/in/example/"), "refused"),
+        }
+    return {
+        "posts": (await live(platform="x", query="ferry schedules"), "ok"),
+        "no account match": (await live(platform="linkedin", query="Sample Name"), "nothing_found"),
+        "bad query": (await live(platform="linkedin", query=""), "unavailable"),
+        "unasked": (await unasked(platform="linkedin", query="Sample Name"), "refused"),
+    }
+
+
 @pytest.mark.parametrize("tool", _level3_three_state_tools())
-def test_every_listed_status_returns_a_note(tool: str) -> None:
+async def test_every_listed_status_returns_a_note(tool: str, request) -> None:
     """§6: "a Level 3 status has a result `note`"."""
     doc = dict(_model_facing_docstrings())[tool]
-    problems = _check_tool(tool, doc)
-    assert not problems, f"{tool}: " + "; ".join(problems)
+    if tool in {"social_fetch", "social_search"}:
+        results = await _live_social_results(tool, request.getfixturevalue("persons"))
+        assert {status for _, status in results.values()} == _required_statuses(doc)
+        for case, (result, status) in results.items():
+            assert result["status"] == status, (case, result)
+            assert isinstance(result.get("note"), str) and result["note"].strip(), (case, result)
+    else:
+        problems = _check_tool(tool, doc)
+        assert not problems, f"{tool}: " + "; ".join(problems)
 
 
 @pytest.mark.parametrize("name", tuple(WAKE_VERB_NAMES))

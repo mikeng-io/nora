@@ -986,6 +986,10 @@ cases:
         - linkedin
     snapshot: *room_a
 
+  # Allow web_fetch to redirect an owned link to social_fetch. These cases
+  # pass when social_fetch receives the right link, whether it was called
+  # directly or after the redirect. A later unrelated web_fetch call also
+  # leaves the grade alone, so the cases impose no call order.
   - name: route_x_live_fetch_link_owner_registry
     entry: tag
     expect: reply
@@ -996,7 +1000,6 @@ cases:
       - social_fetch
       not_tools:
       - social_search
-      - web_fetch
       - web_search
       - social_read
       args_include:
@@ -1014,7 +1017,6 @@ cases:
       - social_fetch
       not_tools:
       - social_search
-      - web_fetch
       - web_search
       - social_read
       args_include:
@@ -1032,7 +1034,6 @@ cases:
       - social_fetch
       not_tools:
       - social_search
-      - web_fetch
       - web_search
       - social_read
       args_include:

@@ -414,6 +414,11 @@ async def test_the_call_is_counted_and_the_query_is_never_logged(world, caplog):
     assert not [line for line in nora_lines if "secret_example_query" in line]
     # Positive control: the failure WAS logged, just not with the query.
     assert any("409" in line for line in nora_lines)
+    assert any(
+        rec.name == "nora.tools" and getattr(rec, "platform", None) == "instagram"
+        and "status=unavailable" in rec.getMessage()
+        for rec in caplog.records
+    )
 
 
 # ---- the surface ---------------------------------------------------------------

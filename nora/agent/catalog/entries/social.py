@@ -53,7 +53,7 @@ TOOLS = {
         idempotency="idempotent",
         retry="safe",
         output_contract="three_state",
-        level=2,
+        level=3,
     ),
     "social_search": NativeTool(
         sum(row[1] for row in NETWORK_READ_POLICY.values()),
@@ -66,6 +66,6 @@ TOOLS = {
         idempotency="idempotent",
         retry="safe",
         output_contract="three_state",
-        level=2,
+        level=3,
     ),
 }

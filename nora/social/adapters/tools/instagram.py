@@ -60,7 +60,7 @@ def _make__instagram_posts_page(deps):
         if remaining or after is not None:
             token = "igpage-" + uuid.uuid4().hex
             _instagram_pages[token] = (subject, remaining, after)
-        _record(metrics, "social_fetch", "ok", what="posts", input=subject[0])
+        _record(metrics, "social_fetch", "ok", platform="instagram", what="posts", input=subject[0])
         return {
             "posts": shown,
             "next_cursor": token,
@@ -126,7 +126,7 @@ def _make_instagram_lookup(deps, social_source):
         if not text or len(text.encode("utf-8")) > _INSTAGRAM_SEARCH_QUERY_MAX_BYTES:
             # Reject invalid searches locally to avoid a bridge 400. Return unavailable because no
             # search established absence.
-            _record(metrics, "social_search", "unavailable", reason="query")
+            _record(metrics, "social_search", "unavailable", platform="instagram", reason="query")
             return {
                 "status": "unavailable",
                 "note": "I need a shorter name or handle to search for. Ask what to search.",
@@ -138,14 +138,14 @@ def _make_instagram_lookup(deps, social_source):
         if scan_outside(decoded, content_checks=content_checks) is not None or (
             content_checks and _looks_like_coordinate(decoded)
         ):
-            _record(metrics, "social_search", "refused", reason="egress")
+            _record(metrics, "social_search", "refused", platform="instagram", reason="egress")
             return {
                 "status": "refused",
                 "note": "I won't put a phone number, ID or coordinate into a "
                 "search. Ask for a name or handle instead.",
             }
         if social_source is None:
-            _record(metrics, "social_search", "unavailable")
+            _record(metrics, "social_search", "unavailable", platform="instagram")
             return dict(_INSTAGRAM_OFF)
         try:
             out = await social_source.read(
@@ -157,12 +157,12 @@ def _make_instagram_lookup(deps, social_source):
         except Exception:
             # The router is documented never to raise; this is the belt for
             # those braces, landing on `unavailable`.
-            log.exception("social_search failed")
+            log.exception("social_search failed", extra={"platform": "instagram"})
             out = dict(_INSTAGRAM_FAILED)
         # The query is on no log line here: it is a name typed about a
         # person. It is NOT absent everywhere: tool spans and the ToolCallLog
         # carry a tool's arguments, this one's like every tool's.
-        _record(metrics, "social_search", out["status"])
+        _record(metrics, "social_search", out["status"], platform="instagram")
         return out
 
     return _instagram_lookup
@@ -175,7 +175,7 @@ async def _instagram_fetch__resolve_link(c):
         if isinstance(value, str) and value.strip()
     ]
     if len(c.given) != 1:
-        _record(c.metrics, "social_fetch", "unavailable", reason="input")
+        _record(c.metrics, "social_fetch", "unavailable", platform="instagram", reason="input")
         return (
             True,
             None,
@@ -191,7 +191,7 @@ async def _instagram_fetch__resolve_link(c):
         if c.parsed.kind == "profile" and c.what in ("story", "posts"):
             c.read = c.what
         elif c.what is not None and (c.what not in _INSTAGRAM_READ_WHATS or c.what != c.read):
-            _record(c.metrics, "social_fetch", "unavailable", reason="what")
+            _record(c.metrics, "social_fetch", "unavailable", platform="instagram", reason="what")
             return (
                 True,
                 None,
@@ -206,7 +206,7 @@ async def _instagram_fetch__resolve_link(c):
         c.target = c.parsed.key
     else:
         if c.what not in _INSTAGRAM_READ_WHATS:
-            _record(c.metrics, "social_fetch", "unavailable", reason="what")
+            _record(c.metrics, "social_fetch", "unavailable", platform="instagram", reason="what")
             return (
                 True,
                 None,
@@ -225,7 +225,10 @@ async def _instagram_fetch__resolve_link(c):
 
 async def _instagram_fetch__guard_unasked(c):
     if c.read in ("story", "post", "posts") and (c.fire_turn or c.dream_adaptor):
-        _record(c.metrics, "social_fetch", "refused", reason="unasked", what=c.read)
+        _record(
+            c.metrics, "social_fetch", "refused", platform="instagram",
+            reason="unasked", what=c.read,
+        )
         return (
             True,
             None,
@@ -266,7 +269,7 @@ async def _instagram_fetch__guard_unasked(c):
     if c.source == "handle":
         c.username = cast(str, c.handle).strip().removeprefix("@")
         if not _is_instagram_handle(c.username):
-            _record(c.metrics, "social_fetch", "unavailable", reason="handle")
+            _record(c.metrics, "social_fetch", "unavailable", platform="instagram", reason="handle")
             return (
                 True,
                 None,
@@ -284,7 +287,7 @@ async def _instagram_fetch__guard_unasked(c):
         scan_outside(urllib.parse.unquote(c.link or ""), content_checks=c.content_checks)
         or scan_outside(c.target, content_checks=c.content_checks)
     ):
-        _record(c.metrics, "social_fetch", "refused", reason="egress")
+        _record(c.metrics, "social_fetch", "refused", platform="instagram", reason="egress")
         return (
             True,
             None,
@@ -309,7 +312,7 @@ async def _instagram_fetch__read(c):
     if c.source == "person":
         c.view = await c.room.scope()
         if not c.view.available:
-            _record(c.metrics, "social_fetch", "unavailable", reason="room")
+            _record(c.metrics, "social_fetch", "unavailable", platform="instagram", reason="room")
             return (
                 True,
                 None,
@@ -325,7 +328,9 @@ async def _instagram_fetch__read(c):
         c.matches = c.view.find(c.spoken)
         if not c.matches:
             if c.view.degraded:
-                _record(c.metrics, "social_fetch", "unavailable", reason="room")
+                _record(
+                    c.metrics, "social_fetch", "unavailable", platform="instagram", reason="room",
+                )
                 return (
                     True,
                     None,
@@ -338,7 +343,9 @@ async def _instagram_fetch__read(c):
                         "Instagram that is. Say so.",
                     },
                 )
-            _record(c.metrics, "social_fetch", "nothing_found", reason="person")
+            _record(
+                c.metrics, "social_fetch", "nothing_found", platform="instagram", reason="person",
+            )
             return (
                 True,
                 None,
@@ -352,7 +359,7 @@ async def _instagram_fetch__read(c):
                 },
             )
         if len(c.matches) > 1:
-            _record(c.metrics, "social_fetch", "ambiguous", reason="person")
+            _record(c.metrics, "social_fetch", "ambiguous", platform="instagram", reason="person")
             return (
                 True,
                 None,
@@ -365,7 +372,7 @@ async def _instagram_fetch__read(c):
             )
         c.target, c.name = (c.matches[0].person_id, c.matches[0].name)
     if c.social_source is None:
-        _record(c.metrics, "social_fetch", "unavailable")
+        _record(c.metrics, "social_fetch", "unavailable", platform="instagram")
         return (True, None, dict(_INSTAGRAM_OFF))
     try:
         if c.read == "posts" and c.page is not None and c.page[1]:
@@ -390,7 +397,7 @@ async def _instagram_fetch__read(c):
                 **c.paging,
             )
     except Exception:
-        log.exception("social_fetch failed")
+        log.exception("social_fetch failed", extra={"platform": "instagram"})
         c.out = dict(_INSTAGRAM_FAILED)
     if c.read == "posts" and c.out.get("status") == "ok":
         return (
@@ -417,7 +424,10 @@ async def _instagram_fetch__record_story(c):
             for item in c.out.get("items") or ()
             if isinstance(item, dict) and isinstance(item.get("url"), str)
         )
-    _record(c.metrics, "social_fetch", c.out["status"], what=c.read, input=c.source)
+    _record(
+        c.metrics, "social_fetch", c.out["status"], platform="instagram",
+        what=c.read, input=c.source,
+    )
     if c.name:
         return (True, None, {**c.out, "person": c.name})
     return (True, None, c.out)

@@ -14,6 +14,8 @@ from nora.agent.egress import LeakGuard
 from nora.agent.guards import ToolCallLog
 from nora.agent.ports import adapt
 from nora.doctrine.loader import Doctrine
+from nora.infra.social.render import render
+from nora.infra.social.views import ItemView, PostView, Result, StoryView
 from nora.infra.sql.cognitive_graph_schema import PENDING_PASS_STIMULUS
 from nora.infra.sql.item_registration import (
     RegistrationScope,
@@ -29,6 +31,7 @@ from nora.memory.wire import admission
 from nora.obs.metrics import Metrics
 from nora.testing.room_slots import FakeRoomSlots
 from tests.infra.test_cognitive_graph_admission import PASS
+from tests.infra.test_graph_read_tools import specs
 from tests.infra.test_retrieval_scope import AT, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.unit.test_engagement_pipeline import _msg
@@ -132,6 +135,43 @@ async def test_document_pass_records_only_identity_and_revision_with_status(scen
     assert receipt["tool"] == "document_read" and receipt["status"] == "ok"
     assert receipt["arguments"] == {"document_id": key.hex[:12]}
     assert [json.loads(text) for text in receipt["result"]] == [result]
+
+
+async def test_interactive_story_caption_is_never_searchable(scenario):
+    story_term = "generatedmoonflower"
+    post_term = "generatedsunflower"
+    frame = ItemView("image", "https://example.test/story-frame.jpg", caption=story_term)
+    views = (
+        ("https://www.instagram.com/stories/fixture.friend/",
+         StoryView(author="fixture.friend", expires_at=None, items=(frame,)), story_term),
+        ("https://www.instagram.com/p/SynthPost01/",
+         PostView(author="fixture.friend", caption=post_term, taken_at=None, items=()), post_term),
+    )
+    w, acts = wiring(scenario, clock=lambda: AT)
+    hook = ToolCallLog(conversation_id=ROOM, conversation_type="group",
+                       tag_id=CONTEXT.pass_id, cacheable=frozenset(), store=None, metrics=w.metrics)
+    with act_pass(AUTHORITY, ActEnvelope(acts)):
+        for index, (link, view, term) in enumerate(views):
+            result = render(Result("ok", view=view), max_chars=1000)
+            assert term in result["text"]
+            call = event(tool_use("social_fetch", key=f"use-{index}", link=link), result)
+            hook._before_pass_tool(call)
+            await hook._record_pass_tool(call)
+
+    search = specs(scenario, clock=lambda: WALL + timedelta(minutes=1))["graph_search"]
+    found = await search(exact_terms=[post_term])
+    assert found["status"] == "ok" and post_term in found["rows"], found
+    missed = await search(exact_terms=[story_term])
+    assert missed["status"] == "nothing_found", missed
+
+    async with scenario.engine.connect() as conn:
+        items = await acts.read_pass_items(conn, UNIT, CONTEXT.pass_id)
+    receipts = [json.loads(item.content[0]) for item in items]
+    assert len(receipts) == 2
+    assert {
+        "tool": "social_fetch", "arguments": {}, "status": "ok",
+        "result": [json.dumps({"source_kind": "instagram_story"})],
+    } in receipts
 
 
 async def test_unavailable_graph_search_is_recorded_as_unavailable(scenario):

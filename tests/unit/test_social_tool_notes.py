@@ -35,10 +35,7 @@ from nora.social.adapters.tools.shared import (
 from tests.fakes import SinkSender
 
 _DASH = re.compile("[–—]")
-_TOOLS = (
-    "social_fetch", "social_search", "social_fetch", "social_search",
-    "social_fetch", "social_search",
-)
+_TOOLS = ("social_fetch", "social_search")
 
 
 class _NoStore:

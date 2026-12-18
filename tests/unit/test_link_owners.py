@@ -412,6 +412,15 @@ def test_an_unwired_owner_claims_nothing():
     assert owner_of(_FILE_LINK, unwired=frozenset({"file_fetch"})) is None
 
 
+@pytest.mark.parametrize("files_wired", [True, False])
+async def test_unclaimed_social_link_points_to_wired_generic_fetchers(files_wired):
+    calls = {s.name: s.call for s in _built_specs(files_wired=files_wired)}
+    result = await calls["social_fetch"](link="https://t.co/example")
+    assert result["status"] == "unavailable"
+    assert "web_fetch" in result["note"]
+    assert ("file_fetch" in result["note"]) is files_wired
+
+
 @pytest.mark.parametrize("tool", ["social_fetch", "social_fetch", "social_fetch"])
 async def test_with_no_files_source_a_file_link_is_not_redirected_to_file_fetch(tool):
     """While `[external_files]` is off or unwired, no tool points the model at

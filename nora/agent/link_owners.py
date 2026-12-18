@@ -149,7 +149,7 @@ _LINKEDIN_MOBILE_TEMPLATE = (
 
 
 def _linkedin_claim(text: str) -> LinkClaim | None:
-    """Return None for public posts so fetchers can try them. Claim mobile pages as unreadable."""
+    """Recognize public posts for social_fetch while letting generic fetchers try them."""
     candidate = _with_scheme(text)
     parsed = _parse_linkedin_link(candidate)
     if parsed is not None:

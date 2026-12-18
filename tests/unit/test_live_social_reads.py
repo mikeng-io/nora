@@ -1,5 +1,6 @@
 """The live social pair keeps routing, authority and custody keyed by network."""
 
+import logging
 from datetime import UTC, datetime
 
 import pytest
@@ -62,6 +63,23 @@ async def test_social_search_reports_unsupported_networks_and_result_kinds():
         )
     )["status"] == "ok"
     assert len(backend.calls) == 1
+
+
+@pytest.mark.parametrize(("link", "platform"), [
+    ("https://x.com/synth_example", "x"),
+    ("https://www.linkedin.com/in/synth-example/", "linkedin"),
+    ("https://www.instagram.com/synth.example/", "instagram"),
+])
+async def test_fetch_outage_logs_the_link_owner(link, platform, caplog):
+    tools = {s.name: s.call for s in _specs(None)}
+    with caplog.at_level(logging.INFO, logger="nora.tools"):
+        result = await tools["social_fetch"](platform="unconnected", link=link)
+    assert result["status"] == "unavailable"
+    outcomes = [
+        (rec.platform, rec.status) for rec in caplog.records
+        if getattr(rec, "tool", None) == "social_fetch"
+    ]
+    assert outcomes == [(platform, "unavailable")]
 
 
 async def test_live_cache_follows_the_resolved_network():

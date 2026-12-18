@@ -345,8 +345,6 @@ class ToolRegistry:
         self._fetched_pages = fetched_pages
         # An unwired social bridge makes the tool unavailable without going online.
         self._social = social
-        # Gate LinkedIn separately because the router also serves X. None leaves both LinkedIn tools
-        # unconfigured.
         # Require explicit weather wiring so disabled deployments cannot issue requests.
         self._weather = weather
         # Leave missing readers unavailable because there is no default source of presence fixes.

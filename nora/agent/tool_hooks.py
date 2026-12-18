@@ -300,11 +300,7 @@ class ReplyGuard(HookProvider):
         # Count finished and in-flight calls before checking the delivery latch.
         # Relays and attachments have their own allowances, so they cannot
         # exhaust the text budget of the calling room.
-        default_social_budget = (
-            tool_name in LIVE_SOCIAL_TOOLS
-            and self._budgets[tool_name] == NATIVE_TOOLS[tool_name].budget
-        )
-        if not default_social_budget and self._ledger.at_ceiling(message_mode):
+        if self._ledger.at_ceiling(message_mode):
             if message_mode == "message_send":
                 # Keep both ceilings under the delivery label because the refusal looks identical.
                 # Review both when changing the cap.
