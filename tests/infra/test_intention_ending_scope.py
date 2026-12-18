@@ -48,6 +48,10 @@ async def _reaction(scenario, author):
     return "answer-reaction"
 
 
+async def _no_window(_):
+    raise AssertionError("an ending with a witness tests no window")
+
+
 @pytest.mark.parametrize("kind", ["direct", "direct-reaction", "group", "group-reaction"])
 async def test_a_settled_intention_inherits_the_scope_of_its_answer(scenario, kind):
     bind_sql_clock(scenario.engine, lambda: _NOW)
@@ -70,7 +74,7 @@ async def test_a_settled_intention_inherits_the_scope_of_its_answer(scenario, ki
         assert await ConditionMatcher().close(
             batch, await batch.one(UNIT, "waiting"), witness,
         ) is None
-        await record_intention_verdicts(conn, scenario.graph, lambda: _NOW)
+        await record_intention_verdicts(conn, scenario.graph, lambda: _NOW, cover=_no_window)
         verdict = await conn.scalar(sa.select(INTENTION_VERDICT.c.graph_id))
 
     for reading, can_see in (

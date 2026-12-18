@@ -15,7 +15,7 @@ from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
 from nora.memory.adapters.condition_sources import ConditionSources, Source
 from nora.memory.adapters.intention_lineage import intention_lineages
 from nora.memory.adapters.intention_verdicts import record_intention_verdicts
-from nora.memory.app.verify import ClockEnding, DueIntention
+from nora.memory.app.verify import ClockEnding, Cover, DueIntention
 from nora.memory.domain.conditions import decode_condition
 from nora.memory.domain.time_trigger import aware_instant
 
@@ -40,7 +40,6 @@ class _Batch:
         self._unit = unit
         self._sources = ConditionSources(conn)
         self._intentions: dict[tuple[str, str], RowData] = {}
-        self._coverage: dict[tuple[str, str], CoverageReference] = {}
 
     async def due_intention_heads(self, now: datetime) -> list[DueIntention]:
         i = INTENTION.c
@@ -89,15 +88,17 @@ class _Batch:
 
     async def end(
         self, due: DueIntention, ending: ClockEnding, *, room_busy: Callable[[], bool],
-        coverage: CoverageReference | None = None,
     ) -> None:
-        if coverage is not None:
-            self._coverage[due.unit, due.id] = coverage
         await self._graph.end_intention_by_clock_in(
             self._conn, self._intentions[due.unit, due.id], ending, ended_at=due.deadline,
             room_busy=room_busy,
         )
 
-    async def record_verdicts(self, clock: Callable[[], datetime]) -> None:
+    async def record_verdicts(self, clock: Callable[[], datetime], cover: Cover) -> None:
+        async def covered(row: RowData) -> CoverageReference:
+            self._intentions[row["unit"], row["id"]] = row
+            return await cover(DueIntention(
+                row["unit"], row["id"], row["deadline"], False, row["origin_room"]))
+
         await record_intention_verdicts(
-            self._conn, self._graph, clock, unit=self._unit, coverage=self._coverage)
+            self._conn, self._graph, clock, unit=self._unit, cover=covered)

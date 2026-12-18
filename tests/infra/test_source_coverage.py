@@ -227,6 +227,11 @@ async def test_a_verdict_keeps_why_its_window_was_or_was_not_proved(
     assert (verdict.ending, reference.state, reference.sources) == (
         ending, state, (("signal", ""),))
 
+    async with engine.begin() as conn:
+        await conn.execute(sa.delete(INTENTION_VERDICT))
+    await _tick(engine)
+    assert await _values(engine, v.ending, v.coverage) == [(ending, verdict.coverage)]
+
     await _health(engine, "signal", "up", at=_INSIDE, recorded_at=_DEADLINE + _DAY)
     await _health(engine, "signal", "down", at=_DEADLINE + _DAY)
     assert judge(

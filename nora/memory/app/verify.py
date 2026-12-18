@@ -1,6 +1,6 @@
 """Run deterministic intention verification after condition matching."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -23,6 +23,9 @@ class DueIntention:
     origin_room: str | None
 
 
+Cover = Callable[[DueIntention], Awaitable[CoverageReference]]
+
+
 class VerificationBatch(Protocol):
     async def due_intention_heads(self, now: datetime) -> Sequence[DueIntention]: ...
 
@@ -30,10 +33,9 @@ class VerificationBatch(Protocol):
 
     async def end(
         self, due: DueIntention, ending: ClockEnding, *, room_busy: Callable[[], bool],
-        coverage: CoverageReference | None = None,
     ) -> None: ...
 
-    async def record_verdicts(self, clock: Callable[[], datetime]) -> None: ...
+    async def record_verdicts(self, clock: Callable[[], datetime], cover: Cover) -> None: ...
 
 
 class VerificationStore(Protocol):
@@ -63,13 +65,11 @@ class IntentionVerifier:
                 if self._room_busy(due):
                     continue
                 ending: ClockEnding = "dropped"
-                coverage = None
                 if not due.drops:
-                    coverage = await self._coverage(due, *await batch.window(due))
+                    coverage = await self._coverage(batch, due)
                     ending = "leaked" if coverage.state == "covered" else "unknown"
-                await batch.end(
-                    due, ending, room_busy=partial(self._room_busy, due), coverage=coverage)
-            await batch.record_verdicts(self._clock)
+                await batch.end(due, ending, room_busy=partial(self._room_busy, due))
+            await batch.record_verdicts(self._clock, partial(self._coverage, batch))
 
     def _room_busy(self, due: DueIntention) -> bool:
         if due.origin_room is None:
@@ -77,9 +77,8 @@ class IntentionVerifier:
         room = self._room_slots.resolve(due.origin_room, due.unit)
         return room is not None and self._room_slots.held(room)
 
-    async def _coverage(
-        self, due: DueIntention, opened: datetime, sources: set[tuple[str, str]],
-    ) -> CoverageReference:
+    async def _coverage(self, batch: VerificationBatch, due: DueIntention) -> CoverageReference:
+        opened, sources = await batch.window(due)
         start, end = (int(at.timestamp() * 1000) for at in (opened, due.deadline))
         # The deadline is the watermark: what was learned later cannot settle the window.
         reference = CoverageReference(

@@ -47,6 +47,7 @@ BLOB_KEY_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     ("fetched_pages", "blob_key"),
 })
 
+_COVERAGE = "sources, times and a conclusion; no media"
 _LINEAGE = "source lineage and disclosure predicates, never blob custody"
 _TRACE = "a log of what a turn or session was shown; nothing reads bytes through it"
 
@@ -88,6 +89,9 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("entity", "lineage"): _LINEAGE,
     ("watch_result", "lineage"): _LINEAGE,
     ("presence_event", "lineage"): _LINEAGE,
+    ("presence_event", "coverage"): _COVERAGE,
+    ("graph_stimulus", "coverage"): _COVERAGE,
+    ("intention_verdict", "coverage"): _COVERAGE,
     ("claim_support", "lineage"): _LINEAGE,
     ("lesson_tally", "lineage"): _LINEAGE,
     ("intention_verdict", "lineage"): _LINEAGE,
