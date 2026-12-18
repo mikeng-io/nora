@@ -1,7 +1,7 @@
 """The Cognitive Graph stimulus queue."""
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 from nora.domain.graph_stimuli import STIMULUS_KINDS
 
@@ -23,6 +23,8 @@ def graph_stimulus_table(metadata: sa.MetaData) -> sa.Table:
         sa.Column("cues", ARRAY(sa.Text), nullable=False, server_default="{}"),
         sa.Column("revision_id", sa.Text),
         sa.Column("dependents", ARRAY(sa.Text), nullable=False, server_default="{}"),
+        # What an absence tested (`CoverageReference`); NULL for every other kind.
+        sa.Column("coverage", JSONB(none_as_null=True)),
         sa.Column("platform", sa.Text),
         sa.Column("event_kind", sa.Text),
         sa.PrimaryKeyConstraint("unit", "kind", "graph_id", "occurrence", name="pk_graph_stimulus"),

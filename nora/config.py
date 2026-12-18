@@ -1174,7 +1174,7 @@ class RetentionConfig(BaseModel):
     def _known_sources(cls, values: dict[str, int]) -> dict[str, int]:
         from nora.memory import ITEM_SOURCES, PROTECTED_ITEM_SOURCES
 
-        allowed = ITEM_SOURCES.keys() - PROTECTED_ITEM_SOURCES - {"presence_fixes"}
+        allowed = {*ITEM_SOURCES, "source_health"} - {*PROTECTED_ITEM_SOURCES, "presence_fixes"}
         if unsupported := values.keys() - allowed:
             raise ValueError(f"unsupported retention sources: {', '.join(sorted(unsupported))}")
         return values

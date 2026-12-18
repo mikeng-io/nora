@@ -580,8 +580,6 @@ async def test_saved_database_window_keeps_presence_not_replayed_on_later_circle
                      "table_name": "presence_stays"},
                     {"id": "agg:stay:live", "unit": "generated-unit", "kind": "aggregate",
                      "table_name": "presence_stays"},
-                    {"id": "health:live", "unit": "generated-unit", "kind": "item",
-                     "table_name": "source_health"},
                 ]))
                 build_id = int(await conn.scalar(sa.insert(ROLLUP_BUILD).values(
                     code_version="t", params_sha256="p", status="current",
@@ -620,9 +618,7 @@ async def test_saved_database_window_keeps_presence_not_replayed_on_later_circle
                 await conn.execute(sa.insert(SOURCE_HEALTH).values(
                     source="presence", scope="circle-live", event="poll", outcome="ok",
                     at_ms=stay_start, recorded_at=poll_at,
-                    unit="generated-unit", graph_id="health:live", kind="item",
-                    basis="observed", state="live", writer="test", exposure="internal",
-                    occurred_at=poll_at, asserted_at=poll_at,
+                    units=["generated-unit"],
                 ))
                 await conn.execute(sa.insert(PRESENCE_MEMBER_STATE).values(
                     circle_id="circle-live", person_id="miles_novak", state="live",

@@ -35,8 +35,6 @@ def _signature(name: str, page: FromClause) -> FromClause:
         fields = (c.platform, c.conversation_id, c.actor_id, c.target_author_id)
     elif name == "fetched_pages":
         fields = (c.conversation_id,)
-    elif name == "source_health":
-        fields = (c.source, c.scope)
     elif name in _SOCIAL_CHILD:
         i = SOCIAL_ITEM.c
         parents = sa.select(i.network, i.item_id, i.person).where(
@@ -54,7 +52,7 @@ def _signature(name: str, page: FromClause) -> FromClause:
 
 def _clocks(name: str, c: Any) -> tuple[sa.ColumnElement, sa.ColumnElement]:
     field = {
-        "source_health": "at_ms", "social_item": "taken_at", "social_item_count": "recorded_at",
+        "social_item": "taken_at", "social_item_count": "recorded_at",
         "social_item_state": "recorded_at", "social_poll": "recorded_at",
         "fetched_pages": "fetched_at", "platform_observation": "occurred_ms",
     }.get(name, "ts")
@@ -122,8 +120,6 @@ class ItemPlanes:
             room, = fields
             unit = self.scope.unqualified_room_unit(room)
             units = (unit,) if unit else ()
-        elif name == "source_health":
-            units = await self.scope.health_units(*fields)
         else:
             person, = fields
             units = await self.scope.person_units(person) if person else ()
@@ -224,8 +220,6 @@ def _write_page(
             columns, sa.select(*(c[name] for name in columns)).where(c.ordinal > 0),
         ).cte("placed_copies")
         counts = counts.add_cte(copies)
-    if table.name == "source_health":
-        return counts.add_columns(sa.null()).select_from(ready)
     mentioned = (
         sa.func.coalesce(sa.cast(c.mention_persons_json, JSONB), sa.literal([], type_=JSONB))
         if table.name in {"messages", "message_edit"} else sa.literal([], type_=JSONB)

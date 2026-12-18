@@ -589,28 +589,23 @@ async def test_item_tombstone_keeps_the_preceding_version_for_as_of(
     engine: AsyncEngine,
 ) -> None:
     from nora.infra.sql.history import as_of
-    from nora.infra.sql.schema import SOURCE_HEALTH
-    from nora.infra.sql.source_health import SqlSourceHealthLog
+    from nora.infra.sql.schema import MESSAGES
 
-    store = SqlSourceHealthLog(engine, registration=_rollup_registration())
-    assert await store.record(
-        source="presence", scope=_CIRCLE, event="poll", outcome="ok",
-        at_ms=_UPDATED, detail="generated observation",
-    )
+    await _record(engine, _rollup_registration(), restricted=False)
     async with engine.connect() as conn:
-        row = (await conn.execute(sa.select(SOURCE_HEALTH))).mappings().one()
+        row = (await conn.execute(sa.select(MESSAGES))).mappings().one()
         before = await conn.scalar(sa.select(sa.func.clock_timestamp()))
     await SqlCognitiveGraph(engine).tombstone(
-        SOURCE_HEALTH, row_id=row["graph_id"], unit=row["unit"], content_hash="generated-hash",
+        MESSAGES, row_id=row["graph_id"], unit=row["unit"], content_hash="generated-hash",
     )
     async with engine.connect() as conn:
         after = await conn.scalar(sa.select(sa.func.clock_timestamp()))
-        preceding = [item async for batch in as_of(conn, "source_health", before) for item in batch]
-        latest = [item async for batch in as_of(conn, "source_health", after) for item in batch]
+        preceding = [item async for batch in as_of(conn, "messages", before) for item in batch]
+        latest = [item async for batch in as_of(conn, "messages", after) for item in batch]
     assert len(preceding) == len(latest) == 1
     assert preceding[0]["graph_id"] == latest[0]["graph_id"] == row["graph_id"]
-    assert preceding[0]["state"] == "live" and preceding[0]["detail"] == "generated observation"
-    assert latest[0]["state"] == "tombstoned" and latest[0]["detail"] is None
+    assert preceding[0]["state"] == "live" and preceding[0]["body"] == "Generated"
+    assert latest[0]["state"] == "tombstoned" and latest[0]["body"] is None
 
 
 @pytest.mark.parametrize("restricted", [False, True], ids=["unrestricted", "restricted"])

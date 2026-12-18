@@ -35,6 +35,7 @@ from nora.infra.sql.schema import (
     ROLLUP_FOLD_STATE,
     SOURCE_HEALTH,
 )
+from nora.infra.sql.source_coverage import collector_readings
 from nora.subject.eval_evidence import EvidenceError, current
 
 
@@ -126,7 +127,7 @@ async def _observation_time(
         sa.select(sa.func.min(sa.func.greatest(h.at_ms, poll_recorded))).where(
             h.source == "presence", h.event == "poll", h.scope.in_(list(scope_circles)),
             h.outcome == "ok", h.at_ms >= deadline, h.at_ms <= until_ms,
-            poll_recorded <= until_ms, graph_visible(SOURCE_HEALTH),
+            poll_recorded <= until_ms, collector_readings(),
         ),
     )
     candidates = [int(v) for v in (fix_obs, poll_obs) if v is not None]
@@ -151,7 +152,7 @@ async def _circle_collection_started(
     has_poll = await conn.scalar(sa.select(sa.exists().where(
         h.source == "presence", h.event == "poll", h.scope == circle_id,
         h.at_ms <= until_ms, h.recorded_at <= until,
-        graph_visible(SOURCE_HEALTH),
+        collector_readings(),
     )))
     if not has_poll:
         return False
@@ -171,7 +172,7 @@ async def _episode_floor_ms(
         sa.select(sa.func.max(h.at_ms).label("at_ms"))
         .where(
             h.source == "presence", h.event == "poll", h.outcome == "ok",
-            h.at_ms <= since_ms, poll_recorded <= since_ms, graph_visible(SOURCE_HEALTH),
+            h.at_ms <= since_ms, poll_recorded <= since_ms, collector_readings(),
         )
         .group_by(h.scope),
     )).scalars().all()

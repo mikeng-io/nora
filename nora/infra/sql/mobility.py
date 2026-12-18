@@ -51,6 +51,7 @@ from nora.infra.sql.schema import (
     ROLLUP_FOLD_STATE,
     SOURCE_HEALTH,
 )
+from nora.infra.sql.source_coverage import collector_readings
 
 # The web consumer is deliberately bounded independently of the rollup's
 # batch sizes.  These are the same operational limits as the portal's history
@@ -618,13 +619,6 @@ class SqlMobilityStore(MobilityWrites):
         )
         poll = SOURCE_HEALTH.c
         poll_recorded = _ms(poll.recorded_at)
-        first_poll = SOURCE_HEALTH.alias("original_poll").c
-        copied_poll = sa.exists().where(
-            first_poll.source == poll.source, first_poll.scope == poll.scope,
-            first_poll.at_ms == poll.at_ms, first_poll.recorded_at == poll.recorded_at,
-            first_poll.event == poll.event, first_poll.outcome == poll.outcome,
-            first_poll.unit < poll.unit,
-        )
         polls_stmt = (
             sa.select(
                 SOURCE_HEALTH.c.id, SOURCE_HEALTH.c.at_ms,
@@ -636,8 +630,7 @@ class SqlMobilityStore(MobilityWrites):
                 SOURCE_HEALTH.c.outcome == "ok",
                 SOURCE_HEALTH.c.scope.in_(list(circle_ids)),
                 SOURCE_HEALTH.c.at_ms >= after.recorded_ms - _POLL_WRITE_LAG_BOUND_MS,
-                poll_recorded <= through_ms, ~copied_poll,
-                graph_visible(SOURCE_HEALTH),
+                poll_recorded <= through_ms, collector_readings(),
                 _after(poll_recorded, POLL_RANK, SOURCE_HEALTH.c.id, after),
             )
             .order_by(poll_recorded.asc(), SOURCE_HEALTH.c.id.asc())

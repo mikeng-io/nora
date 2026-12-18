@@ -54,6 +54,7 @@ RULE_TESTS = {
     "R-146": "test_an_answer_closes_only_when_named",
     "R-147": "test_the_newest_settled_intentions_come_back",
     "R-148": "test_a_settled_intention_inherits_the_scope_of_its_answer",
+    "R-149": "test_a_source_shared_by_units_leaves_one_reading_outside_the_graph",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_no_act_verb_is_ever_read_only",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",

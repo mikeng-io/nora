@@ -13,6 +13,7 @@ from nora.domain.graph_stimuli import (
     GraphStimulus,
     StimulusKind,
 )
+from nora.domain.source_coverage import CoverageReference
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, REGISTRY
 from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_READY_INPUT,
@@ -35,7 +36,7 @@ class SqlGraphStimuli:
             insert(GRAPH_STIMULUS).values(**asdict(stimulus))
             .on_conflict_do_nothing(),
         )
-        if stimulus.kind in REPLAY_ITEM_STIMULI and stimulus.source != "source_health":
+        if stimulus.kind in REPLAY_ITEM_STIMULI:
             await _queue_replay_input(conn, stimulus)
 
     async def read(self, unit: str) -> tuple[GraphStimulus, ...]:
@@ -51,6 +52,7 @@ class SqlGraphStimuli:
                 row["eligible_at"], row["source"], row["room"], row["identity"],
                 tuple(row["cues"]), row["revision_id"], tuple(row["dependents"]), row["occurrence"],
                 row["platform"], row["event_kind"],
+                None if row["coverage"] is None else CoverageReference.from_json(row["coverage"]),
             )
             for row in rows
         )

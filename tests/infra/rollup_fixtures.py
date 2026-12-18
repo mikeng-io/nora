@@ -147,8 +147,7 @@ class RollupFixture:
                 event=event,
                 outcome=outcome,
                 at_ms=at_ms,
-                unit=unit or self.unit,
-                silent_scope={},
+                units=(unit or self.unit,),
             )
 
     async def fix(

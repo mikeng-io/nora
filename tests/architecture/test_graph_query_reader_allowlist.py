@@ -70,7 +70,6 @@ from tests.architecture.test_graph_reader_structural_proofs import (
     reader_classification,
     require_bound_structural_statement,
     require_held_build_key,
-    require_typed_health_projection,
     require_write_base_statement,
     structural_columns_for,
     structural_dependencies,
@@ -134,9 +133,6 @@ _NARROWED_PROJECTIONS = {
     Site("nora.infra.sql.cognitive_graph_store", "dependent_claims", "b991555c70937067daa4"):
         _STRUCTURAL_READ_COLUMNS,
 }
-_HEALTH_TRANSITION = Site(
-    "nora.infra.sql.source_health", "SqlSourceHealthLog.transitions", "5e57d49137b24ef1ea0b",
-)
 _REWRITTEN_SEAMS = {
     "claim-family-revocations": "e4f59b713c2fc38f95bda385cf656b16572cdd8f",
     "debrief-transcript-fusion": "621968e3e7bc73cc453983f875c13d9de839616c",
@@ -468,9 +464,6 @@ def _relocated_transcript_readers(
 
 
 def _checked_narrowed_projection(old: Site, new: Site, columns: frozenset[str]) -> bool:
-    if old == _HEALTH_TRANSITION:
-        require_typed_health_projection(new, _current_module)
-        return True
     if old == HELD_BUILD_IMAGE:
         require_held_build_key(new, _current_module)
         return True
@@ -570,9 +563,6 @@ def _require_same_classifications(
             Site("nora.memory.adapters.wake_claims", "_history", "08be5c9fd2cb6563929c"),
             Site("nora.memory.adapters.wake_claims", "SqlWakeClaims.advance_to_admission",
                  "47d5efbe207bd8ad8647"),
-            # The admitted-fix predicate changed the owner's fix read but left this poll intact.
-            Site("nora.infra.sql.mobility", "SqlMobilityStore.events_since",
-                 "4e70ea999bf9d785dc2c"),
             # The comment trims changed only these owners' and consumer's docstrings.
             Site("nora.infra.sql.observations", "_rx_union_stmt", "636ed50d3aeec66905a0"),
             Site("nora.infra.sql.observations", "_rx_union_stmt", "66b876c46e42aa7f3a1b"),

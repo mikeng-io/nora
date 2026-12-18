@@ -17,7 +17,6 @@ from nora.domain.rollup import (
     NEVER,
     Daybook,
     Deviation,
-    HealthRow,
     Outing,
     SocialFact,
     SocialInput,
@@ -27,11 +26,11 @@ from nora.domain.rollup import (
     local_date,
     local_day_bounds,
     outings,
-    polls_healthy,
     responses,
     silent_runs,
     ties,
 )
+from nora.domain.source_coverage import CoverageReference, judge
 from nora.infra.sql.projection_time import ProjectionInputs
 from nora.infra.sql.rollups import RecordMark, SqlRollupStore, UnitRooms
 from nora.infra.sql.social_stream import SqlSocialStreamStore
@@ -156,8 +155,8 @@ class UnitRollups:
         window = int(self._cfg.response_window_seconds * 1000)
         platforms = sorted({p for p, _ in unit.rooms})
         earliest = min((s.ts for s in sends), default=as_of)
-        adapter_rows = await self._store.health_rows(
-            sources=platforms, start_ms=earliest, through_ms=mark.through_ms,
+        adapter_rows = await self._store.adapter_transitions(
+            platforms=platforms, start_ms=earliest, through_ms=mark.through_ms,
         ) if sends else []
         platform_up = {
             s.id: adapter_up(
@@ -221,8 +220,10 @@ class UnitRollups:
         books: Sequence[Daybook], platforms: Sequence[str],
     ) -> None:
         for deviation in self._deviations(unit.unit, members, as_of, books):
-            if await self._healthy(deviation, platforms=platforms, through_ms=mark.through_ms):
-                await self._store.append_absence(deviation)
+            coverage = await self._coverage(
+                deviation, platforms=platforms, through_ms=mark.through_ms)
+            if coverage.state == "covered":
+                await self._store.append_absence(deviation, coverage)
 
     def _deviations(
         self, unit: str, members: Sequence[str], as_of: int,
@@ -247,27 +248,17 @@ class UnitRollups:
                     ))
         return found
 
-    async def _healthy(
+    async def _coverage(
         self, deviation: Deviation, *, platforms: Sequence[str], through_ms: int,
-    ) -> bool:
+    ) -> CoverageReference:
         """Require healthy polls and platforms throughout the silence to rule out missing data."""
         scope = self._people.get(deviation.person_id)
-        if scope is None or not scope.circles:
-            return False
-        rows: list[HealthRow] = await self._store.health_rows(
-            sources=["presence", *platforms],
-            start_ms=deviation.start_ms, through_ms=through_ms,
-            graph_unit=deviation.unit,
+        circles = scope.circles if scope is not None else ()
+        reference = CoverageReference(
+            "silence",
+            (*(("presence", circle) for circle in circles),
+             *((platform, "") for platform in platforms)) if circles else (),
+            deviation.start_ms, deviation.end_ms, observed_ms=through_ms, recorded_ms=through_ms,
+            max_gap_ms=int(self._cfg.health_max_poll_gap_seconds * 1000),
         )
-        gap = int(self._cfg.health_max_poll_gap_seconds * 1000)
-        if not all(
-            polls_healthy(rows, scope=circle, start_ms=deviation.start_ms,
-                          end_ms=deviation.end_ms, max_gap_ms=gap, require_preceding=True)
-            for circle in scope.circles
-        ):
-            return False
-        return all(
-            adapter_up(rows, platform=p, start_ms=deviation.start_ms,
-                       end_ms=deviation.end_ms, require_preceding=True)
-            for p in platforms
-        )
+        return judge(reference, await self._store.coverage_rows(reference, unit=deviation.unit))

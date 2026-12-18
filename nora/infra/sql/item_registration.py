@@ -39,8 +39,7 @@ log = logging.getLogger(__name__)
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 DEFAULT_EMISSION_POLICY = EmissionPolicy()
 _PER_UNIT_SOURCES = frozenset({
-    "social_item", "social_item_count", "social_item_state", "social_poll", "source_health",
-    "presence_event",
+    "social_item", "social_item_count", "social_item_state", "social_poll", "presence_event",
 })
 
 
@@ -395,6 +394,7 @@ class RegistrationScope:
             return None
 
     async def health_units(self, source: str, scope: str) -> tuple[str, ...]:
+        """The units admitted to a source now, or none when membership cannot say."""
         if source == "presence":
             placements = await self.circle_placements(scope)
             return tuple(unit for unit in placements or {} if unit is not None)

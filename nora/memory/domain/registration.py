@@ -26,7 +26,6 @@ BACKFILL_ITEM_SOURCES = MappingProxyType({
     "social_poll": ItemSource(("person",), "external", "SqlSocialStreamStore"),
     "platform_observation": ItemSource(("actor_id", "target_author_id"), "external",
                                        "SqlObservationStore"),
-    "source_health": ItemSource((), "internal", "SqlSourceHealthLog"),
 })
 
 ITEM_SOURCES = MappingProxyType({
@@ -244,6 +243,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "row_history": "operational",
     "self_tension": "operational",
     "social_perception": "operational",
+    "source_health": "operational",
     "standing": "legacy",
     "standing_commitment": "legacy",
     "standing_commitment_revision": "legacy",

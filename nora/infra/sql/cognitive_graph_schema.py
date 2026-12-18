@@ -148,6 +148,7 @@ REGISTRY = sa.Table(
     ),
 )
 
+# Replay preparation also runs before `0169_source_coverage`, where readings are registered.
 REPLAY_REGISTRY_RANGE = sa.text(
     "kind = 'item' AND state = 'live' AND table_name IS DISTINCT FROM 'source_health'"
 )
@@ -537,7 +538,6 @@ _ITEM_WRITERS = {
     "social_item_state": ("SqlSocialStreamStore", "external"),
     "social_poll": ("SqlSocialStreamStore", "external"),
     "platform_observation": ("SqlObservationStore", "external"),
-    "source_health": ("SqlSourceHealthLog", "internal"),
     "presence_event": ("SqlMobilityStore", "location"),
     "watch_result": ("SqlWatchResults", "internal"),
     "nora_act": ("SqlActStore", "internal"),
@@ -654,9 +654,6 @@ for _source_name in ("messages", "nora_pass_output", "intention", "claim", "watc
 sa.Index(
     "idx_q_messages_subjects", METADATA.tables["messages"].c.identities, postgresql_using="gin",
 )
-sa.Index("idx_q_source_health_time", METADATA.tables["source_health"].c.unit,
-         METADATA.tables["source_health"].c.source, METADATA.tables["source_health"].c.scope,
-         METADATA.tables["source_health"].c.occurred_at)
 sa.Index("idx_q_claim_review", CLAIM.c.unit, CLAIM.c.state, CLAIM.c.valid_to, CLAIM.c.id)
 sa.Index(
     "idx_q_due_guess_window", CLAIM.c.unit, CLAIM.c.window_end, CLAIM.c.id,
@@ -771,7 +768,6 @@ _TOMBSTONE_NULLABLE = {
         "reactions_ba",
         "colocation_ms",
     ),
-    "source_health": ("detail",),
 }
 
 

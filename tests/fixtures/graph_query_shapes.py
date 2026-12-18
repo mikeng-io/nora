@@ -345,19 +345,12 @@ def _unrelated_room_planes(unit: str, n: int, room_lineage: bool) -> dict:
 
 
 async def _seed_request_health(conn: AsyncConnection, unit: str, start: int, end: int) -> None:
-    params = {"unit": unit, "start": start, "end": end}
     await conn.execute(sa.text("""
-        INSERT INTO registry(id, unit, kind, table_name)
-        SELECT 'unrelated-health:' || n, :unit, 'item', 'source_health'
-          FROM generate_series(CAST(:start AS integer), CAST(:end AS integer)) n
-    """), params)
-    await conn.execute(sa.text("""
-        INSERT INTO source_health(source, scope, event, outcome, at_ms,
-                                  unit, graph_id, occurred_at)
+        INSERT INTO source_health(source, scope, event, outcome, at_ms, units)
         SELECT 'presence', 'unrelated-scope-' || n % 40, 'poll', 'ok', 1764000000000 + n,
-               :unit, 'unrelated-health:' || n, to_timestamp((1764000000000 + n) / 1000.0)
+               ARRAY[:unit]
           FROM generate_series(CAST(:start AS integer), CAST(:end AS integer)) n
-    """), params)
+    """), {"unit": unit, "start": start, "end": end})
 
 
 async def _seed_request_daybooks(conn: AsyncConnection, unit: str, start: int, end: int) -> None:

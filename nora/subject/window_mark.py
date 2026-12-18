@@ -63,7 +63,7 @@ _HANDLED_ITEM_SOURCES = frozenset({
     "watch_result", "nora_act_outcome",
 })
 _NON_STIMULATING_SOURCES = frozenset({
-    "nora_act", "nora_pass_output", "computer_events", "tool_call_log", "source_health",
+    "nora_act", "nora_pass_output", "computer_events", "tool_call_log",
 })
 _KNOWN_ITEM_SOURCES = _HANDLED_ITEM_SOURCES | _NON_STIMULATING_SOURCES
 

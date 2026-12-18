@@ -111,7 +111,6 @@ _BIRTH_FALLBACK_CLOCKS = {
     "social_item_count": "recorded_at",
     "social_item_state": "recorded_at",
     "social_poll": "recorded_at",
-    "source_health": "recorded_at",
 }
 _CATALOG = sa.text("""
     SELECT c.table_schema, c.table_name, c.column_name, c.data_type

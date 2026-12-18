@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, get_args
 
+from nora.domain.source_coverage import CoverageReference
+
 StimulusKind = Literal[
     "new_item", "strong_cue", "failed_act", "dependency", "aggregate_crossing",
     "intention_due", "review_time", "valid_to", "deadline",
@@ -100,6 +102,7 @@ class GraphStimulus:
     occurrence: str = ""
     platform: str | None = None
     event_kind: str | None = None
+    coverage: CoverageReference | None = None
 
     @property
     def policy_source(self) -> str:

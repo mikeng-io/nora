@@ -24,7 +24,8 @@ from nora.domain.presence_events import (
     coverage_healthy,
     proof_interval,
 )
-from nora.domain.rollup import HealthRow, lineage_json, presence_lineage
+from nora.domain.rollup import lineage_json, presence_lineage
+from nora.domain.source_coverage import CoverageReference, concluded
 from nora.infra.sql.cognitive_graph_schema import EDGE, PRESENCE_EVENT, REGISTRY
 from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.fix_admission import admitted_fix
@@ -33,6 +34,7 @@ from nora.infra.sql.graph_stimuli import SqlGraphStimuli, queue_replay_input
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
 from nora.infra.sql.schema import PRESENCE_FIXES, ROLLUP_COLOCATION, SOURCE_HEALTH
+from nora.infra.sql.source_coverage import coverage_rows
 
 E = PRESENCE_EVENT.c
 _EPISODE_EVENTS = {
@@ -59,45 +61,67 @@ def presence_scope(subject: str) -> dict[str, Any]:
 
 async def _proof(
     conn: AsyncConnection, event: PresenceEvent, *, observed_ms: int, gap_ms: int,
-) -> tuple[tuple[int, int], bool]:
-    f, h, m = PRESENCE_FIXES.c, SOURCE_HEALTH.c, PRESENCE_MEMBER_STATE.c
-    clocked = sql_clock(conn, None) is not None
+) -> CoverageReference:
+    f = PRESENCE_FIXES.c
+    now = sql_clock(conn, None)
     # The fold's own admission and read: fixes of this person, from every circle.
     person = (
         f.person_id == event.person_id, admitted_fix(), graph_visible(PRESENCE_FIXES),
-        *((f.ts <= observed_ms, f.recorded_at <= observed_ms) if clocked else ()),
+        *((f.ts <= observed_ms, f.recorded_at <= observed_ms) if now is not None else ()),
     )
     previous = await conn.scalar(sa.select(sa.func.max(f.ts)).where(*person, f.ts < event.at_ts))
     following = await conn.scalar(sa.select(sa.func.min(f.ts)).where(*person, f.ts > event.at_ts))
     low, high = proof_interval(
         event.kind, event.at_ts, previous_fix=previous, next_fix=following,
     )
-    # An unclocked fold may still carry the initial, non-calendar watermark.
-    observed_at = datetime.fromtimestamp(observed_ms / 1000, UTC) if clocked else None
-    polls = [
-        HealthRow("presence", row.scope, "poll", row.outcome, row.at_ms)
-        for row in await conn.execute(sa.select(h.scope, h.outcome, h.at_ms).where(
-            h.source == "presence", h.event == "poll", h.scope == event.circle_id,
-            h.at_ms.between(low - gap_ms, min(high + gap_ms, observed_ms)),
-            *((h.recorded_at <= observed_at,) if clocked else ()),
-            graph_visible(SOURCE_HEALTH),
-        ).distinct())
-    ]
+    # An unclocked fold may still carry the initial, non-calendar watermark, so what it
+    # could read is bounded by the read itself.
+    recorded_ms = observed_ms if now is not None else await _known_by(
+        conn, event, low - gap_ms, min(high + gap_ms, observed_ms))
+    return await prove_presence(conn, CoverageReference(
+        "presence_event", (("presence", event.circle_id),), low, high,
+        observed_ms=observed_ms, recorded_ms=recorded_ms, max_gap_ms=gap_ms,
+    ), person_id=event.person_id)
+
+
+async def _known_by(conn: AsyncConnection, event: PresenceEvent, start: int, end: int) -> int:
+    """This read's watermark. A writer's clock may run ahead of the database's."""
+    h, m = SOURCE_HEALTH.c, PRESENCE_MEMBER_STATE.c
+    newest = sa.func.greatest(
+        sa.func.clock_timestamp(),
+        sa.select(sa.func.max(h.recorded_at)).where(
+            h.source == "presence", h.scope == event.circle_id, h.at_ms.between(start, end),
+        ).scalar_subquery(),
+        sa.select(sa.func.max(m.recorded_at)).where(
+            m.circle_id == event.circle_id, m.person_id == event.person_id, m.at_ms <= end,
+        ).scalar_subquery(),
+    )
+    return int((await conn.execute(sa.select(sa.cast(
+        sa.func.ceil(sa.extract("epoch", newest) * 1000), sa.BigInteger,
+    )))).scalar_one())
+
+
+async def prove_presence(
+    conn: AsyncConnection, reference: CoverageReference, *, person_id: str,
+) -> CoverageReference:
+    """Test a boundary's interval: the circle polled and the person was locatable. The
+    proof is the collector's own, made before the event is placed in any unit."""
+    m = PRESENCE_MEMBER_STATE.c
+    (_, circle), = reference.sources
+    rows = await coverage_rows(conn, reference, unit=None)
     member = sa.select(m.state, m.at_ms).where(
-        m.circle_id == event.circle_id, m.person_id == event.person_id,
-        *((m.at_ms <= observed_ms, m.recorded_at <= observed_at) if clocked else ()),
+        m.circle_id == circle, m.person_id == person_id, m.at_ms <= reference.observed_ms,
+        m.recorded_at <= datetime.fromtimestamp(reference.recorded_ms / 1000, UTC),
     )
-    entering = member.where(m.at_ms <= low).order_by(m.at_ms.desc(), m.id.desc()).limit(1)
-    states = [
-        MemberState(row.state, row.at_ms)
-        for query in (entering, member.where(m.at_ms > low, m.at_ms <= high))
-        for row in await conn.execute(query)
-    ]
-    healthy = coverage_healthy(
-        polls, states, circle=event.circle_id, interval=(low, high),
-        observed_ms=observed_ms, gap_ms=gap_ms,
-    )
-    return (low, high), healthy
+    entering = member.where(m.at_ms <= reference.from_ms).order_by(
+        m.at_ms.desc(), m.id.desc()).limit(1)
+    inside = member.where(m.at_ms > reference.from_ms, m.at_ms <= reference.to_ms)
+    held = [*await conn.execute(entering), *await conn.execute(inside)]
+    states = [MemberState(row.state, row.at_ms) for row in held]
+    return concluded(reference, rows, covered=coverage_healthy(
+        rows, states, circle=circle, interval=(reference.from_ms, reference.to_ms),
+        observed_ms=reference.observed_ms, gap_ms=reference.max_gap_ms,
+    ))
 
 
 async def raise_presence_stimulus(
@@ -126,7 +150,8 @@ async def record_presence_events(
     for event in events:
         if not units[event.subject_id]:
             continue
-        (low, high), healthy = await _proof(conn, event, observed_ms=observed_ms, gap_ms=gap_ms)
+        proof = await _proof(conn, event, observed_ms=observed_ms, gap_ms=gap_ms)
+        healthy = proof.state == "covered"
         at = datetime.fromtimestamp(event.at_ts / 1000, UTC)
         stim_at = at if eligible_ms is None else datetime.fromtimestamp(eligible_ms / 1000, UTC)
         for unit in units[event.subject_id]:
@@ -145,7 +170,8 @@ async def record_presence_events(
             await conn.execute(sa.insert(PRESENCE_EVENT).values(
                 **planes, subject_id=event.subject_id, person_id=event.person_id,
                 circle_id=event.circle_id, event=event.kind, episode_ts=event.episode_ts,
-                at_ts=event.at_ts, source_healthy=healthy, proof_from_ts=low, proof_to_ts=high,
+                at_ts=event.at_ts, source_healthy=healthy, proof_from_ts=proof.from_ms,
+                proof_to_ts=proof.to_ms, coverage=proof.to_json(),
             ))
             graph_id = planes["graph_id"]
             if not healthy:

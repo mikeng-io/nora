@@ -3,8 +3,8 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0169_wake_trigger_rules"
-down_revision = "0168_document_search"
+revision = "0170_wake_trigger_rules"
+down_revision = "0169_source_coverage"
 branch_labels = None
 depends_on = None
 

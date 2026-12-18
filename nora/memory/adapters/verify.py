@@ -9,12 +9,13 @@ from datetime import datetime
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.source_coverage import CoverageReference
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
 from nora.memory.adapters.condition_sources import ConditionSources, Source
 from nora.memory.adapters.intention_lineage import intention_lineages
 from nora.memory.adapters.intention_verdicts import record_intention_verdicts
-from nora.memory.app.verify import ClockEnding, DueIntention
+from nora.memory.app.verify import ClockEnding, Cover, DueIntention
 from nora.memory.domain.conditions import decode_condition
 from nora.memory.domain.time_trigger import aware_instant
 
@@ -93,5 +94,11 @@ class _Batch:
             room_busy=room_busy,
         )
 
-    async def record_verdicts(self, clock: Callable[[], datetime]) -> None:
-        await record_intention_verdicts(self._conn, self._graph, clock, unit=self._unit)
+    async def record_verdicts(self, clock: Callable[[], datetime], cover: Cover) -> None:
+        async def covered(row: RowData) -> CoverageReference:
+            self._intentions[row["unit"], row["id"]] = row
+            return await cover(DueIntention(
+                row["unit"], row["id"], row["deadline"], False, row["origin_room"]))
+
+        await record_intention_verdicts(
+            self._conn, self._graph, clock, unit=self._unit, cover=covered)

@@ -2798,17 +2798,16 @@ SOURCE_HEALTH = sa.Table(
     sa.Column("detail", sa.Text, nullable=False, server_default=sa.text("''")),
     sa.Column("at_ms", sa.BigInteger, nullable=False),
     _recorded_at(),
+    # Units admitted when it was read; NULL for a row stored before any were recorded.
+    sa.Column("units", pg.ARRAY(sa.Text)),
+    sa.Column("revoked", sa.Boolean, nullable=False, server_default=sa.text("false")),
+    sa.Column("registrations", pg.JSONB),  # Each unit's retired graph id, for older denials.
     sa.CheckConstraint("event IN ('poll', 'transition')", name="ck_source_health_event"),
+    # «was this source healthy over [a, b]» reads one scope of a source by time.
+    sa.Index("idx_source_health_scope_at", "source", "scope", "at_ms", "id"),
 )
-
-#: «was this source healthy over [a, b]» reads one source's rows by time.
-IDX_SOURCE_HEALTH_SOURCE_AT = sa.Index(
-    "idx_source_health_source_at", SOURCE_HEALTH.c.source, SOURCE_HEALTH.c.at_ms,
-)
-
 
 # --- system time -----------------------------------------------------------
-
 # System time records when Nora held each version, independently of when the event
 # occurred.
 ROW_HISTORY = sa.Table(
