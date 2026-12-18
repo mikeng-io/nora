@@ -1,9 +1,9 @@
 ---
 class: operations
-subject: how the cutover catch-up merges production's later changes into the finished copy and proves it
+subject: how the cutover catch-up puts the backfill's graph onto production's current data and proves it
 owns:
-  - "merge base: the state of production that the finished copy already contains, kept so a change by production can be told from a change by the backfill"
-  - "catch-up round: one merge of everything production changed since the merge base, after which that production copy becomes the next merge base"
+  - "graph import: copying everything the backfill's passes made from the finished copy into a freshly registered copy of production"
+  - "gap arrival: an item that production holds and the finished copy never registered, so no pass has read it"
 links:
   - {to: docs/operations/graph-cutover.md, rel: uses}
   - {to: docs/design/cognition/storage.md, rel: uses}
@@ -15,187 +15,165 @@ tracked_by: "GitHub issue #518"
 [Graph cutover](graph-cutover.md#the-catch-up) states what a cutover catch-up must carry and when it
 is proved. This page states how it does that.
 
-The catch-up is a three-way merge, like a merge of two branches. Three databases at one schema are
-compared row by row:
+The result starts from production, not from the finished copy. A copy of production is migrated and
+registered the ordinary way, and then receives the graph:
 
-| database | what it is | written |
-|---|---|---|
-| base | production as the finished copy last took it | never |
-| production copy | production now, restored from a dump | only by its own migration |
-| finished copy | the base, plus the graph and everything the backfill added | by the merge |
+1. Restore a dump of production into a new database and migrate it to head.
+2. Register every stored row with the release's `register_stored` code.
+3. Import the graph from the finished copy, which is converted to head beforehand.
+4. Settle what production changed under the graph: withdrawals, reminders and gap arrivals.
+5. Rebuild what is derived, then prove the result.
 
-What differs between base and production copy is what production changed. What differs between base
-and finished copy is what the backfill changed. The merge applies the first to the finished copy and
-leaves the second alone. It never connects to the running production database: it reads a dump.
+The finished copy is only read. The result is the database that the cutover installs.
 
-## Why the finished copy is the side that is kept
+## Why production is the side that is kept
 
-The other direction starts from production's last state and imports the graph into it. Raw rows would
-then be right without a merge. It is rejected for three reasons:
+Production's tables are then right because nothing writes them. Every new row, edit, deletion, id and
+history version arrives in the dump, and the import touches only tables that production doesn't have.
 
-- every stored row would be registered inside the window, and full registration is the longest stage
-  there is, while this direction registers only the rows that changed;
-- deletions and revocations would still have to reach the imported graph;
-- reminders, the owner of each arriving input and the outward-work check would be the same work.
+The other direction brings production's changes into the finished copy. It was worked out first and is
+rejected, because each of these becomes code that must be right once:
 
-What that direction gives for free, a production record that is right by construction, this one earns
-by the [proof](#the-proof).
+- telling a change by production from one by the backfill, which needs the original snapshot;
+- numbers that both sides took from one sequence, in the history table above all;
+- joining two histories of one row;
+- finding every unit's copy of a changed or deleted row, some of which have random ids;
+- aggregates whose graph id changes when the row grows, such as a stay that is still open.
 
-## One schema first
+That direction registers only what changed, so its window is shorter. This one registers everything
+inside the window, and full registration is the longest stage there is. The rehearsal says how long,
+and the answer to a window that is too long is faster registration, not the other direction.
 
-The finished copy is converted to head once, before the first round. Each production copy, and the
-base, is migrated to head as a private copy with the migrations the release carries. So:
+The installed database also never runs on the simulated clock, so there is no clock to remove and
+nothing to rebuild for that reason.
 
-- rows are compared only between equal schemas, with each rename done by the migration that owns it;
-- one source revision, the release's, runs every step: merge, registration, backfill and finalize;
-- tables the migrations rename, such as the pre-graph `entity`, land in their `legacy_*` names;
-- a production copy that holds graph rows after its migration stops the round, because production
-  without a graph cannot have them.
+## What is imported
 
-## Rounds
+Each table has one rule. The list is explicit, with a test that every table at head is on it, and a
+table on no list stops the import before it writes.
 
-A catch-up round can run as often as wanted while production serves. The last one runs in the window,
-from the stopped database, and is the only one whose result is installed.
-
-1. Dump production, restore the dump beside the finished copy and migrate that restore.
-2. Work on a copy of the finished copy. A failed round is thrown away with its copy, never resumed
-   or repaired, and running it again from the same inputs gives the same result.
-3. Merge, register the arrivals, settle reminders, then run the proof. Registration reads the
-   candidate policy, an offline Discord channel directory and, for managed identity, a private Kratos
-   and Keto restored from dumps of the same moment.
-4. Accept the result. The production copy becomes the next merge base.
-
-Between rounds the backfill can resume to the new end. It is a paid run and has its own approval.
-Each round leaves less for the next, so the window pays only for the last hours.
-
-The first merge base is the dump the finished copy was made from, and it is kept until the cutover is
-accepted. If it is lost, the base is the finished copy with every version undone that the backfill
-recorded in `row_history`. A table without history then cannot tell who changed a row, and each
-difference in it needs the operator's ruling.
-
-## Ids
-
-Both sides take new numbers from the same sequences, so one number can mean two rows. Before the
-first round, every numbered row that the finished copy added to a shared table moves above a fixed
-line that production's numbers stay far below, together with every column and history image that
-names it. The sequences of the finished copy then continue above the line.
-
-Production's rows always arrive with their own ids and can't meet one of ours, in any later round.
-
-Graph ids don't move. An item's graph id comes from its table and production's own key. An
-aggregate's comes from its content key and unit. So a claim's evidence still points at the same thing
-after the row behind it is replaced. The one case where a moved number would change a graph id is an
-item row that the backfill itself added to a production table. No wake can write one, and finding one
-stops the round.
-
-## One rule per table
-
-Every table belongs to exactly one class. The classes come from the registers the code already keeps
-(`nora/memory/domain/registration.py`, `nora/infra/sql/history.py`), and a table in none of them
-stops the round before anything is written.
-
-| class | tables | rule |
-|---|---|---|
-| production's alone | identity (`managed_*`), queues and work (`bridge_*`, jobs, music, summons), documents, pre-graph memory, sessions, revisions, operating state | the result equals the production copy exactly; a row or change of ours stops the round |
-| items | messages, edits, reactions, deletions, pages, social items, platform observations | production's columns come from production, graph columns stay ours; arrivals are registered |
-| aggregates | presence, rollups, heads of platform objects | a changed row is replaced in every unit and registered again under the same graph id |
-| source readings | `source_health` | arrivals are added and placed in their units; expired ones go the way retention takes them |
-| shared caches and logs | fetched media records, stickers, geocodes, tool calls | joined by key; production's row wins, ours stays only where production has none |
-| graph | registry, claims, entities, intentions, edges, stimuli, verdicts and their claims | production has none; changed only through registration, revocation and the reminder rule |
-| history | `row_history` | merged by row, as below |
-| derived | search, exchanges, media items, revocation overlays, replay readiness | never merged; rebuilt by their own code after the rest |
-
-When both sides changed the same production column of the same row, production's value is kept and the
-row is listed under its rule with both changes named. Nothing is overwritten without a line in the
-report.
-
-**History** is written, not recorded again. The history trigger is off for the merge, because it would
-stamp every arriving version with the time of the merge. Production's later versions arrive with their
-own times and ids. Where a row is registered, its chain is joined in time order: each version carries
-production's columns as they were then, and the graph columns as they were then. Every row ends with
-exactly one open version, equal to the row.
-
-## Deletions and revocations
-
-Each one goes through the code that does it in the running Nora (`nora/infra/sql/item_retention.py`),
-never through a plain delete, and is recorded with production's own time.
-
-| in production | effect on the graph |
+| tables | rule |
 |---|---|
-| hidden: someone withdrew it | it leaves every read, and a claim that rested on it is withdrawn with it |
-| gone, and older than its retention | its registry entry becomes a tombstone and the lost coverage is recorded; what was learned from it stands |
-| gone, and younger than its retention | listed for the operator, who says whether it expired or was withdrawn |
-| an opt-out, a lost membership or a revoked account | the current policy and identity decide every read, and media and rollups are revoked by their own code |
+| claims, intentions, edges, topics and other entities, verdicts, tallies and supports, pass outputs and acts, stimuli and their claims, receipts, disputes, forget requests, watch results, recorded coverage loss, presence events | copied as they are, with their registry entries and their history; ids and times don't change |
+| pointers and `about` edges that registration also makes | both sides derive the same id; the two must agree, and production's stays |
+| a wake's own audit rows in a table production writes, such as tool calls | copied when the graph names them; the rest stay behind and are counted |
+| everything production writes: records, presence, rollups, identity, queues, documents, jobs, pre-graph memory, revisions, readings, caches | never copied; a row that only the finished copy has is counted |
+| search, exchanges, media items, revocation overlays, replay readiness | rebuilt by their own code; an embedding is reused when its text and model are the same |
 
-Deletions run before arrivals, so nothing that is gone is ever registered or searchable in between.
+The history of an imported row takes new numbers from production's sequence, in its old order. The
+trigger that records history is off during the import, because it would stamp every version with the
+time of the import. The other triggers run as they do in the running Nora.
+
+## References
+
+A claim names its evidence by graph id. Those ids are derived: an item's from its table and key, an
+aggregate's from its content key and unit. Registering production again gives the same ids, so a
+reference finds its row without translation.
+
+Two cases differ, and both are settled before the import:
+
+- **Copies for a second unit.** A social item about a person in two units has one row per unit, and
+  the extra row's id is random. It is found by the item it copies and its unit, and takes the id that
+  the finished copy gave it.
+- **Evidence that is no longer there.** The reference is kept and its registry entry arrives as a
+  tombstone, as it would in the running Nora. The [next section](#withdrawn-and-expired) says what
+  happens to the claim.
+
+Every reference in the result ends at a live row or at a tombstone with a stated reason. Any other
+stops the import.
+
+## Withdrawn and expired
+
+| since the finished copy was made, production | effect |
+|---|---|
+| let an item expire | its registry entry is a tombstone and the lost coverage is recorded; what was learned from it stands |
+| replaced an aggregate, because a stay grew or a rollup was built again | the old id is a tombstone; the claim's support is counted again |
+| hid a message or another item | the item leaves every read; support is counted again, and a claim with no readable evidence left is hidden |
+| lost a row younger than its retention | listed for the operator, who says whether it expired or was withdrawn |
+| recorded a dispute or a forget request in pre-graph memory | listed for the operator: it names no claim, so only a person can say which ones it reaches |
+| changed someone's membership, opt-out or account | registration reads the current policy and identity; an imported row whose unit or room no longer exists is listed |
+
+Hiding a claim that lost all its evidence is stricter than counting support again, which is all that
+the running Nora does when a message is hidden. Here it is the rule, because nobody is present to
+notice what the claim still says.
 
 ## Reminders
 
-Production delivers from `reminders`, the release only from `intention`. The merge leaves exactly one
-open intention for each open reminder, and silences every other one that could speak by itself.
+Production delivers from `reminders`, the release only from `intention`. The result holds exactly one
+open intention for each promise production would still keep, and nothing else in it can speak first.
 
-| production's reminder | what the finished copy holds | result |
+A repeating reminder is one series with a row per occurrence, and one intention holds the whole
+series. So the unit of comparison is the series, or the single reminder when it doesn't repeat.
+
+| production holds | the imported graph holds | result |
 |---|---|---|
-| open and not yet due | exactly one open intention with the same unit, room, person, due minute and recurrence | that intention is kept; it has the evidence |
-| open and not yet due | none | one is created from the reminder, its id derived from the reminder's, its series continuing at the same occurrence |
-| open and not yet due | several | the operator chooses; the round does not finish |
-| delivered, cancelled or failed | an open intention that matches it | that intention is ended, with the reminder's outcome and time |
-| interrupted while being sent, or already due at the stop | any | listed for the operator: it may or may not have reached the room, and finalize would close it unsent |
-| none | an open intention that chooses its moment, by time or by condition | it stays open and known, but is changed to come up only when the subject does |
+| an open reminder for a person | one open intention with the same unit, room, person, next due minute and repetition | that intention is kept, because it has the evidence; its past occurrences are closed |
+| an open reminder for a person | none | one is created, its id derived from the series or the reminder, starting at the next occurrence |
+| an open reminder for a person | several | listed for the operator |
+| a series or a reminder that ended | a matching open intention | it is ended, with the outcome and the time production recorded |
+| a reminder interrupted while being sent, or due at or before the stop and still open | any | listed for the operator: it may or may not have reached the room |
+| an idea Nora booked for herself, of the proactive kind | any | not carried over, and counted: nobody was promised it |
+| nothing | an open intention that chooses its moment, by time or by condition | it stays open and known, but is revised to come up only when the subject does |
 
-The last row is what keeps a model's reading of an old conversation from messaging someone after the
-cutover. Nothing the backfill decided can start a conversation unless production held the same
-promise. The change goes through the graph's own revision, so the earlier wording stays in history.
+The last row keeps a model's reading of an old conversation from messaging someone after the cutover.
+The revision goes through the graph, so the earlier wording stays in its history.
 
-Open work of the pre-graph loop that the release no longer reads, such as a wake Nora set for herself,
-stays in its table and is counted in the report. It isn't turned into anything.
+Other open work of the pre-graph loop, such as a wake Nora set for herself, stays in its table and is
+counted.
+
+Past occurrences are then closed as history with the instant production stopped, by the same function
+that the backfill's finalize calls, directly and without its simulated clock.
 
 ## Who works the gap
 
-Each arriving input gets its stimulus in the same transaction that registers it, from the writers the
-running Nora uses. The stimulus is the record of ownership: it is unclaimed until one wake takes it,
-and raising it twice changes nothing. So every input has exactly one owner:
+A gap arrival is an item that the result has registered and the finished copy has not. Registration
+raises no stimulus, so this step does, for exactly these items, with the same writers and the same
+view of Nora's own accounts that a backfill window uses. That includes media and the presence events
+of the gap, which production doesn't record.
 
-- a wake of the resumed backfill, if one runs before the window;
-- otherwise the live reflection loop, after the cutover.
+The stimulus is the record of ownership. One wake claims it, and raising it again changes nothing. An
+item the finished copy had registered gets none: its own stimuli, worked or not, arrive with the graph.
+So each input has one owner, also when it reached production late with an old time.
 
-This follows the rows that arrived, not a range of time. A message that reached production late, with
-a time the backfill had already passed, is an arrival like any other.
+Reflection never sends a message to a person, so working the gap late answers nobody twice.
 
-Reflection only reads and writes the graph, so working the gap late never answers a message twice.
+## Before the window
 
-## Files
+The whole sequence can be run against a dump while production serves, as often as wanted. Each run
+starts again from nothing, so a failed one is thrown away and repeated.
 
-The report compares every object key and file path that the finished copy names
-(`nora/infra/sql/blob_refs.py` lists the columns) with a listing of production's storage. A cache row
-of ours whose file isn't there is dropped. Any other missing file stops the round.
+The backfill can then resume on a copy of a proven result, to work the days since the snapshot. That
+copy becomes the finished copy for the next run. It is a paid run with its own approval, and needs the
+file identity backend. Without it the live reflection loop works the whole gap after the cutover.
+
+Registration reads the candidate policy, an offline Discord channel directory and, for managed
+identity, a private Kratos and Keto restored from dumps of the same moment.
 
 ## The proof
 
-The proof is a separate pass. It reads the finished result, the production copy and the base, and
-nothing the merge wrote about itself. It passes only when:
+The proof is a separate pass. It reads the dump's restore, the finished copy and the result, with a
+listing of production's storage. It reads nothing that the import wrote about itself. All of these hold:
 
-- every row of every production table in the production copy is identical in the result, or is named
-  by one rule, with a count per table and rule;
-- every row in the result that production doesn't have belongs to the graph, to an allowed shared
-  table or to a copy of a production row for another unit;
-- every claim, intention, edge, entity, verdict and stimulus of the finished copy is still there and
-  unchanged, or is named by a deletion, a revocation or the reminder rule;
-- everything in the result that can reach a person has its production counterpart, one to one;
-- every arrival is registered in each unit that may see it, and has its stimulus;
-- every history chain is whole, every foreign key holds and every sequence is past its highest id;
-- the identity tables agree with the `kratos` and `keto` databases.
+1. **Production.** Every production table has the same rows and content digest before and after the
+   import, apart from the audit rows and the social copies' ids, which are counted.
+2. **Graph.** Every imported row and its history equal the finished copy's, or the row is named by one
+   rule above, with a count per rule.
+3. **References.** No live registry entry lacks its row, and every tombstone has its reason.
+4. **Withdrawals.** Nothing hidden in production is readable, searchable or the only evidence of a
+   readable claim.
+5. **Speech.** Every open intention that chooses its moment matches one promise in production, one to
+   one, and no pending job, schedule, bridge work or due stimulus comes from the finished copy.
+6. **Gap.** Every gap arrival has its stimulus, unclaimed, and no other item gained one.
+7. **Derived.** Search, exchanges, media items and revocation overlays equal a clean rebuild.
+8. **Database.** Every history chain is whole with one open version, every foreign key and every
+   constraint registration validates is valid, every sequence is past its highest id, and no object
+   names the simulated clock.
+9. **Outside.** The identity tables agree with `kratos` and `keto`, and every object key and file path
+   the result names (`nora/infra/sql/blob_refs.py`) exists.
 
-Exit code 0 means all of it. The report holds counts, table names and rule names, never content. The
-lists that need a ruling hold ids only and stay on the host.
+Exit code 0 means all nine. The report holds counts, table names and rule names, never content. The
+lists for the operator hold ids only and stay on the host. A list that isn't ruled on fails the proof.
 
-Generated data proves the code: a pair of databases with every table filled, each rule exercised, and
-one planted fault per line above that the proof must catch. A rehearsal on production-sized data
-proves the installation, and gives the time and disk use of each stage.
-
-## What stops a round
-
-An unknown table, a change of ours in a table that is production's alone, an item row the backfill
-added, two matches for one reminder, a missing file, a production copy with graph rows, or any line of
-the proof. A stopped round changes nothing: production still runs, and the finished copy and the base
-are as they were.
+Generated data proves the code: two databases with every table filled, every rule used, and one planted
+fault for each line that the proof must catch. A rehearsal on production-sized data proves the
+installation, and gives the time and the disk use of each stage.

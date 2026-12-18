@@ -50,7 +50,6 @@
 | case stimulus | one front-door input or wait in a case's causal sequence |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | case version | the explicit version of one case that a run plan binds and comparison requires to be equal |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | case world | the dependency bindings, endpoints, transports and handles a case declares for its isolated world |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
-| catch-up round | one merge of everything production changed since the merge base, after which that production copy becomes the next merge base |  | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) |
 | check expectation | a deterministic outcome or tools assertion in an expectation |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | checkpoint | a job's own record of what is done, doing, next and decided, kept apart from what code observed |  | [design/subagents/README.md](design/subagents/README.md) |
 | claim | an inferred row, a belief about an entity or relation, supported or contradicted by the observed and computed rows it cites |  | [design/cognition/graph.md](design/cognition/graph.md) |
@@ -120,7 +119,9 @@
 | fire turn | a proactive pass run by the fire path with the same stages and guards as a called pass |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | floor | the context an occasion always carries, never a candidate for removal |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | front door | the production ingress paths through which every evaluation input enters Nora |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
+| gap arrival | an item that production holds and the finished copy never registered, so no pass has read it |  | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) |
 | graph cutover | the stopped, backed-up, verified replacement of a pre-graph production database by a finished backfill copy |  | [operations/graph-cutover.md](operations/graph-cutover.md) |
+| graph import | copying everything the backfill's passes made from the finished copy into a freshly registered copy of production |  | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) |
 | group room | a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | heartbeat | the driver that takes each due delivery on a tick and hands it to the fire path; it knows time passed and nothing about why it matters |  | [design/agenda/README.md](design/agenda/README.md) |
 | home room | a unit's one designated room, through whose roster a unit-wide room-scoped read resolves |  | [design/identity/rooms.md](design/identity/rooms.md) |
@@ -161,7 +162,6 @@
 | media label | the kind of an item (image, voice note, audio, video, document) drawn from its registered media type |  | [design/media/custody.md](design/media/custody.md) |
 | media reading | what a held item shows, as one perception claim with three levels of detail |  | [design/media/comprehension.md](design/media/comprehension.md) |
 | Memory remembers, knowledge understands, Nora acts | the one story the landing page tells, by showing the difference rather than explaining it |  | [design/appearance/stage.md](design/appearance/stage.md) |
-| merge base | the state of production that the finished copy already contains, kept so a change by production can be told from a change by the backfill |  | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) |
 | Mini and adult are one Nora | Mini and the adult form are two representations of one identity, never two characters and never a more real Nora |  | [design/appearance/identity.md](design/appearance/identity.md) |
 | model relay | the per-session endpoint through which a worker reaches a model without holding a key |  | [design/subagents/worker.md](design/subagents/worker.md) |
 | modeling evidence levels | canonical art, anchors, modeling references, a mesh, a rig and an accepted animation are different deliverables, each claimed only on its own artifact |  | [design/appearance/modeling.md](design/appearance/modeling.md) |

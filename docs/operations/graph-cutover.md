@@ -42,8 +42,8 @@ Every line needs its evidence recorded on the tracking issue. One missing line s
 | The scripts are the reviewed ones | `RELEASE_SRC` is a clean checkout of the release commit; the runtime root's copies can be older |
 | There is room on the disk | free space covers the backup, both dumps, the work server and a second production database |
 
-Keep the backfill's own database untouched as the source. Conversion,
-catch-up and finalize run in that order on a second copy of it. Give that copy a name starting `nora_backfill_`, which the backfill command requires, and put its
+Keep the backfill's own database untouched as the source. Catch-up and finalize run on a second copy of
+it. Give that copy a name starting `nora_backfill_`, which the backfill command requires, and put its
 address in `CLONE_URL`. Never rely on an inherited `NORA_BACKFILL_DATABASE_URL`: it may name the source.
 
 ## Settings
@@ -264,7 +264,7 @@ Every `diff` prints nothing and every command exits 0. Anything else stops the c
 ## Rehearse
 
 Rehearse on isolated storage with a copy of production's backup, in the order of the window:
-convert, catch-up, finalize, rebuild, then
+catch-up, finalize, convert, rebuild, then
 `"$RELEASE_SRC/scripts/restore_database.sh" rehearsal --container NAME --dump cutover.dump`.
 Start the release image against the result with no platform credentials and no route to a bridge,
 and make the [read-back](#read-back) checks that need no platform. Then rehearse the rollback.
@@ -303,13 +303,12 @@ step 8, which takes it again. Record the time and the exit code of each step.
    continuing. The Redis volume and `state/` stay in place: they hold events a bridge captured before
    the stop and Nora has not finished, and the new release works them after start.
 4. **Catch up** from the stopped production database, and prove it against the contract above.
-5. **Finalize** with the release's source revision, at the instant production stopped, written
+5. **Finalize** with the source revision the backfill used, at the instant production stopped, written
    with its UTC offset. It closes reminders due before then as history, so none is delivered late:
    `python -m nora.subject.backfill --database-url "$CLONE_URL" --unit UNIT --finalize-at INSTANT`,
    with every unit named. Exit code 3 means a partial wake still needs a ruling. This comes before
    the rebuild because it installs the simulated clock again.
-6. **Rebuild** as above, from a dump taken now and restored as `finished` on an empty work server.
-   Earlier output is out of date. The conversion was done before the first catch-up.
+6. **Convert and rebuild** as above, from a dump taken now. Earlier output is out of date.
 7. **Install.** Record the databases present, so that the one kept aside can be told from an older one:
    `docker exec nora-db-1 psql -U nora -d postgres -XAtc 'SELECT datname FROM pg_database'`. Copy the
    three validated settings files in place, keeping their inodes. Then replace the database. The
