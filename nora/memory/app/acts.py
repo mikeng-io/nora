@@ -152,9 +152,11 @@ class ActEnvelope:
                     continue
                 if ref:
                     receipts.append(json.dumps(ref))
-        elif name == "social_fetch" and any(_is_interactive_story(text) for text in texts):
-            # The live renderer marks stories. Keep the call and its status in the
-            # pass while dropping the subject and all story content before indexing.
+        elif name in {"social_fetch", "media_fetch"} and any(
+            _is_interactive_story(text) for text in texts
+        ):
+            # Live story reads and follow-up frame looks keep only a receipt in the
+            # pass, dropping the subject, frame URL and all story content before indexing.
             arguments = {}
             receipts = [json.dumps({"source_kind": "instagram_story"})]
         else:

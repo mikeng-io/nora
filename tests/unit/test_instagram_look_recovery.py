@@ -88,10 +88,12 @@ async def test_a_story_frame_the_model_opens_itself_is_not_persisted_either(worl
 
     out = await tools["media_fetch"](url=frame)
     assert out["status"] == "ok"
+    assert out.get("source_kind") == "instagram_story"
     assert world.descriptions.remembered == []
     assert world.metrics.get("nora_media_fetch_total", caller="model") == 1
 
-    await tools["media_fetch"](url="https://scontent.cdninstagram.com/v/t51/elsewhere.jpg")
+    other = await tools["media_fetch"](url="https://scontent.cdninstagram.com/v/t51/elsewhere.jpg")
+    assert "source_kind" not in other
     assert len(world.descriptions.remembered) == 1
 
 

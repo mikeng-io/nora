@@ -174,6 +174,45 @@ async def test_interactive_story_caption_is_never_searchable(scenario):
     } in receipts
 
 
+async def test_interactive_story_media_fetch_followup_is_never_searchable(scenario):
+    story_term = "generatedstoryvision"
+    story_url = "https://scontent.cdninstagram.com/v/t51/generated-story-frame-99.jpg"
+    other_term = "generatedpublicvision"
+    other_url = "https://example.test/generated-public-photo.jpg"
+    w, acts = wiring(scenario, clock=lambda: AT)
+    hook = ToolCallLog(conversation_id=ROOM, conversation_type="group",
+                       tag_id=CONTEXT.pass_id, cacheable=frozenset(), store=None, metrics=w.metrics)
+    with act_pass(AUTHORITY, ActEnvelope(acts)):
+        story_call = event(
+            tool_use("media_fetch", key="use-story-frame", url=story_url),
+            {"status": "ok", "description": story_term, "source_kind": "instagram_story"},
+        )
+        hook._before_pass_tool(story_call)
+        await hook._record_pass_tool(story_call)
+        other_call = event(
+            tool_use("media_fetch", key="use-public-photo", url=other_url),
+            {"status": "ok", "description": other_term},
+        )
+        hook._before_pass_tool(other_call)
+        await hook._record_pass_tool(other_call)
+
+    search = specs(scenario, clock=lambda: WALL + timedelta(minutes=1))["graph_search"]
+    found = await search(exact_terms=[other_term])
+    assert found["status"] == "ok" and other_term in found["rows"], found
+    missed_desc = await search(exact_terms=[story_term])
+    assert missed_desc["status"] == "nothing_found", missed_desc
+    missed_url = await search(exact_terms=["generated-story-frame-99"])
+    assert missed_url["status"] == "nothing_found", missed_url
+
+    async with scenario.engine.connect() as conn:
+        items = await acts.read_pass_items(conn, UNIT, CONTEXT.pass_id)
+    receipts = [json.loads(item.content[0]) for item in items]
+    assert {
+        "tool": "media_fetch", "arguments": {}, "status": "ok",
+        "result": [json.dumps({"source_kind": "instagram_story"})],
+    } in receipts
+
+
 async def test_unavailable_graph_search_is_recorded_as_unavailable(scenario):
     w, acts = wiring(scenario)
     hook = ToolCallLog(conversation_id=ROOM, conversation_type="group",

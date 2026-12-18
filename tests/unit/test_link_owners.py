@@ -421,12 +421,11 @@ async def test_unclaimed_social_link_points_to_wired_generic_fetchers(files_wire
     assert ("file_fetch" in result["note"]) is files_wired
 
 
-@pytest.mark.parametrize("tool", ["social_fetch", "social_fetch", "social_fetch"])
-async def test_with_no_files_source_a_file_link_is_not_redirected_to_file_fetch(tool):
+async def test_with_no_files_source_a_file_link_is_not_redirected_to_file_fetch():
     """While `[external_files]` is off or unwired, no tool points the model at
     `file_fetch` (it could only answer «unavailable»)."""
     calls = {s.name: s.call for s in _built_specs(files_wired=False)}
-    out = await calls[tool](link=_FILE_LINK)
+    out = await calls["social_fetch"](link=_FILE_LINK)
     assert "file_fetch" not in str(out)
 
 
