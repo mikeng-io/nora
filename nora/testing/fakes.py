@@ -1619,10 +1619,10 @@ class FakeSocialSubjectIndex:
         out_of_reach: frozenset[str] = frozenset(),
         unavailable: bool = False,
         social_off: frozenset[str] = frozenset(),
+        units: dict[str, frozenset[str]] | None = None,
     ) -> None:
-        self.social_off = social_off
-        # One igid (a str) or several (a frozenset) per person, normalised to
-        # sets so every method reads one shape.
+        self.social_off, self.units = social_off, units or {}
+        # One igid or several per person, normalised to sets.
         self.igids: dict[str, frozenset[str]] = {
             pid: frozenset({held}) if isinstance(held, str) else frozenset(held)
             for pid, held in (igids or {}).items()
@@ -1642,10 +1642,10 @@ class FakeSocialSubjectIndex:
             return False
         return person_id in self.igids and person_id not in self.out_of_reach
 
+    async def listed_in_unit(self, *, person_id: str, unit: str) -> bool:
+        return not self.unavailable and person_id in self.units.get(unit, frozenset())
+
     async def person_for_igid(self, *, igid: str) -> str | None:
-        """The reverse of `igids`: the person holding exactly this igid, or
-        `None` for one nobody holds (and for an unreadable index — fail
-        closed)."""
         if self.unavailable:
             return None
         return next((pid for pid, held in self.igids.items() if igid in held), None)

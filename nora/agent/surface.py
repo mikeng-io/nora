@@ -86,18 +86,21 @@ class ToolScope:
 
 def withheld_social_actions(
     social_actions: Any, *, subagent_job: str, dream_adaptor: str,
-    fire_turn: bool, conversation_id: str, names: frozenset[str],
+    fire_turn: bool, conversation_id: str, room: Any, names: frozenset[str],
 ) -> frozenset[str]:
-    """Return social action tool names not permitted for this occasion and room."""
+    """Return social action tool names not permitted for this occasion, room and caller."""
     if social_actions is None:
         return frozenset()
     occasion = (
         "subagent" if subagent_job
         else ("reflection" if dream_adaptor else ("proactive" if fire_turn else "called"))
     )
+    tagger = getattr(room, "tagger", None)
+    caller_id = tagger.person_id if tagger is not None else ""
     return frozenset(
         name for name in names
-        if not social_actions.tool_permitted(name, occasion=occasion, room_id=conversation_id)
+        if not social_actions.tool_permitted(
+            name, occasion=occasion, room_id=conversation_id, caller_id=caller_id)
     )
 
 

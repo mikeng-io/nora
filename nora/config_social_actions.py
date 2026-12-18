@@ -23,6 +23,7 @@ class SocialActionsConfig(BaseModel):
     # Off by default; when enabled, restricted strictly to `like` on listed members' recorded items.
     proactive_like_enabled: bool = False
     proactive_like_daily_budget: int = Field(default=5, ge=0, le=50)
+    # Conversation ids and person ids. An empty list permits nobody.
     permitted_rooms: tuple[str, ...] = ()
     permitted_callers: tuple[str, ...] = ()
 

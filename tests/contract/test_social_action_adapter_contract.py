@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
-from typing import Any, get_args
+from typing import Any, ClassVar, get_args
 
 import pytest
 import pytest_asyncio
@@ -12,6 +12,7 @@ from aiohttp.test_utils import TestServer
 
 from nora.domain.social_actions import (
     MUTATIVE_CAPS,
+    TIER1_CAPS,
     ActGuarantee,
     ActionFailureKind,
     ActionOutcome,
@@ -23,38 +24,46 @@ from nora.domain.social_actions import (
 )
 from nora.infra.social.action_client import InstagramSocialActionAdapter
 from nora.infra.social.write_bridge import (
+    WRITE_ALLOWLIST,
     DurableHaltStore,
+    NonceLedger,
     SocialWriteBridge,
     UpstreamWriteResult,
 )
 from nora.memory.domain.acts import Guarantee
-from nora.testing.social_actions import FakeSocialActionAdapter
+from nora.testing import FakeSocialActionAdapter
 
 _SECRET = b"contract-test-signing-secret-32b"
 _AUTH_TOKEN = "contract-test-bearer-token"  # noqa: S105 - test fixture token
 _NOW = 1_750_000_000
 
 
-class _ScriptedBackend:
-    """In-process write backend behind `SocialWriteBridge` for the adapter contract."""
+class _PlatformBackend:
+    """A write backend that holds platform state and refuses an operation or target it does
+    not know, so a wrong verb or target cannot pass."""
+
+    _PREFIX: ClassVar = {"media": "post:", "user": "account:", "request": "account:"}
 
     def __init__(self) -> None:
-        self.calls: list[tuple[str, str, str, str]] = []
-        self.next_result: UpstreamWriteResult = UpstreamWriteResult(ok=True)
+        self.performed: list[tuple[str, str]] = []
+        self.checkpoint = False
         self.state_map: dict[tuple[str, str], bool | None] = {}
         self.requests: list[dict[str, Any]] = []
 
     async def perform(
-        self,
-        *,
-        network: str,
-        account: str,
-        operation: str,
-        canonical_target_id: str,
+        self, *, network: str, account: str, operation: str, canonical_target_id: str,
         idempotency_key: str | None = None,
     ) -> UpstreamWriteResult:
-        self.calls.append((network, account, operation, canonical_target_id))
-        return self.next_result
+        if self.checkpoint:
+            return UpstreamWriteResult(ok=False, code="checkpoint", http_status=400)
+        prefix = self._PREFIX.get(operation.partition("_")[0])
+        if operation not in WRITE_ALLOWLIST.values() or prefix is None:
+            return UpstreamWriteResult(ok=False, code="unsupported", http_status=501)
+        if (network, account) != ("instagram", "primary") \
+                or not canonical_target_id.startswith(prefix):
+            return UpstreamWriteResult(ok=False, code="invalid_target", http_status=400)
+        self.performed.append((operation, canonical_target_id))
+        return UpstreamWriteResult(ok=True)
 
     async def verify_state(
         self, *, network: str, account: str, verb: str, canonical_target_id: str
@@ -73,6 +82,7 @@ class _Harness:
     set_requests: Any
     set_state: Any
     trigger_halt: Any
+    performed: Callable[[], list[tuple[str, str]]]
 
 
 @pytest_asyncio.fixture(params=["fake", "http"])
@@ -96,10 +106,12 @@ async def harness(request: pytest.FixtureRequest, tmp_path) -> AsyncIterator[_Ha
                 ok=False, failure=ActionFailureKind.HALT, detail="checkpoint"
             )
 
-        yield _Harness(fake, _set_requests, _set_state, _trigger_halt)
+        yield _Harness(fake, _set_requests, _set_state, _trigger_halt, lambda: [
+            (WRITE_ALLOWLIST[("instagram", call[0].value)], call[1]) for call in fake.calls
+        ])
         return
 
-    backend = _ScriptedBackend()
+    backend = _PlatformBackend()
     halt_store = DurableHaltStore(tmp_path / "halt.json")
     fast_limits = {
         cap.value: RateLimit(max_calls=100, window_seconds=3600.0) for cap in MUTATIVE_CAPS
@@ -108,6 +120,7 @@ async def harness(request: pytest.FixtureRequest, tmp_path) -> AsyncIterator[_Ha
         auth_token=_AUTH_TOKEN,
         signing_secret=_SECRET,
         halt_store=halt_store,
+        nonces=NonceLedger(tmp_path / "nonces.sqlite3"),
         backend=backend,
         rate_limits=fast_limits,
         clock=lambda: float(_NOW),
@@ -123,7 +136,7 @@ async def harness(request: pytest.FixtureRequest, tmp_path) -> AsyncIterator[_Ha
 
         def _set_requests(items: list[PendingFollowRequest]) -> None:
             backend.requests = [
-                {"username": r.username, "full_name": r.full_name, "igid": "999999"}
+                {"username": r.username, "full_name": "Generated", "igid": "999999"}
                 for r in items
             ]
 
@@ -131,9 +144,10 @@ async def harness(request: pytest.FixtureRequest, tmp_path) -> AsyncIterator[_Ha
             backend.state_map[(verb.value, target)] = val
 
         def _trigger_halt() -> None:
-            backend.next_result = UpstreamWriteResult(ok=False, code="checkpoint", http_status=400)
+            backend.checkpoint = True
 
-        yield _Harness(adapter, _set_requests, _set_state, _trigger_halt)
+        yield _Harness(
+            adapter, _set_requests, _set_state, _trigger_halt, lambda: list(backend.performed))
     finally:
         await server.close()
 
@@ -177,6 +191,24 @@ async def test_valid_signed_token_executes_and_replay_is_refused(harness: _Harne
 
 
 @pytest.mark.asyncio
+async def test_each_verb_performs_its_own_operation_on_its_own_target(harness: _Harness) -> None:
+    expected = []
+    for n, verb in enumerate(sorted(MUTATIVE_CAPS)):
+        target = f"post:CODE{n}" if verb in TIER1_CAPS else f"account:{1000 + n}"
+        outcome = await harness.adapter.execute(
+            verb=verb, canonical_target_id=target,
+            token=sign_action_token(
+                secret=_SECRET, account="primary", network="instagram", verb=verb.value,
+                canonical_target_id=target, occasion="called", act_id=f"act:{n}",
+                expires_at=_NOW + 60,
+            ),
+        )
+        assert outcome.ok, verb
+        expected.append((WRITE_ALLOWLIST[("instagram", verb.value)], target))
+    assert harness.performed() == expected
+
+
+@pytest.mark.asyncio
 async def test_expired_and_mismatched_tokens_are_refused(harness: _Harness) -> None:
     expired = sign_action_token(
         secret=_SECRET,
@@ -215,10 +247,10 @@ async def test_expired_and_mismatched_tokens_are_refused(harness: _Harness) -> N
 async def test_list_requests_returns_sanitized_handles_and_nothing_found(harness: _Harness) -> None:
     empty = await harness.adapter.list_requests(limit=10)
     assert empty.status == "nothing_found"
-    harness.set_requests([PendingFollowRequest(username="alice.ig", full_name="Alice")])
+    harness.set_requests([PendingFollowRequest(username="alice.ig")])
     found = await harness.adapter.list_requests(limit=10)
     assert found.status == "ok"
-    assert found.requests == (PendingFollowRequest(username="alice.ig", full_name="Alice"),)
+    assert found.requests == (PendingFollowRequest(username="alice.ig"),)
 
 
 @pytest.mark.asyncio

@@ -30,13 +30,13 @@ from nora.config_google_cloud import (
     VertexTtsConfig,
 )
 from nora.config_identity import IdentityBackendConfig
+from nora.config_social_actions import SocialActionsConfig
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
 from nora.domain.ports import (
     DEFAULT_DREAM_STORE_TIMEOUT_SECONDS,
     DREAM_MAX_STORE_CALLS_PER_TICK,
 )
 from nora.domain.standing import DEFAULT_STANDING_STORE_TIMEOUT_SECONDS
-from nora.social.config import SocialActionsConfig
 
 # Share standing limits with the database so startup validation and storage cannot disagree.
 

@@ -1,13 +1,17 @@
-"""Shared fakes for `SocialActionAdapter` and `ActStore` used by contract and unit tests."""
+"""Shared fakes for the social action ports and `ActStore`."""
 
 from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import replace
+from datetime import UTC, datetime
 from types import MappingProxyType
-from typing import Any
 
 from nora.domain.social_actions import (
+    INSTAGRAM_ACT_GUARANTEES,
+    INSTAGRAM_RATE_LIMITS,
+    INSTAGRAM_WRITE_CAPS,
     ActGuarantee,
     ActionFailureKind,
     ActionOutcome,
@@ -15,15 +19,11 @@ from nora.domain.social_actions import (
     PendingFollowRequest,
     RateLimit,
     RequestsReadResult,
+    ResolvedSocialItem,
     WriteCap,
     verify_action_token,
 )
-from nora.infra.social.action_client import (
-    INSTAGRAM_ACT_GUARANTEES,
-    INSTAGRAM_RATE_LIMITS,
-    INSTAGRAM_WRITE_CAPS,
-)
-from nora.memory.domain.acts import Act, ActAuthority, Outcome
+from nora.memory import Act, ActAuthority, Outcome
 
 
 class FakeSocialActionAdapter:
@@ -119,39 +119,67 @@ class FakeSocialActionAdapter:
         return self.halted
 
 
-class InMemoryActStore:
-    """In-memory `ActStore` recording every reserved `nora_act` and `nora_act_outcome`."""
+class FakeRecordedSocialItems:
+    """`RecordedSocialItems` over generated rows keyed by the unit that may read them."""
 
-    def __init__(self) -> None:
+    def __init__(self, items: Mapping[tuple[str, str], ResolvedSocialItem] | None = None) -> None:
+        self.items = dict(items or {})
+
+    async def recorded_item(self, *, graph_id: str, unit: str) -> ResolvedSocialItem | None:
+        return self.items.get((unit, graph_id))
+
+
+class InMemoryActStore:
+    """In-memory `ActStore` recording every reserved act, its outcomes and pass output."""
+
+    def __init__(self, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+        self._clock = clock
         self.acts: dict[str, Act] = {}
+        self.reserved_at: dict[str, datetime] = {}
         self.outcomes: dict[str, list[Outcome]] = {}
-        self.pass_rows: list[tuple[ActAuthority, str, list[str] | None, dict[str, Any]]] = []
+        self.pass_rows: dict[tuple[object, ...], list[str] | None] = {}
 
     async def reserve(self, act: Act) -> bool:
         act_id = act.identity.id
         if act_id in self.acts:
             return False
         self.acts[act_id] = act
+        self.reserved_at[act_id] = self._clock()
         self.outcomes[act_id] = []
         return True
 
     async def latest(self, act: Act) -> Outcome | None:
-        rows = self.outcomes.get(act.identity.id, [])
-        return rows[-1] if rows else None
+        rows = self.outcomes.get(act.identity.id)
+        if rows is None:
+            return None
+        return rows[-1] if rows else Outcome("uncertain")
 
     async def observe(self, act: Act, outcome: Outcome) -> None:
-        self.outcomes.setdefault(act.identity.id, []).append(outcome)
+        rows = self.outcomes[act.identity.id]
+        if rows and (rows[-1].verdict != "uncertain" or outcome.verdict == "uncertain"):
+            return
+        rows.append(outcome)
 
     async def by_key(self, executor: str, key: str) -> Act | None:
-        for act in self.acts.values():
-            if act.identity.executor == executor and act.key == key:
-                return act
-        return None
+        return self._find(executor, lambda act: act.key == key)
 
     async def by_destination(self, executor: str, destination: str) -> Act | None:
+        return self._find(executor, lambda act: act.destination == destination)
+
+    async def count_since(self, executor: str, occasion: str, since: datetime) -> int:
+        return sum(
+            act.identity.executor == executor
+            and act.authority.pass_context is not None
+            and act.authority.pass_context.occasion == occasion
+            and self.reserved_at[act_id] >= since
+            for act_id, act in self.acts.items()
+        )
+
+    def _find(self, executor: str, matches: Callable[[Act], bool]) -> Act | None:
+        """The stored act without its pass, as the SQL row gives it back."""
         for act in self.acts.values():
-            if act.identity.executor == executor and act.destination == destination:
-                return act
+            if act.identity.executor == executor and matches(act):
+                return replace(act, authority=replace(act.authority, pass_context=None))
         return None
 
     async def append_pass(
@@ -164,24 +192,19 @@ class InMemoryActStore:
         silence_reason: str | None = None,
         recheck_reason: str | None = None,
     ) -> None:
-        self.pass_rows.append(
-            (
-                authority,
-                kind,
-                content,
-                {
-                    "ordinal": ordinal,
-                    "silence_reason": silence_reason,
-                    "recheck_reason": recheck_reason,
-                },
-            )
-        )
+        context = authority.pass_context
+        if context is None:
+            raise ValueError("pass output requires pass provenance")
+        self.pass_rows.setdefault((context.unit, context.pass_id, kind, ordinal), content)
 
     async def settle_pass(self, authority: ActAuthority) -> None:
         return None
 
     async def read_pass(self, unit: str, pass_id: str) -> dict[str, list[str] | None]:
-        return {}
+        return {
+            str(key[2]): content for key, content in self.pass_rows.items()
+            if key[:2] == (unit, pass_id) and key[2] in ("expression", "silence")
+        }
 
 
-__all__ = ["FakeSocialActionAdapter", "InMemoryActStore"]
+__all__ = ["FakeRecordedSocialItems", "FakeSocialActionAdapter", "InMemoryActStore"]

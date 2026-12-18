@@ -580,11 +580,11 @@ async def _compose_dependencies(
     fetch_client = _media_search.fetch_client
     search_client = _media_search.search_client
     _sc = _social_wire.clients(
-        allowlist=allowlist, cfg=cfg, persons=persons_view,
-        act_envelope=_memory_wire.act_envelope(engine), metrics=metrics, clock=clock,
+        allowlist=allowlist, cfg=cfg, persons=persons_view, metrics=metrics, clock=clock,
+        act_envelope=_memory_wire.act_envelope(engine),
+        recorded_items=_memory_wire.recorded_social_items(engine, clock, persons_view),
     )
     social_client, social_subjects = _sc.social_client, _sc.social_subjects
-    social_actions = _sc.social_actions
     _location_weather = _location_wire.weather(cfg=cfg)
     weather_client = _location_weather.weather_client
     _people_steam = _people_wire.steam(cfg=cfg)
@@ -695,7 +695,7 @@ async def _compose_dependencies(
         route_client=route_client,
         room_management=room_commands,
         search_client=search_client,
-        social_client=social_client, social_actions=social_actions,
+        social_client=social_client, social_actions=_sc.social_actions,
         steam_client=steam_client,
         subagent_desk=subagent_desk,
         version_manifest=version_manifest,

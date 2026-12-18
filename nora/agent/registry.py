@@ -762,7 +762,7 @@ class ToolRegistry:
             commit_intentions=commit_intentions,
         )
         withheld = self._withheld | withheld_social_actions(
-            self._social_actions, subagent_job=subagent_job, dream_adaptor=dream_adaptor,
+            self._social_actions, subagent_job=subagent_job, dream_adaptor=dream_adaptor, room=room,
             fire_turn=fire_turn, conversation_id=conversation_id, names=SOCIAL_ACTION_TOOLS,
         )
         if engagement and self._engagement_graph_retrieval is not None:

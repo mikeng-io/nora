@@ -1084,6 +1084,58 @@ names below are placeholders; the real ones are on the deploy host
 
 The host social bridge remains outside the Komodo release path.
 
+### The social write bridge
+
+`social_engage` and `social_relation` (off by default, `[social.actions]`) act only through
+a second, authenticated bridge. No unit or container runs it yet, and
+**`instagram-bridge` does not serve the `/social` write routes it needs**, so every like,
+save, follow and request action answers `unsupported` until it does. Enabling
+`[social.actions]` before then changes nothing on Instagram.
+
+```bash
+python -m nora.infra.social.write_bridge_server      # 127.0.0.1:19827
+```
+
+It refuses to start unless each of these is set, and unless every token and secret differs:
+
+| variable | what it is |
+|---|---|
+| `NORA_SOCIAL_WRITE_TOKEN` | the bearer Nora sends; the same value in her `.env` |
+| `NORA_SOCIAL_ACTION_SECRET` | the key her per-act tokens are signed with; the same value in her `.env` |
+| `NORA_SOCIAL_RECOVERY_TOKEN` | clears a halt; never give it to Nora |
+| `NORA_SOCIAL_WRITE_STATE_DIR` | a durable directory for `halts.json` and `nonces.sqlite3` |
+| `NORA_INSTAGRAM_BRIDGE_URL` | the instagram-bridge, which holds the session |
+| `NORA_INSTAGRAM_WRITE_TOKEN` | the bearer for its `/social` routes only |
+
+`NORA_SOCIAL_WRITE_BRIDGE_HOST` and `NORA_SOCIAL_WRITE_BRIDGE_PORT` change the bind. Run one
+process per state directory: spacing and the hourly ceiling are held in its memory.
+
+The routes it calls: `POST /social/actions` with `{account, operation, canonical_target_id}`
+answers `{"ok": true}`; `GET /social/state?account=&canonical_target_id=` answers
+`{"following": bool, "requested": bool}`; `GET /social/requests?account=&limit=` answers
+`{"items": [{"username": …}]}`. A failure is `{"error": {"code": …}}`.
+
+**Instagram has one session, and this does not split it.** The write bridge isolates who may
+ask for a write, not what the session can do: reads, messages and writes all use the one
+login in `instagram-bridge`. A checkpoint earned by a like also stops reads and messages,
+and halting writes here does not repair them.
+
+**A halt** follows a checkpoint, a challenge, a login request or a 429. It covers every verb
+on the account, survives a restart, and ends only by hand. Log in again in the VNC Chrome
+first, then:
+
+```bash
+curl -s -H "Authorization: Bearer $NORA_SOCIAL_WRITE_TOKEN" http://127.0.0.1:19827/v1/halt/primary
+curl -s -H "Authorization: Bearer $NORA_SOCIAL_WRITE_TOKEN" \
+  -d "{\"recovery_token\": \"$NORA_SOCIAL_RECOVERY_TOKEN\"}" \
+  http://127.0.0.1:19827/v1/halt/primary/recover
+```
+
+`halt_store_unreadable` means `halts.json` could not be read or understood, so every account
+is halted. Recovery keeps the bad file beside the new one as `halts.json.unreadable-*`.
+`nonce_store_unavailable` means a token could not be recorded as spent (a full disk, a bad
+`nonces.sqlite3`); acts are refused until it can.
+
 The virtual display is the fix, not a preference: Browser Bridge drives real
 Chrome window APIs, and GNOME RDP reports zero monitors while no client is
 connected, so window creation fails under RDP. RDP is optional administration,

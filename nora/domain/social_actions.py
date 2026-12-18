@@ -9,6 +9,7 @@ import secrets
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any, Literal, Protocol, runtime_checkable
 
 #: Destination act guarantee vocabulary matching `nora.memory.domain.acts.Guarantee`.
@@ -65,6 +66,30 @@ class ActionFailureKind(StrEnum):
     UNAVAILABLE = "unavailable"
 
 
+#: Upstream answers that mean the platform is pushing back and the account must stop writing.
+HALT_CODES: frozenset[str] = frozenset({
+    "checkpoint", "challenge", "needs_human", "login_required", "writes_blocked", "http_429",
+})
+
+#: A refusal made before the platform was asked, so the act certainly did not happen.
+REFUSAL_CODES: frozenset[str] = frozenset({
+    "unauthorized", "bad_json", "bad_body", "missing_fields", "invalid_account",
+    "invalid_params", "verb_not_allowed", "invalid_target", "missing_token", "missing_secret",
+    "expired", "binding_mismatch", "bad_signature", "replayed_nonce", "refused",
+})
+
+#: The closed vocabulary that may be logged, stored or shown. Other text never leaves a bridge.
+ACTION_CODES: frozenset[str] = HALT_CODES | REFUSAL_CODES | frozenset({
+    "account_halted", "halt_store_unreadable", "rate_limited", "not_found", "unsupported",
+    "unavailable", "unreachable", "nonce_store_unavailable", "timeout", "uncertain",
+})
+
+
+def closed_code(code: object, default: str = "unavailable") -> str:
+    """Map bridge or platform text onto the closed vocabulary."""
+    return code if isinstance(code, str) and code in ACTION_CODES else default
+
+
 @dataclass(frozen=True, slots=True)
 class RateLimit:
     """Hard per-account, per-verb rate and spacing bounds."""
@@ -79,6 +104,31 @@ class RateLimit:
             raise ValueError("rate limit requires positive max_calls and window_seconds")
         if self.min_spacing_seconds < 0 or self.jitter_seconds < 0:
             raise ValueError("spacing and jitter must be non-negative")
+
+
+#: Instagram accepts no idempotency key; only follow and unfollow can be settled by read-back.
+INSTAGRAM_ACT_GUARANTEES: MappingProxyType[WriteCap, ActGuarantee] = MappingProxyType({
+    WriteCap.LIKE: "unknown",
+    WriteCap.UNLIKE: "unknown",
+    WriteCap.SAVE: "unknown",
+    WriteCap.UNSAVE: "unknown",
+    WriteCap.FOLLOW: "read_back",
+    WriteCap.UNFOLLOW: "read_back",
+    WriteCap.APPROVE_REQUEST: "unknown",
+    WriteCap.REJECT_REQUEST: "unknown",
+})
+INSTAGRAM_WRITE_CAPS: frozenset[WriteCap] = frozenset(WriteCap)
+
+INSTAGRAM_RATE_LIMITS: MappingProxyType[WriteCap, RateLimit] = MappingProxyType({
+    **dict.fromkeys(
+        sorted(TIER1_CAPS), RateLimit(15, 3600.0, min_spacing_seconds=5.0, jitter_seconds=3.0)),
+    **dict.fromkeys(
+        (WriteCap.FOLLOW, WriteCap.UNFOLLOW),
+        RateLimit(5, 3600.0, min_spacing_seconds=15.0, jitter_seconds=5.0)),
+    **dict.fromkeys(
+        (WriteCap.APPROVE_REQUEST, WriteCap.REJECT_REQUEST),
+        RateLimit(10, 3600.0, min_spacing_seconds=5.0, jitter_seconds=3.0)),
+})
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,7 +173,8 @@ class ActionAuthority:
         )
 
     def deterministic_event_id(self, *, pass_id: str) -> str:
-        """Stable trigger identity over (network, verb, target, authority, pass)."""
+        """Stable identity of this verb on this target in one pass. The confirmation is left
+        out: confirming an act already started in the pass must not start it again."""
         payload = json.dumps(
             (
                 self.network,
@@ -132,7 +183,6 @@ class ActionAuthority:
                 self.canonical_target_id,
                 self.caller,
                 self.occasion,
-                self.confirmation_id or "",
                 pass_id,
             ),
             separators=(",", ":"),
@@ -335,10 +385,9 @@ class ActionOutcome:
 
 @dataclass(frozen=True, slots=True)
 class PendingFollowRequest:
-    """One pending follower request returned by `list_requests` (never raw platform ids)."""
+    """One pending requester's handle; never their display name or platform id."""
 
     username: str
-    full_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -352,14 +401,21 @@ class RequestsReadResult:
 
 @dataclass(frozen=True, slots=True)
 class ResolvedSocialItem:
-    """Scoped item metadata bound to an opaque turn handle or canonical link."""
+    """One member's recorded post or reel, as the social stream's record names it."""
 
     network: str
     canonical_target_id: str
-    canonical_url: str
-    author_person_id: str | None = None
-    author_igid: str | None = None
-    is_recorded_item: bool = False
+    author_person_id: str
+
+
+@runtime_checkable
+class RecordedSocialItems(Protocol):
+    """Resolve a graph item to a post or reel this unit recorded and may still read. Hidden,
+    gone, opted-out and other units' items answer None."""
+
+    async def recorded_item(
+        self, *, graph_id: str, unit: str,
+    ) -> ResolvedSocialItem | None: ...
 
 
 @runtime_checkable
@@ -391,7 +447,13 @@ class SocialActionAdapter(Protocol):
 
 
 __all__ = [
+    "ACTION_CODES",
+    "HALT_CODES",
+    "INSTAGRAM_ACT_GUARANTEES",
+    "INSTAGRAM_RATE_LIMITS",
+    "INSTAGRAM_WRITE_CAPS",
     "MUTATIVE_CAPS",
+    "REFUSAL_CODES",
     "TIER1_CAPS",
     "TIER2_CAPS",
     "TIER2_MUTATIVE_CAPS",
@@ -403,11 +465,13 @@ __all__ = [
     "ActionToken",
     "PendingFollowRequest",
     "RateLimit",
+    "RecordedSocialItems",
     "RequestsReadResult",
     "ResolvedSocialItem",
     "SocialActionAdapter",
     "TargetProvenance",
     "WriteCap",
+    "closed_code",
     "sign_action_token",
     "verify_action_token",
 ]

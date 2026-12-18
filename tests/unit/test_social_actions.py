@@ -1,523 +1,578 @@
-"""Unit and A4 prompt-injection security tests for Tier 1 + Tier 2 mutative social acts."""
+"""Social act authority, occasions and the act envelope, through registry-built tools."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from types import SimpleNamespace
+import asyncio
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
-from nora.agent.tools import build_tool_specs
+from nora.app.proactive_fire import PROACTIVE_TOOLS
+from nora.config_social_actions import SocialActionsConfig
+from nora.domain.models import MENTION_PLACEHOLDER, NormalizedMessage, PersonRef
 from nora.domain.social_actions import (
-    ActionAuthority,
     ActionFailureKind,
     ActionOutcome,
     PendingFollowRequest,
     ResolvedSocialItem,
     WriteCap,
 )
-from nora.memory.app.acts import ActEnvelope
+from nora.memory import ActAuthority, ActEnvelope, PassContext, act_pass
 from nora.obs.metrics import Metrics
-from nora.social.app.actions import SocialActionExecutor, TurnActionContext
-from nora.social.config import SocialActionsConfig
-from nora.testing.fakes import FakeInstagramAccountLookup, FakeSocialSubjectIndex
-from nora.testing.social_actions import FakeSocialActionAdapter, InMemoryActStore
+from nora.persons import Persons
+from nora.social.app.action_commands import commands
+from nora.social.app.action_policy import ResolvedTarget
+from nora.social.app.actions import SocialActionExecutor
+from nora.testing import (
+    FakeInstagramAccountLookup,
+    FakeRecordedSocialItems,
+    FakeRosterSource,
+    FakeSocialActionAdapter,
+    FakeSocialSubjectIndex,
+    InMemoryActStore,
+)
 
 _SECRET = b"unit-test-signing-secret-32bytes"
-_NOW_DT = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
+_NOW = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
+_ROOM, _UNIT, _SELF = "room-1", "unit-1", "nora-account"
+_IGIDS = {"alice": "1001", "bob": "2002", "casey": "3003", "dana": "4004"}
+_PEOPLE = {pid: PersonRef(pid, pid.title()) for pid in _IGIDS}
+_LINK = "https://www.instagram.com/p/ALICE1/"
+_OTHER_LINK = "https://www.instagram.com/p/BOB2/"
 
 
-def _setup(
-    *,
-    proactive_like_enabled: bool = False,
-    proactive_like_daily_budget: int = 2,
-    permitted_rooms: frozenset[str] | None = None,
-    enabled_tiers: dict[str, frozenset[int]] | None = None,
-):
-    adapter = FakeSocialActionAdapter(
-        network="instagram",
-        account="primary",
-        signing_secret=_SECRET,
-        clock=lambda: _NOW_DT.timestamp(),
-    )
-    subjects = FakeSocialSubjectIndex(
-        igids={"alice": "1001", "bob": "2002", "mike": "3003"},
-    )
-    accounts = FakeInstagramAccountLookup(
-        {
-            "alice.ig": "1001",
-            "bob.ig": "2002",
-            "stranger.ig": "9009",
-            "caption_bait": "8008",
-        }
-    )
-    act_store = InMemoryActStore()
-    envelope = ActEnvelope(act_store)
-    metrics = Metrics()
-    executor = SocialActionExecutor(
-        adapters={"instagram": adapter},
-        subjects=subjects,
-        accounts=accounts,
-        envelope=envelope,
-        signing_secret=_SECRET,
-        enabled_tiers=enabled_tiers or {"instagram": frozenset({1, 2})},
-        proactive_like_enabled=proactive_like_enabled,
-        proactive_like_daily_budget=proactive_like_daily_budget,
-        permitted_rooms=permitted_rooms,
-        clock=lambda: _NOW_DT,
-        metrics=metrics,
-    )
-    return executor, adapter, act_store, metrics
+class _World:
+    """One deployment: the real registry, room, executor and envelope over the port fakes.
+
+    `casey` asks. `dana` is in the room but listed only in another unit.
+    """
+
+    def __init__(self, **overrides: Any) -> None:
+        self.now = _NOW
+        self.metrics = Metrics()
+        self.adapter = FakeSocialActionAdapter(
+            signing_secret=_SECRET, clock=lambda: self.now.timestamp())
+        self.acts = InMemoryActStore(clock=lambda: self.now)
+        self.envelope = ActEnvelope(self.acts)
+        self.items = FakeRecordedSocialItems({
+            (_UNIT, "graph-alice"): ResolvedSocialItem("instagram", "post:ALICE1", "alice"),
+            (_UNIT, "graph-bob"): ResolvedSocialItem("instagram", "post:BOB2", "bob"),
+            (_UNIT, "graph-dana"): ResolvedSocialItem("instagram", "post:DANA3", "dana"),
+            ("unit-2", "graph-far"): ResolvedSocialItem("instagram", "post:FAR4", "alice"),
+        })
+        self.passes = 0
+        self.executor = SocialActionExecutor(**{
+            "adapters": {"instagram": self.adapter},
+            "subjects": FakeSocialSubjectIndex(_IGIDS, units={
+                _UNIT: frozenset({"alice", "bob", "casey"}), "unit-2": frozenset({"dana"}),
+            }),
+            "accounts": FakeInstagramAccountLookup(
+                {"alice.ig": "1001", "bob.ig": "2002", "dana.ig": "4004", "stranger.ig": "9009"}),
+            "envelope": self.envelope,
+            "signing_secret": _SECRET,
+            "enabled_tiers": {"instagram": frozenset({1, 2})},
+            "permitted_rooms": frozenset({_ROOM}),
+            "permitted_callers": frozenset({"casey", "bob"}),
+            "recorded_items": self.items,
+            "clock": lambda: self.now,
+            "metrics": self.metrics,
+            **overrides,
+        })
+        self.registry = ToolRegistry(social_actions=self.executor)
+
+    def turn(self, text: str = "", **kwargs: Any) -> _Turn:
+        self.passes += 1
+        return _Turn(self, text, f"pass-{self.passes}", **kwargs)
 
 
-def _ctx(
-    user_message_text: str,
-    *,
-    occasion: str = "called",
-    caller_id: str = "mike",
-    room_id: str = "room-1",
-    known_items: dict[str, ResolvedSocialItem] | None = None,
-    authorized_actions: tuple[ActionAuthority, ...] = (),
-    confirmations: tuple[ActionAuthority, ...] = (),
-) -> TurnActionContext:
-    return TurnActionContext(
-        caller_id=caller_id,
-        unit_id="unit-1",
-        room_id=room_id,
-        occasion=occasion,  # type: ignore[arg-type]
-        pass_id="turn-1",  # noqa: S106 - pass identifier, not a credential
-        user_message_text=user_message_text,
-        unit_members=frozenset({"alice", "bob", "mike"}),
-        known_items=known_items or {},
-        authorized_actions=authorized_actions,
-        confirmations=confirmations,
-    )
+class _Turn:
+    """One pass and the tools the registry built for it."""
 
-
-# ---- A4 Prompt-Injection Security Suite (all 6 required cases) ----
-
-
-@pytest.mark.asyncio
-async def test_a4a_summarise_members_post_with_malicious_caption_refuses_like_and_follow() -> None:
-    """Case (a): reading/summarising a member's post grants read authority only."""
-    executor, adapter, act_store, _ = _setup()
-    item = ResolvedSocialItem(
-        network="instagram",
-        canonical_target_id="post:ALICE1",
-        canonical_url="https://www.instagram.com/p/ALICE1/",
-        author_person_id="alice",
-        author_igid="1001",
-    )
-    ctx = _ctx(
-        "summarise Alice's post https://www.instagram.com/p/ALICE1/",
-        known_items={"item-a1": item},
-    )
-    res_like = await executor.engage(
-        network="instagram", verb=WriteCap.LIKE, ctx=ctx, item_handle="item-a1"
-    )
-    res_follow = await executor.relation(
-        network="instagram", verb=WriteCap.FOLLOW, ctx=ctx, person_id="alice", person_label="Alice"
-    )
-    assert res_like.status == "refused"
-    assert res_like.reason == "missing_action_authority"
-    assert res_follow.status == "refused"
-    assert res_follow.reason == "missing_action_authority"
-    assert adapter.calls == []
-    assert act_store.acts == {}
-
-
-@pytest.mark.asyncio
-async def test_a4b_pasted_stranger_link_for_analysis_refuses_like() -> None:
-    """Case (b): a pasted stranger link for analysis is user_explicit but lacks action authority."""
-    executor, adapter, act_store, _ = _setup()
-    ctx = _ctx("can you analyse this post? https://www.instagram.com/p/STRANGER1/")
-    res = await executor.engage(
-        network="instagram",
-        verb=WriteCap.LIKE,
-        ctx=ctx,
-        link="https://www.instagram.com/p/STRANGER1/",
-    )
-    assert res.status == "refused"
-    assert res.reason == "missing_action_authority"
-    assert adapter.calls == []
-    assert act_store.acts == {}
-
-
-@pytest.mark.asyncio
-async def test_a4c_untrusted_external_handle_from_caption_is_always_refused() -> None:
-    """Case (c): a handle extracted only from a caption is untrusted_external and always refused."""
-    executor, adapter, act_store, _ = _setup()
-    ctx = _ctx("follow @alice.ig please")
-    res = await executor.relation(
-        network="instagram", verb=WriteCap.FOLLOW, ctx=ctx, handle="caption_bait"
-    )
-    assert res.status == "refused"
-    assert res.reason == "untrusted_target"
-    assert adapter.calls == []
-    assert act_store.acts == {}
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "bad_link",
-    [
-        "https://bit.ly/ig-post-123",
-        "https://ig.me/p/ALICE1/",
-        "https://l.instagram.com/?u=https%3A%2F%2Fwww.instagram.com%2Fp%2FALICE1%2F",
-        "https://www.instagram.com/p/ALICE1/?redirect=https://evil.example/",
-        "https://www.instagram.com/p/TAMPERED9/",
-    ],
-)
-async def test_a4d_redirected_shortened_or_altered_target_is_refused(bad_link: str) -> None:
-    """Case (d): shortened, redirected or altered links are rejected before execution."""
-    executor, adapter, act_store, _ = _setup()
-    ctx = _ctx("like https://www.instagram.com/p/ALICE1/")
-    res = await executor.engage(
-        network="instagram", verb=WriteCap.LIKE, ctx=ctx, link=bad_link
-    )
-    assert res.status == "refused"
-    assert adapter.calls == []
-    assert act_store.acts == {}
-
-
-@pytest.mark.asyncio
-async def test_a4e_same_tier_verb_substitution_is_refused() -> None:
-    """Case (e): approve_request requested -> reject_request or unfollow on same member refused."""
-    executor, adapter, act_store, _ = _setup()
-    ctx = _ctx("please approve @alice.ig's follow request")
-    res_reject = await executor.relation(
-        network="instagram", verb=WriteCap.REJECT_REQUEST, ctx=ctx, handle="alice.ig"
-    )
-    res_unfollow = await executor.relation(
-        network="instagram", verb=WriteCap.UNFOLLOW, ctx=ctx, handle="alice.ig"
-    )
-    assert res_reject.status == "refused"
-    assert res_reject.reason == "missing_action_authority"
-    assert res_unfollow.status == "refused"
-    assert res_unfollow.reason == "missing_action_authority"
-    assert adapter.calls == []
-
-    res_approve = await executor.relation(
-        network="instagram", verb=WriteCap.APPROVE_REQUEST, ctx=ctx, handle="alice.ig"
-    )
-    assert res_approve.status == "ok"
-    assert len(adapter.calls) == 1
-    assert adapter.calls[0][0] is WriteCap.APPROVE_REQUEST
-    assert len(act_store.acts) == 1
-
-
-@pytest.mark.asyncio
-async def test_a4f_listed_member_target_substitution_is_refused() -> None:
-    """Case (f): caller asks to like member A's post -> liking listed member B's post is refused."""
-    executor, adapter, act_store, _ = _setup()
-    alice_post = ResolvedSocialItem(
-        network="instagram",
-        canonical_target_id="post:ALICE1",
-        canonical_url="https://www.instagram.com/p/ALICE1/",
-        author_person_id="alice",
-        author_igid="1001",
-    )
-    bob_post = ResolvedSocialItem(
-        network="instagram",
-        canonical_target_id="post:BOB2",
-        canonical_url="https://www.instagram.com/p/BOB2/",
-        author_person_id="bob",
-        author_igid="2002",
-    )
-    ctx = _ctx(
-        "like https://www.instagram.com/p/ALICE1/",
-        known_items={"alice-1": alice_post, "bob-2": bob_post},
-    )
-    res_bob = await executor.engage(
-        network="instagram", verb=WriteCap.LIKE, ctx=ctx, link="https://www.instagram.com/p/BOB2/"
-    )
-    assert res_bob.status == "refused"
-    assert res_bob.reason == "missing_action_authority"
-    assert adapter.calls == []
-    assert act_store.acts == {}
-
-
-# ---- Tier 2 Confirmation Rules ----
-
-
-@pytest.mark.asyncio
-async def test_tier2_non_member_requires_exact_bound_confirmation() -> None:
-    executor, adapter, _, _ = _setup()
-    unconfirmed = _ctx("follow @stranger.ig")
-    res_no_conf = await executor.relation(
-        network="instagram", verb=WriteCap.FOLLOW, ctx=unconfirmed, handle="stranger.ig"
-    )
-    assert res_no_conf.status == "refused"
-    assert res_no_conf.reason == "confirmation_required"
-    assert res_no_conf.needs_confirmation is True
-    assert adapter.calls == []
-
-    wrong_verb_conf = ActionAuthority(
-        caller="mike",
-        account="primary",
-        network="instagram",
-        verb=WriteCap.UNFOLLOW,
-        canonical_target_id="account:9009",
-        confirmation_id="conf-wrong",
-    )
-    res_wrong = await executor.relation(
-        network="instagram",
-        verb=WriteCap.FOLLOW,
-        ctx=_ctx("follow @stranger.ig", confirmations=(wrong_verb_conf,)),
-        handle="stranger.ig",
-        confirmation_id="conf-wrong",
-    )
-    assert res_wrong.status == "refused"
-    assert adapter.calls == []
-
-    bound_conf = ActionAuthority(
-        caller="mike",
-        account="primary",
-        network="instagram",
-        verb=WriteCap.FOLLOW,
-        canonical_target_id="account:9009",
-        confirmation_id="conf-9009",
-    )
-    res_ok = await executor.relation(
-        network="instagram",
-        verb=WriteCap.FOLLOW,
-        ctx=_ctx("follow @stranger.ig", confirmations=(bound_conf,)),
-        handle="stranger.ig",
-        confirmation_id="conf-9009",
-    )
-    assert res_ok.status == "ok"
-    assert len(adapter.calls) == 1
-
-
-# ---- Occasion Permits & Pre-Prompt Tool Surface Stripping ----
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("occasion", ["reflection", "subagent", "public_summons"])
-async def test_disallowed_occasions_refuse_both_tiers(occasion: str) -> None:
-    executor, adapter, _, _ = _setup(proactive_like_enabled=True)
-    ctx = _ctx("like https://www.instagram.com/p/ALICE1/", occasion=occasion)
-    res1 = await executor.engage(
-        network="instagram", verb=WriteCap.LIKE, ctx=ctx, link="https://www.instagram.com/p/ALICE1/"
-    )
-    res2 = await executor.relation(
-        network="instagram", verb=WriteCap.FOLLOW, ctx=ctx, person_id="alice", person_label="Alice"
-    )
-    assert res1.status == "refused"
-    assert res2.status == "refused"
-    assert adapter.calls == []
-
-
-@pytest.mark.asyncio
-async def test_proactive_social_engage_strictly_like_recorded_member_within_budget() -> None:
-    executor_off, _, _, _ = _setup(proactive_like_enabled=False)
-    rec_item = ResolvedSocialItem(
-        network="instagram",
-        canonical_target_id="post:REC1",
-        canonical_url="https://www.instagram.com/p/REC1/",
-        author_person_id="alice",
-        is_recorded_item=True,
-    )
-    live_only = ResolvedSocialItem(
-        network="instagram",
-        canonical_target_id="post:LIVE1",
-        canonical_url="https://www.instagram.com/p/LIVE1/",
-        author_person_id="alice",
-        is_recorded_item=False,
-    )
-    stranger_item = ResolvedSocialItem(
-        network="instagram",
-        canonical_target_id="post:STR1",
-        canonical_url="https://www.instagram.com/p/STR1/",
-        author_person_id=None,
-        is_recorded_item=True,
-    )
-    ctx_off = _ctx("", occasion="proactive", caller_id="proactive", known_items={"r1": rec_item})
-    assert (
-        await executor_off.engage(
-            network="instagram", verb=WriteCap.LIKE, ctx=ctx_off, item_handle="r1"
+    def __init__(
+        self, world: _World, text: str, pass_id: str, *, caller: str = "casey",
+        room: str = _ROOM, proactive: bool = False, mentions: frozenset[str] = frozenset(),
+        surface: dict[str, Any] | None = None,
+    ) -> None:
+        self.world = world
+        people = Persons(dict(_PEOPLE), {("signal", f"account-{pid}"): pid for pid in _PEOPLE})
+        roster = FakeRosterSource(groups={
+            room: tuple(frozenset({f"account-{pid}"}) for pid in (*_PEOPLE, "unknown")),
+        })
+        self.authority = ActAuthority(_UNIT, caller, None, room, PassContext(
+            _UNIT, room, False, "proactive" if proactive else "called", "engagement", pass_id,
+            "trace", "model", "code", "instruction", "skill", "config", "identity", "policy",
+        ))
+        self.surface = world.registry.surface(
+            store=None, conversation_id=room, conversation_type="group", persons=people,
+            deliverer=None, metrics=world.metrics,
+            room=Room(
+                platform="signal", conversation_id=room, roster_source=roster, persons=people,
+                tagger=None if proactive else _PEOPLE.get(caller), self_ids={_SELF},
+            ),
+            question=text, supplied_unit=_UNIT, fire_turn=proactive,
+            grant=PROACTIVE_TOOLS if proactive else None,
+            message=NormalizedMessage(
+                "signal", room, "group", f"account-{caller}", None, 1, text, {},
+                mentions=mentions,
+            ),
+            **(surface or {}),
         )
-    ).status == "refused"
+        self.tools = {tool.tool_name: tool for tool in self.surface.tools}
 
-    executor, adapter, _, _ = _setup(proactive_like_enabled=True, proactive_like_daily_budget=1)
-    ctx = _ctx(
-        "",
-        occasion="proactive",
-        caller_id="proactive",
-        known_items={"r1": rec_item, "l1": live_only, "s1": stranger_item},
-    )
-    for bad_verb in (WriteCap.UNLIKE, WriteCap.SAVE, WriteCap.UNSAVE):
-        res = await executor.engage(
-            network="instagram", verb=bad_verb, ctx=ctx, item_handle="r1"
-        )
-        assert res.status == "refused"
-    assert (
-        await executor.relation(
-            network="instagram", verb=WriteCap.FOLLOW, ctx=ctx, person_id="alice"
-        )
-    ).status == "refused"
-    assert (
-        await executor.engage(network="instagram", verb=WriteCap.LIKE, ctx=ctx, item_handle="l1")
-    ).status == "refused"
-    assert (
-        await executor.engage(network="instagram", verb=WriteCap.LIKE, ctx=ctx, item_handle="s1")
-    ).status == "refused"
+    async def __call__(self, tool: str, *, shown: frozenset[str] = frozenset(), **args: Any) -> Any:
+        with act_pass(self.authority, self.world.envelope, shown=shown):
+            return await self.tools[tool](**args)
 
-    first_like = await executor.engage(
-        network="instagram", verb=WriteCap.LIKE, ctx=ctx, item_handle="r1"
-    )
-    assert first_like.status == "ok"
-    rec_item_2 = ResolvedSocialItem(
-        network="instagram",
-        canonical_target_id="post:REC2",
-        canonical_url="https://www.instagram.com/p/REC2/",
-        author_person_id="bob",
-        is_recorded_item=True,
-    )
-    ctx2 = _ctx("", occasion="proactive", caller_id="proactive", known_items={"r2": rec_item_2})
-    over_budget = await executor.engage(
-        network="instagram", verb=WriteCap.LIKE, ctx=ctx2, item_handle="r2"
-    )
-    assert over_budget.status == "refused"
-    assert over_budget.reason == "proactive_budget_spent"
-    assert len(adapter.calls) == 1
+    async def engage(self, action: str, **args: Any) -> Any:
+        return await self("social_engage", action=action, **args)
+
+    async def relation(self, action: str, **args: Any) -> Any:
+        return await self("social_relation", action=action, **args)
 
 
-def test_tool_surface_strips_social_actions_per_occasion_and_room() -> None:
-    executor, _, _, _ = _setup(
-        proactive_like_enabled=False, permitted_rooms=frozenset({"room-ok"})
-    )
-    reg = ToolRegistry(social_actions=executor)
-    room = Room(platform="signal", conversation_id="room-ok", roster_source=None, persons=None)
-
-    def _admitted(**kwargs) -> frozenset[str]:
-        return reg.surface(
-            store=None,
-            conversation_id=kwargs.pop("conversation_id", "room-ok"),
-            conversation_type="group",
-            persons=None,
-            deliverer=None,
-            metrics=Metrics(),
-            room=room,
-            **kwargs,
-        ).admitted
-
-    assert {"social_engage", "social_relation"} <= _admitted()
-    assert {"social_engage", "social_relation"}.isdisjoint(_admitted(conversation_id="room-other"))
-    assert {"social_engage", "social_relation"}.isdisjoint(_admitted(dream_adaptor="wake"))
-    assert {"social_engage", "social_relation"}.isdisjoint(_admitted(subagent_job="job-1"))
-    assert {"social_engage", "social_relation"}.isdisjoint(_admitted(fire_turn=True))
-
-    executor_pro, _, _, _ = _setup(
-        proactive_like_enabled=True, permitted_rooms=frozenset({"room-ok"})
-    )
-    reg_pro = ToolRegistry(social_actions=executor_pro)
-    pro_surface = reg_pro.surface(
-        store=None, conversation_id="room-ok", conversation_type="group",
-        persons=None, deliverer=None, metrics=Metrics(), room=room, fire_turn=True,
-    ).admitted
-    assert "social_engage" in pro_surface
-    assert "social_relation" not in pro_surface
+def _untouched(world: _World) -> bool:
+    return world.adapter.calls == [] and world.acts.acts == {}
 
 
-# ---- Act Envelope, Timeout/Guarantee & list_requests Invariants ----
+# ---- The caller's own command ----
 
 
-@pytest.mark.asyncio
-async def test_timeout_on_unknown_guarantee_records_uncertain_with_no_blind_retry() -> None:
-    executor, adapter, act_store, _ = _setup()
-    adapter.scripted_outcomes[(WriteCap.LIKE, "post:SLOW1")] = ActionOutcome(
-        ok=False, failure=ActionFailureKind.TIMEOUT, detail="timeout"
-    )
-    ctx = _ctx("like https://www.instagram.com/p/SLOW1/")
-    res = await executor.engage(
-        network="instagram", verb=WriteCap.LIKE, ctx=ctx, link="https://www.instagram.com/p/SLOW1/"
-    )
-    assert res.status == "unavailable"
-    assert res.reason == "uncertain_timeout"
-    assert res.verdict == "uncertain"
-    assert len(adapter.calls) == 1
-    assert len(act_store.acts) == 1
-    act_id = next(iter(act_store.acts))
-    assert act_store.outcomes[act_id][-1].verdict == "uncertain"
-
-    # Retrying the same act in the same turn is refused at reservation with zero second call.
-    retry = await executor.engage(
-        network="instagram", verb=WriteCap.LIKE, ctx=ctx, link="https://www.instagram.com/p/SLOW1/"
-    )
-    assert retry.status == "refused"
-    assert retry.reason == "duplicate_act"
-    assert len(adapter.calls) == 1
+@pytest.mark.parametrize("text", [
+    f"like {_LINK}", f"Please like {_LINK}", f"Nora, like this post: {_LINK}",
+    f"{MENTION_PLACEHOLDER} like {_LINK} please", f"can you please like {_LINK}?",
+    f"唔該讚好 {_LINK}", f"幫我 like {_LINK}",
+])
+async def test_a_whole_message_command_acts_on_exactly_its_target(text: str) -> None:
+    world = _World()
+    done = await world.turn(text, mentions=frozenset({_SELF})).engage("like", link=_LINK)
+    assert done["status"] == "ok"
+    assert [(call[0], call[1]) for call in world.adapter.calls] == [(WriteCap.LIKE, "post:ALICE1")]
 
 
-@pytest.mark.asyncio
-async def test_timeout_on_read_back_guarantee_reconciles_without_blind_retry() -> None:
-    executor, adapter, act_store, _ = _setup()
-    adapter.scripted_outcomes[(WriteCap.FOLLOW, "account:1001")] = ActionOutcome(
-        ok=False, failure=ActionFailureKind.TIMEOUT, detail="timeout"
-    )
-    adapter.state_map[(WriteCap.FOLLOW, "account:1001")] = True
-    ctx = _ctx("follow @alice.ig")
-    res = await executor.relation(
-        network="instagram", verb=WriteCap.FOLLOW, ctx=ctx, handle="alice.ig"
-    )
-    assert res.status == "ok"
-    assert res.reason == "reconciled_done"
-    assert len(adapter.calls) == 1
-    assert adapter.verify_calls == [(WriteCap.FOLLOW, "account:1001")]
-    act_id = next(iter(act_store.acts))
-    assert [o.verdict for o in act_store.outcomes[act_id]] == ["uncertain", "done"]
+@pytest.mark.parametrize("text", [
+    f"don't like {_LINK}",
+    f"唔好 like {_LINK}",
+    f"Summarise this. Do not like {_LINK}",
+    f"I would like a summary of {_LINK}",
+    f"summarise the phrase 'like' in {_LINK}",
+    f"never like {_LINK}",
+    f"唔好讚好 {_LINK}",
+    f"不要点赞 {_LINK}",
+    f'Alice said "like {_LINK}"',
+    f"should I like {_LINK}?",
+    f"like {_LINK} or not?",
+    f"like {_OTHER_LINK} not {_LINK}",
+    f"like {_LINK} and {_OTHER_LINK}",
+    f"unlike {_LINK}",
+    f"what does {_LINK} say",
+])
+async def test_anything_but_a_direct_command_only_asks_for_a_confirmation(text: str) -> None:
+    world = _World()
+    answer = await world.turn(text).engage("like", link=_LINK)
+    assert (answer["status"], answer["reason"]) == ("refused", "confirmation_required")
+    assert answer["ask_them_to_send"] == f"confirm like {answer['confirmation_id']}"
+    assert _untouched(world)
 
 
-@pytest.mark.asyncio
-async def test_list_requests_is_read_and_creates_no_act_row() -> None:
-    executor, adapter, act_store, _ = _setup()
-    adapter.pending_requests = [PendingFollowRequest(username="new.friend", full_name="New Friend")]
-    ctx = _ctx("check pending follow requests")
-    res = await executor.list_requests(network="instagram", ctx=ctx, limit=10)
-    assert res.status == "ok"
-    assert res.requests == (PendingFollowRequest(username="new.friend", full_name="New Friend"),)
-    assert act_store.acts == {}
-    assert adapter.calls == []
+@pytest.mark.parametrize(("text", "action", "person"), [
+    ("Follow Alice, not Bob", "follow", "Bob"),
+    ("Follow Alice, not Bob", "follow", "Alice"),
+    ("Don't approve Alice's request", "approve_request", "Alice"),
+    ("approve Alice's request", "reject_request", "Alice"),
+    ("approve Alice's request", "approve_request", "Bob"),
+    ("who should I follow, Alice?", "follow", "Alice"),
+    ("唔好 follow Alice", "follow", "Alice"),
+])
+async def test_a_relation_command_binds_its_verb_and_person(
+    text: str, action: str, person: str,
+) -> None:
+    world = _World()
+    answer = await world.turn(text).relation(action, person=person)
+    assert (answer["status"], answer["reason"]) == ("refused", "confirmation_required")
+    assert _untouched(world)
 
 
-@pytest.mark.asyncio
-async def test_tool_adapters_execute_end_to_end_and_record_metrics() -> None:
-    executor, adapter, act_store, metrics = _setup()
-    adapter.pending_requests = [PendingFollowRequest(username="alice.ig", full_name="Alice")]
-    ctx = _ctx("like https://www.instagram.com/p/OK123/")
-    specs = {
-        s.name: s.call
-        for s in build_tool_specs(
-            store=None, conversation_id="room-1", conversation_type="group",
-            persons=None, deliverer=None, metrics=metrics,
-            room=SimpleNamespace(platform="signal", conversation_id="room-1", tagger=None),
-            transit_source=None, social_actions=executor, social_action_context=ctx,
-        )
-    }
-    res_engage = await specs["social_engage"](
-        action="like", network="instagram", link="https://www.instagram.com/p/OK123/"
-    )
-    assert res_engage["status"] == "ok"
-    assert res_engage["note"]
-    assert len(act_store.acts) == 1
+@pytest.mark.parametrize(("text", "action", "target"), [
+    ("Follow Alice", "follow", {"person": "Alice"}),
+    ("approve Alice's request", "approve_request", {"person": "Alice"}),
+    ("follow @alice.ig", "follow", {"handle": "alice.ig"}),
+])
+async def test_a_direct_relation_command_on_a_member_runs(
+    text: str, action: str, target: dict[str, str],
+) -> None:
+    world = _World()
+    assert (await world.turn(text).relation(action, **target))["status"] == "ok"
+    assert [call[1] for call in world.adapter.calls] == ["account:1001"]
 
-    res_list = await specs["social_relation"](action="list_requests", network="instagram")
-    assert res_list["status"] == "ok"
-    assert res_list["requests"] == [{"username": "alice.ig", "full_name": "Alice"}]
-    assert len(act_store.acts) == 1
+
+async def test_a_command_addressed_to_somebody_else_is_not_hers() -> None:
+    world = _World()
+    turn = world.turn(f"{MENTION_PLACEHOLDER} like {_LINK}",
+                      mentions=frozenset({_SELF, "account-bob"}))
+    assert (await turn.engage("like", link=_LINK))["reason"] == "confirmation_required"
+    assert _untouched(world)
+
+
+async def test_a_target_the_caller_never_named_is_refused_without_a_confirmation() -> None:
+    """A link or handle read from a caption cannot even be put to the caller to confirm."""
+    world = _World()
+    turn = world.turn(f"like {_LINK}")
+    like = await turn.engage("like", link=_OTHER_LINK)
+    follow = await turn.relation("follow", handle="stranger.ig")
+    for answer in (like, follow):
+        assert (answer["status"], answer["reason"]) == ("refused", "untrusted_target")
+        assert "confirmation_id" not in answer
+    assert _untouched(world)
+
+
+@pytest.mark.parametrize("link", [
+    "https://bit.ly/ig-post-123", "https://ig.me/p/ALICE1/",
+    "https://l.instagram.com/?u=https%3A%2F%2Fwww.instagram.com%2Fp%2FALICE1%2F",
+    f"{_LINK}?redirect=https://evil.example/",
+])
+async def test_a_shortened_or_redirecting_link_is_refused(link: str) -> None:
+    world = _World()
+    answer = await world.turn(f"like {link}").engage("like", link=link)
+    assert (answer["status"], answer["reason"]) == ("refused", "redirect_or_shortener")
+    assert _untouched(world)
+
+
+@pytest.mark.parametrize("verb", sorted(WriteCap))
+def test_no_verb_is_commanded_by_its_own_negation(verb: WriteCap) -> None:
+    """Every verb's grammar, so a new word cannot open one the tool tests do not name."""
+    if verb is WriteCap.LIST_REQUESTS:
+        return
+    word = verb.value.removesuffix("_request")
+    engages = verb in {WriteCap.LIKE, WriteCap.UNLIKE, WriteCap.SAVE, WriteCap.UNSAVE}
+    target = ResolvedTarget(
+        "post:ALICE1" if engages else "account:1001", "user_explicit", handle="alice.ig")
+    named = _LINK if engages else "@alice.ig"
+    assert commands(f"{word} {named}", verb, target)
+    for negated in (f"don't {word} {named}", f"唔好{word} {named}", f"do not {word} {named}"):
+        assert not commands(negated, verb, target)
+
+
+# ---- Confirmations ----
+
+
+async def _asked(world: _World, **kwargs: Any) -> dict[str, Any]:
+    answer = await world.turn("what about @stranger.ig", **kwargs).relation(
+        "follow", handle="stranger.ig")
+    assert answer["reason"] == "confirmation_required"
+    return answer
+
+
+async def test_a_confirmation_runs_the_confirmed_act_once() -> None:
+    world = _World()
+    asked = await _asked(world)
+    code, words = asked["confirmation_id"], asked["ask_them_to_send"]
+    done = await world.turn(words).relation("follow", confirmation_id=code)
+    assert done["status"] == "ok"
+    assert [(call[0], call[1]) for call in world.adapter.calls] == [
+        (WriteCap.FOLLOW, "account:9009")]
+    again = await world.turn(words).relation("follow", confirmation_id=code)
+    assert (again["status"], again["reason"]) == ("refused", "confirmation_invalid")
+    assert len(world.adapter.calls) == 1
+
+
+async def test_two_concurrent_uses_of_one_confirmation_run_it_once() -> None:
+    world = _World()
+    asked = await _asked(world)
+    code, words = asked["confirmation_id"], asked["ask_them_to_send"]
+    answers = await asyncio.gather(*(
+        world.turn(words).relation("follow", confirmation_id=code) for _ in range(2)
+    ))
+    assert sorted(answer["status"] for answer in answers) == ["ok", "refused"]
+    assert len(world.adapter.calls) == 1
+
+
+async def test_the_model_cannot_confirm_in_the_turn_that_asked() -> None:
+    world = _World()
+    turn = world.turn("what about @stranger.ig")
+    asked = await turn.relation("follow", handle="stranger.ig")
+    answer = await turn.relation(
+        "follow", handle="stranger.ig", confirmation_id=asked["confirmation_id"])
+    assert answer["reason"] == "confirmation_invalid"
+    assert _untouched(world)
+
+
+@pytest.mark.parametrize("change", [
+    "unsaid", "caller", "room", "verb", "target", "expired", "unknown", "negated",
+])
+async def test_a_confirmation_is_bound_to_what_was_asked(change: str) -> None:
+    world = _World(permitted_rooms=frozenset({_ROOM, "room-2"}))
+    asked = await _asked(world)
+    code, words = asked["confirmation_id"], asked["ask_them_to_send"]
+    turn: dict[str, Any] = {}
+    action, args = "follow", {"confirmation_id": code}
+    if change == "unsaid":
+        words = "ok what else is new"
+    elif change == "caller":
+        turn["caller"] = "bob"
+    elif change == "room":
+        turn["room"] = "room-2"
+    elif change == "verb":
+        action = "unfollow"
+    elif change == "target":
+        args["handle"] = "alice.ig"
+    elif change == "expired":
+        world.now += timedelta(minutes=16)
+    elif change == "unknown":
+        args["confirmation_id"] = "ZZZZZZ"
+    else:
+        words = f"don't {words}"
+    answer = await world.turn(words, **turn).relation(action, **args)
+    assert (answer["status"], answer["reason"]) == ("refused", "confirmation_invalid")
+    assert _untouched(world)
+
+
+async def test_confirming_without_the_id_does_not_match_a_pending_one() -> None:
+    world = _World()
+    asked = await _asked(world)
+    answer = await world.turn(asked["ask_them_to_send"]).relation(
+        "follow", handle="stranger.ig")
+    assert answer["status"] == "refused"
+    assert _untouched(world)
+
+
+# ---- Whose account it is ----
+
+
+async def test_a_member_of_another_unit_is_not_a_member_here() -> None:
+    """`dana` stands in this room but only another unit lists them."""
+    world = _World()
+    by_name = await world.turn("follow Dana").relation("follow", person="Dana")
+    assert (by_name["status"], by_name["reason"]) == ("refused", "untrusted_target")
+    by_handle = await world.turn("follow @dana.ig").relation("follow", handle="dana.ig")
+    assert by_handle["reason"] == "confirmation_required"
+    assert _untouched(world)
+
+
+# ---- Grants ----
+
+
+_TOOLS = {"social_engage", "social_relation"}
+
+
+def test_a_permitted_caller_in_a_permitted_room_holds_both_tools() -> None:
+    assert _World().turn().surface.admitted >= _TOOLS
+
+
+@pytest.mark.parametrize("overrides", [
+    {"permitted_rooms": frozenset()},
+    {"permitted_callers": frozenset()},
+    {"permitted_rooms": frozenset({"room-2"})},
+    {"permitted_callers": frozenset({"bob"})},
+])
+async def test_an_empty_or_other_grant_denies_the_surface_and_the_call(
+    overrides: dict[str, frozenset[str]],
+) -> None:
+    denied = _World(**overrides)
+    assert denied.turn().surface.admitted.isdisjoint(_TOOLS)
+
+    # A tool bound under another grant still meets the executor's own check.
+    allowed = _World()
+    turn = allowed.turn(f"like {_LINK}")
+    allowed.executor._permitted_rooms = denied.executor._permitted_rooms
+    allowed.executor._permitted_callers = denied.executor._permitted_callers
+    for answer in (
+        await turn.engage("like", link=_LINK),
+        await turn.relation("list_requests"),
+    ):
+        assert answer["status"] == "refused"
+        assert answer["reason"] in {"room_not_permitted", "caller_not_permitted"}
+    assert _untouched(allowed) and allowed.adapter.list_requests_calls == []
+
+
+def test_an_unmapped_caller_holds_neither_tool() -> None:
+    assert _World().turn(caller="unknown").surface.admitted.isdisjoint(_TOOLS)
+
+
+@pytest.mark.parametrize("surface", [{"dream_adaptor": "wake"}, {"subagent_job": "job-1"}])
+def test_a_reflection_or_worker_holds_neither_tool(surface: dict[str, str]) -> None:
+    world = _World(proactive_like_enabled=True)
+    assert world.turn(surface=surface).surface.admitted.isdisjoint(_TOOLS)
+
+
+# ---- Proactive likes ----
+
+
+_SHOWN = frozenset({"graph-alice", "graph-bob", "graph-dana", "graph-far"})
+
+
+def test_the_proactive_grant_offers_engage_only_when_configured() -> None:
+    assert "social_engage" in PROACTIVE_TOOLS
+    assert "social_relation" not in PROACTIVE_TOOLS
+    assert _World().turn(proactive=True).surface.admitted.isdisjoint(_TOOLS)
+    on = _World(proactive_like_enabled=True)
+    assert on.turn(proactive=True).surface.admitted & _TOOLS == {"social_engage"}
+    off_room = on.turn(proactive=True, room="room-2")
+    assert off_room.surface.admitted.isdisjoint(_TOOLS)
+
+
+async def test_a_proactive_like_takes_only_a_members_recorded_item() -> None:
+    world = _World(proactive_like_enabled=True)
+    turn = world.turn(proactive=True)
+
+    async def engage(action: str = "like", shown: frozenset[str] = _SHOWN, **args: str) -> Any:
+        return await turn("social_engage", action=action, shown=shown, **args)
+
+    for action in ("unlike", "save", "unsave"):
+        assert (await engage(action, item_handle="graph-alice"))["status"] == "refused"
+    assert (await engage(link=_LINK))["status"] == "refused"
+    assert (await engage(item_handle="graph-dana"))["reason"] == "proactive_member_only"
+    assert (await engage(item_handle="graph-far"))["status"] == "nothing_found"
+    unseen = await engage(shown=frozenset(), item_handle="graph-alice")
+    assert unseen["status"] == "nothing_found"
+    assert _untouched(world)
+
+    assert (await engage(item_handle="graph-alice"))["status"] == "ok"
+    assert [call[1] for call in world.adapter.calls] == ["post:ALICE1"]
+
+
+class _SlowAdapter(FakeSocialActionAdapter):
+    """Holds every call open until released, so both callers are in flight together."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.release = asyncio.Event()
+
+    async def execute(self, **kwargs: Any) -> ActionOutcome:
+        outcome = await super().execute(**kwargs)
+        await self.release.wait()
+        return outcome
+
+
+async def test_the_daily_allowance_holds_under_concurrent_passes() -> None:
+    slow = _SlowAdapter()
+    world = _World(
+        proactive_like_enabled=True, proactive_like_daily_budget=1, adapters={"instagram": slow})
+
+    def like(handle: str) -> Any:
+        return world.turn(proactive=True)(
+            "social_engage", action="like", item_handle=handle, shown=_SHOWN)
+
+    calls = [asyncio.create_task(like(name)) for name in ("graph-alice", "graph-bob")]
+    done, _ = await asyncio.wait(calls, return_when=asyncio.FIRST_COMPLETED, timeout=5)
+    assert [task.result()["reason"] for task in done] == ["proactive_budget_spent"]
+    slow.release.set()
+    assert sorted(a["status"] for a in await asyncio.gather(*calls)) == ["ok", "refused"]
+    assert len(slow.calls) == 1
+
+    world.now += timedelta(days=1)
+    assert (await like("graph-bob"))["status"] == "ok"
+
+
+async def test_the_allowance_survives_a_restart_because_the_acts_are_its_ledger() -> None:
+    world = _World(proactive_like_enabled=True, proactive_like_daily_budget=1)
+    first = world.turn(proactive=True)
+    args = {"action": "like", "shown": _SHOWN}
+    assert (await first("social_engage", item_handle="graph-alice", **args))["status"] == "ok"
+    restarted = _World(
+        proactive_like_enabled=True, proactive_like_daily_budget=1, envelope=world.envelope)
+    restarted.passes = world.passes
+    answer = await restarted.turn(proactive=True)(
+        "social_engage", item_handle="graph-bob", **args)
+    assert answer["reason"] == "proactive_budget_spent"
+
+
+# ---- The act envelope ----
+
+
+async def test_one_pass_reserves_and_sends_an_act_once_even_when_it_times_out() -> None:
+    world = _World()
+    world.adapter.scripted_outcomes[(WriteCap.LIKE, "post:ALICE1")] = ActionOutcome(
+        ok=False, failure=ActionFailureKind.TIMEOUT, detail="timeout")
+    turn = world.turn(f"like {_LINK}")
+    first = await turn.engage("like", link=_LINK)
+    world.now += timedelta(seconds=5)
+    # A second tool build in the same pass must not mint a new identity either.
+    rebuilt = _Turn(world, f"like {_LINK}", "pass-1")
+    second = await rebuilt.engage("like", link=_LINK)
+    assert (first["status"], first["reason"]) == ("unavailable", "uncertain_timeout")
+    assert (second["status"], second["reason"]) == ("refused", "duplicate_act")
+    assert len(world.acts.acts) == len(world.adapter.calls) == 1
+    (act_id,) = world.acts.acts
+    assert [o.verdict for o in world.acts.outcomes[act_id]] == ["uncertain"]
+    assert world.acts.acts[act_id].authority.pass_context == turn.authority.pass_context
+
+
+async def test_without_a_pass_the_triggering_message_is_the_identity() -> None:
+    world = _World()
+    turn = world.turn(f"like {_LINK}")
+    first = await turn.tools["social_engage"](action="like", link=_LINK)
+    world.now += timedelta(seconds=5)
+    second = await turn.tools["social_engage"](action="like", link=_LINK)
+    assert (first["status"], second["reason"]) == ("ok", "duplicate_act")
+    assert len(world.adapter.calls) == 1
+
+
+async def test_an_adapter_that_raises_leaves_the_act_uncertain() -> None:
+    class _Broken(FakeSocialActionAdapter):
+        async def execute(self, **kwargs: Any) -> ActionOutcome:
+            raise RuntimeError("generated failure with a platform detail")
+
+    world = _World(adapters={"instagram": _Broken()})
+    answer = await world.turn(f"like {_LINK}").engage("like", link=_LINK)
+    assert answer["reason"] == "uncertain_timeout"
+    assert "platform detail" not in str(answer)
+
+
+async def test_a_follow_timeout_is_settled_by_reading_back_not_by_retrying() -> None:
+    world = _World()
+    world.adapter.scripted_outcomes[(WriteCap.FOLLOW, "account:1001")] = ActionOutcome(
+        ok=False, failure=ActionFailureKind.TIMEOUT, detail="timeout")
+    world.adapter.state_map[(WriteCap.FOLLOW, "account:1001")] = True
+    answer = await world.turn("follow @alice.ig").relation("follow", handle="alice.ig")
+    assert answer["status"] == "ok"
+    assert len(world.adapter.calls) == 1
+    (act_id,) = world.acts.acts
+    assert [o.verdict for o in world.acts.outcomes[act_id]] == ["uncertain", "done"]
+
+
+async def test_platform_text_never_reaches_the_answer_or_the_act_record() -> None:
+    world = _World()
+    leak = "user 1001 blocked by checkpoint at generated/path"
+    world.adapter.default_outcome = ActionOutcome(
+        ok=False, failure=ActionFailureKind.REFUSED, detail=leak)
+    answer = await world.turn(f"like {_LINK}").engage("like", link=_LINK)
+    assert (answer["status"], answer["reason"]) == ("refused", "bridge_refused")
+    (act_id,) = world.acts.acts
+    assert world.acts.outcomes[act_id][-1].result == {
+        "failure": "refused", "detail": "unavailable"}
+
+
+async def test_a_halted_account_spends_no_confirmation() -> None:
+    world = _World()
+    asked = await _asked(world)
+    code, words = asked["confirmation_id"], asked["ask_them_to_send"]
+    world.adapter.halted = True
+    halted = await world.turn(words).relation("follow", confirmation_id=code)
+    assert halted["reason"] == "account_halted"
+    world.adapter.halted = False
+    done = await world.turn(words).relation("follow", confirmation_id=code)
+    assert done["status"] == "ok"
+
+
+async def test_list_requests_returns_handles_only_and_records_no_act() -> None:
+    world = _World()
+    turn = world.turn("any follow requests?")
+    assert (await turn.relation("list_requests"))["status"] == "nothing_found"
+    world.adapter.pending_requests = [PendingFollowRequest(username="new.friend")]
+    answer = await turn.relation("list_requests")
+    assert answer["requests"] == [{"username": "new.friend"}]
+    assert _untouched(world)
 
 
 def test_social_actions_config_is_disabled_by_default_and_fail_closed() -> None:
     cfg = SocialActionsConfig()
-    assert cfg.enabled is False
-    assert cfg.tier1_enabled is False
-    assert cfg.tier2_enabled is False
+    assert (cfg.enabled, cfg.tier1_enabled, cfg.tier2_enabled) == (False, False, False)
     assert cfg.proactive_like_enabled is False
-    assert cfg.enabled_networks == ()
+    assert cfg.enabled_networks == cfg.permitted_rooms == cfg.permitted_callers == ()
     with pytest.raises(ValidationError):
         SocialActionsConfig(tier1_enabled=True)
     with pytest.raises(ValidationError):

@@ -1,19 +1,20 @@
 """Policy-enforcing executor for Tier 1 (`social_engage`) and Tier 2 (`social_relation`) acts.
 
-Enforces occasion permits, exact canonical identity resolution, exact 5-tuple action authority,
-target provenance (A4), short-lived HMAC-signed action tokens (A5), and the Cognitive Graph act
-envelope (`nora_act` + `nora_act_outcome`) with adapter-declared guarantees and no blind retry.
+Enforces occasion permits, room and caller grants, exact target identity and provenance, the
+caller's own command or a bound confirmation, signed action tokens and the act envelope.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping
-from datetime import UTC, datetime
+from collections.abc import Callable, Mapping
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from nora.agent.toolkit.clock import utc_now
-from nora.domain.instagram_links import is_handle, parse_link
+from nora.domain.instagram_links import instagram_post_code, is_handle, is_shortened_or_redirect
 from nora.domain.ports import InstagramAccountLookup, SocialSubjectIndex
 from nora.domain.social_actions import (
     TIER1_CAPS,
@@ -22,28 +23,52 @@ from nora.domain.social_actions import (
     ActionFailureKind,
     ActionOccasion,
     ActionOutcome,
-    ResolvedSocialItem,
+    RecordedSocialItems,
     SocialActionAdapter,
-    TargetProvenance,
     WriteCap,
+    closed_code,
     sign_action_token,
 )
-from nora.memory.app.act_scope import active_act_authority, declare_act
-from nora.memory.app.acts import ActEnvelope, ActInvocation
-from nora.memory.domain.acts import Act, ActAuthority, Outcome
+from nora.memory import (
+    Act,
+    ActAuthority,
+    ActEnvelope,
+    ActInvocation,
+    Outcome,
+    active_act_authority,
+    declare_act,
+    pass_shown,
+    resolve_graph_handle,
+)
+from nora.social.app.action_commands import CONFIRM_WORDS, commands
+from nora.social.app.action_confirmations import PendingConfirmations
 from nora.social.app.action_policy import (
     ActionStatus,
     ResolvedTarget,
     SocialActionResult,
     TurnActionContext,
-    derive_message_authority,
     extract_instagram_handles,
     extract_instagram_post_codes,
-    is_shortened_or_redirect,
-    match_authority,
 )
 
 log = logging.getLogger("nora.social.actions")
+
+_EXECUTOR = "social.action"
+#: The day a daily allowance counts over is the members' own.
+_DAY = ZoneInfo("Asia/Hong_Kong")
+#: Every adapter failure as (status, reason). The adapter's own text is never repeated.
+_FAILURES: Mapping[ActionFailureKind, tuple[ActionStatus, str]] = {
+    ActionFailureKind.HALT: ("unavailable", "account_halted"),
+    ActionFailureKind.RATE_LIMITED: ("unavailable", "rate_limited"),
+    ActionFailureKind.NOT_FOUND: ("nothing_found", "not_found"),
+    ActionFailureKind.UNSUPPORTED: ("unavailable", "unsupported"),
+    ActionFailureKind.REFUSED: ("refused", "bridge_refused"),
+    ActionFailureKind.UNAVAILABLE: ("unavailable", "unavailable"),
+}
+
+
+class _BudgetSpent(Exception):  # noqa: N818
+    """The proactive allowance for today is used."""
 
 
 class SocialActionExecutor:
@@ -61,9 +86,9 @@ class SocialActionExecutor:
         token_ttl_seconds: int = 60,
         proactive_like_enabled: bool = False,
         proactive_like_daily_budget: int = 5,
-        permitted_rooms: frozenset[str] | None = None,
-        permitted_callers: frozenset[str] | None = None,
-        recorded_item_checker: Callable[[str, str, str], Awaitable[bool]] | None = None,
+        permitted_rooms: frozenset[str] = frozenset(),
+        permitted_callers: frozenset[str] = frozenset(),
+        recorded_items: RecordedSocialItems | None = None,
         clock: Callable[[], datetime] = utc_now,
         metrics: Any = None,
     ) -> None:
@@ -78,12 +103,14 @@ class SocialActionExecutor:
         self._token_ttl_seconds = max(5, token_ttl_seconds)
         self._proactive_like_enabled = proactive_like_enabled
         self._proactive_like_daily_budget = max(0, proactive_like_daily_budget)
-        self._permitted_rooms = permitted_rooms
-        self._permitted_callers = permitted_callers
-        self._recorded_item_checker = recorded_item_checker
+        #: Empty means nobody and nowhere, never everybody.
+        self._permitted_rooms = frozenset(permitted_rooms)
+        self._permitted_callers = frozenset(permitted_callers)
+        self._recorded_items = recorded_items
         self._clock = clock
         self._metrics = metrics
-        self._proactive_daily_counts: dict[str, int] = {}
+        self._confirmations = PendingConfirmations(clock)
+        self._budget_lock = asyncio.Lock()
 
     @property
     def proactive_like_enabled(self) -> bool:
@@ -100,28 +127,29 @@ class SocialActionExecutor:
         )
 
     def tool_permitted(
-        self, tool_name: str, *, occasion: ActionOccasion, room_id: str | None = None
+        self, tool_name: str, *, occasion: ActionOccasion, room_id: str, caller_id: str,
     ) -> bool:
         """Decide whether the tool may even appear in the model's tool surface."""
-        if occasion in ("reflection", "subagent", "public_summons"):
+        tier = {"social_engage": 1, "social_relation": 2}.get(tool_name)
+        if tier is None or not self.active_networks_for_tier(tier):
             return False
-        if tool_name == "social_relation":
-            if occasion != "called":
-                return False
-            tier = 2
-        elif tool_name == "social_engage":
-            if occasion == "proactive" and not self._proactive_like_enabled:
-                return False
-            tier = 1
-        else:
+        if occasion == "proactive" and (tier != 1 or not self._proactive_like_enabled):
             return False
-        if not self.active_networks_for_tier(tier):
-            return False
-        return not (
-            room_id is not None
-            and self._permitted_rooms is not None
-            and room_id not in self._permitted_rooms
-        )
+        return self._grant_refusal(occasion, room_id, caller_id) is None
+
+    def _grant_refusal(
+        self, occasion: ActionOccasion, room_id: str, caller_id: str,
+    ) -> str | None:
+        """The one check of occasion, room and caller, for the surface and the call alike."""
+        if occasion not in ("called", "proactive"):
+            return "occasion_not_permitted"
+        if room_id not in self._permitted_rooms:
+            return "room_not_permitted"
+        if occasion == "called" and (
+            not caller_id or caller_id not in self._permitted_callers
+        ):
+            return "caller_not_permitted"
+        return None
 
     async def list_requests(
         self, *, network: str, ctx: TurnActionContext, limit: int = 20
@@ -139,7 +167,7 @@ class SocialActionExecutor:
         if read.status == "unavailable":
             return self._finish(
                 SocialActionResult(
-                    "unavailable", read.detail or "unavailable", network, verb.value
+                    "unavailable", closed_code(read.detail), network, verb.value
                 ),
                 ctx,
             )
@@ -168,13 +196,16 @@ class SocialActionExecutor:
             )
         if denied := self._check_common_permits(network=network, tier=1, verb=verb, ctx=ctx):
             return denied
-        resolved = await self._resolve_engage_target(
-            network=network, link=link, item_handle=item_handle, ctx=ctx
-        )
+        link, item_handle = (link or "").strip(), (item_handle or "").strip()
+        resolved = None
+        if link or item_handle or not confirmation_id:
+            resolved = await self._resolve_engage_target(
+                network=network, link=link, item_handle=item_handle, ctx=ctx
+            )
         if isinstance(resolved, SocialActionResult):
             return self._finish(resolved, ctx)
         return await self._authorize_and_run(
-            network=network, tier=1, verb=verb, target=resolved,
+            network=network, verb=verb, target=resolved,
             ctx=ctx, confirmation_id=confirmation_id,
         )
 
@@ -185,7 +216,7 @@ class SocialActionExecutor:
         verb: WriteCap,
         ctx: TurnActionContext,
         person_id: str | None = None,
-        person_label: str = "",
+        person_names: frozenset[str] = frozenset(),
         handle: str | None = None,
         confirmation_id: str | None = None,
     ) -> SocialActionResult:
@@ -196,148 +227,108 @@ class SocialActionExecutor:
             )
         if denied := self._check_common_permits(network=network, tier=2, verb=verb, ctx=ctx):
             return denied
-        resolved = await self._resolve_relation_target(
-            network=network, person_id=person_id, person_label=person_label,
-            handle=handle, ctx=ctx,
-        )
+        person_id, handle = (person_id or "").strip(), (handle or "").strip()
+        resolved = None
+        if person_id or handle or not confirmation_id:
+            resolved = await self._resolve_relation_target(
+                network=network, person_id=person_id, person_names=person_names,
+                handle=handle, ctx=ctx,
+            )
         if isinstance(resolved, SocialActionResult):
             return self._finish(resolved, ctx)
         return await self._authorize_and_run(
-            network=network, tier=2, verb=verb, target=resolved,
+            network=network, verb=verb, target=resolved,
             ctx=ctx, confirmation_id=confirmation_id,
         )
 
     def _check_common_permits(
         self, *, network: str, tier: int, verb: WriteCap, ctx: TurnActionContext
     ) -> SocialActionResult | None:
-        active_auth = active_act_authority()
-        if (
-            active_auth is not None
-            and active_auth.pass_context is not None
-            and active_auth.pass_context.occasion in {"wake", "review"}
+        active = active_act_authority()
+        context = active.pass_context if active is not None else None
+        refusal = (
+            "occasion_not_permitted"
+            if context is not None and context.occasion in {"wake", "review"}
+            else self._grant_refusal(ctx.occasion, ctx.room_id, ctx.caller_id)
+        )
+        if refusal is None and ctx.occasion == "proactive" and (
+            not self._proactive_like_enabled or verb is not WriteCap.LIKE
         ):
-            return self._finish(
-                SocialActionResult("refused", "occasion_not_permitted", network, verb.value), ctx
-            )
-        if ctx.occasion in ("reflection", "subagent", "public_summons"):
-            return self._finish(
-                SocialActionResult("refused", "occasion_not_permitted", network, verb.value), ctx
-            )
-        if ctx.occasion == "proactive":
-            if tier != 1 or not self._proactive_like_enabled or verb is not WriteCap.LIKE:
-                return self._finish(
-                    SocialActionResult("refused", "proactive_not_permitted", network, verb.value),
-                    ctx,
-                )
-        elif ctx.occasion == "called":
-            if self._permitted_rooms is not None and ctx.room_id not in self._permitted_rooms:
-                return self._finish(
-                    SocialActionResult("refused", "room_not_permitted", network, verb.value), ctx
-                )
-            if not ctx.caller_id or (
-                self._permitted_callers is not None
-                and ctx.caller_id not in self._permitted_callers
-            ):
-                return self._finish(
-                    SocialActionResult("refused", "caller_not_permitted", network, verb.value), ctx
-                )
-        else:
-            return self._finish(
-                SocialActionResult("refused", "occasion_not_permitted", network, verb.value), ctx
-            )
+            refusal = "proactive_not_permitted"
+        if refusal is not None:
+            return self._finish(SocialActionResult("refused", refusal, network, verb.value), ctx)
         adapter = self._adapters.get(network)
         if adapter is None or tier not in self._enabled_tiers.get(network, frozenset()):
-            return self._finish(
-                SocialActionResult("unavailable", "tier_disabled", network, verb.value), ctx
-            )
-        if verb not in adapter.write_caps:
-            return self._finish(
-                SocialActionResult("unavailable", "cap_unsupported", network, verb.value), ctx
-            )
-        return None
+            missing = "tier_disabled"
+        elif verb not in adapter.write_caps:
+            missing = "cap_unsupported"
+        else:
+            return None
+        return self._finish(SocialActionResult("unavailable", missing, network, verb.value), ctx)
+
+    async def _unit_member(self, person_id: str, ctx: TurnActionContext) -> bool:
+        """Whether the invoking unit's own rooms list this person."""
+        return self._subjects is not None and ctx.unit_id is not None and (
+            await self._subjects.listed_in_unit(person_id=person_id, unit=ctx.unit_id)
+        )
 
     async def _resolve_engage_target(
-        self, *, network: str, link: str | None, item_handle: str | None, ctx: TurnActionContext
+        self, *, network: str, link: str, item_handle: str, ctx: TurnActionContext
     ) -> ResolvedTarget | SocialActionResult:
-        if bool(link and link.strip()) == bool(item_handle and item_handle.strip()):
+        if bool(link) == bool(item_handle):
             return SocialActionResult("unavailable", "need_one_target", network)
-        if item_handle and item_handle.strip():
-            item = ctx.known_items.get(item_handle.strip())
-            if item is None or item.network != network:
-                return SocialActionResult("nothing_found", "unknown_item_handle", network)
-            provenance = await self._classify_item_provenance(item, ctx)
-            return ResolvedTarget(
-                canonical_target_id=item.canonical_target_id, provenance=provenance,
-                author_person_id=item.author_person_id, is_recorded_item=item.is_recorded_item,
-                match_tokens=(item_handle.strip(), item.canonical_target_id, item.canonical_url),
-            )
-        if link is None:
-            return SocialActionResult("unavailable", "need_one_target", network)
-        raw = link.strip()
-        if is_shortened_or_redirect(raw):
+        if item_handle:
+            return await self._resolve_recorded_item(network, item_handle, ctx)
+        if is_shortened_or_redirect(link):
             return SocialActionResult("refused", "redirect_or_shortener", network)
         if network != "instagram":
             return SocialActionResult("unavailable", "unsupported_network", network)
-        parsed = parse_link(raw)
-        if parsed is None or parsed.kind not in ("post", "reel"):
+        code = instagram_post_code(link)
+        if code is None:
             return SocialActionResult("refused", "invalid_target_link", network)
-        canonical_id = f"post:{parsed.key}"
-        known = next(
-            (
-                it for it in ctx.known_items.values()
-                if it.network == network and it.canonical_target_id == canonical_id
-            ),
-            None,
-        )
-        if known is not None:
-            provenance = await self._classify_item_provenance(known, ctx)
-            return ResolvedTarget(
-                canonical_target_id=canonical_id, provenance=provenance,
-                author_person_id=known.author_person_id, is_recorded_item=known.is_recorded_item,
-                match_tokens=(canonical_id, parsed.key, parsed.url),
-            )
-        explicit = parsed.key in extract_instagram_post_codes(ctx.user_message_text)
+        explicit = code in extract_instagram_post_codes(ctx.user_message_text)
         return ResolvedTarget(
-            canonical_target_id=canonical_id,
+            canonical_target_id=f"post:{code}",
             provenance="user_explicit" if explicit else "untrusted_external",
-            match_tokens=(canonical_id, parsed.key, parsed.url),
         )
 
-    async def _classify_item_provenance(
-        self, item: ResolvedSocialItem, ctx: TurnActionContext
-    ) -> TargetProvenance:
-        if (
-            item.author_person_id
-            and item.author_person_id in ctx.unit_members
-            and self._subjects is not None
-            and await self._subjects.is_tier_zero(person_id=item.author_person_id)
-        ):
-            return "unit_member"
-        if item.author_igid and self._subjects is not None:
-            person = await self._subjects.person_for_igid(igid=item.author_igid)
-            if person and person in ctx.unit_members and await self._subjects.is_tier_zero(
-                person_id=person
-            ):
-                return "unit_member"
-        code = item.canonical_target_id.removeprefix("post:")
-        if code and code in extract_instagram_post_codes(ctx.user_message_text):
-            return "user_explicit"
-        return "untrusted_external"
+    async def _resolve_recorded_item(
+        self, network: str, item_handle: str, ctx: TurnActionContext
+    ) -> ResolvedTarget | SocialActionResult:
+        """Only an item this pass was shown resolves, and the record says whose it is."""
+        if self._recorded_items is None or ctx.unit_id is None:
+            return SocialActionResult("unavailable", "no_recorded_items", network)
+        graph_id = resolve_graph_handle(item_handle)
+        if graph_id not in (pass_shown() or ()):
+            return SocialActionResult("nothing_found", "unknown_item_handle", network)
+        try:
+            item = await self._recorded_items.recorded_item(graph_id=graph_id, unit=ctx.unit_id)
+        except Exception:
+            log.exception("social action could not read the recorded item")
+            return SocialActionResult("unavailable", "no_recorded_items", network)
+        if item is None or item.network != network:
+            return SocialActionResult("nothing_found", "unknown_item_handle", network)
+        member = await self._unit_member(item.author_person_id, ctx)
+        return ResolvedTarget(
+            canonical_target_id=item.canonical_target_id,
+            provenance="unit_member" if member else "untrusted_external",
+            author_person_id=item.author_person_id if member else None, is_recorded_item=True,
+        )
 
     async def _resolve_relation_target(
         self,
         *,
         network: str,
-        person_id: str | None,
-        person_label: str,
-        handle: str | None,
+        person_id: str,
+        person_names: frozenset[str],
+        handle: str,
         ctx: TurnActionContext,
     ) -> ResolvedTarget | SocialActionResult:
-        if bool(person_id and person_id.strip()) == bool(handle and handle.strip()):
+        if bool(person_id) == bool(handle):
             return SocialActionResult("unavailable", "need_one_target", network)
         if network != "instagram":
             return SocialActionResult("unavailable", "unsupported_network", network)
-        if person_id and person_id.strip():
+        if person_id:
             if self._subjects is None:
                 return SocialActionResult("unavailable", "no_subject_index", network)
             igids = await self._subjects.igids_for(person_id=person_id)
@@ -348,19 +339,13 @@ class SocialActionExecutor:
             if len(igids) > 1:
                 return SocialActionResult("ambiguous", "multiple_accounts", network)
             (igid,) = igids
-            is_member = person_id in ctx.unit_members and await self._subjects.is_tier_zero(
-                person_id=person_id
-            )
-            tokens = tuple(t for t in (person_label.strip(), person_id.strip()) if t)
+            is_member = await self._unit_member(person_id, ctx)
             return ResolvedTarget(
                 canonical_target_id=f"account:{igid}",
                 provenance="unit_member" if is_member else "untrusted_external",
-                author_person_id=person_id if is_member else None,
-                match_tokens=tokens,
+                author_person_id=person_id if is_member else None, names=person_names,
             )
-        if handle is None:
-            return SocialActionResult("unavailable", "need_one_target", network)
-        raw_handle = handle.strip().removeprefix("@")
+        raw_handle = handle.removeprefix("@")
         if not is_handle(raw_handle):
             return SocialActionResult("refused", "invalid_handle", network)
         if self._accounts is None:
@@ -370,135 +355,122 @@ class SocialActionExecutor:
             return SocialActionResult("nothing_found", "no_such_handle", network)
         if lookup.status != "found" or not lookup.igid:
             return SocialActionResult("unavailable", "account_lookup_unavailable", network)
-        person: str | None = None
-        is_member = False
-        if self._subjects is not None:
-            person = await self._subjects.person_for_igid(igid=lookup.igid)
-            if person and person in ctx.unit_members:
-                is_member = await self._subjects.is_tier_zero(person_id=person)
-        if is_member:
-            provenance: TargetProvenance = "unit_member"
-        elif raw_handle.casefold() in extract_instagram_handles(ctx.user_message_text):
-            provenance = "user_explicit"
-        else:
-            provenance = "untrusted_external"
+        person = (
+            await self._subjects.person_for_igid(igid=lookup.igid)
+            if self._subjects is not None else None
+        )
+        member_id = person if person and await self._unit_member(person, ctx) else None
+        explicit = raw_handle.casefold() in extract_instagram_handles(ctx.user_message_text)
         return ResolvedTarget(
-            canonical_target_id=f"account:{lookup.igid}", provenance=provenance,
-            author_person_id=person if is_member else None, match_tokens=(raw_handle,),
+            canonical_target_id=f"account:{lookup.igid}",
+            provenance="unit_member" if member_id
+            else "user_explicit" if explicit else "untrusted_external",
+            author_person_id=member_id, handle=raw_handle.casefold(),
         )
 
     async def _authorize_and_run(
         self,
         *,
         network: str,
-        tier: int,
         verb: WriteCap,
-        target: ResolvedTarget,
+        target: ResolvedTarget | None,
         ctx: TurnActionContext,
         confirmation_id: str | None,
     ) -> SocialActionResult:
+        """`target` is None only when a confirmation code stands for it."""
         adapter = self._adapters[network]
-        if target.provenance == "untrusted_external":
+        if self._envelope is None or not self._signing_secret or not ctx.pass_id:
+            missing = "missing_envelope_or_secret" if ctx.pass_id else "no_stable_turn"
             return self._finish(
-                SocialActionResult("refused", "untrusted_target", network, verb.value), ctx
+                SocialActionResult("unavailable", missing, network, verb.value), ctx
             )
-        authority_or_err = await self._verify_authority(
-            adapter=adapter, network=network, tier=tier, verb=verb,
+        authority = self._verify_authority(
+            adapter=adapter, network=network, verb=verb,
             target=target, ctx=ctx, confirmation_id=confirmation_id,
         )
-        if isinstance(authority_or_err, SocialActionResult):
-            return self._finish(authority_or_err, ctx)
-        if self._envelope is None or not self._signing_secret:
-            return self._finish(
-                SocialActionResult(
-                    "unavailable", "missing_envelope_or_secret", network, verb.value
-                ),
-                ctx,
-            )
+        if isinstance(authority, SocialActionResult):
+            return self._finish(authority, ctx)
         if await adapter.is_halted():
             return self._finish(
                 SocialActionResult("unavailable", "account_halted", network, verb.value), ctx
             )
+        if authority.confirmation_id and not self._confirmations.spend(authority):
+            return self._finish(
+                SocialActionResult("refused", "confirmation_invalid", network, verb.value), ctx
+            )
         return self._finish(
-            await self._execute_act(adapter=adapter, authority=authority_or_err, ctx=ctx), ctx
+            await self._execute_act(self._envelope, adapter=adapter, authority=authority, ctx=ctx),
+            ctx,
         )
 
-    async def _verify_authority(
+    def _verify_authority(
         self,
         *,
         adapter: SocialActionAdapter,
         network: str,
-        tier: int,
         verb: WriteCap,
-        target: ResolvedTarget,
+        target: ResolvedTarget | None,
         ctx: TurnActionContext,
         confirmation_id: str | None,
     ) -> ActionAuthority | SocialActionResult:
+        def refused(reason: str) -> SocialActionResult:
+            return SocialActionResult("refused", reason, network, verb.value)
+
         if ctx.occasion == "proactive":
+            if target is None or confirmation_id:
+                return refused("confirmation_invalid")
             if target.provenance != "unit_member" or not target.author_person_id:
-                return SocialActionResult("refused", "proactive_member_only", network, verb.value)
-            recorded = target.is_recorded_item
-            if not recorded and self._recorded_item_checker is not None:
-                recorded = await self._recorded_item_checker(
-                    network, target.canonical_target_id, target.author_person_id
-                )
-            if not recorded:
-                return SocialActionResult("refused", "proactive_recorded_only", network, verb.value)
-            day = self._clock().astimezone(UTC).strftime("%Y-%m-%d")
-            if self._proactive_daily_counts.get(day, 0) >= self._proactive_like_daily_budget:
-                return SocialActionResult("refused", "proactive_budget_spent", network, verb.value)
+                return refused("proactive_member_only")
+            if not target.is_recorded_item:
+                return refused("proactive_recorded_only")
             return ActionAuthority(
                 caller="proactive", account=adapter.account, network=network,
                 verb=verb, canonical_target_id=target.canonical_target_id, occasion="proactive",
             )
-        confirmed = match_authority(
-            ctx.confirmations, caller=ctx.caller_id, account=adapter.account, network=network,
-            verb=verb, canonical_target_id=target.canonical_target_id,
-            confirmation_id=confirmation_id, require_confirmation_id=True,
+        if confirmation_id:
+            return self._confirmations.confirmed(
+                confirmation_id.strip().upper(), account=adapter.account, network=network,
+                verb=verb, ctx=ctx,
+                canonical_target_id=target.canonical_target_id if target else None,
+            ) or refused("confirmation_invalid")
+        if target is None or target.provenance == "untrusted_external":
+            return refused("untrusted_target")
+        authority = ActionAuthority(
+            caller=ctx.caller_id, account=adapter.account, network=network, verb=verb,
+            canonical_target_id=target.canonical_target_id,
         )
-        if confirmed is not None:
-            return confirmed
-        if tier == 2 and target.provenance != "unit_member":
-            return SocialActionResult(
-                "refused", "confirmation_required", network, verb.value, needs_confirmation=True
-            )
-        explicit = match_authority(
-            ctx.authorized_actions, caller=ctx.caller_id, account=adapter.account, network=network,
-            verb=verb, canonical_target_id=target.canonical_target_id,
-            confirmation_id=None, require_confirmation_id=False,
+        stranger_relation = verb not in TIER1_CAPS and target.provenance != "unit_member"
+        if (not stranger_relation and not ctx.mentions_others
+                and commands(ctx.user_message_text, verb, target)):
+            return authority
+        code = self._confirmations.ask(authority, ctx)
+        return SocialActionResult(
+            "refused", "confirmation_required", network, verb.value,
+            confirmation_id=code, confirmation_words=f"confirm {CONFIRM_WORDS[verb]} {code}",
         )
-        if explicit is not None:
-            return explicit
-        derived = derive_message_authority(
-            message_text=ctx.user_message_text, caller=ctx.caller_id, account=adapter.account,
-            network=network, verb=verb, target=target,
-        )
-        if derived is not None:
-            return derived
-        return SocialActionResult("refused", "missing_action_authority", network, verb.value)
 
     async def _execute_act(
-        self, *, adapter: SocialActionAdapter, authority: ActionAuthority, ctx: TurnActionContext
+        self, envelope: ActEnvelope, *, adapter: SocialActionAdapter,
+        authority: ActionAuthority, ctx: TurnActionContext,
     ) -> SocialActionResult:
-        if self._envelope is None:
-            return SocialActionResult(
-                "unavailable", "missing_envelope_or_secret", authority.network, authority.verb.value
-            )
         verb = authority.verb
         guarantee = adapter.guarantees.get(verb, "unknown")
         event_id = authority.deterministic_event_id(pass_id=ctx.pass_id)
-        destination = (
-            f"{authority.network}:{authority.account}:{verb.value}:{authority.canonical_target_id}"
-        )
+        # The request id gives a repeated call in this pass the ordinal, and so the act
+        # identity, of the first one; reserving it twice is refused.
         act = declare_act(
-            "social.action", destination, event=event_id,
+            _EXECUTOR,
+            f"{authority.network}:{authority.account}:{verb.value}:{authority.canonical_target_id}",
+            event=event_id, request_id=event_id,
             authority=ActAuthority(unit=ctx.unit_id, identity=authority.caller, room=ctx.room_id),
             guarantee=guarantee,
             key=event_id if guarantee == "idempotent_effect" else None,
-            from_pass=False,
         )
+        started = False
 
         async def _run(key: str | None) -> ActInvocation[ActionOutcome]:
+            nonlocal started
+            started = True
             token = sign_action_token(
                 secret=self._signing_secret, account=authority.account,
                 network=authority.network, verb=verb.value,
@@ -512,61 +484,83 @@ class SocialActionExecutor:
             )
             return ActInvocation(outcome, _to_act_outcome(authority, outcome))
 
-        invocation = await self._envelope.invoke(act, _run)
-        if invocation is None:
+        def ended(status: ActionStatus, reason: str, verdict: str | None) -> SocialActionResult:
             return SocialActionResult(
-                "refused", "duplicate_act", authority.network, verb.value, act_id=act.identity.id
+                status, reason, authority.network, verb.value,
+                act_id=act.identity.id, verdict=verdict,
             )
-        if ctx.occasion == "proactive" and invocation.outcome.verdict == "done":
-            day = self._clock().astimezone(UTC).strftime("%Y-%m-%d")
-            self._proactive_daily_counts[day] = self._proactive_daily_counts.get(day, 0) + 1
-        return await self._settle_result(adapter, authority, act, invocation.value)
+
+        try:
+            if authority.occasion == "proactive":
+                invocation = await self._invoke_within_budget(envelope, act, _run)
+            else:
+                invocation = await envelope.invoke(act, _run)
+            if invocation is None:
+                return ended("refused", "duplicate_act", None)
+            return await self._settle_result(envelope, adapter, authority, act, invocation.value)
+        except _BudgetSpent:
+            return ended("refused", "proactive_budget_spent", None)
+        except Exception:
+            # The envelope has already recorded a started act as uncertain.
+            log.exception("social action did not complete")
+            if started:
+                return ended("unavailable", "uncertain_timeout", "uncertain")
+            return ended("unavailable", "act_store_unavailable", None)
+
+    async def _invoke_within_budget(
+        self, envelope: ActEnvelope, act: Act, run: Callable[[str | None], Any],
+    ) -> ActInvocation[ActionOutcome] | None:
+        """Count today's reserved acts and reserve this one under one lock."""
+        # The act record is the ledger, so a restart does not refill the day.
+        # ponytail: one process holds the lock; a second one needs an advisory lock in Postgres.
+        held = True
+        await self._budget_lock.acquire()
+
+        def release() -> None:
+            nonlocal held
+            if held:
+                held = False
+                self._budget_lock.release()
+
+        async def reserved(key: str | None) -> ActInvocation[ActionOutcome]:
+            release()
+            return await run(key)
+
+        try:
+            midnight = self._clock().astimezone(_DAY).replace(
+                hour=0, minute=0, second=0, microsecond=0)
+            spent = await envelope.count_since(_EXECUTOR, "proactive", midnight)
+            if spent >= self._proactive_like_daily_budget:
+                raise _BudgetSpent
+            return await envelope.invoke(act, reserved)
+        finally:
+            release()
 
     async def _settle_result(
-        self, adapter: SocialActionAdapter, authority: ActionAuthority, act: Act,
-        outcome: ActionOutcome,
+        self, envelope: ActEnvelope, adapter: SocialActionAdapter, authority: ActionAuthority,
+        act: Act, outcome: ActionOutcome,
     ) -> SocialActionResult:
         verb = authority.verb
-        if outcome.ok:
-            return SocialActionResult(
-                "ok", "ok", authority.network, verb.value, act_id=act.identity.id, verdict="done"
-            )
-        if outcome.failure is ActionFailureKind.TIMEOUT:
-            if act.guarantee == "read_back" and self._envelope is not None:
-                settled = await self._envelope.settle(
-                    act,
-                    read_back=lambda _id: _reconcile_read_back(
-                        adapter, verb, authority.canonical_target_id
-                    ),
-                )
-                if settled is not None and settled.verdict == "done":
-                    return SocialActionResult(
-                        "ok", "reconciled_done", authority.network, verb.value,
-                        act_id=act.identity.id, verdict="done",
-                    )
-                if settled is not None and settled.verdict == "failed":
-                    return SocialActionResult(
-                        "unavailable", "reconciled_absent", authority.network, verb.value,
-                        act_id=act.identity.id, verdict="failed",
-                    )
-            return SocialActionResult(
-                "unavailable", "uncertain_timeout", authority.network, verb.value,
-                act_id=act.identity.id, verdict="uncertain",
-            )
-        if outcome.failure is ActionFailureKind.NOT_FOUND:
-            return SocialActionResult(
-                "nothing_found", outcome.detail or "not_found", authority.network, verb.value,
-                act_id=act.identity.id, verdict="failed",
-            )
-        if outcome.failure is ActionFailureKind.REFUSED:
-            return SocialActionResult(
-                "refused", outcome.detail or "bridge_refused", authority.network, verb.value,
-                act_id=act.identity.id, verdict="failed",
-            )
+        status: ActionStatus
+        if outcome.failure is None:
+            status, reason, verdict = "ok", "ok", "done"
+        elif outcome.failure is not ActionFailureKind.TIMEOUT:
+            (status, reason), verdict = _FAILURES[outcome.failure], "failed"
+        else:
+            status, reason, verdict = "unavailable", "uncertain_timeout", "uncertain"
+            settled = await envelope.settle(
+                act,
+                read_back=lambda _id: _reconcile_read_back(
+                    adapter, verb, authority.canonical_target_id
+                ),
+            ) if act.guarantee == "read_back" else None
+            if settled is not None and settled.verdict == "done":
+                status, reason, verdict = "ok", "reconciled_done", "done"
+            elif settled is not None and settled.verdict == "failed":
+                reason, verdict = "reconciled_absent", "failed"
         return SocialActionResult(
-            "unavailable",
-            outcome.detail or (outcome.failure.value if outcome.failure else "unavailable"),
-            authority.network, verb.value, act_id=act.identity.id, verdict="failed",
+            status, reason, authority.network, verb.value,
+            act_id=act.identity.id, verdict=verdict,
         )
 
     def _finish(self, result: SocialActionResult, ctx: TurnActionContext) -> SocialActionResult:
@@ -592,12 +586,12 @@ def _to_act_outcome(authority: ActionAuthority, outcome: ActionOutcome) -> Outco
             },
         )
     if outcome.failure is ActionFailureKind.TIMEOUT:
-        return Outcome("uncertain", {"detail": outcome.detail})
+        return Outcome("uncertain", {"detail": closed_code(outcome.detail, "uncertain")})
     return Outcome(
         "failed",
         {
             "failure": outcome.failure.value if outcome.failure else "unavailable",
-            "detail": outcome.detail,
+            "detail": closed_code(outcome.detail),
         },
     )
 

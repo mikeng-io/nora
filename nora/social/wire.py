@@ -23,7 +23,7 @@ class ClientsWiring:
 
 
 def clients(
-    allowlist, cfg, persons, *, act_envelope=None, metrics=None, clock=None
+    allowlist, cfg, persons, *, act_envelope=None, recorded_items=None, metrics=None, clock=None
 ) -> ClientsWiring:
     # Share one router across social tools so the registry need not distinguish independently wired
     # backends.
@@ -71,6 +71,7 @@ def clients(
         social_subjects=social_subjects,
         instagram_social=instagram_social,
         act_envelope=act_envelope,
+        recorded_items=recorded_items,
         metrics=metrics,
         clock=clock,
     )
@@ -83,7 +84,7 @@ def clients(
 
 def _build_social_actions(
     *, cfg: Any, social_subjects: Any, instagram_social: Any,
-    act_envelope: Any, metrics: Any, clock: Any,
+    act_envelope: Any, recorded_items: Any, metrics: Any, clock: Any,
 ) -> Any:
     actions_cfg = getattr(cfg.social, "actions", None)
     if actions_cfg is None or not actions_cfg.enabled:
@@ -128,12 +129,10 @@ def _build_social_actions(
         token_ttl_seconds=actions_cfg.token_ttl_seconds,
         proactive_like_enabled=actions_cfg.proactive_like_enabled,
         proactive_like_daily_budget=actions_cfg.proactive_like_daily_budget,
-        permitted_rooms=(
-            frozenset(actions_cfg.permitted_rooms) if actions_cfg.permitted_rooms else None
-        ),
-        permitted_callers=(
-            frozenset(actions_cfg.permitted_callers) if actions_cfg.permitted_callers else None
-        ),
+        # An empty list stays empty, and empty denies everybody.
+        permitted_rooms=frozenset(actions_cfg.permitted_rooms),
+        permitted_callers=frozenset(actions_cfg.permitted_callers),
+        recorded_items=recorded_items,
         metrics=metrics,
         **kwargs,
     )

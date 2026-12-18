@@ -44,7 +44,8 @@ another only through its root. New code goes to its area.
 `app/` (dispatch, lifecycle, composition root), `language/`, `doctrine/`, `instructions/`,
 `skills/`, `prompts/` (reflection instructions), `subagent/`, `web/` (portal API), `obs/`, `infra/`, `presence/`,
 `analytics/`, `subject/`, `testing/`, and `domain/`, the shared kernel. The top-level modules
-are `config.py`, `config_google_cloud.py`, `config_identity.py`, `config_reload.py`, `secret.py`,
+are `config.py`, `config_google_cloud.py`, `config_identity.py`, `config_reload.py`,
+`config_social_actions.py`, `secret.py`,
 `access.py` (the identity and access facade), `tag.py`, `persons.py`, `persons_file.py`
 and `policy.py`. `persons.py`, `persons_file.py` and `policy.py` (`people`) are area code still
 to move.

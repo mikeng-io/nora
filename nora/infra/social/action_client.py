@@ -10,13 +10,16 @@ import json
 import logging
 import urllib.parse
 from collections.abc import Mapping
-from types import MappingProxyType
 from typing import Any
 
 import aiohttp
 
 from nora.domain.instagram_links import is_handle
 from nora.domain.social_actions import (
+    INSTAGRAM_ACT_GUARANTEES,
+    INSTAGRAM_RATE_LIMITS,
+    INSTAGRAM_WRITE_CAPS,
+    REFUSAL_CODES,
     ActGuarantee,
     ActionFailureKind,
     ActionOutcome,
@@ -25,31 +28,42 @@ from nora.domain.social_actions import (
     RateLimit,
     RequestsReadResult,
     WriteCap,
+    closed_code,
 )
-from nora.infra.social.write_bridge import DEFAULT_INSTAGRAM_RATE_LIMITS
 from nora.infra.trace_propagation import propagation_headers
 
 log = logging.getLogger("nora.infra.social.actions")
 
-#: Instagram API accepts no idempotency keys; follow/unfollow can be reconciled by read-back.
-INSTAGRAM_ACT_GUARANTEES: MappingProxyType[WriteCap, ActGuarantee] = MappingProxyType(
-    {
-        WriteCap.LIKE: "unknown",
-        WriteCap.UNLIKE: "unknown",
-        WriteCap.SAVE: "unknown",
-        WriteCap.UNSAVE: "unknown",
-        WriteCap.FOLLOW: "read_back",
-        WriteCap.UNFOLLOW: "read_back",
-        WriteCap.APPROVE_REQUEST: "unknown",
-        WriteCap.REJECT_REQUEST: "unknown",
-    }
-)
+_BY_CODE: Mapping[str, ActionFailureKind] = {
+    "account_halted": ActionFailureKind.HALT,
+    "rate_limited": ActionFailureKind.RATE_LIMITED,
+    "not_found": ActionFailureKind.NOT_FOUND,
+    "unsupported": ActionFailureKind.UNSUPPORTED,
+    "unavailable": ActionFailureKind.UNAVAILABLE,
+    "nonce_store_unavailable": ActionFailureKind.UNAVAILABLE,
+    "unreachable": ActionFailureKind.UNAVAILABLE,
+    **dict.fromkeys(REFUSAL_CODES, ActionFailureKind.REFUSED),
+}
+#: An answer without the bridge's own code, from something in front of it or another server.
+_BY_STATUS: Mapping[int, tuple[ActionFailureKind, str]] = {
+    400: (ActionFailureKind.REFUSED, "refused"),
+    401: (ActionFailureKind.REFUSED, "unauthorized"),
+    403: (ActionFailureKind.REFUSED, "refused"),
+    404: (ActionFailureKind.UNAVAILABLE, "unavailable"),
+    429: (ActionFailureKind.RATE_LIMITED, "rate_limited"),
+}
 
-INSTAGRAM_WRITE_CAPS: frozenset[WriteCap] = frozenset(WriteCap)
 
-INSTAGRAM_RATE_LIMITS: MappingProxyType[WriteCap, RateLimit] = MappingProxyType(
-    {cap: DEFAULT_INSTAGRAM_RATE_LIMITS[cap.value] for cap in INSTAGRAM_ACT_GUARANTEES}
-)
+def _failed(status: int, body: Any) -> ActionOutcome:
+    """Classify a failed act; without proof that it never ran, the outcome is uncertain."""
+    code = _error_code(body)
+    if code is None and status in _BY_STATUS:
+        kind, code = _BY_STATUS[status]
+        return ActionOutcome(ok=False, failure=kind, detail=code)
+    code = closed_code(code, "uncertain")
+    return ActionOutcome(
+        ok=False, failure=_BY_CODE.get(code, ActionFailureKind.TIMEOUT), detail=code
+    )
 
 
 class InstagramSocialActionAdapter:
@@ -106,24 +120,14 @@ class InstagramSocialActionAdapter:
         if idempotency_key:
             payload["idempotency_key"] = idempotency_key
         status, body, transport_err = await self._post("/v1/actions", payload)
-        if transport_err == "timeout":
-            return ActionOutcome(ok=False, failure=ActionFailureKind.TIMEOUT, detail="timeout")
         if transport_err is not None:
             return ActionOutcome(
-                ok=False, failure=ActionFailureKind.UNAVAILABLE, detail=transport_err
+                ok=False, failure=_BY_CODE.get(transport_err, ActionFailureKind.TIMEOUT),
+                detail=transport_err,
             )
         if status == 200 and isinstance(body, dict) and body.get("status") == "ok":
             return ActionOutcome(ok=True)
-        code = _error_code(body) or f"http_{status}"
-        if code == "account_halted":
-            return ActionOutcome(ok=False, failure=ActionFailureKind.HALT, detail=code)
-        if status == 429 or code == "rate_limited":
-            return ActionOutcome(ok=False, failure=ActionFailureKind.RATE_LIMITED, detail=code)
-        if status == 404 or code == "not_found":
-            return ActionOutcome(ok=False, failure=ActionFailureKind.NOT_FOUND, detail=code)
-        if status in (400, 401, 403):
-            return ActionOutcome(ok=False, failure=ActionFailureKind.REFUSED, detail=code)
-        return ActionOutcome(ok=False, failure=ActionFailureKind.UNAVAILABLE, detail=code)
+        return _failed(status, body)
 
     async def verify_state(
         self,
@@ -159,27 +163,22 @@ class InstagramSocialActionAdapter:
         )
         status, body, transport_err = await self._get(f"/v1/requests?{query}")
         if transport_err is not None or status != 200 or not isinstance(body, dict):
-            code = _error_code(body) if isinstance(body, dict) else None
-            detail = code or transport_err or f"http_{status}"
+            detail = closed_code(_error_code(body) or transport_err)
             return RequestsReadResult(status="unavailable", detail=detail)
         raw_items = body.get("items")
-        if not isinstance(raw_items, list):
-            return RequestsReadResult(status="unavailable", detail="bad_body")
+        names = [
+            row.get("username") if isinstance(row, dict) else None for row in raw_items
+        ] if isinstance(raw_items, list) else [None]
+        # One malformed row makes the whole list untrustworthy, never a shorter or empty one.
         requests = tuple(
-            PendingFollowRequest(
-                username=row["username"],
-                full_name=row["full_name"].strip()[:64]
-                if isinstance(row.get("full_name"), str) and row["full_name"].strip()
-                else None,
-            )
-            for row in raw_items
-            if isinstance(row, dict)
-            and isinstance(row.get("username"), str)
-            and is_handle(row["username"])
+            PendingFollowRequest(username=name)
+            for name in names if isinstance(name, str) and is_handle(name)
         )
-        if not requests:
-            return RequestsReadResult(status="nothing_found", requests=())
-        return RequestsReadResult(status="ok", requests=requests)
+        if len(requests) != len(names):
+            return RequestsReadResult(status="unavailable", detail="bad_body")
+        return RequestsReadResult(
+            status="ok" if requests else "nothing_found", requests=requests
+        )
 
     async def is_halted(self) -> bool:
         """Fail-closed: return True when halted or when halt status cannot be read."""
@@ -204,9 +203,12 @@ class InstagramSocialActionAdapter:
         except TimeoutError:
             log.warning("social write bridge timed out on POST %s", path)
             return 0, None, "timeout"
-        except Exception:  # noqa: BLE001 - never raises; maps transport failure to unavailable
+        except aiohttp.ClientConnectorError:
             log.warning("social write bridge unreachable on POST %s", path)
             return 0, None, "unreachable"
+        except Exception:  # noqa: BLE001 - never raises; the request may have been received
+            log.warning("social write bridge dropped POST %s", path)
+            return 0, None, "uncertain"
         try:
             return status, json.loads(text), None
         except ValueError:
@@ -224,9 +226,12 @@ class InstagramSocialActionAdapter:
         except TimeoutError:
             log.warning("social write bridge timed out on GET %s", path.split("?", 1)[0])
             return 0, None, "timeout"
-        except Exception:  # noqa: BLE001 - never raises; maps transport failure to unavailable
+        except aiohttp.ClientConnectorError:
             log.warning("social write bridge unreachable on GET %s", path.split("?", 1)[0])
             return 0, None, "unreachable"
+        except Exception:  # noqa: BLE001 - never raises; the request may have been received
+            log.warning("social write bridge dropped GET %s", path.split("?", 1)[0])
+            return 0, None, "uncertain"
         try:
             return status, json.loads(text), None
         except ValueError:
@@ -241,9 +246,4 @@ def _error_code(body: Any) -> str | None:
     return code if isinstance(code, str) and code else None
 
 
-__all__ = [
-    "INSTAGRAM_ACT_GUARANTEES",
-    "INSTAGRAM_RATE_LIMITS",
-    "INSTAGRAM_WRITE_CAPS",
-    "InstagramSocialActionAdapter",
-]
+__all__ = ["InstagramSocialActionAdapter"]

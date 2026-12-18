@@ -119,6 +119,8 @@ TOOLS = {
     ),
     "social_engage": NativeTool(
         4,
+        # The post to act on is one `instagram_read` owns; another network's link goes back.
+        link_inputs=(LinkInput("link", verb="engaged", accepts=("instagram_read",)),),
         outside=True,
         time_shiftable=False,
         source_tier="web",

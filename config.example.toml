@@ -468,7 +468,7 @@ enabled = false
 
 [social.actions]
 enabled = false
-# write_bridge_url = "http://127.0.0.1:19827"     # isolated authenticated write bridge (never the read bridge)
+# write_bridge_url = "http://127.0.0.1:19827"     # python -m nora.infra.social.write_bridge_server (never the read bridge)
 # auth_token_env = "NORA_SOCIAL_WRITE_TOKEN"
 # signing_secret_env = "NORA_SOCIAL_ACTION_SECRET"
 
@@ -482,9 +482,9 @@ enabled = false
 
 # proactive_like_enabled = false                  # opt-in proactive like only on listed members' recorded items
 # proactive_like_daily_budget = 5
-# permitted_rooms = []
 
-# permitted_callers = []
+# permitted_rooms = []                            # conversation ids; empty denies every room
+# permitted_callers = []                          # person ids; empty denies every caller
 
 [preview]
 enabled = false

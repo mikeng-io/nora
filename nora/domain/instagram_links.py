@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from typing import Literal
-from urllib.parse import SplitResult, urlsplit
+from urllib.parse import SplitResult, parse_qsl, urlsplit
 
 from .url_origin import origin_ok
 
@@ -144,3 +144,67 @@ def parse_link(url: object) -> InstagramLink | None:
         return None
     user = segments[0]
     return InstagramLink("profile", user) if is_handle(user) else None
+
+
+_SHORTCODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+
+def shortcode_of(media_pk: str) -> str | None:
+    """The shortcode a decimal media id is written as, or None for anything else."""
+    if not (media_pk.isascii() and media_pk.isdecimal()):
+        return None
+    n, code = int(media_pk), ""
+    if not 0 < n < 1 << 64:
+        return None
+    while n:
+        n, digit = divmod(n, 64)
+        code = _SHORTCODE_ALPHABET[digit] + code
+    return code
+
+
+_SHORTENER_AND_REDIRECT_HOSTS: frozenset[str] = frozenset(
+    {
+        "bit.ly",
+        "buff.ly",
+        "goo.gl",
+        "ig.me",
+        "instagr.am",
+        "is.gd",
+        "l.instagram.com",
+        "linktr.ee",
+        "ow.ly",
+        "rb.gy",
+        "t.co",
+        "tinyurl.com",
+    }
+)
+_REDIRECT_KEYS = frozenset({"u", "url", "redirect", "next", "target"})
+
+
+def is_shortened_or_redirect(url: str) -> bool:
+    """Reject known shortener/redirect hosts and redirect-carrying query strings."""
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+        keys = {key.lower() for key, _ in parse_qsl(parts.query, keep_blank_values=True)}
+    except ValueError:
+        return True
+    return host in _SHORTENER_AND_REDIRECT_HOSTS or bool(keys & _REDIRECT_KEYS)
+
+
+def instagram_post_code(text: str) -> str | None:
+    """The shortcode when the text is one canonical post or reel link and nothing else."""
+    if is_shortened_or_redirect(text):
+        return None
+    parsed = parse_link(text)
+    return parsed.key if parsed is not None and parsed.kind in ("post", "reel") else None
+
+
+def instagram_handle_in(text: str) -> str | None:
+    """The casefolded handle when the text is one @handle or profile link and nothing else."""
+    if text.startswith("@"):
+        return text[1:].casefold() if is_handle(text[1:]) else None
+    if not text.lower().startswith(("http://", "https://")) or is_shortened_or_redirect(text):
+        return None
+    parsed = parse_link(text)
+    return parsed.key.casefold() if parsed is not None and parsed.kind == "profile" else None

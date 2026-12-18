@@ -180,6 +180,9 @@ def test_every_declared_tool_is_built(wiring):
         # instagram_search: Instagram
         # accounts matching free text, over the instagram-bridge.
         "instagram_search",
+        # Social acts. Built here; offered only where `[social.actions]` permits them.
+        "social_engage",
+        "social_relation",
         "weather_read",
         # TD open-data parking vacancy (data.gov.hk hk-td-tis_5).
         "parking_read",
