@@ -5,7 +5,7 @@ counts."""
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 
@@ -13,6 +13,7 @@ from .metric_specs import (
     _COUNTERS,
     _GAUGES,
     _HISTOGRAMS,
+    _SEEDED_UNAVAILABLE_SERIES,
     DECLARED_NAMES,
 )
 
@@ -23,7 +24,7 @@ def _obs_key(name: str, labels: dict[str, object]) -> tuple[str, tuple[tuple[str
     return (name, tuple(sorted((k, str(v)) for k, v in labels.items())))
 
 
-def _full_labels(labelnames: tuple[str, ...], provided: dict[str, object]) -> dict[str, str]:
+def _full_labels(labelnames: tuple[str, ...], provided: Mapping[str, object]) -> dict[str, str]:
     """Use empty strings for missing labels because Prometheus requires every value."""
     return {label: str(provided.get(label, "")) for label in labelnames}
 
@@ -46,6 +47,8 @@ class Metrics:
             )
             for spec in _COUNTERS
         }
+        for name, labels in _SEEDED_UNAVAILABLE_SERIES:
+            self._counters[name].labels(**_full_labels(self._counter_labels[name], labels))
         self._gauges = {
             spec.name: Gauge(spec.name, spec.help_text, spec.labelnames, registry=self._registry)
             for spec in _GAUGES

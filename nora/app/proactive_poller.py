@@ -60,6 +60,7 @@ class ProactivePoller:
         proactive: ProactivePass, clock: Callable[[], datetime], *,
         tick_seconds: float, timeout_seconds: float, metrics: Metrics | None = None,
         mono: Callable[[], float] = monotonic,
+        startup_grace_seconds: float | None = None,
     ) -> None:
         self._store = store
         self._slots = slots
@@ -70,16 +71,24 @@ class ProactivePoller:
         self._bound = timedelta(seconds=timeout_seconds)
         self._metrics = metrics
         self._mono = mono
+        default_grace = max(120.0, 2.0 * tick_seconds)
+        self._startup_grace = max(
+            0.0, default_grace if startup_grace_seconds is None else startup_grace_seconds,
+        )
+        self._started_at: float | None = None
         self._last_poll: float | None = None
 
+    def _poll_age(self) -> float:
+        if self._last_poll is not None:
+            return max(0.0, self._mono() - self._last_poll)
+        if self._started_at is None:
+            return 0.0
+        return max(0.0, self._mono() - self._started_at - self._startup_grace)
+
     async def run(self) -> None:
+        self._started_at = self._mono()
         if self._metrics is not None:
-            self._metrics.gauge_function(
-                "nora_proactive_last_tick_age_seconds",
-                lambda: (
-                    0.0 if self._last_poll is None else max(0.0, self._mono() - self._last_poll)
-                ),
-            )
+            self._metrics.gauge_function("nora_proactive_last_tick_age_seconds", self._poll_age)
         while True:
             try:
                 await self.poll()

@@ -70,6 +70,7 @@ class WakePoller:
         metrics: Metrics, clock: Callable[[], datetime], *, config: CognitionConfig,
         review: ScheduledReview | None = None,
         mono: Callable[[], float] = monotonic,
+        startup_grace_seconds: float | None = None,
     ) -> None:
         self._store = store
         self._runner = runner
@@ -82,13 +83,23 @@ class WakePoller:
         self._admission = wake_policy(config)
         self._running: dict[str, asyncio.Task[None]] = {}
         self._passes: dict[str, str] = {}
+        default_grace = max(120.0, 2.0 * config.tick_seconds)
+        self._startup_grace = max(
+            0.0, default_grace if startup_grace_seconds is None else startup_grace_seconds,
+        )
+        self._started_at: float | None = None
         self._last_poll: float | None = None
 
+    def _poll_age(self) -> float:
+        if self._last_poll is not None:
+            return max(0.0, self._mono() - self._last_poll)
+        if self._started_at is None:
+            return 0.0
+        return max(0.0, self._mono() - self._started_at - self._startup_grace)
+
     async def run(self) -> None:
-        self._metrics.gauge_function(
-            "nora_wake_last_poll_age_seconds",
-            lambda: 0.0 if self._last_poll is None else max(0.0, self._mono() - self._last_poll),
-        )
+        self._started_at = self._mono()
+        self._metrics.gauge_function("nora_wake_last_poll_age_seconds", self._poll_age)
         try:
             while True:
                 try:

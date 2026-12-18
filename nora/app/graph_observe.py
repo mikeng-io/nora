@@ -26,12 +26,22 @@ class GraphObserve:
         self, *, clock: _Executor, matcher: _Executor, verifier: _Executor,
         watches: _Executor | None, metrics: Any,
         mono: Callable[[], float] = monotonic,
+        startup_grace_seconds: float = 2.0 * TICK_SECONDS,
     ) -> None:
         self._executors = (("graph_clock", clock), ("condition_matcher", matcher),
                            ("intention_verify", verifier), ("watch_poller", watches))
         self._metrics = metrics
         self._mono = mono
+        self._startup_grace = max(0.0, startup_grace_seconds)
+        self._started_at: float | None = None
         self._last_tick: float | None = None
+
+    def _tick_age(self) -> float:
+        if self._last_tick is not None:
+            return max(0.0, self._mono() - self._last_tick)
+        if self._started_at is None:
+            return 0.0
+        return max(0.0, self._mono() - self._started_at - self._startup_grace)
 
     async def tick(self, unit: str | None = None) -> None:
         """One Observe pass; `unit` (a replay driving one unit) limits every stage to it."""
@@ -49,13 +59,9 @@ class GraphObserve:
         self._last_tick = self._mono()
 
     async def run(self) -> None:
+        self._started_at = self._mono()
         if hasattr(self._metrics, "gauge_function"):
-            self._metrics.gauge_function(
-                "nora_graph_observe_last_tick_age_seconds",
-                lambda: (
-                    0.0 if self._last_tick is None else max(0.0, self._mono() - self._last_tick)
-                ),
-            )
+            self._metrics.gauge_function("nora_graph_observe_last_tick_age_seconds", self._tick_age)
         async for _ in aligned_ticks(TICK_SECONDS, immediate=True):
             await self.tick()
 
