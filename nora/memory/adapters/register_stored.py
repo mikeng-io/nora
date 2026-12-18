@@ -88,24 +88,23 @@ async def _rebuild_graph_projection(
 async def register_rows(
     engine: AsyncEngine, *, policy: Policy, persons: Persons, progress: Progress | None = None,
     batch_size: int = 2000, before_batch: Callable[[], Awaitable[None]] | None = None,
-    workers: int = 1,
 ) -> dict[str, TableRegistration]:
     store = SqlStoredRows(
         engine, RegistrationScope(policy, persons), progress=progress, before_batch=before_batch,
     )
-    counts = await RegisterStoredRows(store, batch_size=batch_size, workers=workers).run()
+    counts = await RegisterStoredRows(store, batch_size=batch_size).run()
     return await _rebuild_graph_projection(engine, counts, before_batch)
 
 
 async def register_with_policy(
     engine: AsyncEngine, *, policy_path: Path, persons: Persons,
-    channel_directory: Path | None, workers: int = 1,
+    channel_directory: Path | None,
 ) -> dict[str, TableRegistration]:
     policy = _registration_policy(policy_path, channel_directory)
-    return await register_rows(engine, policy=policy, persons=persons, workers=workers)
+    return await register_rows(engine, policy=policy, persons=persons)
 
 
-async def _register(path: Path, channel_directory: Path | None, workers: int) -> None:
+async def _register(path: Path, channel_directory: Path | None) -> None:
     cfg = config.load(path, require_secrets=False)
     url = cfg.credentials.get(cfg.store.database_url_env)
     if not url:
@@ -119,7 +118,7 @@ async def _register(path: Path, channel_directory: Path | None, workers: int) ->
                 scope = RegistrationScope(policy, None, access=managed.services.access)
                 counts = await _rebuild_graph_projection(
                     engine,
-                    await RegisterStoredRows(SqlStoredRows(engine, scope), workers=workers).run(),
+                    await RegisterStoredRows(SqlStoredRows(engine, scope)).run(),
                     None,
                 )
             finally:
@@ -128,7 +127,7 @@ async def _register(path: Path, channel_directory: Path | None, workers: int) ->
         else:
             counts = await register_with_policy(
                 engine, policy_path=cfg.policy_file, persons=load_persons(cfg.identity_file),
-                channel_directory=channel_directory, workers=workers,
+                channel_directory=channel_directory,
             )
     finally:
         await engine.dispose()
@@ -147,12 +146,8 @@ def main() -> None:
         help='Offline Discord room-channel snapshot, {"guild_id": {"channel_id": "name"}}. '
              'Required for every guild in policy.',
     )
-    parser.add_argument(
-        "--workers", type=int, default=4,
-        help="Concurrent workers for families whose rows are independent (health samples).",
-    )
     args = parser.parse_args()
-    asyncio.run(_register(args.config, args.channel_directory, args.workers))
+    asyncio.run(_register(args.config, args.channel_directory))
 
 
 if __name__ == "__main__":

@@ -107,9 +107,6 @@ def _item(row: RetrievedRow, now: datetime) -> str:
         }[row.source]
         return _sentences([label, *(f"{title} {render_graph_content(data[key], now)}".strip()
                                     for key, title in fields if data.get(key))])
-    if row.source == "source_health":
-        return _sentences(["Source check", *(str(data[k]) for k in ("source", "event", "outcome")
-                                             if data.get(k))])
     label = (row.source or "item").replace("_", " ").capitalize()
     if row.source == "presence_event":
         return f"{str(data.get('event', 'Presence change')).capitalize()} recorded"

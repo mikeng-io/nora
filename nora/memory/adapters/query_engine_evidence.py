@@ -56,7 +56,7 @@ async def later_evidence(
                 row.graph_id: row for row, _ in await read._open(
                     tuple(dict.fromkeys(key for _, key in evidence[:cap])), "structure",
                 )
-                if row.kind == "item" and row.state == "live" and row.source != "source_health"
+                if row.kind == "item" and row.state == "live"
             }
     except GraphReadError as exc:
         return GraphReadResult("unavailable", cause=str(exc))

@@ -28,7 +28,7 @@ from nora.infra.sql.migrations_runner import (
 )
 from nora.infra.sql.registry_routes import backfill_routes, backfill_search_planes
 from nora.infra.sql.search_short_vector_prepare import backfill_search_short_vector
-from tests.fixtures.graph_query_shapes import HEALTH_ROWS, MESSAGE_ROWS
+from tests.fixtures.graph_query_shapes import MESSAGE_ROWS
 from tests.infra.test_graph_query_cutover import _compatible_insert, _write_claim_while_preparing
 from tests.infra.test_retrieval_scope import UNIT, claim_values
 
@@ -529,10 +529,9 @@ async def test_cutover_writer_keys_span_the_fixture_keyspace(pg_url):
                 await _compatible_insert(conn, sequence)
             rows = (await conn.execute(sa.text("SELECT id, unit FROM registry"))).all()
         assert {row.unit for row in rows} == {"cutover-1", "cutover-2", "cutover-3"}
-        for prefix, count in (("health:", HEALTH_ROWS), ("message:", MESSAGE_ROWS)):
-            keys = [int(row.id.split(":")[1]) for row in rows if row.id.startswith(prefix)]
-            assert len(set(keys)) == 20
-            assert min(keys) <= count // 5
-            assert max(keys) >= 4 * count // 5
+        keys = [int(row.id.split(":")[1]) for row in rows if row.id.startswith("message:")]
+        assert len(set(keys)) == 20
+        assert min(keys) <= MESSAGE_ROWS // 5
+        assert max(keys) >= 4 * MESSAGE_ROWS // 5
     finally:
         await engine.dispose()

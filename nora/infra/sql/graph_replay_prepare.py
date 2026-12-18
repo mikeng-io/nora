@@ -159,7 +159,7 @@ async def _ready_page(
     for graph_id, source in candidates:
         if source not in ITEM_SOURCES:
             unknown.append(_unknown(unit, graph_id, source or "unrouted"))
-        elif source != "source_health":
+        else:
             by_source[source].append(graph_id)
     ids = [gid for group in by_source.values() for gid in group]
     s = GRAPH_STIMULUS.c

@@ -1,6 +1,7 @@
 """The computed head aggregate for one ended achieve intention."""
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB
 
 
 def intention_verdict_table(metadata: sa.MetaData) -> sa.Table:
@@ -13,6 +14,8 @@ def intention_verdict_table(metadata: sa.MetaData) -> sa.Table:
         sa.Column("form", sa.Text, nullable=False),
         sa.Column("owed_to", sa.Text, nullable=False),
         sa.Column("condition_form", sa.Text),
+        # What a clock ending tested (`CoverageReference`); NULL for every other ending.
+        sa.Column("coverage", JSONB(none_as_null=True)),
         sa.CheckConstraint(
             "ending IN ('achieved', 'dropped', 'leaked', 'unknown')",
             name="ck_intention_verdict_ending",

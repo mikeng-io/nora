@@ -434,7 +434,7 @@ async def _analyze_graph_query_tables(
 
     tables = (
         *ITEM_SOURCES, *AGGREGATE_FAMILIES, "claim", "edge", "entity", "intention",
-        "registry", "row_history", "graph_restore_revocation",
+        "source_health", "registry", "row_history", "graph_restore_revocation",
         "graph_replay_receipt", "graph_replay_receipt_input",
         "graph_replay_ready_input", "graph_replay_ready_state",
     )

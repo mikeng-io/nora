@@ -20,7 +20,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.engine import create_readonly_sql_engine
 from nora.infra.sql.graph_revocation_schema import GRAPH_MEDIA_REVOCATION
 from nora.infra.sql.migrations_runner import revision_is_known
-from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES
+from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES, SOURCE_HEALTH
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 
 _MARK = "_source_mark"
@@ -173,6 +173,13 @@ async def _with_media_revocations(
     return tuple(sorted(combined))
 
 
+async def _readings_hold_units(conn: AsyncConnection) -> bool:
+    return bool(await conn.scalar(sa.text("""
+        SELECT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = 'public'
+                          AND table_name = 'source_health' AND column_name = 'units')
+    """)))
+
+
 async def _hidden_presence_keys(
     conn: AsyncConnection,
 ) -> tuple[tuple[str, str, str, str, datetime], ...]:
@@ -299,6 +306,8 @@ async def _graph_keys(
     conn: AsyncConnection, *, indexed: bool,
 ) -> tuple[tuple[str, str, str], ...]:
     key_query = _INDEXED_KEYS if indexed else _PRE_PROJECTION_KEYS
+    sources = [*ITEM_SOURCES, *AGGREGATE_FAMILIES]
+    sources.append(SOURCE_HEALTH.name)  # Its history outlives a denied registration.
     rows = (await conn.execute(sa.text(f"""
         WITH RECURSIVE seed(unit, id) AS (
             SELECT unit, unnest(targets) FROM forget_request WHERE state = 'live'
@@ -325,7 +334,7 @@ async def _graph_keys(
                  attachment ON jsonb_typeof(attachment) = 'object'
              WHERE attachment->>'sha256' IS NOT NULL
         ORDER BY 1, 2, 3 LIMIT :limit
-    """), {"limit": _BOUND + 1, "native_sources": [*ITEM_SOURCES, *AGGREGATE_FAMILIES]})).all()  # noqa: S608
+    """), {"limit": _BOUND + 1, "native_sources": sources})).all()  # noqa: S608
     if len(rows) > _BOUND or any(unit is None or not kind or not key for unit, kind, key in rows):
         raise RevocationsUnavailableError("the current revocation targets are incomplete")
     return tuple((str(row[0]), str(row[1]), str(row[2])) for row in rows)
@@ -368,11 +377,41 @@ async def install_revocations_in(
 
 
 async def install_rollup_revocations_in(conn: AsyncConnection, overlay: RestoreRevocations) -> None:
+    """Apply the overlay to loaded rows that keep their own denials: readings and aggregates."""
+    await _revoke_readings_in(conn, overlay)
     await conn.execute(sa.text("DELETE FROM graph_aggregate_revocation WHERE restored"))
     for unit, graph_id, native, at in overlay.rollup_inputs:
         await conn.execute(sa.text("""
             SELECT nora_mark_aggregate_target(:unit, :graph_id, :native, :at, true)
         """), {"unit": unit, "graph_id": graph_id, "native": native, "at": at})
+
+
+async def _revoke_readings_in(conn: AsyncConnection, overlay: RestoreRevocations) -> None:
+    """Remove each denied unit from a reading named by a retired registration or by its own id."""
+    keys = overlay.keys
+    registered = [(unit, key) for unit, kind, key in keys if kind == "graph"]
+    native = [(unit, int(key)) for unit, kind, key in keys if kind == SOURCE_HEALTH.name]
+    if not (registered or native) or not await _readings_hold_units(conn):
+        return
+    await conn.execute(sa.text("""
+        WITH named AS (
+            SELECT s.id, d.unit
+              FROM unnest(CAST(:units AS text[]), CAST(:ids AS text[])) d(unit, id)
+              JOIN source_health s ON s.registrations ->> d.unit = d.id
+            UNION
+            SELECT s.id, d.unit
+              FROM unnest(CAST(:native_units AS text[]), CAST(:natives AS bigint[])) d(unit, id)
+              JOIN source_health s USING (id)
+        ), kept AS (
+            SELECT s.id, CASE WHEN s.units IS NOT NULL THEN ARRAY(
+                       SELECT u FROM unnest(s.units) u WHERE u <> ALL (d.units)) END AS units
+              FROM (SELECT id, array_agg(unit) AS units FROM named GROUP BY id) d
+              JOIN source_health s USING (id)
+        )
+        UPDATE source_health SET units = k.units, revoked = coalesce(cardinality(k.units), 0) = 0
+          FROM kept k WHERE k.id = source_health.id
+    """), {"units": [unit for unit, _ in registered], "ids": [key for _, key in registered],
+           "native_units": [unit for unit, _ in native], "natives": [key for _, key in native]})
 
 
 def graph_visible(table: NamedFromClause, *, unit: Any = None) -> sa.ColumnElement[bool]:

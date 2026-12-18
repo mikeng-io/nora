@@ -16,7 +16,8 @@ from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.graph_revocations import lock_claim_unit
-from nora.infra.sql.schema import MESSAGES, METADATA
+from nora.infra.sql.schema import MESSAGES, METADATA, SOURCE_HEALTH
+from nora.infra.sql.source_coverage import epoch_millis
 from nora.memory import ITEM_SOURCES, PROTECTED_ITEM_SOURCES
 
 log = logging.getLogger(__name__)
@@ -223,6 +224,26 @@ async def tombstone_items(
     return removed
 
 
+async def _expire_readings(conn: AsyncConnection, now: datetime, days: int) -> int:
+    """Delete expired readings, and record for each admitted unit what coverage was lost."""
+    h = SOURCE_HEALTH.c
+    # The gap is taken from exactly the rows removed.
+    gone = sa.delete(SOURCE_HEALTH).where(
+        h.at_ms < epoch_millis(now - timedelta(days=days)),
+    ).returning(h.at_ms, h.units).cte("gone")
+    unit = sa.func.unnest(gone.c.units).table_valued("unit").render_derived()
+    at = sa.func.to_timestamp(sa.cast(gone.c.at_ms, sa.Numeric) / 1000)
+    removed = sa.select(sa.func.count()).select_from(gone).scalar_subquery()
+    lost = (await conn.execute(sa.select(
+        unit.c.unit, sa.func.min(at).label("start"), sa.func.max(at).label("end"),
+        removed.label("removed"),
+    ).select_from(gone.outerjoin(unit, sa.true())).group_by(unit.c.unit))).all()
+    if gaps := [{"unit": row.unit, "source": SOURCE_HEALTH.name, "from": row.start, "to": row.end}
+                for row in lost if row.unit is not None]:
+        await conn.execute(sa.insert(EXPIRED_COVERAGE), gaps)
+    return int(lost[0].removed) if lost else 0
+
+
 async def prune_sources(
     engine: AsyncEngine, horizons: Mapping[str, int], keep_messages: int | None, *,
     now: datetime, metrics: Any = None,
@@ -231,6 +252,9 @@ async def prune_sources(
     for source, days in horizons.items():
         table = METADATA.tables[source]
         async with engine.begin() as conn:
+            if table is SOURCE_HEALTH:
+                pruned += await _expire_readings(conn, now, days)
+                continue
             rows = await tombstone_items(
                 conn, table, older_than(table, now, days), metrics=metrics, skip_blocked=True,
             )

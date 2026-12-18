@@ -33,7 +33,8 @@ _GRAPH_HEADS = {"claim", "intention", "claim_support", "lesson_tally", "intentio
 # inputs. They must survive through later windows, including checkpoint followers.
 _SAVED_INPUTS = (_GRAPH_SOURCES - _GRAPH_HEADS) | {
     "registry", "graph_replay_receipt", "media_objects", "blob_tombstone", "room_roster",
-    "presence_fixes", "presence_member_state", "rollup_build", "social_perception", "reminders",
+    "presence_fixes", "presence_member_state", "source_health", "rollup_build",
+    "social_perception", "reminders",
 }
 # No process lease, bridge deduplication or pending queue belongs to a fresh subject.
 _RESET_ON_CLONE = (

@@ -293,10 +293,6 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
         "id": _uuid("sp", i), "network": "instagram", "person": "ken", "stage": "probe",
         "outcome": "unchanged",
     },
-    "source_health": lambda i: {
-        "id": 7100 + i, "source": "presence", "scope": "c1", "event": "poll", "outcome": "ok",
-        "at_ms": MS0 + i,
-    },
     "presence_places": lambda i: {
         "circle_id": "c", "place_id": f"pl{i}", "unit": None, "name": f"place {i}", "lat": 22.30,
         "lng": 114.20, "updated_ms": MS0 + i,
@@ -483,7 +479,6 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
     "social_item_count": ("likes", lambda i: i + 10),
     "social_item_state": ("source_state", lambda i: "hidden"),
     "social_poll": ("outcome", lambda i: "read_ok"),
-    "source_health": ("detail", lambda i: f"observed {i}"),
     "presence_places": ("name", lambda i: f"renamed place {i}"),
     "presence_stays": ("place_id", lambda i: 6200 + i),
     "presence_trips": ("corridor_id", lambda i: 6400 + i),
@@ -673,6 +668,9 @@ APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
     "revision_blob": lambda n: {"sha256": f"{n:064x}", "content": f"text {n}"},
     "doctrine_revision": lambda n: {
         "corpus": "doctrine", "content_sha256": f"{n:064x}", "files": {}, "loaded_at": T0,
+    },
+    "source_health": lambda n: {
+        "source": "presence", "scope": "c1", "event": "poll", "outcome": "ok", "at_ms": MS0 + n,
     },
     "presence_member_state": lambda n: {
         "circle_id": "generated-circle", "person_id": "generated-person", "state": "live",

@@ -53,9 +53,10 @@ def test_registry_upgrade_keeps_history_and_revokes_hidden_inputs(empty_pg_url, 
             for exposure in (None, "location")
         ]
         assert conn.execute("""
-            SELECT image->>'outcome' FROM row_history
-            WHERE table_name = 'source_health' AND op = 'backfill'
-        """).fetchall() == [("ok",)]
+            SELECT outcome, units, (SELECT count(*) FROM row_history
+                                    WHERE table_name = 'source_health')
+            FROM source_health
+        """).fetchall() == [("ok", None, 0)]
         assert conn.execute("""
             SELECT unit, graph_id, exposure, build_lineage FROM rollup_outing
         """).fetchall() == [("u", None, "internal", [["presence", "example", None]])]
@@ -67,6 +68,8 @@ def test_registry_upgrade_keeps_history_and_revokes_hidden_inputs(empty_pg_url, 
             SELECT revoked_at = to_timestamp(2) FROM graph_aggregate_revocation
             WHERE family = 'rollup_build'
         """).fetchall() == [(True,)]
+        # A held reading stops a downgrade earlier, at the revision that merged the copies.
+        conn.execute("DELETE FROM source_health")
 
     with pytest.raises(RuntimeError, match="irreversible"):
         command.downgrade(cfg, _REGISTRY)

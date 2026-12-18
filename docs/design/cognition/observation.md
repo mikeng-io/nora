@@ -13,9 +13,9 @@ links:
 
 # Observation
 
-Observation is the code that records everything admitted as items, derives
-aggregates from them and turns changes into stimuli. No model decides what is
-recorded.
+Observation records admitted changes as items, derives aggregates and turns
+changes into stimuli. Code also checks whether a source could have observed
+a change. No model decides what is recorded.
 
 ## Sources
 
@@ -28,7 +28,7 @@ recorded.
 | presence events: a stay or a trip began or ended | episode emission over the collector's fixes ([presence](../presence/README.md#episodes-what-the-graph-records)) | items |
 | outside sources a maintain intention watches | the watch poller polls while the intention holds | items citing the watch |
 | Nora's own acts and tool outcomes, silence included | the executor that performed them | items |
-| source health | probes | items |
+| source health | collector polls and adapter transitions | [coverage evidence](#source-coverage) held by the source |
 
 Every source enters through one **intake**: an adapter per source turns what
 the source pushes, or what its collector reads, into items with their planes
@@ -63,8 +63,54 @@ written in orient and cited to the item.
   operator; an unmatched face stays unknown, and a non-member's biometric
   vector is transient, never stored.
 - Media custody stays with the source room.
-- Source health is observed: missing data during an outage is not proof that
-  nothing happened.
+
+## Source coverage
+
+Coverage answers whether a particular source could have observed a change
+throughout an interval. A silent collector and a quiet room can look alike.
+A successful read matters even when it yields no new item.
+
+The collector or adapter records each poll outcome or connection transition
+once in its operational history, with the units admitted to the source at that
+moment. Sharing a source across units does not multiply its history. These
+readings have no graph identity, edges, search entries or stimuli. A projection
+may use intervals for speed only if it preserves the answer for every
+subinterval, including gaps at either end.
+
+A result that rests on an interval carries a reference: a presence event, an
+absence, and the verdict of an intention its deadline ended. The reference
+identifies the sources and scopes, the interval tested, the watermark, the rule
+and the conclusion. Code resolves it under the result's unit and
+[read authority](query-engine.md#authority). It names no reading and grants no
+access by itself. A check of one moment, such as whether a source is healthy
+now, is made again from the same readings and carries none.
+
+- Resolve a reference only from readings its unit was admitted to when they were
+  taken. A unit not admitted then is never admitted later. A revocation removes
+  a unit from a reading, and one revoked for every unit is evidence for nobody.
+  A shared source never reveals another unit's membership, readings or activity.
+- A reading merged from registered copies keeps the registration each unit's copy
+  had, and a denied copy keeps its earlier versions. Restoring an older database
+  then still applies a denial that names either one. Neither is a graph row, and
+  no other reader uses them.
+- A collector may use its own readings before a unit is known: to prove a
+  presence event, or to know that a platform's one adapter was up when a message
+  went unanswered. Its login brakes also outlive a revocation, so that forgetting
+  evidence never lifts a limit on an account.
+- Use the same bounded evidence read for live decisions and replay. Include
+  neighbouring readings required by the rule, only as known at the watermark.
+  Later recovery cannot repair an earlier gap.
+- Preserve the distinction between a recorded outage and unavailable proof.
+  Neither establishes absence. Missing scope history, expired evidence or an
+  incomplete read leaves coverage unknown. Retain the evidence needed to
+  recheck a result for as long as policy allows.
+- Only the scoped conclusion reaches a pass. A coverage result cannot serve
+  as a witness that a person acted or that an intention was fulfilled.
+
+The source rules in `nora.domain.rollup` distinguish successful polls with
+bounded gaps from an adapter that was up and stayed up. [Presence](../presence/README.md#episodes-what-the-graph-records)
+also checks that the person was locatable. Silence detection and intention
+verification require coverage from every relevant source over the full window.
 
 ## Aggregates
 
@@ -139,8 +185,8 @@ time it becomes eligible. It is not a conclusion and not an instruction.
   [wake policy](wake-policy.md); an aggregate crossing carries the `ride_along`
   disposition so it rides with a wake started for any reason and never forces
   speech.
-- Source health is an item and never a stimulus: a probe or a transition is
-  context for a wake started for any reason.
+- [Source coverage](#source-coverage) can qualify a change or suppress a
+  wake. A health reading alone never starts one.
 
 **Urgent**
 

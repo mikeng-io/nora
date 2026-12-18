@@ -26,15 +26,10 @@ def _pg_container():
 
 
 async def _compatible_insert(conn, sequence):
-    # Strides spread inserts across the existing health and message ID ranges.
-    health_slot = 1 + (sequence * 1_002_023) % HEALTH_ROWS
+    # Strides spread inserts across the existing message ID range.
     message_slot = 1 + (sequence * 9_973) % MESSAGE_ROWS
-    health_residue = health_slot % 10
-    health_unit = 1 if health_residue < 6 else 2 if health_residue < 9 else 3
     key = {
         "receipt": f"writer:{sequence}", "stamp": 1760100000000 + sequence,
-        "health": f"health:{health_slot}:concurrent:{sequence}",
-        "health_unit": f"cutover-{health_unit}",
         "message": f"message:{message_slot}:concurrent:{sequence}",
         "message_unit": f"cutover-{1 + message_slot % 3}",
         "claim": f"claim:{message_slot}:concurrent:{sequence}",
@@ -42,12 +37,11 @@ async def _compatible_insert(conn, sequence):
     statements = (
         ("registry", """
             INSERT INTO registry (id, unit, kind)
-            VALUES (:health, :health_unit, 'item'), (:message, :message_unit, 'item'),
-                   (:claim, :message_unit, 'claim')
+            VALUES (:message, :message_unit, 'item'), (:claim, :message_unit, 'claim')
         """),
         ("source_health", """
-            INSERT INTO source_health (source, scope, event, outcome, at_ms, graph_id, unit)
-            VALUES ('presence', 'concurrent', 'poll', 'ok', :stamp, :health, :health_unit)
+            INSERT INTO source_health (source, scope, event, outcome, at_ms, units)
+            VALUES ('presence', 'concurrent', 'poll', 'ok', :stamp, ARRAY[:message_unit])
         """),
         ("messages", """
             INSERT INTO messages (platform, conversation_id, conversation_type, sender_id, body,
