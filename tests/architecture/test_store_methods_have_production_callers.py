@@ -63,11 +63,6 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "The Cognition Profile shadow response was its only production caller. "
         "Remove the unused read and its contract with the Profile cleanup in 6c-2c-ii.",
     ),
-    ("item_registration.py", "write_about_in"): _Pin(
-        "read_back_affordance",
-        "Same-module helper on RegistrationScope called from item_registration.py:507 "
-        "(same-module calls are excluded by _caller_of).",
-    ),
     **{
         ("graph_read.py", name): _Pin(
             "scheduled_removal",

@@ -341,7 +341,7 @@ async def _tally_head(record, table):
     return folded, await _snapshot(record.engine, table)
 
 
-@pytest.fixture(scope="module", loop_scope="module")
+@pytest.fixture(scope="module")
 async def activity_builds(pg_admin, pg_template):
     # Hold the same semantic clock for an incremental fold and an independent replay.
     events = [observation(p, t, *((GAME,) if t < 90 else ()))
