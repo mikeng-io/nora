@@ -424,8 +424,8 @@ async def test_window_fails_closed_when_review_returns_without_admitting_grades(
     lineage = LineagePolicy.from_policy(scenario.policy)
 
     class _NoAdmitReview(ReviewPass):
-        async def _judge(self, scope, direct, assembled, now, handles):
-            del scope, direct, assembled, now, handles
+        async def _judge(self, scope, direct, assembled, now, handles, pass_id):
+            del scope, direct, assembled, now, handles, pass_id
             return False
 
     review = _NoAdmitReview(
@@ -468,8 +468,8 @@ async def test_failed_review_survives_cooldown_poll_and_stays_stranded_at_until(
     lineage = LineagePolicy.from_policy(scenario.policy)
 
     class _NoAdmitReview(ReviewPass):
-        async def _judge(self, scope, direct, assembled, now, handles):
-            del scope, direct, assembled, now, handles
+        async def _judge(self, scope, direct, assembled, now, handles, pass_id):
+            del scope, direct, assembled, now, handles, pass_id
             return False
 
     review = _NoAdmitReview(
@@ -546,8 +546,8 @@ async def test_window_fails_closed_when_failed_review_retry_falls_past_last_grid
     lineage = LineagePolicy.from_policy(scenario.policy)
 
     class _NoAdmitReview(ReviewPass):
-        async def _judge(self, scope, direct, assembled, now, handles):
-            del scope, direct, assembled, now, handles
+        async def _judge(self, scope, direct, assembled, now, handles, pass_id):
+            del scope, direct, assembled, now, handles, pass_id
             return False
 
     review = _NoAdmitReview(
