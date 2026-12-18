@@ -1,11 +1,13 @@
 """A stimulus an earlier emission policy raised, under a policy that now withholds it."""
 
+import asyncio
 from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
+from alembic import command
 
 from nora.config import AnalyticsConfig
 from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
@@ -18,6 +20,7 @@ from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_RECEIPT_INPUT,
 )
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.migrations_runner import alembic_config, sync_url_for
 from nora.infra.sql.social_item_writes import SocialItemWrites
 from nora.memory.domain.wake import SourceWakeRule, WakeClosed, WakeFailed, WakeGroup
 from nora.persons import Persons
@@ -180,3 +183,68 @@ async def test_a_withheld_stimulus_neither_strands_a_window_nor_needs_a_place(wo
     assert (step.status, groups, claimed) == ("done", ((), 0), None)
     step, groups, _ = await outcome(world, ORDINARY)
     assert (step.status, groups[1]) == ("unplaced", 1)
+
+
+@pytest.mark.fresh_database
+async def test_pre_0170_story_backfilled_on_upgrade_is_suppressed_and_preserves_receipts(world):
+    """A database upgraded from 0169 backfills stimulus metadata before any suppression check."""
+    settled = await post(world.engine, "settled", STORY)
+    store = claim_store(world)
+    claim = await store.claim(GROUP, NOW, ORDINARY)
+    await store.settle(claim, WakeClosed(), NOW)
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.insert(GRAPH_REPLAY_RECEIPT).values(
+            unit=_UNIT, pass_id=claim.pass_id, clock=NOW, inputs={settled: {}},
+        ))
+    pending = await post(world.engine, "pre-0170-story", STORY, at=_AT + timedelta(seconds=1))
+    said = await say(world.engine)
+    later = UNTIL + timedelta(hours=1)
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE graph_stimulus SET eligible_at = :later "
+            "WHERE unit = :unit AND graph_id = :gid"
+        ), {"later": later, "unit": _UNIT, "gid": said})
+        await SqlGraphStimuli.append_in(conn, GraphStimulus(
+            _UNIT, "leftovers", said, later, "engagement",
+            room=_ROOM, occurrence="pass:1",
+        ))
+    await world.engine.dispose()
+
+    cfg = alembic_config(sync_url_for(world.engine.url.render_as_string(hide_password=False)))
+    try:
+        # Downgrade to 0169 drops `platform` and `event_kind`, leaving genuine pre-0170 rows.
+        await asyncio.to_thread(command.downgrade, cfg, "0169_source_coverage")
+        await asyncio.to_thread(command.upgrade, cfg, "0170_wake_trigger_rules")
+    finally:
+        await asyncio.to_thread(command.upgrade, cfg, "0170_wake_trigger_rules")
+
+    by_key = {(s.kind, s.graph_id): s for s in await SqlGraphStimuli(world.engine).read(_UNIT)}
+    assert (by_key["new_item", pending].platform, by_key["new_item", pending].event_kind) == (
+        "instagram", STORY,
+    )
+    assert (by_key["new_item", said].platform, by_key["new_item", said].event_kind) == (
+        "signal", None,
+    )
+    assert (by_key["leftovers", said].platform, by_key["leftovers", said].event_kind) == (
+        None, None,
+    )
+
+    policy = withheld("record_only")
+    assert pending not in await rebuild(world.engine, policy)
+    step, groups, claimed = await outcome(world, policy)
+    assert (step.status, step.at, step.unclaimed_context) == ("done", None, 0)
+    assert (groups, claimed) == (((), 0), None)
+
+    # Settled receipts and closed claim history outlive the 0169 -> 0170 upgrade intact.
+    assert [(row["graph_id"], row["state"]) for row in await claim_rows(world)] == [
+        (settled, "closed"),
+    ]
+    async with world.engine.connect() as conn:
+        receipts = (await conn.execute(sa.select(GRAPH_REPLAY_RECEIPT_INPUT))).all()
+    assert [tuple(row) for row in receipts] == [(_UNIT, settled, claim.pass_id)]
+
+    # Positive control: restoring ordinary emission claims the same upgraded story.
+    assert pending in await rebuild(world.engine, ORDINARY)
+    step, groups, claimed = await outcome(world, ORDINARY)
+    assert (step.status, step.rule) == ("advance", "settled")
+    assert (groups, claimed) == (((GROUP,), 0), {pending})
