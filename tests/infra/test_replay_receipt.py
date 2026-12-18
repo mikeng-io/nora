@@ -149,11 +149,11 @@ async def test_replay_ready_scan_releases_writer_lock(scenario, monkeypatch):
     await scenario.item("generated-ready")
     rebuild = graph_replay_prepare._ready_unit
 
-    async def observe(conn, unit):
+    async def observe(conn, unit, emission):
         async with scenario.engine.begin() as writer:
             key = sa.func.hashtextextended(f"graph-replay:{unit}", 0)
             assert await writer.scalar(sa.select(sa.func.pg_try_advisory_xact_lock(key)))
-        return await rebuild(conn, unit)
+        return await rebuild(conn, unit, emission)
 
     monkeypatch.setattr(graph_replay_prepare, "_ready_unit", observe)
     assert await bootstrap_ready(scenario.engine) == {UNIT: {}}

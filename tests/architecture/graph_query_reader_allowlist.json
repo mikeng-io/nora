@@ -6077,7 +6077,7 @@
       "to": "excused",
       "reason": "The exact unit and target project only original room and owner state for wake arbitration.",
       "proof_kind": "structural-statement",
-      "owner": "8e78e8eefbc1778c9083"
+      "owner": "e20e1f52b7073b5348f4"
     }
   },
   {
@@ -6119,7 +6119,7 @@
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "SqlWakeClaims.claim",
-    "fingerprint": "45efb8ad2a8be0364126",
+    "fingerprint": "27fe30bc63e0353618de",
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Eligibility, history and the locked stimulus selection stay pinned. The write is to graph_stimulus_claim. **Cross-unit workflow.** Own selection stays in group.unit. Global capacity comes from the per-unit _history count.",
@@ -6132,7 +6132,7 @@
       "reason": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
       "proof_kind": "shared-visibility"
     },
-    "replacement_reason": "The locked read takes only the keys admission chose from the same claimed scope.",
+    "replacement_reason": "The locked read takes only the keys admission chose from the same claimed scope, and admission decides again when one is gone.",
     "replaces": "d4ce7f9a2d327caf0e21"
   },
   {
@@ -6168,16 +6168,16 @@
   },
   {
     "module": "nora.memory.adapters.wake_claims",
-    "symbol": "_rule_triggers",
+    "symbol": "spent_triggers",
     "fingerprint": "85085e1de7faf6746c82",
     "count": 1,
     "tables": "graph_stimulus_claim",
-    "purpose": "Closed wakes each source rule triggered, read back only as far as its cooldown or daily cap can brake.",
+    "purpose": "Closed wakes each source rule triggered, read back only as far as its cooldown or daily cap can bear on a waiting stimulus.",
     "guard": "excused",
     "reachable_from": null,
-    "proof": "Reads pass, rule, room and settlement time of the named unit's closed wake claims inside the longest source brake window, to count what each rule spent; keys and times only.",
+    "proof": "Reads pass, rule, room and settlement time of the named unit's closed wake claims, back to the local midnight and the longest cooldown before the oldest waiting stimulus they can brake; keys and times only.",
     "excuse": "wake-bookkeeping",
-    "owner": "923d08a1e91654e86e17"
+    "owner": "549090bee92c900ff2a0"
   },
   {
     "module": "nora.memory.adapters.wake_claims",
@@ -6195,7 +6195,7 @@
       "to": "excused",
       "reason": "The scheduler counts claimed passes for the global lifecycle brake.",
       "proof_kind": "structural-statement",
-      "owner": "99f9a54467a168d88c25"
+      "owner": "b5429b3dd7486b61a118"
     }
   },
   {
@@ -6214,7 +6214,7 @@
       "to": "excused",
       "reason": "The named unit contributes wake lifecycle flags and claim or settlement clocks.",
       "proof_kind": "structural-statement",
-      "owner": "99f9a54467a168d88c25"
+      "owner": "b5429b3dd7486b61a118"
     },
     "replaces": "1ffec6753bfb75645ab4",
     "replacement_reason": "Wake history uses the same lifecycle columns and counts only real pass IDs."

@@ -29,6 +29,7 @@ from nora.infra.sql.graph_revocations import graph_visible, visible_message_pare
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import (
     SqlItemRegistration,
+    emission_names,
     item_stimulus,
     message_graph_cues,
     raise_item_stimulus,
@@ -235,12 +236,9 @@ async def _mark_plain_source(
     emission: EmissionPolicy, with_room: bool = True,
 ) -> int:
     c = table.c
-    # Live intake stamps these on the sources whose rows name them.
-    platform = c.get("network", c.get("platform", sa.null()))
-    event_kind = c.get("source_kind", sa.null())
     rows = (await conn.execute(sa.select(
         c.graph_id, c.origin_room, c.identities, _event_time(table).label("at"),
-        platform.label("platform"), event_kind.label("event_kind"),
+        *emission_names(table),
     ).where(
         c.unit == unit, c.state == "live", graph_visible(table),
         _in_window(table, since, until),
@@ -261,11 +259,12 @@ async def _mark_plain_source(
 
 async def _mark_social_items(
     conn: AsyncConnection, engine: AsyncEngine, *, unit: str, since: datetime, until: datetime,
-    opted_out: Set[str],
+    opted_out: Set[str], registration: SqlItemRegistration,
 ) -> int:
     s = SOCIAL_ITEM.c
     rows = (await conn.execute(sa.select(
-        s.graph_id, s.person, s.caption, s.network, _event_time(SOCIAL_ITEM).label("at"),
+        s.graph_id, s.person, s.caption, s.network, s.source_kind,
+        _event_time(SOCIAL_ITEM).label("at"),
     ).where(
         s.unit == unit, s.state == "live", graph_visible(SOCIAL_ITEM),
         _in_window(SOCIAL_ITEM, since, until),
@@ -277,6 +276,7 @@ async def _mark_social_items(
         if await raise_item_stimulus(
             conn, SOCIAL_ITEM.name, unit=unit, graph_id=row.graph_id, at=row.at,
             identity=row.person, cues=graph_item_cues(row.caption), platform=row.network,
+            event_kind=row.source_kind, emission=registration.emission,
         ):
             count += 1
     # First ok media reading per post landing inside the window raises `occurrence="media_reading"`.
@@ -296,13 +296,12 @@ async def _mark_social_items(
         ),
     ).order_by(first_ok.c.landed, first_ok.c.network, first_ok.c.item_id))).all()
     if readings:
-        writes = SocialItemWrites(engine, opted_out=opted_out)
+        writes = SocialItemWrites(engine, opted_out=opted_out, registration=registration)
         for reading in readings:
             async with at_clock(conn, reading.landed) as clocked:
-                await writes._raise_reading(
+                count += await writes._raise_reading(
                     clocked, reading.network, reading.item_id, reading.landed, unit=unit,
                 )
-            count += 1
     return count
 
 
@@ -407,6 +406,7 @@ async def mark_unit_window(
         )
         counts["social_item"] = await _mark_social_items(
             conn, engine, unit=unit, since=since, until=until, opted_out=opted_out,
+            registration=registration,
         )
         for table in (SOCIAL_ITEM_COUNT, SOCIAL_ITEM_STATE, SOCIAL_POLL):
             counts[table.name] = await _mark_plain_source(

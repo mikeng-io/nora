@@ -19,6 +19,7 @@ from pydantic import BaseModel, TypeAdapter
 from nora.app.composition import Dependencies, build_dependencies, wall_clock
 from nora.config import Config, ConfigError, MemoryIndexConfig
 from nora.config import load as _load_config
+from nora.domain.graph_stimuli import EmissionPolicy
 from nora.policy import Conversation, Policy
 
 from .circle import CircleOverlay
@@ -445,6 +446,11 @@ def subject_memory_index(spec: SubjectSpec) -> MemoryIndexConfig:
         if path == "memory" or path.startswith("memory."):
             cfg = _with(cfg, path, value)
     return cfg.memory.index
+
+
+def subject_emission(spec: SubjectSpec) -> EmissionPolicy:
+    """Read the emission policy a registered template's replay inputs follow."""
+    return EmissionPolicy(_read_eval_config(spec.config or _TEMPLATE).cognition.wake.emission)
 
 
 def build_config(spec: SubjectSpec) -> Config:

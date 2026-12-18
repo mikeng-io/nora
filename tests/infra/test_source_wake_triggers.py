@@ -117,14 +117,40 @@ async def test_a_restart_rebuilds_cooldown_and_cap_and_forecasts_both(scenario):
     assert await wake(claim_store(scenario), midnight) is not None
 
 
+async def spending(scenario, now, *, waiting_since, policy=HOURLY):
+    waiting = GraphStimulus(UNIT, "new_item", "waiting", waiting_since, GAME)
+    async with scenario.engine.connect() as conn:
+        return (await wire.spent_triggers(conn, UNIT, now, policy, (waiting,))).get((None, GAME))
+
+
 async def test_a_replay_does_not_count_wakes_closed_after_its_clock(scenario):
     await arrive(scenario, "game", GAME)
     assert await wake(claim_store(scenario), AT) is not None
-    async with scenario.engine.connect() as conn:
-        before = await wire.wake_history(conn, UNIT, AT - timedelta(seconds=1), HOURLY)
-        at_close = await wire.wake_history(conn, UNIT, AT, HOURLY)
-    assert before.triggers == {}
-    assert at_close.triggers[None, GAME].closed == 1
+    today = AT.astimezone(HOURLY.zone).date()
+    assert await spending(scenario, AT - timedelta(seconds=1), waiting_since=AT) is None
+    assert (await spending(scenario, AT, waiting_since=AT)).closed == {today: 1}
+
+
+async def test_a_brake_that_let_go_while_the_source_waited_is_still_read(scenario):
+    """The cap spent yesterday held the game to midnight, so its turn counts from there."""
+    local = AT.astimezone(HOURLY.zone)
+    midnight = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    capped = replace(HOURLY, source_rules={
+        "messages": SourceWakeRule(), GAME: SourceWakeRule("ordinary", daily_wake_cap=1),
+    })
+    await arrive(scenario, "game", GAME)
+    assert await wake(claim_store(scenario), AT, policy=capped) is not None
+    now = midnight + timedelta(minutes=10)
+    # The held game arrived first by hours; the chat settled five minutes before midnight.
+    await arrive(scenario, "held", GAME, at=AT + timedelta(minutes=1))
+    await arrive(scenario, "chat", "messages", at=midnight - timedelta(minutes=5))
+    spent = await spending(scenario, now, waiting_since=AT + timedelta(minutes=1), policy=capped)
+    assert spent.closed == {local.date(): 1}
+    claim = await claim_store(scenario).claim(GROUP, now, capped)
+    assert claim.trigger_rule == "messages"
+    assert {s.graph_id for s in claim.stimuli} == {"held", "chat"}
+    # A game that arrives after the midnight reset never waited for it.
+    assert await spending(scenario, now, waiting_since=now, policy=capped) is None
 
 
 async def test_a_direct_room_spends_its_own_cooldown(scenario):

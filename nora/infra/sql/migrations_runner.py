@@ -22,6 +22,8 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
+from nora.domain.graph_stimuli import EmissionPolicy
+
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -339,6 +341,7 @@ def _advance_online(url: str, config: Config, target: str) -> None:
 def prepare_graph_query_schema(
     url: str, *, reader_indexes: bool = False,
     session_settings: Mapping[str, str] | None = None,
+    emission: EmissionPolicy = EmissionPolicy(),  # noqa: B008 -- frozen
 ) -> tuple[float, float, float, float, int]:
     """Install graph storage and repair derived state. Return phase seconds and updated rows."""
     import asyncio
@@ -376,7 +379,7 @@ def prepare_graph_query_schema(
     changed = asyncio.run(repair(backfill_routes))
     asyncio.run(repair(backfill_search_planes))
     asyncio.run(repair(backfill_receipt_inputs))
-    asyncio.run(repair(bootstrap_ready))
+    asyncio.run(repair(lambda engine: bootstrap_ready(engine, emission)))
     if reader_indexes:
         prepare_claim_revocations(url, session_settings=session_settings)
         asyncio.run(repair(backfill_aggregate_revocations))

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.fetched_page import FetchedPage
 from nora.domain.graph_registration import identities_column
+from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.media import MediaBlob
 from nora.domain.models import NormalizedMessage, PersonRef, Quote
 from nora.domain.observations import Observation, PollPayload, SourceScope
@@ -22,7 +23,11 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.computer_events import SqlComputerEventStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.fetched_pages import SqlFetchedPageStore
-from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
+from nora.infra.sql.item_registration import (
+    DEFAULT_EMISSION_POLICY,
+    RegistrationScope,
+    SqlItemRegistration,
+)
 from nora.infra.sql.migrations_runner import sync_url_for
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.presence import PresenceStore
@@ -105,7 +110,9 @@ class _FixedRevisions:
         return _REVISIONS.copy()
 
 
-def _registration(*, multiple: bool = False, clock=None) -> SqlItemRegistration:
+def _registration(
+    *, multiple: bool = False, clock=None, emission: EmissionPolicy = DEFAULT_EMISSION_POLICY,
+) -> SqlItemRegistration:
     owner = PersonRef(_PERSON, "Generated")
     people = Persons(
         {_PERSON: owner}, {("signal", _AUTHOR): _PERSON},
@@ -120,7 +127,9 @@ def _registration(*, multiple: bool = False, clock=None) -> SqlItemRegistration:
     policy = Policy(
         rooms, _by_id={(c.platform, key): c for c in rooms for key in c.ids},
     )
-    return SqlItemRegistration(RegistrationScope(policy, people), _FixedRevisions(), clock=clock)
+    return SqlItemRegistration(
+        RegistrationScope(policy, people), _FixedRevisions(), clock=clock, emission=emission,
+    )
 
 
 @pytest.fixture

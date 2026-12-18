@@ -100,11 +100,11 @@ SERIES_SITES: dict[Site, tuple[str, str]] = {
 }
 _WAKE = "nora.memory.adapters.wake_claims"
 WAKE_SITES: dict[Site, tuple[str, str]] = {
-    Site(_WAKE, "_rule_triggers", "85085e1de7faf6746c82"): (
-        "923d08a1e91654e86e17",
-        "Reads pass, rule, room and settlement time of the named unit's closed wake claims "
-        "inside the longest source brake window, to count what each rule spent; keys and times "
-        "only.",
+    Site(_WAKE, "spent_triggers", "85085e1de7faf6746c82"): (
+        "549090bee92c900ff2a0",
+        "Reads pass, rule, room and settlement time of the named unit's closed wake claims, "
+        "back to the local midnight and the longest cooldown before the oldest waiting "
+        "stimulus they can brake; keys and times only.",
     ),
 }
 #: The act check records the verdict
@@ -113,8 +113,8 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
 REVIEWED_OWNER_CHANGES: dict[Site, str] = {
     Site("evals.journey_graph", "JourneyGraph._act",
          "c88d066ee3f1f6cb7ef1"): "cf98ccd6b18467a2d719",
-    Site(_WAKE, "wake_history", "08be5c9fd2cb6563929c"): "99f9a54467a168d88c25",
-    Site(_WAKE, "wake_history", "65a87d5bb5dfb3c0713d"): "99f9a54467a168d88c25",
+    Site(_WAKE, "wake_history", "08be5c9fd2cb6563929c"): "b5429b3dd7486b61a118",
+    Site(_WAKE, "wake_history", "65a87d5bb5dfb3c0713d"): "b5429b3dd7486b61a118",
     Site("nora.infra.sql.audit", "SqlRecordStore.append_edit",
          "5dfd277b4e165e297d59"): "556865b432ee8264e7d7",
 }

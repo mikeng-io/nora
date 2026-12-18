@@ -3,9 +3,12 @@
 from collections.abc import Callable
 from pathlib import Path
 
+from nora import memory
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
 from nora.domain.models import PersonRef
 from nora.persons import Persons, PersonsError, load_persons
-from nora.policy import PolicyError, load_policy
+from nora.policy import Policy, PolicyError, load_policy
 
 
 def case_sender_resolver(path: Path) -> Callable[[str, str], PersonRef]:
@@ -23,14 +26,16 @@ def case_sender_resolver(path: Path) -> Callable[[str, str], PersonRef]:
     return resolve
 
 
+def case_rooms(path: Path, policy_path: Path) -> memory.wire.RetrievalAccess:
+    """Map the deployment's rooms as the wake poller does, its direct rooms apart."""
+    persons, policy = _load_roster(path), _load_rooms(policy_path)
+    access = IdentityAccess.for_files(persons, policy)
+    return memory.wire.RetrievalAccess(access, LineagePolicy.from_policy(policy, access=access))
+
 
 def case_room_member(path: Path, policy_path: Path) -> Callable[[str, str], PersonRef]:
     """Select a listed room member who has an account on the anchor platform."""
-    persons = _load_roster(path)
-    try:
-        policy = load_policy(policy_path)
-    except PolicyError:
-        raise ValueError("case policy is malformed or unavailable") from None
+    persons, policy = _load_roster(path), _load_rooms(policy_path)
 
     def member(platform: str, conversation_id: str) -> PersonRef:
         conversation = policy.conversation(platform, conversation_id)
@@ -41,6 +46,13 @@ def case_room_member(path: Path, policy_path: Path) -> Callable[[str, str], Pers
         raise ValueError("case has no known default room member")
 
     return member
+
+
+def _load_rooms(path: Path) -> Policy:
+    try:
+        return load_policy(path)
+    except PolicyError:
+        raise ValueError("case policy is malformed or unavailable") from None
 
 
 def _load_roster(path: Path) -> Persons:

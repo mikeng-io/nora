@@ -2,13 +2,18 @@
 
 from collections import Counter, defaultdict
 from collections.abc import Sequence
+from functools import partial
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.graph_stimuli import REPLAY_INPUT_SOURCES, REPLAY_ITEM_STIMULI
+from nora.domain.graph_stimuli import (
+    REPLAY_INPUT_SOURCES,
+    REPLAY_ITEM_STIMULI,
+    EmissionPolicy,
+)
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, REGISTRY, REPLAY_REGISTRY_RANGE
 from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_READY_INPUT,
@@ -17,7 +22,11 @@ from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_RECEIPT_INPUT,
     GRAPH_REPLAY_UNKNOWN_INPUT,
 )
-from nora.infra.sql.item_registration import stimulates_graph_item
+from nora.infra.sql.item_registration import (
+    DEFAULT_EMISSION_POLICY,
+    emission_names,
+    stimulates_graph_item,
+)
 from nora.infra.sql.migrations_runner import (
     OnlinePreparationBatch,
     OnlinePreparationBusyError,
@@ -78,25 +87,31 @@ async def backfill_receipt_inputs(engine: AsyncEngine) -> int:
 _TOUCHES = frozenset({"message_reaction", "message_delete"})
 
 
-def _recorded_role(source: str, row: sa.RowMapping, *, observed: bool) -> bool | None:
+def _recorded_role(
+    source: str, row: sa.RowMapping, *, observed: bool, emission: EmissionPolicy,
+) -> bool | None:
+    stimulates = partial(
+        stimulates_graph_item, source, platform=row["platform"], event_kind=row["event_kind"],
+        emission=emission,
+    )
     if source not in REPLAY_INPUT_SOURCES:
         # A stimulus does not give a source a role: one that stimulates live is unknown.
-        return None if stimulates_graph_item(source) else False
+        return None if observed or stimulates() else False
     if observed:
         return True
     if source in {"messages", "message_edit", "media_item"} and row["is_nora"] is not None:
-        return stimulates_graph_item(source, own=bool(row["is_nora"]))
+        return stimulates(own=bool(row["is_nora"]))
     if source in _TOUCHES and row["own"] is not None:
-        return stimulates_graph_item(source, own=row["own"])
+        return stimulates(own=row["own"])
     if source == "nora_act_outcome":
-        return stimulates_graph_item(source, failed=row["verdict"] == "failed")
+        return stimulates(failed=row["verdict"] == "failed")
     if source == "presence_event":
         # An event the source was not proved healthy around never stimulated live.
-        return bool(row["source_healthy"])
+        return bool(row["source_healthy"]) and stimulates()
     if source == "social_item":
-        # Live registration raises `new_item` or `strong_cue` for every registered post.
-        return stimulates_graph_item(source)
-    if not stimulates_graph_item(source):
+        # Live registration raises `new_item` or `strong_cue` for every post the policy admits.
+        return stimulates()
+    if not stimulates():
         return False
     return None
 
@@ -121,7 +136,7 @@ async def _source_rows(
         sa.func.nora_graph_revoked(unit, c.graph_id).label("revoked"),
     )
     # The room bounds an unprovable input to a replay slice.
-    query = query.add_columns(c.origin_room)
+    query = query.add_columns(c.origin_room, *emission_names(table))
     if source == "messages":
         query = query.add_columns(c.is_nora)
     elif source in {"message_edit", "media_item", *_TOUCHES}:
@@ -153,6 +168,7 @@ def _unknown(unit: str, graph_id: str, source: str, row: Any = None) -> dict[str
 
 async def _ready_page(
     conn: AsyncConnection, unit: str, candidates: Sequence[sa.Row[Any, Any]],
+    emission: EmissionPolicy,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     by_source: dict[str, list[str]] = defaultdict(list)
     unknown: list[dict[str, Any]] = []
@@ -174,7 +190,9 @@ async def _ready_page(
         for row in source_rows:
             if not row["live"] or row["revoked"]:
                 continue
-            eligible = _recorded_role(source, row, observed=row["graph_id"] in observed)
+            eligible = _recorded_role(
+                source, row, observed=row["graph_id"] in observed, emission=emission,
+            )
             if eligible is None or (eligible and row["event_time"] is None):
                 unknown.append(_unknown(unit, row["graph_id"], source, row))
             elif eligible:
@@ -185,7 +203,9 @@ async def _ready_page(
     return rows, unknown
 
 
-async def _ready_unit(conn: AsyncConnection, unit: str) -> dict[str, int]:
+async def _ready_unit(
+    conn: AsyncConnection, unit: str, emission: EmissionPolicy,
+) -> dict[str, int]:
     await conn.execute(sa.delete(GRAPH_REPLAY_READY_INPUT).where(
         GRAPH_REPLAY_READY_INPUT.c.unit == unit,
     ))
@@ -212,7 +232,7 @@ async def _ready_unit(conn: AsyncConnection, unit: str) -> dict[str, int]:
         if not page:
             break
         cursor = page[-1].id
-        rows, unknown = await _ready_page(conn, unit, page)
+        rows, unknown = await _ready_page(conn, unit, page, emission)
         unavailable.update(row["source"] for row in unknown)
         if rows:
             await conn.execute(sa.insert(GRAPH_REPLAY_READY_INPUT), rows)
@@ -230,8 +250,13 @@ async def _ready_unit(conn: AsyncConnection, unit: str) -> dict[str, int]:
     return dict(unavailable)
 
 
-async def bootstrap_ready(engine: AsyncEngine) -> dict[str, dict[str, int]]:
-    """Build one projection per unit without holding the replay writer lock during the scan."""
+async def bootstrap_ready(
+    engine: AsyncEngine, emission: EmissionPolicy = DEFAULT_EMISSION_POLICY,
+) -> dict[str, dict[str, int]]:
+    """Build one projection per unit without holding the replay writer lock during the scan.
+
+    `emission` is the deployment's configured policy, so an event it only records is no input.
+    """
     async with engine.connect() as raw:
         conn = await raw.execution_options(isolation_level="REPEATABLE READ")
         async with conn.begin():
@@ -254,6 +279,6 @@ async def bootstrap_ready(engine: AsyncEngine) -> dict[str, dict[str, int]]:
                                 raise OnlinePreparationBusyError
                             # Take the stable snapshot before releasing admission.
                             await conn.execute(sa.select(sa.func.pg_current_snapshot()))
-                        result = await _ready_unit(conn, unit)
+                        result = await _ready_unit(conn, unit, emission)
             results[unit] = result
         return results

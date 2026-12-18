@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Literal, Protocol, TypeAlias
@@ -142,8 +142,7 @@ class RuleTriggers:
     """What one source rule has spent: closed wakes it triggered, read at one instant."""
 
     last_closed: datetime
-    day: date  # in the policy's zone
-    closed: int  # on that day
+    closed: Mapping[date, int]  # by local day in the policy's zone
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,77 +169,94 @@ def _backoff(policy: WakePolicy, attempts: int) -> float:
     return min(policy.backoff_max_seconds, policy.cooldown_seconds * 2 ** (attempts - 1))
 
 
-def _unless_set(value: float | None, default: float) -> float:
-    return default if value is None else value
+def _after(seconds: float, *, strictly: bool) -> timedelta:
+    """The shortest whole-microsecond wait that reaches, or strictly passes, `seconds`."""
+    wait = timedelta(seconds=seconds)
+    reached = wait.total_seconds() > seconds if strictly else wait.total_seconds() >= seconds
+    return wait if reached else wait + _QUANTUM
 
 
-def _wake_groups(
-    stimuli: Iterable[GraphStimulus], policy: WakePolicy,
-) -> dict[str, tuple[SourceWakeRule, list[GraphStimulus]]]:
-    """Partition the stimuli that can start a wake by their source rule."""
-    groups: dict[str, tuple[SourceWakeRule, list[GraphStimulus]]] = {}
-    for stimulus in stimuli:
-        key, rule = policy.rule_of(stimulus)
-        if rule.disposition == "ride_along":
-            continue
-        groups.setdefault(key, (rule, []))[1].append(stimulus)
-    return groups
+_QUANTUM = timedelta(microseconds=1)
+#: Why a group qualifies, its precedence (urgent, clock, then the rest) and since when.
+_Trigger: TypeAlias = tuple[int, datetime, WakeReason]
 
 
-def _trigger(
-    group: Sequence[GraphStimulus], rule: SourceWakeRule, policy: WakePolicy, now: datetime,
-) -> tuple[WakeReason, tuple[int, datetime]] | None:
-    """Why one source group wakes, with its precedence: urgent, clock, then the earliest ready."""
-    quiet = _unless_set(rule.quiet_seconds, policy.quiet_seconds)
-    max_age = _unless_set(rule.max_age_seconds, policy.max_age_seconds)
-    sweep = _unless_set(rule.sweep_seconds, policy.sweep_seconds)
-    batch_min = policy.batch_min if rule.batch_min is None else rule.batch_min
-    arrivals = sorted(s.eligible_at for s in group)
-    newest, oldest = ((now - at).total_seconds() for at in (arrivals[-1], arrivals[0]))
-    cues = [at for at in (s.eligible_at for s in group if policy.urgent(s))
-            if (now - at).total_seconds() >= policy.cue_quiet_seconds]
-    clocks = [s.eligible_at for s in group if s.kind in WAKE_CLOCK_KINDS]
-    enough = len(group) >= batch_min or oldest > sweep
-    reason: WakeReason
-    if cues:
-        reason = "strong_cue"
-    elif enough and newest > quiet:
-        reason = "settled"
-    elif len(group) >= policy.batch_max:
-        reason = "batch"
-    elif enough and oldest > max_age:
-        reason = "max_age"
-    elif clocks:
-        reason = "clock"
-    else:
-        return None
-    if cues:
-        return reason, (0, min(cues))
-    if clocks:
-        return reason, (1, min(clocks))
-    gathered = arrivals[0] + timedelta(seconds=sweep)
-    if len(group) >= batch_min:
-        gathered = min(gathered, arrivals[batch_min - 1])
-    ready = min(
-        max(gathered, arrivals[-1] + timedelta(seconds=quiet)),
-        max(gathered, arrivals[0] + timedelta(seconds=max_age)),
-    )
-    if len(group) >= policy.batch_max:
-        ready = min(ready, arrivals[policy.batch_max - 1])
-    return reason, (2, ready)
+class _Group:
+    """One source rule's waiting stimuli, added in arrival order."""
+
+    def __init__(self, rule: SourceWakeRule, policy: WakePolicy) -> None:
+        self.rule = rule
+        self._policy = policy
+        self._cue_quiet = _after(policy.cue_quiet_seconds, strictly=False)
+        self._quiet, self._max_age, self._sweep = (
+            _after(default if own is None else own, strictly=True) for own, default in (
+                (rule.quiet_seconds, policy.quiet_seconds),
+                (rule.max_age_seconds, policy.max_age_seconds),
+                (rule.sweep_seconds, policy.sweep_seconds),
+            )
+        )
+        self._batch_min = policy.batch_min if rule.batch_min is None else rule.batch_min
+        self._arrivals: list[datetime] = []
+        self._cue: datetime | None = None
+        self._clock: datetime | None = None
+
+    def add(self, stimulus: GraphStimulus) -> None:
+        at = stimulus.eligible_at
+        self._arrivals.append(at)
+        # Judged per stimulus: the default rule also groups passive feeds, which are never urgent.
+        if self._cue is None and self._policy.urgent(stimulus):
+            self._cue = at
+        if self._clock is None and stimulus.kind in WAKE_CLOCK_KINDS:
+            self._clock = at
+
+    def triggers(self) -> list[_Trigger]:
+        """Each condition the group meets with no new arrival, at the instant it starts to hold."""
+        arrivals = self._arrivals
+        gathered = arrivals[0] + self._sweep
+        if len(arrivals) >= self._batch_min:
+            gathered = min(gathered, arrivals[self._batch_min - 1])
+        found: list[_Trigger] = [
+            (2, max(gathered, arrivals[-1] + self._quiet), "settled"),
+            (2, max(gathered, arrivals[0] + self._max_age), "max_age"),
+        ]
+        if len(arrivals) >= self._policy.batch_max:
+            found.insert(1, (2, arrivals[self._policy.batch_max - 1], "batch"))
+        if self._clock is not None:
+            found.append((1, self._clock, "clock"))
+        if self._cue is not None:
+            found.append((0, self._cue + self._cue_quiet, "strong_cue"))
+        return found
+
+    def trigger(self, now: datetime) -> _Trigger | None:
+        """The group's strongest condition at `now` and the first instant one of its rank held."""
+        held = [found for found in self.triggers() if found[1] <= now]
+        if not held:
+            return None
+        rank = min(found[0] for found in held)
+        ranked = [found for found in held if found[0] == rank]
+        return rank, min(found[1] for found in ranked), ranked[0][2]
 
 
-def _source_brake(
-    rule: SourceWakeRule, spent: RuleTriggers | None, policy: WakePolicy, now: datetime,
-) -> SourceBrake | None:
+def _source_holds(
+    rule: SourceWakeRule, spent: RuleTriggers | None, policy: WakePolicy,
+) -> tuple[tuple[datetime, SourceBrake], ...]:
+    """When each of the rule's own brakes let go, or will: its cooldown, then its daily cap."""
     if spent is None:
-        return None
-    if now - spent.last_closed < timedelta(seconds=rule.source_cooldown_seconds):
-        return "source_cooldown"
-    if (rule.daily_wake_cap is not None and spent.closed >= rule.daily_wake_cap
-            and now.astimezone(policy.zone).date() == spent.day):
-        return "daily_wake_cap"
-    return None
+        return ()
+    holds: list[tuple[datetime, SourceBrake]] = []
+    if rule.source_cooldown_seconds:
+        cooled = spent.last_closed + timedelta(seconds=rule.source_cooldown_seconds)
+        holds.append((cooled, "source_cooldown"))
+    if (cap := rule.daily_wake_cap) is not None and (
+        capped := [day for day, closed in spent.closed.items() if closed >= cap]
+    ):
+        midnight = datetime.combine(max(capped) + timedelta(days=1), time(), policy.zone)
+        holds.append((midnight.astimezone(UTC), "daily_wake_cap"))
+    return tuple(holds)
+
+
+def _arrived(stimulus: GraphStimulus) -> datetime:
+    return stimulus.eligible_at
 
 
 def decide_wake(
@@ -248,7 +264,13 @@ def decide_wake(
     policy: WakePolicy, *, attempts: int, room: str | None = None,
 ) -> WakeDecision:
     """Decide for one room scope: the unit's brakes, then each source group on its own."""
-    groups = _wake_groups(eligible, policy)
+    groups: dict[str, _Group] = {}
+    for stimulus in sorted(eligible, key=_arrived):
+        key, rule = policy.rule_of(stimulus)
+        if rule.disposition != "ride_along":
+            if key not in groups:
+                groups[key] = _Group(rule, policy)
+            groups[key].add(stimulus)
     if not groups:
         return WakeDecision(brake="empty")
     if history.unit_in_flight:
@@ -261,19 +283,21 @@ def decide_wake(
             return WakeDecision(brake="cooldown")
         if attempts and elapsed.total_seconds() < _backoff(policy, attempts):
             return WakeDecision(brake="backoff")
-    admitted: list[tuple[tuple[int, datetime], str, WakeReason]] = []
+    admitted: list[tuple[int, datetime, str, WakeReason]] = []
     held: list[tuple[str, SourceBrake]] = []
-    for key, (rule, group) in sorted(groups.items()):
-        if (trigger := _trigger(group, rule, policy, now)) is None:
+    for key, group in sorted(groups.items()):
+        if (trigger := group.trigger(now)) is None:
             continue
-        if brake := _source_brake(rule, history.triggers.get((room, key)), policy, now):
+        holds = _source_holds(group.rule, history.triggers.get((room, key)), policy)
+        if brake := next((brake for until, brake in holds if now < until), None):
             held.append((key, brake))
-        else:
-            reason, precedence = trigger
-            admitted.append((precedence, key, reason))
+            continue
+        rank, since, reason = trigger
+        # A group its own brake held could not qualify before the brake let go.
+        admitted.append((rank, max((since, *(until for until, _ in holds))), key, reason))
     if not admitted:
         return WakeDecision(brake=held[0][1] if held else "waiting", source_brakes=tuple(held))
-    _, key, reason = min(admitted)
+    _, _, key, reason = min(admitted)
     return WakeDecision(reason, trigger_rule=key, source_brakes=tuple(held))
 
 
@@ -290,63 +314,70 @@ def claim_batch(
     return tuple(eligible[i] for i in sorted(order[:policy.batch_max]))
 
 
-def _after(seconds: float, *, strictly: bool) -> timedelta:
-    """The shortest whole-microsecond wait that reaches, or strictly passes, `seconds`."""
-    wait = timedelta(seconds=seconds)
-    reached = wait.total_seconds() > seconds if strictly else wait.total_seconds() >= seconds
-    return wait if reached else wait + _QUANTUM
+def _unit_opens(history: WakeHistory, policy: WakePolicy, attempts: int) -> datetime | None:
+    """When the unit's own cooldown and failure backoff have both let go."""
+    if history.latest_settled is None:
+        return None
+    wait = timedelta(seconds=policy.cooldown_seconds)
+    if attempts:
+        wait = max(wait, _after(_backoff(policy, attempts), strictly=False))
+    return history.latest_settled + wait
 
 
-_QUANTUM = timedelta(microseconds=1)
-
-
-def _admission_instants(
+def _admissions(
     pending: Sequence[tuple[GraphStimulus, int]], history: WakeHistory, now: datetime,
     policy: WakePolicy, room: str | None,
-) -> set[datetime]:
-    """The instants at which an input to `decide_wake` can change."""
-    instants = {now}
-    settled = history.latest_settled
-    if settled is not None:
-        instants.add(settled + timedelta(seconds=policy.cooldown_seconds))
-    rules: dict[str, SourceWakeRule] = {}
-    for stimulus, attempts in pending:
-        at = stimulus.eligible_at
-        instants.add(at)
-        key, rule = policy.rule_of(stimulus)
-        if rule.disposition == "ride_along":
-            continue
-        rules[key] = rule
-        if policy.urgent(stimulus):
-            instants.add(at + _after(policy.cue_quiet_seconds, strictly=False))
-        for delay in (
-            _unless_set(rule.quiet_seconds, policy.quiet_seconds),
-            _unless_set(rule.max_age_seconds, policy.max_age_seconds),
-            _unless_set(rule.sweep_seconds, policy.sweep_seconds),
-        ):
-            instants.add(at + _after(delay, strictly=True))
-        if settled is not None and attempts:
-            instants.add(settled + _after(_backoff(policy, attempts), strictly=False))
-    for key, rule in rules.items():
-        if (spent := history.triggers.get((room, key))) is None:
-            continue
-        instants.add(spent.last_closed + timedelta(seconds=rule.source_cooldown_seconds))
-        if rule.daily_wake_cap is not None:
-            midnight = datetime.combine(spent.day + timedelta(days=1), time(), policy.zone)
-            instants.add(midnight.astimezone(UTC))
-    return instants
+) -> Iterator[datetime]:
+    """Each instant from `now` at which a group can start to admit a wake, in order."""
+    # Between two arrivals a group changes only at its own trigger and release instants, so each
+    # arrival is added once and nothing is evaluated while every group is still held.
+    rules = {key: rule for key, rule in (policy.rule_of(s) for s, _ in pending)
+             if rule.disposition != "ride_along"}
+    if not rules:
+        return
+    released = {
+        key: max([now, *(until for until, _ in _source_holds(
+            rule, history.triggers.get((room, key)), policy,
+        ))]) for key, rule in rules.items()
+    }
+    groups: dict[str, _Group] = {}
+    attempts = arrived = 0
+    at = max(min(released.values()), _unit_opens(history, policy, 0) or now)
+    while True:
+        while arrived < len(pending) and pending[arrived][0].eligible_at <= at:
+            stimulus, failed = pending[arrived]
+            arrived += 1
+            key, rule = policy.rule_of(stimulus)
+            if rule.disposition == "ride_along":
+                continue
+            attempts = max(attempts, failed)
+            if key not in groups:
+                groups[key] = _Group(rule, policy)
+            groups[key].add(stimulus)
+        following = pending[arrived][0].eligible_at if arrived < len(pending) else None
+        opens = _unit_opens(history, policy, attempts) or now
+        changes = [
+            max(at, opens, released[key], since)
+            for key, group in groups.items()
+            if following is None or released[key] < following
+            for _, since, _ in group.triggers()
+        ] if following is None or opens < following else []
+        for change in sorted(set(changes)):
+            if following is None or change < following:
+                yield change
+        if following is None:
+            return
+        at = following
 
 
 def next_wake(
     pending: Sequence[tuple[GraphStimulus, int]], history: WakeHistory, now: datetime,
     policy: WakePolicy, *, target: str | None, room: str | None = None,
 ) -> tuple[datetime, str] | None:
-    """Find the first admission of a batch, one holding the target when given.
-
-    `pending` is in arrival order.
-    """
+    """Find the first admission of a batch, one holding the target when given."""
     if history.unit_in_flight or history.in_flight >= policy.max_concurrent_sessions:
         return None
+    pending = sorted(pending, key=lambda waiting: waiting[0].eligible_at)
 
     def decide(at: datetime) -> tuple[WakeDecision, tuple[GraphStimulus, ...]]:
         batch = tuple((s, n) for s, n in pending if s.eligible_at <= at)
@@ -355,15 +386,11 @@ def next_wake(
             eligible, history, at, policy, attempts=policy.attempts(batch), room=room,
         ), eligible
 
-    for at in sorted(_admission_instants(pending, history, now, policy, room)):
-        if at < now:
-            continue
+    for at in _admissions(pending, history, now, policy, room):
         decision, eligible = decide(at)
-        if decision.reason is None:
-            continue
-        if target is not None and not any(
+        if decision.reason is None or (target is not None and not any(
             s.graph_id == target for s in claim_batch(eligible, policy, decision.trigger_rule)
-        ):
+        )):
             continue
         if at == now:
             return at, decision.reason

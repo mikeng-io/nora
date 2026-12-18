@@ -41,7 +41,7 @@ def decide(stimuli, policy=POLICY, history=None, now=NOW, room=None):
 
 def spent(rule, *, age, closed=1, day=date(2026, 11, 20), room=None):
     return WakeHistory(triggers={
-        (room, rule): RuleTriggers(NOW - timedelta(seconds=age), day, closed),
+        (room, rule): RuleTriggers(NOW - timedelta(seconds=age), {day: closed}),
     })
 
 
@@ -148,7 +148,7 @@ def test_midnight_is_found_across_a_clock_change():
     noon = datetime(2026, 11, 1, 17, tzinfo=UTC)
     game = GraphStimulus("unit", "new_item", "game", noon - timedelta(hours=1), "activity_event")
     history = WakeHistory(triggers={
-        (None, "activity_event"): RuleTriggers(noon, date(2026, 11, 1), 1),
+        (None, "activity_event"): RuleTriggers(noon, {date(2026, 11, 1): 1}),
     })
     assert next_wake(((game, 0),), history, noon, policy, target=None) == (
         datetime(2026, 11, 2, 5, tzinfo=UTC), "daily_wake_cap")
@@ -182,6 +182,15 @@ def test_an_aggregate_crossing_rides_under_every_rule():
         policy = replace(POLICY, source_rules=rules)
         assert decide((crossing,), policy) == WakeDecision(brake="empty")
         assert next_wake(((crossing, 0),), WakeHistory(), NOW, policy, target=None) is None
+
+
+def test_a_passive_feed_is_never_urgent_beside_chat_under_the_same_rule():
+    """Both fall to the default rule, whose other members may be urgent."""
+    policy = replace(POLICY, source_rules={})
+    feed = arrival("social_item", 6, kind="strong_cue", cues=("self_reference",))
+    chat = arrival("messages", 7)
+    assert decide((chat, feed), policy).brake == "waiting"
+    assert decide((arrival("messages", 7, kind="strong_cue"), feed), policy).reason == "strong_cue"
 
 
 def test_a_passive_feed_is_never_urgent():

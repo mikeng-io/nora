@@ -51,6 +51,15 @@ def stimulates_graph_item(
     return failed or (not own and emission.stimulates(source, platform, event_kind))
 
 
+def emission_names(table: sa.Table) -> tuple[sa.ColumnElement[Any], sa.ColumnElement[Any]]:
+    """The platform and event kind a stored row's arrival was judged by at intake."""
+    c = table.c
+    return (
+        c.get("network", c.get("platform", sa.null())).label("platform"),
+        c.get("source_kind", c.get("event", sa.null())).label("event_kind"),
+    )
+
+
 def item_stimulus(
     source: str, *, unit: str, graph_id: str, at: datetime,
     room: str | None = None, identity: str | None = None,
