@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
+from time import monotonic
 
 from nora.domain.blocks import ContextBlock, engagement_order
 from nora.domain.graph_registration import may_disclose
@@ -34,12 +35,18 @@ from nora.memory.domain.retrieval import (
     RetrievalUnavailableError,
     edge_cause,
 )
+from nora.obs.metrics import Metrics
+from nora.obs.tracing import annotate, span
 
 
 class PassAssembler:
-    def __init__(self, anchors: SqlPassAnchors, retrieval: RetrievalService) -> None:
+    def __init__(
+        self, anchors: SqlPassAnchors, retrieval: RetrievalService,
+        *, metrics: Metrics | None = None,
+    ) -> None:
         self._anchors = anchors
         self._retrieval = retrieval
+        self._metrics = metrics
 
     async def read_profiles(
         self, room: ReadingRoom, subjects: Mapping[tuple[PointerKind, str], str],
@@ -97,7 +104,6 @@ class PassAssembler:
             ))
         renderer = GraphPresentationBlocks(
             clock or as_of or now, facts, dm_rooms,
-            {ref: name for (_, ref), name in subjects.items()},
         )
         return {
             key: ProfileRead(anchor, profile(
@@ -107,6 +113,28 @@ class PassAssembler:
         }
 
     async def assemble(
+        self, pass_name: PassName, data: PassInput, floor: Sequence[ContextBlock],
+        scope: PassScope, now: datetime,
+    ) -> AssembledPass:
+        started = monotonic()
+        with span("cognition.assemble", **{"nora.pass_name": pass_name}):
+            assembled = await self._assemble(pass_name, data, floor, scope, now)
+            annotate(**{
+                "nora.outcome": assembled.status,
+                "nora.cognition.blocks": len(assembled.blocks),
+            })
+            if self._metrics is not None:
+                self._metrics.inc(
+                    "nora_cognition_assembly_total",
+                    pass_name=pass_name, status=assembled.status,
+                )
+                self._metrics.observe(
+                    "nora_cognition_assembly_seconds",
+                    monotonic() - started, pass_name=pass_name,
+                )
+            return assembled
+
+    async def _assemble(
         self, pass_name: PassName, data: PassInput, floor: Sequence[ContextBlock],
         scope: PassScope, now: datetime,
     ) -> AssembledPass:
@@ -120,7 +148,7 @@ class PassAssembler:
         seeds, result, claims = await self._read_pass(choice, data, scope, bounds, now, clock)
         if seeds.partial is not None and result.status != "unavailable":
             result = replace(result, status="partial", cause=result.cause or seeds.partial)
-        builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms, seeds.names)
+        builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms)
         due_ids: frozenset[str] = frozenset()
         agenda_stimuli: tuple[str, ...] = ()
         review_due: tuple[tuple[str, datetime], ...] = ()
@@ -230,7 +258,7 @@ def _presentation_order(
     floor_ids: frozenset[str] = frozenset(), show_nora_profile: bool = True,
     due_id: str | None = None,
 ) -> tuple[tuple[ContextBlock, ...], frozenset[str]]:
-    builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms, seeds.names)
+    builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms)
     early: list[ContextBlock] = []
     late: list[ContextBlock] = []
     shown: set[str] = set(floor_ids)

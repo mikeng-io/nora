@@ -733,3 +733,24 @@ async def test_sent_citation_covers_only_its_configured_reminder_slot(scenario):
     assert not await graph.matches("intentions", {**spec, "sent_cites_by_due_ms": {first: reply}})
     await write_edge(scenario, "second", "request", "cites")
     assert await graph.matches("intentions", {**spec, "sent_cites_by_due_ms": {second: reply}})
+
+
+async def test_a_shared_reminder_time_needs_a_different_ask_behind_each_reminder(scenario):
+    for name in ("ask_a", "ask_b"):
+        await scenario.item(name)
+    await scenario.item("reply", is_nora=1, delivery_status="sent")
+    ask_a, ask_b, reply = [await _message_source_id(scenario, name)
+                           for name in ("ask_a", "ask_b", "reply")]
+    graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
+    own = {"done_when_form": "act_event", "done_when": {"own_delivery": True}}
+    for name in ("for_a", "for_b"):
+        await seed_due(scenario, name, **own, **{"pass": name})
+    due = int(DUE.timestamp() * 1000)
+    spec = {"cites_items": [ask_a, ask_b], "states": ["open"], "done_when": "own_delivery",
+            "due_at_ms": [due], "sent_cites_by_due_ms": {due: reply}, "shared_due_at_ms": [due]}
+    await write_edge(scenario, "for_a", "ask_a", "cites")
+    await write_edge(scenario, "for_b", "reply", "cites")
+    assert not await graph.matches("intentions", spec)
+    await write_edge(scenario, "for_b", "ask_b", "cites")
+    assert await graph.matches("intentions", spec)
+    assert not await graph.matches("intentions", {**spec, "shared_due_at_ms": []})

@@ -203,7 +203,8 @@ class EngagementPipeline:
         # Keep all work for this tag under one trace root.
         with span(
             "engagement",
-            **{TRACE_KIND: "generation",
+            **{TRACE_KIND: "generation", "nora.loop": "engagement",
+               "nora.pass_kind": "tag",
                "nora.tag_id": request.tag_id, "nora.platform": message.platform,
                "nora.conversation_id": message.conversation_id},
         ):
@@ -248,7 +249,8 @@ class EngagementPipeline:
         with root_span(
             "engagement",
             links=link_fields["links"],
-            **{TRACE_KIND: "generation",
+            **{TRACE_KIND: "generation", "nora.loop": "engagement",
+               "nora.pass_kind": "tag",
                "nora.tag_id": request.tag_id, "nora.platform": message.platform,
                "nora.conversation_id": message.conversation_id,
                **link_fields["attributes"]},

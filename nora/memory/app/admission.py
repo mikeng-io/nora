@@ -53,6 +53,18 @@ from nora.memory.domain.admission_proposals import (
 )
 from nora.memory.domain.delivery_identity import DuplicateDeliveryError
 from nora.memory.domain.graph import StaleBaseError
+from nora.obs.metrics import Metrics
+from nora.obs.tracing import annotate, span
+
+_PROPOSAL_KINDS: dict[type, str] = {
+    CreateClaim: "create_claim",
+    CreateIntention: "create_intention",
+    Revise: "revise",
+    Retire: "retire",
+    AddEdge: "add_edge",
+    MergeEntities: "merge_entities",
+    CloseIntention: "close_intention",
+}
 
 
 class AdmissionService:
@@ -66,6 +78,7 @@ class AdmissionService:
         room_slots: RoomSlots,
         watch_kinds: Collection[str] = (),
         lesson_review: LessonReview | None = None,
+        metrics: Metrics | None = None,
     ) -> None:
         self._store = store
         self._identity = identity
@@ -74,6 +87,7 @@ class AdmissionService:
         self._room_slots = room_slots
         self._watch_kinds = watch_kinds
         self._lesson_review = lesson_review
+        self._metrics = metrics
 
     async def confirmed(self, context: PassContext, proposal: Proposal) -> bool:
         witness = proposal.witness if isinstance(proposal, CloseIntention) else None
@@ -86,7 +100,48 @@ class AdmissionService:
         shown: Iterable[str],
     ) -> AdmissionResult:
         """Process each proposal once, with only confirmed writes visible to its siblings."""
-        proposals = tuple(proposals)
+        items = tuple(proposals)
+        with span("cognition.admit", **{
+            "nora.unit": context.unit, "nora.occasion": context.occasion,
+            "nora.cognition.proposals": len(items),
+        }):
+            result = await self._admit(items, context, shown)
+            self._record_outcomes(items, result.outcomes)
+            return result
+
+    def _record_outcomes(
+        self, proposals: tuple[Proposal, ...],
+        outcomes: tuple[Stored | Refusal | Unavailable, ...],
+    ) -> None:
+        admitted = refused = unavailable = 0
+        for proposal, outcome in zip(proposals, outcomes, strict=True):
+            kind = _PROPOSAL_KINDS.get(type(proposal), "other")
+            if isinstance(outcome, Stored):
+                admitted += 1
+                label = "admitted"
+            elif isinstance(outcome, Refusal):
+                refused += 1
+                label = "refused"
+                if self._metrics is not None:
+                    self._metrics.inc("nora_cognition_refused_total",
+                                      verb=kind, rule=outcome.reason)
+            else:
+                unavailable += 1
+                label = "unavailable"
+            if self._metrics is not None:
+                self._metrics.inc("nora_cognition_admission_total", kind=kind, outcome=label)
+        annotate(**{
+            "nora.cognition.admitted": admitted,
+            "nora.cognition.refused": refused,
+            "nora.cognition.unavailable": unavailable,
+        })
+
+    async def _admit(
+        self,
+        proposals: tuple[Proposal, ...],
+        context: PassContext,
+        shown: Iterable[str],
+    ) -> AdmissionResult:
         screened = [self._protect(proposal) for proposal in proposals]
         try:
             context_or_refusal = await self._context(context)
@@ -265,10 +320,42 @@ class AdmissionService:
             return Unavailable(data.id, exc.commit_uncertain), related
         return stored, related
 
+    async def _event_room(self, value: object, unit: str) -> object:
+        if not isinstance(value, Mapping):
+            return value
+        key = value.get("room")
+        if not isinstance(key, str) or not key.startswith("room:"):
+            return value
+        platform = value.get("platform")
+        if not isinstance(platform, str):
+            return None
+        room = await self._identity.room(key, unit, platform=platform.casefold())
+        if room is None:
+            return None
+        network, _, conversation = room.id.partition(":")
+        return {**value, "platform": network, "room": conversation}
+
     async def _choose(
         self, proposal: Proposal, context: PassContext, shown: set[str],
         rows: Mapping[str, RowFacts], refs: ResolvedReferences, topics: tuple[Proposal, ...],
     ) -> Admitted | Refusal:
+        data = fields(proposal)
+        if isinstance(data, CreateIntention):
+            for field in ("condition", "drop_when"):
+                condition = getattr(data, field)
+                if condition is not None and condition.form == "identity_event":
+                    event = await self._event_room(condition.value, context.unit)
+                    if event is None:
+                        return Refusal("unresolved_room", f"{field}.value.room")
+                    data = replace(data, **{field: replace(condition, value=event)})
+            trigger = data.trigger
+            if isinstance(trigger, Mapping) and trigger.get("form") == "identity_event":
+                event = await self._event_room(trigger.get("value"), context.unit)
+                if event is None:
+                    return Refusal("unresolved_room", "trigger.value.room")
+                trigger = {**trigger, "value": event}
+                data = replace(data, trigger=trigger)
+            proposal = replace(proposal, replacement=data) if isinstance(proposal, Revise) else data
         if not isinstance(proposal, CreateIntention) or not proposal.rooms:
             choice = decide_admission(
                 proposal, context, shown, rows, refs, watch_kinds=self._watch_kinds, topics=topics,

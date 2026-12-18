@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.sandbox import sandbox_database
+from nora.subject.sandbox_registration import verify_saved_database_revision
 
 if TYPE_CHECKING:
     from evals.case import Case
@@ -47,6 +48,19 @@ def checkpoint_database(name: str) -> str:
     if not _NAME.fullmatch(name):
         raise ValueError("checkpoint name must be lowercase letters, digits and _ (max 40)")
     return _PREFIX + name
+
+
+async def verify_replay_sources(source_url: str, saved: str, cases: Iterable[Case]) -> None:
+    """Refuse an incompatible plan before even its first independent case can run."""
+    sources = {saved: None}
+    for case in cases:
+        if case.from_checkpoint is not None:
+            sources[checkpoint_database(case.from_checkpoint)] = None
+    for database in sources:
+        try:
+            await verify_saved_database_revision(source_url, database)
+        except EvidenceError as exc:
+            raise EvidenceError(f"{database!r}: {exc}") from exc
 
 
 def _url(source_url: str, database: str) -> str:

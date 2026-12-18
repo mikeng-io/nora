@@ -272,7 +272,7 @@ def test_the_four_modes_say_what_each_reader_needs():
     outputs = Outputs(documents=((FAKE_DOC, "Sheet 1"),), kept_files=("out.txt",), rounds=12)
     block = render_checkpoint(_cp(), outputs, title="Sheet merge", now=NOW + timedelta(minutes=2),
                               mode="block")
-    assert 'job="Sheet merge"' in block and 'updated="2026-10-05 Mon 12:00"' in block
+    assert 'job="Sheet merge"' in block and 'updated="2026-10-05T12:00+00:00"' in block
     assert "**Doing**" in block and "**Next**" in block
     assert "**Done**" not in block and "**Decisions**" not in block
     assert "**Outputs**" not in block

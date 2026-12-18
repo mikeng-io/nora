@@ -20,7 +20,6 @@ from nora.app.graph_observe import graph_observe
 from nora.app.proactive_fire import FireAgent, FireRoom, ProactiveFire
 from nora.app.proactive_poller import ProactiveLanding, ProactivePoller
 from nora.doctrine.loader import DoctrineStore
-from nora.domain.block_types import BLOCK_TYPES
 from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, message
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import SendResult
@@ -94,7 +93,7 @@ class ScriptedRunner:
 
 def setup(
     scenario, runner, *, proactive=True, sender=None, now=NOW, room_slots=None,
-    roster=None, circles=(), defer_tools=False,
+    roster=None, circles=(), defer_tools=False, documents=None, index=None,
 ):
     def unbounded_timeout(_seconds: float):
         runner.fire_timeouts = getattr(runner, "fire_timeouts", 0) + 1
@@ -121,12 +120,12 @@ def setup(
     lineage = LineagePolicy.from_policy(scenario.policy, access=access, circles=circles)
     graph = wire.graph_read_tools(scenario.engine, access, lineage, None, None)
     registry = ToolRegistry(display_name="Nora", content_checks=False, unit_for=scope.room_unit,
-                            engagement_graph_retrieval=graph,
+                            engagement_graph_retrieval=graph, documents=documents,
                             intention_admission=services.admission)
     room = FireRoom(
         access, audit, scenario.persons, QuoteWindow(audit=audit, metrics=metrics),
         None, scenario.policy, {sender.platform: sender},
-        {sender.platform: roster} if roster is not None else {}, None,
+        {sender.platform: roster} if roster is not None else {}, None, index,
     )
     agent = FireAgent(
         runner, registry, DoctrineStore(Path("nora/doctrine"), metrics=metrics),
@@ -161,7 +160,7 @@ async def test_retrying_the_same_due_intention_renders_identical_bytes(scenario)
     first, second = runner.calls
     assert first["ctx"].tag_id != second["ctx"].tag_id
     assert all(part in first["tag_message"] for part in (
-        "<tool_catalogue ", "Generated room text", "<intention_due_now ", "intention: scheduled |",
+        "<tool_catalogue ", "Generated room text", "<intention_due_now ", "[scheduled]",
     ))
 
     def rendered(call):
@@ -191,7 +190,7 @@ async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_me
     order = ("<members", "<lessons", "<profiles", "<intentions_and_situations",
              "<connected_records", "<presence", "<transcript",
              "Generated room text", "<clock", "<intention_due_now ",
-             f"{DUE.astimezone():%Y-%m-%d %a %H:%M}",
+             DUE.astimezone().isoformat(timespec="minutes"),
              "scheduled", "Generated claim body")
     offsets = []
     for part in order:
@@ -199,12 +198,12 @@ async def test_the_prompt_pins_the_due_intention_and_its_basis_without_legacy_me
     for block in ("<peer_card", "<notes", "<past_facts", "<peer_history"):
         assert block not in prompt
     assert prompt.rstrip().endswith("</intention_due_now>")
-    assert prompt.count("<intentions_and_situations ") == 1
-    assert BLOCK_TYPES["intentions_and_situations"].description in prompt
-    assert len(re.findall(r"(?m)^intention: scheduled \|", prompt)) == 1
-    assert "intention: scheduled |" in prompt.split("<intention_due_now ", 1)[1]
-    assert prompt.count("for all graph reads") == 1
-    assert "Nobody called you" in prompt and "otherwise stay silent" in prompt
+    assert prompt.count("<intentions_and_situations") == 1
+    assert "<intentions_and_situations" in prompt
+    assert len(re.findall(r"(?m)^\[scheduled\]", prompt)) == 1
+    assert "[scheduled]" in prompt.split("<intention_due_now ", 1)[1]
+    assert "Due intention" in prompt
+    assert "Nobody called you" in prompt and "If nothing remains, stay silent" in prompt
     assert "<message_to_consider" not in prompt
     assert request["doctrine"].sha256
 
@@ -222,7 +221,7 @@ async def test_a_proactive_reply_cannot_quote_its_internal_due_basis(scenario):
     await worker.poll()
 
     [request] = runner.calls
-    assert "exposure=internal" in request["tag_message"] and internal in request["tag_message"]
+    assert "Do not share" in request["tag_message"] and internal in request["tag_message"]
     assert sender.sent == []
     [claim] = await claim_rows(scenario)
     [output] = (await _rows(scenario.engine, NORA_PASS_OUTPUT)).values()
@@ -299,6 +298,56 @@ async def test_a_routed_proactive_pass_only_addresses_its_own_intention(scenario
     await poller.poll()
     assert sender.texts == (["Generated reminder"] if sends else [])
     assert set(await _rows(scenario.engine, INTENTION)) == {"scheduled"}
+
+
+async def test_due_turn_reads_only_shared_destination_and_rechecks_policy(scenario):
+    from nora.app.documents_service import DocumentService
+    from nora.engagement.documents_context import DocumentsContextReader
+    from nora.testing import FakeDocumentStore, FakeMediaObjectStore
+    from tests.unit.test_document_tools import _doc
+
+    alias = "old-address"
+    allowed = {ROOM, alias}
+    rooms = tuple(replace(r, ids=r.ids | {alias}) if r.primary_id == ROOM else r
+                  for r in scenario.policy.rooms())
+    scenario.policy = Policy(rooms, _by_id={(r.platform, cid): r for r in rooms for cid in r.ids})
+    store = FakeDocumentStore()
+
+    def shared(unit, platform, cid):
+        return unit == UNIT and platform == "signal" and cid in allowed
+
+    def ids(platform, cid):
+        return scenario.policy.conversation(platform, cid).ids
+
+    service = DocumentService(
+        store=store, records=None, media=FakeMediaObjectStore((), fail=False), media_window=1,
+        room_ids=ids, is_person=lambda p: p == PERSON, shared_room=shared,
+    )
+    index = DocumentsContextReader(store=store, room_ids=ids, clock=lambda: NOW,
+                                   metrics=Metrics(), shared_room=shared)
+    docs = [await service.publish(platform="signal", conversation_id=cid, person_id=PERSON,
+                                  raw=_doc(title), written_by="tag")
+            for cid, title in [(alias, "Shared itinerary"), (OTHER_ROOM, "Elsewhere")]]
+    await seed_due(scenario)
+    runner = ScriptedRunner(())
+    poller, _, _ = setup(scenario, runner, documents=service, index=index)
+    await poller.poll()
+    [request] = runner.calls
+    tools = {t.tool_name: t._tool_func for t in request["tools"]}
+    assert {name for name in tools if name.startswith("document_")} == {
+        "document_list", "document_read",
+    }
+    assert "Shared itinerary" in request["tag_message"]
+    listing = await tools["document_list"]()
+    assert listing["status"] == "ok"
+    assert "Shared itinerary" in listing["index"] and "Elsewhere" not in listing["index"]
+    read = tools["document_read"]
+    key = str(docs[0].document_id)
+    assert "Shared itinerary" in (await read(document_id=key))["text"]
+    assert (await read(document_id=str(docs[1].document_id)))["status"] == "not_found"
+    allowed.clear()
+    assert (await read(document_id=key))["status"] == "unavailable"
+    assert (await tools["document_list"]())["status"] == "unavailable"
 
 
 async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
@@ -465,7 +514,7 @@ async def test_observe_and_the_proactive_poller_deliver_a_condition_trigger_once
     )
     assert len(sender.sent) == len(runner.calls) == 1
     due = runner.calls[0]["tag_message"].split("<intention_due_now ", 1)[1]
-    assert 'evidence_that_made_it_due="witness"' in due and "item: witness |" in due
+    assert 'evidence_that_made_it_due="witness"' in due and "[witness]" in due
 
 
 async def test_a_due_reminder_closes_by_its_recorded_delivery_and_cannot_be_claimed_again(scenario):

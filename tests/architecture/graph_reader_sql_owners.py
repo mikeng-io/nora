@@ -1,7 +1,9 @@
 """SQL owners for graph data reads and transaction inputs."""
 
 ENGINE_SQL_OWNERS = (
-    {
+    # Only the admitted outcome keys on the same snapshot and shared room.
+    {("nora.memory.adapters.query_engine_load", "_document_entries")}
+    | {
         ("nora.memory.adapters.query_engine_rows", name)
         for name in (
             "_as_of",
@@ -72,6 +74,7 @@ ENGINE_SQL_OWNERS = (
             "about_items",
             "enrichment_keys",
             "occurrence_counts",
+            "delivery_keys",
             "room_item_ids",
             "standing_candidates",
             "settled_candidates",
@@ -136,6 +139,8 @@ WRITE_SQL_OWNERS = {
     # Replay readiness: whether a touch's sender is Nora's; one boolean leaves SQL.
     ("nora.infra.sql.graph_replay_prepare", "_own_sender"),
     ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),
+    # Admission checks whether the cited outcome is a document write, without reading its text.
+    ("nora.memory.adapters.admission_rows", "_document_write"),
     ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
     # A retire's confirming trait id under the claim write; a miss refuses as stale_base.
     ("nora.memory.adapters.admission_store",

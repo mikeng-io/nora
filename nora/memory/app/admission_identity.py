@@ -6,6 +6,7 @@ from dataclasses import replace
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy, section_permits
 from nora.agent.whereis import circles_from_persons
+from nora.domain.identity import room_handle
 from nora.domain.lineage import LiveRoom, room_key, social_subjects, split_room
 from nora.domain.live import LiveSequence
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
@@ -45,13 +46,17 @@ class AdmissionIdentity:
     ) -> RoomReference | None:
         named_platform, room_id = split_room(ref)
         platform = named_platform or platform
-        matches = [
-            room
-            for room in self._rooms
-            if room_id in room.ids and (platform is None or room.platform == platform)
-        ]
+        if ref.startswith("room:"):
+            matches = [room for room in self._rooms if room.unit == unit
+                       and (platform is None or room.platform == platform)
+                       and room_handle(room_key(room.platform, room.primary_id)) == ref]
+            if len(matches) != 1:
+                return None
+        else:
+            matches = [room for room in self._rooms if room_id in room.ids
+                       and (platform is None or room.platform == platform)]
         local = [room for room in matches if room.unit == unit]
-        if not matches:  # a room's name, as every block she reads shows it, within this unit
+        if not matches and named_platform is None:  # Legacy labels within this unit.
             local = matches = [r for r in self._rooms if r.label == ref and r.unit == unit]
         focus = local or matches
         if len(focus) != 1:

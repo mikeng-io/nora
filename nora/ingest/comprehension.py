@@ -155,6 +155,8 @@ class MediaComprehension:
                 "comprehend",
                 **{
                     TRACE_KIND: "generation",
+                    "nora.loop": "ingest",
+                    "nora.pass_kind": "comprehend",
                     "nora.platform": platform,
                     "nora.conversation_id": conversation_id,
                     "nora.media_label": subject.label,

@@ -43,9 +43,9 @@ _HOME = ROOT / "nora" / "agent" / "telemetry.py"
 #: retired `GENERATION_ATTRIBUTES`-derivation avoided.
 _FAMILIES = ("gen_ai.", "langfuse.observation.")
 
-# The shared processor also runs in processes without Strands. These identify
-# conversations and domain stages; neither declares a model invocation.
-_IDENTITY_ATTRIBUTES = {"gen_ai.conversation.id", "langfuse.observation.type"}
+# The shared processor also runs in processes without Strands. This identifies
+# conversations and sessions; it does not declare a model invocation.
+_IDENTITY_ATTRIBUTES = {"gen_ai.conversation.id"}
 _IDENTITY_HOME = ROOT / "nora" / "obs" / "tracing.py"
 
 

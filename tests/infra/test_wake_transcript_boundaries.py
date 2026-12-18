@@ -4,6 +4,7 @@ from datetime import timedelta
 
 import pytest
 
+from nora.domain.identity import room_handle
 from nora.domain.lineage import UNRESOLVED
 from nora.memory import WakeClosed
 from nora.testing.fakes import FakeRosterSource
@@ -29,13 +30,14 @@ async def test_a_unit_transcript_survives_a_limited_roster(scenario, degraded):
     wake = runner(scenario, model, roster=roster, tagger=tagger)
     assert await wake.run(claim(*stimuli)) == WakeClosed()
     prompt = _prompt_blocks(model)
-    members = prompt.find(f"members/room[@name='signal:{OTHER_ROOM}']")
+    reference = room_handle(f"signal:{OTHER_ROOM}")
+    members = prompt.find(f"members/rm[@id='{reference}']")
     assert members is not None and members.get("status") == "unavailable"
-    other = prompt.find(f"transcript/room[@name='signal:{OTHER_ROOM}']")
-    claimed = other.find("message[@record_to_cite='second-new']")
+    other = prompt.find(f"transcript/rm[@id='{reference}']")
+    claimed = other.find("m[@cite='second-new']")
     assert claimed is not None and claimed.text == "New second room."
-    assert "Earlier second room." in [line.text for line in other.findall("message")]
-    assert prompt.find("transcript/room[@status]") is None
+    assert "Earlier second room." in [line.text for line in other.findall("m")]
+    assert prompt.find("transcript/rm[@status]") is None
 
 
 @pytest.mark.parametrize("restriction", ["tombstoned", "unresolved"])
@@ -50,10 +52,10 @@ async def test_a_unit_transcript_withholds_restricted_rows(scenario, restriction
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(observation("keep-new"))) == WakeClosed()
     transcript = _prompt_blocks(model).find("transcript")
-    assert [line.text for line in transcript.findall("room/message")] == [
+    assert [line.text for line in transcript.findall("rm/m")] == [
         "Earlier fixture context.", "Claimed fixture context.",
     ]
-    assert "Restricted fixture context." not in [line.text for line in transcript.iter("message")]
+    assert "Restricted fixture context." not in [line.text for line in transcript.iter("m")]
 
 
 async def test_a_unit_wake_has_no_synthetic_room_profile(scenario):

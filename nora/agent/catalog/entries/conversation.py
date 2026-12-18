@@ -13,7 +13,7 @@ MESSAGE_MODE_BUDGETS = {
 
 TOOLS = {
     "transcript_search": NativeTool(
-        4,
+        8,
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",
@@ -23,7 +23,7 @@ TOOLS = {
         level=2,
     ),
     "transcript_read": NativeTool(
-        4,
+        8,
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",
@@ -33,7 +33,7 @@ TOOLS = {
         level=2,
     ),
     "room_list": NativeTool(
-        2,
+        4,
         time_shiftable=False,
         source_tier="confirmed",
         read_only=True,
@@ -44,16 +44,6 @@ TOOLS = {
         level=1,
     ),
     "poll_list": NativeTool(
-        1,
-        source_tier="remembered",
-        read_only=True,
-        side_effect_state="none",
-        idempotency="idempotent",
-        retry="safe",
-        output_contract="three_state",
-        level=1,
-    ),
-    "poll_read": NativeTool(
         2,
         source_tier="remembered",
         read_only=True,
@@ -63,8 +53,18 @@ TOOLS = {
         output_contract="three_state",
         level=1,
     ),
+    "poll_read": NativeTool(
+        4,
+        source_tier="remembered",
+        read_only=True,
+        side_effect_state="none",
+        idempotency="idempotent",
+        retry="safe",
+        output_contract="three_state",
+        level=1,
+    ),
     "observation_query": NativeTool(
-        1,
+        2,
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",
@@ -74,7 +74,7 @@ TOOLS = {
         level=1,
     ),
     "message_send": NativeTool(
-        3,
+        6,
         terminal=True,
         side_effect_state="unknown",
         idempotency="non_idempotent",
@@ -83,7 +83,7 @@ TOOLS = {
         level=2,
     ),
     "gif_search": NativeTool(
-        1,
+        2,
         outside=True,
         read_only=True,
         side_effect_state="none",

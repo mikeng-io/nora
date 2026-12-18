@@ -24,6 +24,7 @@ from strands.hooks import (
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.catalog.entries.conversation import MESSAGE_MODE_BUDGETS
 from nora.agent.toolkit.clock import utc_now
+from nora.domain.blocks import graph_result_status
 from nora.memory import begin_pass_tool, record_pass_tool
 
 from ..doctrine.loader import Doctrine
@@ -579,11 +580,13 @@ def unknown_arguments_veto(
     return _unknown_argument_result(tool_name, unknown=unknown, accepted=accepted)
 
 
-def _unwrap_tool_status(result: Any) -> str | None:
+def _unwrap_tool_status(result: Any, name: str = "") -> str | None:
     """Read the semantic status inside Strands' result envelope."""
     try:
-        content = result["content"]
-        payload = json.loads(content[0]["text"])
+        text = result["content"][0]["text"]
+        if status := graph_result_status(name, text):
+            return status
+        payload = json.loads(text)
     except (KeyError, IndexError, TypeError, json.JSONDecodeError):
         return None
     return payload.get("status") if isinstance(payload, dict) else None
@@ -613,7 +616,7 @@ class ToolCallLog(HookProvider):
             result = event.result
             status = (
                 "cancelled" if getattr(event, "cancel_message", None) is not None else
-                _unwrap_tool_status(result) or result["status"]
+                _unwrap_tool_status(result, event.tool_use["name"]) or result["status"]
             )
             await record_pass_tool(dict(event.tool_use), status, result.get("content", ()))
         except Exception:
@@ -624,11 +627,9 @@ class ToolCallLog(HookProvider):
             if getattr(event, "cancel_message", None) is not None:
                 return
             name = (getattr(event, "tool_use", None) or {}).get("name", "")
-            if name not in self._cacheable:
+            if name not in self._cacheable or self._store is None:
                 return
-            if _unwrap_tool_status(event.result) != "ok":
-                return
-            if self._store is None:
+            if _unwrap_tool_status(event.result, name) != "ok":
                 return
             tool_input = (getattr(event, "tool_use", None) or {}).get("input") or {}
             # Only public name lookups are safe to replay without a new disclosure.
@@ -636,7 +637,6 @@ class ToolCallLog(HookProvider):
                 tool_input.get("lat") is not None or tool_input.get("lng") is not None
             ):
                 return
-            # Cache the semantic payload rather than the SDK envelope.
             try:
                 tool_result = json.loads(event.result["content"][0]["text"])
             except (KeyError, IndexError, TypeError, json.JSONDecodeError):
@@ -801,8 +801,8 @@ class ReplyGuard(HookProvider):
                 )
             return self._veto(
                 "R-7", f"You already called {tool_name} "
-                       f"{spent} time(s) and have that context. "
-                       "Answer from what you already have.",
+                       f"{spent} time(s), the limit. This lookup did not run. "
+                       "You have not seen its result. Say what you could not check.",
             )
 
         if message_mode == "message_send":

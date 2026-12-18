@@ -321,8 +321,7 @@ def redis_server():
     from testcontainers.core.container import DockerContainer
     from testcontainers.core.waiting_utils import wait_for_logs
 
-    container = (DockerContainer(image_for_ci("redis:7.4-alpine"))
-                 .with_exposed_ports(6379))
+    container = DockerContainer(image_for_ci("redis:7.4-alpine")).with_exposed_ports(6379)
     with container:
         wait_for_logs(container, "Ready to accept connections")
         yield (container.get_container_host_ip(),

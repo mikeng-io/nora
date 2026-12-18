@@ -95,10 +95,11 @@ def build_wake(
             surface=review_surface, admission=admission, agent=judge,
             instructions=instructions, budget=pass_budget(cfg),
             model=judge_model, revisions=revisions, policy=policy, clock=clock,
+            metrics=metrics,
         )
     running = audit.delivery_acts.running_called if audit.delivery_acts is not None else frozenset()
     return WakePoller(
-        memory.wire.wake_claims(engine, access, lineage, running_called=running),
+        memory.wire.wake_claims(engine, access, lineage, running_called=running, metrics=metrics),
         runner, metrics, clock, config=cfg.cognition, review=review_pass,
     )
 

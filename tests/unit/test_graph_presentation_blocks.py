@@ -7,7 +7,11 @@ import pytest
 
 from nora.domain.block_types import BLOCK_TYPES
 from nora.domain.blocks import BlockDeclaration, assemble, assemble_declared
+from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.identity import room_handle
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks
+from nora.memory.adapters.wake_blocks import wake_blocks
+from nora.memory.domain.pass_inputs import WakeInput
 from nora.memory.domain.presentations import EntityAnchor
 from nora.memory.domain.retrieval import RetrievalBounds, RetrievalResult, RetrievedEdge
 from tests.unit.test_graph_row_render import CLAIM, DM_ROOMS, EARLIER, GROUP, NOW
@@ -26,7 +30,7 @@ def test_graph_types_describe_their_owning_store() -> None:
         "connected_records": "cognitive_graph.related",
     }
     for name, store in stores.items():
-        assert BLOCK_TYPES[name].description
+        assert bool(BLOCK_TYPES[name].description) == (name != "intentions_and_situations")
         assert BLOCK_TYPES[name].store == store
 
 
@@ -65,23 +69,18 @@ def test_graph_blocks_render_retrieval_status(status) -> None:
         assert all(not "".join(element.itertext()).strip() for element in elements)
 
 
-def test_live_standing_renders_the_base_description_and_fields() -> None:
+def test_live_standing_keeps_status_without_a_redundant_description() -> None:
     blocks = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
     block, _shown = blocks.standing_block(
         RetrievalResult("unavailable", BOUNDS, cause="fixture-read-failed"),
         "signal:room", {SUBJECT.graph_id: "signal:room"},
     )
     assert block.render() == (
-        '<intentions_and_situations status="unavailable" cause="fixture-read-failed" '
-        f'description="{BLOCK_TYPES["intentions_and_situations"].description}" '
-        'fields="`cause` is why the graph read is unavailable or incomplete; '
-        '`limit` is which retrieval bounds curtailed the read; '
-        '`status` is unavailable means the read failed; empty means a successful read held none; '
-        'partial means the read stopped at a limit and more may exist"/>'
+        '<intentions_and_situations status="unavailable" cause="fixture-read-failed"/>'
     )
 
 
-def test_profiles_are_one_block_naming_each_subject_by_id_and_identity_name() -> None:
+def test_profiles_are_one_block_naming_each_subject_by_id() -> None:
     blocks = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
     other = EntityAnchor("fixture-other-entity", "fixture-other")
     block, _ = blocks.profiles_block(
@@ -91,9 +90,8 @@ def test_profiles_are_one_block_naming_each_subject_by_id_and_identity_name() ->
     rendered = assemble_declared((BlockDeclaration("profiles", 0, "Read claims"),), [block])
     [profiles] = ElementTree.fromstring("<context>" + rendered + "</context>")  # noqa: S314
     assert rendered.count("description=") == 1
-    assert [(row.get("subject_id"), row.get("name")) for row in profiles] == [
-        ("fixture-entity", "Fixture <name>"), ("fixture-other-entity", "Another fixture name"),
-    ]
+    assert [row.get("subject_id") for row in profiles] == ["fixture-entity", "fixture-other-entity"]
+    assert all("name" not in row.attrib for row in profiles)
 
 
 def test_nora_and_a_default_unit_without_graph_nodes_stay_two_subjects() -> None:
@@ -105,5 +103,17 @@ def test_nora_and_a_default_unit_without_graph_nodes_stay_two_subjects() -> None
     rendered = assemble_declared((BlockDeclaration("profiles", 0, "Read claims"),), [block])
     [profiles] = ElementTree.fromstring("<context>" + rendered + "</context>")  # noqa: S314
     assert [(row.get("subject_id"), row.get("kind")) for row in profiles] == [
-        ("nora:nora", "you"), ("unit:nora", "group"),
+        ("nora:nora", "you"), ("unit:nora", "unit"),
     ]
+
+
+def test_wake_does_not_assign_a_second_room_reference_to_an_unresolved_alias():
+    alias = "signal:alias"
+    row = replace(CLAIM, origin_room=alias, room_id=None)
+    stimulus = GraphStimulus("unit", "new_item", row.graph_id, NOW, "claim", room=alias)
+    builder = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
+    result = RetrievalResult("ok", BOUNDS, rows=(row,))
+    (changes, _), _, _ = wake_blocks(WakeInput((stimulus,)), result, builder, ())
+    text = changes.render()
+    assert row.content in text and room_handle(alias) not in text
+    assert 'scope="unit"' not in text

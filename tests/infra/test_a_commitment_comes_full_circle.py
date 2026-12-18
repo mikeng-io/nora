@@ -126,7 +126,7 @@ async def test_a_commitment_comes_full_circle(scenario):
         now + timedelta(minutes=1), "recall-lantern",
     )) == WakeClosed()
     prompt = later.prompt()
-    standing = prompt.split("<intentions_and_situations ", 1)[1]
+    standing = prompt.split("<intentions_and_situations", 1)[1]
     standing = standing.split("</intentions_and_situations>", 1)[0]
     assert all(text in standing for text in (_CONTENT, _BELIEF, "achieved", "unpredicted-answer"))
     profile = prompt.split('subject_id="person-here"', 1)[1].split("</profile>", 1)[0]

@@ -272,7 +272,7 @@ async def test_a_post_shows_what_its_pictures_show(scenario) -> None:
         return render_graph_row(row, now=now, reading_room=room, dm_rooms=frozenset())
 
     first = await rendered(record.graph_id, before)
-    for fragment in ("story_frame", "An evening out", "Generated alt text", "Old tag"):
+    for fragment in ("story frame", "An evening out", "Generated alt text", "Old tag"):
         assert fragment in first
     assert first.count("not read yet") == 3
     restricted = await rendered(record.graph_id, before,
@@ -326,7 +326,7 @@ async def test_a_post_shows_what_its_pictures_show(scenario) -> None:
         assert "A kettle steaming" not in rendered_row and "A blue plate" in rendered_row
         assert rendered_row.count("could not be read") == 1 and "video" not in rendered_row
         all_forgotten = await rendered(forgotten_reel.graph_id, clock)
-        assert "reel" in all_forgotten and '"media"' not in all_forgotten
+        assert "reel" in all_forgotten and "media" not in all_forgotten
     assert "New tag" not in await rendered(record.graph_id)
     await store.record_state(network="instagram", item_id=story.item_id, state="hidden")
     for clock in (None, read_at):

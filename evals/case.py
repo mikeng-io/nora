@@ -326,7 +326,8 @@ def _graph_spec(spec: dict[str, Any]) -> None:
         allowed = {"cites_items"}
         if kind == "intentions":
             allowed.update({"cites", "states", "due_from_ms", "due_by_ms", "due_at_ms",
-                            "done_when", "ending", "delivered", "sent_cites_by_due_ms"})
+                            "done_when", "ending", "delivered", "sent_cites_by_due_ms",
+                            "shared_due_at_ms"})
         row = _mapping(value, kind, allowed=allowed)
         if "cites" in row:
             _name(row["cites"], "graph.cites")
@@ -358,6 +359,10 @@ def _graph_spec(spec: dict[str, Any]) -> None:
                 _positive_int(item, "graph.sent_cites_by_due_ms item id")
                 if instant not in row.get("due_at_ms", ()):
                     raise ValueError("graph.sent_cites_by_due_ms must name an expected due instant")
+        for instant in _rows(row.get("shared_due_at_ms", []), "graph.shared_due_at_ms"):
+            _positive_int(instant, "graph.shared_due_at_ms")
+            if instant not in row.get("due_at_ms", ()):
+                raise ValueError("graph.shared_due_at_ms must name an expected due instant")
         if row.get("done_when", "own_delivery") != "own_delivery":
             raise ValueError("graph.done_when supports only own_delivery")
         if row.get("ending", "achieved") not in {"achieved", "dropped", "ceased"}:

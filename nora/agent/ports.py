@@ -101,6 +101,7 @@ class ToolSpec:
     idempotency: str = "non_idempotent"
     retry: str = "never"
     output_contract: str | None = None
+    render_result: Callable[[str, Mapping[str, object]], str] | None = None
 
 
 def contract_violation(contract: str, result: Any) -> str | None:
@@ -127,7 +128,7 @@ def contract_violation(contract: str, result: Any) -> str | None:
 def _validated(spec: ToolSpec) -> Callable[..., Awaitable[Any]]:
     """Validate native returns before MCP tools join. Preserve metadata and let errors escape."""
     contract = spec.output_contract
-    if contract is None:
+    if contract is None and spec.render_result is None:
         return spec.call
     call = spec.call
 
@@ -135,9 +136,9 @@ def _validated(spec: ToolSpec) -> Callable[..., Awaitable[Any]]:
     @wraps(call)
     async def validated(*args: Any, **kwargs: Any) -> Any:
         result = await call(*args, **kwargs)
-        violation = contract_violation(contract, result)
+        violation = contract_violation(contract, result) if contract is not None else None
         if violation is None:
-            return result
+            return spec.render_result(spec.name, result) if spec.render_result else result
         log.error(
             "%s returned a result its %r contract rejects (%s); keys=%s",
             spec.name, contract, violation,

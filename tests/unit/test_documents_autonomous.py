@@ -10,6 +10,7 @@ import pytest
 
 from nora.app.documents_service import rooms_named
 from nora.domain.documents import DocumentAuthority
+from nora.domain.identity import room_handle
 from nora.policy import Conversation, Policy
 from tests.unit.test_documents_service import (
     OTHER,
@@ -223,13 +224,15 @@ async def test_deferred_document_tools_read_then_revise_and_refuse_stale_read():
     assert {"document_read", "document_list", "document_revise"} <= surface.shelf.names()
     assert "document_revise" in surface.catalogue
     calls = {s.name: s.call for s in specs}
-    denied = await calls["document_revise"](str(made.document_id), 1, [], ":".join(ROOM))
+    room = room_handle(":".join(ROOM))
+    denied = await calls["document_revise"](str(made.document_id), 1, [], room)
     assert denied["status"] == "refused"
-    read = await calls["document_read"](str(made.document_id), ":".join(ROOM))
+    read = await calls["document_read"](str(made.document_id), room)
     assert read["status"] == "ok" and read["revision"] == 1
     changes = [{"path": "/root/children/0/props/text", "old": "8pm", "new": "9pm", "sources": [7]}]
-    result = await calls["document_revise"](str(made.document_id), 1, changes, ":".join(ROOM))
+    result = await calls["document_revise"](str(made.document_id), 1, changes, room)
     assert result["status"] == "ok" and result["revision"] == 2
+    assert result["verified"] and "Meet 9pm" in result["text"]
     assert (await store.get(document_id=made.document_id)).spec["root"]["children"][0]["props"][
         "text"
     ] == "Meet 9pm. Other words."
@@ -280,3 +283,15 @@ async def test_autonomous_document_revisions_fail_closed_on_unsupported_evidence
     assert saved.summary.revision == 1 and "8pm" in saved.text
     assert saved.summary.state == ("archived" if scenario == "archived" else "active")
 
+
+
+async def test_reflection_reads_a_shared_room_document_by_its_room():
+    """A background pass's room-bound `document_read` finds a document shared in that room."""
+    from nora.documents.adapters.tools import room_document_read
+
+    svc, _ = _service(shared_room=lambda u, p, c: u == "u" and (p, c) == ROOM)
+    made = await _publish(svc, _doc({"type": "Markdown", "props": {"text": "Meet 8pm."}}))
+    grant = DocumentAuthority("u", frozenset({ROOM}), 0, as_of_ms=2**62, read_only=True)
+    spec = room_document_read(svc, grant, *ROOM)
+    out = await spec.call(document_id=str(made.document_id))
+    assert out["status"] == "ok" and out["revision"] == 1

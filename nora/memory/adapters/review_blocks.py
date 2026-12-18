@@ -3,10 +3,8 @@
 from collections import defaultdict
 from datetime import datetime
 
-from nora.agent.egress import mask_coordinates
-from nora.domain.blocks import ContextBlock, render_elements
+from nora.domain.blocks import ContextBlock, render_group
 from nora.domain.composed import compose_body
-from nora.domain.prompt import escape
 from nora.memory.adapters.graph_row_render import with_edge_note
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks
 from nora.memory.domain.retrieval import RetrievalResult, RetrievedRow
@@ -33,20 +31,13 @@ def review_block(
     def attrs(row: RetrievedRow, _: int) -> tuple[tuple[str, str | None], ...]:
         return (
             ("role", "claim_to_review" if row.graph_id in due else "evidence"),
-            ("recorded_at", row.asserted_at.isoformat()),
-            ("event_time", (row.occurred_at or row.asserted_at).isoformat()),
+            ("recorded_at", builder.when(row.asserted_at)),
+            ("event_time", builder.when(row.occurred_at or row.asserted_at)),
             ("evidence_for", ", ".join(targets[row.graph_id]) if row.graph_id in targets else None),
         )
 
-    def body(row: RetrievedRow) -> str:
-        text = builder.graph_rows((row,))
-        if row.graph_id in due and row.prediction is not None:
-            text += "\n" + escape(mask_coordinates(
-                f"Prediction {row.prediction}\nPrediction ends {row.close_when.get('window_end')}",
-            ))
-        return text
-
-    text = render_elements(rows, tag="item", attrs=attrs, body=body)
+    text = "\n".join(render_group("item", attrs(row, i), builder.graph_rows((row,)))
+                     for i, row in enumerate(rows))
     details: tuple[tuple[str, str], ...] = (("status", result.status),)
     if result.limits:
         details += (("limit", ", ".join(result.limits)),)

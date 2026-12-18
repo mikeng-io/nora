@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal, Protocol
 
@@ -19,6 +19,7 @@ from nora.app.proactive_poller import ClaimStore
 from nora.doctrine.loader import Doctrine, DoctrineStore
 from nora.domain.audience import PROACTIVE
 from nora.domain.blocks import ContextBlock
+from nora.domain.documents import DocumentAuthority
 from nora.domain.identity import PlatformIdentity
 from nora.domain.lineage import LiveRoom, room_key
 from nora.domain.managed import room_scope_id
@@ -26,6 +27,7 @@ from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import ConversationTarget, NormalizedMessage, TagContext
 from nora.domain.ports import LinkPreviewSource, PlatformAdapter, RecordStore, RosterSource
 from nora.domain.quote_window import QuoteWindow
+from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.mentions import MentionRenderer
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.stages import deliver, invoke
@@ -44,13 +46,12 @@ from nora.memory import (
 )
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.metrics import Metrics
-from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, span
+from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, root_span
 from nora.persons import Persons
 from nora.policy import Policy
 
 _ACTIONS = frozenset({
     "graph_commit", "message_send", "image_create", "music_play", "music_cancel", "music_update",
-    "document_publish", "document_revise", "document_set_status",
     "computer_write", "computer_edit", "computer_export", "computer_import", "computer_cancel",
 })
 PROACTIVE_TOOLS = _ACTIONS | frozenset(
@@ -100,6 +101,7 @@ class FireRoom:
     adapters: Mapping[str, PlatformAdapter]
     rosters: Mapping[str, RosterSource]
     previews: LinkPreviewSource | None
+    documents: DocumentsContextReader | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,8 +182,10 @@ class ProactiveFire:
             return
         bind_tag_id(claim.pass_id)
         try:
-            with span("proactive", **{
-                TRACE_KIND: "generation", "nora.tag_id": claim.pass_id,
+            with root_span("proactive", links=(), parent=None, **{
+                TRACE_KIND: "generation", "nora.loop": "engagement",
+                "nora.pass_kind": "proactive", "nora.pass_id": claim.pass_id,
+                "nora.unit": claim.due.unit, "nora.tag_id": claim.pass_id,
                 "nora.platform": target.platform, "nora.conversation_id": target.conversation_id,
             }):
                 authority = self._authority(claim, target, "")
@@ -260,7 +264,19 @@ class ProactiveFire:
         target = message.target()
         platform, room_id = target.platform, target.conversation_id
         now = self._clock().astimezone()
+        policy_room = room.policy.conversation(platform, room_id)
+        grant = None
+        if (room.documents is not None and policy_room is not None
+                and policy_room.unit == claim.due.unit and room_id in policy_room.ids):
+            grant = DocumentAuthority(
+                claim.due.unit, frozenset((platform, cid) for cid in policy_room.ids),
+                0, read_only=True,
+            )
+            ctx = replace(ctx, documents=await room.documents.read(
+                platform=platform, conversation_id=room_id, person_id=grant,
+            ))
         destination_room = Room(
+            document_grant=grant, document_index=room.documents,
             platform=platform, conversation_id=room_id, access=room.access,
             roster_source=room.rosters.get(platform), tagger=None, self_ids=identity.aliases,
         )
@@ -325,11 +341,15 @@ class ProactiveFire:
                 audience=PROACTIVE,
             )
             await record_pass_failure(timed_out=trace.outcome == "timeout")
-            if (ok and reason not in deliver.BUDGET_STOP_REASONS and not admission.withheld
+            if handle.deliverer.delivered:
+                agent.metrics.inc("nora_proactive_spoke_total", platform=platform)
+            elif (ok and reason not in deliver.BUDGET_STOP_REASONS and not admission.withheld
                     and not handle.deliverer.attempted):
                 await self._acts.record_silence(
                     authority, reason=handle.deliverer.last_outcome or None,
                 )
+                if not handle.deliverer.called:
+                    agent.metrics.inc("nora_proactive_silence_total", platform=platform)
 
     async def _live_room(self, target: ConversationTarget, room: Room) -> LiveRoom:
         if target.conversation_type != "dm":

@@ -158,8 +158,7 @@ def test_claim_cites_only_shown_observed_or_computed_evidence() -> None:
     assert _one(NEW_CLAIM, hidden=(ITEM.id,)) == Refusal("citation_not_shown", "citations")
     for row in (ENTITY, CLAIM, INTENTION):
         assert _one(replace(NEW_CLAIM, citations=(row.id,))) == Refusal(
-            "unrooted_citation",
-            "citations",
+            "unrooted_citation", "citations", row.id,
         )
 
 
@@ -167,8 +166,7 @@ def test_citation_chain_checks_each_reachable_dependency() -> None:
     proposal = replace(NEW_CLAIM, citations=(AGG.id,))
     assert isinstance(_one(proposal, hidden=(ITEM.id,)), Admitted)
     assert _one(proposal, extra=(replace(AGG, dependencies=(CLAIM.id,)),)) == Refusal(
-        "unrooted_citation",
-        "citations",
+        "unrooted_citation", "citations", AGG.id,
     )
 
 

@@ -646,7 +646,7 @@ async def _compose_dependencies(
     )
     subagent_desk = _agent_desk.subagent_desk
     graph_assembler, graph_reads = _memory_wire.configured_graph_context(
-        engine, access, lineage, embed=cfg.memory.index.embed,
+        engine, access, lineage, embed=cfg.memory.index.embed, metrics=metrics,
         embedder_url=cfg.memory.index.embedder_url, embedder_model=cfg.memory.index.embedder_model)
     revisions = engine.get_execution_options()["item_registration"].revisions
     graph_admission = build_graph_admission(
@@ -825,7 +825,7 @@ async def _compose_dependencies(
     proactive_poller = build_proactive(
         _memory_wire, engine, cfg.heartbeat, clock, slots,
         FireRoom(access, audit, persons_view, quote_window, presence_reader, allowlist,
-                 registry.adapters, rosters, preview_source),
+                 registry.adapters, rosters, preview_source, documents_context),
         FireAgent(proactive_runner, tool_registry, doctrine_store, cfg.doctrine.canary,
                   cfg.doctrine.display_name, cfg.store.context_window, limits,
                   cfg.llm.defer_tools, cfg.heartbeat.timeout_seconds, metrics,

@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from evals.projection import evidence_display_text, projection_budget
+from evals.projection import projection_budget
 from evals.projection_schema import EvidenceItem, Projection
 from nora.domain.blocks import ContextBlock, assemble, render_elements
 from nora.domain.composed import compose_body
@@ -106,11 +106,35 @@ def _item_attrs(item: EvidenceItem, part: str) -> tuple[tuple[str, str], ...]:
     return tuple(attrs)
 
 
+_RESULT_LABELS = {
+    "json": "tool result quoted in JSON",
+    "json_twice": "tool result quoted in a JSON string inside JSON",
+    "nested_json": "tool result quoted in nested JSON and XML",
+}
+
+
+def _evidence_display_text(item: EvidenceItem) -> str:
+    """Display quoted tool content with the judge's one-ID reference grammar."""
+    if dict(item.fields).get("text_encoding") != "segments_with_refs":
+        return item.text
+    segments = json.loads(item.text)
+    if not any(isinstance(segment, list) and len(segment) == 2 for segment in segments):
+        return item.text
+    display: list[str | list[str]] = []
+    for segment in segments:
+        if isinstance(segment, list) and len(segment) == 2:
+            ref, encoding = segment
+            display.extend((f"[{_RESULT_LABELS[encoding]}: ", [ref], "]"))
+        else:
+            display.append(segment)
+    return json.dumps(display, ensure_ascii=False, separators=(",", ":"))
+
+
 def _elements(items: tuple[EvidenceItem, ...], *, part: str) -> str:
     return render_elements(
         items, tag="item",
         attrs=lambda item, index: _item_attrs(item, part),
-        body=evidence_display_text,
+        body=_evidence_display_text,
     )
 
 
@@ -213,7 +237,7 @@ class CanonicalJudge:
         served_model: str | None = None,
         max_input_bytes: int | None = None,
         client: httpx.AsyncClient | None = None,
-        timeout: float = 60.0,
+        timeout: float = 300.0,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key

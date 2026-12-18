@@ -87,6 +87,7 @@ RefusalReason = Literal[FormRefusal, WriteRefusal]
 class Refusal:
     reason: RefusalReason
     field: str
+    citation: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,8 +112,8 @@ class Admitted:
 
 
 class _RefusalError(Exception):
-    def __init__(self, reason: RefusalReason, field: str) -> None:
-        self.refusal = Refusal(reason, field)
+    def __init__(self, reason: RefusalReason, field: str, citation: str | None = None) -> None:
+        self.refusal = Refusal(reason, field, citation)
 
 
 _CREATE_BASIS = {"claim": "inferred", "entity": "inferred", "intention": "committed"}
@@ -439,10 +440,12 @@ class _Admission:
         return evidence
 
     def _check_citation(self, kind: str, basis: str, row: RowFacts, field: str) -> None:
+        if kind == "claim" and row.table == "nora_act_outcome" and row.author == "nora":
+            raise _RefusalError("echo", field, row.id)
         if not graph.endpoints_legal("cites", kind, row.kind) or not graph.cites_legal(
             basis, graph.Cited(row.kind, row.basis)
         ):
-            raise _RefusalError("unrooted_citation", field)
+            raise _RefusalError("unrooted_citation", field, row.id)
         pending = list(row.dependencies)
         seen = {row.id}
         while pending:
@@ -456,7 +459,7 @@ class _Admission:
                 or reached.unit != self.context.unit
                 or (reached.basis not in ("observed", "computed"))
             ):
-                raise _RefusalError("unrooted_citation", field)
+                raise _RefusalError("unrooted_citation", field, row.id)
             pending.extend(reached.dependencies)
 
     @staticmethod

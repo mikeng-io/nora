@@ -4,7 +4,7 @@ from nora.agent.catalog.model import NativeTool
 
 TOOLS = {
     "document_publish": NativeTool(
-        6,
+        12,
         read_only=False,
         side_effect_state="confirmed",
         idempotency="non_idempotent",
@@ -13,7 +13,7 @@ TOOLS = {
         level=3,
     ),
     "document_read": NativeTool(
-        2,
+        4,
         read_only=True,
         side_effect_state="none",
         idempotency="idempotent",
@@ -22,7 +22,7 @@ TOOLS = {
         level=1,
     ),
     "document_list": NativeTool(
-        2,
+        4,
         time_shiftable=False,
         read_only=True,
         side_effect_state="none",
@@ -32,7 +32,7 @@ TOOLS = {
         level=1,
     ),
     "document_revise": NativeTool(
-        2,
+        4,
         time_shiftable=False,
         read_only=False,
         side_effect_state="confirmed",
@@ -42,7 +42,7 @@ TOOLS = {
         level=2,
     ),
     "document_set_status": NativeTool(
-        2,
+        4,
         read_only=False,
         side_effect_state="confirmed",
         idempotency="idempotent",

@@ -349,6 +349,8 @@ class RunEvidence(SpanProcessor, logging.Handler):
                     events = read_events(self.path)
                     receipt = validate_events(events, require_terminal=False)
                     if receipt["status"] == "ERROR":
+                        logging.getLogger(__name__).warning(
+                            "evaluation record incomplete: %s", receipt["causes"])
                         raise EvidenceError("incomplete_record")
                     if any(e["kind"] == "call_finished" and e.get("error_type")
                            and not e.get("retry") for e in events):

@@ -40,7 +40,7 @@ class PlaceMark:
 
 async def place_marks(read: SqlGraphRead, rows: Mapping[str, GraphRow]) -> dict[str, PlaceMark]:
     """A co-location's `at_home_of` and a stay at another member's home or workplace, as the
-    names this read may show; an owner it cannot name is left out."""
+    IDs of members whose names this read is authorised to show."""
     homes = {
         key: tuple(cast(list[str], image.get("at_home_of") or ()))
         for key, image in _shown(rows, "rollup_colocation").items()
@@ -58,14 +58,14 @@ async def place_marks(read: SqlGraphRead, rows: Mapping[str, GraphRow]) -> dict[
     marks = {
         key: PlaceMark({"at_home_of": shown})
         for key, ids in homes.items()
-        if (shown := [names[person] for person in ids if person in names])
+        if (shown := [person for person in ids if person in names])
     }
     for key, places in owned.items():
         named = [place for place in places if place["subject_id"] in names]
         content: dict[str, object] = {}
         for kind in MARKED_PLACE_KINDS:
             owners = dict.fromkeys(
-                names[place["subject_id"]] for place in named if place["source_kind"] == kind
+                place["subject_id"] for place in named if place["source_kind"] == kind
             )
             if owners:
                 content[f"{kind}_of"] = list(owners)

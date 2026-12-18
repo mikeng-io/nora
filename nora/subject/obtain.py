@@ -23,7 +23,7 @@ from nora.policy import Conversation, Policy
 
 from .circle import CircleOverlay
 from .environment import IsolatedServices
-from .eval_evidence import current
+from .eval_evidence import EvidenceError, current
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -205,26 +205,48 @@ def config_member_of_runtime_map(key: str) -> bool:
 
 
 class SemanticClock:
-    """Semantic time advancing at wall-clock rate from a movable origin."""
+    """Run at wall rate outside windows. Each explicit jump starts a new replay step."""
 
-    def __init__(self, start: datetime) -> None:
+    def __init__(self, start: datetime, *, stepped: bool = False) -> None:
         self._start = start
-        self._started = monotonic()
-        self._held: datetime | None = None
+        self._started = None if stepped else monotonic()
+        self._until: datetime | None = None
 
     def __call__(self) -> datetime:
-        if self._held is not None:
-            return self._held
+        if self._started is None:
+            return self._start
         return self._start + timedelta(seconds=monotonic() - self._started)
 
     @contextmanager
     def held(self) -> Iterator[None]:
         """Stand still while the harness does work production had finished by now."""
-        self._held = at = self()
+        moving = self._started is not None
+        self._start, self._started = self(), None
         try:
             yield
         finally:
-            self._start, self._started, self._held = at, monotonic(), None
+            if moving:
+                self._started = monotonic()
+
+    def begin_window(self, until: datetime) -> None:
+        """Only explicit advances move time through settlement and up to the next stimulus."""
+        self._start, self._started = self(), None
+        self._until = until
+        self.check_window("start")
+
+    def check_window(self, stage: str, *, until: datetime | None = None) -> None:
+        end = until or self._until
+        if end is not None and (now := self()) > end:
+            if (evidence := current()) is not None:
+                evidence.record("window.overrun", stage=stage, at_ms=int(now.timestamp() * 1000),
+                                until_ms=int(end.timestamp() * 1000))
+            raise EvidenceError(f"window end exceeded at {stage}")
+
+    def resume(self) -> None:
+        if self._until is not None:
+            self.check_window("before_replay")
+            self._until = None
+            self._started = monotonic()
 
     def advance(self, target: datetime | timedelta) -> datetime:
         return self._move(target, allow_elapsed=False)[0]
@@ -237,14 +259,16 @@ class SemanticClock:
         self, target: datetime | timedelta, *, allow_elapsed: bool,
     ) -> tuple[datetime, timedelta]:
         instant = monotonic()
-        now = self._start + timedelta(seconds=instant - self._started)
+        now = (self._start if self._started is None
+               else self._start + timedelta(seconds=instant - self._started))
         at = now + target if isinstance(target, timedelta) else target
         if at < now:
             if allow_elapsed:
                 return now, timedelta()
             raise ValueError("semantic clock cannot move backwards")
         self._start = at
-        self._started = instant
+        if self._started is not None:
+            self._started = instant
         return at, at - now
 
 

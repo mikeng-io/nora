@@ -352,11 +352,12 @@ stages, writing a row, resolving an identity, counting a refusal — is plumbing
 and plumbing's questions are the metrics'.
 That is R-76; `docs/engineering/conventions-rationale.md` has the argument and the numbers.
 
-Metric names are append-only. The six retired `nora_message_reading_*` counters
-stay declared at zero so saved queries remain valid; the later `nora_extraction_*`
-family left with the per-message extraction worker it measured
-(docs/design/cognition/graph.md). Reading statements now persist through Cognition
-step one; its own trace and budget instruments measure that path.
+Metric names are append-only for live subsystems. Retired pre-Cognitive-Graph
+counters (`nora_dream_*`, `nora_standing_*`, `nora_message_reading_*`,
+`nora_heartbeat_*`) were removed before the Cognitive Graph cutover; Cognitive
+Graph passes and stages emit their own trace spans (`wake`, `review`,
+`proactive`, `cognition.agent`, `cognition.assemble`, `cognition.query`,
+`cognition.admit`) and Prometheus counters/histograms/gauges.
 
 **Three states on every instrument, never two** — `ok` / `nothing_found` /
 `unavailable`. A wiring gap is `unavailable` ("I could not check"), never
@@ -392,52 +393,34 @@ The endpoint is `[obs.tracing] endpoint`, and its `/v1/traces` path is
 endpoint comes from an environment variable, and a literal `endpoint=` is used
 verbatim — without the path it POSTs to the collector root and 404s.
 
-### Session and observation type (`TraceIdentityProcessor`)
+### Session, loop and pass identity (`TraceIdentityProcessor`)
 
-Langfuse is a trace store; what makes it more than a list of traces is that a
-trace belongs to a **session** and each span has a **type**. Read back
-2026-10-01: `/api/public/sessions` held 0 items and 100 of 100 recent traces had
-a null `sessionId`; 55-70% of an engagement trace's observations were untyped
-`SPAN`s (`store.*` reads, stage spans, one `execute_event_loop_cycle` per model
-call) against 4-16 generations.
+`nora.obs.tracing.TraceIdentityProcessor` is registered on the provider in both
+`setup_agent_tracing` and `setup_process_tracing`, so it sees Strands spans and
+Nora's own spans alike:
 
-`nora.agent.telemetry.TraceIdentityProcessor` is registered on the provider in
-`setup_agent_tracing`, so it sees Strands spans and Nora's own alike:
-
-* **Session.** A span started with `nora.conversation_id` (the roots and the
-  stages that pass it to `span()`) gets `session.id`, which Langfuse reads, and
-  `gen_ai.conversation.id`, which OTel GenAI defines as "session, thread". A
-  span without it inherits its parent's `session.id`, because Langfuse asks for
-  it on each span. Strands spans always take this path: Strands opens a span
-  and sets `trace_attributes` after it started, past what the processor sees,
-  so the bare `conversation_id` in `trace_attributes` stamps nothing. Inheritance
-  follows trace parentage, so a detached span cannot take another room's
-  session. The session is the room, so a
-  group room is one long session: the docs are silent on session length, and
-  OTel's own definition of a conversation is the thread, not a day.
-  An id Langfuse would drop (over 200 characters, or non-ASCII) is left
-  unstamped, never truncated.
-  A Dreamer unit has no room. `dream_loop` opens each (adaptor, key) unit as
-  its own `dream:<adaptor>` root carrying adaptor, key and `nora.outcome`, and
-  its `nora.dreamer.pass_id` is the session, so one tick's units group as one
-  session. Before 2026-10-09 a tick was one `dream.pass` trace that named no
-  adaptor.
-* **User is not stamped.** A Langfuse trace has one `user.id` and a group
-  room has many senders, and it would name a person on a trace whose
-  attributes are provenance only (`trace_attributes`). Whether a person's id
-  belongs there is the operator's call, not a gap this processor fills.
-* **Type.** `langfuse.observation.type` is set from the span name, first match
-  wins: `engagement.admission` is a `guardrail`, `store.*` a `retriever`, other
-  `engagement.*`, `agent.prefill` and `execute_event_loop_cycle` a `chain`.
-  Anything else is left to Langfuse, which types model calls, agents and tools
-  from their GenAI attributes (read back as GENERATION, AGENT, TOOL). A span
-  that already declares a type keeps it.
+* **Session.** A span started with `nora.conversation_id`,
+  `nora.cognition.session_id`, `nora.pass_id`, `nora.summons_id` or
+  `nora.subagent.id` gets `session.id` and `gen_ai.conversation.id`. A child
+  span without one inherits its parent's `session.id`. Strands spans always take
+  the inheritance path because Strands applies `trace_attributes` after
+  `on_start`. Inheritance follows trace parentage, so a detached span cannot
+  inherit another room's or pass's session. Engagement turns key on the room;
+  reflection passes (`wake`, `review`), summons and subagents key on their own
+  pass/job id. Identifiers over 200 characters or non-ASCII are left unstamped,
+  never truncated.
+* **Loop and pass kind.** Roots declare `nora.loop` (`engagement`, `reflection`,
+  `delegated`, `ingest`) and `nora.pass_kind` (`tag`, `proactive`, `wake`,
+  `review`, `summons`, `subagent`, `comprehend`, `compute`, `relay`) alongside
+  `nora.trace_kind`. `TraceIdentityProcessor` inherits all three onto child
+  spans so Strands model-leaf `chat` spans carry their loop and pass kind for
+  SigNoz usage breakdowns without double counting.
+* **User is not stamped.** A group room has many senders and span attributes are
+  provenance only (`trace_attributes`).
 
 The processor is never load-bearing: a failure costs the stamp, not the span.
-Enforced by `tests/unit/test_trace_identity.py`, including a test that reads the
-stamp through the provider `setup_agent_tracing` registers, because a class
-that exists and passes alone says nothing about the provider the deployment
-runs.
+Enforced by `tests/unit/test_trace_identity.py` and
+`tests/unit/test_cognition_observability.py`.
 
 ---
 
@@ -447,36 +430,35 @@ runs.
 There are two paths, and which one a call site uses depends on whether it goes
 through the Strands Agent SDK at all:
 
-**Agent-backed calls** (the tag turn, the debrief fold, the standing fold —
-all three via `nora.agent.structured.ask_text`/`ask_structured`, since
-`4448c737`) need **no instrumentation code at all**. Strands' own `Agent`
+**Agent-backed calls** (engagement turns, reflection `wake` and `review` passes,
+proactive turns, summons, subagents, and `nora.agent.structured.ask_text`/
+`ask_structured`) need **no manual GenAI span code**. Strands' own `Agent`
 instruments itself: an `invoke_agent {name}` span plus a `chat` model-invoke
 span underneath it, both carrying the OTel GenAI semantic conventions and
-Strands' own redaction lever (see "Trace content redaction" below). A
-caller that wants extra structured fields on those spans (`nora.tag_id`,
-`nora.conversation_id`, a call label) passes them as `Agent(trace_attributes=
-{...})` — `ask_text`'s own `trace_attributes` parameter threads this through:
+Strands' own redaction lever (see "Trace content redaction" below). A caller
+that wants extra structured fields on those spans (`nora.tag_id`,
+`nora.conversation_id`, pass provenance) passes them as
+`Agent(trace_attributes={...})` or on the enclosing root span so
+`TraceIdentityProcessor` inherits them:
 
 ```python
 got = await ask_text(
     model=provider, prompt=prompt, timeout_seconds=timeout, system_prompt=system,
-    agent_name="debrief",
+    agent_name="lesson_check",
     trace_attributes={"nora.tag_id": tag_id, "nora.conversation_id": conversation_id},
 )
 ```
 
-Do **not** additionally wrap an `ask_text`/`ask_structured` call in a span of
-your own — the Agent already opens one, and a second span around it produces
-two overlapping traces for one model call (exactly the defect this replaced
-in the retired legacy debrief stage).
+Do **not** additionally wrap an `ask_text`/`ask_structured` call in a manual
+model span — the Agent already opens one, and a second model span around it
+doubles usage and latency.
 
-**Raw `chat.completions.create` calls** (the lesson check, the vision
-describer — the two that must stay off the Agent SDK; see "What counts as a
-generation" below for why) instrument through
-`nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span`, thin
-wrappers around Strands' own `Tracer.start_model_invoke_span`/
-`end_model_invoke_span` — the same span shape and vocabulary a real Agent
-invocation produces, without needing one:
+**Raw `chat.completions.create` calls** (the lesson check, web browse, and the
+vision describer via `VisionSpanRecorder` in `nora.infra.vision.client`)
+instrument through `nora.agent.telemetry.start_raw_model_span`/
+`end_raw_model_span`, thin wrappers around Strands' own
+`Tracer.start_model_invoke_span`/`end_model_invoke_span` — the same span shape
+and vocabulary a real Agent invocation produces, without needing one:
 
 ```python
 from nora.agent.telemetry import end_raw_model_span, start_raw_model_span
@@ -493,33 +475,11 @@ end_raw_model_span(
 )
 ```
 
-`nora.infra.vision.client`'s raw call is the one exception that instruments
-neither way — see "Known gaps" below.
-
-**Enforced, in the narrower sense that survives the migration**:
-`tests/architecture/test_raw_model_calls_use_strands_telemetry.py` still scans
-for a hand-typed `gen_ai.*`/`langfuse.observation.*` string literal outside
-`nora/agent/telemetry.py`, so a call site cannot reinvent a THIRD dialect
-alongside Strands' own. It does **not** — and, given `nora.obs` may not import
-`nora.agent`, cannot — bind `trace_safe` (or any redaction) to a call site the
-way the old `generation()` docstring implied; see the redaction section below.
-
-**Why this replaced the old helper.** `nora.obs.tracing.generation`/
-`annotate_generation` were a hand-rolled `langfuse.observation.*` + `gen_ai.*`
-dialect that two call sites had already spelled two different ways before the
-helper existed (read back 2026-09-09: 1041 live traces, four dialects, one
-modality invisible) — and Strands' own `Tracer` already implements the same
-convention, upstream-maintained, for the SDK path. Keeping a second,
-hand-rolled copy of that convention for the four raw/hand-instrumented call
-sites meant maintaining two things that had to agree with each other and with
-Strands' own spelling; adopting Strands' vocabulary for the raw path too
-removes the second copy. It also fixed a live bug the old design carried
-silently: the debrief/standing fold moved onto a real Strands `Agent` in
-`4448c737`, but nothing removed the OLD hand-rolled `generation()` wrapper
-still sitting around that call — so every fold, consolidate, and verdict call
-produced two nested, overlapping traces (the hand-rolled span AND Strands' own
-agent/model-invoke spans underneath it) for one model call, which is the
-concrete shape behind "10+ separate traces per message" in Langfuse.
+**Enforced**: `tests/architecture/test_raw_model_calls_use_strands_telemetry.py`
+scans for hand-typed `gen_ai.*`/`langfuse.observation.*` string literals outside
+`nora/agent/telemetry.py` (except `gen_ai.conversation.id` in
+`nora/obs/tracing.py`), so call sites cannot invent a second dialect alongside
+Strands' own.
 
 ### Trace content redaction
 
@@ -560,9 +520,9 @@ below never send real content (see "What a raw call owes", above).
 
 | call | generation? | why |
 |---|---|---|
-| the tag turn, the debrief fold, the standing fold (Strands) | yes | instrumented by the SDK itself — a real `Agent` invocation since `4448c737` |
-| the lesson check | yes | raw `chat.completions.create`, instrumented through `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span` |
-| the media comprehension (`comprehend`) | yes | a describer or a summarizer under every branch, though the describer's own raw call has no model-invoke span of its own (Known gaps, below) |
+| engagement, proactive, reflection (`wake`, `review`), summons, subagent (Strands) | yes | instrumented by the SDK itself (`invoke_agent` + leaf `chat` spans) under a root carrying `nora.loop` and `nora.pass_kind` |
+| the lesson check & web browse | yes | raw `chat.completions.create`, instrumented through `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span` |
+| media comprehension (`comprehend`) | yes | `VisionSpanRecorder` emits a raw model span per vision/text call under `comprehend` |
 | the STT service (`deploy/stt`) | **no** | local ASR on Nora's own private network, not an LLM |
 
 The STT line is the one that needs saying out loud, because its absence looks
@@ -587,31 +547,13 @@ complementary: one is about what the *client* does, the other about how the
 
 ## Reading it back
 
-No claim about tracing is finished until the trace has been read back. The
-Langfuse and Jaeger UIs answer from a dev machine on the LAN, but authenticated
-reads run ON the deploy host (`ssh nora-host`), so the key never leaves it.
+No claim about tracing is finished until the trace has been read back.
 
-**Langfuse.** Credentials are the base64 blob inside `LANGFUSE_OTLP_HEADERS` in
-the deploy host's `~/workspace/nora/.env`, URL-encoded (`%20` after `Basic`,
-`%3D` for each `=` of padding): decode the `%3D` or every call is 401. Use it as
-HTTP Basic auth. Other `workspace/*/.env` files hold keys for *different*
-Langfuse projects and will 401 against Nora's. Run authenticated reads on the
-deploy host, so the key never leaves it (the `nora-readback` agent skill has
-the full command):
-
-```bash
-# on the deploy host; B64 is the header value after `Basic%20`, with %3D decoded to =
-curl -s -H "Authorization: Basic $B64" "127.0.0.1:3100/api/public/traces?limit=50&page=1" -o traces.json
-curl -s -H "Authorization: Basic $B64" "127.0.0.1:3100/api/public/traces/<full-32-char-id>" -o one.json
-```
-
-Write to a file and parse the file: with `rtk` on the path, piping `curl` into a
-parser gets you a *schema summary* instead of JSON.
-
-**Jaeger.** `127.0.0.1:16686/api/services` on the deploy host, then
-`/api/services/nora/operations` — the fastest way to answer "does this span name
-reach a collector at all", remembering that Jaeger holds only the spans that are
-*not* generations.
+**SigNoz (primary).** Traces, metrics, logs and dashboards live in the
+self-hosted SigNoz stack (`http://127.0.0.1:18080` on `nora-host`, or via the
+read-only SigNoz MCP server). Filter traces by `nora.loop`, `nora.pass_kind`,
+`session.id` or `nora.tag_id`; AI Explorer reads the normalized model-leaf
+`chat` spans (`gen_ai.usage.*` and `gen_ai.request.model`).
 
 **Prometheus.** `ssh nora-host 'curl -s localhost:9100/metrics | grep ^nora_'`.
 Read the counter first: it tells you whether the work is happening, which
@@ -789,7 +731,8 @@ repo carries none. **Not alerted on, on purpose** (a guard needs a consequence,
 [code standards](../engineering/code-standards.md#what-a-change-contains)): a
 restart loop, a rising error count, a stalled cognition wake loop, a stimulus
 backlog, failing cognition sessions and a lost delete. None had a consequence an
-alert would act on. A cognition problem is read from the rows (`cognition_wake_outcome`, `cognition_session`) when someone notices.
+alert would act on. A cognition problem is read from the Cognitive Graph rows (`graph_stimulus_claim`,
+pass outcomes) and the `nora-cognition` dashboard when someone notices.
 
 `UnavailableOutcomes` is written generically over every `*_total` carrying the
 label, so a counter added next month is covered the day it ships — the same
@@ -853,11 +796,6 @@ Recorded here so they are findings rather than surprises.
 - **WARNING-versus-ERROR is still per-author**, as is which fields an event
   must carry. The transport and the field set are conventioned now; the
   editorial judgement is not.
-- **A video comprehension is one span covering several sequential model calls.**
-  The per-chunk calls are not individually visible; the caveat about what the
-  read did not see rides in `provenance` instead.
-- **Debrief and standing-fold content is not pre-screened.** Those calls run
-  through a Strands `Agent`, so their content reaches the collector however
-  Strands' own event recording writes it, with no seam to substitute
-  pre-screened text: it is as unredacted as the tag turn's Agent-backed content
-  ([trace content redaction](#trace-content-redaction)).
+- **Reflection and engagement Agent content is not pre-screened.** Those calls
+  run through a Strands `Agent`, so their content reaches the owner-local
+  collector directly ([ADR 0043](../adr/0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md)).

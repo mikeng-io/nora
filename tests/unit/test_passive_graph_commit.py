@@ -105,12 +105,12 @@ async def test_only_the_creating_pass_can_revise_its_passive_intention(tool_and_
 def test_each_admission_refusal_has_an_actionable_repair_note():
     assert not set(get_args(RefusalReason)).difference(_REFUSALS)
     for reason in get_args(RefusalReason):
-        assert _entry(Refusal(reason, "fixture"))["note"] == _REFUSALS[reason]
+        assert _entry(Refusal(reason, "fixture"), {})["note"] == _REFUSALS[reason]
         assert _REFUSALS[reason].strip()
 
 
 def test_a_claim_without_evidence_is_told_what_to_cite():
     refused = Refusal("missing_evidence", "citations")
-    assert _entry(refused, claim=True)["note"] == (
+    assert _entry(refused, {}, claim=True)["note"] == (
         "Cite a shown observation or computation that supports the claim."
     )

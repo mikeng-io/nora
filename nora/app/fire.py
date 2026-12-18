@@ -483,11 +483,10 @@ class FirePath:
             # Group all stage spans under a single root per occasion.
             with span(
                 occasion.kind,
-                **{TRACE_KIND: "generation",
-                   "nora.platform": occasion.platform,
+                **{TRACE_KIND: "generation", "nora.loop": "engagement",
+                   "nora.pass_kind": occasion.kind, "nora.platform": occasion.platform,
                    "nora.conversation_id": occasion.conversation_id,
-                   "nora.occasion": occasion.kind,
-                },
+                   "nora.occasion": occasion.kind},
             ):
                 outcome = await self._turn(
                     occasion, ctx,

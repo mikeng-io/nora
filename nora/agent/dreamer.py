@@ -270,7 +270,12 @@ class DreamerRuntime:
             trace = (
                 extract_tag_trace(
                     agent, baseline=baseline,
-                    tag_id=str(trace_attributes.get("cognition.session_id", "")),
+                    tag_id=str(
+                        trace_attributes.get("pass_id")
+                        or trace_attributes.get("wake.pass_id")
+                        or trace_attributes.get("review.pass_id")
+                        or trace_attributes.get("cognition.session_id", ""),
+                    ),
                     conversation_id="", transcript=(), outcome="silent",
                     max_chars=max_trace_chars, metrics=self._metrics,
                 )

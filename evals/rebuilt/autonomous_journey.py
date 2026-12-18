@@ -239,7 +239,7 @@ async def _drive(subject: Any, *, driver: JourneyDriver, world: Any, steps: list
                     "event": ctx["event"], "incoming": ctx["incoming"],
                     "at_ms": ctx["at_ms"],
                     "tokens": subject.deps.metrics.get(
-                        "nora_cognition_unit_tokens_total")})
+                        "nora_cognition_pass_tokens_total", kind="wake")})
             elif "until_wakes" in step:
                 wake = await _await_wake(
                     driver, engine=engine, scope=scope, pending=pending,

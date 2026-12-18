@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from nora.domain.blocks import ContextBlock
 from nora.domain.composed import compose_body
+from nora.domain.identity import room_handle
 from nora.domain.prompt import escape
 from nora.domain.self_presence import (
     PLATFORM_NAMES,
@@ -44,16 +45,14 @@ def _listing(items: list[str]) -> str:
     return ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def _named(platform: str, label: str) -> str:
-    return f"{platform_name(platform)} («{escape(label)}»)" if label else platform_name(platform)
-
-
 def _here_line(presence: Presence) -> str:
     net = platform_name(presence.platform)
     if presence.direct:
         return f"You are in a direct conversation on {net}."
-    if presence.label:
-        return f"You are in «{escape(presence.label)}» on {net}."
+    for room in presence.directory:
+        if room.here:
+            key = f"{room.platform}:{room.conversation_id}"
+            return f"You are in {room_handle(key)} on {net}."
     return f"You are on {net} right now."
 
 
@@ -72,16 +71,6 @@ def _handles_line(presence: Presence) -> str:
     if len(parts) == 1:
         return f"You are {parts[0]}."
     return "You are " + ", ".join(parts[:-1]) + ", and " + parts[-1] + "."
-
-
-def _rooms_line(presence: Presence) -> str:
-    if presence.unit_rooms is None or presence.direct:
-        return ""
-    if not presence.unit_rooms:
-        return "This group has no rooms anywhere else."
-    rooms = sorted(presence.unit_rooms, key=lambda room: (room.platform, room.label))
-    named = [_named(room.platform, room.label) for room in rooms]
-    return f"This group also has rooms on {_listing(named)}."
 
 
 def _transport_line(presence: Presence) -> str:
@@ -112,13 +101,13 @@ def _others_line(presence: Presence) -> str:
         return ""
     if presence.direct:
         return "You are also in group chats, which you do not discuss here."
-    return "You are also in other groups, which you do not discuss here."
+    return "You are also in other conversations, which you do not discuss here."
 
 
 def render_unit_presence(presence: Presence) -> ContextBlock:
-    """`<presence>` for a pass over the whole group: it stands in no one room."""
+    """`<presence>` for a pass over the whole unit: it stands in no one room."""
     lines = (
-        "You are looking back over this whole group, not standing in one of its rooms.",
+        "You are reviewing the whole unit.",
         _handles_line(presence), _transport_line(presence), _others_line(presence),
     )
     return ContextBlock("presence", compose_body("\n".join(line for line in lines if line)))
@@ -130,13 +119,9 @@ def render_presence(presence: Presence, *, room_is: str | None = None) -> Contex
     lines = [
         _here_line(presence),
         _handles_line(presence),
-        _rooms_line(presence),
         _transport_line(presence),
         _others_line(presence),
     ]
-    attrs: tuple[tuple[str, str], ...] = (
-        (("this_room_is", room_is),) if room_is else ()
-    )
     return ContextBlock(
-        name="presence", attrs=attrs, body=compose_body("\n".join(line for line in lines if line)),
+        name="presence", body=compose_body("\n".join(line for line in lines if line)),
     )

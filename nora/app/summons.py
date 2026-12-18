@@ -72,7 +72,7 @@ MEDIA_READ_SECONDS = 150.0
 MEDIA_ITEM_SECONDS = 150.0
 
 # Raise web search capacity only here because each public claim needs its own check.
-SUMMONS_WEB_SEARCHES = 8
+SUMMONS_WEB_SEARCHES = 16
 
 # Allow at most one continuation when the model ends with prose alone.
 UNSENT_REPLY_FOLLOW_UP = (
@@ -282,7 +282,8 @@ class SummonsOccasion:
         # Use a single generation trace even when reading fails before the model call.
         with span(
             "summons",
-            **{TRACE_KIND: "generation", "nora.occasion": "summons",
+            **{TRACE_KIND: "generation", "nora.loop": "engagement",
+               "nora.pass_kind": "summons", "nora.occasion": "summons",
                "nora.platform": "instagram", "nora.mode": self._mode,
                "nora.summons_id": str(summons_id)},
         ):

@@ -52,19 +52,9 @@ def test_real_downloader_boundary(tmp_path, short_idle):
                 original.replace("c.IdleTimeout = 5 * time.Minute", "c.IdleTimeout = time.Second")
             )
         subprocess.run(  # noqa: S603 -- fixed local image recipe, no publish
-            [
-                "docker",
-                "buildx",
-                "build",
-                "--load",
-                "--platform",
-                "linux/amd64",
-                "--network=host",
-                "--build-arg", f"NORA_CI_IMAGE_PREFIX={prefix}",
-                "-t",
-                "nora-http-egress-test:amd64",
-                str(gateway_context),
-            ],
+            ["docker", "buildx", "build", "--load", "--platform", "linux/amd64", "--network=host",
+             "--build-arg", f"NORA_CI_IMAGE_PREFIX={prefix}",
+             "-t", "nora-http-egress-test:amd64", str(gateway_context)],
             check=True,
             capture_output=True,
         )

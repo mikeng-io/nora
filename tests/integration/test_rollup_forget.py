@@ -36,7 +36,7 @@ async def test_held_daybook_is_unavailable_after_forget(
 ):
     units = await _seed_daybook_pair(engine)
     before = await _read_daybook_pair(engine, tmp_path)
-    assert [row["messages"] for row in before] == [2, 1], before
+    assert "Messages 2." in before[0] and "Messages 1." in before[1], before
     async with engine.connect() as conn:
         cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
     intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
@@ -59,7 +59,7 @@ async def test_held_daybook_is_unavailable_after_forget(
         await runner.run(build_id=await runner.ensure_build(through_ms=_WATERMARK),
                          through_ms=_WATERMARK)
         after = await _read_daybook_pair(engine, tmp_path)
-        assert after[0]["messages"] == 1 and after[1] == before[1], after
+        assert "Messages 1." in after[0] and after[1] == before[1], after
 
 
 async def _check_held_daybook(engine, tmp_path, control):
@@ -100,9 +100,9 @@ async def test_held_rollup_tracks_touches_outside_the_forgotten_messages_window(
     assert before["status"] == control["status"] == "ok", (before, control)
     [row] = before["rows"]
     if family == "daybook":
-        assert row["reactions"] == 1, row
+        assert "Reactions 1." in row, row
     else:
-        assert row["replies_ba"] == 1, row
+        assert "Replies ba 1." in row, row
     intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
     await intake.forget(unit="friends", author="a", targets=("forgotten-target",), at=NOW)
     affected = await _call(tool, kind=family, subject=subject, interval=DAY1)

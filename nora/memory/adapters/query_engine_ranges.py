@@ -1,5 +1,6 @@
 """Candidate paths keyed by a reached row, an identity or a room."""
 
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
@@ -11,9 +12,12 @@ from nora.infra.sql.cognitive_graph_schema import (
     CLAIM_SUPPORT,
     EDGE,
     GRAPH_STIMULUS,
+    GRAPH_STIMULUS_CLAIM,
     INTENTION,
     INTENTION_VERDICT,
     LESSON_TALLY,
+    NORA_ACT,
+    NORA_ACT_OUTCOME,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import graph_visible
@@ -26,6 +30,8 @@ from nora.infra.sql.schema import (
     ROLLUP_COLOCATION,
     ROLLUP_OUTING,
 )
+from nora.memory.adapters.condition_sources import ConditionSources
+from nora.memory.domain.conditions import OwnDelivery
 from nora.memory.domain.registration import ITEM_SOURCES
 
 
@@ -131,6 +137,28 @@ async def occurrence_counts(
     except sa.exc.SQLAlchemyError:
         # An unread count leaves the trigger undecided: the read reports it partial.
         return {}, True
+
+
+async def delivery_keys(
+    conn: AsyncConnection, unit: str, elapsed: Mapping[str, datetime], ceiling: datetime, cap: int,
+) -> tuple[tuple[str, str, str | None], ...]:
+    """Find the claiming pass's fulfilling acts and latest outcomes for audience admission."""
+    claim, act, outcome = GRAPH_STIMULUS_CLAIM.c, NORA_ACT.c, NORA_ACT_OUTCOME.c
+    latest = sa.select(outcome.graph_id).where(
+        outcome.unit == act.unit, outcome.act_id == act.id,
+    ).order_by(outcome.id.desc()).limit(1).scalar_subquery()
+    keys = [(key, at.isoformat()) for key, at in elapsed.items()]
+    statement = sa.select(claim.graph_id, act.graph_id, latest).select_from(
+        GRAPH_STIMULUS_CLAIM.join(NORA_ACT, sa.and_(
+            act.unit == claim.unit, act["pass"] == claim.pass_id,
+            ConditionSources.act_match({"id": claim.graph_id}, OwnDelivery()),
+        )),
+    ).where(
+        claim.unit == unit, claim.claimant == "proactive", claim.kind == "intention_due",
+        claim.state.in_(("closed", "released")), claim.settled <= ceiling,
+        sa.tuple_(claim.graph_id, claim.occurrence).in_(keys),
+    ).limit(cap + 1)
+    return tuple((key, act_id, proof) for key, act_id, proof in await conn.execute(statement))
 
 
 async def room_item_ids(

@@ -251,7 +251,7 @@ async def test_wake_shows_earlier_same_class_verdicts_and_can_cite_them(scenario
         assembled = await _assembler(scenario).assemble("wake", data, (), SCOPE, NOW)
         rendered = assembled.render()
     assert set(previous) | {current, "nora-pointer"} <= assembled.shown
-    assert all(f"aggregate: {scope.handles[graph_id]} |" in rendered for graph_id in previous)
+    assert all(f"[{scope.handles[graph_id]}]" in rendered for graph_id in previous)
     assert all(graph_id not in rendered for graph_id in previous)
     assert other not in scope.handles
     candidate = proposal(previous)
