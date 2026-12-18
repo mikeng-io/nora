@@ -28,7 +28,7 @@ from nora.memory import begin_pass_tool, record_pass_tool
 from ..obs.metrics import Metrics
 from . import tool_choice
 from .call_ledger import CallLedger
-from .link_owners import owner_of
+from .link_owners import owner_of, supplied_link
 
 log = logging.getLogger("nora.guards")
 
@@ -159,7 +159,8 @@ class ToolCallLog(HookProvider):
                 return
             tool_input = (getattr(event, "tool_use", None) or {}).get("input") or {}
             if name in LIVE_SOCIAL_TOOLS and not _live_social_cacheable(
-                tool_input.get("platform"), tool_input.get("url") or tool_input.get("link"),
+                tool_input.get("platform"),
+                supplied_link(tool_input.get("link"), tool_input.get("url")),
             ):
                 return
             # Only public name lookups are safe to replay without a new disclosure.

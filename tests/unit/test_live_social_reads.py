@@ -77,6 +77,15 @@ async def test_live_cache_follows_the_resolved_network():
     pinned = (
         ("social_fetch", {"link": "https://x.com/synth_example"}, True),
         ("social_fetch", {"platform": "x", "url": "https://instagram.com/synth.example/"}, False),
+        (
+            "social_fetch",
+            {
+                "platform": "x",
+                "link": "https://instagram.com/stories/synth.example/",
+                "url": " ",
+            },
+            False,
+        ),
         ("social_fetch", {"link": "https://linkedin.com/in/synth-example/"}, False),
         ("social_search", {"platform": "x", "query": "ferry timetables"}, True),
         ("social_search", {"platform": "linkedin", "query": "Taylor Example"}, False),

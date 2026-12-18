@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from nora.agent.link_owners import OWNER_LINK_INPUT, LinkClaim, owner_of, redirect
+from nora.agent.link_owners import OWNER_LINK_INPUT, LinkClaim, owner_of, redirect, supplied_link
 from nora.agent.toolkit.pages import _URL_AND_LINK_DIFFER
 from nora.agent.toolkit.results import _record
 from nora.infra.social.policy import LiveReadBudget, social_network
@@ -67,19 +67,19 @@ def _make_social_fetch(deps, budget: LiveReadBudget):
             limit: Maximum entries to return in a list, subject to network limits.
             cursor: Continuation for the same subject in this turn.
         """
-        claimed = _link(link, deps.unwired_owners)
-        if isinstance(url, str) and url.strip():
-            alias = _link(url, deps.unwired_owners)
-            if link and link.strip() != url.strip() and (claimed is None or claimed != alias):
+        selected = supplied_link(link, url)
+        claimed = _link(selected, deps.unwired_owners)
+        if selected and selected == url and link and link.strip() not in {"", selected.strip()}:
+            prior = _link(link, deps.unwired_owners)
+            if prior is None or prior != claimed:
                 if (
-                    (deps.fire_turn or deps.dream_adaptor) and claimed and alias
-                    and claimed[1].network == alias[1].network == "linkedin"
+                    (deps.fire_turn or deps.dream_adaptor) and prior and claimed
+                    and prior[1].network == claimed[1].network == "linkedin"
                 ):
                     _record(deps.metrics, tool, "refused", reason="unasked")
                     return dict(_LINKEDIN_UNASKED)
                 return _reject(deps, tool, _URL_AND_LINK_DIFFER["note"], reason="url_and_link")
-            link, claimed = url, alias
-        link = link if link and link.strip() else None
+        link = selected
         platform = social_network(platform or "")
         claim: LinkClaim | None = None
         if link and link.strip():

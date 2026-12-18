@@ -18,6 +18,13 @@ def _with_scheme(link: str) -> str:
     return text if "://" in text else "https://" + text
 
 
+def supplied_link(link: object, url: object) -> str | None:
+    """Select the URL alias when it contains a link, otherwise use link."""
+    if isinstance(url, str) and url.strip():
+        return url
+    return link if isinstance(link, str) and link.strip() else None
+
+
 # The fixed reference notes: `redirect()` never reads them, and its composed notes must equal them.
 _INSTAGRAM_PAGE_LINK = (
     "That link is an Instagram page, not a picture or video file. Open it "
