@@ -374,8 +374,8 @@ async def test_window_advances_to_due_guess_window_end_between_wakes(scenario):
     assembler = _GradingReviewAssembler(scenario)
 
     class _RecordingReview(ReviewPass):
-        async def _judge(self, scope, direct, assembled, now, handles):
-            del scope, direct, handles
+        async def _judge(self, scope, direct, assembled, now, handles, pass_id):
+            del scope, direct, handles, pass_id
             for target, _rev in assembled.review_due:
                 gid = f"grade-{target}"
                 await scenario.claim(gid, part="grade", grade="confirmed", asserted_at=now)
