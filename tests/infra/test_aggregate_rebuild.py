@@ -345,7 +345,7 @@ async def _tally_head(record, table):
 async def activity_builds(pg_admin, pg_template):
     # Hold the same semantic clock for an incremental fold and an independent replay.
     events = [observation(p, t, *((GAME,) if t < 90 else ()))
-              for t in (0, 60, 90, 150) for p in "ab"]
+              for t in (0, 60, *range(90, 391, 60)) for p in "ab"]
     with _pg_database(pg_admin, pg_template) as left, _pg_database(pg_admin, pg_template) as right:
         incremental, replayed = create_sql_engine(left), create_sql_engine(right)
         try:
