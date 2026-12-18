@@ -47,6 +47,7 @@ BLOB_KEY_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     ("fetched_pages", "blob_key"),
 })
 
+_COVERAGE = "sources, times and a conclusion; no media"
 _LINEAGE = "source lineage and disclosure predicates, never blob custody"
 _TRACE = "a log of what a turn or session was shown; nothing reads bytes through it"
 
@@ -88,6 +89,10 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("entity", "lineage"): _LINEAGE,
     ("watch_result", "lineage"): _LINEAGE,
     ("presence_event", "lineage"): _LINEAGE,
+    ("presence_event", "coverage"): _COVERAGE,
+    ("graph_stimulus", "coverage"): _COVERAGE,
+    ("intention_verdict", "coverage"): _COVERAGE,
+    ("source_health", "registrations"): "retired graph ids by unit; no media",
     ("claim_support", "lineage"): _LINEAGE,
     ("lesson_tally", "lineage"): _LINEAGE,
     ("intention_verdict", "lineage"): _LINEAGE,
@@ -227,7 +232,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
             "notebook_entry_revision", "fetched_pages", "message_delete", "message_edit",
             "message_reaction", "messages", "platform_object_state", "platform_observation",
             "presence_places", "social_item", "social_item_count",
-            "social_item_state", "social_poll", "source_health",
+            "social_item_state", "social_poll",
             "computer_events", "nora_act", "nora_act_outcome", "nora_pass_output", "tool_call_log",
             "presence_corridors", "presence_derived_places", "presence_occupancy",
             "presence_place_rhythm", "presence_stays", "presence_trips",

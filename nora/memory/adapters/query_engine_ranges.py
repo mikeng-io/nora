@@ -171,8 +171,6 @@ async def room_item_ids(
 ) -> tuple[str, ...]:
     queries = []
     for name in ITEM_SOURCES:
-        if name == "source_health":
-            continue  # The health collector writes unit context without a room.
         item = METADATA.tables[name].c
         at = sa.func.coalesce(item.occurred_at, item.asserted_at)
         queries.append(

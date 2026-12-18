@@ -107,7 +107,6 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "social_item_count": ("id",),
     "social_item_state": ("id",),
     "social_poll": ("id",),
-    "source_health": ("id",),
     "music_queue": ("id",),
     "music_session": ("guild_id",),
     "geocode_cache": ("lat_rounded", "lng_rounded"),
@@ -158,6 +157,9 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
 #: Append-only tables a restore copies, and each one's system-time column.
 APPEND_ONLY: dict[str, str] = {
     "presence_member_state": "recorded_at",
+    # Retention removes expired readings, so an earlier cut proves less. The cutover places
+    # readings stored without units once, and every cut keeps that placement.
+    "source_health": "recorded_at",
     "nora_act": "asserted_at",
     "nora_act_outcome": "asserted_at",
     "nora_pass_output": "asserted_at",

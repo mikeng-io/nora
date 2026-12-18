@@ -395,7 +395,7 @@ async def test_item_writer_rolls_back_after_registry_insert(
             "FOR EACH ROW EXECUTE FUNCTION fail_after_item_registry()"
         ))
     writer = _Writer(engine, _registration())
-    if name in {"source_health", "fetched_pages"}:
+    if name == "fetched_pages":
         await writer.write(name)
         assert "generated failure after registry insert" in caplog.text
     else:
@@ -524,20 +524,15 @@ async def test_one_item_per_observing_unit(engine: AsyncEngine, name: str) -> No
         assert len(calls) == 1
 
 
-async def test_a_source_health_row_is_a_graph_item_that_raises_no_stimulus(
+async def test_a_reading_is_one_row_and_no_graph_item_whatever_the_number_of_units(
     engine: AsyncEngine,
 ) -> None:
-    await _Writer(engine, _registration()).write("source_health")
-    await _Writer(engine, _registration()).write("social_item")
-    table = METADATA.tables["source_health"]
+    await _Writer(engine, _registration(multiple=True)).write("source_health")
     async with engine.connect() as conn:
-        graph_id = (await conn.execute(sa.select(table.c.graph_id))).scalar_one()
-        registered = (await conn.execute(
-            sa.select(REGISTRY.c.id).where(REGISTRY.c.id == graph_id),
-        )).scalar_one_or_none()
-        sources = (await conn.execute(sa.select(GRAPH_STIMULUS.c.source))).scalars().all()
-    assert graph_id is not None and registered == graph_id
-    assert sources == ["social_item"]
+        units = (await conn.execute(sa.select(METADATA.tables["source_health"].c.units))).scalars()
+        assert units.all() == [sorted((_UNIT, _SECOND))]
+        for table in (REGISTRY, GRAPH_STIMULUS):
+            assert await conn.scalar(sa.select(sa.func.count()).select_from(table)) == 0
 
 
 async def test_a_person_item_raises_a_stimulus_and_nora_s_own_item_raises_none(

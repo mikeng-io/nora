@@ -418,7 +418,7 @@ _ROOMLESS_AGGREGATES = {
 
 
 def test_every_source_without_a_room_has_a_known_answer() -> None:
-    assert set(ITEM_SOURCES) == _ROOMLESS_ITEMS | {"source_health"}
+    assert set(ITEM_SOURCES) == _ROOMLESS_ITEMS
     assert set(AGGREGATE_FAMILIES) == _ROOMLESS_AGGREGATES | {
         "claim_support", "lesson_tally", "intention_verdict",
     }

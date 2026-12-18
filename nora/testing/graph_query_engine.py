@@ -457,7 +457,6 @@ class _FakeGraphRead:
             for row in known
             if row.kind == "item"
             and row.state == "live"
-            and row.source != "source_health"
             and (stamp := row.asserted_at or row.event_time)
             and start < stamp <= until
             and (

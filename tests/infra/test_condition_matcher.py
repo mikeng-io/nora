@@ -86,12 +86,9 @@ async def _health(
         values = {
             "source": source, "scope": scope, "event": event, "outcome": outcome,
             "detail": "", "at_ms": int(at.timestamp() * 1000),
-            "recorded_at": at if recorded_at is None else recorded_at,
+            "recorded_at": at if recorded_at is None else recorded_at, "units": [unit],
         }
-        planes = await _registration().planes(
-            conn, SOURCE_HEALTH, unit=unit, occurred_at=at,
-        )
-        await conn.execute(sa.insert(SOURCE_HEALTH).values(**values, **planes))
+        await conn.execute(sa.insert(SOURCE_HEALTH).values(**values))
 
 
 def _platform_act(*, destination=f"signal:{_ROOM}"):
@@ -234,12 +231,12 @@ async def _head(engine, operation: Operation, state: str):
 
 
 @pytest.mark.parametrize("mode", ["live", "restored"])
-@pytest.mark.parametrize("witness", ["message", "aggregate", "act", "act-outcome", "health"])
+@pytest.mark.parametrize("witness", ["message", "aggregate", "act", "act-outcome"])
 async def test_forgotten_witness_cannot_settle_condition(
     engine, clean_pg_url, pg_template, mode, witness,
 ):
     await _health(engine, "signal", "up")
-    if witness in {"message", "health"}:
+    if witness == "message":
         text = "Generated acceptance to forget."
         await _intention(engine, "waiting", "identity_event", {
             "identity_id": _PERSON, "platform": "signal", "room": _ROOM, "text": text,
@@ -248,11 +245,7 @@ async def test_forgotten_witness_cannot_settle_condition(
         store = SqlRecordStore(engine, registration=registration)
         message = replace(_Writer(engine, registration)._message(), body=text)
         native = await store.append(message=message, person_id=_PERSON)
-        if witness == "message":
-            graph_id = (await _rows(engine, MESSAGES))[native]["graph_id"]
-        else:
-            (health,) = (await _rows(engine, SOURCE_HEALTH)).values()
-            graph_id = health["graph_id"]
+        graph_id = (await _rows(engine, MESSAGES))[native]["graph_id"]
     elif witness == "aggregate":
         head = await _head(engine, "create", "closed")
         graph_id = head["graph_id"]

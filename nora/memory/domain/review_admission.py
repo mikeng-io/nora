@@ -77,7 +77,7 @@ def _has_later_evidence(
     if grade == "expired":
         return any(
             row.evidence_at is not None and row.evidence_at >= end
-            and (row.basis == "computed" or row.table == "source_health") for row in evidence
+            and row.basis == "computed" for row in evidence
         )
     return any(
         row.evidence_at is not None and start <= row.evidence_at <= end for row in evidence

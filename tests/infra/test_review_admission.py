@@ -7,19 +7,17 @@ import pytest
 import sqlalchemy as sa
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, LESSON_TALLY, REGISTRY
-from nora.infra.sql.schema import SOURCE_HEALTH
+from nora.infra.sql.schema import PLATFORM_OBJECT_STATE, SOURCE_HEALTH
 from nora.memory import WakeInput, wire
-from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.app.admission import Stored
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import CreateClaim, Link, Retire, Revise, Scope
 from tests.infra.test_graph_propose import BASIS, WAKE
 from tests.infra.test_intention_verdict import _tick
-from tests.infra.test_item_registration import _registration
 from tests.infra.test_lesson_tally import ended, tally_rows
 from tests.infra.test_pass_anchors import NOW, SCOPE
 from tests.infra.test_pass_assembly import _assembler
-from tests.infra.test_retrieval_scope import AT, PERSON, UNIT, write_edge
+from tests.infra.test_retrieval_scope import AT, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_room_busy import service, slots
 
@@ -34,13 +32,25 @@ async def guess(scenario, *, state="live"):
     )
 
 
-async def health_sample(scenario, outcome, *, key="health"):
+async def health_sample(scenario, outcome, *, units=(UNIT,)):
     async with scenario.engine.begin() as conn:
-        await conn.execute(sa.insert(REGISTRY).values(id=key, kind="item", unit=UNIT))
         await conn.execute(sa.insert(SOURCE_HEALTH).values(
-            graph_id=key, unit=UNIT, source="signal", event="transition", outcome=outcome,
-            at_ms=int(AT.timestamp() * 1000), asserted_at=AT, occurred_at=AT,
+            source="signal", event="transition", outcome=outcome, units=list(units),
+            at_ms=int(AT.timestamp() * 1000), recorded_at=AT,
         ))
+
+
+async def later_state(scenario):
+    """A computed state from the same source, dated when the guess's window closed."""
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(id="state", kind="aggregate", unit=UNIT))
+        await conn.execute(sa.insert(PLATFORM_OBJECT_STATE).values(
+            graph_id="state", unit=UNIT, platform="signal", account_key="account",
+            conversation_id="room", source_kind="poll", object_ref="poll", source_state={},
+            basis="computed", writer="fixture", exposure="external", state="live",
+            occurred_at=AT, asserted_at=AT,
+        ))
+    return "state"
 
 
 async def changed_tally(scenario, leak: str):
@@ -87,7 +97,7 @@ async def test_grade_claim_records_outcome_and_cites_later_evidence(scenario, ou
         await guess(scenario, state="awaiting_weighing")
         if outcome == "expired":
             await health_sample(scenario, "up")
-            citation = "health"
+            citation = await later_state(scenario)
         else:
             await scenario.item("later", at=AT)
             citation = "later"
@@ -117,20 +127,21 @@ async def test_review_refuses_an_invalid_grade(scenario, target, outcome, at, no
 async def test_expired_grade_refuses_an_unhealthy_source(scenario):
     await guess(scenario)
     await health_sample(scenario, "down")
-    assert await submit(scenario, proposal("expired", "guess", ("health",))) == Refusal(
+    citation = await later_state(scenario)
+    assert await submit(scenario, proposal("expired", "guess", (citation,))) == Refusal(
         "no_later_evidence", "citations",
     )
     assert await grade_rows(scenario) == []
 
 
-async def test_expired_grade_uses_the_latest_unrevoked_health(scenario):
+async def test_expired_grade_uses_only_the_readings_its_unit_was_admitted_to(scenario):
     await guess(scenario)
-    await health_sample(scenario, "up")
-    await health_sample(scenario, "down", key="forgotten-health")
-    operation = proposal("expired", "guess", ("health",))
+    operation = proposal("expired", "guess", (await later_state(scenario),))
+    await health_sample(scenario, "up", units=("other-unit",))
     assert await submit(scenario, operation) == Refusal("no_later_evidence", "citations")
-    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
-    await intake.forget(unit=UNIT, author=PERSON, targets=("forgotten-health",), at=AT)
+    await health_sample(scenario, "up")
+    await health_sample(scenario, "down", units=("other-unit",))
+    await health_sample(scenario, "down", units=())
     assert await submit(scenario, operation) == Stored("grade")
     assert await grade_rows(scenario) == [("grade", "expired", REVIEW.model)]
 

@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.cognition_remind import INTENTS
@@ -40,6 +39,7 @@ from nora.domain.rollup import (
     stay_from_json,
     unquoted_follows,
 )
+from nora.domain.source_coverage import CoverageReference
 from nora.infra.sql.aggregate_revocations import (
     build_needs_rebuild,
     lock_aggregate_inputs,
@@ -79,6 +79,7 @@ from nora.infra.sql.schema import (
     ROLLUP_TIE,
     SOURCE_HEALTH,
 )
+from nora.infra.sql.source_coverage import collector_readings, coverage_rows
 from nora.tag import is_tagged
 
 
@@ -142,7 +143,7 @@ class SqlRollupStore:
         async with self._engine.connect() as conn:
             return await projection_time(conn, inputs)
 
-    async def append_absence(self, deviation: Deviation) -> None:
+    async def append_absence(self, deviation: Deviation, coverage: CoverageReference) -> None:
         async with self._engine.begin() as conn:
             if await conn.scalar(sa.select(expired_between(
                 deviation.unit, _at(deviation.start_ms), _at(deviation.end_ms),
@@ -156,7 +157,7 @@ class SqlRollupStore:
                 return
             await SqlGraphStimuli.append_in(conn, GraphStimulus(
                 deviation.unit, "absence", person, _at(deviation.end_ms), "rollup",
-                identity=deviation.person_id, occurrence=deviation.ref,
+                identity=deviation.person_id, occurrence=deviation.ref, coverage=coverage,
             ))
 
     # -- builds --------------------------------------------------------------
@@ -550,56 +551,36 @@ class SqlRollupStore:
         )
         return stmt, reactions_stmt, edits_stmt
 
-    async def health_rows(
-        self, *, sources: Sequence[str], start_ms: int, through_ms: int,
-        graph_unit: str | None = None, require_preceding: bool | None = None,
+    async def adapter_transitions(
+        self, *, platforms: Sequence[str], start_ms: int, through_ms: int,
     ) -> list[HealthRow]:
-        """Source health for `sources`, from the newest row at or before
-        `start_ms` of each (the state a span begins in) to `through_ms`,
-        recorded at or before the watermark."""
-        if not sources:
+        """Each platform adapter's transitions to `through_ms`, from the newest at or before
+        `start_ms` (the state a span begins in), recorded at or before the watermark."""
+        if not platforms:
             return []
         h = SOURCE_HEALTH.c
-        filters = [h.recorded_at <= _at(through_ms), graph_visible(SOURCE_HEALTH, unit=graph_unit)]
-        if graph_unit is None:
-            filters.append(sa.or_(h.source == "presence", h.event == "transition"))
-        else:
-            filters.extend((h.unit == graph_unit, h.state == "live", h.graph_id.is_not(None)))
-        strict_start = graph_unit is not None if require_preceding is None else require_preceding
-        starts = h.at_ms >= start_ms if strict_start else h.at_ms > start_ms
-        precedes = h.at_ms < start_ms if strict_start else h.at_ms <= start_ms
-        inside = (
-            sa.select(SOURCE_HEALTH)
-            .where(
-                h.source.in_(list(sources)), starts, h.at_ms <= through_ms, *filters,
-            )
-            .order_by(SOURCE_HEALTH.c.at_ms, SOURCE_HEALTH.c.id)
-        )
+        held = (h.event == "transition", h.recorded_at <= _at(through_ms), collector_readings())
         async with self._engine.connect() as conn:
-            rows = list((await conn.execute(inside)).all())
-            for source in sorted(set(sources)):
-                before = (
-                    sa.select(SOURCE_HEALTH)
-                    .where(h.source == source, precedes, *filters)
-                )
-                if graph_unit is not None:
-                    before = before.ext(distinct_on(h.scope)).order_by(
-                        h.scope, h.at_ms.desc(), h.id.desc(),
-                    )
-                    rows.extend((await conn.execute(before)).all())
-                    continue
-                # The newest row per scope at or before the span's start.
-                seen: set[str] = set()
-                legacy = before.order_by(h.at_ms.desc(), h.id.desc()).limit(200)
-                for r in (await conn.execute(legacy)).all():
-                    if r.scope not in seen:
-                        seen.add(r.scope)
-                        rows.append(r)
-        return sorted(
-            (HealthRow(source=r.source, scope=r.scope, event=r.event,
-                       outcome=r.outcome, at_ms=r.at_ms) for r in rows),
-            key=lambda h: (h.at_ms, h.source, h.scope),
-        )
+            rows = list((await conn.execute(sa.select(SOURCE_HEALTH).where(
+                h.source.in_(list(platforms)), h.at_ms > start_ms, h.at_ms <= through_ms, *held,
+            ))).all())
+            for platform in sorted(set(platforms)):
+                before = sa.select(SOURCE_HEALTH).where(
+                    h.source == platform, h.at_ms <= start_ms, *held,
+                ).order_by(h.at_ms.desc(), h.id.desc()).limit(1)
+                rows.extend((await conn.execute(before)).all())
+        return [
+            HealthRow(source=r.source, scope=r.scope, event=r.event,
+                      outcome=r.outcome, at_ms=r.at_ms)
+            for r in sorted(rows, key=lambda r: (r.at_ms, r.source, r.id))
+        ]
+
+    async def coverage_rows(
+        self, reference: CoverageReference, *, unit: str,
+    ) -> list[HealthRow]:
+        """The readings `unit` may use to test `reference`."""
+        async with self._engine.connect() as conn:
+            return await coverage_rows(conn, reference, unit=unit)
 
     # -- rows ----------------------------------------------------------------
 
