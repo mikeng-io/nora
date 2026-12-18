@@ -268,7 +268,14 @@ def _aggregate(row: RetrievedRow, now: datetime) -> str:
         if place:
             kind += f" at {place}"
         text = _aggregate_details(details, now) if data else render_graph_content(row.content, now)
-    if row.valid_from and row.valid_to:
+    if row.source == "activity_session" and data.get("end_confirmed") is False and row.valid_from:
+        confirmed = aware_instant(data.get("last_confirmed_at"))
+        cov_state = data.get("coverage") or "partial"
+        kind += (
+            f" from {when(row.valid_from, now)}, last confirmed at {when(confirmed, now)} "
+            f"(end unconfirmed, coverage {cov_state})"
+        )
+    elif row.valid_from and row.valid_to:
         kind += f" from {when(row.valid_from, now)} to {when(row.valid_to, now)}"
     elif row.source in EPISODE_SOURCES and row.valid_from:
         kind += f" open since {when(row.valid_from, now)}"

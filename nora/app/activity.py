@@ -187,8 +187,10 @@ class DigitalActivity:
             return {"status": "unavailable", "note": "Ask for at most seven days at a time."}
         subjects = frozenset(person for person, _ in links)
         covered_people: set[str] = set()
+        window_coverage: dict[tuple[str, str], str] = {}
         coverage = []
         entries = []
+        entry_keys: list[tuple[str, str]] = []
         if not subjects:
             return {"status": "unavailable", "note": "No activity source could be checked."}
         async with self._store.engine.connect() as conn:
@@ -213,6 +215,7 @@ class DigitalActivity:
                 )
                 if state == "covered":
                     covered_people.add(person)
+                window_coverage[person, source] = state
                 coverage.append({"person": people[person], "source": source, "coverage": state})
         heads = await self._heads(unit, links, now)
         active = {
@@ -232,6 +235,7 @@ class DigitalActivity:
                 data = row.image
                 if not data or data["person_id"] not in subjects:
                     continue
+                entry_keys.append((data["person_id"], data["source"]))
                 entries.append(
                     {
                         "person": people[data["person_id"]],
@@ -246,9 +250,12 @@ class DigitalActivity:
                 )
         if entries:
             supported = any(
-                e.get("coverage") in (None, "covered")
-                or datetime.fromisoformat(e["last_confirmed_at"]) >= start
-                for e in entries
+                window_coverage.get(key) in ("covered", "partial")
+                and (
+                    e.get("coverage") in (None, "covered")
+                    or datetime.fromisoformat(e["last_confirmed_at"]) >= start
+                )
+                for key, e in zip(entry_keys, entries, strict=True)
             )
             status = "ok" if supported else "unavailable"
         elif covered_people == subjects and all(

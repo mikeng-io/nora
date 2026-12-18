@@ -81,9 +81,9 @@ class World:
             | {("signal", DIRECT): "a"},
         )
         self.access = IdentityAccess.for_files(self.persons, policy)
-        self.graph = memory.wire.graph_query_engine(
-            engine, self.access, LineagePolicy.from_policy(policy, access=self.access)
-        )
+        lineage = LineagePolicy.from_policy(policy, access=self.access)
+        self.graph = memory.wire.graph_query_engine(engine, self.access, lineage)
+        self.graph_tools = memory.wire.graph_read_tools(engine, self.access, lineage, None, None)
         self.now = at(0)
         registration = SqlItemRegistration(
             RegistrationScope(policy, self.persons),
@@ -121,6 +121,7 @@ class World:
             metrics=Metrics(),
             room=room,
             rooms=SimpleNamespace(activity=self.service),
+            graph_retrieval=self.graph_tools,
             deliverer=None,
             transit_source=None,
             clock=lambda: self.now,
@@ -379,6 +380,11 @@ async def test_outage_bound_is_not_play_time(world):
         assert datetime.fromisoformat(session["last_confirmed_at"]) == at(90)
         assert bool(session["end"]) == recovered
     assert not await world.rows(EVENT, EVENT.c.event == "session_ended", EVENT.c.stimulates)
+    found = await tools["graph_search"](exact_terms=["Generated Game"])
+    assert found["status"] == "ok", found
+    rows = found["rows"]
+    assert "end unconfirmed" in rows and "coverage outage" in rows, rows
+    assert "00:01" in rows and "08:00" not in rows and "Valid to" not in rows, rows
 
 
 async def test_music_toggles_coalesce_without_waking(world):
@@ -497,3 +503,36 @@ async def test_unit_membership_and_written_unit_both_required(world, monkeypatch
     tools, _ = world.tools("third")
     wide = await tools["activity_query"](interval=[at(-8 * 86400).isoformat(), BASE.isoformat()])
     assert wide["status"] == "unavailable" and "seven days" in wide["note"]
+
+
+async def test_outage_session_never_reads_as_confirmed_play_in_graph_search_or_after_resume(world):
+    await world.feed(
+        *(observation("b", i, GAME) for i in (0, 60, 90)),
+        observation("b", 120, visibility="unavailable"),
+    )
+    tools, _ = world.tools("first")
+    world.now = at(4 * 3600)
+    before = await tools["activity_query"](names=["Member b"], at=at(14400).isoformat())
+    assert before["status"] == "unavailable"
+
+    # Same game resumes after an 8-hour outage, then closes.
+    await world.feed(*(observation("b", i, GAME) for i in range(28800, 28981, 60)))
+    world.now = at(29000)
+    resumed = await tools["activity_query"](names=["Member b"], at=at(14400).isoformat())
+    assert resumed["status"] == "unavailable", resumed
+    span = await tools["activity_query"](
+        names=["Member b"], interval=[at(7200).isoformat(), at(21600).isoformat()]
+    )
+    assert span["status"] == "unavailable", span
+
+    await world.feed(*(observation("b", i) for i in range(29040, 29341, 60)))
+    world.now = at(29400)
+    closed = await tools["activity_query"](names=["Member b"], at=at(14400).isoformat())
+    assert closed["status"] == "unavailable", closed
+
+    # graph_search must not present the outage recovery time as confirmed play end.
+    found = await tools["graph_search"](exact_terms=["Generated Game"])
+    assert found["status"] == "ok", found
+    rows = found["rows"]
+    assert "end unconfirmed" in rows and "coverage outage" in rows, rows
+    assert "08:04" not in rows and "Valid to" not in rows, rows
