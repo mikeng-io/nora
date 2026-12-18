@@ -51,15 +51,21 @@ and open the draft once against the agreed target. Commit first: the check also
 judges the branch name and every commit.
 
 ```bash
-python3 -m scripts.check_pr_text "$LOG/pr.md" --title "$TITLE" --base "origin/$BASE" &&
+git fetch origin
+uv run python -m scripts.check_pr_text "$LOG/pr.md" --title "$TITLE" --base "origin/$BASE" &&
   gh pr create --draft --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file "$LOG/pr.md"
 gh pr view "$BRANCH" --json baseRefName,headRefOid,isDraft
 ```
 
 Run the same check before every later change of the title or body, by you or a
-subagent, and post with `gh pr edit` only when it passes. Each miss on GitHub fails
-`pr-metadata` and emails the owner. Keep to the template's `##` headings: review
-rounds go under `### Review` at the end of the gate section.
+subagent. Each miss on GitHub fails `pr-metadata` and emails the owner. Keep to the
+template's `##` headings: review rounds go under `### Review` at the end of the
+gate section.
+
+```bash
+uv run python -m scripts.check_pr_text "$LOG/pr.md" --title "$TITLE" --base "origin/$BASE" &&
+  gh pr edit "$BRANCH" --title "$TITLE" --body-file "$LOG/pr.md"
+```
 
 Keep pushing to that branch. For the full suite, dispatch CI on the candidate
 and check the run's head SHA and results. The automatic checks cover the fast

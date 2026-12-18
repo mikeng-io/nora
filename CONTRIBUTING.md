@@ -135,9 +135,11 @@ it closes an issue or lands an indexed decision. The
 [PR template](.github/pull_request_template.md) owns the body's headings and
 their order.
 
-Check the text before posting or editing it, from the PR's branch:
-`python3 -m scripts.check_pr_text <body-file> --title "<title>"`. It applies the
-rules of the required `pr-metadata` check and posts nothing.
+Check the text before posting or editing it, from the PR's branch after
+`git fetch origin`:
+`uv run python -m scripts.check_pr_text <body-file> --title "<title>"`. For a PR
+into another branch add `--base origin/<branch>`. It applies the rules on master,
+as the required `pr-metadata` check does, and posts nothing.
 
 During iteration run only the tests for what changed with
 `uv run python -m scripts.pytest_gate <file-or-node>`; both `make test` and

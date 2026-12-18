@@ -1,21 +1,29 @@
 """Judge a pull request's title and body before they are posted.
 
-`pr-metadata` runs the same rules only after GitHub has the text, and every miss emails
-the repository owner. This reads the branch, its commits and its changed files from the
-local checkout, so it needs no token, no network and no pull request. It posts nothing.
+`pr-metadata` gives its verdict only after GitHub has the text, and each miss emails the
+owner. This applies the same rules, unpacked from `origin/master` as GitHub does, to the
+local branch, commits and files. It uses no token or network and posts nothing.
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import io
+import os
 import re
 import subprocess
+import sys
+import tarfile
+import tempfile
 from pathlib import Path
 from urllib.parse import unquote
 
-from scripts.check_contribution_content import pr_problems, requires_cross_vendor_review
-
+RULES = "origin/master"
+RULE_PATHS = ("scripts", ".github/pull_request_template.md")
+UNDER_RULES = "NORA_PR_TEXT_RULES"
+# Above this GitHub's contents API sends no text, and the rule refuses what it cannot read.
+MAX_CONTENTS = 1_000_000
 REPOSITORY = "local"
 CONTENTS = re.compile(rf"/repos/{REPOSITORY}/contents/([^?]+)\?ref=(.+)")
 
@@ -39,7 +47,7 @@ def commits(base: str) -> list[dict]:
                 {
                     "sha": sha,
                     "parents": [{"sha": parent} for parent in parents.split()],
-                    "commit": {"message": message.strip()},
+                    "commit": {"message": message},
                 }
             )
     return found
@@ -57,7 +65,12 @@ def local_github(base: str):
 
     def read(_method: str, path: str):
         if match := CONTENTS.fullmatch(path):
-            text = git("show", f"{unquote(match[2])}:{unquote(match[1])}")
+            ref, name = unquote(match[2]), unquote(match[1])
+            mode, _, _, size = git("ls-tree", "-l", "-z", ref, name).split("\t")[0].split()
+            # GitHub follows a link and this does not, so a link counts as unreadable too.
+            if mode == "120000" or int(size) > MAX_CONTENTS:
+                return {"encoding": "none"}
+            text = git("show", f"{ref}:{name}")
             return {"encoding": "base64", "content": base64.b64encode(text.encode()).decode()}
         page = int(path.rpartition("=")[2])
         return files[(page - 1) * 100 : page * 100]
@@ -66,6 +79,9 @@ def local_github(base: str):
 
 
 def problems(title: str, body: str, base: str) -> list[str]:
+    # Resolved from the unpacked rules: see `main`.
+    from scripts.check_contribution_content import pr_problems, requires_cross_vendor_review
+
     head = git("rev-parse", "HEAD").strip()
     item = {
         "title": title,
@@ -84,12 +100,33 @@ def problems(title: str, body: str, base: str) -> list[str]:
     )
 
 
+def run_under_master_rules(argv: list[str]) -> int:
+    """Run this file again with `scripts` and the template taken from master."""
+    archive = subprocess.run(  # noqa: S603 -- fixed executable and arguments
+        ["git", "archive", RULES, *RULE_PATHS],  # noqa: S607 -- git comes from PATH
+        capture_output=True,
+        check=True,
+    ).stdout
+    with tempfile.TemporaryDirectory() as rules:
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            tar.extractall(rules, filter="data")
+        # `-P` keeps this checkout's own `scripts` off the import path.
+        return subprocess.run(  # noqa: S603 -- this interpreter and this file
+            [sys.executable, "-P", __file__, *argv],
+            env={**os.environ, "PYTHONPATH": rules, UNDER_RULES: "1"},
+            check=False,
+        ).returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("body", type=Path, help="file holding the pull request body")
     parser.add_argument("--title", required=True)
     parser.add_argument("--base", default="origin/master", help="the branch it merges into")
+    argv = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(argv)
+    if UNDER_RULES not in os.environ:
+        return run_under_master_rules(argv)
     found = problems(args.title, args.body.read_text(encoding="utf-8"), args.base)
     print("\n".join(f"- {problem}" for problem in found) or "PR text follows the rules.")
     return int(bool(found))
