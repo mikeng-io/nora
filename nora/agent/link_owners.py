@@ -1,6 +1,4 @@
-"""Route claimed links through one registry. Owners consult it only when their own parser fails
-because a generic wrapper would redirect even links they can read. Keep network details on the claim
-and fetcher-specific wording on the input."""
+"""Recognize owned links once for dispatch and generic-fetch redirects."""
 
 from __future__ import annotations
 
@@ -23,7 +21,7 @@ def _with_scheme(link: str) -> str:
 # The fixed reference notes: `redirect()` never reads them, and its composed notes must equal them.
 _INSTAGRAM_PAGE_LINK = (
     "That link is an Instagram page, not a picture or video file. Open it "
-    "with instagram_read using this link, then look at the media it returns."
+    "with social_fetch using this link, then look at the media it returns."
 )
 _INSTAGRAM_MOBILE_PAGE_LINK = (
     "That is a mobile Instagram page link, not a picture or video file, and "
@@ -31,7 +29,7 @@ _INSTAGRAM_MOBILE_PAGE_LINK = (
     "same post, reel, story or profile."
 )
 _WEB_FETCH_INSTAGRAM_PAGE = (
-    "That link is an Instagram page. Open it with instagram_read using this "
+    "That link is an Instagram page. Open it with social_fetch using this "
     "link."
 )
 _WEB_FETCH_INSTAGRAM_MOBILE_PAGE = (
@@ -41,21 +39,19 @@ _WEB_FETCH_INSTAGRAM_MOBILE_PAGE = (
 )
 
 
-def _instagram_page_kind(url: str) -> str:
-    """Return page for readable links, mobile for mobile pages and an empty string otherwise."""
+def _is_mobile_instagram_page(url: str) -> bool:
+    """Recognize a readable page shape on the unsupported mobile host."""
     candidate = _with_scheme(url)
-    if _parse_instagram_link(candidate) is not None:
-        return "page"
     try:
         parts = urllib.parse.urlsplit(candidate)
     except ValueError:
-        return ""
+        return False
     if (parts.hostname or "") != "m.instagram.com":
-        return ""
+        return False
     # Judged on the www spelling of the same path, so the shape and every
     # charset are still the parser's. Nothing is read from the rebuilt url.
     www = urllib.parse.urlunsplit(("https", "www.instagram.com", parts.path, "", ""))
-    return "mobile" if _parse_instagram_link(www) is not None else ""
+    return _parse_instagram_link(www) is not None
 
 
 # Validate template slots at construction so a malformed claim cannot break a live redirect.
@@ -71,6 +67,9 @@ class LinkClaim:
     kind: str
     readable: bool
     unreadable_template: str = ""
+    key: str = ""
+    story_pk: str = ""
+    generic_fetch: bool = True
 
     def __post_init__(self) -> None:
         if self.readable:
@@ -110,10 +109,13 @@ _INSTAGRAM_MOBILE_TEMPLATE = (
 )
 
 def _instagram_claim(text: str) -> LinkClaim | None:
-    kind = _instagram_page_kind(text)
-    if kind == "page":
-        return LinkClaim(network="instagram", kind="page", readable=True)
-    if kind == "mobile":
+    parsed = _parse_instagram_link(_with_scheme(text))
+    if parsed is not None:
+        return LinkClaim(
+            network="instagram", kind=parsed.kind, readable=True,
+            key=parsed.key, story_pk=parsed.story_pk,
+        )
+    if _is_mobile_instagram_page(text):
         return LinkClaim(
             network="instagram", kind="mobile_page", readable=False,
             unreadable_template=_INSTAGRAM_MOBILE_TEMPLATE,
@@ -127,7 +129,7 @@ def _x_claim(text: str) -> LinkClaim | None:
     parsed = _parse_x_link(_with_scheme(text))
     if parsed is None:
         return None
-    return LinkClaim(network="x", kind=parsed.kind, readable=True)
+    return LinkClaim(network="x", kind=parsed.kind, readable=True, key=parsed.key)
 
 
 # LinkedIn's own explanation for the one shape it claims but cannot read
@@ -145,8 +147,14 @@ def _linkedin_claim(text: str) -> LinkClaim | None:
     parsed = _parse_linkedin_link(candidate)
     if parsed is not None:
         if parsed.kind == "post":
-            return None
-        return LinkClaim(network="linkedin", kind=parsed.kind, readable=True)
+            return LinkClaim(
+                network="linkedin", kind="post", readable=False, generic_fetch=False,
+                unreadable_template=(
+                    "I can't open a single LinkedIn post from its link. "
+                    "I can read the author's recent posts from their profile link."
+                ),
+            )
+        return LinkClaim(network="linkedin", kind=parsed.kind, readable=True, key=parsed.key)
     try:
         parts = urllib.parse.urlsplit(candidate)
     except ValueError:
@@ -174,15 +182,15 @@ def _external_file_claim(text: str) -> LinkClaim | None:
 # Share ownership order across generic fetchers and network-specific readers.
 LINK_OWNERS: tuple[LinkOwner, ...] = (
     LinkOwner(
-        network="instagram", tool="instagram_read", param="link",
+        network="instagram", tool="social_fetch", param="link",
         label="an Instagram page", claim=_instagram_claim,
     ),
     LinkOwner(
-        network="x", tool="x_read", param="link",
+        network="x", tool="social_fetch", param="link",
         label="an X link", claim=_x_claim,
     ),
     LinkOwner(
-        network="linkedin", tool="linkedin_read", param="link",
+        network="linkedin", tool="social_fetch", param="link",
         label="a LinkedIn link", claim=_linkedin_claim,
     ),
     # Shared files belong to file_fetch, so web_fetch points there instead of fetching a sign-in
@@ -195,7 +203,7 @@ LINK_OWNERS: tuple[LinkOwner, ...] = (
 
 
 def owner_of(
-    text: str, *, unwired: frozenset[str] = frozenset(),
+    text: str, *, unwired: frozenset[str] = frozenset(), for_social: bool = False,
 ) -> tuple[LinkOwner, LinkClaim] | None:
     """Return the first matching owner or None. Keep input intact for each parser and skip unwired
     owners because they cannot read a link this turn."""
@@ -203,7 +211,7 @@ def owner_of(
         if owner.tool in unwired:
             continue
         claim = owner.claim(text)
-        if claim is not None:
+        if claim is not None and (claim.generic_fetch or for_social):
             return owner, claim
     return None
 

@@ -40,7 +40,7 @@ def _make_web_search(deps):
         `parking_read` or `parking_search` for car park vacancy.
 
         Never search a post's ID (a tweet or video id, a status number): the
-        engine cannot resolve one. Read the post with `x_read`, or ask for
+        engine cannot resolve one. Read the post with `social_fetch`, or ask for
         the link.
 
         Returns `status`: ok, nothing_found or unavailable, with a `note` on how

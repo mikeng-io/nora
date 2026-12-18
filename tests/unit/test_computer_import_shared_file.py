@@ -365,7 +365,7 @@ async def test_a_link_handle_from_another_room_is_nothing_found():
 async def test_another_networks_link_is_redirected_to_its_owner():
     out = await _import(FakeExternalFilesSource(), _Computer())(
         link="https://x.com/synth_user01/status/9000000000000000001")
-    assert out["status"] == "nothing_found" and "x_read" in out["note"]
+    assert out["status"] == "nothing_found" and "social_fetch" in out["note"]
 
 
 class _LinkLookupFails(FakeRecordStore):

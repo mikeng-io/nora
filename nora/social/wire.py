@@ -48,6 +48,7 @@ def clients(allowlist, cfg, persons) -> ClientsWiring:
 
         social_client = SocialRouter(
             default=opencli_client,
+            linkedin_enabled=cfg.social.linkedin.enabled,
             exceptions=(
                 dict.fromkeys(EXCEPTION_ROUTES, instagram_social)
                 if instagram_social is not None

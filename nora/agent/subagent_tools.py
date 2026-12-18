@@ -31,8 +31,7 @@ NOT_LOOKUPS: frozenset[str] = frozenset({
     # Exclude unit-wide graph searches from a room-scoped worker.
     "graph_search", "graph_read",
     # the social reads stay on the tag path (a person asked for that account, now)
-    "instagram_read", "instagram_search", "x_read", "x_search",
-    "linkedin_read", "linkedin_search",
+    "social_fetch", "social_search",
     # reads that belong to a live turn or to a Dreamer pass
     "tool_load", "music_read", "gif_search",
     "computer_session_list",

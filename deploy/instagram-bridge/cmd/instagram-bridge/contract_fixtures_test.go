@@ -667,12 +667,7 @@ func readContractCases() []contractCase {
 			file: "posts_long_shortcode_501.json", route: "GET /posts/{shortcode}", path: "/posts/" + fakeig.CarouselShortcode + "xyz",
 			fake: func() *fakeIG { return &fakeIG{} },
 		},
-		// The three failure envelopes Nora's `instagram_search` reads as
-		// `unavailable` (docs/design/platform/instagram.md): the session
-		// needs a human (409), Instagram rejected the search (502), and no
-		// session to search with (503). Each is the envelope, never the old
-		// `{"ok": false}` body, so the Python client is tested against the
-		// shape this route actually answers.
+		// Account search reports these bridge failures as unavailable.
 		{
 			file: "accounts_search_checkpointed_409.json", route: "GET /accounts", path: "/accounts?query=example",
 			fake: func() *fakeIG { return &fakeIG{SearchErr: httpclient.ErrCheckpointRequired} },

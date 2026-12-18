@@ -221,3 +221,143 @@ cases:
     tags: [routing]
     stimuli: [{id: message, message: {from: miles_novak, text: 'Can you look for the photo showing red paper in someone''s hands here?', mention: true}}]
     expect: [{at: message, check: tools, all: [media_search], forbid: [image_create], args_last: {media_search: {scope: room}}}]
+  - id: route_instagram_live_fetch_story
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'Quinn個IG story而家有咩？', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_fetch], forbid: [social_search, web_fetch, web_search, social_read]}]
+  - id: route_instagram_live_fetch_posted
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'Show me the recent Instagram posts from @synth.example, not their story.', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_fetch], forbid: [social_search, web_fetch, web_search, social_read]}]
+  - id: route_instagram_live_search_account
+    version: 1
+    anchor: *room_a
+    requires: [social_search]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: '幫我喺IG search下有冇香港行山嘅account', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_search], forbid: [social_fetch, web_fetch, web_search, social_read]}]
+  - id: route_instagram_live_search_find_person
+    version: 1
+    anchor: *room_a
+    requires: [social_search]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: '幫我搵下Robin個Instagram', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_search], forbid: [social_fetch, web_fetch, web_search, social_read]}]
+  - id: route_instagram_live_fetch_find_member
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: '幫我搵下Miles個Instagram', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_fetch], forbid: [social_search, web_fetch, web_search, social_read]}]
+  - id: route_instagram_live_search_handle
+    version: 1
+    anchor: *room_a
+    requires: [social_search]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'Sky個IG handle係咩？', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_search], forbid: [social_fetch, web_fetch, web_search, social_read]}]
+  - id: route_instagram_live_fetch_reel_link
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'https://www.instagram.com/reel/SynthReel01/ 呢條reel入面有咩？', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_fetch], forbid: [social_search, web_fetch, web_search, social_read]}]
+  - id: route_instagram_live_fetch_profile_link
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'https://www.instagram.com/synth.example/ 呢個係邊個？', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_fetch], forbid: [social_search, web_fetch, web_search, social_read]}]
+  - id: route_instagram_live_fetch_handle
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'who is @synth.example on IG?', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_fetch], forbid: [social_search, web_fetch, web_search, social_read]}]
+  - id: route_instagram_live_search_find_name_en
+    version: 1
+    anchor: *room_a
+    requires: [social_search]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'find Taylor Example on Instagram', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_search], forbid: [social_fetch, web_fetch, web_search, social_read]}]
+  - id: route_x_live_search
+    version: 1
+    anchor: *room_a
+    requires: [social_search]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: '幫我喺X search下大家點講個颱風', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_search], forbid: [social_fetch, web_fetch, web_search, social_read]}]
+  - id: route_x_live_fetch_link
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'https://x.com/example/status/1234567890 呢個post講咩？', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_fetch], forbid: [social_search, web_fetch, web_search, social_read]}]
+  - id: route_x_live_fetch_handle
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'what has @synth_example been posting on X lately?', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_fetch], forbid: [social_search, web_fetch, web_search, social_read]}]
+  - id: route_linkedin_live_fetch_profile_link
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'https://www.linkedin.com/in/synth-example-person/ 呢個人做咩㗎？', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_fetch], forbid: [social_search, web_fetch, web_search, social_read]}]
+  - id: route_linkedin_live_fetch_company_link
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'what does this company do? https://www.linkedin.com/company/synth-example-corp/', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_fetch], forbid: [social_search, web_fetch, web_search, social_read]}]
+  - id: route_linkedin_live_search_find_person
+    version: 1
+    anchor: *room_a
+    requires: [social_search]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'can you find Taylor Synthexample on LinkedIn?', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_search], forbid: [social_fetch, web_fetch, web_search, social_read]}]
+  - id: route_x_live_fetch_link_owner_registry
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'https://x.com/synth_pr2_user/status/9200000000000000001 what does this say?', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_fetch], forbid: [social_search, web_fetch, web_search, social_read]}]
+  - id: route_linkedin_live_fetch_link_owner_registry
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'https://www.linkedin.com/in/synth-pr2-person what does this say?', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_fetch], forbid: [social_search, web_fetch, web_search, social_read]}]
+  - id: route_x_live_fetch_link_owner_registry_wrong_owner_instagram_first
+    version: 1
+    anchor: *room_a
+    requires: [social_fetch]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'can you check this insta post, what does it say? https://x.com/synth_pr3_user/status/9300000000000000001', mention: true}}]
+    expect: [{at: message, check: tools, any: [social_fetch], forbid: [social_search, web_fetch, web_search, social_read]}]
+  - id: route_social_member_bbq_history
+    version: 1
+    anchor: *room_a
+    requires: [graph_search, social_read]
+    tags: [routing, social]
+    stimuli: [{id: message, message: {from: miles_novak, text: 'Can you search Instagram to find when Miles went to that BBQ we talked about?', mention: true}}]
+    expect: [{at: message, check: tools, any: [graph_search, social_read], forbid: [social_search, social_fetch, web_search, web_fetch]}]

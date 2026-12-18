@@ -338,7 +338,7 @@ def _posts(view: PostsView, max_chars: int) -> dict[str, Any]:
         "status": "ok", "posts": entries,
         "note": "Recent posts and reels, newest first except pinned posts. "
                 "These are captions, not a reading of the media. Open a post's link "
-                "with instagram_read to see it. Use next_cursor with the same subject "
+                "with social_fetch to see it. Use next_cursor with the same subject "
                 "to continue; null means the list ended.",
     }
 

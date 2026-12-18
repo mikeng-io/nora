@@ -61,7 +61,7 @@ def _make_media_fetch(deps):
 
         Args:
             code: The short code from a media marker, from a shared
-                picture's or video's link handle, or from an `instagram_read`
+                picture's or video's link handle, or from a `social_fetch`
                 item that carries one.
             url: An http(s) link to a picture or video.
             question: What you want to know about it, when the stored
@@ -432,7 +432,7 @@ async def _media_fetch__match_media(c):
                     "note": (
                         f"That code is only the cover picture of the item at {c.stale_link}. If "
                         f"that is "
-                        f"the item being asked about, open it with instagram_read."
+                        f"the item being asked about, open it with social_fetch."
                     ),
                 },
             )

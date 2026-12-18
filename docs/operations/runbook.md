@@ -1036,7 +1036,7 @@ approval; this section does not authorize host actions.
 
 ## 10. "The social desktop: VNC, Chrome, OpenCLI"
 
-The browser runtime behind the X and LinkedIn tools (DEC-201) is four pieces on the
+The browser runtime behind the X and LinkedIn tools  is four pieces on the
 host, all systemd **user** services or user installs — none of them is the
 Nora container, and Nora runs fine with all of them down (the tool answers
 `unavailable`). See [Configuration](configuration.md) and [the content-filter decision](../adr/0030-content-filters-are-disabled-by-default-and-reversible.md).
@@ -1099,7 +1099,7 @@ systemctl --user restart nora-social-bridge        # the /read seam; cheap and s
 curl -s http://127.0.0.1:19826/health              # {"ok": true} when the bridge is up
 ```
 
-`x_read` or `x_search` answering `unavailable` → check the bridge first (the status
+`social_fetch` or `social_search` answering `unavailable` → check the bridge first (the status
 and health curl above), then `opencli doctor` (below).
 
 After any Chrome restart, confirm the Browser Bridge extension reconnected with

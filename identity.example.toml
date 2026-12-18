@@ -27,15 +27,19 @@ phone = "+85212345678"
 # Optional. The social stream's off switch. Everyone listed in a group room of
 # policy.toml is a member whose Instagram story, posts and reels the poller
 # ([social.poll] in config.toml) reads; `social = false` takes this person out,
-# on every network. Default true. It does not stop instagram_read answering a
+
+# on every network. Default true. It does not stop social_fetch answering a
 # question somebody asks about them.
 #
+
 # social = false
 
 # A second account for the same person. Once a platform holds two or more, each
+
 # needs a distinct `label`. It is never matched on; `nora persons pending`
 # prints it so you can tell them apart.
 #
+
 # [[persons.miles.signal]]
 # label = "business"
 # phone = "+85287654321"
