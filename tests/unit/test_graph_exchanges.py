@@ -27,7 +27,14 @@ def test_citation_and_about_resolve_only_handles_rendered_in_the_pass():
         assert graph_handles({identity}) == {identity: "a"}
         resolved = resolve_operation_handles(operation)
         assert resolved == {"about": [identity], "citations": [identity]}
+        linked = {"about": [{"target": "[a]"}], "rests_on": ["[a]"]}
+        assert resolve_operation_handles(linked) == {
+            "about": [{"target": identity}], "rests_on": [identity],
+        }
         assert resolve_operation_handles({"about": ["aa"]}) == {"about": ["aa"]}
+        assert resolve_operation_handles({"citations": ["[aa]", "[[a]]", "[a", "m21"]}) == {
+            "citations": ["aa", "[a]", "[a", "m21"],
+        }
         assert resolve_operation_handles({"op": "close", "closing_evidence": "a"}) == {
             "op": "close", "closing_evidence": identity,
         }

@@ -384,7 +384,8 @@ async def test_room_list_culture_skips_an_uncited_dm_claim_and_marks_a_cited_one
     await scenario.item("shared-evidence")
     await write_edge(scenario, "dm-cited", "shared-evidence", "cites")
     assert here(await _room_list(scenario)()) == {
-        "status": "ok", "part": "trait", "summary": "Told in a direct chat. (origin=DM)",
+        "status": "ok", "part": "trait",
+        "summary": "Told in a direct chat. (From a private conversation)",
     }
 
 
@@ -495,8 +496,8 @@ async def test_fire_prefill_uses_the_room_unit_person_and_nora_profiles(
     )
     assert "Unrelated person observation" not in prefill
     assert "<culture" not in prefill
-    assert prefill.count("<intentions_and_situations ") == 1
-    standing = prefill.split("<intentions_and_situations ", 1)[1]
+    assert prefill.count("<intentions_and_situations") == 1
+    standing = prefill.split("<intentions_and_situations", 1)[1]
     standing = standing.split("</intentions_and_situations>", 1)[0]
     assert "fire-unit-standing" in standing
     assert "fire-room-situation" in standing

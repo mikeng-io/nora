@@ -7,6 +7,7 @@ from xml.etree import ElementTree
 import pytest
 
 from nora.domain.graph_registration import InputScope, inherited_scope, may_disclose
+from nora.domain.identity import room_handle
 from nora.domain.lineage import Lineage, RoomFacts
 from nora.memory import ActAuthority
 from nora.memory.adapters.graph_row_render import (
@@ -32,7 +33,8 @@ RENDER = {"now": NOW, "reading_room": GROUP, "dm_rooms": DM_ROOMS}
 ITEM = RetrievedRow(
     graph_id="row-1", kind="item", source="messages", basis="observed",
     reasoning=None, confidence=None, occurred_at=EARLIER, asserted_at=NOW,
-    valid_from=None, valid_to=None, state="live", origin_room="room", exposure="internal",
+    valid_from=None, valid_to=None, state="live", origin_room="room",
+    room_id="signal:room", exposure="internal",
     identities=(RetrievedIdentity("fixture-person", "author"),), content="a message",
     edges=(), evidence=(), close_when={}, distance=17, already_shown=True,
 )
@@ -50,19 +52,15 @@ CLAIM = replace(
     [
         pytest.param(
             ITEM,
-            "item: row-1 | 2026-11-02 Mon 10:00"
-            " | asserted=2026-11-02 Mon 12:00"
-            " | exposure=internal"
-            " | author=fixture-person | a message",
+            "[row-1] Do not share. Room room:ee9f4778814f. Message from fixture-person at "
+            "2026-11-02T10:00+00:00. “a message” Recorded at 2026-11-02T12:00+00:00.",
             id="item",
         ),
         pytest.param(
             CLAIM,
-            "claim: row-1 | basis=inferred (told, high confidence)"
-            " | 2026-11-02 Mon 12:00"
-            " | exposure=internal | subject=fixture-person"
-            " | edges=cites to item-2 | citations=item-2 | part=trait"
-            " | support=2, last evidenced=2026-11-02 Mon 10:00 | a trait",
+            "[row-1] Do not share. Room room:ee9f4778814f. Subject fixture-person. Trait, reported "
+            "with high confidence. a trait. Evidence count 2, latest at "
+            "2026-11-02T10:00+00:00. Cites [item-2].",
             id="claim",
         ),
         pytest.param(
@@ -70,36 +68,28 @@ CLAIM = replace(
                     content="keep the room warm",
                     close_when={"holds_while": "the room stays open",
                                 "drop_when": "the pass is cancelled", "deadline": None}),
-            "intention: row-1 | 2026-11-02 Mon 10:00"
-            " | asserted=2026-11-02 Mon 12:00"
-            ' | state=open | exposure=internal | content=keep the room warm'
-            " | drop when: the pass is cancelled | holds while: the room stays open",
+            "[row-1] Do not share. Room room:ee9f4778814f. Open intention. keep the room warm. "
+            "Holds while the room stays open. Drop when the pass is cancelled.",
             id="intention",
         ),
         pytest.param(
             replace(ITEM, kind="entity", basis="computed", state="admitted", identities=(),
                     content={"name": "a topic"},
                     edges=(RetrievedEdge("about", "claim-2", "row-1"),)),
-            "entity: row-1 | 2026-11-02 Mon 10:00"
-            " | asserted=2026-11-02 Mon 12:00"
-            ' | state=admitted | exposure=internal | edges=about from claim-2'
-            ' | {"name": "a topic"}',
+            "[row-1] Do not share. Room room:ee9f4778814f. a topic. [claim-2] is about [row-1].",
             id="entity",
         ),
         pytest.param(
-            replace(ITEM, kind="aggregate", basis="computed", identities=(), content={}),
-            "aggregate: row-1 | 2026-11-02 Mon 10:00"
-            " | asserted=2026-11-02 Mon 12:00"
-            " | exposure=internal",
+            replace(ITEM, kind="aggregate", basis="computed", identities=(),
+                    source="presence_stays", content={"kind": "stay", "address": "Pier"}),
+            "[row-1] Do not share. Room room:ee9f4778814f. Stay at Pier "
+            "at 2026-11-02T10:00+00:00.",
             id="aggregate",
         ),
         pytest.param(
             replace(ITEM, kind="edge", basis="computed", identities=(),
                     content={"type": "cites", "src_id": "claim-2", "dst_id": "item-2"}),
-            "edge: row-1 | 2026-11-02 Mon 10:00"
-            " | asserted=2026-11-02 Mon 12:00"
-            " | exposure=internal"
-            " | type=cites | source=claim-2 | target=item-2",
+            "[row-1] Do not share. Room room:ee9f4778814f. [claim-2] cites [item-2].",
             id="edge",
         ),
     ],
@@ -132,7 +122,7 @@ def test_stay_backed_claim_is_internal_only_where_location_is_off() -> None:
         with act_event("generated", ActAuthority(room.unit)):
             line = render_graph_row(claim, now=NOW, reading_room=room, dm_rooms=DM_ROOMS)
             assert claim.content in line
-            assert ("exposure=internal" in line) is not allowed
+            assert ("Do not share" in line) is not allowed
             assert (claim.content in internal_corpus()) is not allowed
 
 
@@ -141,24 +131,26 @@ def test_content_and_id_cannot_close_a_tag_or_forge_a_line() -> None:
     line = render_graph_row(row, **RENDER)
     assert line.splitlines() == [line]
     assert "row&lt;/id&gt; forged" in line
-    assert line.endswith("&lt;/profile&gt; claim: fake")
+    assert "&lt;/profile&gt; claim: fake" in line
 
 
 def test_dm_origin_renders_only_outside_that_dm() -> None:
     claim = replace(CLAIM, origin_room="signal:dm-alias")
-    assert "origin=DM" in render_graph_row(claim, **RENDER)
-    assert "origin=DM" not in render_graph_row(claim, now=NOW, reading_room=DM, dm_rooms=DM_ROOMS)
+    assert "From a private conversation" in render_graph_row(claim, **RENDER)
+    assert "From a private conversation" not in render_graph_row(
+        claim, now=NOW, reading_room=DM, dm_rooms=DM_ROOMS,
+    )
 
 
 def test_deleted_evidence_renders_as_a_deleted_source() -> None:
     claim = replace(CLAIM, evidence=(EvidenceHandle("removed", deleted_source=True),))
-    assert "citations=removed (deleted-source)" in render_graph_row(claim, **RENDER)
+    assert "Cites [removed] (deleted source)" in render_graph_row(claim, **RENDER)
 
 
 def test_missing_claim_support_renders_as_unknown() -> None:
     line = render_graph_row(replace(CLAIM, support=None), **RENDER)
-    assert "support=unknown" in line
-    assert "support=0" not in line
+    assert "Support unknown" in line
+    assert "Evidence count 0" not in line
 
 
 def test_guess_prediction_window_and_claim_end_are_rendered() -> None:
@@ -167,9 +159,9 @@ def test_guess_prediction_window_and_claim_end_are_rendered() -> None:
         close_when={"window_end": NOW.isoformat()},
     )
     line = render_graph_row(guess, **RENDER)
-    assert "predicts=Returns to the generated pier | by=2026-11-02 Mon 12:00" in line
+    assert "Prediction by 2026-11-02T12:00+00:00 — Returns to the generated pier" in line
     situation = replace(CLAIM, part="situation", valid_to=NOW + timedelta(hours=2))
-    assert "until=2026-11-02 Mon 14:00" in render_graph_row(situation, **RENDER)
+    assert "until 2026-11-02T14:00+00:00" in render_graph_row(situation, **RENDER)
 
 
 def test_exchange_rows_bound_the_utf8_rendering() -> None:
@@ -193,10 +185,10 @@ def test_related_aggregate_preview_keeps_scope_and_a_readable_handle():
     first, *others = preview.splitlines()
     assert seen == {long.graph_id}
     assert len(first) <= 280
-    assert "origin=DM" in first and "exposure=internal" in first
+    assert "From a private conversation" in first and "Do not share" in first
     assert first.endswith("[full text: graph_read(id=row-1)]")
     assert "last word" not in first
-    full, *untouched = render_graph_rows(rows, show_distance=True, **RENDER).splitlines()
+    full, *untouched = render_graph_rows(rows, **RENDER).splitlines()
     assert "last word" in full
     assert others == untouched
     assert render_related_rows(rows, **RENDER).splitlines() == [full, *untouched]
@@ -212,6 +204,142 @@ def test_closing_time_uses_the_readers_clock_and_masks_coordinates():
     })
     now = NOW.astimezone(ZoneInfo("Asia/Tokyo"))
     text = render_graph_row(row, now=now, reading_room=GROUP, dm_rooms=DM_ROOMS)
-    assert "closes when: your delivery" in text
-    assert "trigger: at 2026-11-03 Tue 08:00" in text
+    assert "Closes when you deliver it" in text
+    assert "Trigger at 2026-11-03T08:00+09:00" in text
     assert "12.34567" not in text and "UTC" not in text and "{" not in text
+
+
+@pytest.mark.parametrize("part", ["fact", "trait", "guess", "situation", "lesson"])
+def test_each_claim_names_its_kind_and_cites_the_source(part):
+    row = replace(CLAIM, part=part, content="A generated observation.")
+    shown = render_graph_row(row, **RENDER)
+    assert f"{part.capitalize()}, reported with high confidence." in shown
+    assert "A generated observation." in shown and "Cites [item-2]." in shown
+
+
+def test_due_settled_and_closure_are_distinct():
+    row = replace(ITEM, kind="intention", state="open", content="Send the map.",
+                  close_when={"done_when": {"form": "act_event", "value": {"own_delivery": True}}})
+    assert "Due intention. Send the map. Closes when you deliver it." in render_graph_rows(
+        (row,), due={row.graph_id}, **RENDER,
+    )
+    end = {"ending": "achieved", "ended_at": NOW.isoformat()}
+    settled = replace(row, state="ended", close_when=end)
+    outcome = replace(row, kind="aggregate", source="intention_verdict", content=end)
+    for record in (settled, outcome):
+        assert "Intention achieved at 2026-11-02T12:00+00:00." in render_graph_row(record, **RENDER)
+
+
+def test_exchange_keeps_words_without_claiming_a_speaker_from_a_display_label():
+    row = replace(ITEM, kind="aggregate", source="graph_exchange",
+                  valid_from=EARLIER, valid_to=NOW,
+                  content="Alias: Meet at the pier?\nAlias: Yes.\nOther: ")
+    text = render_graph_row(row, **RENDER)
+    assert "Exchange" in text and "“Meet at the pier?” “Yes.”" in text
+    assert "Alias" not in text and "Other" not in text
+
+
+def test_structured_content_never_dumps_nested_storage_fields():
+    hidden = {"sender_name": "Hidden", "is_nora": False, "distance": 0,
+              "edges": "about to m", "exposure": "internal"}
+    row = replace(ITEM, source="social_item", content={"media": [{**hidden, "title": "Pier"}]})
+    shown = render_graph_row(row, **RENDER)
+    assert "Pier" in shown
+    for token in ('{"', "Hidden", "is_nora", "sender_name", "distance", "edges", "exposure"):
+        assert token not in shown
+
+
+def test_an_unlabelled_exchange_keeps_the_entire_line_including_a_colon():
+    words = "Meet at noon: bring the map."
+    row = replace(ITEM, kind="aggregate", source="graph_exchange", content=words)
+    assert words in render_graph_row(row, **RENDER)
+
+
+@pytest.mark.parametrize(("source", "data", "expected"), [
+    ("social_item", {"kind": "post", "caption": "A view", "alt_text": "Water"},
+     "Social post. A view. Image description Water."),
+    ("nora_pass_output", {"output_kind": "silence", "silence_reason": "Already answered"},
+     "Your previous decision. Decision silence. Silent because Already answered."),
+    ("nora_act", {"act_kind": "send", "executor": "delivery"},
+     "Your action. Action send. Performed by delivery."),
+    ("nora_act_outcome", {"verdict": "sent", "result": "Delivered"},
+     "Result of your action. Verdict sent. Result Delivered."),
+    ("fetched_pages", {"url": "https://example.test"}, "Page read at https://example.test."),
+])
+def test_item_sources_explain_the_record_without_unselected_fields(source, data, expected):
+    row = replace(ITEM, source=source, content={**data, "private_field": "fixture-secret"})
+    text = render_graph_row(row, **RENDER)
+    assert expected in text and "fixture-secret" not in text
+
+
+def test_room_pointer_origin_and_event_show_only_the_same_opaque_reference():
+    native = "85255501987@s.whatsapp.net"
+    key = f"whatsapp:{native}"
+    pointer = replace(ITEM, graph_id=f"unit:room:{key}", kind="entity", pointer_kind="room",
+                      pointer_ref=key, origin_room=key, room_id=key)
+    event = {"identity_id": "p1", "platform": "whatsapp", "room": native}
+    intention = replace(ITEM, kind="intention", origin_room=key, room_id=key,
+                        close_when={"done_when": event})
+    text = render_graph_rows((pointer, intention), **RENDER)
+    assert text.count(room_handle(key)) == 4
+    assert "85255501987" not in text and "@s.whatsapp.net" not in text
+
+
+def test_origin_uses_only_the_resolved_room_key():
+    alias = "signal:alias"
+    primary = "signal:other"
+    row = replace(ITEM, origin_room=alias, room_id=None)
+    assert "Room room:" not in render_graph_row(row, **RENDER)
+    resolved = render_graph_row(replace(row, room_id=primary), **RENDER)
+    assert room_handle(primary) in resolved and room_handle(alias) not in resolved
+
+
+FIRST = datetime.fromisoformat("2026-11-02T21:10:00+08:00")
+CHECK = FIRST + timedelta(minutes=4)
+
+
+def _scheduled(published):
+    trigger = {"kind": "time", "at": FIRST.isoformat(), "zone": "Asia/Hong_Kong",
+               "recurrence": {"every": "minutely", "interval": 10,
+                              "until": "2026-11-02T23:00:00+08:00"}}
+    return replace(ITEM, kind="intention", state="open", basis="committed", content="Updates",
+                   close_when={"done_when": {"own_delivery": True}, "trigger": trigger,
+                               "published_occurrences": published})
+
+
+@pytest.mark.parametrize("published", [0, 1])
+def test_elapsed_and_future_occurrences_follow_the_clock(published):
+    shown = render_graph_row(_scheduled(published), **{**RENDER, "now": CHECK})
+    assert "Last scheduled 2026-11-02T21:10+08:00. Delivery unknown." in shown
+    assert "Next scheduled 2026-11-02T21:20+08:00." in shown
+    assert "Closes when you deliver it." in shown and "until 2026-11-02T23:00+08:00" in shown
+
+
+@pytest.mark.parametrize("state", ["sent", "not sent"])
+def test_delivery_applies_only_to_the_proven_occurrence(state):
+    row = replace(_scheduled(1), occurrence_delivery=(FIRST, state))
+    shown = render_graph_row(row, **{**RENDER, "now": CHECK})
+    assert f"Last scheduled 2026-11-02T21:10+08:00. Delivery {state}." in shown
+    assert "Next scheduled 2026-11-02T21:20+08:00." in shown
+    later = render_graph_row(row, **{**RENDER, "now": FIRST + timedelta(minutes=10)})
+    assert "Last scheduled 2026-11-02T21:20+08:00. Delivery unknown." in later
+
+
+def test_series_before_start_and_after_exhaustion_in_the_readers_zone():
+    from zoneinfo import ZoneInfo
+
+    now = NOW.astimezone(ZoneInfo("Asia/Tokyo"))
+    before = render_graph_row(_scheduled(0), **{**RENDER, "now": now})
+    assert "Next scheduled 2026-11-02T22:10+09:00." in before
+    assert "Last scheduled" not in before and "Delivery" not in before
+    after = render_graph_row(_scheduled(1), **{**RENDER, "now": now + timedelta(hours=4)})
+    assert "Last scheduled 2026-11-03T00:00+09:00. Delivery unknown." in after
+    assert "Series exhausted." in after and "Next scheduled" not in after
+
+
+def test_ended_series_and_unavailable_publication_stay_distinct():
+    ended = replace(_scheduled(1), state="ended")
+    assert "scheduled" not in render_graph_row(ended, **{**RENDER, "now": CHECK})
+    shown = render_graph_row(_scheduled(None), **{**RENDER, "now": CHECK})
+    assert "Publication unavailable." in shown and "Delivery unknown." in shown
+    assert "Next scheduled 2026-11-02T21:20+08:00." in shown

@@ -19,17 +19,17 @@ def test_every_time_field_she_saves_names_its_format():
             fields = _fields(schema, name)
             assert fields, (tool, name)
             described = [field.get("description", "") for field in fields]
-            assert all("Hong Kong time" in text for text in described), (tool, name)
+            assert all("ISO time with offset" in text for text in described), (tool, name)
 
 
 def test_a_time_she_writes_is_read_in_the_form_she_reads():
     from nora.memory.adapters.tools.intentions import resolve_operation_handles
 
     op = resolve_operation_handles({
-        "op": "create_claim", "valid_from": "2026-10-02 Fri 17:45 (1h ago)",
+        "op": "create_claim", "valid_from": "2026-10-02T17:45+08:00",
         "valid_to": "2026-10-03", "window_end": "2026-10-02T18:00:00+00:00",
         "condition": {"form": "deadline", "value": "2026-10-04"},
-        "trigger": {"kind": "time", "at": "2026-10-02 19:00"},
+        "trigger": {"kind": "time", "at": "2026-10-02T19:00+08:00"},
         "content": "unchanged 2026-10-02",
     })
     assert op["valid_from"] == "2026-10-02T17:45:00+08:00"

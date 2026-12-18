@@ -81,7 +81,8 @@ def _parse_shown(
             stack[-1]["rows"].append(RenderedAgendaRow(
                 node["attributes"], "".join(node["text"]), rendered))
         elif len(stack) == 2 and (stack[1]["tag"], tag) in {
-            ("what_you_can_read", "readable_room"), ("reads", "binding"),
+            ("what_you_can_read", "rm"), ("what_you_can_read", "readable_room"),
+            ("reads", "binding"),
         }:
             # Only the renderer's own top-level read scope identifies rooms;
             # one nested inside an item or row is text a message put there.
@@ -101,12 +102,13 @@ def shown_source_rows(agenda: str | Mapping[str, Any]) -> dict[str, dict[str, st
     items, bindings = _parse_shown(agenda)
     by_label: dict[str, list[RenderedAgendaBinding]] = {}
     for binding in bindings:
-        label = binding.attributes.get("room_name") or binding.attributes.get("label")
+        label = (binding.attributes.get("id") or binding.attributes.get("room_name")
+                 or binding.attributes.get("label"))
         if label:
             by_label.setdefault(label, []).append(binding)
     rows = {}
     for item in items:
-        room = item.attributes.get("room")
+        room = item.attributes.get("room_id") or item.attributes.get("room")
         label = room[1:-1] if room and room.startswith("«") and room.endswith("»") else room
         bound = by_label.get(label, []) if label else []
         carrier = bound[0].rendered if len(bound) == 1 else "unavailable"

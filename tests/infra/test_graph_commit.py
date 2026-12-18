@@ -11,6 +11,7 @@ import sqlalchemy as sa
 
 from nora.agent.ports import adapt
 from nora.agent.toolkit.spec import _spec
+from nora.domain.identity import room_handle
 from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.schema import MESSAGES
@@ -141,6 +142,33 @@ async def test_a_malformed_operation_leaves_its_valid_sibling_admitted(engine):
     assert admitted["status"] == "admitted"
     assert refused.get("note") and admitted.get("note")
     assert set(await _rows(engine, INTENTION)) == {admitted["id"]}
+
+
+@pytest.mark.parametrize("platform", ["signal", "Signal"])
+async def test_commit_resolves_the_destination_and_event_rooms_before_storage(engine, platform):
+    room = room_handle("signal:room-1")
+    event = {"identity_id": PERSON.person_id, "platform": platform, "room": room}
+    graph_id = await _opened(
+        _tool(engine), rooms=[room], delivery="choose_moment",
+        condition={"form": "identity_event", "value": event},
+        trigger={"kind": "condition", "form": "identity_event",
+                 "value": {**event, "text": "ready"}},
+    )
+    row = (await _rows(engine, INTENTION))[graph_id]
+    assert row["origin_room"] == "signal:room-1"
+    assert row["done_when"]["room"] == row["trigger"]["value"]["room"] == "room-1"
+    assert row["done_when"]["platform"] == row["trigger"]["value"]["platform"] == "signal"
+
+
+async def test_other_unit_missing_and_mismatched_event_rooms_are_equally_unavailable(engine):
+    for key, platform in (("signal:room-2", "Signal"), ("signal:missing", "signal"),
+                          ("signal:room-1", "Discord")):
+        event = {"identity_id": PERSON.person_id, "platform": platform, "room": room_handle(key)}
+        with _pass("item-1"):
+            result = await _tool(engine)([_open(condition={"form": "identity_event",
+                                                           "value": event})])
+        assert result["operations"][0]["reason"] == "unresolved_room"
+    assert await _rows(engine, INTENTION) == {}
 
 
 async def test_a_predicate_trigger_is_admitted_through_the_tool(engine):
@@ -562,3 +590,19 @@ def test_a_named_answer_room_key_is_normalized(operation, room, with_rooms, fiel
     assert not isinstance(parsed, Refusal)
     proposal = parsed.replacement if isinstance(parsed, Revise) else parsed
     assert proposal.condition.value["room"] == "room-1"
+
+
+@pytest.mark.parametrize(("changes", "repair"), [
+    ({"condition": {"form": "deadline", "value": "2099-01-01T12:00:00Z"}}, "top-level deadline"),
+    ({"form": "other"}, "achieve or maintain"),
+    ({"form": "maintain"}, "act_event, predicate, deadline or untyped"),
+    ({"condition": {"form": "untyped", "value": ""}}, "nonempty text"),
+    ({"deadline": "soon"}, "offset"),
+])
+async def test_invalid_field_gives_the_applicable_repair_rule(engine, changes, repair):
+    with _pass("item-1"):
+        result = await _tool(engine)([_open(**changes)])
+    [refusal] = result["operations"]
+    assert refusal["reason"] == "invalid_field"
+    assert repair in refusal["note"]
+    assert ("offset" in refusal["note"]) == ("deadline" in changes)

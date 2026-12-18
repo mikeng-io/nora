@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from nora.domain.identity import room_handle
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.domain.act_executors import EXECUTORS
 from nora.memory.domain.acts import Act, ActAuthority, ActIdentity
@@ -172,13 +173,17 @@ def _handle_token(key: str) -> str:
     suffix = key.rsplit(":", 1)[-1]
     hashed = len(suffix) in (32, 64) and all(c in "0123456789abcdef" for c in suffix)
     segments = key.split(":", 2)
-    pointer = len(segments) == 3 and segments[1] in ("identity", "room", "unit", "nora", "source")
+    if len(segments) == 3 and segments[1] == "room":
+        return room_handle(segments[2]).removeprefix("room:")
+    pointer = len(segments) == 3 and segments[1] in ("identity", "unit", "nora", "source")
     return segments[2] if pointer else suffix if hashed else key
 
 
 def resolve_graph_handle(value: str, *, allow_prefix: bool = True) -> str:
     active = _active_pass.get()
     key = value.removeprefix("graph:")
+    if key.startswith("[") and key.endswith("]"):
+        key = key[1:-1]
     if active is not None:
         for graph_id, handle in active.handles.items():
             if handle == key:

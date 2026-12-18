@@ -121,6 +121,7 @@ def build_graph_admission(
         lesson_checker=build_graph_lesson_check(
             cfg, doctrine_store, objective, model_client_for, metrics,
         ),
+        metrics=metrics,
     )
 
 

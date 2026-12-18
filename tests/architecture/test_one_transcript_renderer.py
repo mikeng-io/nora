@@ -30,11 +30,11 @@ CONVERTED = {
 #: happening. Inverted, a new caller appears in the discovered set and has to be
 #: classified — converted, or exempted here with a sentence.
 _NOT_A_TRANSCRIPT = {
-    "nora/memory/adapters/wake_blocks.py": "renders scoped stimuli and intentions",
     # The NOTE INDEX, not a transcript — one element per standing note, through the same
     # `render_elements` the transcripts use. It appears in this discovery because "calls
     # an element renderer" is the net; it is exempt from the transcript rule because it
     # renders no message. Its unification is gated by `test_one_block_injector`.
+    "nora/language/documents_render.py": "renders the room document index",
     "nora/language/note_render.py": "renders the note index, not a transcript",
     # The `<lessons>` block: one element per active lesson, her own practice.
     # The doctrine check's law list: one element per law rule, doctrine text.
@@ -51,9 +51,6 @@ _NOT_A_TRANSCRIPT = {
     # THE BROWSE TASK'S BRIEF, not a transcript — the objective and the start
     # page as `part` elements for the browse agent, like the sub-agent's.
     "nora/language/web_browse_render.py": "renders web retrieval evidence and action choices",
-    # THE HELD TOPIC INDEX — one element per held account, its own words, no message.
-    "nora/memory/adapters/graph_row_render.py": "renders scoped Cognitive Graph presentation rows",
-    "nora/memory/adapters/review_blocks.py": "renders the judge's due claims and scoped evidence",
 }
 
 

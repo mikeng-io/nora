@@ -40,9 +40,10 @@ async def test_each_lesson_renders_its_handle_and_citations(scenario) -> None:
         rows, now=AT, reading_room=RoomFacts("signal", frozenset({ROOM}), UNIT, None),
         dm_rooms=frozenset(),
     )
-    assert line.startswith("claim: lesson-handle | basis=inferred (induced, medium confidence)")
-    assert "citations=correction" in line
-    assert "support=unknown" in line
+    assert line.startswith("[lesson-handle]")
+    assert "Lesson, inferred from observations with medium confidence" in line
+    assert "Cites [correction]" in line
+    assert "Support and contradictions unknown" in line
 
 
 async def test_a_retired_lesson_requires_an_exact_reference(scenario) -> None:

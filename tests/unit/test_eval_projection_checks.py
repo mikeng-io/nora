@@ -203,6 +203,106 @@ def test_multiview_graph_result_fits_without_losing_the_original_evidence(projec
     assert all(sum(result in item.text for item in fitted.earlier) == 1 for result in results)
 
 
+async def test_repeated_failed_calls_fit_the_judge_with_exact_evidence_and_citations(projection):
+    from evals.judge import CanonicalJudge
+    from evals.projection import (
+        _span_items,
+        evidence_text,
+        fit_projection,
+        projection_budget,
+        projection_size,
+    )
+
+    shared = {
+        "error_type": "GeneratedFailure", "note": 'Generated result with a "quoted" value. ' * 2,
+        "result": "Fixture evidence says the request did not complete. " * 2,
+    }
+    spans = [{
+        "span_id": f"generated-{index}", "name": "generated_read",
+        "attributes": {"gen_ai.tool.name": "generated_read", "toolUseId": str(index)},
+        "start_time": index, "end_time": index + 1, "status": "StatusCode.ERROR",
+        "events": [{"name": "tool_finished", "timestamp": index, "attributes": shared}],
+    } for index in range(750)]
+    sources = {}
+    _, did = _span_items(spans, sources)
+    original = replace(projection, did=did, facts=(EvidenceItem("db:filler", "x" * 290_000),))
+    original_sources = sources.copy()
+    assert projection_size(original) - projection_budget(original) >= 26_117
+
+    fitted = fit_projection(original, sources)
+    assert [evidence_text(item, fitted) for item in fitted.did] == [item.text for item in did]
+    assert [item.citation for item in fitted.did] == [item.citation for item in did]
+    assert all(dict(item.fields)["status"] == "error" for item in fitted.did)
+    assert all(sources[item.citation] is original_sources[item.citation] for item in fitted.did)
+
+    judge = CanonicalJudge(base_url="http://unused.invalid", api_key="generated", model="generated")
+    try:
+        body, rendered = judge.request_body("Generated evidence criterion.", fitted)
+    finally:
+        await judge.aclose()
+    assert original.emitted_ids <= rendered.citation_ids
+    assert len(json.dumps(body, ensure_ascii=False).encode()) <= projection_budget(fitted)
+
+
+async def test_long_followup_tool_loop_fits_and_keeps_each_request_and_call(projection):
+    from evals.judge import CanonicalJudge
+    from evals.projection import _span_items, fit_projection, original_evidence, projection_budget
+
+    def span(citation, attrs, events, *, status="StatusCode.OK"):
+        return {"span_id": citation, "name": "generated", "attributes": attrs, "status": status,
+                "start_time": len(spans), "end_time": len(spans) + 1, "events": events}
+
+    history = [
+        {"role": "system", "content": "Generated system instructions. " * 620},
+        {"role": "user", "content": [{"type": "text", "text": "Generated request. " * 2700}]},
+    ]
+    catalogue = [{"type": "function", "function": {"name": f"generated_{i}",
+                  "description": f"Tool reference {i}. " * 70}} for i in range(37)]
+    spans = []
+    for turn in range(17):
+        body = {"tools": catalogue, "messages": history}
+        request = {"name": "nora.model.request", "attributes": {
+            "nora.model.request.body": json.dumps(body, ensure_ascii=False)}}
+        reasoning = f"Generated reasoning {turn} with a quoted observation. " * 86
+        choice = {"name": "model_response_choice", "attributes": {"reasoning": reasoning}}
+        spans.append(span(f"model-{turn}", {"gen_ai.operation.name": "chat"}, [request, choice]))
+        calls, replies = [], []
+        for index in range(2 if turn else 7):
+            call_id = f"generated-call-{turn}-{index}"
+            args = json.dumps({"query": call_id})
+            calls.append({"id": call_id, "type": "function",
+                          "function": {"name": "generated_read", "arguments": args}})
+            result = "\n".join(
+                f"{call_id} result line {i} with ‘quoted evidence’." for i in range(52))
+            replies.append({"role": "tool", "tool_call_id": call_id, "content": result})
+            payload = json.dumps([{"text": result}], ensure_ascii=False)
+            attrs = {"gen_ai.tool.name": "generated_read", "gen_ai.tool.call.arguments": args}
+            events = [{"name": "gen_ai.choice", "attributes": {"message": payload}}]
+            status = "StatusCode.ERROR" if index == 0 else "StatusCode.OK"
+            spans.append(span(call_id, attrs, events, status=status))
+        history.append({"role": "assistant", "reasoning": reasoning, "tool_calls": calls})
+        history.extend(replies)
+    sources = {}
+    shown, did = _span_items(spans, sources)
+    original = replace(projection, shown=shown, did=did)
+
+    fitted = fit_projection(original, sources)
+    assert len(fitted.shown) == 17 and len(fitted.did) == 56
+    assert [original_evidence(i, fitted) for i in fitted.shown] == list(shown)
+    assert [original_evidence(i, fitted) for i in fitted.did] == list(did)
+    assert sum(dict(i.fields).get("status") == "error" for i in fitted.did) == 17
+    assistants = [item for item in fitted.earlier if item.text.startswith('{"role": "assistant"')]
+    assert assistants and sum("tool_calls" in item.text for item in assistants) >= 15
+
+    judge = CanonicalJudge(base_url="http://unused.invalid", api_key="generated", model="generated")
+    try:
+        body, rendered = judge.request_body("Generated evidence criterion.", fitted)
+    finally:
+        await judge.aclose()
+    assert original.emitted_ids <= rendered.citation_ids
+    assert len(json.dumps(body, ensure_ascii=False).encode()) <= projection_budget(fitted)
+
+
 def test_relay_fits_with_overlapping_room_catalogues_and_follow_up_replies(projection):
     from evals.projection import evidence_text, fit_projection, projection_budget, projection_size
 
@@ -292,7 +392,7 @@ def _window_outcome(
     )
 
 
-def test_projection_budget_scales_per_window_turn_and_keeps_single_turn_limit(projection):
+def test_projection_budget_scales_with_captured_turns_and_refuses_oversized_evidence(projection):
     from evals.projection import (
         MAX_PROJECTION_BYTES,
         fit_projection,
@@ -305,9 +405,9 @@ def test_projection_budget_scales_per_window_turn_and_keeps_single_turn_limit(pr
     shown_three = tuple(s for s, _ in turns)
     did_three = tuple(d for _, d in turns)
 
-    # Non-window trial with 3 model requests keeps MAX_PROJECTION_BYTES exactly.
+    # A direct turn gives two extra requests 8 KiB each, short of what they need here.
     non_window = replace(projection, did=did_three, shown=shown_three)
-    assert projection_budget(non_window) == MAX_PROJECTION_BYTES
+    assert projection_budget(non_window) == MAX_PROJECTION_BYTES + 2 * 8 * 1024
     with pytest.raises(EvidenceError, match="projection exceeds the evidence budget"):
         fit_projection(non_window, {})
 
@@ -389,6 +489,23 @@ def test_projection_budget_counts_only_turns_of_closed_reflections_with_requests
     assert projection_budget(two_closed) == 3 * MAX_PROJECTION_BYTES
 
 
+def test_direct_budget_counts_model_spans_once_and_preserves_the_stimulus_ceiling(projection):
+    from evals.projection import MAX_PROJECTION_BYTES, projection_budget
+
+    turns = [_model_turn(f"s{i}", "tag:generated", 40) for i in range(40)]
+    first_request, first_span = turns[0]
+    retry = replace(first_request, citation="sp:s0:shown:1")
+    unmatched, _ = _model_turn("unmatched", "tag:generated", 40)
+    single = replace(projection, shown=(first_request, retry, unmatched), did=(first_span,))
+    assert projection_budget(single) == MAX_PROJECTION_BYTES
+
+    shown, did = map(tuple, zip(*turns, strict=True))
+    long = replace(projection, shown=shown, did=did)
+    assert projection_budget(long) == 2 * MAX_PROJECTION_BYTES
+    large_tool = _span("graph_search", "big", {"query": "x" * (4 * MAX_PROJECTION_BYTES)})
+    assert projection_budget(replace(long, did=(*did, large_tool))) == 4 * MAX_PROJECTION_BYTES
+
+
 def test_graph_evidence_keeps_a_late_counterexample_and_omits_free_text():
     head = {
         "state": "ended", "ending": "achieved", "trigger": {"kind": "time",
@@ -411,17 +528,22 @@ def test_graph_evidence_keeps_a_late_counterexample_and_omits_free_text():
 
 
 
-@pytest.mark.parametrize(("states", "failure"), [
-    (("open", "ended"), None),
-    (("open", "open"), "due_at_ms"),
-    (("ended",), "states"),
+@pytest.mark.parametrize(("states", "asks", "shared", "failure"), [
+    (("open", "ended"), (["a"], ["a"]), False, None),
+    (("open", "open"), (["a"], ["b"]), False, "due_at_ms"),
+    (("open", "open"), (["a"], ["b"]), True, None),
+    (("open", "open"), (["a"], ["a", "b"]), True, "due_at_ms"),
+    (("open", "open"), (None, None), True, "due_at_ms"),
+    (("open", "open"), (["a"], []), True, "due_at_ms"),
+    (("ended",), (["a"],), False, "states"),
 ])
-def test_exact_reminder_slots_require_one_open_obligation(states, failure):
+def test_only_a_shared_slot_holds_one_open_reminder_per_ask(states, asks, shared, failure):
     rows = [{
-        "id": str(index), "state": state,
+        "id": str(index), "state": state, "ask_ids": cited,
         "ending": "dropped" if state == "ended" else None,
         "trigger": {"kind": "time", "at": "2026-09-28T12:00:00+00:00", "zone": "UTC"},
         "done_when_form": "act_event", "done_when": {"own_delivery": True},
-    } for index, state in enumerate(states)]
-    spec = {"states": ["open"], "due_at_ms": [NOW], "done_when": "own_delivery"}
+    } for index, (state, cited) in enumerate(zip(states, asks, strict=True))]
+    spec = {"states": ["open"], "due_at_ms": [NOW], "done_when": "own_delivery",
+            "shared_due_at_ms": [NOW] if shared else []}
     assert intentions(rows, spec, no_open=False).failed_predicate == failure

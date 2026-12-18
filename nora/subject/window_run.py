@@ -186,11 +186,13 @@ async def _recorded_wakes(
     return tuple(sorted(wakes.values(), key=lambda w: (w.claimed_at, w.pass_id)))
 
 
-async def _tick_observe(driver: JourneyDriver) -> None:
+async def _tick_observe(driver: JourneyDriver, clock: SemanticClock) -> None:
     observe = getattr(driver.subject.deps, "graph_observe", None)
     if observe is not None:
         # The driven unit only: a window never publishes, matches or verifies another's work.
+        clock.check_window("observe")
         await observe.tick(driver.subject.unit)
+        clock.check_window("observe")
 
 
 async def _drain_poller(driver: JourneyDriver, poller: Any) -> None:
@@ -295,7 +297,7 @@ async def _run_candidate(
     """Execute one scheduled step; return whether `poller.poll()` ran at `at`."""
     if at > clock():
         advance(at, rule)
-    await _tick_observe(driver)
+    await _tick_observe(driver, clock)
     if rule == "clock_publication" and not poll_on_clock:
         return False
     if rule == "proactive_due":
@@ -304,11 +306,11 @@ async def _run_candidate(
             await proactive.poll()
         else:
             await asyncio.sleep(min(driver.subject.cfg.heartbeat.tick_seconds, 0.05))
-        await _tick_observe(driver)
+        await _tick_observe(driver, clock)
         return False
     await poller.poll(driver.subject.unit)
     await _drain_poller(driver, poller)
-    await _tick_observe(driver)
+    await _tick_observe(driver, clock)
     return True
 
 
@@ -357,6 +359,7 @@ async def run_window(
     """
     if since.utcoffset() is None or until.utcoffset() is None or until <= since:
         raise EvidenceError("window requires aware instants with since < until")
+    clock.begin_window(until)
     poller = driver.subject.deps.wake_poller
     if poller is None:
         raise EvidenceError("window: wake poller unavailable")
@@ -370,7 +373,7 @@ async def run_window(
     )
     if clock() < since:
         advance(since, "window_start")
-    await _tick_observe(driver)
+    await _tick_observe(driver, clock)
     steps = 0
     unclaimed_context = 0
     last_polled_tick: datetime | None = None
@@ -427,12 +430,12 @@ async def run_window(
                     continue
                 if clock() < until:
                     advance(until, "window_end")
-                    await _tick_observe(driver)
+                    await _tick_observe(driver, clock)
                     if until == last_tick and last_polled_tick != until:
                         await poller.poll(unit)
                         last_polled_tick = until
                         await _drain_poller(driver, poller)
-                        await _tick_observe(driver)
+                        await _tick_observe(driver, clock)
                         continue
                 unclaimed_context = step.unclaimed_context
                 break

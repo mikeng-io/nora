@@ -358,7 +358,7 @@ async def test_projection_keeps_the_large_graph_search_result_seen_by_the_model(
     assert trial.judgments[0].verdict == "met"
     received = [msg["content"] for body in model.requests for msg in body["messages"]
                 if msg["role"] == "tool"]
-    assert any(json.loads(body).get("rows") == rows for body in received)
+    assert any(body.startswith('<graph_search status="ok"') and rows in body for body in received)
     projection = trial.projections[0]
     assert any(rows.splitlines()[-1] in evidence_text(item, projection)
                for item in projection.shown)
@@ -477,7 +477,6 @@ async def test_preflight_requires_tools_admitted_by_the_engagement_surface(
 async def test_member_list_reads_the_restored_signal_roster(
     clean_pg_url, pg_template, tmp_path,
 ):
-    import json
 
     from nora.infra.sql.room_roster import ROOM_ROSTER
 

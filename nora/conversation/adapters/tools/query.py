@@ -38,9 +38,9 @@ def _make__source_name_of(deps):
     persons = deps.persons
 
     def _source_name_of(platform: str, ref: str) -> str | None:
-        """Return a roster name or None without exposing the raw reference."""
+        """Return a person ID or None without exposing the raw reference."""
         found = persons.resolve(platform, ref) if persons is not None else None
-        return found.name if found is not None else None
+        return found.person_id if found is not None else None
 
     return _source_name_of
 

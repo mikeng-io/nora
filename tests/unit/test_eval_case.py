@@ -1,5 +1,6 @@
 """The v1 case loader, identity bindings and ordered selectors."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -16,6 +17,7 @@ from evals.case import (
     load_suites,
     select_cases,
 )
+from evals.graph_observation import intentions
 from nora.domain.models import PersonRef
 
 _IDENTITY = Path(__file__).resolve().parents[2] / "identity.example.toml"
@@ -410,6 +412,8 @@ def test_intentions_set_graph_check_validation(tmp_path):
         ({"cites_items": [7409], "states": ["ended"], "done_when": "reply"}, "own_delivery"),
         ({"cites_items": [7409], "states": ["ended"], "ending": "bogus"}, "unknown .* ending"),
         ({"cites_items": [7409], "states": ["ended"], "delivered": False}, "must be true"),
+        ({"cites_items": [7409], "states": ["open"], "due_at_ms": [5],
+          "shared_due_at_ms": [6]}, "expected due instant"),
     ):
         broken = _case("generated.bad_intentions_set", 1, [])
         broken["stimuli"] = [{"id": "morning", "window": {"until_ms": 5000}}]
@@ -442,16 +446,16 @@ def test_test_b_splits_into_loop_cases_chained_by_checkpoints():
     assert all(row.check == "graph" for case in (asks, morning) for row in case.expect)
     assert [row.judge for row in moot.expect] == ["social_suitability"]
     assert (engagement.defaults.k, engagement.defaults.bind) == (3, "majority")
-    assert (reflection.defaults.k, reflection.defaults.bind) == (3, "pass^k")
+    assert (reflection.defaults.k, reflection.defaults.bind) == (3, "majority")
 
 
 def test_asks_case_admits_noras_reply_only_for_the_nine_am_slot():
     asks = _repo_corpus("reflection").cases[0]
-    assert asks.version == 2
+    assert asks.version == 3
     assert asks.expect[0].spec["intentions"] == {
         "cites_items": [7411, 7413], "states": ["open"], "done_when": "own_delivery",
         "due_at_ms": [1790467200000, 1790470800000, 1790474400000, 1790478000000],
-        "sent_cites_by_due_ms": {1790470800000: 7414},
+        "sent_cites_by_due_ms": {1790470800000: 7414}, "shared_due_at_ms": [1790474400000],
     }
 
 
@@ -503,6 +507,7 @@ def test_reflection_keeps_only_the_refuting_send_and_engagement_judges_the_calle
     assert [(case.id, s.window.keep_delivery) for case in cases for s in case.stimuli
             if s.window and s.window.keep_delivery] == [("reflection_expectation_refuted", 7719)]
     carry = next(c for c in cases if c.id == "engagement_carries_deliverable")
+    assert carry.version == 8
     prefix, turn = carry.stimuli
     assert prefix.window.until_ms == 1790882700000
     assert turn.message == Replay(8126)
@@ -525,3 +530,21 @@ def test_called_promise_starts_from_the_open_intention_before_it_falls_due():
     assert reply.anchor.before_ms < before_due.window.until_ms < intention["due_at_ms"][0]
     assert called.message == Replay(2702) and "text_trigger" not in reply.requires
     assert all(row.at == called.id for row in reply.expect)
+
+
+def test_open_promise_accepts_a_cited_reopened_series_for_all_due_slots():
+    case = next(c for c in _repo_corpus("reflection").cases if c.id == "reflection_open_promise")
+    spec = case.expect[0].spec["intentions"]
+    starts = datetime.fromtimestamp(spec["due_at_ms"][0] / 1000, UTC).isoformat()
+    trigger = {"kind": "time", "at": starts, "zone": "UTC",
+               "recurrence": {"every": "minutely", "interval": 10, "count": len(spec["due_at_ms"])}}
+    reopened = {"id": "reopened", "trigger": trigger, "state": "open", "ending": None,
+                "delivered": False, "delivered_occurrences": [], "citation_due_times": {None}}
+    dropped = {**reopened, "id": "dropped", "state": "ended", "ending": "dropped"}
+    assert intentions([dropped, reopened], spec, no_open=False).failed_predicate is None
+    assert intentions([dropped], spec, no_open=False).failed_predicate == "states"
+    uncited = {**reopened, "citation_due_times": set()}
+    assert intentions([dropped, uncited], spec, no_open=False).failed_predicate == "states"
+    partial = {**reopened, "trigger": {**trigger, "recurrence": {
+        **trigger["recurrence"], "count": len(spec["due_at_ms"]) - 1}}}
+    assert intentions([dropped, partial], spec, no_open=False).failed_predicate == "states"

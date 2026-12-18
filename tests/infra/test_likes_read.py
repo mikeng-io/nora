@@ -39,7 +39,7 @@ async def test_trait_about_person_and_topic_is_selected(scenario) -> None:
     clock = {"now": AT + timedelta(hours=2), "reading_room": room, "dm_rooms": frozenset()}
     like_line = render_graph_row(like.claim, **clock)
     assert like_line == render_graph_row(profile_trait, **clock)
-    assert f"support=1, last evidenced={evidence_time(AT, clock['now'])}" in like_line
+    assert f"Evidence count 1, latest at {evidence_time(AT, clock['now'])}" in like_line
 
 
 async def test_person_only_trait_is_absent_from_likes(scenario) -> None:
@@ -98,6 +98,6 @@ async def test_zero_tally_on_like_renders_unknown(scenario) -> None:
     (like,) = likes(await anchored(scenario, person), person)
     assert like.claim.support is None
     room = RoomFacts("signal", frozenset({ROOM}), UNIT, frozenset({PERSON}))
-    assert "support=unknown" in render_graph_row(
+    assert "Support unknown" in render_graph_row(
         like.claim, now=AT, reading_room=room, dm_rooms=frozenset(),
     )

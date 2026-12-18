@@ -16,9 +16,9 @@ from nora.agent.clock import local_now
 from nora.agent.lineage import (
     LineagePolicy,
 )
-from nora.domain.blocks import row_speaker
 from nora.domain.computer_context import ComputerView
 from nora.domain.documents_context import DocumentsView
+from nora.domain.identity import sender_handle
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.media_join import MediaJoin
@@ -208,7 +208,7 @@ class TranscriptInjection:
         if not (self._access.is_file_backend and actor and known):
             return None
         return getattr(
-            self._access.persons_view().resolve(platform, actor), "name", None)
+            self._access.persons_view().resolve(platform, actor), "person_id", None)
 
     def _shown(
         self, read: Sequence[TranscriptRow], msg: NormalizedMessage,
@@ -409,8 +409,7 @@ class TranscriptInjection:
             return {
                 mid: target_context(
                     row, deleted=mid in gone,
-                    author=(self._display_name or row.sender_name or "you")
-                    if row.is_nora else row_speaker(row))
+                    author="nora" if row.is_nora else row.person_id or sender_handle(row.sender_id))
                 for mid, row in zip(found, named, strict=True)
             }
         except Exception:

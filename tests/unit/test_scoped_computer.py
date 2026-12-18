@@ -1056,7 +1056,7 @@ async def test_context_stamps_instance_revision_and_the_reads_own_time(
     assert render_computer(second).render() == body.render()
     floor = _floor(_ctx(computer=second), now=tick[0])
     clock = next(b.render() for b in floor if b.name == "clock")
-    expected = NOW.isoformat(timespec="seconds")
+    expected = NOW.isoformat(timespec="minutes")
     assert f"Computer observation 2, machine state read at {expected}" in clock
 
 

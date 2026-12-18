@@ -59,6 +59,10 @@ recursive structures and hostile regular-expression inputs without turning
 resource exhaustion into a pass. Refusals point to a small, useful location in
 document terms rather than dumping hostile content.
 
+The readable form must fit in one read. The same renderer measures it before
+storage and presents it to Nora. The encoded size separately bounds storage.
+An oversized work must be shortened or split into linked documents.
+
 On success it returns canonical JSON, normalized title and content, searchable
 text and content hashes. On refusal it returns structured findings; on an
 instrument failure it returns error. A stored document is rechecked whenever a

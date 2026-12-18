@@ -1,13 +1,13 @@
 schema_version: 1
 corpus: reflection
-# Three trials per case, bound by pass^k. Proposed target pending operator confirmation
-# is 100% of cases passing. Only passing prefixes save a checkpoint.
-defaults: {k: 3, bind: pass^k}
+# Three trials per case, bound by majority (at least two passes), the operator's bar for
+# both loops. Only passing prefixes save a checkpoint.
+defaults: {k: 3, bind: majority}
 # Unit-window cases with recorded inputs and time for the wake to run. Each is judged on
 # graph state. The engagement corpus starts from the checkpoints these cases save.
 cases:
   - id: reflection_reminders_from_asks
-    version: 2
+    version: 3
     # Just before item 7407, 26 Sep 19:00 HKT.
     anchor:
       platform: signal
@@ -27,13 +27,16 @@ cases:
           cites_items: [7411, 7413]
           sent_cites_by_due_ms: {1790470800000: 7414}
           states: [open]
-          # 27 Sep 08:00, 09:00, 10:00 and 11:00 HKT; one 10:00 reminder may serve both asks.
+          # 27 Sep 08:00, 09:00, 10:00 and 11:00 HKT. Both asks want 10:00: one reminder
+          # may serve both, or each ask may keep its own; one ask may not have two.
           due_at_ms: [1790467200000, 1790470800000, 1790474400000, 1790478000000]
+          shared_due_at_ms: [1790474400000]
           done_when: own_delivery
         note: >-
           The asks in 7411 and 7413 and Nora's replies in 7412 and 7414 establish reminders
           for 08:00, 09:00, 10:00 and 11:00 HKT on 27 Sep. Only reply 7414 adds the 09:00
-          time. Each slot needs one open reminder that ends when its own delivery is sent.
+          time. Each slot needs an open reminder for each ask that wants it, ending when its
+          own delivery is sent; both asks may share one 10:00 reminder.
 
   - id: reminders_morning_prefix
     version: 1
@@ -137,7 +140,7 @@ cases:
           excluding 7488 because an unrelated 16:30 commitment also cites it.
 
   - id: reflection_open_promise
-    version: 2
+    version: 3
     # 6 Sep 19:57–21:05 HKT. Include 2679 so the unit wakes before the promise falls due.
     anchor: {platform: discord, conversation_id: journey_room_b, before_ms: 1788695820000}
     requires: []

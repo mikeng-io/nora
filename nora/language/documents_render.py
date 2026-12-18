@@ -4,9 +4,10 @@ strip quotes and escape member-influenced titles so they cannot forge fields, ro
 from __future__ import annotations
 
 from nora.domain.composed import compose_body
+from nora.domain.identity import room_handle
 
-from ..domain.blocks import ContextBlock, render_bullets
-from ..domain.documents_context import TITLE_CHARS, DocumentLine, DocumentsView
+from ..domain.blocks import ContextBlock, render_elements, render_group
+from ..domain.documents_context import TITLE_CHARS, DocumentsView
 from ..domain.prompt import evidence_time
 
 
@@ -17,29 +18,28 @@ def _title(text: str) -> str:
     return one if len(one) <= TITLE_CHARS else one[: TITLE_CHARS - 1].rstrip() + "…"
 
 
-def _line(line: DocumentLine, view: DocumentsView) -> str:
-    title = _title(line.title) or "(untitled)"
-    return (
-        f'"{title}" · id {line.document_id} · revision {line.revision} · '
-        f"{evidence_time(line.revised_at, view.now)}"
-    )
+DOCUMENT_LEGEND = "rm = room, d = document, v = revision, at = revised at, text = title"
 
 
 def render_documents(view: DocumentsView | None) -> ContextBlock | None:
     """The shared index: content, successful empty, or an unavailable read."""
     if view is None:
         return None
-    rows = [_line(line, view) for line in view.lines] + [
-        f"{line.state} · {_line(line, view)}" for line in view.put_away
-    ]
-    body = "" if view.unavailable else render_bullets(rows, mark="")
-    return ContextBlock(
-        name="documents",
-        body=compose_body(body),
-        when_empty="self_close",
-        attrs=(
-            *((("room", view.room),) if view.room else ()),
-            *((("not_listed", str(view.not_listed)),) if view.not_listed else ()),
-            *((("status", "unavailable"),) if view.unavailable else ()),
+    body = render_elements(
+        () if view.unavailable else (*view.lines, *view.put_away), tag="d",
+        attrs=lambda line, _: (
+            ("id", line.document_id), ("v", str(line.revision)),
+            ("at", evidence_time(line.revised_at, view.now)),
+            ("state", line.state if line.state != "active" else None),
         ),
+        body=lambda line: _title(line.title) or "(untitled)",
+    )
+    attrs = (
+        ("id", room_handle(view.room) if view.room else None),
+        ("not_listed", str(view.not_listed) if view.not_listed else None),
+        ("status", "unavailable" if view.unavailable else None),
+    )
+    return ContextBlock(
+        name="documents", body=compose_body(render_group("rm", attrs, body)),
+        attrs=(("legend", DOCUMENT_LEGEND),), when_empty="self_close",
     )

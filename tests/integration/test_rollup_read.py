@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import html
 import json
 from datetime import UTC, datetime, timedelta
+from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -143,15 +143,24 @@ async def _call(tool, **kwargs):
     if tool.tool_name != "graph_search":
         return await tool._tool_func(**kwargs)
     start, _, end = kwargs["interval"].partition("/")
-    result = await tool._tool_func(
-        kind=kwargs["kind"], person=kwargs["subject"].split(",")[0].strip(),
+    result = await _search(
+        tool, kind=kwargs["kind"], person=kwargs["subject"].split(",")[0].strip(),
         since=start, until=end or start,
     )
-    return {
-        **result,
-        "rows": [json.loads(html.unescape(line.rsplit(" | ", 1)[1]))
-                 for line in result.get("rows", "").splitlines()],
-    }
+    result["rows"] = result["rows"].splitlines()
+    return result
+
+
+async def _search(tool, **kwargs):
+    root = ElementTree.fromstring(await tool._tool_func(**kwargs))  # noqa: S314
+    assert root.tag == "graph_search"
+    result = dict(root.attrib)
+    for key in ("match_count", "match_count_at_least"):
+        if key in result:
+            result[key] = int(result[key])
+    lines = (root.text or "").splitlines()
+    return {**result, "rows": "\n".join(line for line in lines if line.startswith("[")),
+            "note": "\n".join(line for line in lines if not line.startswith("["))}
 
 
 _FORGOTTEN_ROLLUP = "Generated private rollup place"
@@ -351,7 +360,7 @@ async def test_rollup_rebuild_leaves_forgotten_inputs_out_of_the_daybook(
 ):
     units = await _seed_daybook_pair(engine)
     before = await _read_daybook_pair(engine, tmp_path)
-    assert [row["messages"] for row in before] == [2, 1], before
+    assert "Messages 2." in before[0] and "Messages 1." in before[1], before
     async with engine.connect() as conn:
         cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
     intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
@@ -372,7 +381,7 @@ async def test_rollup_rebuild_leaves_forgotten_inputs_out_of_the_daybook(
     else:
         await _runner(engine, units=units).rebuild(through_ms=_WATERMARK)
         after = await _read_daybook_pair(engine, tmp_path)
-    assert after[0]["messages"] == 1, after
+    assert "Messages 1." in after[0], after
     assert after[1] == before[1]
 
 
@@ -391,7 +400,9 @@ async def test_graph_search_folds_the_rollup_kind_and_calendar_window(engine, tm
     await _store_rollup_pair(engine, "outing")
     result = await _call(_tool(engine, tmp_path), kind="outing", subject="Ada", interval=DAY0)
     assert result["status"] == "ok"
-    assert {row["place_label"] for row in result["rows"]} == {_FORGOTTEN_ROLLUP, _CONTROL_ROLLUP}
+    assert len(result["rows"]) == 2
+    assert all(any(place in row for row in result["rows"])
+               for place in (_FORGOTTEN_ROLLUP, _CONTROL_ROLLUP))
     empty = await _call(_tool(engine, tmp_path), kind="outing", subject="Ada", interval=DAY1)
     assert empty["status"] == "nothing_found"
 
@@ -405,8 +416,8 @@ async def test_graph_search_counts_a_term_present_only_in_a_rollup(
 ):
     await _store_rollup_pair(engine, "outing")
     tool = _tool(engine, tmp_path)
-    result = await tool._tool_func(
-        kind=kind, since=DAY0, until=DAY0, exact_terms=[_CONTROL_ROLLUP],
+    result = await _search(
+        tool, kind=kind, since=DAY0, until=DAY0, exact_terms=[_CONTROL_ROLLUP],
     )
     assert result["status"] == status and result[count_field] == 1
     assert _CONTROL_ROLLUP in result["rows"] and _FORGOTTEN_ROLLUP not in result["rows"]
@@ -425,8 +436,8 @@ async def test_exact_search_names_default_scope_and_reports_unmeasured_aggregate
             **{**ROWS["presence_places"](0), "unit": UNIT.unit, "name": term},
             graph_id=graph_id, occurred_at=at, asserted_at=at, valid_from=at,
         ))
-    search = _tool(engine, tmp_path)._tool_func
-    default = await search(since=DAY0, until=DAY0, exact_terms=[term])
+    tool = _tool(engine, tmp_path)
+    default = await _search(tool, since=DAY0, until=DAY0, exact_terms=[term])
     assert default["status"] == "nothing_found" and default["match_count"] == 0, default
     assert default["coverage"] == "complete"
     assert (
@@ -436,7 +447,7 @@ async def test_exact_search_names_default_scope_and_reports_unmeasured_aggregate
     assert "Places and other rollups require an explicit kind." in default["note"]
     assert "all graph rows" not in default["note"].lower()
 
-    aggregate = await search(kind="aggregate", since=DAY0, until=DAY0, exact_terms=[term])
+    aggregate = await _search(tool, kind="aggregate", since=DAY0, until=DAY0, exact_terms=[term])
     assert aggregate["status"] == "partial" and aggregate["match_count_at_least"] == 0, aggregate
     assert "match_count" not in aggregate
 
@@ -448,12 +459,12 @@ async def test_graph_search_finds_a_persons_home_place(engine, tmp_path, query):
         await conn.execute(sa.update(PRESENCE_DERIVED_PLACES).where(
             PRESENCE_DERIVED_PLACES.c.graph_id == "generated-place-1",
         ).values(source_kind="work"))
-    search = _tool(engine, tmp_path)._tool_func
+    tool = _tool(engine, tmp_path)
 
-    found = await search(kind="place", person="Ada", query=query, since=DAY0, until=DAY0)
+    found = await _search(tool, kind="place", person="Ada", query=query, since=DAY0, until=DAY0)
 
     assert found["status"] == "ok", found
-    assert '"kind": "place"' in found["rows"] and '"place_kind": "home"' in found["rows"]
+    assert "Place at " in found["rows"] and "Place type home" in found["rows"]
     assert _FORGOTTEN_ROLLUP in found["rows"]
     assert (_CONTROL_ROLLUP in found["rows"]) is (not query), found
     if query:

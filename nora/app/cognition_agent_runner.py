@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import logging
 from collections.abc import Mapping
@@ -110,9 +111,10 @@ class DreamerAgentRunner:
                 for tool in (surface if surface is not None else strands_tools)
             }
         guard = self._guard(tool_names, param_names)
+        spend = SESSION_TOKENS.get() or TokenSpend()
         with span(
-            "dream:cognition",
-            **{TRACE_KIND: "generation", "nora.dreamer.adaptor": "cognition",
+            "cognition.agent",
+            **{TRACE_KIND: "generation", "nora.pass_kind": self._agent_name,
                **{f"nora.{k}": v for k, v in trace_attributes.items()}},
         ):
             try:
@@ -128,27 +130,40 @@ class DreamerAgentRunner:
                     ),
                     trace_attributes=trace_attributes,
                     agent_name=self._agent_name,
-                    spend=SESSION_TOKENS.get(),
+                    spend=spend,
                     max_trace_chars=DEFAULT_MAX_TRACE_CHARS,
                     tool_hooks=surface.hooks if surface is not None else (),
                 )
             except TimeoutError:
-                annotate(**{"nora.outcome": "timeout"})
+                self._record_tokens(spend.total)
                 self._metrics.inc("nora_errors_total", stage="cognition_pass")
+                raise
+            except asyncio.CancelledError:
+                self._record_tokens(spend.total)
                 raise
             except Exception:
-                annotate(**{"nora.outcome": "failed"})
+                self._record_tokens(spend.total)
                 self._metrics.inc("nora_errors_total", stage="cognition_pass")
                 raise
-            annotate(**{"nora.outcome": (
-                "failed" if result.stop_reason in LIMIT_STOP_REASONS else "ok")})
-            annotate(**{"nora.cognition.stop_reason": result.stop_reason,
-                        "nora.cognition.tokens": result.total_tokens,
-                        "nora.cognition.usage_known": result.total_tokens is not None})
+            annotate(**{
+                "nora.outcome": "failed" if result.stop_reason in LIMIT_STOP_REASONS else "ok",
+                "nora.cognition.stop_reason": result.stop_reason,
+            })
+            self._record_tokens(result.total_tokens)
         return CognitionRunResult(
             stop_reason=result.stop_reason, total_tokens=result.total_tokens,
             messages=tuple(result.messages), requirements=dict(result.requirements),
         )
+
+    def _record_tokens(self, total_tokens: int | None) -> None:
+        attrs: dict[str, object] = {"nora.cognition.usage_known": total_tokens is not None}
+        if total_tokens is not None:
+            attrs["nora.cognition.tokens"] = total_tokens
+            self._metrics.inc(
+                "nora_cognition_pass_tokens_total",
+                value=total_tokens, kind=self._agent_name,
+            )
+        annotate(**attrs)
 
     def _guard(
         self, tool_names: list[str], param_names: Mapping[str, frozenset[str]] | None,

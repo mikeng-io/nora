@@ -550,10 +550,10 @@ class Sandboxed:
     transcript: tuple[str, ...]
 
 
-#: Where one `<message>` element ends and the next begins in `render_transcript`'s
+#: Where one `<m>` element ends and the next begins in `render_transcript`'s
 #: output. Only there: a body is `escape`d, so a `<` inside one is `&lt;` and a
-#: body's own newlines can never be followed by `<message `.
-_NEXT_MESSAGE = re.compile(r"\n(?=<message )")
+#: body's own newlines can never be followed by `<m `.
+_NEXT_MESSAGE = re.compile(r"\n(?=<m )")
 
 
 def judge_source(
@@ -564,9 +564,8 @@ def judge_source(
     display_name: str,
     now: datetime,
 ) -> tuple[str, ...]:
-    """Render sandbox rows because source IDs can yield different names. Use the self flag for
-    Nora's configured name and profile then unknown for unmapped speakers. Never expose account
-    IDs to judges. Refuse split rows to prevent shifted attribution."""
+    """Resolve sandbox senders to person IDs and mark Nora's lines from the self flag.
+    Never expose account IDs to judges. Refuse split rows to prevent shifted attribution."""
     named = persons.name_transcript(rows, platform=platform)
     rendered = render_transcript(named, display_name=display_name, now=now, stable=True)
     elements = tuple(_NEXT_MESSAGE.split(rendered)) if rendered else ()

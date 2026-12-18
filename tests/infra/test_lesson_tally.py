@@ -115,7 +115,7 @@ async def test_lesson_tallies_resting_verdicts_and_renders_counts(scenario, held
 
     now = await scenario.now()
     view = await _assembler(scenario).assemble("wake", WakeInput(()), (), SCOPE, now)
-    assert "support=2, contradiction=2" in view.render()
+    assert "Supporting results 2, contradictions 2" in view.render()
 
 
 async def test_tally_publishes_the_overtaken_lesson_once_per_counts_and_wake_claims_it(
@@ -192,7 +192,7 @@ async def test_tally_inherits_restrictions_from_the_resting_verdict(scenario, he
     assert await dependencies(scenario) == ()
     view = await _assembler(scenario).assemble("wake", WakeInput(()), (), SCOPE, now)
     assert lesson in view.shown
-    assert "support=0, contradiction=1" not in view.render()
+    assert "Supporting results 0, contradictions 1" not in view.render()
 
 
 async def test_rebuilding_unchanged_counts_preserves_assertion_time_and_history(

@@ -449,7 +449,7 @@ async def test_history_reads_open_colocation_and_outing_as_open(scenario):
 
     for key in ("generated-together", "generated-closed-later", "generated-unproven"):
         assert rows[key].valid_to is None and rows[key].content["open"] is True, key
-        assert "open since 2026-11-02 Mon 08:00" in lines[key], key
+        assert "open since 2026-11-02T08:00+08:00" in lines[key], key
         assert "08:30" not in lines[key] and "08:40" not in lines[key], key
         text = await _text_at(scenario, clock, key)
         assert text is not None and PERSON in text, key
@@ -458,7 +458,7 @@ async def test_history_reads_open_colocation_and_outing_as_open(scenario):
     assert rows["generated-closed-later"].content["place_label"] == "Night Market"
     assert "place_label" not in rows["generated-together"].content
     assert rows["generated-ended"].valid_to == _at(8, 30)
-    assert "to 2026-11-02 Mon 08:30" in lines["generated-ended"]
+    assert "to 2026-11-02T08:30+08:00" in lines["generated-ended"]
     assert "2026-11-02T00:30" in (await _text_at(scenario, clock, "generated-ended") or "")
     assert withheld.receipt()["open_unproven"] == 1
     assert [row.valid_to for row in live.rows if row.graph_id == "generated-together"] == [

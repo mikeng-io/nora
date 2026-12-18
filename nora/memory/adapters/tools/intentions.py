@@ -48,9 +48,7 @@ _REFUSALS = {
     "not_this_delivery": "Only change the intention this pass delivers.",
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
-    "invalid_field": "Fix the named field and submit that operation again. "
-        "Write a time as shown in your context, such as 2026-10-02 17:45.",
-    "invalid_trigger": "Use a time or an act_event, identity_event or predicate condition.",
+    "invalid_field": "Fix the named field and submit that operation again.",
     "citation_not_shown": "Cite only rows shown in this pass. "
         "Read a read-only handle before citing it.",
     "citation_outside_pass": "Use evidence from the items this pass was asked to process.",
@@ -84,8 +82,8 @@ _REFUSALS = {
     "invalid_confidence": "Give the inferred claim a supported confidence level.",
     "told_without_identity": "For told, cite a known person's own message, edit or reaction. "
         "Use deduced, induced or abduced for what a photo, stay or trip shows.",
-    "wrong_unit": "Use records and rooms available to you in this group.",
-    "unresolved_room": "Name one room shown in this pass.",
+    "wrong_unit": "Use records and rooms available to you in this pass.",
+    "unresolved_room": "Use one room ID shown in this pass.",
     "orphan_entity": "Create the entity in the same call as an evidenced claim about it "
         "and link them with about.",
     "invalid_merge": "Name two distinct, admitted entities shown here and cite evidence "
@@ -151,6 +149,7 @@ def _make_graph_commit(deps):
         {identity_id, platform, room, text}}, text being their exact message.
         For recurrence, give every, optional interval, and inclusive until or count.
         A reminder or recurring achieve is done when sent: condition act_event {own_delivery: true}.
+        Opening or revising for a request, cite the person's ask and any message adding a detail.
         Put message items in citations. Use rests_on only for shown claims or aggregates
         and serves only for parent intentions.
         Returns `status`: ok, refused or unavailable, with a `note`.
@@ -299,13 +298,13 @@ async def submit_operations(
         else None
     )
     outcomes = []
-    for entry in parsed:
+    for raw, entry in zip(operations, parsed, strict=True):
         outcome = entry if isinstance(entry, Refusal) else next(stored)
         if (created is not None and isinstance(outcome, Stored)
                 and isinstance(entry, (CreateIntention, Revise))):
             created.add(outcome.id)
         claim = not isinstance(entry, Refusal) and isinstance(fields(entry), CreateClaim)
-        result = _entry(outcome, claim=claim)
+        result = _entry(outcome, raw, claim=claim)
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
             if outcome.other_deliveries:
@@ -332,16 +331,64 @@ async def submit_operations(
     return {"status": "ok", "operations": outcomes, "note": "All operations were admitted."}
 
 
-def _entry(outcome: Stored | Refusal | Unavailable, *, claim: bool = False) -> dict:
+def _invalid_field(field: str, raw: dict) -> str:
+    part, _, leaf = field.partition(".")
+    condition = raw.get(part)
+    form = condition.get("form") if isinstance(condition, dict) else None
+    if part == "condition" and raw.get("form") == "achieve" and (
+        leaf == "form" or form == "deadline"
+    ):
+        return ("For achieve use act_event, identity_event, predicate or untyped. "
+                "Put the time limit in the top-level deadline.")
+    if field in ("deadline", "review_time", "trigger.at", "trigger.recurrence.until",
+                 "valid_from", "valid_to", "window_end") or (
+        part in ("condition", "drop_when") and form == "deadline" and leaf.startswith("value")
+    ):
+        return "Write the time as an ISO 8601 timestamp with an offset."
+    if field in ("trigger", "trigger.kind", "trigger.form"):
+        return "Use a time or an act_event, identity_event or predicate condition."
+    if field == "form":
+        return "Choose achieve or maintain."
+    if field in ("condition.form", "drop_when.form"):
+        return "Use act_event, predicate, deadline or untyped here."
+    if field == "condition":
+        if isinstance(raw.get("condition"), dict):
+            return ("For recurring achieve use act_event with own_delivery true "
+                    "or untyped with a deadline.")
+        return "Give the condition a form and a value."
+    if field == "drop_when":
+        return "Give drop_when a form and a value. Untyped maintain requires a deadline drop_when."
+    if part in ("condition", "drop_when") and leaf == "value" and isinstance(form, str):
+        return {
+            "act_event": "Give an act_id or set own_delivery to true.",
+            "identity_event": "Give the identity_id, platform and room.",
+            "predicate": "Give the graph_id, path and equals value.",
+            "untyped": "Describe the condition in nonempty text.",
+        }.get(form, _REFUSALS["invalid_field"])
+    if field == "condition.value.text":
+        return "Remove text from the identity_event condition. Use text only in a trigger."
+    return _REFUSALS["invalid_field"]
+
+
+def _repair(outcome: Refusal, raw: dict, claim: bool) -> str:
+    if outcome.reason == "invalid_field":
+        return _invalid_field(outcome.field, raw if isinstance(raw, dict) else {})
+    if claim and outcome.reason == "missing_evidence":
+        return "Cite a shown observation or computation that supports the claim."
+    if outcome.reason == "unrooted_citation" and isinstance(raw, dict):
+        if outcome.field == "target" and isinstance(raw.get("target"), str):
+            return f"Replace {raw['target']} with a shown observation or computation."
+        citations = raw.get("citations")
+        for ref in citations if isinstance(citations, list) else ():
+            if isinstance(ref, str) and resolve_graph_handle(ref, allow_prefix=False) \
+                    == outcome.citation:
+                return f"Drop {ref} or replace it with a shown observation or computation."
+    return _REFUSALS.get(outcome.reason, "This operation was refused.")
+
+
+def _entry(outcome: Stored | Refusal | Unavailable, raw: dict, *, claim: bool = False) -> dict:
     if isinstance(outcome, Refusal):
-        note = "invalid_trigger" if outcome.reason == "invalid_field" and outcome.field in (
-            "trigger", "trigger.kind", "trigger.form",
-        ) else outcome.reason
-        repair = (
-            "Cite a shown observation or computation that supports the claim."
-            if claim and note == "missing_evidence"
-            else _REFUSALS.get(note, "This operation was refused.")
-        )
+        repair = _repair(outcome, raw, claim)
         return {
             "status": "refused", "reason": outcome.reason,
             "field": outcome.field,

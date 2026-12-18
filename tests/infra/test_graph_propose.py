@@ -78,10 +78,30 @@ async def test_propose_reads_the_new_claim_and_its_topic_depth_one(scenario):
         assert {entity["id"], claim["id"]} <= pass_shown()
 
 
-async def test_graph_propose_refuses_a_real_citation_the_pass_did_not_see(scenario):
+async def test_wake_can_cite_and_read_the_bracketed_handle_on_a_rendered_row(scenario):
+    from tests.infra.test_graph_read_tools import specs
+
+    key = "item:" + "24c9" * 16
+    await scenario.item(key)
+    read = specs(scenario)["graph_read"]
+    with wake_scope():
+        result = await read(key)
+        handle = result["rows"].split()[0]
+        assert handle == "[24c]"
+        answer = await propose(scenario, [claim_payload(citations=[handle])])
+        assert answer["status"] == "ok", answer
+        assert (await read(handle, depth=0))["keys"] == [["item", "24c"]]
+    async with scenario.engine.connect() as conn:
+        assert await conn.scalar(sa.select(EDGE.c.dst_id).where(
+            EDGE.c.src_id == answer["operations"][0]["id"], EDGE.c.type == "cites",
+        )) == key
+
+
+@pytest.mark.parametrize("citation", ["observed-source", "[observed-source]"])
+async def test_graph_propose_refuses_a_real_citation_the_pass_did_not_see(scenario, citation):
     await scenario.item("observed-source")
     with wake_scope():
-        result = await propose(scenario, [claim_payload()])
+        result = await propose(scenario, [claim_payload(citations=[citation])])
     [refused] = result["operations"]
     assert (refused["status"], refused.get("reason")) == ("refused", "citation_not_shown")
 
@@ -233,8 +253,8 @@ async def test_guess_promotion_requires_an_admitted_trait(scenario, trait_outcom
     if admitted:
         assert retired["status"] == promoted["status"] == "admitted", result
         assert state == "superseded"
-        assert "grade=confirmed" in retired["neighbourhood"]["rows"]
-        assert "confirmed by=" in retired["neighbourhood"]["rows"]
+        assert "Graded confirmed." in retired["neighbourhood"]["rows"]
+        assert "Confirmed by [" in retired["neighbourhood"]["rows"]
     else:
         assert retired["status"] == promoted["status"] == "refused", result
         assert state == "live"
@@ -256,7 +276,7 @@ async def test_unrelated_guess_retirement_is_independent_of_a_trait_in_the_same_
         ])
     trait, retired = result["operations"]
     assert trait["status"] == retired["status"] == "admitted", result
-    assert "confirmed by=" not in retired["neighbourhood"]["rows"]
+    assert "Confirmed by [" not in retired["neighbourhood"]["rows"]
 
 
 async def test_orphan_entity_needs_an_evidenced_sibling(scenario):
@@ -507,7 +527,7 @@ async def test_wake_commit_explains_rests_on_and_refuses_item_target(scenario):
         )])
         admitted = await _call(tools["graph_commit"], operations=[opening(
             content="Follow up on the proposed claim.",
-            rests_on=[claim_handle], citations=["observed-source"],
+            rests_on=[f"[{claim_handle}]"], citations=["observed-source"],
         )])
     assert refused["status"] == "refused", refused
     refusal = refused["operations"][0]
@@ -520,3 +540,16 @@ async def test_wake_commit_explains_rests_on_and_refuses_item_target(scenario):
     assert "serves" in parent["note"] and "parent intention" in parent["note"]
     assert admitted["status"] == "ok", admitted
     assert admitted["operations"][0]["status"] == "admitted"
+
+
+async def test_unrooted_citation_names_only_the_rejected_handle(scenario):
+    key = "claim:" + "abc9" * 16
+    await scenario.item("observed-source")
+    await scenario.claim(key)
+    with wake_scope("observed-source", key):
+        handle = f"[{graph_handles({key})[key]}]"
+        result = await propose(scenario, [claim_payload(citations=["observed-source", handle])])
+    [refusal] = result["operations"]
+    assert refusal["reason"] == "unrooted_citation"
+    assert handle in refusal["note"] and key not in refusal["note"]
+    assert "observed-source" not in refusal["note"]

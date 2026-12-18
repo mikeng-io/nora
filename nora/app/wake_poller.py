@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from time import monotonic
 from typing import Protocol, TypeVar
 
 from nora.app.wake_pass import wake_lane
@@ -68,19 +69,37 @@ class WakePoller:
         self, store: WakeClaimStore, runner: WakePass,
         metrics: Metrics, clock: Callable[[], datetime], *, config: CognitionConfig,
         review: ScheduledReview | None = None,
+        mono: Callable[[], float] = monotonic,
+        startup_grace_seconds: float | None = None,
     ) -> None:
         self._store = store
         self._runner = runner
         self._metrics = metrics
         self._clock = clock
         self._review = review
+        self._mono = mono
         self._tick_seconds = config.tick_seconds
         self._timeout = config.session_timeout_seconds
         self._admission = wake_policy(config)
         self._running: dict[str, asyncio.Task[None]] = {}
         self._passes: dict[str, str] = {}
+        default_grace = max(120.0, 2.0 * config.tick_seconds)
+        self._startup_grace = max(
+            0.0, default_grace if startup_grace_seconds is None else startup_grace_seconds,
+        )
+        self._started_at: float | None = None
+        self._last_poll: float | None = None
+
+    def _poll_age(self) -> float:
+        if self._last_poll is not None:
+            return max(0.0, self._mono() - self._last_poll)
+        if self._started_at is None:
+            return 0.0
+        return max(0.0, self._mono() - self._started_at - self._startup_grace)
 
     async def run(self) -> None:
+        self._started_at = self._mono()
+        self._metrics.gauge_function("nora_wake_last_poll_age_seconds", self._poll_age)
         try:
             while True:
                 try:
@@ -155,20 +174,36 @@ class WakePoller:
             self._metrics.inc("nora_errors_total", value=unplaced, stage="wake_unplaced_room")
         for group in groups:
             lane = wake_lane(group.unit)
-            if (lane in self._running
-                    or len(self._running) >= self._admission.max_concurrent_sessions):
+            if lane in self._running:
+                self._metrics.inc("nora_cognition_wake_brakes_total", brake="single_flight")
+                continue
+            if len(self._running) >= self._admission.max_concurrent_sessions:
+                self._metrics.inc("nora_cognition_wake_brakes_total", brake="concurrency")
                 continue
             claim = await self._store.claim(group, now, self._admission)
             if claim is not None:
+                self._record_claim(claim)
                 self._passes[lane] = claim.pass_id
                 self._running[lane] = asyncio.create_task(self._pass(claim))
+        self._last_poll = self._mono()
+
+    def _record_claim(self, claim: WakeClaim) -> None:
+        self._metrics.inc("nora_cognition_wake_total", reason=claim.reason, mode="live")
+        for stimulus in claim.stimuli:
+            cue = stimulus.cues[0] if stimulus.cues else "none"
+            self._metrics.inc("nora_stimulus_total", kind=stimulus.kind, cue=cue)
 
     async def _pass(self, claim: WakeClaim) -> None:
         pass_id = claim.pass_id
         bind_tag_id(pass_id)
         try:
             with root_span(
-                "wake", links=(), parent=None, **{TRACE_KIND: "generation", "nora.tag_id": pass_id},
+                "wake", links=(), parent=None, **{
+                    TRACE_KIND: "generation", "nora.loop": "reflection",
+                    "nora.pass_kind": "wake", "nora.pass_id": pass_id,
+                    "nora.tag_id": pass_id, "nora.unit": claim.group.unit,
+                    "nora.wake.reason": claim.reason, "nora.wake.stimuli": len(claim.stimuli),
+                },
             ):
                 await self._run_and_settle(claim)
         except Exception:
@@ -179,6 +214,7 @@ class WakePoller:
             self._passes.pop(wake_lane(claim.group.unit), None)
 
     async def _run_and_settle(self, claim: WakeClaim) -> None:
+        started = monotonic()
         outcome: WakeOutcome = WakeFailed("cancelled")
         try:
             async with asyncio.timeout(self._timeout):
@@ -189,7 +225,10 @@ class WakePoller:
             log.exception("Wake pass failed")
             outcome = WakeFailed("error")
         finally:
-            annotate(**{"nora.outcome": outcome.cause if outcome.state == "failed" else "closed"})
+            label = outcome.cause if outcome.state == "failed" else "closed"
+            annotate(**{"nora.outcome": label})
+            self._metrics.inc("nora_cognition_wake_outcomes_total", outcome=label)
+            self._metrics.observe("nora_cognition_wake_seconds", monotonic() - started)
             parked = await self._store.settle(claim, outcome, self._clock())
             if parked:
                 self._metrics.inc("nora_wake_stimulus_parked_total", value=parked)

@@ -177,7 +177,7 @@ class CausalProtocol:
 
     def source(self, text, words):
         matches = re.findall(
-            r'<message message_number="(\d+)"[^>]*>(.*?)</message>', html.unescape(text), re.DOTALL,
+            r'<m n="(\d+)"[^>]*>(.*?)</m>', html.unescape(text), re.DOTALL,
         )
         return next(int(mid) for mid, body in matches if words in html.unescape(body))
 

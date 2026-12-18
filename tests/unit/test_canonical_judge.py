@@ -145,7 +145,7 @@ async def test_a_supplied_client_default_timeout_does_not_bound_the_judge(budget
     try:
         result, requests = await run_judge(completion(json.dumps(answer())), bounded=budgeted)
         assert result.verdict == "met"
-        assert requests[0].extensions["timeout"] == httpx.Timeout(60.0).as_dict()
+        assert requests[0].extensions["timeout"] == httpx.Timeout(300.0).as_dict()
         _, requests = await run_judge(completion(json.dumps(answer())), bounded=budgeted, timeout=7.5)
         assert requests[0].extensions["timeout"] == httpx.Timeout(7.5).as_dict()
         assert budget.requests == (2 if budgeted else 0)

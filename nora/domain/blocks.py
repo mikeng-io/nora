@@ -21,7 +21,7 @@ from nora.domain.blocks_declared import (
 )
 from nora.domain.composed import Composed, compose_body
 from nora.domain.external_files import render_file_links
-from nora.domain.prompt import age, escape, escape_attr, event_time, one_line, stamp
+from nora.domain.prompt import age, escape, escape_attr, event_time, one_line
 
 # Accessors let unrelated record types share rendering without requiring a common base.
 Row = TypeVar("Row")
@@ -123,11 +123,13 @@ class ContextBlock:
 
     def _fields(self, *, shared: bool) -> str:
         pairs = BLOCK_TYPES[self.name].annotations
+        if not pairs:
+            return ""
+        if legend := dict(self.attrs).get("legend"):
+            declared = legend.split(", ")
+            pairs = tuple((k, v) for k, v in pairs if f"{k} = {v}" not in declared)
         if shared:
             pairs = tuple(pair for pair in pairs if pair[0] not in ("cause", "limit"))
-        elif self.name == "lessons":
-            pairs += (("status", "for all graph reads: empty found none, partial may omit "
-                       "rows, unavailable could not check"),)
         elif any(k == "status" for k, _ in self.attrs):
             pairs += (("status", "unavailable means the read failed; empty means a successful read "
                        "held none; partial means the read stopped at a limit and more may exist"),)
@@ -171,6 +173,8 @@ class ContextBlock:
                 return f"{opening}/>"
             if self.when_empty == "nothing":
                 return ""
+        if self.name == "clock":
+            return f"{opening}>{self.body}</clock>"
         return f"{opening}>\n{self.body}\n</{self.name}>"
 
 
@@ -188,7 +192,8 @@ def assemble(blocks: Sequence[ContextBlock], *, sep: str | None = None) -> str:
     chosen = sorted((b for b in blocks if b.body or b.when_empty != "drop"), key=lambda b: b.order)
     legend = any(b.name == "lessons" for b in chosen)
     shared_types = {
-        "profiles", "intentions_and_situations", "connected_records", "intention_due_now",
+        "profiles", "intentions_and_situations", "connected_records",
+        "intention_due_now", "lessons",
     }
     rendered = (b.render(shared=legend and b.name in shared_types) for b in chosen)
     if sep is None:
@@ -199,7 +204,7 @@ def assemble(blocks: Sequence[ContextBlock], *, sep: str | None = None) -> str:
 def engagement_order(blocks: Sequence[ContextBlock]) -> tuple[ContextBlock, ...]:
     """Place graph evidence before the volatile floor, including when reads fail."""
     prefix = (
-        "tool_catalogue", "members", "lessons", "profiles",
+        "tool_catalogue", "rooms", "members", "lessons", "profiles",
         "intentions_and_situations", "connected_records",
     )
     return tuple(sorted(blocks, key=lambda b: (
@@ -378,7 +383,7 @@ def render_messages(
     body: Callable[[Row], str | None],
     timestamp: Callable[[Row], int | None],
     replying_to: Callable[[Row], int | None] = lambda _: None,
-    tag: str = "message",
+    tag: str = "m",
     now: datetime | None = None,
     edited: Callable[[Row], int | None] = lambda _: None,
     was: Callable[[Row], str | None] = lambda _: None,
@@ -392,8 +397,6 @@ def render_messages(
     """Delimit messages with escaped elements so embedded newlines cannot forge
     another message."""
     clock = now or datetime.now().astimezone()
-    sent_at = event_time if stable else stamp
-    edited_at = event_time if stable else age
     stamps = [timestamp(r) for r in rows]
 
     def _edited_after(i: int, changed: int) -> str | None:
@@ -407,13 +410,13 @@ def render_messages(
         parent = replying_to(row)
         changed = edited(row)
         return (
-            ("message_number", str(i)),
-            ("at", sent_at(ts, clock) if ts is not None else None),
-            ("sender", one_line(speaker(row))),
+            ("n", str(i)),
+            ("at", event_time(ts, clock) if ts is not None else None),
+            ("s", one_line(speaker(row))),
             ("turn", turn(row)),
-            ("reply_to_number", None if parent is None else str(parent)),
-            ("edited", edited_at(changed, clock) if changed is not None else None),
-            ("edited_after", _edited_after(i, changed) if changed is not None else None),
+            ("to", None if parent is None else str(parent)),
+            ("e", event_time(changed, clock) if changed is not None else None),
+            ("after", _edited_after(i, changed) if changed is not None else None),
             ("was", was(row) if changed is not None else None),
             ("reactions", reactions(row)),
             ("reactions_observed", reactions_observed(row)),
@@ -449,6 +452,14 @@ def render_elements(
         )
         out.append(f"<{tag} {rendered}>{escape(render_file_links(body(row) or ''))}</{tag}>")
     return "\n".join(out)
+
+
+def graph_result_status(name: str, text: str) -> str | None:
+    """Read the outer status of a rendered graph tool result, never its record text."""
+    if name not in ("graph_read", "graph_search") or not isinstance(text, str):
+        return None
+    match = re.fullmatch(rf'<{name} status="(\w+)"[^>]*(?:/>|>.*</{name}>)', text, re.S)
+    return match[1] if match else None
 
 
 def render_group(tag: str, attrs: Sequence[tuple[str, str | None]], inner: str) -> str:

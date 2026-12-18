@@ -64,6 +64,7 @@ def test_tool_call_budget_enforced_for_transcript_read():
         g.record("transcript_read")
     msg = g.evaluate("transcript_read", {"limit": 40})
     assert msg is not None and "transcript_read" in msg
+    assert "lookup did not run" in msg and "not seen its result" in msg
     assert m.get("nora_guard_vetoes_total", rule="R-7") == 1
 
 

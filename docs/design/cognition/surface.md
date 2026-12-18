@@ -36,7 +36,10 @@ person's request as an item.
 | **message_send** | act | nothing; delivery is recorded by observe |
 | **act tools**: effects (music, a document, the computer) and delegations (a sub-agent job) | act | nothing; each passes the [act envelope](acts.md) and its outcome is recorded by observe |
 
-`graph_dispute` is offered on called passes only.
+`graph_dispute` is offered on called passes only. A proactive pass can list
+and read [shared documents](../documents/lifecycle.md) at its destination.
+It has no document write tools. A lookup refused at the call limit supplies
+no result, even when earlier calls to the same tool succeeded.
 
 **What reflection holds.** A shared unit's reflection looks with everything an
 engagement pass looks with: every read tool, and Nora's own computer and

@@ -14,19 +14,67 @@ import os
 import socket
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 import nora.subject.environment as environment_module
+import nora.subject.journey as journey_module
 from nora.subject.decoder_admission import OS_PROCESS_ENTRIES
 from nora.subject.environment import IsolatedServices
+from nora.subject.eval_evidence import EvidenceError
+from nora.subject.journey import JourneyDriver
 
 
 async def _open() -> IsolatedServices:
     environment = IsolatedServices(database_url="sqlite://", applications={})
     await environment.__aenter__()
     return environment
+
+
+@pytest.mark.parametrize("exit_status", [None, 17])
+async def test_bridge_start_reports_only_redis_exception_types_and_exit_status(
+        exit_status, monkeypatch):
+    async def exists(_stream):
+        try:
+            raise ValueError("generated context payload")
+        except ValueError:
+            raise RedisConnectionError("generated connection payload") from OSError(
+                "generated cause payload")
+
+    monkeypatch.setattr(journey_module, "_BRIDGE_START_SECONDS", 0)
+    driver = JourneyDriver.__new__(JourneyDriver)
+    driver.task = None
+    driver.subject = SimpleNamespace(environment=SimpleNamespace(redis_exit_status=exit_status))
+    driver.runtime = SimpleNamespace(redis=SimpleNamespace(exists=exists),
+                                     readers=[SimpleNamespace(stream="generated")])
+    with pytest.raises(EvidenceError, match="isolated Redis connection failed") as failure:
+        await driver._wait_for_bridge()
+    detail = str(failure.value)
+    types = ("redis.exceptions.ConnectionError", "ValueError", "OSError")
+    assert all(kind in detail for kind in types)
+    assert "payload" not in detail
+    assert ("exit status 17" in detail) == (exit_status == 17)
+
+
+async def test_bridge_start_retries_a_transient_redis_connection_error():
+    reads = iter([RedisConnectionError("generated transient failure"), 0, 1])
+
+    async def exists(_stream):
+        result = next(reads)
+        if isinstance(result, RedisConnectionError):
+            raise result
+        return result
+
+    driver = JourneyDriver.__new__(JourneyDriver)
+    driver.task = None
+    driver.subject = SimpleNamespace(environment=SimpleNamespace(redis_exit_status=None))
+    driver.runtime = SimpleNamespace(redis=SimpleNamespace(exists=exists),
+                                     readers=[SimpleNamespace(stream="generated")])
+    await driver._wait_for_bridge()
+    assert list(reads) == []
 
 
 def test_a_teardown_without_a_running_loop_still_unwinds_the_guard() -> None:

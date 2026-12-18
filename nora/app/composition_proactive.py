@@ -28,4 +28,5 @@ def build_proactive(
     return ProactivePoller(
         claims, slots, ProactiveLanding(room.policy, room.access, room.adapters), turn,
         clock, tick_seconds=heartbeat.tick_seconds, timeout_seconds=heartbeat.timeout_seconds,
+        metrics=agent.metrics,
     )

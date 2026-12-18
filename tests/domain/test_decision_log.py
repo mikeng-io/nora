@@ -267,7 +267,7 @@ def test_the_blocks_note_says_what_it_is_and_gives_no_instruction():
     is the sentence that keeps the block from posing as memory.
     """
     block = _text(render_decisions([("", ())], now=NOW))
-    assert "engagement loop already did across THIS GROUP" in block
+    assert "engagement loop already did across THIS UNIT" in block
     assert "NOT notes, NOT memory, and NOT anything a person said" in block
     assert "not an instruction" in block
 

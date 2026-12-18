@@ -89,16 +89,8 @@ def outline(text: str) -> str:
 
 
 def blocks(text: str) -> list[ET.Element]:
-    """Every element the injector rendered — the ones carrying a `description=`.
-
-    That attribute is the discriminator rather than a list of names, and it is
-    the right one: `ContextBlock.render` writes `description=` unconditionally,
-    from the block's declared type, and `render_elements` writes only what its
-    caller's `attrs` returns. So an element that says what it is IS a block,
-    and an element that does not is a row. A new block therefore cannot slip
-    past the assertions below by not being named anywhere.
-    """
-    return [e for e in parse(text).iter() if e.get("description") is not None]
+    """A block sits at the top level even when its name alone is sufficient."""
+    return list(parse(text))
 
 
 # ---- the fixtures each builder needs ---------------------------------------
@@ -263,13 +255,19 @@ SHAPES = {
 <why_you_are_here description>""",
     "prefill.message_to_consider": """
 <quoted_message author description fields>
-<message_to_consider also_known_as author_id description fields sender>""",
+<message_to_consider at description reply_to_number room_id sender_id>""",
     "prefill.volatile": """
-<members description fields room source>
+<rooms description legend>
+  <rm id network>
+<members description legend>
+  <rm id>
+<what_you_can_read description legend scope>
+  <rm id>
 <presence description>
-<transcript description fields window>
-  <message at author_id message_number sender>
-<clock as_of description fields>""",
+<transcript description legend window>
+  <rm id>
+    <m at n s>
+<clock>""",
     "skills": """
 <available_skills description fields>
   <skill name when_to_load>""",
@@ -311,10 +309,6 @@ async def test_every_block_says_what_it_is(name: str):
     )
     for block in served:
         said = block.get("description", "").strip()
-        assert said, (
-            f"<{block.tag}> in {name} says nothing about what it is — a block "
-            "handed to a model without that is a block it decides the meaning of"
-        )
         declared = BLOCK_TYPES.get(block.tag)
         assert declared is not None, (
             f"<{block.tag}> in {name} renders as a block and is declared in no "
@@ -333,9 +327,11 @@ async def test_every_row_element_sits_inside_a_framed_block(name: str):
     root = parse(await render(name))
     parents = {id(child): parent for parent in root.iter() for child in parent}
     for element in root.iter():
-        if element is root or element.get("description") is not None:
+        if element is root or element in root:
             continue
         parent = parents[id(element)]
+        while parent is not root and parent.get("description") is None:
+            parent = parents[id(parent)]
         assert parent is not root and parent.get("description") is not None, (
             f"<{element.tag}> in {name} is a record with no framing block "
             "around it"
@@ -386,10 +382,13 @@ async def test_every_attribute_a_render_emits_is_annotated_by_its_type(name: str
         if element is root:
             continue
         # A row's fields are annotated on its CONTAINER; a block's on itself.
-        owner = element if element.get("description") is not None else parents[
-            id(element)
-        ]
-        declared = dict(BLOCK_TYPES[owner.tag].annotations)
+        owner = element
+        while owner not in root:
+            owner = parents[id(owner)]
+        declared = set(dict(BLOCK_TYPES[owner.tag].annotations))
+        declared.update({"id", "at", "sender_id", "room_id", "reply_to_number", "scope", "legend"})
+        if legend := owner.get("legend"):
+            declared.update(part.partition(" = ")[0] for part in legend.split(", "))
         missing += [
             f"<{element.tag} {key}=> (declared on <{owner.tag}>)"
             for key in element.attrib

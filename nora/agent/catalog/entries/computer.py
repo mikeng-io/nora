@@ -5,7 +5,7 @@ from nora.agent.link_owners import LinkInput
 
 TOOLS = {
     "file_fetch": NativeTool(
-        4,
+        8,
         outside=True,
         read_only=True,
         side_effect_state="none",
@@ -16,7 +16,7 @@ TOOLS = {
         link_inputs=(LinkInput("link", unless="code", verb="read"),),
     ),
     "computer_run": NativeTool(
-        12,
+        24,
         side_effect_state="unknown",
         idempotency="non_idempotent",
         retry="never",
@@ -24,7 +24,7 @@ TOOLS = {
         level=3,
     ),
     "computer_read": NativeTool(
-        8,
+        16,
         read_only=True,
         side_effect_state="none",
         idempotency="idempotent",
@@ -33,7 +33,7 @@ TOOLS = {
         level=3,
     ),
     "computer_write": NativeTool(
-        8,
+        16,
         side_effect_state="confirmed",
         idempotency="idempotent",
         retry="never",
@@ -41,7 +41,7 @@ TOOLS = {
         level=3,
     ),
     "computer_edit": NativeTool(
-        8,
+        16,
         side_effect_state="confirmed",
         idempotency="non_idempotent",
         retry="never",
@@ -49,7 +49,7 @@ TOOLS = {
         level=3,
     ),
     "computer_export": NativeTool(
-        3,
+        6,
         side_effect_state="unknown",
         idempotency="non_idempotent",
         retry="never",
@@ -57,7 +57,7 @@ TOOLS = {
         level=3,
     ),
     "computer_import": NativeTool(
-        3,
+        6,
         outside=True,
         side_effect_state="confirmed",
         idempotency="idempotent",
@@ -67,7 +67,7 @@ TOOLS = {
         link_inputs=(LinkInput("link", unless="code", verb="copied", accepts=("file_fetch",)),),
     ),
     "computer_session_list": NativeTool(
-        2,
+        4,
         read_only=True,
         side_effect_state="none",
         idempotency="idempotent",
@@ -76,7 +76,7 @@ TOOLS = {
         level=2,
     ),
     "web_browse": NativeTool(
-        2,
+        4,
         read_only=False,
         side_effect_state="unknown",
         idempotency="non_idempotent",
@@ -86,7 +86,7 @@ TOOLS = {
         level=3,
     ),
     "computer_capture": NativeTool(
-        2,
+        4,
         side_effect_state="confirmed",
         idempotency="non_idempotent",
         retry="never",
@@ -94,7 +94,7 @@ TOOLS = {
         level=2,
     ),
     "computer_cancel": NativeTool(
-        2,
+        4,
         read_only=False,
         side_effect_state="confirmed",
         idempotency="idempotent",

@@ -69,6 +69,8 @@ class ToolScope:
             return True
         if name in DISCORD_ONLY_TOOLS and self.platform != "discord":
             return False
+        if name == "document_list" and self.engagement and not self.tag_turn and not self.worker:
+            return True
         if name in TAG_READABLE_LOOP_TOOLS:
             return self.dreamer or (self.tag_turn and not self.worker)
         return not (name in DREAMER_ONLY_TOOLS and not self.dreamer)

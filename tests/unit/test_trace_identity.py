@@ -1,10 +1,9 @@
-"""A trace says WHICH CONVERSATION it belongs to, and WHAT KIND of work each
-span is, in the vocabulary Langfuse and OTel GenAI read.
+"""A trace says WHICH CONVERSATION or PASS it belongs to, and carries its loop
+and pass kind onto SDK child spans in the OTel GenAI vocabulary.
 
-Without a `sessionId`, Langfuse's `/api/public/sessions` is empty although every
-engagement root carries `nora.conversation_id`; and untyped `SPAN`s
-(`store.*` reads, stage spans, one `execute_event_loop_cycle` per model call)
-would bury the few that are model calls unless they are separated by name.
+Without `session.id` and `gen_ai.conversation.id`, SigNoz cannot group turns or
+reflection passes; without inherited `nora.loop` and `nora.pass_kind`, model-leaf
+`chat` spans opened by Strands cannot be sliced by loop or pass kind.
 """
 
 from __future__ import annotations
@@ -109,58 +108,68 @@ def test_a_detached_trace_keeps_local_eval_custody():
 
 def test_a_span_with_no_conversation_gets_no_session(rig):
     tracer, exporter = rig
-    with tracer.start_as_current_span("dream:culture"):
+    with tracer.start_as_current_span("cognition.query"):
         pass
-    assert "session.id" not in _attrs(exporter)["dream:culture"]
+    assert "session.id" not in _attrs(exporter)["cognition.query"]
 
 
 @pytest.mark.parametrize("bad", ["x" * 201, "房間/頻道", ""])
-def test_an_id_langfuse_would_drop_is_not_stamped(rig, bad):
-    """Langfuse drops a session id over 200 characters or non-ASCII — silently.
-    Not stamping it keeps the trace in no session, which is what it would end
-    up in anyway, and says so in the data rather than hiding it."""
+def test_an_invalid_session_id_is_not_stamped(rig, bad):
+    """Oversized or non-ASCII session ids are omitted rather than truncated."""
     tracer, exporter = rig
     with tracer.start_as_current_span("engagement", attributes={"nora.conversation_id": bad}):
         pass
     assert "session.id" not in _attrs(exporter)["engagement"]
 
 
-@pytest.mark.parametrize(("name", "kind"), [
-    ("store.notes.standing", "retriever"),
-    ("store.memory.peer_card", "retriever"),
-    ("engagement.admission", "guardrail"),
-    ("engagement.turn", "chain"),
-    ("engagement.deliver", "chain"),
-    ("agent.prefill", "chain"),
-    ("execute_event_loop_cycle", "chain"),
+@pytest.mark.parametrize(("attr", "value"), [
+    ("nora.pass_id", "wake:abc123"),
+    ("nora.summons_id", "sum-7"),
+    ("nora.subagent.id", "job-9"),
 ])
-def test_a_span_is_typed_by_what_it_is(rig, name, kind):
+def test_pass_and_job_roots_stamp_session_identity(rig, attr, value):
+    """Reflection passes, summons and subagents have no room conversation_id
+    or key on their own id; child SDK spans inherit that identity."""
     tracer, exporter = rig
-    with tracer.start_as_current_span(name):
-        pass
-    assert _attrs(exporter)[name]["langfuse.observation.type"] == kind
-
-
-@pytest.mark.parametrize(
-    "name", ["invoke_agent nora", "chat", "execute_tool web_fetch", "engagement"],
-)
-def test_a_span_that_is_not_in_the_table_is_left_to_langfuse(rig, name):
-    """Model calls, agents and tools are typed by Langfuse from the GenAI
-    attributes (AGENT, GENERATION, TOOL); typing them
-    here would put a second opinion over the SDK's."""
-    tracer, exporter = rig
-    with tracer.start_as_current_span(name):
-        pass
-    assert "langfuse.observation.type" not in _attrs(exporter)[name]
-
-
-def test_a_type_the_span_already_declared_is_kept(rig):
-    tracer, exporter = rig
-    with tracer.start_as_current_span(
-        "store.x", attributes={"langfuse.observation.type": "tool"},
+    with (
+        tracer.start_as_current_span("root", attributes={attr: value}),
+        tracer.start_as_current_span("chat"),
     ):
         pass
-    assert _attrs(exporter)["store.x"]["langfuse.observation.type"] == "tool"
+    got = _attrs(exporter)
+    assert got["root"]["session.id"] == value
+    assert got["root"]["gen_ai.conversation.id"] == value
+    assert got["chat"]["session.id"] == value
+    assert got["chat"]["gen_ai.conversation.id"] == value
+
+
+def test_loop_and_pass_kind_inherit_onto_sdk_child_spans_only(rig):
+    """Model-leaf spans inherit `nora.loop` and `nora.pass_kind` from their
+    root so SigNoz can slice usage by loop/pass; detached roots stay clean."""
+    from opentelemetry.context import Context
+
+    tracer, exporter = rig
+    with (
+        tracer.start_as_current_span(
+            "wake", attributes={"nora.loop": "reflection", "nora.pass_kind": "wake"},
+        ),
+        tracer.start_as_current_span("chat"),
+        tracer.start_as_current_span("detached", context=Context()),
+    ):
+        pass
+    got = _attrs(exporter)
+    assert got["chat"]["nora.loop"] == "reflection"
+    assert got["chat"]["nora.pass_kind"] == "wake"
+    assert "nora.loop" not in got["detached"]
+    assert "nora.pass_kind" not in got["detached"]
+
+
+def test_langfuse_observation_type_is_no_longer_stamped(rig):
+    """Langfuse is retired; domain spans carry no vendor observation type."""
+    tracer, exporter = rig
+    with tracer.start_as_current_span("engagement.admission"):
+        pass
+    assert "langfuse.observation.type" not in _attrs(exporter)["engagement.admission"]
 
 
 def test_a_broken_attribute_read_never_costs_the_span(rig, monkeypatch):

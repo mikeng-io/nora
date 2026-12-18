@@ -27,7 +27,8 @@ HTML, CSS, JavaScript or a file exported from the computer.
   stores it.
 - **The document store and publish service** own room scope, revisions,
   lifecycle, media references and link resolution. Only checked forms persist.
-- **The document tools** let a person publish, read, revise and change state.
+- **The document tools** let Nora read shared work and publish, revise or
+  change state for a requester.
   They resolve the current document and base revision rather than trusting
   memory of an earlier turn.
 - **The portal** lists, searches, renders and prints documents, exposes media
@@ -45,8 +46,8 @@ lifecycle](lifecycle.md).
 - The model supplies intent and structured content, never markup, styles,
   scripts, arbitrary classes or external code. A document allows no markup or
   executable content; a fixed renderer supplies all of that.
-- A document exists only when publication returned `ok`. A document link comes from a tool: it is minted from
-  the stored document by code, and the model never invents one.
+- Storage establishes that a document exists. Verification establishes what
+  was saved. Only code can supply the link to a verified publication.
 - Every stored form is the form that was checked. Canonicalization cannot change
   a valid document into a different valid document or into an invalid one.
 - A document is readable by its creator and people named by its room at read

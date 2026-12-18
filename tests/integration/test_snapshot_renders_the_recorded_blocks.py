@@ -318,7 +318,7 @@ async def test_a_restore_renders_the_blocks_the_turn_was_handed(
     # not excepted, and does not move with the record (so it is not in the
     # control's `differs` above).
     assert "members" in diff.compared, diff
-    assert 'id="miles_novak" name="Miles" aliases="俊爺, 阿Miles"' in recorded["members"]
+    assert 'id="miles_novak" n="Miles" a="俊爺, 阿Miles"' in recorded["members"]
     assert diff.equal, {
         name: (recorded.get(name), restored.get(name))
         for name in (*diff.differs, *diff.missing, *diff.extra)
@@ -433,3 +433,8 @@ async def test_the_snapshot_render_forwards_the_row_and_a_recorded_roster(
     kwargs = prompt.await_args.kwargs
     assert kwargs["row_id"] == 42
     assert isinstance(kwargs["room"]._roster_source, RecordedRosterAt)
+
+
+def test_snapshot_keeps_the_one_line_clock():
+    clock = "<clock>2026-09-26T18:05+08:00</clock>"
+    assert blocks_of(clock) == {"clock": clock}

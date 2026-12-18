@@ -10,7 +10,7 @@ from evals import checks
 from evals.case import Expectation
 from evals.judge import CanonicalJudge, JudgeResult, unavailable_cause
 from evals.outcome import PASS
-from evals.projection import evidence_text, fit_projection, projection_budget
+from evals.projection import fit_projection, original_evidence, projection_budget
 from evals.projection_schema import EvidenceItem, Projection
 from evals.rubrics import Rubric, rubric_for
 from nora.subject.eval_evidence import EvidenceError, current
@@ -151,8 +151,7 @@ def _original(
 ) -> Iterable[EvidenceItem]:
     for item in items:
         if item is not None and dict(item.fields).get("type") != "retained_text":
-            yield replace(item, text=evidence_text(item, projection), fields=tuple(
-                field for field in item.fields if field[0] not in {"text_ref", "text_encoding"}))
+            yield original_evidence(item, projection)
 
 
 def _window(frames: Sequence[Projection], facts: tuple[EvidenceItem, ...]) -> Projection:

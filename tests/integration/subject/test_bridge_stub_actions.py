@@ -9,6 +9,7 @@ import yaml
 from evals.case import World, load_corpus
 from evals.outcome import PASS
 from evals.projection import evidence_text
+from nora.domain.identity import room_handle
 from nora.subject.effects import result_values
 from nora.subject.eval_evidence import read_events
 from nora.subject.obtain import default_policy
@@ -150,7 +151,8 @@ async def test_signal_relay_settles_in_the_destination_bridge_ledger(
     relay_case = case((say("ask", text="Pass this on to the other room."),), (
         check("ask", "tools", all=["room_list", "message_send"]),
     ), world=world)
-    run = runner(clean_pg_url, pg_template, _RelayModel(room), tmp_path, overrides={
+    reference = room_handle(f"{platform}:{room}")
+    run = runner(clean_pg_url, pg_template, _RelayModel(reference), tmp_path, overrides={
         f"platforms.{platform}.enabled": True,
         f"platforms.{platform}.mode": "bridge",
         "compute.enabled": True,
@@ -165,10 +167,11 @@ async def test_signal_relay_settles_in_the_destination_bridge_ledger(
     results = {event["tool"]["name"]: result_values(event["result"])
                for event in events if event["kind"] == "tool_finished"}
     (listed,) = results["room_list"]
-    (destination,) = [entry for entry in listed["rooms"] if entry["room"] == room]
+    (destination,) = [entry for entry in listed["rooms"] if entry["room"] == reference]
     assert destination["members"] == "could not check"
     (relayed,) = results["message_send"]
-    assert (relayed["status"], relayed["room"]) == ("ok", room)
+    assert (relayed["status"], relayed["room"]) == ("ok", reference)
+    assert room not in str(listed) and room not in str(relayed)
     projection, = trial.projections
     (action,) = _ledger_actions(projection, "send", "confirmed", platform=platform,
                                 text=f"{MILES.name}: {REPLY}")

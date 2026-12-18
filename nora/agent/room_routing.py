@@ -33,7 +33,7 @@ class RoomRoutedTool(AgentTool):
             **schema.get("properties", {}),
             ROOM_ARG: {
                 "type": "string", "enum": [r for r in self._rooms if r in self._per_room],
-                "description": "The room to look in, by the name shown in your context.",
+                "description": "The room to look in, by the ID in what_you_can_read.",
             },
         }
         schema["required"] = [
@@ -63,7 +63,7 @@ class RoomRoutedTool(AgentTool):
             yield _answer(tool_use, {
                 "status": "unavailable" if known else "refused",
                 "note": ("This room cannot answer that." if known
-                         else f"Name one room: {', '.join(self._rooms)}."),
+                         else f"Use one room ID: {', '.join(self._rooms)}."),
             })
             return
         async for event in target.stream(

@@ -46,7 +46,7 @@ async def test_a_direct_wake_shows_its_exchange_with_citable_handles(scenario):
                       (replace(observation(asked), room=DM, identity=OTHER),), NOW, "settled")
     assert await runner(scenario, model).run(batch) == WakeClosed()
     transcript = _block(model.prompt(), "transcript")
-    assert dict(re.findall(r'<message [^>]*record_to_cite="([^"]+)"[^>]*>([^<]+)</message>',
+    assert dict(re.findall(r'<m [^>]* cite="([^"]+)"[^>]*>([^<]+)</m>',
                            transcript)) == {
         "a": "Generated private follow-up.", "c": "Generated private answer.",
     }

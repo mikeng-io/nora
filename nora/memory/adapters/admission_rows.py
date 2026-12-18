@@ -21,6 +21,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_EXCHANGE,
     GRAPH_STIMULUS,
     INTENTION,
+    NORA_ACT,
     REGISTRY,
 )
 from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
@@ -144,6 +145,8 @@ class SqlAdmissionRows:
         platform = row.get("source_platform")
         room = await self._identity.room(origin, unit, platform=platform) if origin else None
         author: IdentityAuthor | Literal["nora"] | None = None
+        if row.get("document_write"):
+            author = "nora"
         if table in _SPEECH:
             sender = row["sender"]
             if row.get("source_is_nora") or self._identity.is_nora(platform, sender):
@@ -183,6 +186,13 @@ class SqlAdmissionRows:
         )
 
 
+def _document_write(table: sa.Table) -> sa.ColumnElement[bool]:
+    return sa.exists(sa.select(1).where(
+        NORA_ACT.c.id == table.c.act_id, NORA_ACT.c.unit == table.c.unit,
+        NORA_ACT.c.executor == "document.write",
+    ))
+
+
 def _select(table: sa.Table, id_column: str) -> sa.Select:
     visibility = (graph_visible(table) if id_column == "graph_id"
                   else ~sa.func.nora_graph_revoked(table.c.unit, table.c.id))
@@ -209,6 +219,8 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
                      "window_end")
         if name in table.c
     )
+    if table.name == "nora_act_outcome":
+        needed.append(_document_write(table).label("document_write"))
     if table.name == "fetched_pages":
         needed.append(table.c.url.label("fetched_url"))
     if table.name == "social_item":
