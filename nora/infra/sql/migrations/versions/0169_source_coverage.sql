@@ -104,7 +104,7 @@ CREATE TEMP TABLE health_denied ON COMMIT DROP AS
 
 CREATE TEMP TABLE health_copy ON COMMIT DROP AS
     SELECT s.id, s.source, s.scope, s.event, s.outcome, s.detail, s.at_ms, s.recorded_at,
-           s.unit, r.registered_at, d.id IS NULL AS admitted
+           s.unit, s.graph_id, r.registered_at, d.id IS NULL AS admitted
       FROM source_health s
       LEFT JOIN registry r ON (r.id, r.unit) = (s.graph_id, s.unit)
       LEFT JOIN health_denied d ON d.id = s.id;
@@ -130,12 +130,12 @@ CREATE TEMP TABLE health_reading ON COMMIT DROP AS
     SELECT (array_agg(id ORDER BY unit))[1] AS id, source, scope, event, outcome, detail, at_ms,
            recorded_at,
            coalesce(array_agg(unit ORDER BY unit) FILTER (WHERE admitted), '{}') AS units,
-           NOT bool_or(admitted) AS revoked
+           NOT bool_or(admitted) AS revoked, jsonb_object_agg(unit, graph_id) AS registrations
       FROM keyed
      GROUP BY source, scope, event, outcome, detail, at_ms, recorded_at, registered_at, own
     UNION ALL
     SELECT id, source, scope, event, outcome, detail, at_ms, recorded_at,
-           NULL, NOT admitted
+           NULL, NOT admitted, NULL
       FROM health_copy WHERE unit IS NULL;
 
 DROP TRIGGER nora_row_history ON source_health;
@@ -156,10 +156,13 @@ ALTER TABLE source_health
     DROP COLUMN state,
     ALTER COLUMN detail SET NOT NULL,
     ADD COLUMN units TEXT[],
-    ADD COLUMN revoked BOOLEAN DEFAULT false NOT NULL;
+    ADD COLUMN revoked BOOLEAN DEFAULT false NOT NULL,
+    -- A revocation held elsewhere still names the registration each unit's copy had.
+    ADD COLUMN registrations JSONB;
 INSERT INTO source_health
-    (id, source, scope, event, outcome, detail, at_ms, recorded_at, units, revoked)
-    SELECT id, source, scope, event, outcome, detail, at_ms, recorded_at, units, revoked
+    (id, source, scope, event, outcome, detail, at_ms, recorded_at, units, revoked, registrations)
+    SELECT id, source, scope, event, outcome, detail, at_ms, recorded_at, units, revoked,
+           registrations
       FROM health_reading ORDER BY id;
 CREATE INDEX idx_source_health_scope_at ON source_health (source, scope, at_ms, id);
 

@@ -5760,6 +5760,7 @@ refusal_detail text,
 refusal_reason text,
 registered boolean NOT NULL
 registered_at timestamp with time zone DEFAULT now() NOT NULL,
+registrations jsonb,
 rel text CONSTRAINT relation_rel_not_null NOT NULL,
 rel text NOT NULL,
 relation_id text,

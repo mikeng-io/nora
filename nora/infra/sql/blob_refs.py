@@ -92,6 +92,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("presence_event", "coverage"): _COVERAGE,
     ("graph_stimulus", "coverage"): _COVERAGE,
     ("intention_verdict", "coverage"): _COVERAGE,
+    ("source_health", "registrations"): "retired graph ids by unit; no media",
     ("claim_support", "lineage"): _LINEAGE,
     ("lesson_tally", "lineage"): _LINEAGE,
     ("intention_verdict", "lineage"): _LINEAGE,

@@ -1,6 +1,7 @@
 -- The columns, rules and indexes a registered reading had.
 DROP INDEX idx_source_health_scope_at;
-ALTER TABLE source_health DROP COLUMN units, DROP COLUMN revoked, ALTER COLUMN detail DROP NOT NULL;
+ALTER TABLE source_health DROP COLUMN units, DROP COLUMN revoked, DROP COLUMN registrations,
+    ALTER COLUMN detail DROP NOT NULL;
 ALTER TABLE source_health ADD COLUMN graph_id TEXT;
 ALTER TABLE source_health ADD COLUMN kind TEXT DEFAULT 'item' NOT NULL;
 ALTER TABLE source_health ADD COLUMN basis TEXT DEFAULT 'observed' NOT NULL;

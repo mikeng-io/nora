@@ -235,6 +235,8 @@ async def test_a_head_revised_during_health_read_is_left_for_the_next_tick(engin
 class _WitnessDuringHealth(SqlRollupStore):
     async def coverage_rows(self, reference, *, unit):
         (intention,) = (await _rows(self._engine, INTENTION)).values()
+        if intention["state"] != "open":
+            return await super().coverage_rows(reference, unit=unit)
         writer = _Writer(self._engine, _registration())
         await writer.write("messages")
         async with self._engine.begin() as conn:

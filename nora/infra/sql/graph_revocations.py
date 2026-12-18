@@ -24,8 +24,6 @@ from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES, SOURCE_HEALTH
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 
 _MARK = "_source_mark"
-#: A reading named by what it read: converting a registered copy retires its id.
-_READING = "source_reading"
 _BOUND = 100_000
 _HIDDEN_PRESENCE = (
     "presence_stays", "presence_trips", "presence_derived_places", "presence_places",
@@ -154,7 +152,6 @@ async def read_revocations_in(
             keys = await _legacy_message_keys(conn)
     if modern:
         keys = await _with_media_revocations(conn, keys)
-        keys = await _with_reading_revocations(conn, keys)
     rollup_inputs = await _rollup_inputs(conn, modern=modern) if mark.count else ()
     rollup_inputs += tuple(
         (unit, graph_id, None, at) for unit, graph_id, _, _, at in hidden_presence
@@ -171,23 +168,6 @@ async def _with_media_revocations(
     # An indexed hide can outlive the source row after physical pruning.
     rows = await conn.execute(sa.select(media.unit, media.sha256).distinct().limit(_BOUND + 1))
     combined = set(keys) | {(unit, "media_objects", sha) for unit, sha in rows}
-    if len(combined) > _BOUND:
-        raise RevocationsUnavailableError("the current revocation set exceeds the restore bound")
-    return tuple(sorted(combined))
-
-
-async def _with_reading_revocations(
-    conn: AsyncConnection, keys: tuple[tuple[str, str, str], ...],
-) -> tuple[tuple[str, str, str], ...]:
-    denied = [(unit, key) for unit, kind, key in keys if kind == "graph"]
-    if not denied or await _readings_hold_units(conn):
-        return keys
-    rows = await conn.execute(sa.text("""
-        SELECT s.unit, jsonb_build_array(s.source, s.scope, s.at_ms)::text
-          FROM unnest(CAST(:units AS text[]), CAST(:ids AS text[])) denied(unit, id)
-          JOIN source_health s ON (s.unit, s.graph_id) = (denied.unit, denied.id)
-    """), {"units": [unit for unit, _ in denied], "ids": [key for _, key in denied]})
-    combined = set(keys) | {(unit, _READING, reading) for unit, reading in rows}
     if len(combined) > _BOUND:
         raise RevocationsUnavailableError("the current revocation set exceeds the restore bound")
     return tuple(sorted(combined))
@@ -326,6 +306,8 @@ async def _graph_keys(
     conn: AsyncConnection, *, indexed: bool,
 ) -> tuple[tuple[str, str, str], ...]:
     key_query = _INDEXED_KEYS if indexed else _PRE_PROJECTION_KEYS
+    sources = [*ITEM_SOURCES, *AGGREGATE_FAMILIES]
+    sources.append(SOURCE_HEALTH.name)  # An unconverted database still registers its readings.
     rows = (await conn.execute(sa.text(f"""
         WITH RECURSIVE seed(unit, id) AS (
             SELECT unit, unnest(targets) FROM forget_request WHERE state = 'live'
@@ -352,7 +334,7 @@ async def _graph_keys(
                  attachment ON jsonb_typeof(attachment) = 'object'
              WHERE attachment->>'sha256' IS NOT NULL
         ORDER BY 1, 2, 3 LIMIT :limit
-    """), {"limit": _BOUND + 1, "native_sources": [*ITEM_SOURCES, *AGGREGATE_FAMILIES]})).all()  # noqa: S608
+    """), {"limit": _BOUND + 1, "native_sources": sources})).all()  # noqa: S608
     if len(rows) > _BOUND or any(unit is None or not kind or not key for unit, kind, key in rows):
         raise RevocationsUnavailableError("the current revocation targets are incomplete")
     return tuple((str(row[0]), str(row[1]), str(row[2])) for row in rows)
@@ -405,20 +387,28 @@ async def install_rollup_revocations_in(conn: AsyncConnection, overlay: RestoreR
 
 
 async def _revoke_readings_in(conn: AsyncConnection, overlay: RestoreRevocations) -> None:
-    denied = [dict(zip(("of_source", "of_scope", "of_ms"), json.loads(key), strict=True),
-                   of_unit=unit)
-              for unit, kind, key in overlay.keys if kind == _READING]
-    # A target from before readings held their units is denied by its registrations.
-    if not denied or not await _readings_hold_units(conn):
+    """Deny a converted reading by the registration it retired, or an unplaced one by its id."""
+    keys = overlay.keys
+    registered = [(unit, key) for unit, kind, key in keys if kind == "graph"]
+    native = [int(key) for _, kind, key in keys if kind == SOURCE_HEALTH.name]
+    if not (registered or native) or not await _readings_hold_units(conn):
         return
+    await conn.execute(sa.text("""
+        WITH denied AS (
+            SELECT s.id, array_agg(d.unit) AS units
+              FROM unnest(CAST(:units AS text[]), CAST(:ids AS text[])) d(unit, id)
+              JOIN source_health s ON s.registrations ->> d.unit = d.id GROUP BY s.id
+        ), kept AS (
+            SELECT d.id, ARRAY(SELECT u FROM unnest(s.units) u WHERE u <> ALL (d.units)) AS units
+              FROM denied d JOIN source_health s USING (id)
+        )
+        UPDATE source_health s SET units = k.units, revoked = cardinality(k.units) = 0
+          FROM kept k WHERE k.id = s.id
+    """), {"units": [unit for unit, _ in registered], "ids": [key for _, key in registered]})
     h = SOURCE_HEALTH.c
-    unit = sa.bindparam("of_unit", type_=sa.Text)
-    left = sa.func.array_remove(h.units, unit)
     await conn.execute(sa.update(SOURCE_HEALTH).where(
-        h.source == sa.bindparam("of_source"), h.scope == sa.bindparam("of_scope"),
-        h.at_ms == sa.bindparam("of_ms"),
-        sa.or_(h.units.is_(None), unit == sa.any_(h.units)),
-    ).values(units=left, revoked=sa.func.coalesce(sa.func.cardinality(left), 0) == 0), denied)
+        h.units.is_(None), h.id == sa.any_(sa.cast(native, sa.ARRAY(sa.BigInteger))),
+    ).values(revoked=True))
 
 
 def graph_visible(table: NamedFromClause, *, unit: Any = None) -> sa.ColumnElement[bool]:

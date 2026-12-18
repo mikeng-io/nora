@@ -2800,8 +2800,8 @@ SOURCE_HEALTH = sa.Table(
     _recorded_at(),
     # Units admitted when it was read; NULL for a row stored before any were recorded.
     sa.Column("units", pg.ARRAY(sa.Text)),
-    # Denied to every unit it was admitted to, so to its collector as well.
     sa.Column("revoked", sa.Boolean, nullable=False, server_default=sa.text("false")),
+    sa.Column("registrations", pg.JSONB),  # Each unit's retired graph id, for older denials.
     sa.CheckConstraint("event IN ('poll', 'transition')", name="ck_source_health_event"),
     # «was this source healthy over [a, b]» reads one scope of a source by time.
     sa.Index("idx_source_health_scope_at", "source", "scope", "at_ms", "id"),
