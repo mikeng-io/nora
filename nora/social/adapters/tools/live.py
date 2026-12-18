@@ -31,8 +31,9 @@ def _link(value: str | None, unwired) -> tuple | None:
 
 
 def _make_social_fetch(deps, budget: LiveReadBudget):
-    instagram = _make_instagram_fetch(deps)
-    readers = {"x": _make_x_fetch(deps), "linkedin": _make_linkedin_fetch(deps)}
+    source = deps.social_source
+    instagram = _make_instagram_fetch(deps, source)
+    readers = {"x": _make_x_fetch(deps, source), "linkedin": _make_linkedin_fetch(deps, source)}
     tool = "social_fetch"
 
     async def social_fetch(
@@ -139,8 +140,9 @@ def _make_social_fetch(deps, budget: LiveReadBudget):
 
 
 def _make_social_search(deps, budget: LiveReadBudget):
-    instagram = _make_instagram_lookup(deps)
-    searchers = {"x": _make_x_lookup(deps), "linkedin": _make_linkedin_lookup(deps)}
+    source = deps.social_source
+    instagram = _make_instagram_lookup(deps, source)
+    searchers = {"x": _make_x_lookup(deps, source), "linkedin": _make_linkedin_lookup(deps, source)}
     tool = "social_search"
 
     async def social_search(

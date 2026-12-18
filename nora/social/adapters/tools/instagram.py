@@ -70,7 +70,7 @@ def _make__instagram_posts_page(deps):
     return _instagram_posts_page
 
 
-def _make_instagram_fetch(deps):
+def _make_instagram_fetch(deps, social_source):
     async def _instagram_fetch(
         what: str | None = None,
         person: str | None = None,
@@ -93,7 +93,7 @@ def _make_instagram_fetch(deps):
             fire_turn=deps.fire_turn,
             metrics=deps.metrics,
             room=deps.room,
-            social_source=deps.social_source,
+            social_source=social_source,
             _instagram_look=_make__instagram_look(deps),
             _instagram_pages=deps._instagram_pages,
             _instagram_posts_page=_make__instagram_posts_page(deps),
@@ -116,10 +116,9 @@ def _make_instagram_fetch(deps):
     return _instagram_fetch
 
 
-def _make_instagram_lookup(deps):
+def _make_instagram_lookup(deps, social_source):
     content_checks = deps.content_checks
     metrics = deps.metrics
-    social_source = deps.social_source
 
     async def _instagram_lookup(query: str) -> dict:
         # Trimmed first, then measured the way the bridge measures it.

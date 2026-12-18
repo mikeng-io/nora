@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import copy
 import re
-from collections.abc import Callable
 from typing import Any
 
-from nora.agent.toolkit.results import _record
 from nora.domain.blocks import wrap_outside_text
 
 _PAGE_SLICE_CHARS = 3000
@@ -120,39 +118,8 @@ def _without_map_coordinates(spec: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _with_scheme(link: str) -> str:
-    """A pasted link as the parser reads it: a link given without a scheme"""
-    text = link.strip()
-    return text if "://" in text else "https://" + text
-
-
-def _same_link(a: str, b: str, parse: Callable[[str], object | None]) -> bool:
-    """Whether two pasted links name the same thing, judged by that network's"""
-    parsed_a = parse(_with_scheme(a))
-    parsed_b = parse(_with_scheme(b))
-    if parsed_a is None or parsed_b is None:
-        return a.strip() == b.strip()
-    return parsed_a == parsed_b
-
-
 _URL_AND_LINK_DIFFER = {
     "status": "unavailable",
     "note": "Two different links were given, as link and as url. "
     "Call again with the one link you mean, as link.",
 }
-
-
-def _resolve_url_alias(
-    tool: str,
-    link: str | None,
-    url: str | None,
-    parse: Callable[[str], object | None],
-    metrics,
-) -> tuple[str | None, bool]:
-    """`url` IS `link`, under the name a model reaches for first, for every"""
-    if not (isinstance(url, str) and url.strip()):
-        return link, False
-    if isinstance(link, str) and link.strip() and not _same_link(link, url, parse):
-        _record(metrics, tool, "unavailable", reason="url_and_link")
-        return None, True
-    return url, False

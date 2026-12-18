@@ -63,7 +63,7 @@ _EXCEPTION_RE = re.compile(r"Anything but `(\w+)` carries a")
 
 
 def _required_statuses(doc: str) -> set[str]:
-    """The statuses the tool's OWN docstring says its result carries a note"""
+    """List statuses that the tool description promises to annotate."""
     from nora.agent.ports import OUTPUT_STATUSES
 
     idx = doc.find("`status`")
@@ -122,7 +122,7 @@ def _dict_is_passthrough(node: ast.Dict) -> bool:
 
 
 def _spread_source(node: ast.Dict) -> ast.expr | None:
-    """The `**expr` operand of a passthrough dict (`{**out, 'person':"""
+    """Read the first unpacked value from a passthrough dictionary."""
     for k, v in zip(node.keys, node.values, strict=True):
         if k is None:
             return v
@@ -130,7 +130,7 @@ def _spread_source(node: ast.Dict) -> ast.expr | None:
 
 
 def _notes_mapping_keys(node: ast.Dict) -> frozenset[str] | None:
-    """`_X_NOTES`-shaped: keys are status words, used as `_with_note`'s"""
+    """Read the status keys of a mapping whose notes are verifiably nonempty."""
     from nora.agent.ports import OUTPUT_STATUSES
 
     if _dict_has_status_key(node):
@@ -225,7 +225,7 @@ def _resolve_nonempty_str(
 def _dict_note_status(
     node: ast.Dict, assigns: dict[str, ast.expr], local_funcs: dict[str, ast.AST] | None = None,
 ) -> bool | None:
-    """`False`: no `note` key at all, or one provably empty. `True`:"""
+    """Check for a note and distinguish a proven empty value from an opaque value."""
     if not _dict_has_note(node):
         return False
     note_expr = next(
@@ -279,7 +279,7 @@ def _local_assigns(fn: ast.AST) -> dict[str, ast.expr]:
 
 
 def _all_assigns(fn: ast.AST) -> dict[str, list[ast.expr]]:
-    """name -> EVERY own-body RHS ever assigned to it (not just the most"""
+    """Collect every assignment to each name in the current function."""
     out: dict[str, list[ast.expr]] = {}
 
     def visit(node: ast.AST) -> None:
@@ -299,7 +299,7 @@ def _all_assigns(fn: ast.AST) -> dict[str, list[ast.expr]]:
 
 
 def _enclosing_blocks(fn: ast.AST) -> dict[int, list[ast.stmt]]:
-    """id(stmt) -> the exact statement list `stmt` is a DIRECT member of (the"""
+    """Map each statement to the block that contains it."""
     out: dict[int, list[ast.stmt]] = {}
 
     def walk(body: list[ast.stmt]) -> None:
@@ -323,7 +323,7 @@ def _enclosing_blocks(fn: ast.AST) -> dict[int, list[ast.stmt]]:
 def _note_assigned_before(
     var: str, ret: ast.Return, blocks: dict[int, list[ast.stmt]],
 ) -> list[ast.expr]:
-    """Every RHS assigned to `var['note']` as a DIRECT STATEMENT in the SAME"""
+    """Find earlier note assignments in the return statement's own block."""
     block = blocks.get(id(ret))
     if block is None:
         return []
@@ -340,7 +340,7 @@ def _note_assigned_before(
 
 
 def _is_backend_read_call(expr: ast.expr) -> bool:
-    """`await X.read(...)` -- the one shape a genuine backend call takes in"""
+    """Recognize an awaited read or relay call."""
     if isinstance(expr, ast.Await):
         expr = expr.value
     return (isinstance(expr, ast.Call) and isinstance(expr.func, ast.Attribute)
@@ -354,7 +354,7 @@ def _verify_passthrough_binding(
     var: str, *, all_assigns: dict[str, list[ast.expr]], constants: dict[str, ast.Dict],
     assigns: dict[str, ast.expr], local_funcs: dict[str, ast.AST] | None,
 ) -> str | None:
-    """`None`: every assignment to `var` in the tool is either a genuine"""
+    """Check that every assignment to the value preserves the note contract."""
     bindings = all_assigns.get(var)
     if not bindings:
         return f"{var!r} has no local assignment this test can verify (a parameter?)"
@@ -383,7 +383,7 @@ def _classify_value(
     ret: ast.Return, blocks: dict[int, list[ast.stmt]],
     local_funcs: dict[str, ast.AST] | None = None, allow_helper: bool = True,
 ) -> list[tuple]:
-    """Classify one `ast.Return`'s value into the shapes (see the"""
+    """Classify a return expression by its status and note guarantees."""
     # (f) `_link_redirect(owner, claim, link_input)` -- `nora.agent.
     # link_owners.redirect`, recognised by name (see the module comment):
     # its contract is a fixed literal status and a note that is never empty
@@ -568,7 +568,7 @@ def _copy_in_call(ret: ast.Return) -> ast.Call | None:
 def _expand_copy_in(
     fn: ast.AST, call: ast.Call, functions: dict[str, ast.AST],
 ) -> tuple[list[tuple[ast.Return, ast.expr, ast.AST]], list[str]]:
-    """Shape (g): the `(return, value, owning function)` triples a"""
+    """Follow the result branches of the computer import dispatcher."""
     problems: list[str] = []
     out: list[tuple[ast.Return, ast.expr, ast.AST]] = []
     shared = functions.get(_COPY_IN)
@@ -638,7 +638,7 @@ def _expand_copy_in(
 
 
 def _check_tool(tool: str, doc: str) -> list[str]:
-    """Every problem found for `tool` (empty = every return whose status is"""
+    """Report where a tool fails to supply a promised result note."""
     fn, functions, constants = _tool_view(tool)
     required = _required_statuses(doc)
     reachable = _DELEGATE_REACHABLE_STATUSES.get(tool, frozenset())

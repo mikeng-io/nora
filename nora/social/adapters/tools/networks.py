@@ -29,7 +29,7 @@ from nora.social.adapters.tools.shared import (
 log = logging.getLogger("nora.tools")
 
 
-def _make_x_fetch(deps):
+def _make_x_fetch(deps, social_source):
     async def _x_fetch(
         what: str | None = None,
         handle: str | None = None,
@@ -45,7 +45,7 @@ def _make_x_fetch(deps):
             limit=limit,
             content_checks=deps.content_checks,
             metrics=deps.metrics,
-            social_source=deps.social_source,
+            social_source=social_source,
         )
         k_, _, v_ = await _x_fetch__resolve_link(c)
         if k_:
@@ -58,10 +58,9 @@ def _make_x_fetch(deps):
     return _x_fetch
 
 
-def _make_x_lookup(deps):
+def _make_x_lookup(deps, social_source):
     content_checks = deps.content_checks
     metrics = deps.metrics
-    social_source = deps.social_source
 
     async def _x_lookup(query: str, limit: int = 5) -> dict:
         text = query.strip() if isinstance(query, str) else ""
@@ -113,7 +112,7 @@ def _make_x_lookup(deps):
     return _x_lookup
 
 
-def _make_linkedin_fetch(deps):
+def _make_linkedin_fetch(deps, social_source):
     async def _linkedin_fetch(
         what: str | None = None,
         handle: str | None = None,
@@ -130,7 +129,7 @@ def _make_linkedin_fetch(deps):
             content_checks=deps.content_checks,
             dream_adaptor=deps.dream_adaptor,
             fire_turn=deps.fire_turn,
-            social_source=deps.social_source,
+            social_source=social_source,
             metrics=deps.metrics,
         )
         k_, _, v_ = await _linkedin_fetch__guard_unasked(c)
@@ -147,11 +146,10 @@ def _make_linkedin_fetch(deps):
     return _linkedin_fetch
 
 
-def _make_linkedin_lookup(deps):
+def _make_linkedin_lookup(deps, social_source):
     content_checks = deps.content_checks
     dream_adaptor = deps.dream_adaptor
     fire_turn = deps.fire_turn
-    social_source = deps.social_source
     metrics = deps.metrics
 
     async def _linkedin_lookup(query: str, limit: int = 5) -> dict:
