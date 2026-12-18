@@ -11,9 +11,10 @@ import sqlalchemy as sa
 from nora.app.graph_observe import graph_observe
 from nora.config import AnalyticsConfig
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION
+from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION, INTENTION_VERDICT
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.rollups import SqlRollupStore
+from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.verify import SqlIntentionVerification
 from nora.memory.app.verify import IntentionVerifier
@@ -229,6 +230,37 @@ async def test_a_head_revised_during_health_read_is_left_for_the_next_tick(engin
 
     await _tick(engine)
     assert (await _rows(engine, INTENTION))["revised"]["ending"] == "leaked"
+
+
+class _WitnessDuringHealth(SqlRollupStore):
+    async def coverage_rows(self, reference, *, unit):
+        (intention,) = (await _rows(self._engine, INTENTION)).values()
+        writer = _Writer(self._engine, _registration())
+        await writer.write("messages")
+        async with self._engine.begin() as conn:
+            (message,) = (await conn.execute(sa.select(MESSAGES))).mappings()
+            await SqlCognitiveGraph(self._engine).end_intention_in(
+                conn, intention, "achieved", witness_id=message["graph_id"],
+                witness_at=_INSIDE, witness_scope=message, witness_source=MESSAGES.name,
+            )
+        return await super().coverage_rows(reference, unit=unit)
+
+
+async def test_a_witness_that_settles_during_the_health_read_leaves_no_coverage(engine):
+    await _intention(engine, "due", "identity_event", _PERSON_EVENT, deadline=_DEADLINE)
+    await _health(engine, "signal", "up", at=_BEFORE)
+    await _health(engine, "signal", "up", at=_INSIDE)
+
+    await IntentionVerifier(
+        SqlIntentionVerification(engine, SqlCognitiveGraph(engine)), _WitnessDuringHealth(engine),
+        lambda: _NOW, max_poll_gap_ms=900_000, room_slots=FakeRoomSlots({}),
+    ).run_once()
+
+    v = INTENTION_VERDICT.c
+    async with engine.connect() as conn:
+        (verdict,) = (await conn.execute(sa.select(v.ending, v.witness_id, v.coverage))).all()
+    assert (verdict.ending, verdict.coverage) == ("achieved", None)
+    assert verdict.witness_id is not None
 
 
 async def test_the_clock_retires_watches_when_it_can_lock_the_maintain_head(engine):

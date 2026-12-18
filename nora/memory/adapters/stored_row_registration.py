@@ -347,10 +347,11 @@ class SqlStoredRows:
         return len(rows), unscoped
 
     async def place_source_readings(self, *, batch_size: int) -> TableRegistration:
-        """Record the units admitted to each reading that has none. A reading stays one row."""
+        """Place each reading stored before units were recorded. A reading stays one row."""
         h = SOURCE_HEALTH.c
-        stmt = sa.select(h.id, h.source, h.scope).where(h.units.is_(None)).order_by(
-            h.id).limit(batch_size).with_for_update()
+        stmt = sa.select(h.id, h.source, h.scope).where(
+            h.units.is_(None), ~h.revoked,
+        ).order_by(h.id).limit(batch_size).with_for_update()
         admitted: dict[tuple[str, str], tuple[str, ...]] = {}
         cursor = placed = unscoped = seen = 0
         self._progress("source_health", seen)

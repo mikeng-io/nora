@@ -2,6 +2,7 @@
 
 import asyncio
 import itertools
+import json
 import random
 from datetime import UTC, datetime
 
@@ -16,6 +17,10 @@ from nora.domain.rollup import HealthRow, adapter_up, polls_healthy
 from nora.domain.source_coverage import CoverageReference, concluded, judge
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.graph_revocations import (
+    capture_restore_revocations,
+    install_revocations_in,
+)
 from nora.infra.sql.migrations_runner import alembic_config
 from nora.infra.sql.source_coverage import coverage_rows, latest_outcome
 from tests.infra.test_retrieval_scope import claim_values
@@ -283,6 +288,33 @@ def test_rows_become_one_reading_only_when_one_write_made_them(legacy):
     """) == [(_T0, _T0, "a")]
 
 
+def test_copies_recorded_moments_apart_stay_separate_and_decide_the_same(legacy):
+    """The registry-era writer stamped each unit's copy as it wrote it."""
+    for step, outcome in enumerate(("ok", "ok", "timeout", "ok", "ok")):
+        with legacy.conn.transaction():
+            for late, unit in enumerate(_UNITS):
+                legacy.reading("presence", "near", outcome, step * 100, units=(unit,),
+                               recorded=step * 100 + late)
+    source = (("presence", "near"),)
+    cases = {
+        (unit, start, end): _silence(legacy.rows(
+            unit, {"presence"}, _T0 + start, _T0 + end, _T0 + end), source, _T0 + start, _T0 + end)
+        for unit in _UNITS for start, end in ((50, 102), (50, 150), (150, 250), (350, 450))}
+    assert set(cases.values()) == {True, False}
+
+    _convert(legacy.url)
+
+    assert _current(legacy, "SELECT count(*), max(cardinality(units)) FROM source_health") == [
+        (5 * len(_UNITS), 1)]
+
+    async def decide(conn):
+        return {key: judge(ref, await coverage_rows(conn, ref, unit=key[0])).state == "covered"
+                for key in cases for ref in (CoverageReference(
+                    "silence", source, *(_T0 + at for at in (key[1], key[2], key[2], key[2])),
+                    _GAP),)}
+    assert _read(legacy.url, decide) == cases
+
+
 def test_one_write_that_repeats_a_unit_keeps_every_row(legacy):
     legacy.reading("presence", "near", "ok", 0, units=("u1", "u1"))
     legacy.reading("presence", "near", "ok", 100, units=("u1", "u2"))
@@ -317,10 +349,17 @@ def test_a_revoked_copy_is_denied_to_its_unit_and_to_the_collector(legacy):
     alone = legacy.reading("presence", "near", "ok", 100, units=("u1",))
     legacy.forget("u1", shared["u1"][1])
     legacy.forget("u1", alone["u1"][1])
+    # A restore can deny a reading that was never placed in a unit.
+    unplaced = legacy.reading("presence", "near", "ok", 50, units=())[None][0]
+    legacy.conn.execute("""
+        INSERT INTO graph_restore_revocation (unit, key_kind, key_value)
+        VALUES ('', 'source_health', %s)
+    """, (str(unplaced),))
 
     _convert(legacy.url)
 
-    assert _current(legacy, "SELECT units FROM source_health ORDER BY at_ms") == [(["u2"],), ([],)]
+    assert _current(legacy, "SELECT units, revoked FROM source_health ORDER BY at_ms") == [
+        (["u2"], False), (None, True), ([], True)]
     everything = CoverageReference(
         "silence", (("presence", "near"),), _T0, _T0 + 100, _T0 + 100, _T0 + 100, _GAP)
 
@@ -328,6 +367,31 @@ def test_a_revoked_copy_is_denied_to_its_unit_and_to_the_collector(legacy):
         return {unit: [row.at_ms - _T0 for row in await coverage_rows(conn, everything, unit=unit)]
                 for unit in ("u1", "u2", None)}
     assert _read(legacy.url, read) == {"u1": [], "u2": [0], None: [0]}
+
+
+def test_a_denial_from_an_unconverted_database_reaches_the_converted_reading(legacy):
+    """A copy made before a forget is restored under the live database's denials."""
+    shared = legacy.reading("presence", "near", "ok", 0, units=("u1", "u2"))
+    alone = legacy.reading("presence", "near", "ok", 100, units=("u1",))
+    legacy.reading("presence", "near", "ok", 200, units=("u1", "u2"))
+    legacy.reading("presence", "near", "ok", 100, units=())
+    legacy.forget("u2", shared["u2"][1])
+    legacy.forget("u1", alone["u1"][1])
+    overlay = asyncio.run(capture_restore_revocations(legacy.url))
+    legacy.conn.execute("DELETE FROM forget_request")
+
+    _convert(legacy.url)
+
+    async def install(engine):
+        async with engine.begin() as conn:
+            await install_revocations_in(conn, overlay)
+    readings = "SELECT at_ms, units, revoked FROM source_health ORDER BY at_ms, units"
+    assert [row[1:] for row in _current(legacy, readings)] == [
+        (["u1", "u2"], False), (["u1"], False), (None, False), (["u1", "u2"], False)]
+    for _ in range(2):
+        legacy.graph(install)
+        assert [row[1:] for row in _current(legacy, readings)] == [
+            (["u1"], False), ([], True), (None, True), (["u1", "u2"], False)]
 
 
 async def _remember(engine):
@@ -394,6 +458,11 @@ def test_the_graph_and_its_open_work_are_untouched(legacy):
     ("graph_stimulus.graph_id", "UPDATE graph_stimulus SET graph_id = %(key)s"),
     ("graph_stimulus.dependents", "UPDATE graph_stimulus SET dependents = ARRAY[%(key)s]"),
     ("intention_verdict.witness_id", "UPDATE intention_verdict SET witness_id = %(key)s"),
+    ("self_tension.citations", """
+        INSERT INTO self_tension (unit, source, doctrine_file, doctrine_line, doctrine_text,
+            would_have_said, citations, why, written_at, established_by)
+        VALUES ('u1', 'lesson', 'f', 1, 'text', 'text', ARRAY[%(key)s], 'why', 1, 'fixture')
+     """),
     ("claim.content", "UPDATE claim SET content = jsonb_build_object('seen', %(key)s::text) "
                       "WHERE id = 'claim'"),
 ])
@@ -414,6 +483,24 @@ def test_a_link_to_a_registration_stops_the_conversion_and_changes_nothing(
 
     assert (legacy.contents(), _current(legacy, rows), _current(
         legacy, "SELECT * FROM registry ORDER BY id, unit")) == held
+
+
+@pytest.mark.parametrize("held", [
+    {"content": {"seen": ["near", {"by": "KEY"}]}}, {"replaces": "KEY"}, {"tags": ["KEY"]},
+])
+def test_an_earlier_version_that_names_a_registration_stops_the_conversion(legacy, held):
+    key = legacy.reading("presence", "near", "ok", 0)["u1"][1]
+    image = json.dumps({"id": "claim", "unit": "u1", **held}).replace("KEY", key)
+    legacy.conn.execute("""
+        INSERT INTO row_history (table_name, row_key, op, image, recorded_at,
+            superseded_at, superseded_by)
+        VALUES ('claim', '{"id": "claim", "unit": "u1"}', 'insert', %s,
+            now(), now(), 1)
+    """, (image,))
+
+    with pytest.raises(Exception, match="unresolved links to source readings: row_history: 1"):
+        _convert(legacy.url)
+    assert _current(legacy, "SELECT count(*) FROM source_health") == [(len(_UNITS),)]
 
 
 def test_an_interrupted_conversion_leaves_the_old_rows_and_starts_again(legacy):

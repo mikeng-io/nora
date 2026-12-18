@@ -227,15 +227,21 @@ async def tombstone_items(
 async def _expire_readings(conn: AsyncConnection, now: datetime, days: int) -> int:
     """Delete expired readings, and record for each admitted unit what coverage was lost."""
     h = SOURCE_HEALTH.c
-    expired = h.at_ms < epoch_millis(now - timedelta(days=days))
-    unit = sa.func.unnest(h.units).table_valued("unit").render_derived()
-    at = sa.func.to_timestamp(sa.cast(h.at_ms, sa.Numeric) / 1000)
-    lost = sa.select(
-        unit.c.unit, sa.literal(SOURCE_HEALTH.name), sa.func.min(at), sa.func.max(at),
-    ).select_from(SOURCE_HEALTH.join(unit, sa.true())).where(expired).group_by(unit.c.unit)
-    await conn.execute(sa.insert(EXPIRED_COVERAGE).from_select(
-        ["unit", "source", "from", "to"], lost))
-    return (await conn.execute(sa.delete(SOURCE_HEALTH).where(expired))).rowcount
+    # The gap is taken from exactly the rows removed.
+    gone = sa.delete(SOURCE_HEALTH).where(
+        h.at_ms < epoch_millis(now - timedelta(days=days)),
+    ).returning(h.at_ms, h.units).cte("gone")
+    unit = sa.func.unnest(gone.c.units).table_valued("unit").render_derived()
+    at = sa.func.to_timestamp(sa.cast(gone.c.at_ms, sa.Numeric) / 1000)
+    removed = sa.select(sa.func.count()).select_from(gone).scalar_subquery()
+    lost = (await conn.execute(sa.select(
+        unit.c.unit, sa.func.min(at).label("start"), sa.func.max(at).label("end"),
+        removed.label("removed"),
+    ).select_from(gone.outerjoin(unit, sa.true())).group_by(unit.c.unit))).all()
+    if gaps := [{"unit": row.unit, "source": SOURCE_HEALTH.name, "from": row.start, "to": row.end}
+                for row in lost if row.unit is not None]:
+        await conn.execute(sa.insert(EXPIRED_COVERAGE), gaps)
+    return int(lost[0].removed) if lost else 0
 
 
 async def prune_sources(

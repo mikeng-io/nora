@@ -23,6 +23,7 @@ async def test_restored_poller_keeps_a_login_brake_denied_to_every_unit(
             await conn.execute(sa.insert(SOURCE_HEALTH).values(
                 source="social.instagram", scope="", event="transition", outcome=outcome,
                 at_ms=now_ms, detail="Synthetic private provider note 923s", units=[],
+                revoked=True,
             ))
         async with engine.connect() as conn:
             cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))

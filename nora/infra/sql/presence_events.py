@@ -33,7 +33,7 @@ from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli, queue_replay_input
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
-from nora.infra.sql.schema import PRESENCE_FIXES, ROLLUP_COLOCATION
+from nora.infra.sql.schema import PRESENCE_FIXES, ROLLUP_COLOCATION, SOURCE_HEALTH
 from nora.infra.sql.source_coverage import coverage_rows
 
 E = PRESENCE_EVENT.c
@@ -76,13 +76,29 @@ async def _proof(
     )
     # An unclocked fold may still carry the initial, non-calendar watermark, so what it
     # could read is bounded by the read itself.
-    recorded_ms = observed_ms if now is not None else (await conn.execute(sa.select(sa.cast(
-        sa.func.ceil(sa.extract("epoch", sa.func.clock_timestamp()) * 1000), sa.BigInteger,
-    )))).scalar_one()
+    recorded_ms = observed_ms if now is not None else await _known_by(
+        conn, event, low - gap_ms, min(high + gap_ms, observed_ms))
     return await prove_presence(conn, CoverageReference(
         "presence_event", (("presence", event.circle_id),), low, high,
         observed_ms=observed_ms, recorded_ms=recorded_ms, max_gap_ms=gap_ms,
     ), person_id=event.person_id)
+
+
+async def _known_by(conn: AsyncConnection, event: PresenceEvent, start: int, end: int) -> int:
+    """This read's watermark. A writer's clock may run ahead of the database's."""
+    h, m = SOURCE_HEALTH.c, PRESENCE_MEMBER_STATE.c
+    newest = sa.func.greatest(
+        sa.func.clock_timestamp(),
+        sa.select(sa.func.max(h.recorded_at)).where(
+            h.source == "presence", h.scope == event.circle_id, h.at_ms.between(start, end),
+        ).scalar_subquery(),
+        sa.select(sa.func.max(m.recorded_at)).where(
+            m.circle_id == event.circle_id, m.person_id == event.person_id, m.at_ms <= end,
+        ).scalar_subquery(),
+    )
+    return int((await conn.execute(sa.select(sa.cast(
+        sa.func.ceil(sa.extract("epoch", newest) * 1000), sa.BigInteger,
+    )))).scalar_one())
 
 
 async def prove_presence(

@@ -20,10 +20,12 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.engine import create_readonly_sql_engine
 from nora.infra.sql.graph_revocation_schema import GRAPH_MEDIA_REVOCATION
 from nora.infra.sql.migrations_runner import revision_is_known
-from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES
+from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES, SOURCE_HEALTH
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 
 _MARK = "_source_mark"
+#: A reading named by what it read: converting a registered copy retires its id.
+_READING = "source_reading"
 _BOUND = 100_000
 _HIDDEN_PRESENCE = (
     "presence_stays", "presence_trips", "presence_derived_places", "presence_places",
@@ -152,6 +154,7 @@ async def read_revocations_in(
             keys = await _legacy_message_keys(conn)
     if modern:
         keys = await _with_media_revocations(conn, keys)
+        keys = await _with_reading_revocations(conn, keys)
     rollup_inputs = await _rollup_inputs(conn, modern=modern) if mark.count else ()
     rollup_inputs += tuple(
         (unit, graph_id, None, at) for unit, graph_id, _, _, at in hidden_presence
@@ -171,6 +174,30 @@ async def _with_media_revocations(
     if len(combined) > _BOUND:
         raise RevocationsUnavailableError("the current revocation set exceeds the restore bound")
     return tuple(sorted(combined))
+
+
+async def _with_reading_revocations(
+    conn: AsyncConnection, keys: tuple[tuple[str, str, str], ...],
+) -> tuple[tuple[str, str, str], ...]:
+    denied = [(unit, key) for unit, kind, key in keys if kind == "graph"]
+    if not denied or await _readings_hold_units(conn):
+        return keys
+    rows = await conn.execute(sa.text("""
+        SELECT s.unit, jsonb_build_array(s.source, s.scope, s.at_ms)::text
+          FROM unnest(CAST(:units AS text[]), CAST(:ids AS text[])) denied(unit, id)
+          JOIN source_health s ON (s.unit, s.graph_id) = (denied.unit, denied.id)
+    """), {"units": [unit for unit, _ in denied], "ids": [key for _, key in denied]})
+    combined = set(keys) | {(unit, _READING, reading) for unit, reading in rows}
+    if len(combined) > _BOUND:
+        raise RevocationsUnavailableError("the current revocation set exceeds the restore bound")
+    return tuple(sorted(combined))
+
+
+async def _readings_hold_units(conn: AsyncConnection) -> bool:
+    return bool(await conn.scalar(sa.text("""
+        SELECT EXISTS (SELECT FROM information_schema.columns WHERE table_schema = 'public'
+                          AND table_name = 'source_health' AND column_name = 'units')
+    """)))
 
 
 async def _hidden_presence_keys(
@@ -368,11 +395,30 @@ async def install_revocations_in(
 
 
 async def install_rollup_revocations_in(conn: AsyncConnection, overlay: RestoreRevocations) -> None:
+    """Apply the overlay to loaded rows that keep their own denials: readings and aggregates."""
+    await _revoke_readings_in(conn, overlay)
     await conn.execute(sa.text("DELETE FROM graph_aggregate_revocation WHERE restored"))
     for unit, graph_id, native, at in overlay.rollup_inputs:
         await conn.execute(sa.text("""
             SELECT nora_mark_aggregate_target(:unit, :graph_id, :native, :at, true)
         """), {"unit": unit, "graph_id": graph_id, "native": native, "at": at})
+
+
+async def _revoke_readings_in(conn: AsyncConnection, overlay: RestoreRevocations) -> None:
+    denied = [dict(zip(("of_source", "of_scope", "of_ms"), json.loads(key), strict=True),
+                   of_unit=unit)
+              for unit, kind, key in overlay.keys if kind == _READING]
+    # A target from before readings held their units is denied by its registrations.
+    if not denied or not await _readings_hold_units(conn):
+        return
+    h = SOURCE_HEALTH.c
+    unit = sa.bindparam("of_unit", type_=sa.Text)
+    left = sa.func.array_remove(h.units, unit)
+    await conn.execute(sa.update(SOURCE_HEALTH).where(
+        h.source == sa.bindparam("of_source"), h.scope == sa.bindparam("of_scope"),
+        h.at_ms == sa.bindparam("of_ms"),
+        sa.or_(h.units.is_(None), unit == sa.any_(h.units)),
+    ).values(units=left, revoked=sa.func.coalesce(sa.func.cardinality(left), 0) == 0), denied)
 
 
 def graph_visible(table: NamedFromClause, *, unit: Any = None) -> sa.ColumnElement[bool]:

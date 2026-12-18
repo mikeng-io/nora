@@ -33,9 +33,14 @@ BEGIN
         UNION ALL
         SELECT c.table_name, c.column_name, format('unnest(t.%I)', c.column_name), 'set'
           FROM information_schema.columns c
-         WHERE c.table_schema = 'public' AND c.udt_name = '_text'
-           AND (c.table_name, c.column_name) IN (
-               ('graph_stimulus', 'dependents'), ('graph_exchange', 'members'))
+          JOIN information_schema.tables b USING (table_schema, table_name)
+         WHERE c.table_schema = 'public' AND b.table_type = 'BASE TABLE' AND c.udt_name = '_text'
+           AND c.column_name NOT IN ('identities', 'excluded_identities')
+           -- A revocation may name a retired registration; it is carried over below.
+           AND (c.table_name, c.column_name) <> ('forget_request', 'targets')
+           AND EXISTS (SELECT FROM information_schema.columns u
+                        WHERE u.table_schema = 'public' AND u.table_name = c.table_name
+                          AND u.column_name = 'unit')
         UNION ALL
         SELECT d.name, d.field, format('jsonb_path_query(t.%I, ''strict $.**'') #>> ''{}''', d.field),
                'set'
@@ -60,13 +65,14 @@ BEGIN
             broken := broken || format('%s.%s: %s', link.table_name, link.column_name, found);
         END IF;
     END LOOP;
+    -- An earlier version is read as of its time, so any text it holds may be a link.
     SELECT count(*) INTO found
       FROM row_history r
-      CROSS JOIN LATERAL (VALUES
-          (r.image->>'src_id'), (r.image->>'dst_id'), (r.image->>'replaces'),
-          (r.image->>'witness_id')) v(id)
-      JOIN health_registration h ON h.id = v.id AND h.unit = r.image->>'unit'
-     WHERE r.table_name IN ('edge', 'claim', 'entity', 'intention', 'intention_verdict');
+      CROSS JOIN LATERAL jsonb_path_query(
+          CASE r.table_name WHEN 'forget_request' THEN r.image - 'targets' ELSE r.image END,
+          'strict $.** ? (@.type() == "string")') v(value)
+      JOIN health_registration h ON h.id = v.value #>> '{}' AND h.unit = r.image->>'unit'
+     WHERE r.table_name NOT IN ('source_health', 'registry');
     IF found > 0 THEN
         broken := broken || format('row_history: %s', found);
     END IF;
@@ -123,12 +129,13 @@ CREATE TEMP TABLE health_reading ON COMMIT DROP AS
     )
     SELECT (array_agg(id ORDER BY unit))[1] AS id, source, scope, event, outcome, detail, at_ms,
            recorded_at,
-           coalesce(array_agg(unit ORDER BY unit) FILTER (WHERE admitted), '{}') AS units
+           coalesce(array_agg(unit ORDER BY unit) FILTER (WHERE admitted), '{}') AS units,
+           NOT bool_or(admitted) AS revoked
       FROM keyed
      GROUP BY source, scope, event, outcome, detail, at_ms, recorded_at, registered_at, own
     UNION ALL
     SELECT id, source, scope, event, outcome, detail, at_ms, recorded_at,
-           CASE WHEN admitted THEN NULL ELSE '{}'::text[] END
+           NULL, NOT admitted
       FROM health_copy WHERE unit IS NULL;
 
 DROP TRIGGER nora_row_history ON source_health;
@@ -148,10 +155,11 @@ ALTER TABLE source_health
     DROP COLUMN asserted_at, DROP COLUMN valid_from, DROP COLUMN valid_to, DROP COLUMN replaces,
     DROP COLUMN state,
     ALTER COLUMN detail SET NOT NULL,
-    ADD COLUMN units TEXT[];
+    ADD COLUMN units TEXT[],
+    ADD COLUMN revoked BOOLEAN DEFAULT false NOT NULL;
 INSERT INTO source_health
-    (id, source, scope, event, outcome, detail, at_ms, recorded_at, units)
-    SELECT id, source, scope, event, outcome, detail, at_ms, recorded_at, units
+    (id, source, scope, event, outcome, detail, at_ms, recorded_at, units, revoked)
+    SELECT id, source, scope, event, outcome, detail, at_ms, recorded_at, units, revoked
       FROM health_reading ORDER BY id;
 CREATE INDEX idx_source_health_scope_at ON source_health (source, scope, at_ms, id);
 
@@ -178,10 +186,10 @@ BEGIN
            FROM health_copy WHERE admitted
          EXCEPT
          SELECT source, scope, event, outcome, detail, at_ms, recorded_at
-           FROM source_health WHERE units IS DISTINCT FROM '{}')
+           FROM source_health WHERE NOT revoked)
         UNION ALL
         (SELECT source, scope, event, outcome, detail, at_ms, recorded_at
-           FROM source_health WHERE units IS DISTINCT FROM '{}'
+           FROM source_health WHERE NOT revoked
          EXCEPT
          SELECT source, scope, event, outcome, detail, at_ms, recorded_at
            FROM health_copy WHERE admitted)
@@ -202,11 +210,11 @@ DO $$
 DECLARE
     link record;
 BEGIN
-    FOR link IN SELECT * FROM registry_key LOOP
+    FOR link IN SELECT * FROM registry_key ORDER BY child, conname LOOP
         EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', link.child, link.conname);
     END LOOP;
     DELETE FROM registry r USING health_registration h WHERE (r.id, r.unit) = (h.id, h.unit);
-    FOR link IN SELECT * FROM registry_key LOOP
+    FOR link IN SELECT * FROM registry_key ORDER BY child, conname LOOP
         EXECUTE format('ALTER TABLE %s ADD CONSTRAINT %I %s',
                        link.child, link.conname, link.definition);
     END LOOP;
@@ -214,6 +222,7 @@ END
 $$;
 
 -- A restore would otherwise bring the retired copies back beside the reading.
-DELETE FROM row_history WHERE table_name = 'source_health';
+DELETE FROM row_history WHERE table_name = 'source_health'
+    OR (table_name = 'registry' AND image->>'table_name' = 'source_health');
 DELETE FROM row_history r USING health_registration h
  WHERE r.table_name = 'registry' AND r.row_key = jsonb_build_object('id', h.id, 'unit', h.unit);

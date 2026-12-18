@@ -36,7 +36,7 @@ class SqlSourceHealthLog:
     ) -> bool:
         try:
             registration = self._registration
-            units = await registration.scope.health_units(source, scope) if registration else ()
+            units = await registration.scope.health_units(source, scope) if registration else None
             async with self._engine.begin() as conn:
                 await self.record_in(
                     conn, source=source, scope=scope, event=event, outcome=outcome,
@@ -49,13 +49,14 @@ class SqlSourceHealthLog:
 
     async def record_in(
         self, conn: AsyncConnection, *, source: str, scope: str, event: SourceHealthEvent,
-        outcome: str, at_ms: int, units: Collection[str] = (), detail: str = "",
+        outcome: str, at_ms: int, units: Collection[str] | None = None, detail: str = "",
     ) -> None:
-        """Write one reading, whatever the number of units admitted to its source."""
+        """Write one reading, whatever the number of units admitted to its source. `units` is
+        None only where no membership is known; later placement may then fill it."""
         at = self._registration.semantic_now() if self._registration else None
         await conn.execute(sa.insert(SOURCE_HEALTH).values(
             source=source, scope=scope, event=event, outcome=outcome,
-            detail=detail, at_ms=at_ms, units=sorted(set(units)) or None,
+            detail=detail, at_ms=at_ms, units=None if units is None else sorted(set(units)),
             recorded_at=at or datetime.fromtimestamp(self._clock(), tz=UTC),
         ))
 

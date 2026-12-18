@@ -28,10 +28,8 @@ def admitted_to(unit: str, readings: Any = SOURCE_HEALTH) -> sa.ColumnElement[bo
 
 
 def collector_readings(readings: Any = SOURCE_HEALTH) -> sa.ColumnElement[bool]:
-    """Readings a collector may use for its own fold, before any unit is known. One denied to
-    every unit is held but used by nobody."""
-    held: sa.ColumnElement[bool] = readings.c.units.is_distinct_from(
-        sa.cast(sa.literal([], _TEXTS), _TEXTS))
+    """Readings a collector may use for its own fold, before any unit is known."""
+    held: sa.ColumnElement[bool] = ~readings.c.revoked
     return held
 
 

@@ -83,10 +83,14 @@ and the conclusion. Code resolves it under the result's unit and
 access by itself. A check of one moment, such as whether a source is healthy
 now, is made again from the same readings and carries none.
 
-- Resolve only readings the unit was admitted to when they were taken. A
-  revocation removes a unit from a reading, and a reading revoked for every
-  unit is used by nobody. A shared source never reveals another unit's
-  membership, readings or activity.
+- Resolve a reference only from readings its unit was admitted to when they were
+  taken. A unit not admitted then is never admitted later. A revocation removes
+  a unit from a reading, and one revoked for every unit is evidence for nobody.
+  A shared source never reveals another unit's membership, readings or activity.
+- A collector may use its own readings before a unit is known: to prove a
+  presence event, or to know that a platform's one adapter was up when a message
+  went unanswered. Its login brakes also outlive a revocation, so that forgetting
+  evidence never lifts a limit on an account.
 - Use the same bounded evidence read for live decisions and replay. Include
   neighbouring readings required by the rule, only as known at the watermark.
   Later recovery cannot repair an earlier gap.

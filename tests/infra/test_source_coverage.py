@@ -25,10 +25,14 @@ from nora.infra.sql.item_registration import (
     SqlItemRegistration,
 )
 from nora.infra.sql.item_retention import prune_sources
+from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
 from nora.infra.sql.presence_events import prove_presence
+from nora.infra.sql.rollups import SqlRollupStore
 from nora.infra.sql.schema import ROW_HISTORY, SOURCE_HEALTH
 from nora.infra.sql.source_coverage import coverage_rows
 from nora.infra.sql.source_health import SqlSourceHealthLog
+from nora.memory.adapters.stored_row_registration import SqlStoredRows
+from nora.memory.app.register_stored_rows import RegisterStoredRows
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from tests.infra.rollup_fixtures import RollupFixture
@@ -89,6 +93,28 @@ async def test_a_source_shared_by_units_leaves_one_reading_outside_the_graph(eng
     assert await _read(engine, reference, "outsider") == []
 
 
+@pytest.mark.fresh_database
+async def test_a_reading_no_unit_was_admitted_to_is_never_placed_later(engine):
+    def scope(*units):
+        rooms = tuple(
+            Conversation("signal", frozenset({f"room-{unit}"}), frozenset({"person"}),
+                         primary_id=f"room-{unit}", unit=unit) for unit in units)
+        policy = Policy(rooms, _by_id={("signal", room.primary_id): room for room in rooms})
+        return RegistrationScope(policy, Persons({}, {})), policy
+    before, policy = scope()
+    log = SqlSourceHealthLog(engine, clock=lambda: _T0 / 1000, registration=SqlItemRegistration(
+        before, RuntimeRevisions({}, policy, Persons({}, {}))))
+    assert await log.record(
+        source="signal", scope="", event="transition", outcome="up", at_ms=_T0)
+
+    admitted, _ = scope("later")
+    await RegisterStoredRows(SqlStoredRows(engine, admitted)).run()
+
+    assert await _values(engine, SOURCE_HEALTH.c.units) == [([],)]
+    at = datetime.fromtimestamp(_T0 / 1000, UTC)
+    assert await _read(engine, _whole(("signal", ""), at, at), "later") == []
+
+
 async def test_a_unit_uses_only_readings_taken_while_it_was_admitted(engine):
     for minute, units in ((0, ["u1"]), (1, ["u1", "u2"]), (2, ["u2"]), (3, None), (4, [])):
         at = _AT + timedelta(minutes=minute)
@@ -103,7 +129,12 @@ async def test_a_unit_uses_only_readings_taken_while_it_was_admitted(engine):
                 for row in await _read(engine, reference, unit)]
     assert await minutes("u1") == [0, 1]
     assert await minutes("u2") == [1, 2]
-    assert await minutes(None) == [0, 1, 2, 3]
+    assert await minutes(None) == [0, 1, 2, 3, 4]
+
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(SOURCE_HEALTH).where(
+            SOURCE_HEALTH.c.units.is_(None)).values(revoked=True))
+    assert await minutes(None) == [0, 1, 2, 4]
 
 
 async def test_a_reading_recorded_after_the_watermark_is_not_used(engine):
@@ -117,6 +148,21 @@ async def test_a_reading_recorded_after_the_watermark_is_not_used(engine):
         return [row.outcome for row in rows]
     assert await outcomes(late - timedelta(milliseconds=1)) == ["up"]
     assert await outcomes(late) == ["up", "down"]
+
+
+async def test_a_response_reads_its_platforms_adapter_whichever_units_share_it(engine):
+    """The adapter is one process. Its state before a unit joined still holds for that unit."""
+    for second, (outcome, units, revoked) in enumerate((
+        ("up", ["earlier"], False), ("down", [], True), ("up", None, False))):
+        at = _AT + timedelta(seconds=second)
+        async with engine.begin() as conn:
+            await conn.execute(sa.insert(SOURCE_HEALTH).values(
+                source="signal", scope="", event="transition", outcome=outcome, detail="",
+                at_ms=int(at.timestamp() * 1000), recorded_at=at, units=units, revoked=revoked))
+    start = int(_AT.timestamp() * 1000)
+    rows = await SqlRollupStore(engine).adapter_transitions(
+        platforms=["signal"], start_ms=start, through_ms=start + 5_000)
+    assert [(row.outcome, row.at_ms - start) for row in rows] == [("up", 0), ("up", 2_000)]
 
 
 async def test_a_presence_event_is_proved_again_from_its_own_reference(engine):
@@ -147,6 +193,20 @@ async def test_a_presence_event_is_proved_again_from_its_own_reference(engine):
     async with engine.begin() as conn:
         await conn.execute(sa.delete(SOURCE_HEALTH))
     assert (await again()).state == "unknown"
+
+
+async def test_a_writer_whose_clock_runs_ahead_still_proves_a_presence_event(engine):
+    record = RollupFixture(engine)
+    await _polls(record, until_min=25)
+    ahead = datetime.now(UTC) + timedelta(hours=1)
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(SOURCE_HEALTH).values(recorded_at=ahead))
+        await conn.execute(sa.update(PRESENCE_MEMBER_STATE).values(recorded_at=ahead))
+    await _presence_run(record, -5)
+    await _stay(record, record.people[0], 0, 30)
+    await _presence_run(record, 20)
+    (event,) = (await _events(record)).values()
+    assert CoverageReference.from_json(event["coverage"]).state == "covered"
 
 
 @pytest.mark.parametrize(("readings", "state", "ending"), [

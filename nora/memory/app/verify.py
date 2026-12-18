@@ -83,7 +83,7 @@ class IntentionVerifier:
         start, end = (int(at.timestamp() * 1000) for at in (opened, due.deadline))
         # The deadline is the watermark: what was learned later cannot settle the window.
         reference = CoverageReference(
-            "deadline", tuple(sorted(sources)), start, end,
+            "deadline", tuple(sorted(sources)) if opened <= due.deadline else (), start, end,
             observed_ms=end, recorded_ms=end, max_gap_ms=self._max_poll_gap_ms,
         )
         return judge(reference, await self._health.coverage_rows(reference, unit=due.unit))

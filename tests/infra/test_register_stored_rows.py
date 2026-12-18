@@ -199,15 +199,16 @@ async def test_a_reading_is_placed_once_and_never_becomes_a_graph_item(engine):
             source="presence", scope="generated-unplaced-circle", event="poll", outcome="ok",
             at_ms=99, recorded_at=AT,
         ))
-        # A revocation denied this one to every unit; placement must not grant it again.
+        # Read while no unit was admitted, and denied by a revocation: neither may be granted.
         await conn.execute(sa.update(SOURCE_HEALTH).where(h.at_ms == 1).values(units=[]))
+        await conn.execute(sa.update(SOURCE_HEALTH).where(h.at_ms == 2).values(revoked=True))
     scope = _store(engine, _UNITS)._registration.scope
     report = await RegisterStoredRows(SqlStoredRows(engine, scope), batch_size=2).run()
-    assert (report["source_health"].registered, report["source_health"].unscoped) == (24, 1)
+    assert (report["source_health"].registered, report["source_health"].unscoped) == (23, 1)
     async with engine.connect() as conn:
         units = dict((await conn.execute(sa.select(h.at_ms, h.units))).all())
         assert await conn.scalar(sa.select(sa.func.count()).where(REGISTRY.c.kind == "item")) == 0
-    assert units == {1: [], **dict.fromkeys(range(2, 26), sorted(_UNITS)), 99: None}
+    assert units == {1: [], 2: None, **dict.fromkeys(range(3, 26), sorted(_UNITS)), 99: None}
 
 
 async def test_interrupted_batch_rolls_back_and_rerun_finishes(engine):

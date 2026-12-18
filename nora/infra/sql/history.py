@@ -157,8 +157,8 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
 #: Append-only tables a restore copies, and each one's system-time column.
 APPEND_ONLY: dict[str, str] = {
     "presence_member_state": "recorded_at",
-    # Placement fills a missing `units` once and retention removes expired readings, so a
-    # cut can hold fewer readings than were known. Coverage then proves less, never more.
+    # Retention removes expired readings, so an earlier cut proves less. The cutover places
+    # readings stored without units once, and every cut keeps that placement.
     "source_health": "recorded_at",
     "nora_act": "asserted_at",
     "nora_act_outcome": "asserted_at",

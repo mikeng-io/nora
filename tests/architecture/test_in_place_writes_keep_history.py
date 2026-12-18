@@ -165,16 +165,18 @@ def test_the_scan_sees_the_known_in_place_writers() -> None:
 _CLONE_ONLY = frozenset({"nora/subject/saved_state.py"})
 
 
-#: Append-only tables with the only two writes a later cut may miss: a page that fills an
-#: empty column once, and retention. Either leaves a restore with less evidence, never more.
+#: Append-only tables with the only writes a cut does not rewind: the cutover's placement, which
+#: every cut keeps as it does for raw fixes; retention, which leaves less evidence; and a
+#: restore's current denials, which hold at every cut.
 _FILLED_OR_EXPIRED = {
     "source_health": frozenset({
         "nora/memory/adapters/stored_row_registration.py", "nora/infra/sql/item_retention.py",
+        "nora/infra/sql/graph_revocations.py",
     }),
 }
 
 
-def test_a_reading_is_changed_only_by_placement_and_retention() -> None:
+def test_a_reading_is_changed_only_by_placement_retention_and_denial() -> None:
     for table, paths in _FILLED_OR_EXPIRED.items():
         assert table in APPEND_ONLY
         assert _in_place_targets()[table] == paths

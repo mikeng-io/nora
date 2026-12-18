@@ -15,6 +15,8 @@ from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph, vis
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.memory.adapters.lesson_tally import rebuild_lessons_for_verdict
 
+_BY_DEADLINE = ("leaked", "unknown")
+
 
 async def record_intention_verdicts(
     conn: AsyncConnection, graph: SqlCognitiveGraph, clock: Callable[[], datetime],
@@ -50,11 +52,13 @@ async def _record(
         inputs=inputs, minimum="internal",
     )
     role = "drop_when_form" if intention["ending"] == "dropped" else "done_when_form"
+    # Something else may have ended it after its window was tested.
+    tested = coverage is not None and witness is None and intention["ending"] in _BY_DEADLINE
     stmt = insert(INTENTION_VERDICT).values(
         **planes, intention_id=id_, ending=intention["ending"], ended_at=ended_at,
         witness_id=witness["dst_id"] if witness is not None else None,
         form=intention["form"], owed_to=intention["owed_to"], condition_form=intention[role],
-        coverage=None if coverage is None else coverage.to_json(),
+        coverage=coverage.to_json() if coverage is not None and tested else None,
     ).on_conflict_do_nothing(constraint="pk_intention_verdict").returning(
         INTENTION_VERDICT.c.graph_id,
     )

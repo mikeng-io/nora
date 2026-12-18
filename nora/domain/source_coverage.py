@@ -53,7 +53,9 @@ class CoverageReference:
 
 def judge(reference: CoverageReference, rows: Sequence[HealthRow]) -> CoverageReference:
     """`reference` with the state its rule gives `rows`."""
-    covered = bool(reference.sources) and reference.from_ms <= reference.to_ms and all(
+    if reference.from_ms > reference.to_ms:
+        return replace(reference, state="unknown")
+    covered = bool(reference.sources) and all(
         _source_covered(reference, rows, source) for source in reference.sources
     )
     return concluded(reference, rows, covered=covered)

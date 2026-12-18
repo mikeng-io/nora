@@ -77,7 +77,9 @@ def test_one_unproved_source_among_several_leaves_the_whole_interval_unproved():
 def test_no_source_and_a_reversed_interval_prove_nothing():
     polls = _polls(900, 1_100, 1_300, 1_500)
     assert judge(_reference(()), polls).state == "unknown"
-    assert judge(_reference(start=_END, end=_START), polls).state == "unknown"
+    for failed in ((), (900,), (1_100, 1_500)):
+        polls = _polls(900, 1_100, 1_300, 1_500, failed=failed)
+        assert judge(_reference(start=_END, end=_START), polls).state == "unknown"
 
 
 def test_a_reference_survives_storage_and_says_how_far_past_its_interval_it_reads():
