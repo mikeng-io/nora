@@ -37,9 +37,10 @@ else, so either can be down without the other.
   with the states last recorded, never with an empty memory. A failed read is never summed with a person
   having stopped sharing; it is the source being unhealthy, and an absence read
   through it proves nothing.
-- **Health is recorded per poll** as source health, and a collector that never
-  succeeded shows a climbing age rather than no signal, so "not running" and "up but
-  never collecting" look different.
+- **Each circle poll leaves a receipt** with the collector, even if no position
+  changed. This supplies [source coverage](../cognition/observation.md#source-coverage).
+  A running collector that has never succeeded reports a climbing age so it
+  can be distinguished from a stopped collector.
 - **Circles are selected explicitly** in deployment configuration. Each fix resolves
   its provider account to an identity under the active backend, and managed
   collection does so under the mutation boundary ([identity](../identity/identity.md)).
@@ -84,9 +85,11 @@ unreconstructable, never admitted and never dropped unseen.
   episode is provenance in the collector's store, not an edge.
 - A computed episode cites the presence events it rests on, so a read that reaches
   either reaches the other.
-- Each presence event carries its **proof interval**: from the last admitted fix
+- Each presence event references [source coverage](../cognition/observation.md#source-coverage)
+  for its **proof interval**: from the last admitted fix
   before an arrival, or from a departure until the admitted fix or the clock that
-  closed it; a fix the fold does not admit never bounds it. It is
+  closed it; a fix the fold does not admit never bounds it. The collector
+  proves it from its own polls, before the event is placed in any unit. It is
   healthy only if the collector polled without failure or gap and the person stayed
   locatable across that whole interval; otherwise it is recorded but stimulates
   nothing, live or in replay. A stretch with no fix because the source was unhealthy,
