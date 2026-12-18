@@ -369,8 +369,9 @@ def test_a_revoked_copy_is_denied_to_its_unit_and_to_the_collector(legacy):
     assert _read(legacy.url, read) == {"u1": [], "u2": [0], None: [0]}
 
 
-@pytest.mark.parametrize("expired", [False, True])
-def test_a_denial_from_an_unconverted_database_reaches_only_its_own_reading(legacy, expired):
+@pytest.mark.parametrize("placed", [False, True], ids=["unplaced", "placed"])
+@pytest.mark.parametrize("live", ["unconverted", "expired", "converted"])
+def test_a_denial_held_by_the_live_database_reaches_only_its_own_reading(legacy, live, placed):
     """A copy made before a forget is restored under the live database's denials."""
     shared = legacy.reading("presence", "near", "ok", 0, units=("u1", "u2"))
     alone = legacy.reading("presence", "near", "ok", 100, units=("u1",))
@@ -378,7 +379,8 @@ def test_a_denial_from_an_unconverted_database_reaches_only_its_own_reading(lega
     unplaced = legacy.reading("presence", "near", "ok", 100, units=())[None][0]
     legacy.reading("presence", "near", "ok", 200, units=("u1", "u2"))
     legacy.reading("presence", "near", "ok", 300, units=())
-    held = _current(legacy, "SELECT to_jsonb(s) FROM source_health s")
+    held = [(table, row) for table in ("registry", "source_health")
+            for row, in _current(legacy, f"SELECT to_jsonb(t) FROM {table} t")]  # noqa: S608
 
     # The live database goes on: it places one reading, denies three, and may expire them.
     legacy.conn.execute(
@@ -388,31 +390,39 @@ def test_a_denial_from_an_unconverted_database_reaches_only_its_own_reading(lega
         "UPDATE source_health SET unit = 'u1', graph_id = 'placed' WHERE id = %s", (unplaced,))
     for unit, key in (("u2", shared["u2"][1]), ("u1", alone["u1"][1]), ("u1", "placed")):
         legacy.forget(unit, key)
-    if expired:
+    if live == "converted":
+        _convert(legacy.url)
+    if live != "unconverted":
         legacy.conn.execute("DELETE FROM source_health")
     overlay = asyncio.run(capture_restore_revocations(legacy.url))
 
     # The copy is the database as it was before that.
     legacy.conn.execute("DELETE FROM forget_request")
     legacy.conn.execute("DELETE FROM source_health")
-    legacy.conn.execute("DELETE FROM registry WHERE id = 'placed'")
-    for (row,) in held:
+    legacy.conn.execute("DELETE FROM registry")
+    if live == "converted":
+        command.downgrade(alembic_config(legacy.url), _BEFORE)
+    for table, row in held:
         legacy.conn.execute(
-            "INSERT INTO source_health SELECT * FROM "
-            "jsonb_populate_record(NULL::source_health, %s)", (json.dumps(row),))
+            f"INSERT INTO {table} SELECT * FROM jsonb_populate_record(NULL::{table}, %s)",  # noqa: S608
+            (json.dumps(row),))
     _convert(legacy.url)
+    if placed:
+        legacy.conn.execute("UPDATE source_health SET units = '{u1,u2}' WHERE units IS NULL")
 
     async def install(engine):
         async with engine.begin() as conn:
             await install_revocations_in(conn, overlay)
     readings = "SELECT units, revoked FROM source_health ORDER BY id"
     both, one = ["u1", "u2"], ["u1"]
+    stored = both if placed else None
     assert _current(legacy, readings) == [
-        (both, False), (one, False), (one, False), (None, False), (both, False), (None, False)]
+        (both, False), (one, False), (one, False), (stored, False), (both, False), (stored, False)]
+    denied = (["u2"], False) if placed else (None, True)
     for _ in range(2):
         legacy.graph(install)
         assert _current(legacy, readings) == [
-            (one, False), ([], True), (one, False), (None, True), (both, False), (None, False)]
+            (one, False), ([], True), (one, False), denied, (both, False), (stored, False)]
 
 
 async def _remember(engine):

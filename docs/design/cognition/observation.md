@@ -88,8 +88,9 @@ now, is made again from the same readings and carries none.
   a unit from a reading, and one revoked for every unit is evidence for nobody.
   A shared source never reveals another unit's membership, readings or activity.
 - A reading merged from registered copies keeps the registration each unit's copy
-  had, so restoring an older database still applies a denial that names one. It
-  is not a graph row, and nothing else reads it.
+  had, and a denied copy keeps its earlier versions. Restoring an older database
+  then still applies a denial that names either one. Neither is a graph row, and
+  no other reader uses them.
 - A collector may use its own readings before a unit is known: to prove a
   presence event, or to know that a platform's one adapter was up when a message
   went unanswered. Its login brakes also outlive a revocation, so that forgetting

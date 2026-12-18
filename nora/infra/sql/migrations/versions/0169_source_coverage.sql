@@ -224,8 +224,16 @@ BEGIN
 END
 $$;
 
--- A restore would otherwise bring the retired copies back beside the reading.
-DELETE FROM row_history WHERE table_name = 'source_health'
-    OR (table_name = 'registry' AND image->>'table_name' = 'source_health');
+-- A restore would otherwise bring the retired copies back beside the reading. A denied copy
+-- keeps its versions: they alone name the stored row an older database must deny.
+CREATE TEMP TABLE health_target ON COMMIT DROP AS
+    SELECT DISTINCT f.unit, target.id
+      FROM forget_request f CROSS JOIN LATERAL unnest(f.targets) target(id)
+     WHERE f.state = 'live';
+DELETE FROM row_history r WHERE r.table_name = 'source_health'
+   AND NOT EXISTS (SELECT FROM health_target t
+                    WHERE (t.unit, t.id) = (r.image->>'unit', r.image->>'graph_id'));
+DELETE FROM row_history
+ WHERE table_name = 'registry' AND image->>'table_name' = 'source_health';
 DELETE FROM row_history r USING health_registration h
  WHERE r.table_name = 'registry' AND r.row_key = jsonb_build_object('id', h.id, 'unit', h.unit);

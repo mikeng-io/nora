@@ -307,7 +307,7 @@ async def _graph_keys(
 ) -> tuple[tuple[str, str, str], ...]:
     key_query = _INDEXED_KEYS if indexed else _PRE_PROJECTION_KEYS
     sources = [*ITEM_SOURCES, *AGGREGATE_FAMILIES]
-    sources.append(SOURCE_HEALTH.name)  # An unconverted database still registers its readings.
+    sources.append(SOURCE_HEALTH.name)  # Its history outlives a denied registration.
     rows = (await conn.execute(sa.text(f"""
         WITH RECURSIVE seed(unit, id) AS (
             SELECT unit, unnest(targets) FROM forget_request WHERE state = 'live'
@@ -387,28 +387,31 @@ async def install_rollup_revocations_in(conn: AsyncConnection, overlay: RestoreR
 
 
 async def _revoke_readings_in(conn: AsyncConnection, overlay: RestoreRevocations) -> None:
-    """Deny a converted reading by the registration it retired, or an unplaced one by its id."""
+    """Remove each denied unit from a reading named by a retired registration or by its own id."""
     keys = overlay.keys
     registered = [(unit, key) for unit, kind, key in keys if kind == "graph"]
-    native = [int(key) for _, kind, key in keys if kind == SOURCE_HEALTH.name]
+    native = [(unit, int(key)) for unit, kind, key in keys if kind == SOURCE_HEALTH.name]
     if not (registered or native) or not await _readings_hold_units(conn):
         return
     await conn.execute(sa.text("""
-        WITH denied AS (
-            SELECT s.id, array_agg(d.unit) AS units
+        WITH named AS (
+            SELECT s.id, d.unit
               FROM unnest(CAST(:units AS text[]), CAST(:ids AS text[])) d(unit, id)
-              JOIN source_health s ON s.registrations ->> d.unit = d.id GROUP BY s.id
+              JOIN source_health s ON s.registrations ->> d.unit = d.id
+            UNION
+            SELECT s.id, d.unit
+              FROM unnest(CAST(:native_units AS text[]), CAST(:natives AS bigint[])) d(unit, id)
+              JOIN source_health s USING (id)
         ), kept AS (
-            SELECT d.id, ARRAY(SELECT u FROM unnest(s.units) u WHERE u <> ALL (d.units)) AS units
-              FROM denied d JOIN source_health s USING (id)
+            SELECT s.id, CASE WHEN s.units IS NOT NULL THEN ARRAY(
+                       SELECT u FROM unnest(s.units) u WHERE u <> ALL (d.units)) END AS units
+              FROM (SELECT id, array_agg(unit) AS units FROM named GROUP BY id) d
+              JOIN source_health s USING (id)
         )
-        UPDATE source_health s SET units = k.units, revoked = cardinality(k.units) = 0
-          FROM kept k WHERE k.id = s.id
-    """), {"units": [unit for unit, _ in registered], "ids": [key for _, key in registered]})
-    h = SOURCE_HEALTH.c
-    await conn.execute(sa.update(SOURCE_HEALTH).where(
-        h.units.is_(None), h.id == sa.any_(sa.cast(native, sa.ARRAY(sa.BigInteger))),
-    ).values(revoked=True))
+        UPDATE source_health SET units = k.units, revoked = coalesce(cardinality(k.units), 0) = 0
+          FROM kept k WHERE k.id = source_health.id
+    """), {"units": [unit for unit, _ in registered], "ids": [key for _, key in registered],
+           "native_units": [unit for unit, _ in native], "natives": [key for _, key in native]})
 
 
 def graph_visible(table: NamedFromClause, *, unit: Any = None) -> sa.ColumnElement[bool]:
