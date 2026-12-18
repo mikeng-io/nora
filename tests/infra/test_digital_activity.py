@@ -385,6 +385,13 @@ async def test_outage_bound_is_not_play_time(world):
     rows = found["rows"]
     assert "end unconfirmed" in rows and "coverage outage" in rows, rows
     assert "00:01" in rows and "08:00" not in rows and "Valid to" not in rows, rows
+    # N7: item-level graph_search must also never present recovery time as confirmed end of play.
+    item_found = await tools["graph_search"](kind="item", person="b")
+    assert item_found["status"] == "ok", item_found
+    item_rows = item_found["rows"]
+    assert "no longer observed at" in item_rows, item_rows
+    assert "actual end may be earlier" in item_rows, item_rows
+    assert "session_ended" not in item_rows, item_rows
 
 
 async def test_music_toggles_coalesce_without_waking(world):
@@ -524,6 +531,11 @@ async def test_outage_session_never_reads_as_confirmed_play_in_graph_search_or_a
         names=["Member b"], interval=[at(7200).isoformat(), at(21600).isoformat()]
     )
     assert span["status"] == "unavailable", span
+
+    # N9: open sessions must not expose stale start-time confirmation/coverage in graph_search.
+    open_found = await tools["graph_search"](exact_terms=["Generated Game"])
+    assert open_found["status"] == "ok", open_found
+    assert "Last confirmed at" not in open_found["rows"] and "Coverage" not in open_found["rows"]
 
     await world.feed(*(observation("b", i) for i in range(29040, 29341, 60)))
     world.now = at(29400)

@@ -250,10 +250,13 @@ class DigitalActivity:
                 )
         if entries:
             supported = any(
-                window_coverage.get(key) in ("covered", "partial")
-                and (
-                    e.get("coverage") in (None, "covered")
-                    or datetime.fromisoformat(e["last_confirmed_at"]) >= start
+                e.get("coverage") == "covered"
+                or (
+                    window_coverage.get(key) in ("covered", "partial")
+                    and (
+                        e.get("coverage") is None
+                        or datetime.fromisoformat(e["last_confirmed_at"]) >= start
+                    )
                 )
                 for key, e in zip(entry_keys, entries, strict=True)
             )

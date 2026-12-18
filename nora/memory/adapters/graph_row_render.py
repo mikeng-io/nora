@@ -110,6 +110,16 @@ def _item(row: RetrievedRow, now: datetime) -> str:
     label = (row.source or "item").replace("_", " ").capitalize()
     if row.source == "presence_event":
         return f"{str(data.get('event', 'Presence change')).capitalize()} recorded"
+    if row.source == "activity_event" and data.get("event") == "session_ended":
+        observed = when(row.occurred_at or aware_instant(data.get("valid_from")), now)
+        detail = render_graph_content(
+            {k: data[k] for k in ("source", "activity", "title") if k in data}, now,
+        )
+        return _sentences([
+            f"Activity no longer observed at {observed} "
+            "(actual end may be earlier; check the session for confirmed coverage)",
+            detail,
+        ])
     return _sentences([label, render_graph_content(row.content, now)])
 
 
