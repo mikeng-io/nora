@@ -466,6 +466,26 @@ enabled = false
 [social.linkedin]
 enabled = false
 
+[social.actions]
+enabled = false
+# write_bridge_url = "http://127.0.0.1:19827"     # isolated authenticated write bridge (never the read bridge)
+# auth_token_env = "NORA_SOCIAL_WRITE_TOKEN"
+# signing_secret_env = "NORA_SOCIAL_ACTION_SECRET"
+
+# account = "primary"
+# timeout_seconds = 30.0
+# token_ttl_seconds = 60
+
+# enabled_networks = ["instagram"]
+# tier1_enabled = false                           # social_engage: like, unlike, save, unsave
+# tier2_enabled = false                           # social_relation: follow, unfollow, approve/reject/list_requests
+
+# proactive_like_enabled = false                  # opt-in proactive like only on listed members' recorded items
+# proactive_like_daily_budget = 5
+# permitted_rooms = []
+
+# permitted_callers = []
+
 [preview]
 enabled = false
 # timeout_seconds = 3.0     # total fetch timeout; the reply path is waiting on it

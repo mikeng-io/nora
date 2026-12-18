@@ -14,7 +14,7 @@ from typing import Any, Protocol
 from nora.domain.identity import room_handle
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.domain.act_executors import EXECUTORS
-from nora.memory.domain.acts import Act, ActAuthority, ActIdentity
+from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Guarantee
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import AdmissionResult, Stored, Unavailable
 from nora.memory.domain.admission_proposals import PassContext, Proposal
@@ -286,6 +286,7 @@ def declare_act(
     executor: str, destination: str, *,
     event: str, authority: ActAuthority, ordinal: int = 0, key: str | None = None,
     from_pass: bool = True, request_id: str | None = None, fulfils: bool = False,
+    guarantee: Guarantee | None = None,
 ) -> Act:
     spec = EXECUTORS[executor]
     active = _active_pass.get() if from_pass else None
@@ -305,5 +306,6 @@ def declare_act(
             active.ordinals[executor] += 1
             if request is not None:
                 active.requests[request] = ordinal
+    effective_guarantee = spec.guarantee if guarantee is None else guarantee
     return Act(ActIdentity(executor, event, ordinal), spec.kind, destination, authority,
-               spec.guarantee, key, fulfils)
+               effective_guarantee, key, fulfils)

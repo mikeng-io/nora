@@ -579,9 +579,12 @@ async def _compose_dependencies(
     _media_search = _media_wire.search(cfg=cfg)
     fetch_client = _media_search.fetch_client
     search_client = _media_search.search_client
-    _social_clients = _social_wire.clients(allowlist=allowlist, cfg=cfg, persons=persons_view)
-    social_client = _social_clients.social_client
-    social_subjects = _social_clients.social_subjects
+    _sc = _social_wire.clients(
+        allowlist=allowlist, cfg=cfg, persons=persons_view,
+        act_envelope=_memory_wire.act_envelope(engine), metrics=metrics, clock=clock,
+    )
+    social_client, social_subjects = _sc.social_client, _sc.social_subjects
+    social_actions = _sc.social_actions
     _location_weather = _location_wire.weather(cfg=cfg)
     weather_client = _location_weather.weather_client
     _people_steam = _people_wire.steam(cfg=cfg)
@@ -682,7 +685,6 @@ async def _compose_dependencies(
         metrics=metrics,
         mobility=mobility,
         music_bridge=music_bridge,
-
         observation_store=observation_store, persons=persons_view,
         presence_circles=presence_circles,
         presence_reader=presence_reader,
@@ -693,11 +695,9 @@ async def _compose_dependencies(
         route_client=route_client,
         room_management=room_commands,
         search_client=search_client,
-        social_client=social_client,
-
+        social_client=social_client, social_actions=social_actions,
         steam_client=steam_client,
         subagent_desk=subagent_desk,
-
         version_manifest=version_manifest,
         video_desk=video_desk,
         vision_client=vision_client, voice_presence=voice_presence,

@@ -1082,6 +1082,13 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         (),
     ),
     _CounterSpec(
+        "nora_social_actions_total",
+        "Mutative social actions and account-scoped request reads, by network, "
+        "verb, status (ok / nothing_found / ambiguous / refused / unavailable) "
+        "and occasion.",
+        ("network", "verb", "status", "occasion"),
+    ),
+    _CounterSpec(
         "nora_perception_total",
         "Items whose media a perception pass took up, by source ("
         + " / ".join(PERCEPTION_SOURCES) + ") and outcome ("

@@ -67,6 +67,7 @@ from nora.testing.scripted_agent import (
     group_event,
     limit_stop_reason,
 )
+from nora.testing.social_actions import FakeSocialActionAdapter, InMemoryActStore
 from nora.testing.social_stream import FakeSocialSource
 from nora.testing.standing_store import InMemoryStandingStore
 from nora.testing.summons_ledger import InMemorySummonsLedger
@@ -113,6 +114,7 @@ __all__ = [
     "FakeRosterSource",
     "FakeSandboxRuntime",
     "FakeScopeEndpoints",
+    "FakeSocialActionAdapter",
     "FakeSocialProvider",
     "FakeSocialSource",
     "FakeSocialSubjectIndex",
@@ -122,6 +124,7 @@ __all__ = [
     "FakeTranscriber",
     "FakeVideoReadingStore",
     "FakeVoicePresenceSource",
+    "InMemoryActStore",
     "InMemoryDecisionLogStore",
     "InMemoryNoteStore",
     "InMemoryStandingStore",

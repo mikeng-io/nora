@@ -1,0 +1,413 @@
+"""Domain contracts for capability-declared mutative social acts (Tier 1 + Tier 2)."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import secrets
+from collections.abc import Mapping, MutableMapping
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any, Literal, Protocol, runtime_checkable
+
+#: Destination act guarantee vocabulary matching `nora.memory.domain.acts.Guarantee`.
+ActGuarantee = Literal["idempotent_effect", "read_back", "unknown"]
+
+#: Code-verified classification of a mutative social target.
+TargetProvenance = Literal["unit_member", "user_explicit", "untrusted_external"]
+
+#: Occasions recognised by social action permit checks.
+ActionOccasion = Literal["called", "proactive", "reflection", "subagent", "public_summons"]
+
+
+class WriteCap(StrEnum):
+    """Supported social action verbs for Phase 1 (Tier 1 engagement + Tier 2 relation)."""
+
+    LIKE = "like"
+    UNLIKE = "unlike"
+    SAVE = "save"
+    UNSAVE = "unsave"
+    FOLLOW = "follow"
+    UNFOLLOW = "unfollow"
+    APPROVE_REQUEST = "approve_request"
+    REJECT_REQUEST = "reject_request"
+    #: Authorised account-scoped read hosted on `social_relation`; never an act.
+    LIST_REQUESTS = "list_requests"
+
+
+TIER1_CAPS: frozenset[WriteCap] = frozenset(
+    {WriteCap.LIKE, WriteCap.UNLIKE, WriteCap.SAVE, WriteCap.UNSAVE}
+)
+TIER2_MUTATIVE_CAPS: frozenset[WriteCap] = frozenset(
+    {
+        WriteCap.FOLLOW,
+        WriteCap.UNFOLLOW,
+        WriteCap.APPROVE_REQUEST,
+        WriteCap.REJECT_REQUEST,
+    }
+)
+TIER2_CAPS: frozenset[WriteCap] = TIER2_MUTATIVE_CAPS | frozenset({WriteCap.LIST_REQUESTS})
+MUTATIVE_CAPS: frozenset[WriteCap] = TIER1_CAPS | TIER2_MUTATIVE_CAPS
+
+
+class ActionFailureKind(StrEnum):
+    """Typed failure classification returned by a social action adapter."""
+
+    #: Checkpoint, challenge or 429 pushback activating durable account-wide halt.
+    HALT = "halt"
+    RATE_LIMITED = "rate_limited"
+    NOT_FOUND = "not_found"
+    UNSUPPORTED = "unsupported"
+    REFUSED = "refused"
+    #: Timeout with unknown destination state; never blindly retried.
+    TIMEOUT = "timeout"
+    UNAVAILABLE = "unavailable"
+
+
+@dataclass(frozen=True, slots=True)
+class RateLimit:
+    """Hard per-account, per-verb rate and spacing bounds."""
+
+    max_calls: int
+    window_seconds: float
+    min_spacing_seconds: float = 0.0
+    jitter_seconds: float = 0.0
+
+    def __post_init__(self) -> None:
+        if self.max_calls < 1 or self.window_seconds <= 0:
+            raise ValueError("rate limit requires positive max_calls and window_seconds")
+        if self.min_spacing_seconds < 0 or self.jitter_seconds < 0:
+            raise ValueError("spacing and jitter must be non-negative")
+
+
+@dataclass(frozen=True, slots=True)
+class ActionAuthority:
+    """Exact 5-tuple authority binding caller, account, network, verb and target."""
+
+    caller: str
+    account: str
+    network: str
+    verb: WriteCap
+    canonical_target_id: str
+    occasion: ActionOccasion = "called"
+    confirmation_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            not self.caller
+            or not self.account
+            or not self.network
+            or not self.canonical_target_id
+        ):
+            raise ValueError("action authority requires caller, account, network and target")
+        if self.confirmation_id is not None and not self.confirmation_id.strip():
+            raise ValueError("confirmation_id must be non-empty when present")
+
+    def matches(
+        self,
+        *,
+        caller: str,
+        account: str,
+        network: str,
+        verb: WriteCap,
+        canonical_target_id: str,
+    ) -> bool:
+        """Exact 5-tuple match preventing verb or target substitution."""
+        return (
+            self.caller == caller
+            and self.account == account
+            and self.network == network
+            and self.verb is verb
+            and self.canonical_target_id == canonical_target_id
+        )
+
+    def deterministic_event_id(self, *, pass_id: str) -> str:
+        """Stable trigger identity over (network, verb, target, authority, pass)."""
+        payload = json.dumps(
+            (
+                self.network,
+                self.account,
+                self.verb.value,
+                self.canonical_target_id,
+                self.caller,
+                self.occasion,
+                self.confirmation_id or "",
+                pass_id,
+            ),
+            separators=(",", ":"),
+        )
+        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
+        return f"social-act:{digest}"
+
+
+@dataclass(frozen=True, slots=True)
+class ActionToken:
+    """Short-lived, HMAC-signed, non-replayable per-action authorisation envelope."""
+
+    account: str
+    network: str
+    verb: str
+    canonical_target_id: str
+    occasion: str
+    act_id: str
+    expires_at: int
+    nonce: str
+    signature: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "account": self.account,
+            "network": self.network,
+            "verb": self.verb,
+            "canonical_target_id": self.canonical_target_id,
+            "occasion": self.occasion,
+            "act_id": self.act_id,
+            "expires_at": self.expires_at,
+            "nonce": self.nonce,
+            "signature": self.signature,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: object) -> ActionToken | None:
+        if not isinstance(raw, Mapping):
+            return None
+        strings = (
+            "account",
+            "network",
+            "verb",
+            "canonical_target_id",
+            "occasion",
+            "act_id",
+            "nonce",
+            "signature",
+        )
+        for key in strings:
+            val = raw.get(key)
+            if not isinstance(val, str) or not val:
+                return None
+        expires_at = raw.get("expires_at")
+        if isinstance(expires_at, bool) or not isinstance(expires_at, int) or expires_at <= 0:
+            return None
+        return cls(
+            account=raw["account"],
+            network=raw["network"],
+            verb=raw["verb"],
+            canonical_target_id=raw["canonical_target_id"],
+            occasion=raw["occasion"],
+            act_id=raw["act_id"],
+            expires_at=expires_at,
+            nonce=raw["nonce"],
+            signature=raw["signature"],
+        )
+
+
+def _canonical_token_payload(
+    *,
+    account: str,
+    network: str,
+    verb: str,
+    canonical_target_id: str,
+    occasion: str,
+    act_id: str,
+    expires_at: int,
+    nonce: str,
+) -> bytes:
+    return json.dumps(
+        (account, network, verb, canonical_target_id, occasion, act_id, expires_at, nonce),
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+
+
+def sign_action_token(
+    *,
+    secret: bytes,
+    account: str,
+    network: str,
+    verb: str,
+    canonical_target_id: str,
+    occasion: str,
+    act_id: str,
+    expires_at: int,
+    nonce: str | None = None,
+) -> ActionToken:
+    """Mint an HMAC-SHA256-signed, non-replayable per-action authorisation envelope."""
+    if not secret:
+        raise ValueError("action token signing requires a non-empty secret")
+    if expires_at <= 0:
+        raise ValueError("expires_at must be a positive epoch timestamp")
+    chosen_nonce = nonce if nonce is not None else secrets.token_hex(16)
+    if not chosen_nonce:
+        raise ValueError("nonce must be non-empty")
+    payload = _canonical_token_payload(
+        account=account,
+        network=network,
+        verb=verb,
+        canonical_target_id=canonical_target_id,
+        occasion=occasion,
+        act_id=act_id,
+        expires_at=expires_at,
+        nonce=chosen_nonce,
+    )
+    signature = hmac.new(secret, payload, hashlib.sha256).hexdigest()
+    return ActionToken(
+        account=account,
+        network=network,
+        verb=verb,
+        canonical_target_id=canonical_target_id,
+        occasion=occasion,
+        act_id=act_id,
+        expires_at=expires_at,
+        nonce=chosen_nonce,
+        signature=signature,
+    )
+
+
+def verify_action_token(
+    token: ActionToken,
+    *,
+    secret: bytes,
+    now_s: int,
+    expected_account: str,
+    expected_network: str,
+    expected_verb: str,
+    expected_target_id: str,
+    expected_occasion: str,
+    expected_act_id: str,
+    seen_nonces: MutableMapping[str, int] | None = None,
+) -> tuple[bool, str]:
+    """Independently verify signature, expiry, nonce replay and exact tuple binding."""
+    if not secret:
+        return False, "missing_secret"
+    if token.expires_at <= now_s:
+        return False, "expired"
+    if (
+        token.account != expected_account
+        or token.network != expected_network
+        or token.verb != expected_verb
+        or token.canonical_target_id != expected_target_id
+        or token.occasion != expected_occasion
+        or token.act_id != expected_act_id
+    ):
+        return False, "binding_mismatch"
+    expected_sig = hmac.new(
+        secret,
+        _canonical_token_payload(
+            account=token.account,
+            network=token.network,
+            verb=token.verb,
+            canonical_target_id=token.canonical_target_id,
+            occasion=token.occasion,
+            act_id=token.act_id,
+            expires_at=token.expires_at,
+            nonce=token.nonce,
+        ),
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(token.signature, expected_sig):
+        return False, "bad_signature"
+    if seen_nonces is not None:
+        expired = [k for k, exp in seen_nonces.items() if exp <= now_s]
+        for k in expired:
+            del seen_nonces[k]
+        if token.nonce in seen_nonces:
+            return False, "replayed_nonce"
+        seen_nonces[token.nonce] = token.expires_at
+    return True, "ok"
+
+
+@dataclass(frozen=True, slots=True)
+class ActionOutcome:
+    """Adapter result for one mutative social action call."""
+
+    ok: bool
+    failure: ActionFailureKind | None = None
+    detail: str = ""
+    state_verified: bool | None = None
+
+    def __post_init__(self) -> None:
+        if self.ok and self.failure is not None:
+            raise ValueError("successful action outcome cannot carry a failure kind")
+        if not self.ok and self.failure is None:
+            raise ValueError("failed action outcome requires a failure kind")
+
+
+@dataclass(frozen=True, slots=True)
+class PendingFollowRequest:
+    """One pending follower request returned by `list_requests` (never raw platform ids)."""
+
+    username: str
+    full_name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RequestsReadResult:
+    """Three-state result for the account-scoped `list_requests` read."""
+
+    status: Literal["ok", "nothing_found", "unavailable"]
+    requests: tuple[PendingFollowRequest, ...] = ()
+    detail: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedSocialItem:
+    """Scoped item metadata bound to an opaque turn handle or canonical link."""
+
+    network: str
+    canonical_target_id: str
+    canonical_url: str
+    author_person_id: str | None = None
+    author_igid: str | None = None
+    is_recorded_item: bool = False
+
+
+@runtime_checkable
+class SocialActionAdapter(Protocol):
+    """Capability-declared mutative social adapter behind an isolated write boundary."""
+
+    network: str
+    account: str
+    write_caps: frozenset[WriteCap]
+    guarantees: Mapping[WriteCap, ActGuarantee]
+    rate_limits: Mapping[WriteCap, RateLimit]
+
+    async def execute(
+        self,
+        *,
+        verb: WriteCap,
+        canonical_target_id: str,
+        token: ActionToken,
+        idempotency_key: str | None = None,
+    ) -> ActionOutcome: ...
+
+    async def verify_state(
+        self, *, verb: WriteCap, canonical_target_id: str
+    ) -> bool | None: ...
+
+    async def list_requests(self, *, limit: int = 20) -> RequestsReadResult: ...
+
+    async def is_halted(self) -> bool: ...
+
+
+__all__ = [
+    "MUTATIVE_CAPS",
+    "TIER1_CAPS",
+    "TIER2_CAPS",
+    "TIER2_MUTATIVE_CAPS",
+    "ActGuarantee",
+    "ActionAuthority",
+    "ActionFailureKind",
+    "ActionOccasion",
+    "ActionOutcome",
+    "ActionToken",
+    "PendingFollowRequest",
+    "RateLimit",
+    "RequestsReadResult",
+    "ResolvedSocialItem",
+    "SocialActionAdapter",
+    "TargetProvenance",
+    "WriteCap",
+    "sign_action_token",
+    "verify_action_token",
+]

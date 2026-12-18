@@ -40,6 +40,7 @@ EXECUTORS = MappingProxyType({
     "browser.mutation": Executor("effect", "unknown"),
     "browser.stop": Executor("effect", "unknown"),
     "mcp.invoke": Executor("effect", "unknown"),
+    "social.action": Executor("effect", "unknown"),
 })
 
 
