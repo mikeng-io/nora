@@ -238,3 +238,31 @@ def test_a_declared_event_kind_takes_its_platforms_table_first():
     ended = arrival("activity_event", 90_000, platform="spotify", event_kind="session_ended")
     assert policy.rides(ended)
     assert not policy.rides(replace(ended, platform="steam"))
+
+
+@pytest.mark.parametrize("disposition", ["record_only", "ignore"])
+def test_a_stimulus_the_policy_now_withholds_neither_starts_nor_joins_a_wake(disposition):
+    policy = replace(POLICY, emission=EmissionPolicy({
+        "social_item:instagram": {"story_frame": disposition}, "messages": {"sent": disposition},
+    }))
+    story = arrival("social_item", 5000, platform="instagram", event_kind="story_frame")
+    chat = arrival("messages", 61, event_kind="sent")
+    assert decide((story,), policy) == WakeDecision(brake="empty")
+    assert next_wake(((story, 2),), WakeHistory(), NOW, policy, target=None) is None
+    assert policy.attempts([(story, 2)]) == 0
+    # A person's own words ignore the rule, and the story does not ride with them.
+    assert decide((story, chat), policy).trigger_rule == "messages"
+    assert claim_batch((story, chat), policy, "messages") == (chat,)
+    pending = ((story, 0), (chat, 0))
+    assert next_wake(pending, WakeHistory(), NOW, policy, target=chat.graph_id) == (NOW, "settled")
+    assert next_wake(pending, WakeHistory(), NOW, policy, target=story.graph_id) is None
+
+
+def test_a_stimulus_that_names_no_event_kind_is_never_withheld():
+    """Internal sources are undeclared, which silences intake, not what Nora raised herself."""
+    policy = replace(POLICY, source_rules={}, batch_min=1)
+    for source, kind in (("nora_act_outcome", "failed_act"), ("verify", "verdict"),
+                         ("clock", "deadline")):
+        stimulus = arrival(source, 5000, kind=kind)
+        assert decide((stimulus,), policy).reason is not None
+        assert claim_batch((stimulus,), policy, "default") == (stimulus,)

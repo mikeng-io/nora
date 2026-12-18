@@ -6169,15 +6169,15 @@
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "spent_triggers",
-    "fingerprint": "85085e1de7faf6746c82",
+    "fingerprint": "4ca434d4783648219b42",
     "count": 1,
     "tables": "graph_stimulus_claim",
     "purpose": "Closed wakes each source rule triggered, read back only as far as its cooldown or daily cap can bear on a waiting stimulus.",
     "guard": "excused",
     "reachable_from": null,
-    "proof": "Reads pass, rule, room and settlement time of the named unit's closed wake claims, back to the local midnight and the longest cooldown before the oldest waiting stimulus they can brake; keys and times only.",
+    "proof": "Reads pass, rule, room and settlement time of the named unit's closed wake claims, only under the braked rules with a waiting stimulus and each back to the local midnight and cooldown before its oldest one; keys and times only.",
     "excuse": "wake-bookkeeping",
-    "owner": "549090bee92c900ff2a0"
+    "owner": "df087d74d7b00c058e0f"
   },
   {
     "module": "nora.memory.adapters.wake_claims",

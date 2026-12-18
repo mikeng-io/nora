@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from nora.app.wake_poller import wake_policy
 from nora.config import CognitionConfig
+from nora.infra.sql import graph_query_prepare
 
 
 def cognition(text):
@@ -69,3 +70,32 @@ def test_rules_reach_the_policy_both_evaluators_use():
 def test_a_rule_that_cannot_hold_refuses_to_load(table, line, message):
     with pytest.raises(ValidationError, match=message):
         cognition(f"[cognition.wake.{table}]\n{line}")
+
+
+@pytest.mark.parametrize(("text", "refused"), [
+    ('[cognition.wake.emission.social_item]\nstory_frame = "record_onyl"\n', "record_only"),
+    ('[cognition.wake.emission.messages]\nsent = "record_only"\n', "person-authored"),
+    ("cognition = 1\n", "invalid"),
+    ('[cognition.wake.emission.social_item]\nstory_frame = "record_only"\n', None),
+])
+def test_preparation_refuses_an_invalid_wake_section_before_the_database(
+    tmp_path, monkeypatch, text, refused,
+):
+    config = tmp_path / "config.toml"
+    config.write_text(text)
+    prepared = []
+
+    def prepare(url, *, reader_indexes, emission):
+        prepared.append(emission.rules)
+        return 0.0, 0.0, 0.0, 0.0, 0
+
+    monkeypatch.setattr(graph_query_prepare, "prepare_graph_query_schema", prepare)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://generated.invalid/none")
+    monkeypatch.setattr("sys.argv", ["graph_query_prepare", "--config", str(config)])
+    if refused is None:
+        graph_query_prepare.main()
+        assert prepared == [{"social_item": {"story_frame": "record_only"}}]
+        return
+    with pytest.raises(SystemExit, match=refused) as exit_:
+        graph_query_prepare.main()
+    assert str(config) in str(exit_.value) and prepared == []

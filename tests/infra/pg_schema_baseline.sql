@@ -2287,7 +2287,7 @@ CREATE INDEX idx_graph_search_lexical_room_time ON public.graph_search USING btr
 CREATE INDEX idx_graph_search_scope ON public.graph_search USING btree (unit, exposure, origin_room, occurred_at, graph_id);
 CREATE INDEX idx_graph_search_text_trgm ON public.graph_search USING gin (text public.gin_trgm_ops);
 CREATE INDEX idx_graph_search_vector_room_time ON public.graph_search USING btree (unit, embedding_model, lineage_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) INCLUDE (occurred_at, asserted_at) WHERE (embedding IS NOT NULL);
-CREATE INDEX idx_graph_stimulus_claim_trigger ON public.graph_stimulus_claim USING btree (unit, settled) WHERE ((trigger_rule IS NOT NULL) AND (state = 'closed'::text));
+CREATE INDEX idx_graph_stimulus_claim_trigger ON public.graph_stimulus_claim USING btree (unit, trigger_rule, settled) WHERE ((trigger_rule IS NOT NULL) AND (state = 'closed'::text));
 CREATE INDEX idx_graph_stimulus_eligible ON public.graph_stimulus USING btree (unit, eligible_at);
 CREATE INDEX idx_instagram_summons_state ON public.instagram_summons USING btree (state, mode);
 CREATE INDEX idx_intention_settled ON public.intention USING btree (unit, ended_at DESC, id) WHERE (state = 'ended'::text);

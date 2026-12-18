@@ -7,8 +7,11 @@ from nora import memory
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.models import PersonRef
+from nora.domain.ports import ChannelDirectory
 from nora.persons import Persons, PersonsError, load_persons
+from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import Policy, PolicyError, load_policy
+from nora.subject.bridge_stubs import discord_channels
 
 
 def case_sender_resolver(path: Path) -> Callable[[str, str], PersonRef]:
@@ -27,8 +30,12 @@ def case_sender_resolver(path: Path) -> Callable[[str, str], PersonRef]:
 
 
 def case_rooms(path: Path, policy_path: Path) -> memory.wire.RetrievalAccess:
-    """Map the deployment's rooms as the wake poller does, its direct rooms apart."""
-    persons, policy = _load_roster(path), _load_rooms(policy_path)
+    """Map the deployment's rooms as the run's wake poller does, its direct rooms apart.
+
+    A server entry's channels come from the private snapshot the run reads.
+    """
+    channels = StaticChannelDirectory(channels=discord_channels())
+    persons, policy = _load_roster(path), _load_rooms(policy_path, channels)
     access = IdentityAccess.for_files(persons, policy)
     return memory.wire.RetrievalAccess(access, LineagePolicy.from_policy(policy, access=access))
 
@@ -48,9 +55,9 @@ def case_room_member(path: Path, policy_path: Path) -> Callable[[str, str], Pers
     return member
 
 
-def _load_rooms(path: Path) -> Policy:
+def _load_rooms(path: Path, channels: ChannelDirectory | None = None) -> Policy:
     try:
-        return load_policy(path)
+        return load_policy(path, channels=channels)
     except PolicyError:
         raise ValueError("case policy is malformed or unavailable") from None
 

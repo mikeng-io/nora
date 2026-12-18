@@ -113,7 +113,10 @@ class WakePolicy:
             keys.append(key)
         name = next((key for key in reversed(keys) if key in self.source_rules), DEFAULT_RULE)
         rule = self.source_rules.get(name) or SourceWakeRule()
-        if self.emission.disposition(source, platform, event_kind) == "ride_along":
+        if (
+            self.emission.disposition(source, platform, event_kind) == "ride_along"
+            or self.emission.suppresses(source, platform, event_kind)
+        ):
             return name, replace(rule, disposition="ride_along")
         if source in PASSIVE_SOURCES and rule.disposition == "urgent_capable":
             return name, replace(rule, disposition="ordinary")
@@ -128,6 +131,12 @@ class WakePolicy:
     def rides(self, stimulus: GraphStimulus) -> bool:
         """Whether it only joins a wake another stimulus starts."""
         return self.rule_of(stimulus)[1].disposition == "ride_along"
+
+    def suppresses(self, stimulus: GraphStimulus) -> bool:
+        """Whether the emission policy withholds it now, so no wake starts on it or carries it."""
+        return self.emission.suppresses(
+            stimulus.policy_source, stimulus.platform, stimulus.event_kind,
+        )
 
     def urgent(self, stimulus: GraphStimulus) -> bool:
         return stimulus.urgent and self.rule_of(stimulus)[1].disposition == "urgent_capable"
@@ -306,8 +315,9 @@ def claim_batch(
 ) -> tuple[GraphStimulus, ...]:
     """Take the triggering group first, then the rest, each oldest first; keep arrival order.
 
-    `eligible` is in arrival order.
+    `eligible` is in arrival order. What the emission policy now withholds is left out.
     """
+    eligible = [s for s in eligible if not policy.suppresses(s)]
     keys = [policy.rule_of(s) for s in eligible]
     triggering = [key == trigger_rule and rule.disposition != "ride_along" for key, rule in keys]
     order = sorted(range(len(eligible)), key=lambda i: not triggering[i])

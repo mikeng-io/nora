@@ -317,6 +317,8 @@ source_modules = [
     "nora.skills", "nora.instructions", "nora.documents",
 ]
 forbidden_modules = ["nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_wake"]
+# An operator command with its own `main`: it validates the `[cognition.wake]` section it is given.
+ignore_imports = ["nora.infra.sql.graph_query_prepare -> nora.config_wake"]
 
 [[tool.importlinter.contracts]]
 name = "the nora package's own __init__ does not read config either"

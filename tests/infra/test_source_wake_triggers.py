@@ -1,7 +1,7 @@
 """Source rules over durable claims: who is claimed first, and what each closed wake spends."""
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -62,7 +62,7 @@ async def test_a_source_rule_resolves_from_the_stored_platform_and_event_kind(sc
     policy = replace(POLICY, source_rules={
         "activity_event:spotify:session_ended": SourceWakeRule("ride_along"),
         "activity_event:steam": SourceWakeRule("ordinary"),
-    })
+    }, emission=EmissionPolicy({GAME: {"session_ended": "ordinary"}}))
     await arrive(scenario, "song", GAME, platform="spotify", event_kind="session_ended")
     store = claim_store(scenario)
     assert await wake(store, AT, policy=policy) is None
@@ -201,3 +201,69 @@ async def test_intake_writes_no_stimulus_for_an_event_kind_it_only_records(scena
         s = GRAPH_STIMULUS.c
         rows = (await conn.execute(sa.select(s.graph_id, s.platform, s.event_kind))).all()
     assert [tuple(row) for row in rows] == [("ended", "steam", "session_ended")]
+
+
+async def test_the_spent_read_touches_only_the_rules_whose_stimuli_wait(scenario):
+    """Thousands of closed chat wakes sit in the same span as the one old game's."""
+    await arrive(scenario, "game", GAME)
+    assert await wake(claim_store(scenario), AT) is not None
+    async with scenario.engine.begin() as conn:
+        for statement in CHAT_WAKES:
+            await conn.execute(sa.text(statement), {"unit": UNIT, "at": AT, "wakes": 5000})
+        await conn.execute(sa.text("ANALYZE graph_stimulus_claim"))
+    now = AT + timedelta(hours=6)
+    # The chat is braked too, but has waited only a minute: its own span holds no old wake.
+    policy = replace(HOURLY, zone=UTC, source_rules={
+        "messages": SourceWakeRule(source_cooldown_seconds=60), GAME: RULES[GAME],
+    })
+    midnight = (AT + timedelta(days=1)).replace(hour=0)
+    waiting = (
+        GraphStimulus(UNIT, "new_item", "old", AT + timedelta(minutes=1), GAME),
+        GraphStimulus(UNIT, "new_item", "chat", midnight + timedelta(minutes=5), "messages"),
+    )
+    sent = []
+
+    def capture(_conn, _cursor, statement, parameters, *_):
+        sent.append((statement, parameters))
+
+    listener = (scenario.engine.sync_engine, "before_cursor_execute", capture)
+    async with scenario.engine.connect() as conn:
+        sa.event.listen(*listener)
+        try:
+            spent = await wire.spent_triggers(conn, UNIT, now, policy, waiting[:1])
+            both = await wire.spent_triggers(
+                conn, UNIT, midnight + timedelta(minutes=6), policy, waiting,
+            )
+        finally:
+            sa.event.remove(*listener)
+        assert set(spent) == set(both) == {(None, GAME)}
+        assert both[None, GAME].closed == {AT.date(): 1}
+        for statement, parameters in sent:
+            [[plan]] = (await conn.exec_driver_sql(
+                f"EXPLAIN (ANALYZE, FORMAT JSON) {statement}", parameters,
+            )).scalars()
+            assert rows_read(plan["Plan"]) <= 5, plan
+
+
+#: Each chat wake closed one stimulus of its own, a second apart, after the game's.
+CHAT_WAKES = (
+    """INSERT INTO registry (id, unit, kind)
+       SELECT 'chat-' || n, :unit, 'item' FROM generate_series(1, :wakes) n""",
+    """INSERT INTO graph_stimulus (unit, kind, graph_id, eligible_at, source)
+       SELECT :unit, 'new_item', 'chat-' || n, CAST(:at AS timestamptz) + n * interval '1 second',
+              'messages' FROM generate_series(1, :wakes) n""",
+    """INSERT INTO graph_stimulus_claim
+              (unit, kind, graph_id, occurrence, claimant, pass_id, state, claimed, settled,
+               trigger_rule)
+       SELECT :unit, 'new_item', 'chat-' || n, '', 'wake', 'wake:chat-' || n, 'closed',
+              CAST(:at AS timestamptz) + n * interval '1 second',
+              CAST(:at AS timestamptz) + n * interval '1 second', 'messages'
+       FROM generate_series(1, :wakes) n""",
+)
+
+
+def rows_read(node):
+    """Rows every scan below `node` fetched, kept or filtered out."""
+    own = (node["Actual Rows"] + node.get("Rows Removed by Filter", 0)
+           + node.get("Rows Removed by Index Recheck", 0)) if "Scan" in node["Node Type"] else 0
+    return own + sum(map(rows_read, node.get("Plans", ())))

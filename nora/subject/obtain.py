@@ -449,8 +449,14 @@ def subject_memory_index(spec: SubjectSpec) -> MemoryIndexConfig:
 
 
 def subject_emission(spec: SubjectSpec) -> EmissionPolicy:
-    """Read the emission policy a registered template's replay inputs follow."""
-    return EmissionPolicy(_read_eval_config(spec.config or _TEMPLATE).cognition.wake.emission)
+    """Read the effective emission policy a registered template's replay inputs follow."""
+    cfg = _read_eval_config(spec.config or _TEMPLATE)
+    for path, value in (spec.overrides or {}).items():
+        if path == "cognition" or path.startswith("cognition."):
+            cfg = _with(cfg, path, value)
+    # `_with` skips the section's own rules, which `build_config` applies to the same override.
+    cognition = type(cfg.cognition).model_validate(cfg.cognition.model_dump(mode="python"))
+    return EmissionPolicy(cognition.wake.emission)
 
 
 def build_config(spec: SubjectSpec) -> Config:

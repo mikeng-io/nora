@@ -25,7 +25,6 @@ from evals.approvals import ApprovalError
 from evals.case import Anchor, Bind, Case, Corpus, load_corpus, load_suites, select_cases
 from evals.checkpoint import verify_replay_sources
 from evals.judge_lock import JudgeLock, LockError, file_digest, load_lock, lock_hash
-from nora import memory
 from nora.domain.models import PersonRef
 from nora.subject.case_identity import case_rooms
 from nora.subject.embedder_dependency import EmbedderDependency
@@ -321,7 +320,7 @@ def config_option(parser: argparse.ArgumentParser) -> None:
 
 
 async def check_reflection_windows(
-    case: Case, url: str, config: Any, access: memory.wire.RetrievalAccess,
+    case: Case, url: str, config: Any, access: Any,
 ) -> None:
     """Require a natural wake in each selected reflection window before any dispatch."""
     anchor = case.anchor

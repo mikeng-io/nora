@@ -68,26 +68,32 @@ async def spent_triggers(
     conn: AsyncConnection, unit: str, now: datetime, policy: WakePolicy,
     waiting: Iterable[GraphStimulus],
 ) -> Mapping[tuple[str | None, str], RuleTriggers]:
-    """What each source rule spent by `now`, as far back as it can bear on `waiting`.
+    """What each braked rule in `waiting` spent by `now`, as far back as it can bear on it.
 
-    A brake that let go before the oldest waiting stimulus arrived can no longer delay it.
+    A brake that let go before the rule's oldest waiting stimulus arrived can no longer delay it.
+    Each rule reads only its own wakes: the caller holds the global wake lock.
     """
-    braked = [
-        (stimulus.eligible_at, rule.source_cooldown_seconds)
-        for stimulus in waiting if (rule := policy.rule_of(stimulus)[1]).disposition != "ride_along"
-        and (rule.source_cooldown_seconds or rule.daily_wake_cap is not None)
-    ]
-    if not braked:
+    oldest: dict[str, datetime] = {}
+    for stimulus in waiting:
+        key, rule = policy.rule_of(stimulus)
+        if rule.disposition != "ride_along" and (
+            rule.source_cooldown_seconds or rule.daily_wake_cap is not None
+        ):
+            oldest[key] = min(stimulus.eligible_at, oldest.get(key, now))
+    if not oldest:
         return {}
-    oldest = min(now, min(at for at, _ in braked))
-    midnight = datetime.combine(oldest.astimezone(policy.zone).date(), time(), policy.zone)
-    since = min(midnight.astimezone(UTC),
-                oldest - timedelta(seconds=max(cooldown for _, cooldown in braked)))
+    spent = []
+    for key, at in sorted(oldest.items()):
+        midnight = datetime.combine(at.astimezone(policy.zone).date(), time(), policy.zone)
+        cooldown = timedelta(seconds=policy.source_rules[key].source_cooldown_seconds)
+        spent.append(sa.and_(
+            C.trigger_rule == key, C.settled >= min(midnight.astimezone(UTC), at - cooldown),
+        ))
     passes = await conn.execute(sa.select(
         C.trigger_room, C.trigger_rule, sa.func.max(C.settled).label("closed"),
     ).where(
         C.unit == unit, C.claimant == "wake", C.state == "closed", C.trigger_rule.is_not(None),
-        C.settled >= since, C.settled <= now,
+        C.settled <= now, sa.or_(*spent),
     ).group_by(C.pass_id, C.trigger_room, C.trigger_rule))
     closed: dict[tuple[str | None, str], list[datetime]] = defaultdict(list)
     for row in passes:
@@ -217,11 +223,11 @@ class SqlWakeClaims:
             publication = await next_clock_publication(conn, unit)
             if publication is not None and publication > until:
                 publication = None
-            rows = (await conn.execute(
+            rows = [row for row in await conn.execute(
                 _available(None, S.unit == unit, S.eligible_at <= until)
                 .add_columns(C.state.label("claim_state"))
                 .order_by(*_ORDER),
-            )).all()
+            ) if not policy.suppresses(_stimulus(row))]
             _, keys, direct = await self._access.unit_room_index(unit)
             pending: dict[str | None, list[tuple[GraphStimulus, int]]] = defaultdict(list)
             for row in rows:
@@ -268,10 +274,12 @@ class SqlWakeClaims:
         unplaced = 0
         for row in rows:
             _, keys, direct = topology[row.unit]
+            source = "aggregate_crossing" if row.crossing else row.source
+            if policy.emission.suppresses(source, row.platform, row.event_kind):
+                continue
             if row.room is not None and row.room not in keys:
                 unplaced += row.total
                 continue
-            source = "aggregate_crossing" if row.crossing else row.source
             _, rule = policy.rule_for(source, row.platform, row.event_kind)
             if rule.disposition != "ride_along":
                 lane = keys[row.room] if row.room in direct else None

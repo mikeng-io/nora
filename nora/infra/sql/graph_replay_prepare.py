@@ -90,6 +90,9 @@ _TOUCHES = frozenset({"message_reaction", "message_delete"})
 def _recorded_role(
     source: str, row: sa.RowMapping, *, observed: bool, emission: EmissionPolicy,
 ) -> bool | None:
+    if emission.suppresses(source, row["platform"], row["event_kind"]):
+        # A stimulus an earlier policy raised does not outlive the rule that now withholds it.
+        return False
     stimulates = partial(
         stimulates_graph_item, source, platform=row["platform"], event_kind=row["event_kind"],
         emission=emission,

@@ -76,6 +76,14 @@ class EmissionPolicy:
     ) -> bool:
         return self.disposition(source, platform, event_kind) not in ("ignore", "record_only")
 
+    def suppresses(self, source: str, platform: str | None, event_kind: str | None) -> bool:
+        """Whether a stimulus an earlier policy raised would no longer be raised.
+
+        Intake judges only an arrival that names its event kind. A failed act, a verdict or a
+        clock names none and is never suppressed.
+        """
+        return event_kind is not None and not self.stimulates(source, platform, event_kind)
+
 
 @dataclass(frozen=True, slots=True)
 class GraphStimulus:

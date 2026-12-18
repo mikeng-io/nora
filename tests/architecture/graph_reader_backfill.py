@@ -100,11 +100,11 @@ SERIES_SITES: dict[Site, tuple[str, str]] = {
 }
 _WAKE = "nora.memory.adapters.wake_claims"
 WAKE_SITES: dict[Site, tuple[str, str]] = {
-    Site(_WAKE, "spent_triggers", "85085e1de7faf6746c82"): (
-        "549090bee92c900ff2a0",
+    Site(_WAKE, "spent_triggers", "4ca434d4783648219b42"): (
+        "df087d74d7b00c058e0f",
         "Reads pass, rule, room and settlement time of the named unit's closed wake claims, "
-        "back to the local midnight and the longest cooldown before the oldest waiting "
-        "stimulus they can brake; keys and times only.",
+        "only under the braked rules with a waiting stimulus and each back to the local midnight "
+        "and cooldown before its oldest one; keys and times only.",
     ),
 }
 #: The act check records the verdict

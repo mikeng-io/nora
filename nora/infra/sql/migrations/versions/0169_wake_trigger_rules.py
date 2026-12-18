@@ -15,7 +15,8 @@ def upgrade() -> None:
     for name in ("trigger_rule", "trigger_room"):
         op.add_column("graph_stimulus_claim", sa.Column(name, sa.Text))
     op.create_index(
-        "idx_graph_stimulus_claim_trigger", "graph_stimulus_claim", ("unit", "settled"),
+        "idx_graph_stimulus_claim_trigger", "graph_stimulus_claim",
+        ("unit", "trigger_rule", "settled"),
         postgresql_where=sa.text("trigger_rule IS NOT NULL AND state = 'closed'"),
     )
 

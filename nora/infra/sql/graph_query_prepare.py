@@ -8,6 +8,9 @@ import os
 import tomllib
 from pathlib import Path
 
+from pydantic import ValidationError
+
+from nora.config_wake import WakeConfig
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.infra.sql.migrations_runner import prepare_claim_revocations, prepare_graph_query_schema
 
@@ -30,7 +33,11 @@ def main() -> None:
         config = tomllib.loads(args.config.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError):
         raise SystemExit(f"{args.config} is unreadable; pass --config") from None
-    emission = EmissionPolicy(config.get("cognition", {}).get("wake", {}).get("emission", {}))
+    try:
+        wake = WakeConfig.model_validate(config.get("cognition", {}).get("wake", {}))
+    except (AttributeError, ValidationError) as exc:
+        raise SystemExit(f"{args.config} has an invalid [cognition.wake]: {exc}") from None
+    emission = EmissionPolicy(wake.emission)
     expand, backfill, index, analyze, rows = prepare_graph_query_schema(
         url, reader_indexes=args.reader_indexes, emission=emission,
     )

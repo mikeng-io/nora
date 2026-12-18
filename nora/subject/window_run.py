@@ -251,7 +251,11 @@ async def first_chat_wake(
     _, keys, direct = await access.unit_room_index(unit)
     lanes: dict[str | None, list[tuple[GraphStimulus, int]]] = defaultdict(list)
     for stimulus in stimuli:
-        # A room the policy file cannot place is a guild channel, which is never direct.
+        if stimulus.room is not None and stimulus.room not in keys:
+            # The run refuses a window holding one; a later arrival only informs the diagnostic.
+            if stimulus.eligible_at <= until:
+                _refuse_wake_step("unplaced")
+            continue
         lane = keys[stimulus.room] if stimulus.room in direct else None
         lanes[lane].append((stimulus, 0))
 
