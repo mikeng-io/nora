@@ -119,7 +119,7 @@
 | fire turn | a proactive pass run by the fire path with the same stages and guards as a called pass |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | floor | the context an occasion always carries, never a candidate for removal |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | front door | the production ingress paths through which every evaluation input enters Nora |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
-| gap arrival | an item that production holds and the finished copy never registered, so no pass has read it |  | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) |
+| gap arrival | an item that should wake a reflection and has no stimulus in the finished copy |  | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) |
 | graph cutover | the stopped, backed-up, verified replacement of a pre-graph production database by a finished backfill copy |  | [operations/graph-cutover.md](operations/graph-cutover.md) |
 | graph import | copying everything the backfill's passes made from the finished copy into a freshly registered copy of production |  | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) |
 | group room | a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id |  | [design/identity/rooms.md](design/identity/rooms.md) |
